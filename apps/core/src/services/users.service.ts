@@ -33,7 +33,7 @@ export class UsersService {
     private readonly prisma: PrismaService
   ) {}
 
-  private async hashPassword(password: string) {
+  async hashPassword(password: string) {
     return hash(password, await genSalt());
   }
 

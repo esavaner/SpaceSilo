@@ -26,6 +26,14 @@ export const BackupDirection = {
 export type BackupDirection = (typeof BackupDirection)[keyof typeof BackupDirection]
 
 
+export const InstanceSetupState = {
+  unconfigured: 'unconfigured',
+  configured: 'configured'
+} as const
+
+export type InstanceSetupState = (typeof InstanceSetupState)[keyof typeof InstanceSetupState]
+
+
 export const GroupAccessLevel = {
   admin: 'admin',
   edit: 'edit',

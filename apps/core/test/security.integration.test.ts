@@ -110,7 +110,15 @@ beforeAll(async () => {
   await app.listen(0, '127.0.0.1');
   baseUrl = await app.getUrl();
 
-  const createPrivilegedAccount = async (name: string, role: 'owner' | 'admin'): Promise<Account> => {
+  const setupResponse = await request('/setup', undefined, 'POST', {
+    email: 'server-owner@example.test',
+    password: 'test-password',
+    name: 'Server owner',
+  });
+  expect(setupResponse.status).toBe(201);
+  serverOwner = (await setupResponse.json()) as Account;
+
+  const createPrivilegedAccount = async (name: string, role: 'admin'): Promise<Account> => {
     const created = await usersService!.create({
       email: `${name}@example.test`,
       password: 'test-password',
@@ -126,7 +134,6 @@ beforeAll(async () => {
     };
   };
 
-  serverOwner = await createPrivilegedAccount('server-owner', 'owner');
   serverAdmin = await createPrivilegedAccount('server-admin', 'admin');
   owner = await register('owner');
   editor = await register('editor');

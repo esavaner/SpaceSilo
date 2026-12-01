@@ -12,6 +12,7 @@ import { GroupsController } from './controllers/groups.controller';
 import { NotesController } from './controllers/notes.controller';
 import { MediaController } from './controllers/media.controller';
 import { AuthController } from './controllers/auth.controller';
+import { SetupController } from './controllers/setup.controller';
 import { BackupsController } from './controllers/backups.controller';
 import { FilesController } from './controllers/files.controller';
 import { UsersController } from './controllers/users.controller';
@@ -24,6 +25,7 @@ import { GroupsService } from './services/groups.service';
 import { NotesService } from './services/notes.service';
 import { MediaService } from './services/media.service';
 import { UsersService } from './services/users.service';
+import { SetupService } from './services/setup.service';
 import { CommonModule } from './common/common.module';
 import { validateEnvironment } from './common/env.validation';
 
@@ -65,6 +67,7 @@ import { validateEnvironment } from './common/env.validation';
     GalleryService,
     GroupsService,
     NotesService,
+    SetupService,
     UsersService,
   ],
   controllers: [
@@ -76,6 +79,7 @@ import { validateEnvironment } from './common/env.validation';
     GroupsController,
     NotesController,
     MediaController,
+    SetupController,
     UsersController,
   ],
 })

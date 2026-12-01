@@ -7,6 +7,21 @@ CREATE TYPE "GroupAccessLevel" AS ENUM ('admin', 'edit', 'read');
 -- CreateEnum
 CREATE TYPE "BackupDirection" AS ENUM ('outgoing', 'incoming');
 
+-- CreateEnum
+CREATE TYPE "InstanceSetupState" AS ENUM ('unconfigured', 'configured');
+
+-- CreateTable
+CREATE TABLE "InstanceSettings" (
+    "id" INTEGER NOT NULL DEFAULT 1,
+    "state" "InstanceSetupState" NOT NULL DEFAULT 'unconfigured',
+    "setupCompletedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "InstanceSettings_pkey" PRIMARY KEY ("id"),
+    CONSTRAINT "InstanceSettings_singleton" CHECK ("id" = 1)
+);
+
 -- CreateTable
 CREATE TABLE "User" (
     "id" TEXT NOT NULL,
@@ -20,6 +35,19 @@ CREATE TABLE "User" (
     "settings" JSONB,
 
     CONSTRAINT "User_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "Session" (
+    "id" TEXT NOT NULL,
+    "userId" TEXT NOT NULL,
+    "tokenHash" TEXT NOT NULL,
+    "deviceLabel" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "lastUsedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "Session_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -170,6 +198,9 @@ CREATE TABLE "_GroupToMedia" (
 CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
 
 -- CreateIndex
+CREATE INDEX "Session_userId_idx" ON "Session"("userId");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "Media_ownerId_stemKey_key" ON "Media"("ownerId", "stemKey");
 
 -- CreateIndex
@@ -210,6 +241,9 @@ CREATE INDEX "_AlbumToGroup_B_index" ON "_AlbumToGroup"("B");
 
 -- CreateIndex
 CREATE INDEX "_GroupToMedia_B_index" ON "_GroupToMedia"("B");
+
+-- AddForeignKey
+ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Media" ADD CONSTRAINT "Media_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
@@ -258,3 +292,6 @@ ALTER TABLE "_GroupToMedia" ADD CONSTRAINT "_GroupToMedia_A_fkey" FOREIGN KEY ("
 
 -- AddForeignKey
 ALTER TABLE "_GroupToMedia" ADD CONSTRAINT "_GroupToMedia_B_fkey" FOREIGN KEY ("B") REFERENCES "Media"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+INSERT INTO "InstanceSettings" ("id", "state", "updatedAt")
+VALUES (1, 'unconfigured', CURRENT_TIMESTAMP);

@@ -4,16 +4,21 @@ import { LoginRequest, RefreshRequest, RegisterRequest, type TokenPayload } from
 import { Auth, AuthType } from '@/decorators/auth.decorator';
 import { User } from '@/decorators/user.decorator';
 import { AuthService } from '@/services/auth.service';
+import { SetupService } from '@/services/setup.service';
 
 @Auth(AuthType.None)
 @UseGuards(ThrottlerGuard)
 @Controller('auth')
 export class AuthController {
-  constructor(private readonly authService: AuthService) {}
+  constructor(
+    private readonly authService: AuthService,
+    private readonly setupService: SetupService
+  ) {}
 
   @Post('login')
   @HttpCode(HttpStatus.OK)
   async login(@Body() loginDto: LoginRequest, @Headers('user-agent') deviceLabel?: string) {
+    this.setupService.assertAuthenticationAllowed();
     const result = await this.authService.login(loginDto, deviceLabel);
     return result;
   }
@@ -27,6 +32,7 @@ export class AuthController {
 
   @Post('register')
   async register(@Body() registerDto: RegisterRequest, @Headers('user-agent') deviceLabel?: string) {
+    this.setupService.assertAuthenticationAllowed();
     const result = await this.authService.register(registerDto, deviceLabel);
     return result;
   }
