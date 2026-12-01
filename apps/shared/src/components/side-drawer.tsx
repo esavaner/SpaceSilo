@@ -119,6 +119,7 @@ const OverlayPanel = ({
         <Animated.View style={[styles.panel, { width: panelWidth, [side]: 0 }, slide]}>
           <Panel
             accessibilityViewIsModal
+            role="dialog"
             onAccessibilityEscape={dismiss}
             style={{
               paddingTop: insets.top,

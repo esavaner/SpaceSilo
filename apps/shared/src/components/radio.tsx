@@ -1,5 +1,5 @@
 import { Children, forwardRef, useId, useState, type AriaAttributes, type ReactNode } from 'react';
-import { Platform, View, type PressableProps, type ViewProps } from 'react-native';
+import { View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { theme, useThemeColors } from '../config/theme';
 import { Icon } from '../assets/icons';
@@ -49,45 +49,30 @@ const Label = styled.Pressable<StyledProps>`
           gap: ${theme.spacing[400]};
         `}
 
-  ${
-    Platform.OS === 'web' &&
-    css`
-      transition:
-        background 0.15s ease,
-        border 0.15s ease,
-        color 0.15s ease;
-    `
-  }
+  transition:
+    background 0.15s ease,
+    border 0.15s ease,
+    color 0.15s ease;
 
   ${({ $disabled, $isActive }) =>
     $disabled
       ? css`
           background-color: ${theme.colors.disabled};
-          ${
-            Platform.OS === 'web' &&
-            css`
-              box-shadow: none;
-              cursor: not-allowed;
-            `
-          }
+          box-shadow: none;
+          cursor: not-allowed;
         `
       : css`
-          ${
-            Platform.OS === 'web' &&
-            css`
-              cursor: pointer;
+          cursor: pointer;
 
-              &:hover:not([aria-checked='true']) {
-                background: ${theme.colors.surface.default};
-                border: ${theme.borderWeight[25]} solid ${theme.colors.border.input.hover};
-                box-shadow: 0 0 0 4px ${theme.colors.shadow.hover};
-              }
+          &:hover:not([aria-checked='true']) {
+            background: ${theme.colors.surface.default};
+            border: ${theme.borderWeight[25]} solid ${theme.colors.border.input.hover};
+            box-shadow: 0 0 0 4px ${theme.colors.shadow.hover};
+          }
 
-              &:active,
-              &:focus-visible {
-                ${activeStyles}
-              }
-            `
+          &:active,
+          &:focus-visible {
+            ${activeStyles}
           }
 
           ${$isActive && activeStyles}
@@ -169,6 +154,7 @@ export const Radio = forwardRef<View, RadioProps>(
         nativeID={inputId}
         role="radio"
         disabled={disabled}
+        focusable={!disabled}
         accessibilityState={{ ...accessibilityState, checked: isChecked, disabled: !!disabled }}
         accessibilityHint={accessibilityHint || error}
         aria-checked={isChecked}

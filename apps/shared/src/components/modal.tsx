@@ -7,6 +7,7 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
+  type PressableProps,
   type ViewProps,
 } from 'react-native';
 import Animated, {
@@ -23,7 +24,7 @@ import { Icon } from '../assets/icons';
 import { ModalContext } from '../context/modal-provider';
 import { theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
-import { modalBackdropStyle, useWebScrollLock } from './component-utils';
+import { modalBackdropStyle, useNativeInteraction, useWebScrollLock } from './component-utils';
 
 type StyledProps = {
   $drawer: boolean;
@@ -71,7 +72,7 @@ const ModalBody = styled.ScrollView`
   }
 `;
 
-const CloseButton = styled.Pressable<{ $right: number }>`
+const CloseButtonVisual = styled.Pressable<{ $right: number; $isActive: boolean }>`
   position: absolute;
   top: ${theme.spacing[300]};
   right: ${({ $right }) => `${$right}px`};
@@ -86,8 +87,37 @@ const CloseButton = styled.Pressable<{ $right: number }>`
   &:hover:not([aria-disabled='true']),
   &:focus-visible:not([aria-disabled='true']) {
     opacity: 1;
+    outline: 2px solid ${theme.colors.border.input.active};
+    outline-offset: 2px;
   }
+  ${({ $isActive }) =>
+    $isActive &&
+    Platform.OS !== 'web' &&
+    css`
+      opacity: 1;
+      border: 2px solid ${theme.colors.border.input.active};
+    `}
 `;
+
+const CloseButton = ({
+  onBlur,
+  onFocus,
+  onPressIn,
+  onPressOut,
+  $right,
+  ...rest
+}: PressableProps & { $right: number }) => {
+  const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
+  return (
+    <CloseButtonVisual
+      {...rest}
+      $isActive={isActive}
+      $right={$right}
+      focusable={!rest.disabled}
+      {...interactionHandlers}
+    />
+  );
+};
 
 export type ModalProps = ViewProps & {
   closeOverride?: () => void;
@@ -156,15 +186,15 @@ export const Modal = ({
     return () => cancelAnimation(progress);
   }, [progress, isClosing, isShown, cardHeight, onClosed]);
 
-  if (!closeOverride && !context) {
-    throw new Error('Modal requires a ModalProvider or closeOverride.');
-  }
-
   const handleClose = () => {
     if (isClosing) return;
     if (closeOverride) setLocallyClosing(true);
     else context?.closeModal();
   };
+
+  if (!closeOverride && !context) {
+    throw new Error('Modal requires a ModalProvider or closeOverride.');
+  }
 
   const content = (
     <>
@@ -249,6 +279,7 @@ export const Modal = ({
             <ModalCard
               {...props}
               $drawer={drawer}
+              role="dialog"
               onLayout={(event) => {
                 setCardHeight(event.nativeEvent.layout.height);
                 props.onLayout?.(event);

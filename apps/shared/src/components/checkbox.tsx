@@ -1,5 +1,5 @@
 import { forwardRef, useId, useState, type ReactNode } from 'react';
-import { Platform, View, type PressableProps, type ViewProps } from 'react-native';
+import { View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
 import { theme, useThemeColors } from '../config/theme';
@@ -42,21 +42,19 @@ const Label = styled.Pressable<{ $disabled?: boolean }>`
   align-items: flex-start;
   gap: ${theme.spacing[300]};
 
-  ${({ $disabled }) =>
-    Platform.OS === 'web' &&
-    css`
-      cursor: ${$disabled ? 'not-allowed' : 'pointer'};
+  ${({ $disabled }) => css`
+    cursor: ${$disabled ? 'not-allowed' : 'pointer'};
 
-      &:hover ${CheckboxVisual} {
-        border-color: ${$disabled ? theme.colors.border.disabled : theme.colors.border.primary.hover};
-        box-shadow: ${$disabled ? 'none' : `0 0 0 4px ${theme.colors.shadow.hover}`};
-      }
+    &:hover ${CheckboxVisual} {
+      border-color: ${$disabled ? theme.colors.border.disabled : theme.colors.border.primary.hover};
+      box-shadow: ${$disabled ? 'none' : `0 0 0 4px ${theme.colors.shadow.hover}`};
+    }
 
-      &:focus-visible ${CheckboxVisual} {
-        outline: 2px solid ${theme.colors.text.brand};
-        outline-offset: 2px;
-      }
-    `}
+    &:focus-visible ${CheckboxVisual} {
+      outline: 2px solid ${theme.colors.text.brand};
+      outline-offset: 2px;
+    }
+  `}
 `;
 
 const LabelText = styled.Text`
@@ -131,6 +129,7 @@ export const Checkbox = forwardRef<View, Props>(
           nativeID={inputId}
           $disabled={disabled}
           disabled={disabled}
+          focusable={!disabled}
           accessibilityRole="checkbox"
           accessibilityLabel={label}
           accessibilityHint={accessibilityHint}

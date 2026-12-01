@@ -1,3 +1,4 @@
+import type { KeyboardEvent } from 'react';
 import { Platform, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { theme } from '../config/theme';
@@ -30,27 +31,22 @@ const TabButton = styled.Pressable<StyledProps>`
   background-color: ${({ $disabled, $selected }) =>
     $disabled ? 'transparent' : $selected ? theme.colors.surface.weak : 'transparent'};
 
-  ${
-    Platform.OS === 'web' &&
-    css`
-      cursor: pointer;
-      transition:
-        background-color 0.15s ease,
-        box-shadow 0.15s ease;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    box-shadow 0.15s ease;
 
-      &[aria-disabled='true'] {
-        cursor: not-allowed;
-      }
+  &[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
 
-      &:hover:not([aria-disabled='true']) {
-        background-color: ${theme.colors.surface.stronger};
-      }
+  &:hover:not([aria-disabled='true']) {
+    background-color: ${theme.colors.surface.stronger};
+  }
 
-      &:focus-visible {
-        outline: 2px solid ${theme.colors.border.input.active};
-        outline-offset: 1px;
-      }
-    `
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.border.input.active};
+    outline-offset: 1px;
   }
 
   ${({ $active, $disabled, $selected }) =>
@@ -72,9 +68,10 @@ type TabProps = Pick<PressableProps, 'onBlur' | 'onFocus' | 'onPressIn' | 'onPre
   item: TabItem;
   onValueChange: (value: string) => void;
   selected: boolean;
+  tabIndex: 0 | -1;
 };
 
-const Tab = ({ item, onBlur, onFocus, onPressIn, onPressOut, onValueChange, selected }: TabProps) => {
+const Tab = ({ item, onBlur, onFocus, onPressIn, onPressOut, onValueChange, selected, tabIndex }: TabProps) => {
   const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
 
   return (
@@ -88,8 +85,10 @@ const Tab = ({ item, onBlur, onFocus, onPressIn, onPressOut, onValueChange, sele
       aria-disabled={item.disabled || undefined}
       aria-selected={selected}
       disabled={item.disabled}
+      focusable={!item.disabled}
       onPress={() => onValueChange(item.value)}
       role="tab"
+      tabIndex={tabIndex}
       {...interactionHandlers}
     >
       <Text.M
@@ -115,10 +114,48 @@ type Props = Omit<ViewProps, 'children'> & {
   value: string;
 };
 
-export const Tabs = ({ items, onValueChange, value, ...rest }: Props) => (
-  <Container {...rest} role="tablist">
-    {items.map((item) => (
-      <Tab key={item.value} item={item} onValueChange={onValueChange} selected={item.value === value} />
-    ))}
-  </Container>
-);
+export const Tabs = ({ items, onValueChange, value, ...rest }: Props) => {
+  const tabStop = items.find((item) => item.value === value && !item.disabled) ?? items.find((item) => !item.disabled);
+
+  return (
+    <Container
+      {...rest}
+      role="tablist"
+      {...(Platform.OS === 'web'
+        ? {
+            onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+              const direction =
+                event.key === 'ArrowRight' || event.key === 'ArrowDown'
+                  ? 1
+                  : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
+                    ? -1
+                    : 0;
+              if (!direction) return;
+
+              const enabled = Array.from(
+                event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]:not([aria-disabled="true"])')
+              );
+              const index = enabled.findIndex((tab) => tab === event.target);
+              if (index < 0 || !enabled.length) return;
+
+              event.preventDefault();
+              const next = enabled[(index + direction + enabled.length) % enabled.length];
+              if (!next) return;
+              next.focus();
+              next.click();
+            },
+          }
+        : {})}
+    >
+      {items.map((item) => (
+        <Tab
+          key={item.value}
+          item={item}
+          onValueChange={onValueChange}
+          selected={item.value === value}
+          tabIndex={item === tabStop ? 0 : -1}
+        />
+      ))}
+    </Container>
+  );
+};

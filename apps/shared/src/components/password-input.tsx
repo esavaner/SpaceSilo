@@ -22,7 +22,10 @@ export const PasswordInput = forwardRef<TextInput, PasswordInputProps>(
         secureTextEntry={!isVisible}
         iconComponent={
           <InputIconButton
-            onPress={() => setIsVisible((prev) => !prev)}
+            onPress={(event) => {
+              event.stopPropagation();
+              setIsVisible((prev) => !prev);
+            }}
             accessibilityLabel={isVisible ? 'Hide password' : 'Show password'}
             aria-pressed={isVisible}
             disabled={disabled}

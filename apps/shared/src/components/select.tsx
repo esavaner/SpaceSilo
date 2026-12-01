@@ -1,18 +1,29 @@
 import { forwardRef, useId, useState } from 'react';
-import { Platform, View, type ViewProps } from 'react-native';
-import styled from 'styled-components/native';
+import { Platform, View, type PressableProps, type ViewProps } from 'react-native';
+import styled, { css } from 'styled-components/native';
 import { theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
 import { getFieldA11y, Input, type InputProps } from './input';
 import { Icon } from '../assets/icons';
 import { OverflowFade } from './overflow-fade';
 import { DropdownMenu, DropdownOption } from './dropdown';
-import { webSpaceActivation } from './component-utils';
+import { useNativeInteraction, webSpaceActivation } from './component-utils';
 
-const Trigger = styled.Pressable`
+const Trigger = styled.Pressable<{ $active: boolean }>`
   min-height: 44px;
   justify-content: center;
-  padding: ${theme.spacing[100]} 0 ${theme.spacing[200]};
+  padding: ${theme.spacing[200]} 0;
+  border-radius: ${theme.radius[200]};
+  ${({ $active }) =>
+    $active &&
+    Platform.OS !== 'web' &&
+    css`
+      background-color: ${theme.colors.surface.medium};
+    `}
+  &:focus,
+  &:focus-visible {
+    outline: none;
+  }
 `;
 const SelectedValues = styled.View`
   flex-direction: row;
@@ -30,7 +41,7 @@ const SelectedValueChip = styled.View`
   background-color: ${theme.colors.surface.stronger};
   min-height: 32px;
 `;
-const ChipRemove = styled.Pressable`
+const ChipRemoveVisual = styled.Pressable<{ $active: boolean }>`
   padding: ${theme.spacing[50]};
   border-radius: ${theme.radius.full};
   cursor: pointer;
@@ -42,7 +53,33 @@ const ChipRemove = styled.Pressable`
   &:active {
     opacity: 0.7;
   }
+  ${({ $active }) =>
+    $active &&
+    Platform.OS !== 'web' &&
+    css`
+      background-color: ${theme.colors.surface.darker};
+    `}
 `;
+
+const ChipRemove = forwardRef<View, PressableProps>(
+  ({ onBlur, onFocus, onPressIn, onPressOut, disabled, accessibilityState, ...rest }, ref) => {
+    const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
+    return (
+      <ChipRemoveVisual
+        {...rest}
+        ref={ref}
+        $active={isActive}
+        disabled={disabled}
+        focusable={!disabled}
+        accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
+        {...interactionHandlers}
+        {...webSpaceActivation}
+      />
+    );
+  }
+);
+
+ChipRemove.displayName = 'ChipRemove';
 
 type SelectValue = string | number | readonly string[];
 
@@ -120,6 +157,11 @@ export const Select = forwardRef<View, SelectProps>(
     const { describedBy, accessibilityHint } = getFieldA11y(selectId, { info: rest.info, error, disabled });
     const [search, setSearch] = useState('');
     const [internalValues, setInternalValues] = useState(() => parseValue(defaultValue, multiple));
+    const { isActive: isTriggerActive, ...triggerInteractionHandlers } = useNativeInteraction({
+      onFocus: rest.onFocus,
+      onPressIn: rest.onPressIn,
+      onPressOut: rest.onPressOut,
+    });
     const selectedValues = value === undefined ? internalValues : parseValue(value, multiple);
     const valuesToOptions = (values: string[]) =>
       values.map((entry) => options.find((option) => option.value === entry)).filter((entry) => entry !== undefined);
@@ -172,7 +214,9 @@ export const Select = forwardRef<View, SelectProps>(
             customInput={
               <Trigger
                 ref={ref}
+                $active={isTriggerActive}
                 role="combobox"
+                accessibilityRole="button"
                 accessibilityLabel={label}
                 accessibilityHint={accessibilityHint}
                 accessibilityState={{ expanded: isOpen, disabled }}
@@ -183,6 +227,8 @@ export const Select = forwardRef<View, SelectProps>(
                 aria-required={rest.required || undefined}
                 aria-describedby={describedBy}
                 disabled={disabled}
+                focusable={!disabled}
+                {...triggerInteractionHandlers}
                 {...webSpaceActivation}
                 onPress={(event) => {
                   event.stopPropagation();

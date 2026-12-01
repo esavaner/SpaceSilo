@@ -1,5 +1,5 @@
 import { forwardRef, type ReactNode } from 'react';
-import { Platform, View, type PressableProps } from 'react-native';
+import { View, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { theme } from '../config/theme';
 import { useNativeInteraction } from './component-utils';
@@ -27,7 +27,6 @@ const Container = styled.Pressable<StyledProps>`
   ${({ $disabled, $pressable }) =>
     $pressable &&
     !$disabled &&
-    Platform.OS === 'web' &&
     css`
       cursor: pointer;
 
@@ -76,9 +75,12 @@ export const ListRow = forwardRef<View, Props>(
   (
     {
       accessibilityState,
+      accessibilityRole,
+      accessible,
       bordered = true,
       description,
       disabled,
+      focusable,
       leading,
       onBlur,
       onFocus,
@@ -88,6 +90,7 @@ export const ListRow = forwardRef<View, Props>(
       selected = false,
       title,
       trailing,
+      tabIndex,
       ...rest
     },
     ref
@@ -104,7 +107,11 @@ export const ListRow = forwardRef<View, Props>(
         $pressable={!!onPress}
         $selected={selected}
         disabled={disabled}
+        accessible={accessible ?? !!onPress}
+        accessibilityRole={accessibilityRole ?? (onPress ? 'button' : undefined)}
         onPress={onPress}
+        focusable={focusable ?? (!!onPress && !disabled)}
+        tabIndex={tabIndex ?? (onPress && !disabled ? undefined : -1)}
         accessibilityState={{
           ...accessibilityState,
           disabled: !!disabled,

@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Platform, type PressableProps, type ViewStyle } from 'react-native';
 import { useEffect, useState } from 'react';
 
@@ -8,12 +8,15 @@ export const modalBackdropStyle: ViewStyle & { backdropFilter?: string } = {
   ...(Platform.OS === 'web' ? { backdropFilter: 'blur(10px)' } : {}),
 };
 
-// React Native Web handles Space for buttons, but not checkbox/radio/combobox/option roles.
+// React Native Web handles Enter and Space for buttons; synthesize Space for other interactive roles.
 export const webSpaceActivation =
   Platform.OS === 'web'
     ? {
-        onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-          if (event.target === event.currentTarget && (event.key === ' ' || event.key === 'Spacebar')) {
+        onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+          const role = event.currentTarget.getAttribute('role');
+          const isButton = role === 'button' || event.currentTarget.tagName.toLowerCase() === 'button';
+          const isSpace = event.key === ' ' || event.key === 'Spacebar';
+          if (event.target === event.currentTarget && isSpace && !isButton) {
             event.preventDefault();
             if (!event.repeat && event.currentTarget.getAttribute('aria-disabled') !== 'true') {
               event.currentTarget.click();

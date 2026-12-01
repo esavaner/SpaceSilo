@@ -1,10 +1,10 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dimensions, Platform, View, type PressableProps, type ViewProps } from 'react-native';
-import styled from 'styled-components/native';
+import styled, { css } from 'styled-components/native';
 import { theme } from '../config/theme';
 import { Text } from './text';
 import { Modal, ModalTitle } from './modal';
-import { webSpaceActivation } from './component-utils';
+import { useNativeInteraction, webSpaceActivation } from './component-utils';
 
 export type DropdownItem =
   | {
@@ -25,7 +25,7 @@ const Menu = styled.View`
   box-shadow: 0 4px 24px ${theme.colors.shadow.base};
 `;
 
-const Trigger = styled.Pressable<{ $disabled?: boolean }>`
+const TriggerVisual = styled.Pressable<{ $disabled?: boolean; $isActive: boolean }>`
   align-self: flex-start;
   align-items: center;
   justify-content: center;
@@ -33,9 +33,22 @@ const Trigger = styled.Pressable<{ $disabled?: boolean }>`
   min-height: 44px;
   opacity: ${({ $disabled }) => ($disabled ? 0.5 : 1)};
   cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};
+  border-radius: ${theme.radius[200]};
+  &:focus-visible:not([aria-disabled='true']) {
+    outline: 2px solid ${theme.colors.border.input.active};
+    outline-offset: 2px;
+  }
+  ${({ $isActive, $disabled }) =>
+    $isActive &&
+    !$disabled &&
+    Platform.OS !== 'web' &&
+    css`
+      background-color: ${theme.colors.surface.medium};
+    `}
 `;
 
-export const DropdownOption = styled.Pressable.attrs<typeof webSpaceActivation>(webSpaceActivation)<{
+const DropdownOptionVisual = styled.Pressable<{
+  $active: boolean;
   $selected?: boolean;
   $disabled?: boolean;
 }>`
@@ -56,7 +69,42 @@ export const DropdownOption = styled.Pressable.attrs<typeof webSpaceActivation>(
   &:active:not([aria-disabled='true']) {
     background-color: ${theme.colors.surface.medium};
   }
+  ${({ $active, $disabled }) =>
+    $active &&
+    !$disabled &&
+    Platform.OS !== 'web' &&
+    css`
+      background-color: ${theme.colors.surface.medium};
+    `}
 `;
+
+type DropdownOptionProps = PressableProps & {
+  $selected?: boolean;
+  $disabled?: boolean;
+};
+
+export const DropdownOption = forwardRef<View, DropdownOptionProps>(
+  ({ $disabled, disabled, onBlur, onFocus, onPressIn, onPressOut, accessibilityState, ...rest }, ref) => {
+    const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
+    const isDisabled = !!disabled || !!$disabled;
+
+    return (
+      <DropdownOptionVisual
+        {...rest}
+        ref={ref}
+        $active={isActive}
+        $disabled={isDisabled}
+        disabled={isDisabled}
+        focusable={!isDisabled}
+        accessibilityState={{ ...accessibilityState, disabled: isDisabled }}
+        {...interactionHandlers}
+        {...webSpaceActivation}
+      />
+    );
+  }
+);
+
+DropdownOption.displayName = 'DropdownOption';
 
 // Web lucide icons use currentColor; native callers still pass `color` explicitly.
 const ItemIcon = styled.View<{ $color?: string }>`
@@ -229,6 +277,27 @@ export type DropdownTriggerProps = PressableProps & {
   'aria-controls'?: string;
 };
 
+const DropdownTrigger = ({
+  $disabled,
+  onBlur,
+  onFocus,
+  onPressIn,
+  onPressOut,
+  ...rest
+}: DropdownTriggerProps & { $disabled?: boolean }) => {
+  const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
+  return (
+    <TriggerVisual
+      {...rest}
+      $isActive={isActive}
+      $disabled={$disabled}
+      focusable={!rest.disabled}
+      {...interactionHandlers}
+      {...webSpaceActivation}
+    />
+  );
+};
+
 export type DropdownProps = {
   items: DropdownItem[];
   onSelect?: (data: ReactNode) => void;
@@ -247,6 +316,7 @@ export const Dropdown = ({ items, onSelect, trigger, label, closeLabel, disabled
     trigger={({ isOpen, toggle, menuId }) => {
       const triggerProps: DropdownTriggerProps = {
         role: 'button',
+        accessibilityRole: 'button',
         accessibilityLabel: label,
         accessibilityState: { expanded: isOpen, disabled },
         'aria-haspopup': 'menu',
@@ -258,9 +328,9 @@ export const Dropdown = ({ items, onSelect, trigger, label, closeLabel, disabled
       return typeof trigger === 'function' ? (
         trigger(triggerProps)
       ) : (
-        <Trigger {...triggerProps} $disabled={disabled}>
+        <DropdownTrigger {...triggerProps} $disabled={disabled}>
           {trigger ?? <Text.H3>{'\u22EE'}</Text.H3>}
-        </Trigger>
+        </DropdownTrigger>
       );
     }}
   >

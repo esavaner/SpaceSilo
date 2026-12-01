@@ -14,14 +14,10 @@ type StyleProps = {
   clicked: ReturnType<typeof css>;
 };
 
-// RN views reject CSS outline strings, so the focus ring stays web-only.
-const webOutline = (color: string) =>
-  Platform.OS === 'web'
-    ? css`
-        outline: 1px solid ${color};
-        outline-offset: 4px;
-      `
-    : '';
+const webOutline = (color: string) => css`
+  outline: 1px solid ${color};
+  outline-offset: 4px;
+`;
 
 const styles: Record<Variant, StyleProps> = {
   primary: {
@@ -222,30 +218,28 @@ const StyledButton = styled.Pressable<StyledProps>`
           `
       : ''}
 
-  ${({ $variant }) =>
-    Platform.OS === 'web' &&
-    css`
-      cursor: pointer;
-      transition:
-        color 0.15s ease,
-        background-color 0.15s ease,
-        border-color 0.15s ease,
-        box-shadow 0.15s ease,
-        outline-color 0.01s ease 0.1s;
+  ${({ $variant }) => css`
+    cursor: pointer;
+    transition:
+      color 0.15s ease,
+      background-color 0.15s ease,
+      border-color 0.15s ease,
+      box-shadow 0.15s ease,
+      outline-color 0.01s ease 0.1s;
 
-      &[aria-disabled='true'] {
-        cursor: not-allowed;
-      }
+    &[aria-disabled='true'] {
+      cursor: not-allowed;
+    }
 
-      &:hover:not([aria-disabled='true']):not(:active):not(:focus-visible) {
-        ${styles[$variant].hover}
-      }
+    &:hover:not([aria-disabled='true']):not(:active):not(:focus-visible) {
+      ${styles[$variant].hover}
+    }
 
-      &:active:not([aria-disabled='true']),
-      &:focus-visible:not([aria-disabled='true']) {
-        ${styles[$variant].clicked}
-      }
-    `}
+    &:active:not([aria-disabled='true']),
+    &:focus-visible:not([aria-disabled='true']) {
+      ${styles[$variant].clicked}
+    }
+  `}
 
   ${({ $disabled, $isActive, $variant }) =>
     !$disabled && Platform.OS !== 'web' && $isActive ? styles[$variant].clicked : ''}
@@ -263,12 +257,7 @@ const SpinnerWrapper = styled.View<{ $active: boolean }>`
   height: 1.125rem;
   align-items: center;
   justify-content: center;
-  ${
-    Platform.OS === 'web' &&
-    css`
-      transition: all 0.2s cubic-bezier(0.645, 0.045, 0.355, 1);
-    `
-  }
+  transition: all 0.2s cubic-bezier(0.645, 0.045, 0.355, 1);
   ${({ $active }) =>
     $active
       ? css`
@@ -298,6 +287,10 @@ export const Button = ({
   onClick,
   onKeyDown,
   accessibilityState,
+  accessibilityRole,
+  accessible,
+  focusable,
+  tabIndex,
   ...props
 }: Props) => {
   const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
@@ -312,6 +305,7 @@ export const Button = ({
           }
         }
       : undefined;
+  const isFocusable = href ? !disabled : !disabled && !loading;
 
   return (
     <StyledButton
@@ -334,7 +328,10 @@ export const Button = ({
       disabled={href === undefined ? !!disabled || !!loading : !!disabled}
       onPress={handlePress}
       onKeyDown={Platform.OS === 'web' ? onKeyDown : undefined}
-      accessibilityRole={href ? 'link' : 'button'}
+      accessibilityRole={accessibilityRole ?? (href ? 'link' : 'button')}
+      accessible={accessible ?? true}
+      focusable={focusable ?? isFocusable}
+      tabIndex={tabIndex ?? (isFocusable ? undefined : -1)}
       accessibilityState={{
         ...accessibilityState,
         disabled: !!disabled || (!!loading && href === undefined),

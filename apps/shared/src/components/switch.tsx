@@ -1,5 +1,5 @@
 import { forwardRef, useId, useState, type ReactNode } from 'react';
-import { Platform, View, type PressableProps, type ViewProps } from 'react-native';
+import { View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { theme } from '../config/theme';
 import { getFieldA11y, InputInfo } from './input';
@@ -21,15 +21,16 @@ const Control = styled.Pressable<{ $disabled?: boolean }>`
   align-items: center;
   gap: ${theme.spacing[300]};
 
-  ${
-    Platform.OS === 'web' &&
-    css`
-      cursor: pointer;
+  cursor: pointer;
+  border-radius: ${theme.radius.full};
 
-      &[aria-disabled='true'] {
-        cursor: not-allowed;
-      }
-    `
+  &[aria-disabled='true'] {
+    cursor: not-allowed;
+  }
+
+  &:focus-visible:not([aria-disabled='true']) {
+    outline: 2px solid ${theme.colors.border.input.active};
+    outline-offset: 2px;
   }
 `;
 
@@ -66,12 +67,7 @@ const Thumb = styled.View<StyledProps>`
   border-radius: ${theme.radius.full};
   background-color: ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.text.inverted)};
 
-  ${
-    Platform.OS === 'web' &&
-    css`
-      transition: left 0.15s ease;
-    `
-  }
+  transition: left 0.15s ease;
 `;
 
 const LabelText = styled.Text<{ $disabled?: boolean }>`
@@ -144,6 +140,7 @@ export const Switch = forwardRef<View, Props>(
           nativeID={inputId}
           $disabled={disabled}
           disabled={disabled}
+          focusable={!disabled}
           accessibilityRole="switch"
           accessibilityLabel={accessibilityLabel ?? label}
           accessibilityHint={accessibilityHint}
