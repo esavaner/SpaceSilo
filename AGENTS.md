@@ -112,14 +112,19 @@ Run commands from the repo root. In Windows PowerShell, use `pnpm.cmd` instead o
 
 ## Token Budget
 
-Session analysis showed that browser testing and dev-server polling used about 25% of agent tokens, and full-file re-reads and repeated typechecks used most of the rest. The user does manual testing of the native and web apps.
+Recent Linear sessions showed that large contexts carried through many model requests, broad code reads, tool definitions, and overlapping validation were the main opportunities for savings. Reduce redundant work, not development quality: correctness, security, accessibility, error handling, and adequate tests take priority. These are defaults, not hard limits on investigation or verification.
 
-- By default, don't start Expo/Next/web dev servers, open a browser, or run Playwright/screenshots. Instead, end with a short list of what the user should check manually.
-- Exceptions: the user explicitly asks for it, or the bug is web-only. For a web-only bug, do one quick browser check (reuse an already-running server if there is one), then stop the server and don't keep polling or iterating in the browser.
-- Don't run `expo export` just as a check. Run it only after changing dependencies, package exports, or Metro/Babel config.
-- Run typecheck, lint, and prettier once after a batch of edits, not after each edit.
-- Read a file once, then edit it. Use `view_range` and `grep` instead of re-reading whole files.
-- Use `git --no-pager diff --stat` or diff specific files. Never diff `pnpm-lock.yaml`.
+- Start with the issue, parent project, blockers, and required guides. Reuse context already available in the session; fetch it again when stale, changed, or incomplete. Avoid listing unrelated issues or exploring the whole repo for a single story.
+- Narrow initial code reads as well as re-reads: locate relevant symbols and callers, then read the necessary ranges and tests. Read whole files when needed to understand behavior; do not omit dependencies or edge cases to save tokens.
+- Batch independent searches and reads. Reuse findings and use targeted ranges or diffs to revisit changed code instead of repeatedly loading whole files.
+- Discover additional tools only as needed for the task; avoid loading unrelated tool families. Delegate only substantial independent work, with bounded scopes and concise findings, rather than duplicating exploration.
+- Choose validation for the affected behavior and packages, including dependent consumers when contracts or exports change. Batch edits, then run the relevant formatter, lint, typecheck, tests, and build; avoid overlapping commands when an earlier command already performs the same check on the same code.
+- Rerun checks affected by subsequent edits or needed to diagnose failures. Escalate to broader suites for cross-cutting changes or uncertain impact. Never skip required tests, suppress failures, or claim unperformed checks passed to meet a token budget.
+- Keep command output bounded on success, but retain actionable failure details. Read an existing command's result instead of restarting it or repeatedly polling.
+- Review scoped diffs before finishing. Use `git --no-pager diff --stat` for an overview and diff specific files for correctness. Do not dump `pnpm-lock.yaml`; inspect targeted entries when dependency changes require it.
+- Keep related planning and implementation together when practical. When handing off a large session, carry a concise summary of acceptance criteria, decisions, changed files, validation results, and remaining work rather than replaying the transcript. Verify the handoff against current code and specs.
+- The user normally tests native and web UI manually. By default, don't start frontend dev servers, open a browser, or run Playwright/screenshots; finish with focused manual checks. If requested or needed for a web-only bug, use a focused browser check and expand only as needed to verify the fix. Reuse running servers; stop only helpers you started, never the user's server.
+- Don't run `expo export` as a routine check. Use it after dependency, package-export, or Metro/Babel changes, or when needed to reproduce or verify a bundling failure.
 
 ## Localization Guidance
 
