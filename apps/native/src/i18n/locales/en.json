@@ -703,6 +703,25 @@
     "serverUrlInvalid": "Enter a valid URL",
     "serverUrlRequired": "Server URL is required"
   },
+  "onboarding": {
+    "setup": {
+      "title": "Set up SpaceSilo",
+      "namePlaceholder": "Your name (optional)",
+      "submit": "Create owner account"
+    },
+    "login": {
+      "title": "Sign in to SpaceSilo",
+      "submit": "Sign in"
+    },
+    "connectionError": {
+      "title": "Could not reconnect",
+      "description": "Your saved session could not be restored. Check the server connection and retry."
+    },
+    "errors": {
+      "generic": "Something went wrong",
+      "notBundled": "This screen is only available from the hosted SpaceSilo web app"
+    }
+  },
   "sort": {
     "date": "Date",
     "name": "Name",
@@ -732,6 +751,11 @@
       "invalidRefreshToken": "Invalid refresh token",
       "sessionNotFound": "Session not found",
       "userAlreadyExists": "User already exists"
+    },
+    "setup": {
+      "alreadyConfigured": "This SpaceSilo installation is already set up",
+      "originNotAllowed": "Cross-site setup requests are not allowed",
+      "required": "Open this server's web URL and finish first-time setup there"
     },
     "backups": {
       "alreadyRunning": "Backup is already running",

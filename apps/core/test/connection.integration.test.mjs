@@ -7,6 +7,7 @@ import {
 import { ClientStatus, ServerType } from '../../native/src/api/_client';
 import { CoreApiClient } from '../../native/src/api/core.client';
 import { ServerProvider, useServerContext } from '../../native/src/providers/ServerProvider';
+import { isSameOrigin, readHomeSetupState } from '../../native/src/lib/home';
 
 const stored = vi.hoisted(() => new Map());
 const storageControl = vi.hoisted(() => ({ failNextWrite: false }));
@@ -60,6 +61,62 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('server connections', () => {
+  it('reads only supported bundled-home marker states', () => {
+    const root = (state) => ({
+      querySelector: () => (state ? { content: state } : null),
+    });
+    expect(readHomeSetupState(root('configured'))).toBe('configured');
+    expect(readHomeSetupState(root('unknown'))).toBeUndefined();
+    expect(readHomeSetupState(root(undefined))).toBeUndefined();
+    expect(isSameOrigin('https://example.test/path', 'https://example.test/other')).toBe(true);
+  });
+
+  it('adopts a setup auth response without logging in again', async () => {
+    const response = {
+      user: { id: 'owner-id', email: 'owner@example.test', role: 'owner' },
+      accessToken: 'setup-access',
+      refreshToken: 'setup-refresh',
+    };
+    const fetchMock = vi.fn(async () => Response.json({}, { status: 500 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const connection = await serverContext().adoptHomeAuthResponse(response, input.baseUrl);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
+    expect(connection.client.account).toEqual(response.user);
+    expect(JSON.parse(stored.get('servers') ?? '[]')).toEqual([
+      expect.objectContaining({ baseUrl: input.baseUrl, refreshToken: response.refreshToken }),
+    ]);
+  });
+
+  it('updates the existing home-origin connection without appending a duplicate', async () => {
+    const existing = {
+      id: 'home-id',
+      type: input.type,
+      baseUrl: 'http://spacesilo.test/old-path',
+      label: 'Old label',
+      disabled: false,
+      refreshToken: 'old-token',
+    };
+    stored.set('servers', JSON.stringify([existing]));
+    const response = {
+      user: { id: 'owner-id', email: 'owner@example.test', role: 'owner' },
+      accessToken: 'setup-access',
+      refreshToken: 'setup-refresh',
+    };
+
+    const connection = await serverContext().adoptHomeAuthResponse(response, 'http://spacesilo.test');
+
+    expect(connection.id).toBe(existing.id);
+    expect(JSON.parse(stored.get('servers') ?? '[]')).toHaveLength(1);
+    expect(JSON.parse(stored.get('servers') ?? '[]')[0]).toMatchObject({
+      id: existing.id,
+      baseUrl: 'http://spacesilo.test',
+      refreshToken: response.refreshToken,
+    });
+  });
+
   it.each(['user', 'admin', 'owner'])('connects a %s without listing all users', async (role) => {
     const user = { id: 'member-id', email: input.email, role };
     const fetchMock = vi.fn(async (url, options) => {

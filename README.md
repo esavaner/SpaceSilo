@@ -11,8 +11,7 @@ SpaceSilo is a self-hosted storage system with:
 
 The production shape is:
 
-- one public web container serving the exported native web app
-- one internal backend container exposed to the web container through `/api`
+- one application container serving the exported native web app and `/api`
 - an external PostgreSQL database supplied by the user through `DATABASE_URL`
 
 ## Prerequisites
@@ -78,6 +77,17 @@ pnpm.cmd --filter @repo/core dev
 
 The backend listens on `http://localhost:3100` and the API is available under `http://localhost:3100/api`.
 
+To test the bundled hosted web app locally, first run:
+
+```powershell
+pnpm.cmd --filter @repo/native export:web
+$env:WEB_DIST_PATH='C:\path\to\SpaceSilo\apps\native\dist'
+pnpm.cmd --filter @repo/shared db:reset:dev
+pnpm.cmd --filter @repo/core dev
+```
+
+Do not run the development seed for this fresh-setup check. Open `http://localhost:3100`; the first visit redirects to owner setup. Runtime `.env` files should set values directly rather than rebuilding the image.
+
 ### 5. Start the native app in web mode
 
 In a second terminal:
@@ -105,8 +115,7 @@ docker compose -f compose.dev.yml down
 
 Production uses [compose.yml](compose.yml), which starts:
 
-- `core`: the NestJS backend container
-- `web`: a Caddy container serving the exported native web build and reverse-proxying `/api/*` to `core`
+- `app`: one NestJS container serving both the web export and `/api`
 
 Production does not start PostgreSQL for you. You must provide a working `DATABASE_URL` to an external or separately managed PostgreSQL instance.
 
@@ -124,6 +133,8 @@ WEB_PORT=80
 ```
 
 `DATABASE_URL`, `FILES_PATH`, `STORAGE_PATH`, `APPDATA_PATH`, and `JWT_SECRET` are required. Generate `JWT_SECRET` with something like `openssl rand -base64 48`; the backend refuses to start if it is missing or shorter than 32 characters. Changing it invalidates all existing sessions.
+
+Keep a new installation private until the first visitor has completed owner setup. The tokenless first-visitor flow is intentionally protected by same-origin browser checks, not by a secret installer token.
 
 ### 2. Prepare persistent data folders
 
@@ -143,12 +154,13 @@ docker compose up --build -d
 
 The stack will:
 
-- build the backend image from [apps/core/Dockerfile](apps/core/Dockerfile)
-- build the web/proxy image from [apps/native/Dockerfile](apps/native/Dockerfile)
+- build the backend and Expo web export into one image from [apps/core/Dockerfile](apps/core/Dockerfile)
 - expose the web UI on `http://<server-ip>:<WEB_PORT>`
-- proxy API requests from `http://<server-ip>:<WEB_PORT>/api` to the backend container
+- serve API requests on the same origin at `/api`
 
-The backend applies Prisma migrations before starting the compiled API. If migrations fail, the API does not start. The production image never runs the development seed. Existing installations must have compatible migration history. The session migration is additive so existing data is preserved; connections created before session tracking must sign in again.
+The backend applies the Prisma migration before starting the compiled API. If it fails, the API does not start. The production image never runs the development seed.
+
+Until SpaceSilo reaches a working MVP, `apps/shared/src/prisma/migrations/20260127001311_init` is the only migration. Fold schema changes into it and reset pre-MVP databases; incremental migration history will begin only once the product is ready to preserve existing installations.
 
 Env files are excluded from Docker build contexts. Supply runtime secrets through the compose environment, not the image. Image builds need no `DATABASE_URL`: Prisma client generation does not connect to a database, and the backend container reads `DATABASE_URL` from the compose environment at startup.
 
@@ -159,6 +171,8 @@ Env files are excluded from Docker build contexts. Supply runtime secrets throug
 
 The native client stores the server root and automatically sends API requests to `/api`.
 
+An external reverse proxy may forward the entire hostname at `/` to the mapped `WEB_PORT`, optionally terminating TLS. Preserve the original `Host` header. Do not add a separate `/api` proxy rule or bake a public URL into the web image.
+
 ### 5. Stop the production stack
 
 ```powershell
@@ -168,7 +182,7 @@ docker compose down
 ## Compose Files
 
 - [compose.dev.yml](compose.dev.yml): local development PostgreSQL + Adminer only
-- [compose.yml](compose.yml): production-style web + backend stack with external PostgreSQL via `DATABASE_URL`
+- [compose.yml](compose.yml): one-container web + backend stack with external PostgreSQL via `DATABASE_URL`
 
 ## Validation Commands
 

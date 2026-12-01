@@ -1,0 +1,122 @@
+import { type INestApplication } from '@nestjs/common';
+import { API_PREFIX_PATH } from '@repo/shared/constants/api';
+import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { extname, relative, resolve, sep } from 'node:path';
+import { type NextFunction, type Request, type Response } from 'express';
+import { SetupService } from '@/services/setup.service';
+
+const contentTypes: Record<string, string> = {
+  '.css': 'text/css; charset=utf-8',
+  '.gif': 'image/gif',
+  '.html': 'text/html; charset=utf-8',
+  '.ico': 'image/x-icon',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.map': 'application/json; charset=utf-8',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
+  '.webp': 'image/webp',
+  '.woff': 'font/woff',
+  '.woff2': 'font/woff2',
+};
+
+const isInside = (root: string, target: string) => {
+  const relation = relative(root, target);
+  return relation === '' || (!relation.startsWith(`..${sep}`) && relation !== '..');
+};
+
+const safePath = (root: string, pathname: string) => {
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(pathname);
+  } catch {
+    return undefined;
+  }
+  if (decoded.includes('\0') || decoded.includes('\\') || decoded.split('/').some((part) => part === '..' || part === '.')) {
+    return undefined;
+  }
+  const candidate = resolve(root, decoded.replace(/^\/+/, ''));
+  if (!isInside(root, candidate) || !existsSync(candidate)) return undefined;
+  if (lstatSync(candidate).isDirectory()) return undefined;
+  const real = realpathSync(candidate);
+  return isInside(root, real) ? real : undefined;
+};
+
+const htmlCandidates = (pathname: string) => {
+  const route = pathname.replace(/^\/+|\/+$/g, '');
+  if (!route) return ['index.html'];
+  return [`${route}.html`, `${route}/index.html`];
+};
+
+export function serveWebApp(app: INestApplication, distPath: string, setup: SetupService) {
+  const root = realpathSync(resolve(distPath));
+  if (!statSync(root).isDirectory()) throw new Error(`WEB_DIST_PATH is not a directory: ${distPath}`);
+  if (!existsSync(resolve(root, 'index.html'))) throw new Error(`WEB_DIST_PATH is missing index.html: ${distPath}`);
+
+  app.use((request: Request, response: Response, next: NextFunction) => {
+    let pathname: string;
+    try {
+      pathname = new URL(request.originalUrl, 'http://spacesilo.local').pathname;
+    } catch {
+      response.sendStatus(400);
+      return;
+    }
+    if (pathname === API_PREFIX_PATH || pathname.startsWith(`${API_PREFIX_PATH}/`)) {
+      next();
+      return;
+    }
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      next();
+      return;
+    }
+
+    const state = setup.currentState;
+    const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+    const accept = request.headers.accept;
+    const isPage =
+      extname(normalizedPath) === '' && (!accept || accept === '*/*' || accept.toLowerCase().includes('text/html'));
+    if (isPage) {
+      if (state === 'unconfigured' && normalizedPath !== '/setup') {
+        response.redirect(302, '/setup');
+        return;
+      }
+      if (state === 'configured' && normalizedPath === '/setup') {
+        response.redirect(302, '/');
+        return;
+      }
+
+      const exact = htmlCandidates(normalizedPath).map((candidate) => safePath(root, `/${candidate}`)).find(Boolean);
+      const notFound = safePath(root, '/+not-found.html');
+      const htmlPath = exact ?? notFound;
+      if (htmlPath) {
+        const marker = `<meta name="spacesilo-home" content="${state}">`;
+        const html = readFileSync(htmlPath, 'utf8').replace('</head>', `${marker}</head>`);
+        response.status(exact ? 200 : 404).set({
+          'Cache-Control': 'no-cache',
+          'Content-Type': 'text/html; charset=utf-8',
+        });
+        if (request.method === 'HEAD') response.end();
+        else response.send(html);
+        return;
+      }
+    }
+
+    const file = safePath(root, pathname);
+    if (!file) {
+      if (isPage) response.sendStatus(404);
+      else next();
+      return;
+    }
+    const cacheControl = pathname.startsWith('/_expo/static/')
+      ? 'public, max-age=31536000, immutable'
+      : 'public, max-age=3600';
+    response.set({
+      'Cache-Control': cacheControl,
+      'Content-Type': contentTypes[extname(file).toLowerCase()] ?? 'application/octet-stream',
+    });
+    response.sendFile(file);
+  });
+}

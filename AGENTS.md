@@ -43,10 +43,10 @@ The root `README.md` is accurate (dev and production setup). The app READMEs (`a
 
 ## Layout And Architecture
 
-- Root files: `compose.yml` (production: `core` + `web`), `compose.dev.yml` (dev: Postgres + Adminer), `.env.example`, `package.json`, `pnpm-workspace.yaml`, `apps/`, `.vscode/`
+- Root files: `compose.yml` (production: one `app` container), `compose.dev.yml` (dev: Postgres + Adminer), `.env.example`, `package.json`, `pnpm-workspace.yaml`, `apps/`, `.vscode/`
 - `apps/core/src/main.ts`: Nest bootstrap, global `HttpExceptionFilter`, validation pipe, CORS, API prefix from `@repo/shared/constants/api`, listens on port `3100`
 - `apps/core/src/app.module.ts`: registers controllers/services and `ConfigModule` with `validateEnvironment`
-- `apps/core/src/common/env.validation.ts`: backend requires `DATABASE_URL`, `FILES_PATH`, `STORAGE_PATH`, `APPDATA_PATH`, and `JWT_SECRET` (min 32 chars); optional `CORS_ORIGINS` (comma-separated allowed origins), `RSYNC_BIN`, `BACKUP_RSYNC_SSH_PORT`, `BACKUP_RSYNC_SSH_USER`
+- `apps/core/src/common/env.validation.ts`: backend requires `DATABASE_URL`, `FILES_PATH`, `STORAGE_PATH`, `APPDATA_PATH`, and `JWT_SECRET` (min 32 chars); optional `WEB_DIST_PATH`, `CORS_ORIGINS` (comma-separated allowed origins), `RSYNC_BIN`, `BACKUP_RSYNC_SSH_PORT`, `BACKUP_RSYNC_SSH_USER`
 - `apps/core/src/controllers/*`, `services/*`, `guards/*`, `decorators/*`: API surface, business logic, auth/roles
 - `apps/core/src/common/prisma.service.ts`: backend Prisma client wrapper using `@repo/shared`
 - `apps/shared/src/index.tsx`: main shared exports (DTOs, Prisma, API constants, types); update this when adding DTOs or shared Prisma helpers
@@ -106,8 +106,9 @@ Run commands from the repo root. In Windows PowerShell, use `pnpm.cmd` instead o
 - Backend API contract changes usually touch `apps/shared` first, then `apps/core`, then `apps/native`
 - If you change shared exports, rebuild `@repo/shared` (`pnpm.cmd --filter @repo/shared build`) before validating consumers
 - For backend-only changes, run `pnpm.cmd --filter @repo/core lint` and `pnpm.cmd build:core`. Compare typecheck errors with the known existing ones
+- When `WEB_DIST_PATH` is set, core serves the Expo static export outside `/api`; when unset, source-mode core remains API-only
 - For shared component changes, follow `docs/agents/shared-components.md`
-- For Prisma schema changes during early development, prefer folding them into `apps/shared/src/prisma/migrations/20260127001311_init` instead of adding new migrations unless the user explicitly wants migration history preserved
+- Until the project reaches a working MVP, keep exactly one Prisma migration: `apps/shared/src/prisma/migrations/20260127001311_init`. Fold every schema change into it and reset development databases instead of adding incremental migrations.
 - For Prisma schema changes, run `pnpm.cmd reset` for a clean reset with seed data, or `pnpm.cmd --filter @repo/shared db:push` then rebuild shared for incremental sync
 
 ## Token Budget

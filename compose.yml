@@ -1,5 +1,5 @@
 services:
-  core:
+  app:
     build:
       context: .
       dockerfile: apps/core/Dockerfile
@@ -21,15 +21,5 @@ services:
       - type: bind
         source: ${APPDATA_PATH:?APPDATA_PATH is required}
         target: /data/appdata
-    expose:
-      - "3100"
-
-  web:
-    build:
-      context: .
-      dockerfile: apps/native/Dockerfile
-    restart: unless-stopped
-    depends_on:
-      - core
     ports:
-      - "${WEB_PORT:-80}:80"
+      - "${WEB_PORT:-80}:3100"

@@ -12,6 +12,9 @@ COPY . .
 
 RUN pnpm install --frozen-lockfile
 RUN pnpm build:core
+RUN pnpm --filter @repo/native export:web
+
+ENV WEB_DIST_PATH=/app/apps/native/dist
 
 EXPOSE 3100
 

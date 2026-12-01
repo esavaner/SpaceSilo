@@ -119,11 +119,29 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     if (!response.ok) {
       throw await createApiError(response);
     }
-    const result = (await response.json()) as AuthResponse;
+    await this.applyAuthResponse((await response.json()) as AuthResponse);
+  }
+
+  private async applyAuthResponse(result: AuthResponse) {
+    if (
+      typeof result?.accessToken !== 'string' ||
+      !result.accessToken ||
+      typeof result.refreshToken !== 'string' ||
+      !result.refreshToken ||
+      typeof result.user?.id !== 'string' ||
+      typeof result.user.email !== 'string' ||
+      typeof result.user.role !== 'string'
+    ) {
+      throw new Error('Invalid auth response');
+    }
     this.accessToken = result.accessToken;
     this.refreshToken = result.refreshToken;
     this.account = result.user;
     await this.saveRefreshToken(result.refreshToken);
+  }
+
+  public adoptAuthResponse(result: AuthResponse) {
+    return this.startLogin(() => this.applyAuthResponse(result));
   }
 
   public override async reconnect() {

@@ -10,6 +10,7 @@ import {
   SessionResponse,
   TokenClaims,
   TokenPayload,
+  type Prisma,
   type UserResponse,
 } from '@repo/shared';
 import { compare } from 'bcrypt';
@@ -45,14 +46,15 @@ export class AuthService {
     return new Date((Math.floor(now.getTime() / 1000) + REFRESH_LIFETIME_SECONDS) * 1000);
   }
 
-  private async createSession(
+  async createSession(
     { password: _password, ...user }: UserResponse & { password?: string },
-    deviceLabel?: string
+    deviceLabel?: string,
+    client: Pick<Prisma.TransactionClient, 'session'> = this.prisma
   ): Promise<AuthResponse> {
     const id = randomUUID();
     const now = new Date();
     const tokens = this.signTokens({ email: user.email, sub: user.id, role: user.role }, id, now);
-    await this.prisma.session.create({
+    await client.session.create({
       data: {
         id,
         userId: user.id,

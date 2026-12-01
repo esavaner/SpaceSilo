@@ -2,6 +2,8 @@ import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
+import { useRouter, useSegments } from 'expo-router';
+import { type ReactNode } from 'react';
 import 'react-native-reanimated';
 
 import '@/i18n';
@@ -10,10 +12,11 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { FilesProvider } from '@/providers/FilesProvider';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { UserProvider } from '@/providers/UserProvider';
-import { ServerProvider } from '@/providers/ServerProvider';
+import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
 import { ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/components';
 import { Toaster } from '@repo/shared/toast';
 import { storage } from '@/utils/storage';
+import { useBundledHome } from '@/lib/home';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -21,6 +24,31 @@ SplashScreen.preventAutoHideAsync();
 const THEME_MODE_KEY = 'themeMode';
 const savedThemeMode = storage.getSync(THEME_MODE_KEY);
 const initialThemeMode: ThemeMode = savedThemeMode === 'light' || savedThemeMode === 'dark' ? savedThemeMode : 'system';
+
+function BundledHomeGate({ children }: { children: ReactNode }) {
+  const router = useRouter();
+  const segments = useSegments();
+  const home = useBundledHome();
+  const { isLoading, restoreError, servers } = useServerContext();
+  const route = `/${segments.join('/')}`;
+  let destination: '/setup' | '/login' | undefined;
+
+  if (home && !isLoading) {
+    if (home.state === 'unconfigured') destination = '/setup';
+    else if (restoreError) destination = '/login';
+    else if (servers.length === 0) {
+      destination = '/login';
+    }
+  }
+
+  useEffect(() => {
+    if (destination && route !== destination) router.replace(destination);
+  }, [destination, route, router]);
+
+  if (home === undefined || isLoading) return null;
+  if (home === null || route === destination || !destination) return children;
+  return null;
+}
 
 function AppLayout() {
   const colors = useThemeColors();
@@ -33,23 +61,27 @@ function AppLayout() {
           <GestureHandlerRootView style={{ flex: 1 }}>
             <UserProvider>
               <ServerProvider>
-                <FilesProvider>
-                  <ModalProvider>
-                    <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
-                      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                      <Stack.Screen
-                        name="view/index"
-                        options={{
-                          headerTintColor: colors.text.default,
-                          headerStyle: { backgroundColor },
-                          navigationBarHidden: true,
-                        }}
-                      />
-                      <Stack.Screen name="+not-found" />
-                    </Stack>
-                    <Toaster />
-                  </ModalProvider>
-                </FilesProvider>
+                <BundledHomeGate>
+                  <FilesProvider>
+                    <ModalProvider>
+                      <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
+                        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                        <Stack.Screen name="setup" options={{ headerShown: false }} />
+                        <Stack.Screen name="login" options={{ headerShown: false }} />
+                        <Stack.Screen
+                          name="view/index"
+                          options={{
+                            headerTintColor: colors.text.default,
+                            headerStyle: { backgroundColor },
+                            navigationBarHidden: true,
+                          }}
+                        />
+                        <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+                      </Stack>
+                      <Toaster />
+                    </ModalProvider>
+                  </FilesProvider>
+                </BundledHomeGate>
               </ServerProvider>
             </UserProvider>
           </GestureHandlerRootView>

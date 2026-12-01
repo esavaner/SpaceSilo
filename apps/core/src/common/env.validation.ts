@@ -7,6 +7,7 @@ export type Environment = Readonly<{
   filesPath: string;
   storagePath: string;
   appDataPath: string;
+  webDistPath?: string;
   corsOrigins: readonly string[];
   rsyncBin: string;
   backupRsyncSshPort?: string;
@@ -47,6 +48,8 @@ export function validateEnvironment(env: Record<string, unknown>) {
     filesPath: env.FILES_PATH as string,
     storagePath: env.STORAGE_PATH as string,
     appDataPath: env.APPDATA_PATH as string,
+    webDistPath:
+      typeof env.WEB_DIST_PATH === 'string' && env.WEB_DIST_PATH.trim() ? env.WEB_DIST_PATH.trim() : undefined,
     corsOrigins: Object.freeze(parseCorsOrigins(env.CORS_ORIGINS)),
     rsyncBin: typeof env.RSYNC_BIN === 'string' && env.RSYNC_BIN.trim() ? env.RSYNC_BIN.trim() : 'rsync',
     backupRsyncSshPort:

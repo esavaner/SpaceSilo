@@ -31,6 +31,19 @@ export class RegisterRequest {
   groupId!: string;
 }
 
+export class SetupRequest {
+  @IsEmail()
+  email!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  password!: string;
+
+  @IsOptional()
+  @IsString()
+  name?: string;
+}
+
 export class RefreshRequest {
   @IsString()
   @IsNotEmpty()
