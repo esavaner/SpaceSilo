@@ -23,7 +23,16 @@ export class GroupsService {
       members: {
         include: {
           user: {
-            select: { id: true, email: true, name: true, role: true, createdAt: true, updatedAt: true, settings: true },
+            select: {
+              id: true,
+              email: true,
+              name: true,
+              color: true,
+              role: true,
+              createdAt: true,
+              updatedAt: true,
+              settings: true,
+            },
           },
         },
       },

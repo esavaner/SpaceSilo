@@ -800,6 +800,67 @@ describe('backend permissions', () => {
     ).resolves.toMatchObject({ user: { id: outsider.user.id } });
   });
 
+  it('supports /users/me profile color updates and verified password changes', async () => {
+    if (!authService) throw new Error('AuthService was not initialized');
+    const account = await register('profile-flow');
+
+    const profileRes = await request('/users/me', account.accessToken);
+    expect(profileRes.status).toBe(200);
+    expect(await profileRes.json()).toMatchObject({ id: account.user.id, email: account.user.email, color: null });
+
+    const invalidProfileRes = await request('/users/me', account.accessToken, 'PATCH', {
+      color: 'not-a-color',
+    });
+    expect(invalidProfileRes.status).toBe(400);
+
+    const updateRes = await request('/users/me', account.accessToken, 'PATCH', {
+      name: 'Profile Flow',
+      color: '#7c3aed',
+    });
+    expect(updateRes.status).toBe(200);
+    expect(await updateRes.json()).toMatchObject({
+      id: account.user.id,
+      name: 'Profile Flow',
+      color: '#7c3aed',
+    });
+
+    expect(
+      (
+        await request('/users/me', account.accessToken, 'PATCH', {
+          email: 'changed@example.test',
+        })
+      ).status
+    ).toBe(400);
+    expect(
+      (
+        await request('/users/me/password', account.accessToken, 'POST', {
+          currentPassword: 'incorrect',
+          newPassword: 'NewPassword1',
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request('/users/me/password', account.accessToken, 'POST', {
+          currentPassword: 'test-password',
+          newPassword: 'weak',
+        })
+      ).status
+    ).toBe(400);
+
+    const passwordRes = await request('/users/me/password', account.accessToken, 'POST', {
+      currentPassword: 'test-password',
+      newPassword: 'NewPassword1',
+    });
+    expect(passwordRes.status).toBe(204);
+    await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
+      status: 401,
+    });
+    await expect(authService.login({ email: account.user.email, password: 'NewPassword1' })).resolves.toMatchObject({
+      user: { id: account.user.id, color: '#7c3aed' },
+    });
+  });
+
   it('allows owner and admin to delete regular users while protecting owner and admin accounts', async () => {
     if (!prisma) throw new Error('Prisma was not initialized');
 

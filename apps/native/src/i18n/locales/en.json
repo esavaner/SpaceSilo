@@ -184,10 +184,28 @@
         "description": "Your account details on this server.",
         "name": "Name",
         "namePlaceholder": "Your name",
+        "color": "Profile color",
         "saved": "Profile updated",
         "saveFailed": "Could not update the profile",
         "loadFailed": "Could not load the profile",
-        "retry": "Retry"
+        "retry": "Retry",
+        "password": {
+          "title": "Change password",
+          "description": "Enter your current password and choose a new one.",
+          "current": "Current password",
+          "new": "New password",
+          "action": "Change password",
+          "changed": "Password changed",
+          "changeFailed": "Could not change the password",
+          "show": "Show password",
+          "hide": "Hide password",
+          "requirementsLabel": "Password requirements",
+          "requirements": {
+            "length": "8 or more characters",
+            "mixed-case": "Upper and lowercase letters",
+            "number": "At least one number"
+          }
+        }
       },
       "sessions": {
         "title": "Sessions",
@@ -825,6 +843,7 @@
       "ownerDeleteForbidden": "The server owner account cannot be deleted",
       "ownerRoleForbidden": "The owner role cannot be assigned or changed",
       "roleChangeForbidden": "Only the server owner can change user roles",
+      "currentPasswordInvalid": "Current password is incorrect",
       "selfCredentialsFlowRequired": "Email and password must be changed through account settings"
     }
   },

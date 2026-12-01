@@ -8,6 +8,7 @@ import {
   type AlbumSearchResponse,
   type AuthResponse,
   type BackupResponse,
+  type ChangePasswordRequest,
   type CopyFileRequest,
   type CreateAlbumRequest,
   type CreateBackupRequest,
@@ -43,6 +44,7 @@ import {
   type UpdateGroupRequest,
   type UpdateGroupMemberRequest,
   type UpdateNoteRequest,
+  type UpdateProfileRequest,
   type UpdateUserRequest,
   type UserResponse,
   type UserSearchResponse,
@@ -308,6 +310,11 @@ export class CoreApiClient extends ApiClient<UserResponse> {
 
   public readonly users = {
     findAll: () => this.get<UserResponse[]>(endpoints.users),
+    getMe: () => this.get<UserResponse>(`${endpoints.users}/me`),
+    updateMe: (dto: UpdateProfileRequest) =>
+      this.patch<UpdateProfileRequest, UserResponse>(`${endpoints.users}/me`, dto),
+    changePassword: (dto: ChangePasswordRequest) =>
+      this.post<ChangePasswordRequest, void>(`${endpoints.users}/me/password`, dto),
     findOne: (id: string) => this.get<UserResponse>(`${endpoints.users}/${id}`),
     update: (id: string, dto: UpdateUserRequest) =>
       this.patch<UpdateUserRequest, UserResponse>(`${endpoints.users}/${id}`, dto),

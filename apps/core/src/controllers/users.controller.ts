@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import {
+  ChangePasswordRequest,
   CreateUserRequest,
   type TokenPayload,
+  UpdateProfileRequest,
   UpdateUserRequest,
   type UserResponse,
   type UserSearchResponse,
@@ -29,6 +31,22 @@ export class UsersController {
   @Get('search/:query')
   search(@Param('query') query: string): Promise<UserSearchResponse[]> {
     return this.usersService.search(query);
+  }
+
+  @Get('me')
+  findMe(@User() caller: TokenPayload): Promise<UserResponse> {
+    return this.usersService.findMe(caller);
+  }
+
+  @Patch('me')
+  updateMe(@Body() dto: UpdateProfileRequest, @User() caller: TokenPayload): Promise<UserResponse> {
+    return this.usersService.updateMe(dto, caller);
+  }
+
+  @Post('me/password')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  changePassword(@Body() dto: ChangePasswordRequest, @User() caller: TokenPayload): Promise<void> {
+    return this.usersService.changePassword(dto, caller);
   }
 
   @Get(':id')

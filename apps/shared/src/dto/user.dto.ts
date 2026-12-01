@@ -1,4 +1,14 @@
-import { IsArray, IsDate, IsEmail, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import {
+  IsArray,
+  IsDate,
+  IsEmail,
+  IsEnum,
+  IsHexColor,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  IsStrongPassword,
+} from 'class-validator';
 
 import { Prisma, Role } from '../prisma/generated/client';
 
@@ -50,6 +60,34 @@ export class UpdateUserRequest {
   settings?: Prisma.InputJsonValue | null;
 }
 
+export class UpdateProfileRequest {
+  @IsOptional()
+  @IsString()
+  name?: string;
+
+  @IsOptional()
+  @IsString()
+  @IsHexColor()
+  color?: string | null;
+}
+
+export class ChangePasswordRequest {
+  @IsString()
+  @IsNotEmpty()
+  currentPassword!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @IsStrongPassword({
+    minLength: 8,
+    minLowercase: 1,
+    minUppercase: 1,
+    minNumbers: 1,
+    minSymbols: 0,
+  })
+  newPassword!: string;
+}
+
 /* ------------------------- Responses ------------------------- */
 
 export class UserSearchResponse {
@@ -74,6 +112,10 @@ export class UserResponse {
   @IsOptional()
   @IsString()
   name?: string | null;
+
+  @IsOptional()
+  @IsString()
+  color?: string | null;
 
   @IsEnum(Role)
   role!: Role;

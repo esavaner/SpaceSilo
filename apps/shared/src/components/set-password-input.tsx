@@ -19,11 +19,21 @@ const Item = styled.View`
 
 type Props = PasswordInputProps & {
   requirements?: PasswordRequirement[];
+  requirementsLabel?: string;
 };
 
 export const SetPasswordInput = forwardRef<TextInput, Props>(
   (
-    { requirements = defaultPasswordRequirements, value, defaultValue, onChangeText, error, style, ...inputProps },
+    {
+      requirements = defaultPasswordRequirements,
+      requirementsLabel = 'Password requirements',
+      value,
+      defaultValue,
+      onChangeText,
+      error,
+      style,
+      ...inputProps
+    },
     ref
   ) => {
     const [internalValue, setInternalValue] = useState(defaultValue ?? '');
@@ -48,13 +58,17 @@ export const SetPasswordInput = forwardRef<TextInput, Props>(
           }}
           {...inputProps}
         />
-        <RequirementList role="list" accessibilityLabel="Password requirements">
+        <RequirementList role="list" accessibilityLabel={requirementsLabel}>
           {requirementStatuses.map((requirement) => {
             const color = requirement.isMet ? colors.text.success : error ? colors.text.danger : colors.text.secondary;
 
             return (
               <Item key={requirement.id} role="listitem">
-                {requirement.isMet ? <Icon.Check size={16} color={color} aria-hidden /> : <Icon.Dot color={color} aria-hidden />}
+                {requirement.isMet ? (
+                  <Icon.Check size={16} color={color} aria-hidden />
+                ) : (
+                  <Icon.Dot color={color} aria-hidden />
+                )}
                 <Text.Caption color={color} style={{ flexShrink: 1 }}>
                   {requirement.label}
                 </Text.Caption>

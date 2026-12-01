@@ -1,6 +1,14 @@
 import { Injectable } from '@nestjs/common';
-import { CreateUserRequest, Prisma, type Role, type TokenPayload, UpdateUserRequest } from '@repo/shared';
-import { genSalt, hash } from 'bcrypt';
+import {
+  ChangePasswordRequest,
+  CreateUserRequest,
+  Prisma,
+  type Role,
+  type TokenPayload,
+  UpdateProfileRequest,
+  UpdateUserRequest,
+} from '@repo/shared';
+import { compare, genSalt, hash } from 'bcrypt';
 import { GroupsService } from './groups.service';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
@@ -12,6 +20,7 @@ export class UsersService {
     select: {
       id: true,
       name: true,
+      color: true,
       email: true,
       role: true,
       settings: true,
@@ -93,6 +102,10 @@ export class UsersService {
     });
   }
 
+  async findMe(caller: TokenPayload) {
+    return this.findOne(caller.sub, caller);
+  }
+
   async search(query: string) {
     return await this.prisma.user.findMany({
       where: {
@@ -169,6 +182,35 @@ export class UsersService {
         settings: settings === null ? Prisma.DbNull : settings,
       },
       ...this.options,
+    });
+  }
+
+  async updateMe(dto: UpdateProfileRequest, caller: TokenPayload) {
+    return this.prisma.user.update({
+      where: { id: caller.sub },
+      data: {
+        ...(dto.name !== undefined ? { name: dto.name } : {}),
+        ...(dto.color !== undefined ? { color: dto.color } : {}),
+      },
+      ...this.options,
+    });
+  }
+
+  async changePassword(dto: ChangePasswordRequest, caller: TokenPayload) {
+    const user = await this.prisma.user.findUnique({
+      where: { id: caller.sub },
+      select: { password: true },
+    });
+    if (!user) {
+      throw Err.NotFound('api.users.Err.NotFound');
+    }
+    if (!(await compare(dto.currentPassword, user.password))) {
+      throw Err.Forbidden('api.users.currentPasswordInvalid');
+    }
+
+    await this.prisma.user.update({
+      where: { id: caller.sub },
+      data: { password: await this.hashPassword(dto.newPassword) },
     });
   }
 

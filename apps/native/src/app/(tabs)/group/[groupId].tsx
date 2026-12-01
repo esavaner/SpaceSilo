@@ -26,7 +26,7 @@ import { useTranslation } from 'react-i18next';
 
 type AccessLevel = NonNullable<AddGroupMemberRequest['access']>;
 type GroupMemberWithUser = NonNullable<GroupResponse['members']>[number] & {
-  user: Pick<UserResponse, 'id' | 'email' | 'name'>;
+  user: Pick<UserResponse, 'id' | 'email' | 'name' | 'color'>;
 };
 
 type GroupDetail = Omit<GroupResponse, 'members'> & {

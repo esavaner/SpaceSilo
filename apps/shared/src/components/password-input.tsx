@@ -4,10 +4,22 @@ import { Icon } from '../assets/icons';
 import { TextInput } from 'react-native';
 import { useThemeColors } from '../config/theme';
 
-export type PasswordInputProps = Omit<InputProps, 'secureTextEntry' | 'icon' | 'iconComponent'>;
+export type PasswordInputProps = Omit<InputProps, 'secureTextEntry' | 'icon' | 'iconComponent'> & {
+  hidePasswordLabel?: string;
+  showPasswordLabel?: string;
+};
 
 export const PasswordInput = forwardRef<TextInput, PasswordInputProps>(
-  ({ disabled, autoComplete = 'current-password', ...inputProps }, ref) => {
+  (
+    {
+      disabled,
+      autoComplete = 'current-password',
+      hidePasswordLabel = 'Hide password',
+      showPasswordLabel = 'Show password',
+      ...inputProps
+    },
+    ref
+  ) => {
     const [isVisible, setIsVisible] = useState(false);
     const colors = useThemeColors();
     const VisibilityIcon = isVisible ? Icon.Eye : Icon.EyeOff;
@@ -26,7 +38,7 @@ export const PasswordInput = forwardRef<TextInput, PasswordInputProps>(
               event.stopPropagation();
               setIsVisible((prev) => !prev);
             }}
-            accessibilityLabel={isVisible ? 'Hide password' : 'Show password'}
+            accessibilityLabel={isVisible ? hidePasswordLabel : showPasswordLabel}
             aria-pressed={isVisible}
             disabled={disabled}
           >
