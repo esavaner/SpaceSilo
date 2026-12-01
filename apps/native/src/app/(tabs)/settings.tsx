@@ -1,154 +1,125 @@
-import { ApiError } from '@/api/_client';
 import { BaseLayout, BaseLayoutHeading } from '@/components/base-layout';
-import { tApiErr } from '@/i18n/translate';
-import { toast } from '@repo/shared/toast';
-import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { type SessionResponse } from '@repo/shared';
-import { Button, Text, theme } from '@repo/shared/components';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { serverIcons } from '@/constants/server-icons';
+import { AVAILABLE_LANGUAGES, resolveAppLanguage, setAppLanguage } from '@/i18n';
+import { useServerContext } from '@/providers/ServerProvider';
+import {
+  Button,
+  EmptyState,
+  Icon,
+  ListRow,
+  Select,
+  Text,
+  theme,
+  useThemeColors,
+  useThemeMode,
+  type ThemeMode,
+} from '@repo/shared/components';
+import Constants from 'expo-constants';
+import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Alert, Platform } from 'react-native';
 import styled from 'styled-components/native';
 
-const Panel = styled.View`
+const THEME_MODES: ThemeMode[] = ['system', 'light', 'dark'];
+
+const Section = styled.View`
   gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
-  border-radius: ${theme.radius[200]};
 `;
 
-const SessionCard = styled.View`
+const SectionHeader = styled.View`
   gap: ${theme.spacing[100]};
-  padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
-  border-radius: ${theme.radius[200]};
 `;
 
-const SessionActions = styled.View`
+const ServerList = styled.View`
+  gap: ${theme.spacing[200]};
+`;
+
+const SectionActions = styled.View`
   align-items: flex-start;
-  margin-top: ${theme.spacing[200]};
 `;
-
-function ServerSessions({ server }: { server: ServerConnectionWithClient }) {
-  const { t, i18n } = useTranslation();
-  const queryClient = useQueryClient();
-  const errorMessage = (error: unknown, fallback: string) =>
-    error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
-  const {
-    data: sessions,
-    isPending,
-    isError,
-    error,
-    refetch,
-  } = useQuery({
-    queryKey: ['sessions', server.id],
-    queryFn: () => server.client.auth.listSessions(),
-  });
-  const {
-    mutate: revoke,
-    isPending: isRevoking,
-    variables,
-  } = useMutation({
-    mutationFn: (session: SessionResponse) =>
-      session.isCurrent ? server.client.logout() : server.client.auth.revokeSession(session.id),
-    onSuccess: () => {
-      toast.success(t('settings.account.sessions.revoked'));
-      void queryClient.invalidateQueries({ queryKey: ['sessions'] });
-    },
-    onError: (mutationError) => toast.error(errorMessage(mutationError, 'settings.account.sessions.revokeFailed')),
-  });
-
-  const confirmRevoke = (session: SessionResponse) => {
-    const title = t('settings.account.sessions.confirmTitle');
-    const message = t(
-      session.isCurrent ? 'settings.account.sessions.confirmCurrent' : 'settings.account.sessions.confirmOther'
-    );
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(message)) revoke(session);
-      return;
-    }
-    Alert.alert(title, message, [
-      { text: t('common.actions.cancel'), style: 'cancel' },
-      { text: t('settings.account.sessions.revoke'), style: 'destructive', onPress: () => revoke(session) },
-    ]);
-  };
-
-  return (
-    <Panel>
-      <Text.H3>{server.label}</Text.H3>
-      {server.client.account?.email && (
-        <Text.S color={theme.colors.text.secondary}>{server.client.account.email}</Text.S>
-      )}
-      {isPending ? (
-        <Text.S>{t('common.status.loading')}</Text.S>
-      ) : isError ? (
-        <>
-          <Text.S>{errorMessage(error, 'settings.account.sessions.loadFailed')}</Text.S>
-          <SessionActions>
-            <Button variant="secondary" onPress={() => void refetch()}>
-              {t('settings.account.sessions.retry')}
-            </Button>
-          </SessionActions>
-        </>
-      ) : sessions.length === 0 ? (
-        <Text.S>{t('settings.account.sessions.empty')}</Text.S>
-      ) : (
-        sessions.map((session) => (
-          <SessionCard key={session.id}>
-            <Text.M>{session.deviceLabel || t('settings.account.sessions.unknownDevice')}</Text.M>
-            {session.isCurrent && <Text.S>{t('settings.account.sessions.current')}</Text.S>}
-            <Text.S color={theme.colors.text.secondary}>
-              {t('settings.account.sessions.created', {
-                date: new Date(session.createdAt).toLocaleString(i18n.language),
-              })}
-            </Text.S>
-            <Text.S color={theme.colors.text.secondary}>
-              {t('settings.account.sessions.lastUsed', {
-                date: new Date(session.lastUsedAt).toLocaleString(i18n.language),
-              })}
-            </Text.S>
-            <Text.S color={theme.colors.text.secondary}>
-              {t('settings.account.sessions.expires', {
-                date: new Date(session.expiresAt).toLocaleString(i18n.language),
-              })}
-            </Text.S>
-            <SessionActions>
-              <Button
-                variant="destructive"
-                onPress={() => confirmRevoke(session)}
-                disabled={isRevoking}
-                loading={isRevoking && variables?.id === session.id}
-              >
-                {t('settings.account.sessions.revoke')}
-              </Button>
-            </SessionActions>
-          </SessionCard>
-        ))
-      )}
-    </Panel>
-  );
-}
 
 export default function SettingsPage() {
-  const { t } = useTranslation();
-  const { servers } = useServerContext();
+  const { t, i18n } = useTranslation();
+  const colors = useThemeColors();
+  const { mode, setMode } = useThemeMode();
+  const { allServers } = useServerContext();
+
+  const serverStatus = (server: (typeof allServers)[number]) =>
+    server.disabled
+      ? t('connections.details.state.disabled')
+      : server.client.status === 'logged_in'
+        ? t('connections.details.state.connected')
+        : t('connections.details.state.disconnected');
 
   return (
     <BaseLayout
       header={
         <BaseLayoutHeading>
           <Text.H1>{t('settings.title')}</Text.H1>
+          <Text.M color={theme.colors.text.secondary}>{t('settings.subtitle')}</Text.M>
         </BaseLayoutHeading>
       }
     >
-      <Text.H2>{t('settings.account.title')}</Text.H2>
-      <Text.H3>{t('settings.account.sessions.title')}</Text.H3>
-      <Text.S color={theme.colors.text.secondary}>{t('settings.account.sessions.description')}</Text.S>
-      {servers.length === 0 ? (
-        <Text.S>{t('common.messages.noActiveServers')}</Text.S>
-      ) : (
-        servers.map((server) => <ServerSessions key={server.id} server={server} />)
-      )}
+      <Section>
+        <Text.H2>{t('settings.appearance.title')}</Text.H2>
+        <Select
+          label={t('settings.appearance.theme')}
+          options={THEME_MODES.map((value) => ({ value, label: t(`settings.appearance.modes.${value}`) }))}
+          value={mode}
+          onValueChange={(value) => setMode(value as ThemeMode)}
+        />
+      </Section>
+
+      <Section>
+        <Text.H2>{t('settings.language.title')}</Text.H2>
+        <Select
+          label={t('settings.language.label')}
+          options={AVAILABLE_LANGUAGES.map((value) => ({ value, label: t(`settings.language.names.${value}`) }))}
+          value={resolveAppLanguage(i18n.language)}
+          onValueChange={(value) => void setAppLanguage(resolveAppLanguage(value))}
+        />
+      </Section>
+
+      <Section>
+        <SectionHeader>
+          <Text.H2>{t('settings.servers.title')}</Text.H2>
+          <Text.S color={theme.colors.text.secondary}>{t('settings.servers.description')}</Text.S>
+        </SectionHeader>
+        {allServers.length === 0 ? (
+          <EmptyState
+            description={
+              <Text.S center color={theme.colors.text.secondary}>
+                {t('connections.messages.none')}
+              </Text.S>
+            }
+          />
+        ) : (
+          <ServerList>
+            {allServers.map((server) => (
+              <ListRow
+                key={server.id}
+                accessibilityRole="link"
+                leading={serverIcons[server.type]}
+                title={server.label}
+                description={`${server.baseUrl} · ${serverStatus(server)}`}
+                trailing={<Icon.ChevronRight color={colors.text.secondary} size={18} aria-hidden />}
+                onPress={() => router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })}
+              />
+            ))}
+          </ServerList>
+        )}
+        <SectionActions>
+          <Button variant="secondary" onPress={() => router.push('/connections')}>
+            {t('settings.servers.manage')}
+          </Button>
+        </SectionActions>
+      </Section>
+
+      <Section>
+        <Text.H2>{t('settings.about.title')}</Text.H2>
+        <Text.S color={theme.colors.text.secondary}>
+          {t('settings.about.version', { version: Constants.expoConfig?.version ?? '-' })}
+        </Text.S>
+      </Section>
     </BaseLayout>
   );
 }

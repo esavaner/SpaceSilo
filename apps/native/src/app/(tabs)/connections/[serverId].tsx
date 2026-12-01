@@ -2,6 +2,8 @@ import { type GalleryScanResponse, type GalleryStatsResponse } from '@repo/share
 import { Button, Input, Text, theme } from '@repo/shared/components';
 import { ApiError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
+import { ServerProfile } from '@/components/server-profile';
+import { ServerSessions } from '@/components/server-sessions';
 import { serverIcons } from '@/constants/server-icons';
 import { useValidators } from '@/hooks/useValidators';
 import { toast } from '@repo/shared/toast';
@@ -327,6 +329,13 @@ export default function ConnectionDetailsPage() {
           </>
         )}
       </ActionsPanel>
+
+      {server.client.status === 'logged_in' && (
+        <>
+          <ServerProfile server={server} />
+          <ServerSessions server={server} />
+        </>
+      )}
     </BaseLayout>
   );
 }

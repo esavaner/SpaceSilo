@@ -177,20 +177,19 @@
         "reconnected": "Connection restored",
         "reconnectFailed": "Could not restore this connection"
       },
-      "state": {
-        "connected": "Connected",
-        "disabled": "Disabled",
-        "disconnected": "Disconnected"
-      }
-    }
-  },
-  "settings": {
-    "title": "Settings",
-    "account": {
-      "title": "Account",
+      "profile": {
+        "title": "Profile",
+        "description": "Your account details on this server.",
+        "name": "Name",
+        "namePlaceholder": "Your name",
+        "saved": "Profile updated",
+        "saveFailed": "Could not update the profile",
+        "loadFailed": "Could not load the profile",
+        "retry": "Retry"
+      },
       "sessions": {
         "title": "Sessions",
-        "description": "Review and revoke sessions for your connected accounts.",
+        "description": "Devices signed in to your account on this server.",
         "unknownDevice": "Unknown device",
         "current": "This session",
         "created": "Signed in: {{date}}",
@@ -205,7 +204,42 @@
         "loadFailed": "Could not load sessions",
         "retry": "Retry",
         "empty": "No active sessions"
+      },
+      "state": {
+        "connected": "Connected",
+        "disabled": "Disabled",
+        "disconnected": "Disconnected"
       }
+    }
+  },
+  "settings": {
+    "title": "Settings",
+    "subtitle": "These preferences are saved on this device only.",
+    "appearance": {
+      "title": "Appearance",
+      "theme": "Theme",
+      "modes": {
+        "system": "Follow device",
+        "light": "Light",
+        "dark": "Dark"
+      }
+    },
+    "language": {
+      "title": "Language",
+      "label": "App language",
+      "names": {
+        "en": "English",
+        "pl": "Polski"
+      }
+    },
+    "servers": {
+      "title": "Server settings",
+      "description": "Profile, account and sessions for each server.",
+      "manage": "Manage connections"
+    },
+    "about": {
+      "title": "About",
+      "version": "App version: {{version}}"
     }
   },
   "files": {

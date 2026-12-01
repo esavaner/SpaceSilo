@@ -43,6 +43,7 @@ import {
   type UpdateGroupRequest,
   type UpdateGroupMemberRequest,
   type UpdateNoteRequest,
+  type UpdateUserRequest,
   type UserResponse,
   type UserSearchResponse,
   type FileSearchResponse,
@@ -290,6 +291,8 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   public readonly users = {
     findAll: () => this.get<UserResponse[]>(endpoints.users),
     findOne: (id: string) => this.get<UserResponse>(`${endpoints.users}/${id}`),
+    update: (id: string, dto: UpdateUserRequest) =>
+      this.patch<UpdateUserRequest, UserResponse>(`${endpoints.users}/${id}`, dto),
     search: (query: string) => this.get<UserSearchResponse[]>(`${endpoints.users}/search/${encodeURIComponent(query)}`),
   };
 
