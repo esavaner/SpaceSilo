@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { type FileSearchResponse } from '@repo/shared';
 import { useServerContext } from '@/providers/ServerProvider';
+import { useServerQueries } from './useServerQueries';
 
 export type FileSearchItem = FileSearchResponse & {
   serverId: string;
@@ -23,30 +23,19 @@ export const useFileSearch = () => {
     return () => clearTimeout(timeout);
   }, [normalizedInput]);
 
-  const { data, isLoading } = useQuery({
-    queryKey: ['file-search', query, servers.map((server) => server.id)],
-    queryFn: async (): Promise<FileSearchItem[]> => {
-      const responses = await Promise.all(
-        servers.map(async (server) => {
-          try {
-            const files = await server.client.files.search({ query });
-            return files.map((file) => ({ ...file, serverId: server.id }));
-          } catch {
-            return [];
-          }
-        })
-      );
-
-      return responses.flat();
-    },
-    enabled: Boolean(query) && servers.length > 0,
+  const { data, isLoading } = useServerQueries({
+    resource: 'file-search',
+    servers,
+    params: () => [query],
+    queryFn: (server) => server.client.files.search({ query }),
+    enabled: Boolean(query),
   });
 
   return {
     clearSearch: () => setInput(''),
     isSearching: Boolean(normalizedInput) && (normalizedInput !== query || isLoading),
     query: input,
-    results: normalizedInput === query ? (data ?? []) : [],
+    results: normalizedInput === query ? data : [],
     searchFiles: setInput,
   };
 };

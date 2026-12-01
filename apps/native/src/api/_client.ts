@@ -3,6 +3,8 @@ import { type ApiErrorResponse } from '@repo/shared';
 
 export const ServerType = { CORE: 'core', DROPBOX: 'dropbox', GOOGLE_DRIVE: 'googleDrive' } as const;
 
+const GET_TIMEOUT_MS = 15_000;
+
 export const ClientStatus = {
   LOGGED_OUT: 'logged_out',
   INITIALIZING: 'initializing',
@@ -169,19 +171,30 @@ export class ApiClient<TAccount = unknown> {
   }
 
   protected async rawRequest<Res>(path: string, config: RequestInit = {}, unparsed = false) {
+    // Hung JSON reads should fail (and surface as a per-server error) instead of loading forever.
+    const timeout =
+      config.method === 'GET' && !unparsed && !config.signal && typeof AbortController !== 'undefined'
+        ? new AbortController()
+        : undefined;
+    const timer = timeout ? setTimeout(() => timeout.abort(), GET_TIMEOUT_MS) : undefined;
     const doFetch = () =>
       fetch(this.buildApiUrl(path), {
         ...this.defaultConfig,
         ...config,
+        ...(timeout ? { signal: timeout.signal } : {}),
         headers: this.buildHeaders(config),
       });
-    const response = await doFetch();
-    if (!response.ok) {
-      throw await createApiError(response);
+    try {
+      const response = await doFetch();
+      if (!response.ok) {
+        throw await createApiError(response);
+      }
+      if (unparsed) return response as Res;
+      if (response.status === 204) return undefined as Res;
+      return (await response.json()) as Res;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    if (unparsed) return response as Res;
-    if (response.status === 204) return undefined as Res;
-    return response.json() as Promise<Res>;
   }
 
   private async request<Res>(path: string, config: RequestInit = {}, unparsed = false) {

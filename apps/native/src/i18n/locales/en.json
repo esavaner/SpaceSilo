@@ -17,6 +17,7 @@
       "ok": "OK",
       "remove": "Remove",
       "rename": "Rename",
+      "retry": "Retry",
       "save": "Save",
       "scan": "Scan",
       "select": "Select"
@@ -74,6 +75,7 @@
       "genericError": "Something went wrong",
       "noActiveServers": "No active server connections",
       "selectServerFirst": "Select a server first",
+      "serverLoadFailed": "Couldn't load data from {{server}}",
       "serverConnectionErr.NotFound": "Server connection {{serverId}} not found",
       "unknownGroup": "Unknown group"
     },

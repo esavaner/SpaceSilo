@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { type BackupResponse, type CreateBackupRequest, type UpdateBackupRequest } from '@repo/shared';
 import { Button, EmptyState, Icon, Input, Select, Text, theme, useThemeColors } from '@repo/shared/components';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
 import { ServerType } from '@/api/_client';
 import { tApiErr } from '@/i18n/translate';
 import { BaseLayout, BaseLayoutHeading } from '@/components/base-layout';
+import { ServerErrors } from '@/components/ServerErrors';
+import { useServerQueries } from '@/hooks/useServerQueries';
 import { toast } from '@repo/shared/toast';
 import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
 import { createId } from '@/utils/common';
@@ -63,7 +65,8 @@ const MediaOption = styled.Pressable<{ $selected: boolean }>`
   flex: 1;
   min-width: 140px;
   padding: ${theme.spacing[300]} ${theme.spacing[400]};
-  border: 1px solid ${({ $selected }) => ($selected ? theme.colors.border.primary.default : theme.colors.border.default)};
+  border: 1px solid
+    ${({ $selected }) => ($selected ? theme.colors.border.primary.default : theme.colors.border.default)};
   border-radius: ${theme.radius[300]};
   background-color: ${({ $selected }) => ($selected ? theme.colors.surface.medium : theme.colors.surface.weak)};
 `;
@@ -260,36 +263,25 @@ export default function BackupsPage() {
   const [copyNotes, setCopyNotes] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
-  const { data: backups = [], isLoading } = useQuery({
-    queryKey: ['backups', adminServers.map((server) => server.id)],
-    queryFn: async () => {
-      if (!adminServers.length) {
-        return [] as BackupListItem[];
-      }
-
-      const responses = await Promise.all(
-        adminServers.map(async (server) => {
-          try {
-            const data = await server.client.backups.findAll();
-            return data.map(
-              (backup) =>
-                ({
-                  ...backup,
-                  ownerServerId: server.id,
-                  ownerServerLabel: server.label,
-                  ownerServerBaseUrl: server.baseUrl,
-                }) satisfies BackupListItem
-            );
-          } catch {
-            return [] as BackupListItem[];
-          }
-        })
-      );
-
-      return responses.flat().sort(compareBackups);
-    },
-    enabled: adminServers.length > 0,
+  const {
+    data: backupItems,
+    isLoading,
+    errors: backupErrors,
+  } = useServerQueries({
+    resource: 'backups',
+    servers: adminServers,
+    queryFn: async (server) =>
+      (await server.client.backups.findAll()).map(
+        (backup) =>
+          ({
+            ...backup,
+            ownerServerId: server.id,
+            ownerServerLabel: server.label,
+            ownerServerBaseUrl: server.baseUrl,
+          }) satisfies BackupListItem
+      ),
   });
+  const backups = [...backupItems].sort(compareBackups);
 
   const outgoingBackups = backups.filter((backup) => backup.direction === 'outgoing');
   const incomingByPairId = new Map(
@@ -723,6 +715,7 @@ export default function BackupsPage() {
       <ListSection>
         <Text.H3>{t('backups.list.title')}</Text.H3>
         <SmallText>{t('backups.list.description')}</SmallText>
+        <ServerErrors errors={backupErrors} />
         {adminServers.length === 0 ? (
           <EmptyState
             center={false}

@@ -1,7 +1,7 @@
 import { useServerContext } from '@/providers/ServerProvider';
 import { type GroupResponse } from '@repo/shared';
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
+import { useServerQueries } from './useServerQueries';
 
 export type GroupListItem = GroupResponse & {
   serverId: string;
@@ -13,31 +13,16 @@ export const useGroupList = () => {
   const { servers } = useServerContext();
   const [excludedGroupKeys, setExcludedGroupKeys] = useState<string[]>([]);
 
-  const { data: groups, isLoading: isGroupsLoading } = useQuery({
-    queryKey: ['groups', servers.map((server) => server.id)],
-    queryFn: async () => {
-      if (!servers.length) {
-        return { data: [] };
-      }
-
-      const responses = await Promise.all(
-        servers.map(async (server) => {
-          try {
-            const groups = await server.client.groups.findUserGroups();
-            return groups.map((group) => ({ ...group, serverId: server.id }));
-          } catch {
-            return [];
-          }
-        })
-      );
-
-      return { data: responses.flat() };
-    },
-    enabled: servers.length > 0,
-    select: (data) => data.data,
+  const {
+    data: groupList,
+    isLoading: isGroupsLoading,
+    errors: groupErrors,
+  } = useServerQueries({
+    resource: 'groups',
+    servers,
+    queryFn: (server) => server.client.groups.findUserGroups(),
   });
 
-  const groupList = groups ?? [];
   const excludedGroupKeySet = new Set(excludedGroupKeys);
   const includedGroups = groupList.filter((group) => !excludedGroupKeySet.has(getGroupKey(group)));
   const groupsPersonal = groupList.filter((group) => group.personal);
@@ -45,14 +30,18 @@ export const useGroupList = () => {
   const isGroupIncluded = (group: Pick<GroupListItem, 'id' | 'serverId'>) =>
     !excludedGroupKeySet.has(getGroupKey(group));
 
+  const availableGroupKeys = groupList.map(getGroupKey).join('|');
+  const canPruneExcluded = !isGroupsLoading && groupErrors.length === 0;
+
   useEffect(() => {
-    const availableGroupKeys = new Set(groupList.map(getGroupKey));
+    if (!canPruneExcluded) return;
+    const available = new Set(availableGroupKeys.split('|'));
 
     setExcludedGroupKeys((current) => {
-      const next = current.filter((key) => availableGroupKeys.has(key));
+      const next = current.filter((key) => available.has(key));
       return next.length === current.length ? current : next;
     });
-  }, [groups]);
+  }, [availableGroupKeys, canPruneExcluded]);
 
   const handleIncludeAllGroups = () => setExcludedGroupKeys([]);
 
@@ -66,6 +55,7 @@ export const useGroupList = () => {
 
   return {
     groups: groupList,
+    groupErrors,
     groupsPersonal,
     groupsShared,
     includedGroups,

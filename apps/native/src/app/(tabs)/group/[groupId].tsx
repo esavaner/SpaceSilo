@@ -161,7 +161,7 @@ export default function SingleGroupPage() {
   const getServerById = (id?: string) => (id ? allServers.find((server) => server.id === id) : undefined);
 
   const { data: group, isLoading } = useQuery<GroupDetail | null>({
-    queryKey: ['groups', groupId, serverId],
+    queryKey: ['groups', serverId ?? null, 'detail', groupId],
     enabled: Boolean(groupId),
     queryFn: async () => {
       if (!groupId) {

@@ -1,6 +1,6 @@
 import { useServerContext } from '@/providers/ServerProvider';
 import { type NoteResponse } from '@repo/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useServerQueries } from './useServerQueries';
 
 export type NoteListItem = NoteResponse & {
   serverId: string;
@@ -25,32 +25,19 @@ const compareNotes = (left: NoteListItem, right: NoteListItem) => {
 export const useNoteList = () => {
   const { servers } = useServerContext();
 
-  const { data: notes, isLoading: isNotesLoading } = useQuery({
-    queryKey: ['notes', servers.map((server) => server.id)],
-    queryFn: async () => {
-      if (!servers.length) {
-        return { data: [] };
-      }
-
-      const responses = await Promise.all(
-        servers.map(async (server) => {
-          try {
-            const notes = await server.client.notes.findAll();
-            return notes.map((note) => ({ ...note, serverId: server.id }));
-          } catch {
-            return [];
-          }
-        })
-      );
-
-      return { data: responses.flat().sort(compareNotes) };
-    },
-    enabled: servers.length > 0,
-    select: (data) => data.data,
+  const {
+    data,
+    isLoading: isNotesLoading,
+    errors: noteErrors,
+  } = useServerQueries({
+    resource: 'notes',
+    servers,
+    queryFn: (server) => server.client.notes.findAll(),
   });
 
   return {
-    notes: notes ?? [],
+    notes: [...data].sort(compareNotes),
     isNotesLoading,
+    noteErrors,
   };
 };

@@ -1,9 +1,7 @@
-// import { Api } from '@/api/api';
-// import { FileEntity } from '@/api/generated';
-import { useQuery } from '@tanstack/react-query';
 import { compareAsc } from 'date-fns';
 import { useState } from 'react';
 import { useGroupList } from './useGroupList';
+import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileResponse } from '@repo/shared';
 
@@ -40,6 +38,7 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '' }: Props) =>
   const { servers } = useServerContext();
   const {
     groups,
+    groupErrors,
     groupsPersonal,
     groupsShared,
     handleToggleIncludedGroup,
@@ -53,45 +52,29 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '' }: Props) =>
 
   const getItemKey = (item: Pick<FileListItem, 'uri' | 'groupId' | 'serverId'>) =>
     `${item.serverId}:${item.groupId}:${item.uri}`;
-  const includedGroupKeys = includedGroups.map((group) => `${group.serverId}:${group.id}`);
+  const groupIdsByServer = new Map<string, string[]>();
+  for (const group of groups) {
+    groupIdsByServer.set(group.serverId, [...(groupIdsByServer.get(group.serverId) ?? []), group.id].sort());
+  }
 
-  const { data: f } = useQuery({
-    queryKey: ['files', currentPath, includedGroupKeys, servers.map((server) => server.id)],
-    queryFn: async () => {
-      if (!servers.length || !groups.length) {
-        return { data: [] };
-      }
-
-      const responses = await Promise.all(
-        servers.map(async (server) => {
-          try {
-            const request = {
-              items: includedGroups
-                .filter((group) => group.serverId === server.id)
-                .map((group) => ({ groupId: group.id, path: currentPath })),
-            };
-
-            if (!request.items.length) {
-              return [];
-            }
-
-            const files = await server.client.files.findAll(request);
-            return files.map((file) => ({ ...file, serverId: server.id }));
-          } catch {
-            return [];
-          }
-        })
-      );
-
-      return { data: responses.flat() };
-    },
-
-    enabled: !isGroupsLoading && servers.length > 0 && groups.length > 0,
-    select: (data) => data.data,
+  // All groups are fetched per server; the group filter is applied locally so toggling it needs no request.
+  const {
+    data: files,
+    isLoading: isFilesLoading,
+    errors: fileErrors,
+  } = useServerQueries({
+    resource: 'files',
+    servers,
+    params: (server) => [currentPath, groupIdsByServer.get(server.id) ?? []],
+    queryFn: (server) =>
+      server.client.files.findAll({
+        items: (groupIdsByServer.get(server.id) ?? []).map((groupId) => ({ groupId, path: currentPath })),
+      }),
+    enabled: (server) => Boolean(groupIdsByServer.get(server.id)?.length),
   });
 
-  const unsorted = f || [];
-  const items = unsorted
+  const items = files
+    .filter((file) => isGroupIncluded({ id: file.groupId, serverId: file.serverId }))
     .sort((a, b) => comparators[comparator.sort](a, b) * comparator.order)
     .sort((a, b) => {
       if (a.isDirectory && !b.isDirectory) return -comparator.order;
@@ -154,6 +137,11 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '' }: Props) =>
     comparator,
     currentPath,
     items,
+    isLoading: isGroupsLoading || isFilesLoading,
+    serverErrors: [
+      ...groupErrors,
+      ...fileErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
+    ],
     groups,
     groupsPersonal,
     groupsShared,

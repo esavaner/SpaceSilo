@@ -86,9 +86,8 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   const clearServerQueries = (serverId: string) => {
-    const referencesServer = (value: unknown): boolean =>
-      value === serverId || (Array.isArray(value) && value.some(referencesServer));
-    queryClient.removeQueries({ predicate: (query) => referencesServer(query.queryKey) });
+    // Server-backed query keys are `[resource, serverId, ...params]`.
+    queryClient.removeQueries({ predicate: (query) => query.queryKey[1] === serverId });
   };
 
   const onClientStatusChange = (serverId: string, client: CoreApiClient, status: ClientStatus) => {

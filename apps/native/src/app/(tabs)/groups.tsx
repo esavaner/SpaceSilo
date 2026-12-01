@@ -4,6 +4,7 @@ import styled from 'styled-components/native';
 import { Button, Icon, Input, Text, theme, useModal, useThemeColors } from '@repo/shared/components';
 import { GroupCreateModal } from '@/components/modals/GroupCreate.modal';
 import { GroupList } from '@/components/GroupList';
+import { ServerErrors } from '@/components/ServerErrors';
 import { useGroupList } from '@/hooks/useGroupList';
 import { GroupFilterDropdown, type GroupFilter } from '@/components/dropdowns/GroupFilter.dropdown';
 import { BaseLayout, BaseLayoutHeading, BaseLayoutHeadingRow } from '@/components/base-layout';
@@ -24,7 +25,7 @@ export default function GroupsPage() {
   const colors = useThemeColors();
   const { openModal } = useModal();
   const { servers } = useServerContext();
-  const { groups, isGroupsLoading } = useGroupList();
+  const { groups, groupErrors, isGroupsLoading } = useGroupList();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<GroupFilter>('all');
 
@@ -96,6 +97,8 @@ export default function GroupsPage() {
 
         <GroupFilterDropdown value={filter} onChange={setFilter} />
       </Filters>
+
+      <ServerErrors errors={groupErrors} />
 
       <GroupList
         groups={visibleGroups}

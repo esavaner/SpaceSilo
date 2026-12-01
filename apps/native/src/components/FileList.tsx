@@ -11,6 +11,7 @@ import { FileSortDropdown } from './dropdowns/FileSort.dropdown';
 import { FileFilterDropdown } from './dropdowns/FileFilter.dropdown';
 import { Checkbox, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/components';
 import { type FileListItem } from '@/hooks/useFileList';
+import { ServerErrors } from './ServerErrors';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 
@@ -139,7 +140,9 @@ export const FileList = () => {
     handleSort,
     hasSelectedAll,
     hasSelectedItems,
+    isLoading,
     selectedItems,
+    serverErrors,
   } = useFilesContext();
 
   const getIcon = (item: FileListItem) => {
@@ -173,7 +176,8 @@ export const FileList = () => {
       </Toolbar>
       <List keyboardShouldPersistTaps="handled">
         <ListContent>
-          {items.length === 0 && <EmptyState bordered={false} description={t('files.empty')} />}
+          <ServerErrors errors={serverErrors} />
+          {items.length === 0 && !isLoading && <EmptyState bordered={false} description={t('files.empty')} />}
           {items.map((item) => {
             const itemKey = `${item.serverId}:${item.groupId}:${item.uri}`;
             const isSelected = selectedItems.find((i) => i.uri === item.uri);

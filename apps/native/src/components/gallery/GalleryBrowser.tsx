@@ -12,20 +12,17 @@ import { toast } from '@repo/shared/toast';
 import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
-import { type FindGalleryImagesRequest, type GalleryImageResponse, type GalleryViewMode } from '@repo/shared';
+import { useGalleryFeed } from '@/hooks/useGalleryFeed';
+import { useGroupList } from '@/hooks/useGroupList';
+import { ServerErrors } from '@/components/ServerErrors';
+import { type GalleryImageResponse, type GalleryViewMode } from '@repo/shared';
 import { Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/components';
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Alert,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  Platform,
-  useWindowDimensions,
-} from 'react-native';
+import { Alert, NativeScrollEvent, NativeSyntheticEvent, Platform, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { GalleryLightbox } from './GalleryLightbox';
 
@@ -34,7 +31,8 @@ const AlbumSearchResult = styled.Pressable`
   align-items: center;
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
-  &:hover, &:active {
+  &:hover,
+  &:active {
     background-color: ${theme.colors.surface.stronger};
   }
 `;
@@ -72,22 +70,6 @@ type GalleryLightboxItem = {
   mediaId: string;
 };
 
-type ServerGalleryState = {
-  serverId: string;
-  skip: number;
-  hasMore: boolean;
-  buffer: GalleryItem[];
-};
-
-type GalleryPageParam = {
-  serverStates: ServerGalleryState[];
-};
-
-type GalleryBatchResponse = {
-  items: GalleryItem[];
-  nextPageParam?: GalleryPageParam;
-};
-
 type SelectedPhotoAction = 'trash' | 'restore' | 'delete-permanently';
 
 type AllTrashAction = 'restore-all' | 'delete-all';
@@ -99,27 +81,14 @@ type LabelledOption<T extends string> = {
   value: T;
 };
 
-type GalleryGroupFilterOption = {
-  key: string;
-  groupId: string;
-  label: string;
-  serverId: string;
-  serverLabel: string;
-};
-
-const GALLERY_BATCH_ROWS = 10;
 const LOAD_MORE_THRESHOLD_PX = 720;
 
 const getGalleryGroupFilterKey = (serverId: string, groupId: string) => `${serverId}:${groupId}`;
 
-const sortGalleryItems = (left: GalleryItem, right: GalleryItem) =>
-  +new Date(right.capturedAt ?? right.createdAt) - +new Date(left.capturedAt ?? left.createdAt) ||
-  right.id.localeCompare(left.id);
-
 const hydrateGalleryItem = (
   item: GalleryImageResponse,
   server: ServerConnectionWithClient,
-  headers?: Record<string, string>
+  headers: Record<string, string>
 ): GalleryItem[] => {
   const base = { ...item, serverId: server.id, baseUrl: server.baseUrl, label: server.label, headers };
 
@@ -138,105 +107,6 @@ const hydrateGalleryItem = (
         },
       ]
     : [];
-};
-
-const createInitialPageParam = (servers: ServerConnectionWithClient[]): GalleryPageParam => ({
-  serverStates: servers.map((server) => ({
-    serverId: server.id,
-    skip: 0,
-    hasMore: true,
-    buffer: [],
-  })),
-});
-
-const loadGalleryBatch = async ({
-  batchSize,
-  viewMode,
-  currentAlbum,
-  trash,
-  pageParam,
-  serversById,
-  excludedGroupIdsByServer,
-}: {
-  batchSize: number;
-  viewMode: GalleryViewMode;
-  currentAlbum: AlbumPathEntry | null;
-  trash: boolean;
-  pageParam: GalleryPageParam;
-  serversById: Map<string, ServerConnectionWithClient>;
-  excludedGroupIdsByServer: Map<string, string[]>;
-}): Promise<GalleryBatchResponse> => {
-  const hydratedStates = await Promise.all(
-    pageParam.serverStates.map(async (state) => {
-      const server = serversById.get(state.serverId);
-
-      if (!server) {
-        return {
-          ...state,
-          hasMore: false,
-          buffer: [],
-        };
-      }
-
-      let buffer = state.buffer;
-      let skip = state.skip;
-      let hasMore = state.hasMore;
-
-      while (hasMore && buffer.length < batchSize) {
-        const request: FindGalleryImagesRequest = {
-          skip,
-          take: batchSize - buffer.length,
-          viewMode,
-          parentAlbumId: trash ? undefined : currentAlbum?.id,
-          trash: trash ? true : undefined,
-          excludedGroupIds: excludedGroupIdsByServer.get(state.serverId),
-        };
-        const page = await server.client.gallery.findAll(request);
-
-        if (!page.items.length) {
-          hasMore = false;
-          break;
-        }
-
-        const headers = server.client.getAuthHeaders();
-        buffer = buffer.concat(page.items.flatMap((item) => hydrateGalleryItem(item, server, headers)));
-        skip = page.nextSkip ?? skip + page.items.length;
-        hasMore = page.hasMore;
-      }
-
-      return {
-        ...state,
-        skip,
-        hasMore,
-        buffer,
-      };
-    })
-  );
-
-  const items = hydratedStates
-    .flatMap((state) => state.buffer)
-    .sort(sortGalleryItems)
-    .slice(0, batchSize);
-
-  if (!items.length) {
-    return { items };
-  }
-
-  const consumedByServer = new Map<string, number>();
-  for (const item of items) {
-    consumedByServer.set(item.serverId, (consumedByServer.get(item.serverId) ?? 0) + 1);
-  }
-
-  const nextServerStates = hydratedStates.map((state) => ({
-    ...state,
-    buffer: state.buffer.slice(consumedByServer.get(state.serverId) ?? 0),
-  }));
-  const hasMore = nextServerStates.some((state) => state.hasMore || state.buffer.length > 0);
-
-  return {
-    items,
-    nextPageParam: hasMore ? { serverStates: nextServerStates } : undefined,
-  };
 };
 
 const groupGalleryItems = (
@@ -279,9 +149,14 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const [albumPath, setAlbumPath] = useState<AlbumPathEntry[]>([]);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null);
   const [selectedPhotoMap, setSelectedPhotoMap] = useState<Record<string, SelectedPhoto>>({});
-  const [galleryRevision, setGalleryRevision] = useState(0);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
-  const [excludedGroupKeys, setExcludedGroupKeys] = useState<string[]>([]);
+  const {
+    groups,
+    groupErrors,
+    includedGroups,
+    isGroupIncluded,
+    handleToggleIncludedGroup: toggleGroup,
+  } = useGroupList();
 
   const currentAlbum = isTrashMode || albumPath.length === 0 ? null : albumPath[albumPath.length - 1];
   const appLanguage = resolveAppLanguage(i18n.language);
@@ -384,48 +259,23 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const effectiveViewMode = isTrashMode ? 'photos-only' : viewMode;
   const scopedServers = currentAlbum ? servers.filter((server) => server.id === currentAlbum.serverId) : servers;
   const columnCount = width > 1280 ? 5 : width > 1024 ? 4 : width > 768 ? 3 : 2;
-  const batchSize = columnCount * GALLERY_BATCH_ROWS;
-  const initialPageParam = createInitialPageParam(scopedServers);
-  const scopedServersById = new Map(scopedServers.map((server) => [server.id, server]));
-  const { data: groupFilterOptions = [] } = useQuery({
-    queryKey: ['gallery-group-filter-options', servers.map((server) => server.id)],
-    queryFn: async (): Promise<GalleryGroupFilterOption[]> => {
-      const groupsByServer = await Promise.all(
-        servers.map(async (server) => {
-          try {
-            const groups = await server.client.groups.findUserGroups();
-            return groups.map((group) => ({
-              key: getGalleryGroupFilterKey(server.id, group.id),
-              groupId: group.id,
-              label: group.name,
-              serverId: server.id,
-              serverLabel: server.label,
-            }));
-          } catch {
-            return [];
-          }
-        })
-      );
-
-      return groupsByServer.flat();
-    },
-    enabled: servers.length > 0,
-  });
-  const excludedGroupKeySet = new Set(excludedGroupKeys);
+  const serversById = new Map(servers.map((server) => [server.id, server]));
+  const groupFilterOptions = groups.map((group) => ({
+    key: getGalleryGroupFilterKey(group.serverId, group.id),
+    label: group.name,
+    serverId: group.serverId,
+    serverLabel: serversById.get(group.serverId)?.label ?? t('common.messages.connectedServer'),
+  }));
   const excludedGroupIdsByServer = new Map<string, string[]>();
 
-  for (const group of groupFilterOptions) {
-    if (excludedGroupKeySet.has(group.key)) {
-      const excludedGroupIds = excludedGroupIdsByServer.get(group.serverId) ?? [];
-      excludedGroupIds.push(group.groupId);
-      excludedGroupIdsByServer.set(group.serverId, excludedGroupIds);
+  for (const group of groups) {
+    if (!isGroupIncluded(group)) {
+      excludedGroupIdsByServer.set(group.serverId, [...(excludedGroupIdsByServer.get(group.serverId) ?? []), group.id]);
     }
   }
 
-  const excludedGroupFilterKey = [...excludedGroupIdsByServer.entries()];
-  const includedGroupKeys = groupFilterOptions
-    .filter((group) => !excludedGroupKeySet.has(group.key))
-    .map((group) => group.key);
+  const excludedGroupFilterKey = JSON.stringify([...excludedGroupIdsByServer.entries()]);
+  const includedGroupKeys = includedGroups.map((group) => getGalleryGroupFilterKey(group.serverId, group.id));
 
   useEffect(() => {
     if (isTrashMode) {
@@ -444,35 +294,34 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   useEffect(() => {
     setSelectedPhotoMap({});
     setSelectedPhotoIndex(null);
-  }, [currentAlbum?.id, effectiveViewMode, isTrashMode, excludedGroupKeys]);
+  }, [currentAlbum?.id, effectiveViewMode, isTrashMode, excludedGroupFilterKey]);
 
-  const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isPending } = useInfiniteQuery({
-    queryKey: [
-      'gallery',
-      galleryRevision,
-      isTrashMode ? 'trash' : 'active',
-      scopedServers.map((server) => server.id),
-      currentAlbum?.serverId ?? null,
-      currentAlbum?.id ?? null,
-      effectiveViewMode,
-      excludedGroupFilterKey,
-    ],
-    initialPageParam,
-    queryFn: ({ pageParam }) =>
-      loadGalleryBatch({
-        batchSize,
-        viewMode: effectiveViewMode,
-        currentAlbum,
-        trash: isTrashMode,
-        pageParam: pageParam as GalleryPageParam,
-        serversById: scopedServersById,
-        excludedGroupIdsByServer,
-      }),
-    getNextPageParam: (lastPage) => lastPage.nextPageParam,
-    enabled: scopedServers.length > 0,
+  const {
+    items: feedItems,
+    errors: feedErrors,
+    hasMore: hasMorePhotos,
+    isPending,
+    isLoadingMore,
+    loadMore,
+  } = useGalleryFeed({
+    servers: scopedServers,
+    getRequest: (server) => ({
+      viewMode: effectiveViewMode,
+      parentAlbumId: isTrashMode ? undefined : currentAlbum?.id,
+      trash: isTrashMode ? true : undefined,
+      excludedGroupIds: excludedGroupIdsByServer.get(server.id),
+    }),
   });
 
-  const galleryItems = data?.pages.flatMap((page) => page.items) ?? [];
+  // Auth headers are attached at render time so thumbnails keep working after a token rotation.
+  const galleryItems = feedItems.flatMap((item) => {
+    const server = serversById.get(item.serverId);
+    return server ? hydrateGalleryItem(item, server, server.client.getAuthHeaders()) : [];
+  });
+  const serverErrors = [
+    ...groupErrors,
+    ...feedErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
+  ];
   const photos = galleryItems.filter((item): item is GalleryPhotoItem => item.type === 'photo');
   const selectedPhotos = Object.values(selectedPhotoMap);
   const selectedPhotoKeys = new Set(Object.keys(selectedPhotoMap));
@@ -485,7 +334,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const selectedServerIds = new Set(selectedPhotos.map((photo) => photo.serverId));
   const selectedServer = selectedServerIds.size === 1 ? (selectedPhotoGroups[0]?.server ?? null) : null;
   const isSelectionMode = selectedPhotos.length > 0;
-  const hasMorePhotos = Boolean(hasNextPage);
   const galleryGroups = groupGalleryItems(galleryItems, effectiveGroupBy, groupFormatters);
   const lightboxImages: GalleryLightboxItem[] = photos
     .filter((item) => item.displayable !== false)
@@ -499,7 +347,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const photoIndexByKey = new Map(lightboxImages.map((item, index) => [item.key, index]));
 
   const refreshGalleryQueries = () => {
-    setGalleryRevision((current) => current + 1);
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
     // The server page stays mounted in the tab navigator, so it won't refetch on its own.
     void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
@@ -524,9 +371,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   };
 
   const handleToggleIncludedGroup = (groupKey: string) => {
-    setExcludedGroupKeys((current) =>
-      current.includes(groupKey) ? current.filter((key) => key !== groupKey) : [...current, groupKey]
-    );
+    const group = groups.find((item) => getGalleryGroupFilterKey(item.serverId, item.id) === groupKey);
+    if (group) toggleGroup(group);
   };
 
   const handleOpenAlbum = (item: GalleryAlbumItem) => {
@@ -567,10 +413,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   };
 
   const albumSearchOptions = albumSearchResults.map((album) => (
-    <AlbumSearchResult
-      key={`${album.serverId}:${album.id}`}
-      onPress={() => handleSearchAlbumSelect(album)}
-    >
+    <AlbumSearchResult key={`${album.serverId}:${album.id}`} onPress={() => handleSearchAlbumSelect(album)}>
       <Icon.Folder color={colors.text.brand} size={18} aria-hidden />
       <AlbumSearchDetails>
         <Text numberOfLines={1}>{album.name}</Text>
@@ -749,8 +592,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     if (hasMorePhotos) {
       const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-      if (distanceFromBottom <= LOAD_MORE_THRESHOLD_PX && !isFetchingNextPage) {
-        fetchNextPage();
+      if (distanceFromBottom <= LOAD_MORE_THRESHOLD_PX) {
+        loadMore();
       }
     }
   };
@@ -851,6 +694,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         <input ref={uploadInputRef} type="file" multiple onChange={handleFileInputChange} style={{ display: 'none' }} />
       ) : null}
 
+      <ServerErrors errors={serverErrors} />
+
       {isPending ? <Text color={theme.colors.text.secondary}>{t('gallery.loading')}</Text> : null}
       {!isPending && galleryItems.length === 0 ? (
         <Text color={theme.colors.text.secondary}>
@@ -873,12 +718,12 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         onTogglePhotoSelection={handleTogglePhotoSelection}
       />
 
-      {!isPending && hasMorePhotos && !isFetchingNextPage ? (
+      {!isPending && hasMorePhotos && !isLoadingMore ? (
         <Text center color={theme.colors.text.secondary}>
           {t('gallery.scrollToLoadMore')}
         </Text>
       ) : null}
-      {isFetchingNextPage ? (
+      {isLoadingMore ? (
         <Text center color={theme.colors.text.secondary}>
           {t('gallery.loadingMore')}
         </Text>

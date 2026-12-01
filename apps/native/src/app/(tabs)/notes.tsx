@@ -6,6 +6,7 @@ import { IncludedGroupsDropdown, type IncludedGroupOption } from '@/components/d
 import { NoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
+import { ServerErrors } from '@/components/ServerErrors';
 import { type GroupListItem, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -130,8 +131,12 @@ export default function NotesPage() {
   const { width } = useWindowDimensions();
   const { openModal } = useModal();
   const { allServers, servers } = useServerContext();
-  const { notes, isNotesLoading } = useNoteList();
-  const { groups, includedGroups, isGroupsLoading, handleToggleIncludedGroup } = useGroupList();
+  const { notes, isNotesLoading, noteErrors } = useNoteList();
+  const { groups, groupErrors, includedGroups, isGroupsLoading, handleToggleIncludedGroup } = useGroupList();
+  const serverErrors = [
+    ...groupErrors,
+    ...noteErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
+  ];
   const [query, setQuery] = useState('');
 
   const groupLookup = new Map(groups.map((group) => [getGroupLookupKey(group), group]));
@@ -242,6 +247,8 @@ export default function NotesPage() {
           />
         </FilterRow>
       </FiltersPanel>
+
+      <ServerErrors errors={serverErrors} />
 
       {servers.length === 0 ? (
         <EmptyState

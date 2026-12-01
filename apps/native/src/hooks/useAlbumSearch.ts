@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { type AlbumSearchResponse } from '@repo/shared';
 import { useServerContext } from '@/providers/ServerProvider';
+import { useServerQueries } from './useServerQueries';
 
 export type AlbumSearchItem = AlbumSearchResponse & {
   serverId: string;
@@ -24,29 +24,19 @@ export const useAlbumSearch = () => {
     return () => clearTimeout(timeout);
   }, [normalizedInput]);
 
-  const { data } = useQuery({
-    queryKey: ['album-search', query, servers.map((server) => server.id)],
-    queryFn: async (): Promise<AlbumSearchItem[]> => {
-      const responses = await Promise.all(
-        servers.map(async (server) => {
-          try {
-            const albums = await server.client.album.search(query);
-            return albums.map((album) => ({ ...album, serverId: server.id, label: server.label }));
-          } catch {
-            return [];
-          }
-        })
-      );
-
-      return responses.flat();
-    },
-    enabled: Boolean(query) && servers.length > 0,
+  const { data } = useServerQueries({
+    resource: 'album-search',
+    servers,
+    params: () => [query],
+    queryFn: async (server) =>
+      (await server.client.album.search(query)).map((album) => ({ ...album, label: server.label })),
+    enabled: Boolean(query),
   });
 
   return {
     clearSearch: () => setInput(''),
     query: input,
-    results: normalizedInput === query ? (data ?? []) : [],
+    results: normalizedInput === query ? data : [],
     searchAlbums: setInput,
   };
 };
