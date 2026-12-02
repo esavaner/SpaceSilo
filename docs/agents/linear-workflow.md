@@ -1,51 +1,52 @@
-# How we work in Linear
+# Working with Linear
 
-This is the repo copy of the Linear document "Agent Guide — How we work in Linear". If the two disagree, update both.
+This repository is the canonical source for Linear workflow and engineering rules. The Linear document `Agent Guide — How we work in Linear` links here instead of duplicating this file.
 
-SpaceSilo is a personal learning project. There are no sprints, cycles, or milestones. Work is pulled from the backlog by priority.
+## Ownership
+
+| Source | Owns |
+|---|---|
+| Linear **SpaceSilo — Product Overview** | Product vision, principles, glossary, feature map, definition of done |
+| Linear **project** | Feature specification and status |
+| Linear **issue** | One implementation story and its acceptance criteria |
+| Repository `AGENTS.md` | Engineering commands, architecture entry points, localization, validation |
+| This file | Issue hierarchy, labels, states, templates, and agent workflow |
+
+Engineering details belong in the repository because they change with the code.
 
 ## Hierarchy
 
-| Level | Linear object | Purpose |
-|---|---|---|
-| Product | Team document **"SpaceSilo — Product Overview"** | Vision, principles, architecture, glossary, feature map, product-level definition of done |
-| Feature (epic) | **Project**, for example *Files*, *Gallery*, *Backups* | The feature spec in the project description: goal, concepts, API, client, rules, status, known gaps |
-| Story / task | **Issue** `SPA-<n>` inside a project | One user-visible capability, **full stack** (shared + backend + client) |
-| Sub-task | **Sub-issue** (rare) | Only when a story is too big for one PR |
+SpaceSilo uses workspace `space-silo`, team **Space silo**, and key `SPA`. There are no sprints, cycles, or milestones.
 
-Workspace: `space-silo`, team **Space silo**, key **SPA**.
+- **Project:** one feature area such as Files, Gallery, or Backups.
+- **Issue (`SPA-<n>`):** one user-visible capability, covering every layer it needs.
+- **Sub-issue:** use only when a story is too large for one PR.
 
-Projects:
-- Platform & DevEx
-- Auth & Users
-- Server Connections
-- Shared UI Library
-- App Shell, Dashboard & Settings
-- Files
-- Viewer & Previews
-- Gallery
-- Groups & Sharing
-- Notes
-- Backups
-- Mobile Device Sync
-- TV App
+Work is ordered by priority and `blocked by` relations. Do not start an issue whose blockers are not **Done**.
 
-## Labels
+## Labels and states
 
-- **Type:** `Feature`, `Improvement`, `Bug`, `Tech debt`, `Security`, `Idea`. `Idea` means not committed yet, so discuss it before you build it.
-- **Layer** (multi-select group): `Backend` (`apps/core`), `Client` (`apps/native`, web and mobile), `Shared` (`apps/shared` DTOs, Prisma, and components), `Infra` (Docker, CI, tooling).
+Type labels: `Feature`, `Improvement`, `Bug`, `Tech debt`, `Security`, `Idea`.
 
-## Status flow
+Layer labels: `Backend`, `Client`, `Shared`, `Infra`. Apply every affected layer.
 
-`Backlog` → `Todo` → `In Progress` → `In Review` → `Done` (or `Canceled` / `Duplicate`)
+State flow:
 
-- **Backlog:** specified but not planned next.
-- **Todo:** next up. Pick from here first, by priority (Urgent > High > Medium > Low).
-- **In Progress:** an agent or the user is working on it.
-- **In Review:** the implementation is finished and waiting for the user's manual check. Only the user moves an issue to Done.
-- Done issues keep their spec as documentation of current behavior.
+`Backlog` → `Todo` → `In Progress` → `In Review` → `Done`
 
-Dependencies use Linear's **blocked by** relations. Don't start an issue whose blockers aren't done.
+Use `Canceled` or `Duplicate` when applicable. **In Review** means implementation is complete and waiting for the user's manual device/web check. Only the user moves an issue to **Done**.
+
+## Agent workflow
+
+1. Read the Product Overview once per session, then the issue's project, issue, and blockers.
+2. If the issue is `Todo` or otherwise ready, move it to **In Progress**.
+3. Use the Linear branch name when the user requests a branch, and mention `SPA-<n>` in commits and PRs.
+4. Implement according to `AGENTS.md`; use shared → backend → client order when all are affected.
+5. Validate the affected packages and add focused tests for backend behavior.
+6. Tick completed acceptance criteria.
+7. Comment with what changed, deviations or omissions, and what the user should test manually.
+8. Move the issue to **In Review**.
+9. If the specification is wrong, update the issue/project. Put separate follow-up work in a new linked Backlog issue.
 
 ## Issue template
 
@@ -55,34 +56,27 @@ As a <role>, I want <capability>, so that <benefit>.
 
 ## Acceptance criteria
 - [ ] Observable, testable outcome
-- [ ] ...
 
 ## Implementation
-**Shared:** DTOs / Prisma changes
-**Backend:** endpoints, services, guards
-**Client:** screens, hooks, API client, i18n keys
+**Shared:** DTO, Prisma, or component changes
+**Backend:** endpoint, service, guard, or test changes
+**Client:** screen, hook, API client, and i18n changes
 
 ## Edge cases
 - ...
 
 ## Code pointers
-`path/to/file.ts:line`
+- `path/to/file.ts:line`
 
 ## Out of scope
 - ...
 ```
 
-For **Done** issues, replace "Acceptance criteria" with **Behavior**, which describes what the code does today.
+Keep only sections that add information. Done issues replace acceptance criteria with **Behavior**, describing current code truth.
 
-Keep sections short. Include only the ones that add information.
+When creating an issue:
 
-## Agent workflow
-
-1. Read the Product Overview, then the issue's project, then the issue and its blockers.
-2. Move the issue to **In Progress**.
-3. Implement it following [AGENTS.md](../../AGENTS.md) (and [shared-components.md](shared-components.md) for UI primitives). Order: shared → backend → client.
-4. Validate with lint, typecheck, and build per AGENTS.md. Add backend tests once the test harness exists.
-5. Tick the acceptance criteria in the issue. Add a comment with the summary, any deviations, and a manual test checklist for the user.
-6. Move the issue to **In Review**.
-7. New work you discover becomes a new **Backlog** issue in the right project, using the template above. Don't expand scope silently.
-8. If the spec turns out to be wrong or outdated, update the issue or project description as part of the work.
+- Use an imperative title, such as `Move files between folders`.
+- Set its project, type label, and all affected layer labels.
+- Link blockers and related issues explicitly.
+- Keep one user-visible capability per issue unless a separate layer can ship independently.

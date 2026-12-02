@@ -1,11 +1,5 @@
-﻿# SpaceSilo Copilot Instructions
+# SpaceSilo Copilot instructions
 
-The full agent guide lives in [AGENTS.md](../AGENTS.md) at the repo root. Read it first. It covers the layout, validated commands, change guidance, the token budget, localization, and where specs live (Linear).
+Read and follow [AGENTS.md](../AGENTS.md). This file is only a pointer, not a second guide. If `AGENTS.md` is already in the prompt, reuse that copy instead of rereading it.
 
-Must-knows if you only read this file:
-
-- Specs and tasks live in Linear (team **SPA**). Read the issue, then its project, then the "SpaceSilo — Product Overview" doc. The workflow is described in [docs/agents/linear-workflow.md](../docs/agents/linear-workflow.md).
-- Shared UI component rules are in [docs/agents/shared-components.md](../docs/agents/shared-components.md).
-- On Windows PowerShell, use `pnpm.cmd`.
-- Don't start dev servers or browsers unless asked. The user tests manually.
-- Every user-facing string goes through i18n. Add English keys only, in `apps/native/src/i18n/locales/en.json`.
+For task scope and status changes, follow [docs/agents/linear-workflow.md](../docs/agents/linear-workflow.md). Product, project, and issue specifications live in Linear; engineering rules and operational commands live in this repository.
