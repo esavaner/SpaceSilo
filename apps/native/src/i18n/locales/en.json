@@ -153,11 +153,13 @@
       },
       "messages": {
         "Err.NotFound": "Server connection not found.",
-        "resetAndScanDescription": "This will remove all indexed images and rebuild the index from the server storage. Albums will remain, but their image assignments will be cleared.",
+        "resetAndScanDescription": "This will permanently remove every gallery index record and album, then rebuild the index from server storage. Original files are not deleted.",
         "resetAndScanFailed": "Reset and rescan failed",
         "resetAndScanSuccess": "Reset image index and scanned {{scanned}} images",
         "resetAndScanTitle": "Reset image index?",
         "scanFailed": "Scan failed",
+        "scanItemsFailed": "Scan could not index {{pathCount}} paths",
+        "scanSkipped": "Scan skipped {{pathCount}} reserved or unknown storage roots",
         "scanSuccess": "Scanned {{scanned}} images, added {{added}} new",
         "statsUnavailable": "This server must be enabled and logged in before stats and scanning are available."
       },
@@ -483,6 +485,7 @@
     "selectionCount": "{{photoCount}} selected",
     "selected": "Selected",
     "singleServerRequired": "Album actions require photos from a single server.",
+    "singleGroupRequired": "Select writable photos from a single group to use album actions.",
     "title": "Gallery",
     "trash": "Trash",
     "actions": {
@@ -542,6 +545,7 @@
         "type": "Type",
         "size": "Size",
         "path": "Path",
+        "group": "Group",
         "checksum": "Checksum (SHA-256)",
         "added": "Added",
         "captured": "Captured",
@@ -558,7 +562,7 @@
       }
     },
     "confirmations": {
-      "deleteAllMessage": "Permanently delete every trashed photo across connected servers? This cannot be undone.",
+      "deleteAllMessage": "Permanently delete trashed photos in included groups where you have delete access? This cannot be undone.",
       "deleteAllTitle": "Delete everything permanently",
       "deletePermanentMessage": "Permanently delete {{photoCount}}? This cannot be undone.",
       "deletePermanentTitle": "Delete permanently"
@@ -587,8 +591,17 @@
     },
     "errors": {
       "addToAlbumDifferentServer": "Select photos from a single server to add them to an album",
+      "addToAlbumDifferentGroup": "Select writable photos from a single group to add them to an album",
       "createAlbumDifferentServer": "Select photos from a single server to create an album from them",
+      "createAlbumDifferentGroup": "Select writable photos from a single group to create an album",
       "noActiveServers": "No active server connections"
+    },
+    "uploadModal": {
+      "title": "Upload photos",
+      "description": "Choose which group will own the uploaded photos. Personal is selected by default.",
+      "selectGroup": "Select a group",
+      "chooseFiles": "Choose files",
+      "noWritableGroups": "No group is available for uploads"
     },
     "albumModal": {
       "createTitle": "Create album",
@@ -599,6 +612,9 @@
       "createSubalbumDescription": "New album inside {{name}}",
       "subalbumCreated": "Subalbum created",
       "selectServer": "Select a server",
+      "selectGroup": "Select a group",
+      "groupRequired": "Select a writable group",
+      "noWritableGroups": "No writable group is available for this selection",
       "subalbumName": "Subalbum name",
       "topLevelAlbum": "Top level album",
       "noParent": "No parent",
@@ -758,6 +774,7 @@
   "api": {
     "albums": {
       "cycle": "Album nesting would create a cycle",
+      "groupMismatch": "Album and media groups must match",
       "groupsMissing": "One or more groups do not exist",
       "Err.NotFound": "Album not found",
       "parentErr.NotFound": "Parent album not found",
@@ -834,6 +851,7 @@
     "photos": {
       "duplicate": "Photo already exists",
       "fileRequired": "File is required",
+      "invalidPath": "Invalid or unsafe photo path",
       "Err.NotFound": "Photo not found",
       "photosMissing": "One or more photos do not exist",
       "thumbnailErr.NotFound": "Thumbnail not found"

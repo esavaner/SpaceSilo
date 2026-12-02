@@ -1,4 +1,6 @@
 import { prisma } from './prisma';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const DEV_USER = {
   id: 'cmac7w7z90000filipseeduser0',
@@ -44,6 +46,12 @@ async function main() {
       personal: true,
     },
   });
+
+  await Promise.all(
+    [process.env.FILES_PATH, process.env.STORAGE_PATH]
+      .filter((rootPath): rootPath is string => Boolean(rootPath))
+      .map((rootPath) => mkdir(join(rootPath, DEV_USER.groupId), { recursive: true }))
+  );
 
   await prisma.instanceSettings.upsert({
     where: { id: 1 },

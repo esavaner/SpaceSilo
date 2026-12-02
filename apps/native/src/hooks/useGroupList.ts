@@ -1,13 +1,27 @@
 import { useServerContext } from '@/providers/ServerProvider';
-import { type GroupResponse } from '@repo/shared';
+import { GroupAccessLevel, type GroupResponse, type UserResponse } from '@repo/shared';
 import { useEffect, useState } from 'react';
 import { useServerQueries } from './useServerQueries';
 
 export type GroupListItem = GroupResponse & {
   serverId: string;
+  access: GroupAccessLevel | 'owner';
 };
 
 const getGroupKey = (group: Pick<GroupListItem, 'id' | 'serverId'>) => `${group.serverId}:${group.id}`;
+
+const getGroupAccess = (group: GroupResponse, account: UserResponse | undefined): GroupListItem['access'] => {
+  if (account?.role === 'owner' || account?.role === 'admin' || group.ownerId === account?.id) {
+    return 'owner';
+  }
+
+  return group.members?.find((member) => member.userId === account?.id)?.access ?? GroupAccessLevel.read;
+};
+
+export const canEditGroup = (group: Pick<GroupListItem, 'access'>) => group.access !== GroupAccessLevel.read;
+
+export const canAdminGroup = (group: Pick<GroupListItem, 'access'>) =>
+  group.access === GroupAccessLevel.admin || group.access === 'owner';
 
 export const useGroupList = () => {
   const { servers } = useServerContext();
@@ -20,7 +34,17 @@ export const useGroupList = () => {
   } = useServerQueries({
     resource: 'groups',
     servers,
-    queryFn: (server) => server.client.groups.findUserGroups(),
+    queryFn: async (server) => {
+      const account = server.client.account;
+      const groups =
+        account?.role === 'owner' || account?.role === 'admin'
+          ? await server.client.groups.findAll()
+          : await server.client.groups.findUserGroups();
+      return groups.map((group) => ({
+        ...group,
+        access: getGroupAccess(group, account),
+      }));
+    },
   });
 
   const excludedGroupKeySet = new Set(excludedGroupKeys);

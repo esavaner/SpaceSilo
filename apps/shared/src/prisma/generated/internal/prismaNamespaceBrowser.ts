@@ -166,7 +166,8 @@ export const MediaScalarFieldEnum = {
   createdAt: 'createdAt',
   updatedAt: 'updatedAt',
   deletedAt: 'deletedAt',
-  ownerId: 'ownerId'
+  ownerId: 'ownerId',
+  groupId: 'groupId'
 } as const
 
 export type MediaScalarFieldEnum = (typeof MediaScalarFieldEnum)[keyof typeof MediaScalarFieldEnum]
@@ -194,6 +195,7 @@ export const AlbumScalarFieldEnum = {
   updatedAt: 'updatedAt',
   deletedAt: 'deletedAt',
   ownerId: 'ownerId',
+  groupId: 'groupId',
   parentId: 'parentId'
 } as const
 

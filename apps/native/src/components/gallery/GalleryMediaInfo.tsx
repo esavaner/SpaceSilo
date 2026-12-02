@@ -121,6 +121,7 @@ export function GalleryMediaInfo({ serverId, mediaId, onClose }: GalleryMediaInf
   const rows: DetailRowProps[] = [];
   if (info && selectedFile) {
     rows.push(
+      { label: t('gallery.info.labels.group'), value: info.groupName },
       { label: t('gallery.info.labels.name'), value: selectedFile.originalName },
       {
         label: t('gallery.info.labels.type'),

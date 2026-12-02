@@ -3,6 +3,7 @@ import { Err } from '@/common/api-message';
 import { GalleryService } from '@/services/gallery.service';
 import { User } from '@/decorators/user.decorator';
 import { FindGalleryImagesRequest, type TokenPayload } from '@repo/shared';
+import { Roles } from '@/decorators/roles.decorator';
 
 const parseOptionalBooleanQuery = (value: unknown) => {
   if (value === undefined) {
@@ -47,11 +48,13 @@ export class GalleryController {
   }
 
   @Post('scan')
+  @Roles('admin', 'owner')
   scan(@User() user: TokenPayload) {
     return this.galleryService.scan(user);
   }
 
   @Post('reset-and-scan')
+  @Roles('admin', 'owner')
   resetAndScan(@User() user: TokenPayload) {
     return this.galleryService.resetAndScan(user);
   }

@@ -3,11 +3,12 @@ import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
 import { API_PREFIX_PATH } from '@repo/shared/constants/api';
 import {
+  Prisma,
+  type UploadMediaRequest,
   type GalleryImageResponse,
   type MediaBulkActionResponse,
   type MediaFileInfoResponse,
   type MediaInfoResponse,
-  type Prisma,
   type TokenPayload,
 } from '@repo/shared';
 import exifr from 'exifr';
@@ -21,15 +22,20 @@ import {
   MIME_TYPES,
   createThumbnail,
   ensurePreviewAsset,
+  getStoredMediaPath,
+  getStoredThumbnailPath,
   getMimeType,
   getNormalizedDimensions,
   getStemKey,
-  getStoragePaths,
+  getUploadDirectory,
   getThumbnailOutputPath,
   isSupportedImage,
+  resolveStoredMediaPath,
+  resolveStoredThumbnailPath,
 } from '@/common/media-assets';
 import { uniqueIds } from '@/common/utils';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
+import { resolveStorageGroupPath } from '@/common/group-path';
 
 const MEDIA_SUMMARY_SELECT = {
   id: true,
@@ -38,6 +44,8 @@ const MEDIA_SUMMARY_SELECT = {
   metadata: true,
   path: true,
   thumbnailPath: true,
+  groupId: true,
+  group: { select: { id: true, name: true } },
   _count: { select: { files: true } },
 } satisfies Prisma.MediaSelect;
 
@@ -50,10 +58,12 @@ export type MediaSummary = Prisma.MediaGetPayload<{ select: typeof MEDIA_SUMMARY
 
 type AttachFileInput = {
   ownerId: string;
+  groupId: string;
   buffer: Buffer;
   filePath: string;
   originalName: string;
   stemKey: string;
+  capturedAt?: Date | null;
 };
 
 type AttachFileResult = { duplicate: boolean; media: MediaSummary };
@@ -71,6 +81,7 @@ export class MediaService {
   private async ensureCapturedAt(photo: {
     id: string;
     path: string;
+    groupId: string;
     createdAt: Date;
     capturedAt?: Date | null;
     metadata?: unknown;
@@ -88,7 +99,8 @@ export class MediaService {
       return photo.capturedAt;
     }
 
-    const source = fs.existsSync(photo.path) ? fs.readFileSync(photo.path) : null;
+    const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
+    const source = fs.existsSync(photoPath) ? fs.readFileSync(photoPath) : null;
     if (!source) {
       return photo.createdAt;
     }
@@ -109,11 +121,15 @@ export class MediaService {
     await this.albumService.refreshCapturedAtForMedia([photo.id]);
   }
 
-  async repairCapturedAtFromMetadata(ownerId: string) {
+  async repairCapturedAtFromMetadata(groupIds: string[]) {
+    if (!groupIds.length) {
+      return;
+    }
+
     const updatedPhotos = await this.prisma.$queryRaw<Array<{ id: string }>>`
       UPDATE "Media"
       SET "capturedAt" = NULLIF("metadata"->>'capturedAt', '')::timestamptz
-      WHERE "ownerId" = ${ownerId}
+      WHERE "groupId" IN (${Prisma.join(groupIds)})
         AND NULLIF("metadata"->>'capturedAt', '') IS NOT NULL
         AND "capturedAt" IS DISTINCT FROM NULLIF("metadata"->>'capturedAt', '')::timestamptz
       RETURNING "id"
@@ -147,6 +163,7 @@ export class MediaService {
     createdAt: Date;
     capturedAt: Date;
     thumbnailPath?: string | null;
+    group: { id: string; name: string };
     _count: { files: number };
   }): GalleryImageResponse {
     return {
@@ -155,6 +172,8 @@ export class MediaService {
       imagePath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/file`,
       previewPath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/preview`,
       thumbnailPath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/thumbnail`,
+      groupId: media.group.id,
+      groupName: media.group.name,
       displayable: Boolean(media.thumbnailPath),
       sidecarCount: Math.max(media._count.files - 1, 0),
       capturedAt: media.capturedAt,
@@ -166,7 +185,7 @@ export class MediaService {
     return this.prisma.media.findUnique({
       where: { id },
       include: {
-        group: { select: { id: true } },
+        group: { select: { id: true, name: true } },
         _count: { select: { files: true } },
       },
     });
@@ -178,11 +197,7 @@ export class MediaService {
       throw Err.NotFound('api.photos.Err.NotFound');
     }
 
-    await this.groupAccess.assertResource(
-      user,
-      { ownerId: photo.ownerId, groupIds: photo.group.map((group) => group.id) },
-      required
-    );
+    await this.groupAccess.assertResource(user, { groupId: photo.groupId }, required);
 
     return photo;
   }
@@ -203,7 +218,7 @@ export class MediaService {
       select: {
         id: true,
         ownerId: true,
-        group: { select: { id: true } },
+        groupId: true,
       },
     });
     if (photos.length !== ids.length) {
@@ -211,13 +226,7 @@ export class MediaService {
     }
 
     await Promise.all(
-      photos.map((photo) =>
-        this.groupAccess.assertResource(
-          user,
-          { ownerId: photo.ownerId, groupIds: photo.group.map((group) => group.id) },
-          required
-        )
-      )
+      photos.map((photo) => this.groupAccess.assertResource(user, { groupId: photo.groupId }, required))
     );
 
     return ids;
@@ -229,23 +238,27 @@ export class MediaService {
     }
 
     const groupIds = (await this.groupAccess.findAccessibleGroupIds(user, required)).map((group) => group.id);
-    return {
-      OR: [{ ownerId: user.sub, group: { none: {} } }, { group: { some: { id: { in: groupIds } } } }],
-    };
+    return { groupId: { in: groupIds } };
   }
 
   // Trash, restore and permanent delete act on the whole media item, sidecar files included.
   // Without `ids` the action applies to everything currently in the trash.
-  private async bulkAction(action: BulkAction, user: TokenPayload, ids?: string[]): Promise<MediaBulkActionResponse> {
+  private async bulkAction(
+    action: BulkAction,
+    user: TokenPayload,
+    ids?: string[],
+    groupIds?: string[]
+  ): Promise<MediaBulkActionResponse> {
     const scope = ids ? 'selected' : 'all';
     const state: Prisma.MediaWhereInput = { deletedAt: action === 'trash' ? null : { not: null } };
     const required: GroupAccessRequirement = action === 'delete-permanently' ? GroupAccess.admin : GroupAccess.edit;
     const accessScope = await this.accessScope(user, required);
+    const groupScope: Prisma.MediaWhereInput = groupIds?.length ? { groupId: { in: uniqueIds(groupIds) } } : {};
     const photoIds = ids
       ? await this.ensurePhotoIds(ids, user, state, required)
-      : (await this.prisma.media.findMany({ where: { ...accessScope, ...state }, select: { id: true } })).map(
-          (photo) => photo.id
-        );
+      : (
+          await this.prisma.media.findMany({ where: { AND: [accessScope, groupScope, state] }, select: { id: true } })
+        ).map((photo) => photo.id);
 
     if (!photoIds.length) {
       return { action, photoIds: [], scope, status: 'success', count: 0 };
@@ -253,7 +266,9 @@ export class MediaService {
 
     // Albums must be read before a permanent delete drops the links.
     const albumIds = await this.albumService.findIdsForMedia(photoIds);
-    const where: Prisma.MediaWhereInput = { ...accessScope, ...state, ...(ids ? { id: { in: photoIds } } : {}) };
+    const where: Prisma.MediaWhereInput = {
+      AND: [accessScope, groupScope, state, ...(ids ? [{ id: { in: photoIds } }] : [])],
+    };
     const { count } =
       action === 'delete-permanently'
         ? await this.prisma.media.deleteMany({ where })
@@ -268,24 +283,69 @@ export class MediaService {
     return new StreamableFile(fs.createReadStream(filePath), { type: getMimeType(filePath) });
   }
 
-  async create(file: UploadedImageFile, user: TokenPayload) {
-    const originalName = path.basename(file?.originalname ?? '');
-    if (!file?.buffer || !originalName) {
+  private async resolveUploadTarget(groupId: string, originalName: string, capturedAt: Date | null) {
+    const stem = getStemKey('', originalName);
+
+    if (!capturedAt) {
+      const matchingMedia = await this.prisma.media.findMany({
+        where: {
+          groupId,
+          deletedAt: null,
+          path: { startsWith: `${groupId}/_media/` },
+          OR: [{ stemKey: stem }, { stemKey: { endsWith: `/${stem}` } }],
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 2,
+        select: { path: true, stemKey: true, capturedAt: true },
+      });
+
+      if (matchingMedia.length === 1) {
+        const match = matchingMedia[0];
+        return {
+          directory: path.dirname(resolveStoredMediaPath(groupId, match.path)),
+          stemKey: match.stemKey,
+          capturedAt: match.capturedAt,
+        };
+      }
+    }
+
+    const resolvedCapturedAt = capturedAt ?? new Date();
+    const directory = getUploadDirectory(groupId, resolvedCapturedAt);
+    return {
+      directory,
+      stemKey: getStemKey(path.relative(resolveStorageGroupPath(groupId), directory), originalName),
+      capturedAt: resolvedCapturedAt,
+    };
+  }
+
+  async create(file: UploadedImageFile, dto: UploadMediaRequest, user: TokenPayload) {
+    const suppliedName = file?.originalname ?? '';
+    const originalName = path.win32.basename(path.posix.basename(suppliedName));
+    if (!file?.buffer || !originalName || originalName === '.' || originalName === '..') {
       throw Err.BadRequest('api.photos.fileRequired');
     }
 
-    const { storagePath } = getStoragePaths();
-    fs.mkdirSync(storagePath, { recursive: true });
-    const filePath = this.writeUniqueFile(storagePath, originalName, file.buffer);
+    const groupId = await this.groupAccess.resolveGroupId(user, dto.groupId, GroupAccess.edit);
+    const extractedCapturedAt = await extractCapturedAt(file.buffer);
+    const target = await this.resolveUploadTarget(
+      groupId,
+      originalName,
+      dto.capturedAt ? new Date(dto.capturedAt) : extractedCapturedAt
+    );
+    const uploadDirectory = target.directory;
+    fs.mkdirSync(uploadDirectory, { recursive: true });
+    const filePath = this.writeUniqueFile(uploadDirectory, originalName, file.buffer);
 
     let result: AttachFileResult;
     try {
       result = await this.attachFile({
         ownerId: user.sub,
+        groupId,
         buffer: file.buffer,
         filePath,
         originalName,
-        stemKey: getStemKey('', originalName),
+        stemKey: target.stemKey,
+        capturedAt: target.capturedAt,
       });
     } catch (error) {
       fs.rmSync(filePath, { force: true });
@@ -317,34 +377,47 @@ export class MediaService {
     }
   }
 
-  private async prepareDisplayableAssets(filePath: string, buffer: Buffer) {
-    const thumbnailPath = getThumbnailOutputPath(filePath);
+  private async prepareDisplayableAssets(filePath: string, buffer: Buffer, capturedAtHint?: Date | null) {
+    const thumbnailOutputPath = getThumbnailOutputPath(filePath);
 
     try {
-      await createThumbnail(buffer, thumbnailPath);
+      await createThumbnail(buffer, thumbnailOutputPath);
       await ensurePreviewAsset(filePath, buffer);
     } catch {
       return null;
     }
 
-    return { thumbnailPath, capturedAt: await extractCapturedAt(buffer) };
+    return {
+      thumbnailPath: getStoredThumbnailPath(thumbnailOutputPath),
+      capturedAt: capturedAtHint ?? (await extractCapturedAt(buffer)),
+    };
   }
 
   // Registers an on-disk file and attaches it to the media item sharing its stem, creating one if needed.
-  async attachFile({ ownerId, buffer, filePath, originalName, stemKey }: AttachFileInput): Promise<AttachFileResult> {
+  async attachFile({
+    ownerId,
+    groupId,
+    buffer,
+    filePath,
+    originalName,
+    stemKey,
+    capturedAt,
+  }: AttachFileInput): Promise<AttachFileResult> {
     const hash = crypto.createHash('sha256').update(buffer).digest('hex');
     const duplicate = await this.prisma.mediaFile.findFirst({
-      where: { hash },
+      where: { hash, media: { groupId } },
       select: { media: { select: MEDIA_SUMMARY_SELECT } },
     });
     if (duplicate) {
       return { duplicate: true, media: duplicate.media };
     }
 
-    const assets = isSupportedImage(originalName) ? await this.prepareDisplayableAssets(filePath, buffer) : null;
+    const assets = isSupportedImage(originalName)
+      ? await this.prepareDisplayableAssets(filePath, buffer, capturedAt)
+      : null;
     const fileData = {
       originalName,
-      path: filePath,
+      path: getStoredMediaPath(filePath),
       hash,
       size: buffer.length,
       displayable: assets !== null,
@@ -352,7 +425,7 @@ export class MediaService {
 
     for (let attempt = 0; ; attempt += 1) {
       const existing = await this.prisma.media.findUnique({
-        where: { ownerId_stemKey: { ownerId, stemKey } },
+        where: { groupId_stemKey: { groupId, stemKey } },
         select: { id: true, createdAt: true, metadata: true, thumbnailPath: true },
       });
 
@@ -365,7 +438,7 @@ export class MediaService {
             files: { create: fileData },
             ...(promote
               ? {
-                  path: filePath,
+                  path: getStoredMediaPath(filePath),
                   hash,
                   thumbnailPath: assets.thumbnailPath,
                   capturedAt: assets.capturedAt ?? existing.createdAt,
@@ -386,17 +459,19 @@ export class MediaService {
       const createdAt = new Date();
 
       try {
+        const storedPath = getStoredMediaPath(filePath);
         const media = await this.prisma.media.create({
           data: {
             url: '',
-            path: filePath,
+            path: storedPath,
             hash,
             stemKey,
             thumbnailPath: assets?.thumbnailPath ?? null,
-            capturedAt: assets?.capturedAt ?? createdAt,
+            capturedAt: capturedAt ?? assets?.capturedAt ?? createdAt,
             createdAt,
-            metadata: withCapturedAt(null, assets?.capturedAt ?? null),
+            metadata: withCapturedAt(null, capturedAt ?? assets?.capturedAt ?? null),
             ownerId,
+            groupId,
             files: { create: fileData },
           },
           select: MEDIA_SUMMARY_SELECT,
@@ -415,11 +490,13 @@ export class MediaService {
   }
 
   async repairIndexedMedia(media: MediaSummary, filePath: string, fileBuffer: Buffer) {
-    if (media.path !== filePath || !isSupportedImage(filePath)) {
+    const storedMediaPath = getStoredMediaPath(filePath);
+    if (media.path !== storedMediaPath || !isSupportedImage(filePath)) {
       return;
     }
 
     const thumbnailPath = getThumbnailOutputPath(filePath);
+    const storedThumbnailPath = getStoredThumbnailPath(thumbnailPath);
     await ensurePreviewAsset(filePath, fileBuffer);
 
     const extracted = await extractCapturedAt(fileBuffer);
@@ -434,9 +511,9 @@ export class MediaService {
       updateData.capturedAt = resolved;
     }
 
-    if (media.thumbnailPath !== thumbnailPath || !fs.existsSync(thumbnailPath)) {
+    if (media.thumbnailPath !== storedThumbnailPath || !fs.existsSync(thumbnailPath)) {
       await createThumbnail(fileBuffer, thumbnailPath);
-      updateData.thumbnailPath = thumbnailPath;
+      updateData.thumbnailPath = storedThumbnailPath;
     }
 
     if (Object.keys(updateData).length > 0) {
@@ -502,7 +579,6 @@ export class MediaService {
 
   async findInfo(id: string, user: TokenPayload): Promise<MediaInfoResponse> {
     const media = await this.getPhotoOrThrow(id, user);
-    const { storagePath } = getStoragePaths();
     const files = await this.prisma.mediaFile.findMany({
       where: { mediaId: media.id },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -511,6 +587,7 @@ export class MediaService {
     const fileInfos = await Promise.all(
       files.map(async (file): Promise<MediaFileInfoResponse> => {
         const extension = path.extname(file.originalName).toLowerCase();
+        const filePath = resolveStoredMediaPath(media.groupId, file.path);
 
         return {
           id: file.id,
@@ -519,17 +596,19 @@ export class MediaService {
           mimeType: MIME_TYPES[extension],
           size: file.size,
           hash: file.hash,
-          path: path.relative(storagePath, file.path),
+          path: file.path,
           displayable: file.displayable,
           isMain: file.path === media.path,
           createdAt: file.createdAt,
-          ...(file.displayable ? await this.readImageDetails(file.path) : {}),
+          ...(file.displayable ? await this.readImageDetails(filePath) : {}),
         };
       })
     );
 
     return {
       id: media.id,
+      groupId: media.groupId,
+      groupName: media.group.name,
       capturedAt: resolveCapturedAt(media),
       createdAt: media.createdAt,
       deletedAt: media.deletedAt,
@@ -560,43 +639,46 @@ export class MediaService {
     return this.bulkAction('restore', user, photoIds);
   }
 
-  restoreAll(user: TokenPayload) {
-    return this.bulkAction('restore', user);
+  restoreAll(user: TokenPayload, groupIds?: string[]) {
+    return this.bulkAction('restore', user, undefined, groupIds);
   }
 
   removeManyPermanently(photoIds: string[], user: TokenPayload) {
     return this.bulkAction('delete-permanently', user, photoIds);
   }
 
-  removeAllTrashed(user: TokenPayload) {
-    return this.bulkAction('delete-permanently', user);
+  removeAllTrashed(user: TokenPayload, groupIds?: string[]) {
+    return this.bulkAction('delete-permanently', user, undefined, groupIds);
   }
 
   async findImage(id: string, user: TokenPayload) {
     const photo = await this.getPhotoOrThrow(id, user);
-    if (!photo?.path || !fs.existsSync(photo.path)) {
+    const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
+    if (!photo?.path || !fs.existsSync(photoPath)) {
       throw Err.NotFound('api.photos.Err.NotFound');
     }
 
-    return this.createStreamableFile(photo.path);
+    return this.createStreamableFile(photoPath);
   }
 
   async findPreview(id: string, user: TokenPayload) {
     const photo = await this.getPhotoOrThrow(id, user);
-    if (!photo?.path || !photo.thumbnailPath || !fs.existsSync(photo.path)) {
+    const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
+    if (!photo?.path || !photo.thumbnailPath || !fs.existsSync(photoPath)) {
       throw Err.NotFound('api.photos.Err.NotFound');
     }
 
-    const previewPath = await ensurePreviewAsset(photo.path);
-    return this.createStreamableFile(previewPath ?? photo.path);
+    const previewPath = await ensurePreviewAsset(photoPath);
+    return this.createStreamableFile(previewPath ?? photoPath);
   }
 
   async findThumbnail(id: string, user: TokenPayload) {
     const photo = await this.getPhotoOrThrow(id, user);
-    if (!photo?.thumbnailPath || !fs.existsSync(photo.thumbnailPath)) {
+    const thumbnailPath = photo.thumbnailPath ? resolveStoredThumbnailPath(photo.thumbnailPath) : null;
+    if (!thumbnailPath || !fs.existsSync(thumbnailPath)) {
       throw Err.NotFound('api.photos.thumbnailErr.NotFound');
     }
 
-    return this.createStreamableFile(photo.thumbnailPath);
+    return this.createStreamableFile(thumbnailPath);
   }
 }

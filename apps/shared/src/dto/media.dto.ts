@@ -2,6 +2,7 @@ import {
   IsArray,
   IsBoolean,
   IsDate,
+  IsDateString,
   IsInt,
   IsNotEmpty,
   IsNumber,
@@ -12,6 +13,17 @@ import {
 } from 'class-validator';
 
 /* ------------------------- Requests -------------------------- */
+
+export class UploadMediaRequest {
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  groupId?: string;
+
+  @IsOptional()
+  @IsDateString()
+  capturedAt?: string;
+}
 
 export class CreateMediaRequest {
   @IsString()
@@ -43,10 +55,9 @@ export class CreateMediaRequest {
   @IsString({ each: true })
   albumIds?: string[];
 
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  groupIds?: string[];
+  @IsString()
+  @IsNotEmpty()
+  groupId!: string;
 }
 
 export class UpdateMediaRequest {
@@ -78,17 +89,19 @@ export class UpdateMediaRequest {
   @IsArray()
   @IsString({ each: true })
   albumIds?: string[];
-
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  groupIds?: string[];
 }
 
 export class MediaBulkActionRequest {
   @IsArray()
   @IsString({ each: true })
   photoIds!: string[];
+}
+
+export class MediaBulkScopeRequest {
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  groupIds?: string[];
 }
 
 /* ------------------------- Responses ------------------------- */
@@ -155,10 +168,8 @@ export class MediaResponse {
   @IsString({ each: true })
   albumIds?: string[];
 
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  groupIds?: string[];
+  @IsString()
+  groupId!: string;
 }
 
 export class MediaFileInfoResponse {
@@ -239,6 +250,12 @@ export class MediaFileInfoResponse {
 export class MediaInfoResponse {
   @IsString()
   id!: string;
+
+  @IsString()
+  groupId!: string;
+
+  @IsString()
+  groupName!: string;
 
   @IsOptional()
   @IsDate()

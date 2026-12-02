@@ -99,6 +99,7 @@ export default function ConnectionDetailsPage() {
 
   const server = allServers.find((item) => item.id === serverId);
   const canQuery = !!server && !server.disabled && server.client.status === 'logged_in';
+  const canManageGallery = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const authErrorMessage = (error: unknown, fallback: string) =>
     error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
 
@@ -129,6 +130,12 @@ export default function ConnectionDetailsPage() {
           { scanned: result.scannedImages, added: result.addedImages }
         )
       );
+      if (result.skippedPaths.length) {
+        toast.info(t('connections.details.messages.scanSkipped', { pathCount: result.skippedPaths.length }));
+      }
+      if (result.failedPaths.length) {
+        toast.error(t('connections.details.messages.scanItemsFailed', { pathCount: result.failedPaths.length }));
+      }
       queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', serverId] });
       queryClient.invalidateQueries({ queryKey: ['gallery'] });
     },
@@ -205,6 +212,7 @@ export default function ConnectionDetailsPage() {
     totalImages: 0,
     indexedImages: 0,
     storageSize: 0,
+    groups: [],
   };
 
   return (
@@ -228,7 +236,7 @@ export default function ConnectionDetailsPage() {
               )}
             </ServerDetails>
           </ServerInfo>
-          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canQuery}>
+          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canManageGallery}>
             {t('connections.details.actions.scanImages')}
           </Button>
         </Header>
@@ -259,10 +267,10 @@ export default function ConnectionDetailsPage() {
         <Text.H3>{t('common.labels.actions')}</Text.H3>
         <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
         <ActionButtons>
-          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canQuery}>
+          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canManageGallery}>
             {t('connections.details.actions.scanAndIndex')}
           </Button>
-          <Button onPress={confirmResetAndScan} loading={isScanning} disabled={!canQuery} variant="destructive">
+          <Button onPress={confirmResetAndScan} loading={isScanning} disabled={!canManageGallery} variant="destructive">
             {t('connections.details.actions.resetAndScan')}
           </Button>
         </ActionButtons>

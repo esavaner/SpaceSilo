@@ -120,11 +120,11 @@ model Backup {
 model Media {
   id        String   @id @default(cuid())
   url       String
-  // path/hash/thumbnailPath mirror the current main file; thumbnailPath is null when no file is displayable.
+  // Relative paths/hash mirror the current main file; thumbnailPath is relative to APPDATA_PATH.
   path      String
   thumbnailPath String?
   hash      String
-  // Directory + lowercased name stem relative to storage; used to attach late-arriving sidecars.
+  // Directory + lowercased name stem relative to the group root; used to attach late-arriving sidecars.
   stemKey   String
   metadata  Json?
   capturedAt DateTime @default(now())
@@ -134,12 +134,14 @@ model Media {
 
   ownerId   String
   owner     User     @relation(fields: [ownerId], references: [id])
+  groupId   String
+  group     Group    @relation(fields: [groupId], references: [id])
   albums    Album[]
-  group     Group[]
   files     MediaFile[]
 
-  @@unique([ownerId, stemKey])
-  @@index([ownerId, capturedAt, createdAt])
+  @@unique([groupId, stemKey])
+  @@index([groupId, capturedAt, createdAt])
+  @@index([ownerId, createdAt])
 }
 
 model MediaFile {
@@ -168,13 +170,15 @@ model Album {
 
   ownerId   String
   owner     User     @relation(fields: [ownerId], references: [id])
+  groupId   String
+  group     Group    @relation(fields: [groupId], references: [id])
   parentId  String?
   parent    Album?   @relation("Subalbums", fields: [parentId], references: [id])
   subalbums Album[]  @relation("Subalbums")
   media     Media[]
-  group     Group[]
 
-  @@index([ownerId, capturedAt, createdAt])
+  @@index([groupId, capturedAt, createdAt])
+  @@index([ownerId, createdAt])
   @@index([parentId, capturedAt, createdAt])
 }
 

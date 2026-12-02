@@ -29,6 +29,8 @@ export function assertValidGroupId(groupId: string): void {
     !groupId ||
     decoded === '.' ||
     decoded === '..' ||
+    decoded.startsWith('_') ||
+    decoded.toLowerCase() === 'backups' ||
     /[\\/:\0]/.test(decoded) ||
     (process.platform === 'win32' && /[. ]$/.test(decoded))
   ) {
@@ -36,9 +38,7 @@ export function assertValidGroupId(groupId: string): void {
   }
 }
 
-export function resolveGroupPath(groupId: string, ...segments: string[]): string {
-  assertValidGroupId(groupId);
-
+function resolveRootGroupPath(rootPath: string, groupId: string, segments: string[]): string {
   for (const segment of segments) {
     const decoded = decodeForValidation(segment).replace(/\\/g, '/');
     const parts = decoded.split('/');
@@ -53,10 +53,10 @@ export function resolveGroupPath(groupId: string, ...segments: string[]): string
     }
   }
 
-  const filesRoot = path.resolve(environment.filesPath);
-  const groupRoot = path.resolve(filesRoot, groupId);
+  const root = path.resolve(rootPath);
+  const groupRoot = path.resolve(root, groupId);
   const target = path.resolve(groupRoot, ...segments.map((segment) => segment.replace(/\\/g, '/')));
-  if (groupRoot === filesRoot || !isWithin(filesRoot, groupRoot) || !isWithin(groupRoot, target)) {
+  if (groupRoot === root || !isWithin(root, groupRoot) || !isWithin(groupRoot, target)) {
     throw invalidPath();
   }
 
@@ -87,4 +87,22 @@ export function resolveGroupPath(groupId: string, ...segments: string[]): string
   }
 
   return target;
+}
+
+export function resolveGroupPath(groupId: string, ...segments: string[]): string {
+  assertValidGroupId(groupId);
+  return resolveRootGroupPath(environment.filesPath, groupId, segments);
+}
+
+export function resolveStorageGroupPath(groupId: string, ...segments: string[]): string {
+  assertValidGroupId(groupId);
+  return resolveRootGroupPath(environment.storagePath, groupId, segments);
+}
+
+export function resolveStorageNamespacePath(namespace: string, ...segments: string[]): string {
+  if (!namespace.startsWith('_') || namespace.length === 1) {
+    throw invalidPath();
+  }
+
+  return resolveRootGroupPath(environment.storagePath, namespace, segments);
 }

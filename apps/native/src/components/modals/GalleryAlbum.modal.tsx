@@ -1,5 +1,6 @@
 import { toast } from '@repo/shared/toast';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
+import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type AlbumResponse } from '@repo/shared';
 import { useEffect, useState } from 'react';
@@ -12,6 +13,7 @@ import {
   Modal,
   ModalButtons,
   ModalTitle,
+  Select,
   Text,
   theme,
   useModal,
@@ -19,12 +21,6 @@ import {
 } from '@repo/shared/components';
 
 const Field = styled.View`
-  gap: ${theme.spacing[200]};
-`;
-
-const ButtonGroup = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
   gap: ${theme.spacing[200]};
 `;
 
@@ -73,10 +69,13 @@ type AlbumParentContext = {
   id: string;
   name: string;
   serverId: string;
+  groupId: string;
 };
 
 type SelectedPhoto = {
   id: string;
+  serverId: string;
+  groupId: string;
 };
 
 type AlbumRow = {
@@ -124,6 +123,7 @@ const buildAlbumRows = (albums: AlbumResponse[]) => {
 
 type GalleryCreateAlbumModalProps = {
   servers: ServerConnectionWithClient[];
+  groups: GroupListItem[];
   parentAlbum?: AlbumParentContext | null;
   selectedPhotos?: SelectedPhoto[];
   onCreated?: () => void;
@@ -131,6 +131,7 @@ type GalleryCreateAlbumModalProps = {
 
 export const GalleryCreateAlbumModal = ({
   servers,
+  groups,
   parentAlbum = null,
   selectedPhotos = [],
   onCreated,
@@ -140,7 +141,31 @@ export const GalleryCreateAlbumModal = ({
   const colors = useThemeColors();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
-  const [selectedServerId, setSelectedServerId] = useState(parentAlbum?.serverId ?? servers[0]?.id ?? '');
+  const serverIds = new Set(servers.map((server) => server.id));
+  const selectedPhotoGroupKeys = new Set(selectedPhotos.map((photo) => `${photo.serverId}:${photo.groupId}`));
+  const selectableGroups = [...groups]
+    .filter(
+      (group) =>
+        serverIds.has(group.serverId) &&
+        canEditGroup(group) &&
+        (!parentAlbum || (group.serverId === parentAlbum.serverId && group.id === parentAlbum.groupId)) &&
+        (!selectedPhotos.length ||
+          (selectedPhotoGroupKeys.size === 1 && selectedPhotoGroupKeys.has(`${group.serverId}:${group.id}`)))
+    )
+    .sort((left, right) => {
+      const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
+      return personalDifference || left.name.localeCompare(right.name);
+    });
+  const initialGroup =
+    selectableGroups.find(
+      (group) =>
+        (parentAlbum && group.serverId === parentAlbum.serverId && group.id === parentAlbum.groupId) ||
+        (selectedPhotos.length > 0 &&
+          group.serverId === selectedPhotos[0]?.serverId &&
+          group.id === selectedPhotos[0]?.groupId)
+    ) ?? selectableGroups[0];
+  const getGroupKey = (group: Pick<GroupListItem, 'id' | 'serverId'>) => `${group.serverId}:${group.id}`;
+  const [selectedGroupKey, setSelectedGroupKey] = useState(initialGroup ? getGroupKey(initialGroup) : '');
   const [selectedParentId, setSelectedParentId] = useState<string | null>(parentAlbum?.id ?? null);
   const selectedPhotoCount = selectedPhotos.length;
   const formatCount = (count: number, label: 'album' | 'photo') => {
@@ -178,20 +203,42 @@ export const GalleryCreateAlbumModal = ({
             success: t('gallery.albumModal.createAlbumSuccess'),
           };
 
-  const selectedServer = servers.find((server) => server.id === selectedServerId) ?? null;
+  const selectedGroup = selectableGroups.find((group) => getGroupKey(group) === selectedGroupKey) ?? null;
+  const selectedServer = servers.find((server) => server.id === selectedGroup?.serverId) ?? null;
+  const hasMultipleServers = new Set(selectableGroups.map((group) => group.serverId)).size > 1;
+  const getGroupLabel = (group: GroupListItem) => {
+    const parts = [group.name];
+    if (group.personal) parts.push(t('common.labels.personal'));
+    if (hasMultipleServers) {
+      parts.push(servers.find((server) => server.id === group.serverId)?.label ?? group.serverId);
+    }
+    return parts.join(' · ');
+  };
 
   const { data: albums = [], isPending: isLoadingAlbums } = useQuery({
-    queryKey: ['albums', selectedServerId],
-    queryFn: () => selectedServer!.client.album.findAll(),
-    enabled: Boolean(selectedServer),
+    queryKey: ['albums', selectedGroup?.serverId, selectedGroup?.id],
+    queryFn: () => selectedServer!.client.album.findAll({ groupId: selectedGroup!.id }),
+    enabled: Boolean(selectedServer && selectedGroup),
   });
 
   const albumRows = buildAlbumRows(albums);
 
   useEffect(() => {
-    const nextParentId = parentAlbum?.serverId === selectedServerId ? (parentAlbum.id ?? null) : null;
+    if (!selectableGroups.some((group) => getGroupKey(group) === selectedGroupKey)) {
+      setSelectedGroupKey(initialGroup ? getGroupKey(initialGroup) : '');
+    }
+  }, [initialGroup, selectableGroups, selectedGroupKey]);
+
+  useEffect(() => {
+    const nextParentId =
+      parentAlbum &&
+      selectedGroup &&
+      parentAlbum.serverId === selectedGroup.serverId &&
+      parentAlbum.groupId === selectedGroup.id
+        ? (parentAlbum.id ?? null)
+        : null;
     setSelectedParentId(nextParentId);
-  }, [parentAlbum?.id, parentAlbum?.serverId, selectedServerId]);
+  }, [parentAlbum?.groupId, parentAlbum?.id, parentAlbum?.serverId, selectedGroup?.id, selectedGroup?.serverId]);
 
   useEffect(() => {
     if (!selectedParentId) {
@@ -215,9 +262,13 @@ export const GalleryCreateAlbumModal = ({
       if (!selectedServer) {
         throw new Error(t('common.messages.selectServerFirst'));
       }
+      if (!selectedGroup) {
+        throw new Error(t('gallery.albumModal.groupRequired'));
+      }
 
       return selectedServer.client.album.create({
         name: trimmedName,
+        groupId: selectedGroup.id,
         parentId: selectedParentId,
         photoIds: selectedPhotos.map((photo) => photo.id),
       });
@@ -225,7 +276,7 @@ export const GalleryCreateAlbumModal = ({
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['gallery'] });
       if (selectedServer) {
-        queryClient.invalidateQueries({ queryKey: ['albums', selectedServer.id] });
+        queryClient.invalidateQueries({ queryKey: ['albums', selectedServer.id, selectedGroup?.id] });
       }
       onCreated?.();
       toast.success(createAlbumCopy.success);
@@ -241,22 +292,24 @@ export const GalleryCreateAlbumModal = ({
       <ModalTitle>{createAlbumCopy.title}</ModalTitle>
       <SecondaryText>{createAlbumCopy.description}</SecondaryText>
 
-      {!selectedPhotoCount && !parentAlbum && servers.length > 1 ? (
-        <Field>
-          <Text>{t('gallery.albumModal.selectServer')}</Text>
-          <ButtonGroup>
-            {servers.map((server) => (
-              <Button
-                key={server.id}
-                variant={selectedServerId === server.id ? 'primary' : 'secondary'}
-                onPress={() => setSelectedServerId(server.id)}
-              >
-                {server.label}
-              </Button>
-            ))}
-          </ButtonGroup>
-        </Field>
-      ) : null}
+      <Field>
+        {selectableGroups.length ? (
+          <Select
+            label={t('common.labels.belongsTo')}
+            placeholder={t('gallery.albumModal.selectGroup')}
+            closeLabel={t('common.actions.close')}
+            options={selectableGroups.map((group) => ({
+              value: getGroupKey(group),
+              label: getGroupLabel(group),
+            }))}
+            value={selectedGroupKey}
+            onValueChange={setSelectedGroupKey}
+            disabled={Boolean(parentAlbum) || selectedPhotoGroupKeys.size === 1}
+          />
+        ) : (
+          <SecondaryText>{t('gallery.albumModal.noWritableGroups')}</SecondaryText>
+        )}
+      </Field>
 
       <Field>
         <Input
@@ -319,7 +372,7 @@ export const GalleryCreateAlbumModal = ({
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('common.actions.cancel')}
         </Button>
-        <Button onPress={() => createAlbum()} loading={isPending}>
+        <Button onPress={() => createAlbum()} loading={isPending} disabled={!selectedGroup}>
           {parentAlbum ? t('gallery.albumModal.createSubalbum') : t('gallery.albumModal.createAlbum')}
         </Button>
       </ModalButtons>
@@ -329,11 +382,12 @@ export const GalleryCreateAlbumModal = ({
 
 type GalleryAddToAlbumModalProps = {
   server: ServerConnectionWithClient;
+  groupId: string;
   selectedPhotos: SelectedPhoto[];
   onAdded?: () => void;
 };
 
-export const GalleryAddToAlbumModal = ({ server, selectedPhotos, onAdded }: GalleryAddToAlbumModalProps) => {
+export const GalleryAddToAlbumModal = ({ server, groupId, selectedPhotos, onAdded }: GalleryAddToAlbumModalProps) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const colors = useThemeColors();
@@ -351,8 +405,8 @@ export const GalleryAddToAlbumModal = ({ server, selectedPhotos, onAdded }: Gall
       .join(' / ') || t('gallery.albumModal.emptyAlbum');
 
   const { data: albums = [], isPending: isLoadingAlbums } = useQuery({
-    queryKey: ['albums', server.id],
-    queryFn: () => server.client.album.findAll(),
+    queryKey: ['albums', server.id, groupId],
+    queryFn: () => server.client.album.findAll({ groupId }),
   });
 
   const albumRows = buildAlbumRows(albums);
@@ -364,7 +418,7 @@ export const GalleryAddToAlbumModal = ({ server, selectedPhotos, onAdded }: Gall
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['gallery'] });
-      queryClient.invalidateQueries({ queryKey: ['albums', server.id] });
+      queryClient.invalidateQueries({ queryKey: ['albums', server.id, groupId] });
       onAdded?.();
       toast.success(t('gallery.toasts.addToAlbumSuccess'));
       closeModal();

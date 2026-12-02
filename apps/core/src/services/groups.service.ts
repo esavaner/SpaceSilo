@@ -13,7 +13,7 @@ import { PrismaService } from '@/common/prisma.service';
 import * as fs from 'fs';
 import { type TokenPayload } from '@repo/shared';
 import { Err } from '@/common/api-message';
-import { resolveGroupPath } from '@/common/group-path';
+import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
 import { randomUUID } from 'node:crypto';
 import { GroupAccess, GroupAccessService } from './group-access.service';
 
@@ -112,6 +112,7 @@ export class GroupsService {
     });
 
     fs.mkdirSync(resolveGroupPath(id), { recursive: true });
+    fs.mkdirSync(resolveStorageGroupPath(id), { recursive: true });
 
     return res;
   }

@@ -2,6 +2,8 @@ import sharp, { type Metadata } from 'sharp';
 import * as fs from 'fs';
 import * as path from 'path';
 import { environment } from '@/common/env.validation';
+import { Err } from '@/common/api-message';
+import { resolveStorageGroupPath } from '@/common/group-path';
 
 const THUMBNAIL_HEIGHT = 300;
 const THUMBNAIL_JPEG_QUALITY = 82;
@@ -47,6 +49,19 @@ export const getStoragePaths = () => ({
   previewsPath: path.join(environment.appDataPath, 'previews'),
 });
 
+const toPortablePath = (value: string) => value.split(path.sep).join('/');
+
+const invalidPath = () => Err.BadRequest('api.photos.invalidPath');
+
+const relativeToRoot = (rootPath: string, filePath: string) => {
+  const relative = path.relative(rootPath, filePath);
+  if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+    throw invalidPath();
+  }
+
+  return toPortablePath(relative);
+};
+
 export function listFilesRecursive(dirPath: string): string[] {
   if (!fs.existsSync(dirPath)) {
     return [];
@@ -54,6 +69,10 @@ export function listFilesRecursive(dirPath: string): string[] {
 
   return fs.readdirSync(dirPath, { withFileTypes: true }).flatMap((entry) => {
     const entryPath = path.join(dirPath, entry.name);
+    if (entry.isSymbolicLink()) {
+      return [];
+    }
+
     return entry.isDirectory() ? listFilesRecursive(entryPath) : [entryPath];
   });
 }
@@ -78,10 +97,47 @@ export function getStemKey(relativeDir: string, fileName: string) {
   return path.posix.join(relativeDir.split(path.sep).join('/'), stem).toLowerCase();
 }
 
-export function getStemKeyForStoredFile(filePath: string) {
-  const relativePath = path.relative(getStoragePaths().storagePath, filePath);
+export function getStemKeyForStoredFile(filePath: string, groupId: string) {
+  const relativePath = path.relative(resolveStorageGroupPath(groupId), filePath);
+  if (!relativePath || relativePath === '..' || relativePath.startsWith(`..${path.sep}`)) {
+    throw invalidPath();
+  }
+
   const dir = path.dirname(relativePath);
   return getStemKey(dir === '.' ? '' : dir, path.basename(filePath));
+}
+
+export const getStoredMediaPath = (filePath: string) => relativeToRoot(getStoragePaths().storagePath, filePath);
+
+export function resolveStoredMediaPath(groupId: string, storedPath: string) {
+  const parts = storedPath.replace(/\\/g, '/').split('/');
+  if (parts[0] !== groupId || parts.length < 2) {
+    throw invalidPath();
+  }
+
+  return resolveStorageGroupPath(groupId, ...parts.slice(1));
+}
+
+export const getStoredThumbnailPath = (thumbnailPath: string) => relativeToRoot(environment.appDataPath, thumbnailPath);
+
+export function resolveStoredThumbnailPath(storedPath: string) {
+  const portablePath = storedPath.replace(/\\/g, '/');
+  if (!portablePath.startsWith('thumbnails/')) {
+    throw invalidPath();
+  }
+
+  const absolutePath = path.resolve(environment.appDataPath, ...portablePath.split('/'));
+  if (relativeToRoot(environment.appDataPath, absolutePath) !== portablePath) {
+    throw invalidPath();
+  }
+
+  return absolutePath;
+}
+
+export function getUploadDirectory(groupId: string, capturedAt: Date) {
+  const year = String(capturedAt.getUTCFullYear());
+  const month = String(capturedAt.getUTCMonth() + 1).padStart(2, '0');
+  return resolveStorageGroupPath(groupId, '_media', year, month);
 }
 
 // Keep the source extension so IMG_1.jpg and IMG_1.png don't share one derived file.

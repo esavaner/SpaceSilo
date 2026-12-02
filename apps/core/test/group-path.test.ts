@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { validateEnvironment } from '../src/common/env.validation';
-import { resolveGroupPath } from '../src/common/group-path';
+import { resolveGroupPath, resolveStorageGroupPath, resolveStorageNamespacePath } from '../src/common/group-path';
 
 let tempDir: string;
 let filesRoot: string;
@@ -16,8 +16,10 @@ beforeAll(() => {
   groupRoot = path.join(filesRoot, 'group');
   const safeDir = path.join(groupRoot, 'safe');
   const otherGroup = path.join(filesRoot, 'group-other');
+  const storageGroup = path.join(tempDir, 'group');
   mkdirSync(safeDir, { recursive: true });
   mkdirSync(otherGroup);
+  mkdirSync(storageGroup);
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   symlinkSync(safeDir, path.join(groupRoot, 'inside-link'), linkType);
   symlinkSync(otherGroup, path.join(groupRoot, 'outside-link'), linkType);
@@ -67,6 +69,8 @@ describe('resolveGroupPath', () => {
     '%2e%2e',
     'group%2fother',
     'group:other',
+    '_system',
+    'backups',
   ])('rejects an unsafe group ID: %s', (groupId) => {
     expect(() => resolveGroupPath(groupId)).toThrow(BadRequestException);
   });
@@ -98,5 +102,22 @@ describe('resolveGroupPath', () => {
 
   it.skipIf(process.platform !== 'win32')('rejects group IDs that alias another group by case', () => {
     expect(() => resolveGroupPath('GROUP')).toThrow('api.files.invalidPath');
+  });
+});
+
+describe('storage group paths', () => {
+  it('keeps group files inside STORAGE_PATH and reserves underscore namespaces', () => {
+    expect(resolveStorageGroupPath('group', '_media', '2026', '12', 'photo.jpg')).toBe(
+      path.join(tempDir, 'group', '_media', '2026', '12', 'photo.jpg')
+    );
+    expect(resolveStorageNamespacePath('_backups', 'source-key')).toBe(path.join(tempDir, '_backups', 'source-key'));
+  });
+
+  it.each(['backups', 'group', '', '.'])('rejects a non-reserved namespace: %s', (namespace) => {
+    expect(() => resolveStorageNamespacePath(namespace)).toThrow('api.files.invalidPath');
+  });
+
+  it.each(['../outside', '/absolute', 'C:\\absolute'])('rejects an unsafe reserved path: %s', (segment) => {
+    expect(() => resolveStorageNamespacePath('_backups', segment)).toThrow('api.files.invalidPath');
   });
 });

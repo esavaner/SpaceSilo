@@ -36,6 +36,7 @@ export type MediaMinAggregateOutputType = {
   updatedAt: Date | null
   deletedAt: Date | null
   ownerId: string | null
+  groupId: string | null
 }
 
 export type MediaMaxAggregateOutputType = {
@@ -50,6 +51,7 @@ export type MediaMaxAggregateOutputType = {
   updatedAt: Date | null
   deletedAt: Date | null
   ownerId: string | null
+  groupId: string | null
 }
 
 export type MediaCountAggregateOutputType = {
@@ -65,6 +67,7 @@ export type MediaCountAggregateOutputType = {
   updatedAt: number
   deletedAt: number
   ownerId: number
+  groupId: number
   _all: number
 }
 
@@ -81,6 +84,7 @@ export type MediaMinAggregateInputType = {
   updatedAt?: true
   deletedAt?: true
   ownerId?: true
+  groupId?: true
 }
 
 export type MediaMaxAggregateInputType = {
@@ -95,6 +99,7 @@ export type MediaMaxAggregateInputType = {
   updatedAt?: true
   deletedAt?: true
   ownerId?: true
+  groupId?: true
 }
 
 export type MediaCountAggregateInputType = {
@@ -110,6 +115,7 @@ export type MediaCountAggregateInputType = {
   updatedAt?: true
   deletedAt?: true
   ownerId?: true
+  groupId?: true
   _all?: true
 }
 
@@ -198,6 +204,7 @@ export type MediaGroupByOutputType = {
   updatedAt: Date
   deletedAt: Date | null
   ownerId: string
+  groupId: string
   _count: MediaCountAggregateOutputType | null
   _min: MediaMinAggregateOutputType | null
   _max: MediaMaxAggregateOutputType | null
@@ -234,9 +241,10 @@ export type MediaWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"Media"> | Date | string
   deletedAt?: Prisma.DateTimeNullableFilter<"Media"> | Date | string | null
   ownerId?: Prisma.StringFilter<"Media"> | string
+  groupId?: Prisma.StringFilter<"Media"> | string
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
+  group?: Prisma.XOR<Prisma.GroupScalarRelationFilter, Prisma.GroupWhereInput>
   albums?: Prisma.AlbumListRelationFilter
-  group?: Prisma.GroupListRelationFilter
   files?: Prisma.MediaFileListRelationFilter
 }
 
@@ -253,15 +261,16 @@ export type MediaOrderByWithRelationInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
   owner?: Prisma.UserOrderByWithRelationInput
+  group?: Prisma.GroupOrderByWithRelationInput
   albums?: Prisma.AlbumOrderByRelationAggregateInput
-  group?: Prisma.GroupOrderByRelationAggregateInput
   files?: Prisma.MediaFileOrderByRelationAggregateInput
 }
 
 export type MediaWhereUniqueInput = Prisma.AtLeast<{
   id?: string
-  ownerId_stemKey?: Prisma.MediaOwnerIdStemKeyCompoundUniqueInput
+  groupId_stemKey?: Prisma.MediaGroupIdStemKeyCompoundUniqueInput
   AND?: Prisma.MediaWhereInput | Prisma.MediaWhereInput[]
   OR?: Prisma.MediaWhereInput[]
   NOT?: Prisma.MediaWhereInput | Prisma.MediaWhereInput[]
@@ -276,11 +285,12 @@ export type MediaWhereUniqueInput = Prisma.AtLeast<{
   updatedAt?: Prisma.DateTimeFilter<"Media"> | Date | string
   deletedAt?: Prisma.DateTimeNullableFilter<"Media"> | Date | string | null
   ownerId?: Prisma.StringFilter<"Media"> | string
+  groupId?: Prisma.StringFilter<"Media"> | string
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
+  group?: Prisma.XOR<Prisma.GroupScalarRelationFilter, Prisma.GroupWhereInput>
   albums?: Prisma.AlbumListRelationFilter
-  group?: Prisma.GroupListRelationFilter
   files?: Prisma.MediaFileListRelationFilter
-}, "id" | "ownerId_stemKey">
+}, "id" | "groupId_stemKey">
 
 export type MediaOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -295,6 +305,7 @@ export type MediaOrderByWithAggregationInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
   _count?: Prisma.MediaCountOrderByAggregateInput
   _max?: Prisma.MediaMaxOrderByAggregateInput
   _min?: Prisma.MediaMinOrderByAggregateInput
@@ -316,6 +327,7 @@ export type MediaScalarWhereWithAggregatesInput = {
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"Media"> | Date | string
   deletedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Media"> | Date | string | null
   ownerId?: Prisma.StringWithAggregatesFilter<"Media"> | string
+  groupId?: Prisma.StringWithAggregatesFilter<"Media"> | string
 }
 
 export type MediaCreateInput = {
@@ -331,8 +343,8 @@ export type MediaCreateInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   owner: Prisma.UserCreateNestedOneWithoutMediaInput
+  group: Prisma.GroupCreateNestedOneWithoutMediaInput
   albums?: Prisma.AlbumCreateNestedManyWithoutMediaInput
-  group?: Prisma.GroupCreateNestedManyWithoutMediaInput
   files?: Prisma.MediaFileCreateNestedManyWithoutMediaInput
 }
 
@@ -349,8 +361,8 @@ export type MediaUncheckedCreateInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
+  groupId: string
   albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutMediaInput
-  group?: Prisma.GroupUncheckedCreateNestedManyWithoutMediaInput
   files?: Prisma.MediaFileUncheckedCreateNestedManyWithoutMediaInput
 }
 
@@ -367,8 +379,8 @@ export type MediaUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutMediaNestedInput
+  group?: Prisma.GroupUpdateOneRequiredWithoutMediaNestedInput
   albums?: Prisma.AlbumUpdateManyWithoutMediaNestedInput
-  group?: Prisma.GroupUpdateManyWithoutMediaNestedInput
   files?: Prisma.MediaFileUpdateManyWithoutMediaNestedInput
 }
 
@@ -385,8 +397,8 @@ export type MediaUncheckedUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   albums?: Prisma.AlbumUncheckedUpdateManyWithoutMediaNestedInput
-  group?: Prisma.GroupUncheckedUpdateManyWithoutMediaNestedInput
   files?: Prisma.MediaFileUncheckedUpdateManyWithoutMediaNestedInput
 }
 
@@ -403,6 +415,7 @@ export type MediaCreateManyInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
+  groupId: string
 }
 
 export type MediaUpdateManyMutationInput = {
@@ -432,6 +445,7 @@ export type MediaUncheckedUpdateManyInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
 }
 
 export type MediaListRelationFilter = {
@@ -444,8 +458,8 @@ export type MediaOrderByRelationAggregateInput = {
   _count?: Prisma.SortOrder
 }
 
-export type MediaOwnerIdStemKeyCompoundUniqueInput = {
-  ownerId: string
+export type MediaGroupIdStemKeyCompoundUniqueInput = {
+  groupId: string
   stemKey: string
 }
 
@@ -462,6 +476,7 @@ export type MediaCountOrderByAggregateInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
 }
 
 export type MediaMaxOrderByAggregateInput = {
@@ -476,6 +491,7 @@ export type MediaMaxOrderByAggregateInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
 }
 
 export type MediaMinOrderByAggregateInput = {
@@ -490,6 +506,7 @@ export type MediaMinOrderByAggregateInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
 }
 
 export type MediaScalarRelationFilter = {
@@ -594,12 +611,14 @@ export type MediaUncheckedUpdateManyWithoutAlbumsNestedInput = {
 export type MediaCreateNestedManyWithoutGroupInput = {
   create?: Prisma.XOR<Prisma.MediaCreateWithoutGroupInput, Prisma.MediaUncheckedCreateWithoutGroupInput> | Prisma.MediaCreateWithoutGroupInput[] | Prisma.MediaUncheckedCreateWithoutGroupInput[]
   connectOrCreate?: Prisma.MediaCreateOrConnectWithoutGroupInput | Prisma.MediaCreateOrConnectWithoutGroupInput[]
+  createMany?: Prisma.MediaCreateManyGroupInputEnvelope
   connect?: Prisma.MediaWhereUniqueInput | Prisma.MediaWhereUniqueInput[]
 }
 
 export type MediaUncheckedCreateNestedManyWithoutGroupInput = {
   create?: Prisma.XOR<Prisma.MediaCreateWithoutGroupInput, Prisma.MediaUncheckedCreateWithoutGroupInput> | Prisma.MediaCreateWithoutGroupInput[] | Prisma.MediaUncheckedCreateWithoutGroupInput[]
   connectOrCreate?: Prisma.MediaCreateOrConnectWithoutGroupInput | Prisma.MediaCreateOrConnectWithoutGroupInput[]
+  createMany?: Prisma.MediaCreateManyGroupInputEnvelope
   connect?: Prisma.MediaWhereUniqueInput | Prisma.MediaWhereUniqueInput[]
 }
 
@@ -607,6 +626,7 @@ export type MediaUpdateManyWithoutGroupNestedInput = {
   create?: Prisma.XOR<Prisma.MediaCreateWithoutGroupInput, Prisma.MediaUncheckedCreateWithoutGroupInput> | Prisma.MediaCreateWithoutGroupInput[] | Prisma.MediaUncheckedCreateWithoutGroupInput[]
   connectOrCreate?: Prisma.MediaCreateOrConnectWithoutGroupInput | Prisma.MediaCreateOrConnectWithoutGroupInput[]
   upsert?: Prisma.MediaUpsertWithWhereUniqueWithoutGroupInput | Prisma.MediaUpsertWithWhereUniqueWithoutGroupInput[]
+  createMany?: Prisma.MediaCreateManyGroupInputEnvelope
   set?: Prisma.MediaWhereUniqueInput | Prisma.MediaWhereUniqueInput[]
   disconnect?: Prisma.MediaWhereUniqueInput | Prisma.MediaWhereUniqueInput[]
   delete?: Prisma.MediaWhereUniqueInput | Prisma.MediaWhereUniqueInput[]
@@ -620,6 +640,7 @@ export type MediaUncheckedUpdateManyWithoutGroupNestedInput = {
   create?: Prisma.XOR<Prisma.MediaCreateWithoutGroupInput, Prisma.MediaUncheckedCreateWithoutGroupInput> | Prisma.MediaCreateWithoutGroupInput[] | Prisma.MediaUncheckedCreateWithoutGroupInput[]
   connectOrCreate?: Prisma.MediaCreateOrConnectWithoutGroupInput | Prisma.MediaCreateOrConnectWithoutGroupInput[]
   upsert?: Prisma.MediaUpsertWithWhereUniqueWithoutGroupInput | Prisma.MediaUpsertWithWhereUniqueWithoutGroupInput[]
+  createMany?: Prisma.MediaCreateManyGroupInputEnvelope
   set?: Prisma.MediaWhereUniqueInput | Prisma.MediaWhereUniqueInput[]
   disconnect?: Prisma.MediaWhereUniqueInput | Prisma.MediaWhereUniqueInput[]
   delete?: Prisma.MediaWhereUniqueInput | Prisma.MediaWhereUniqueInput[]
@@ -641,8 +662,8 @@ export type MediaCreateWithoutOwnerInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   deletedAt?: Date | string | null
+  group: Prisma.GroupCreateNestedOneWithoutMediaInput
   albums?: Prisma.AlbumCreateNestedManyWithoutMediaInput
-  group?: Prisma.GroupCreateNestedManyWithoutMediaInput
   files?: Prisma.MediaFileCreateNestedManyWithoutMediaInput
 }
 
@@ -658,8 +679,8 @@ export type MediaUncheckedCreateWithoutOwnerInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   deletedAt?: Date | string | null
+  groupId: string
   albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutMediaInput
-  group?: Prisma.GroupUncheckedCreateNestedManyWithoutMediaInput
   files?: Prisma.MediaFileUncheckedCreateNestedManyWithoutMediaInput
 }
 
@@ -705,6 +726,7 @@ export type MediaScalarWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"Media"> | Date | string
   deletedAt?: Prisma.DateTimeNullableFilter<"Media"> | Date | string | null
   ownerId?: Prisma.StringFilter<"Media"> | string
+  groupId?: Prisma.StringFilter<"Media"> | string
 }
 
 export type MediaCreateWithoutFilesInput = {
@@ -720,8 +742,8 @@ export type MediaCreateWithoutFilesInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   owner: Prisma.UserCreateNestedOneWithoutMediaInput
+  group: Prisma.GroupCreateNestedOneWithoutMediaInput
   albums?: Prisma.AlbumCreateNestedManyWithoutMediaInput
-  group?: Prisma.GroupCreateNestedManyWithoutMediaInput
 }
 
 export type MediaUncheckedCreateWithoutFilesInput = {
@@ -737,8 +759,8 @@ export type MediaUncheckedCreateWithoutFilesInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
+  groupId: string
   albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutMediaInput
-  group?: Prisma.GroupUncheckedCreateNestedManyWithoutMediaInput
 }
 
 export type MediaCreateOrConnectWithoutFilesInput = {
@@ -770,8 +792,8 @@ export type MediaUpdateWithoutFilesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutMediaNestedInput
+  group?: Prisma.GroupUpdateOneRequiredWithoutMediaNestedInput
   albums?: Prisma.AlbumUpdateManyWithoutMediaNestedInput
-  group?: Prisma.GroupUpdateManyWithoutMediaNestedInput
 }
 
 export type MediaUncheckedUpdateWithoutFilesInput = {
@@ -787,8 +809,8 @@ export type MediaUncheckedUpdateWithoutFilesInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   albums?: Prisma.AlbumUncheckedUpdateManyWithoutMediaNestedInput
-  group?: Prisma.GroupUncheckedUpdateManyWithoutMediaNestedInput
 }
 
 export type MediaCreateWithoutAlbumsInput = {
@@ -804,7 +826,7 @@ export type MediaCreateWithoutAlbumsInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   owner: Prisma.UserCreateNestedOneWithoutMediaInput
-  group?: Prisma.GroupCreateNestedManyWithoutMediaInput
+  group: Prisma.GroupCreateNestedOneWithoutMediaInput
   files?: Prisma.MediaFileCreateNestedManyWithoutMediaInput
 }
 
@@ -821,7 +843,7 @@ export type MediaUncheckedCreateWithoutAlbumsInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
-  group?: Prisma.GroupUncheckedCreateNestedManyWithoutMediaInput
+  groupId: string
   files?: Prisma.MediaFileUncheckedCreateNestedManyWithoutMediaInput
 }
 
@@ -885,6 +907,11 @@ export type MediaCreateOrConnectWithoutGroupInput = {
   create: Prisma.XOR<Prisma.MediaCreateWithoutGroupInput, Prisma.MediaUncheckedCreateWithoutGroupInput>
 }
 
+export type MediaCreateManyGroupInputEnvelope = {
+  data: Prisma.MediaCreateManyGroupInput | Prisma.MediaCreateManyGroupInput[]
+  skipDuplicates?: boolean
+}
+
 export type MediaUpsertWithWhereUniqueWithoutGroupInput = {
   where: Prisma.MediaWhereUniqueInput
   update: Prisma.XOR<Prisma.MediaUpdateWithoutGroupInput, Prisma.MediaUncheckedUpdateWithoutGroupInput>
@@ -913,6 +940,7 @@ export type MediaCreateManyOwnerInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   deletedAt?: Date | string | null
+  groupId: string
 }
 
 export type MediaUpdateWithoutOwnerInput = {
@@ -927,8 +955,8 @@ export type MediaUpdateWithoutOwnerInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  group?: Prisma.GroupUpdateOneRequiredWithoutMediaNestedInput
   albums?: Prisma.AlbumUpdateManyWithoutMediaNestedInput
-  group?: Prisma.GroupUpdateManyWithoutMediaNestedInput
   files?: Prisma.MediaFileUpdateManyWithoutMediaNestedInput
 }
 
@@ -944,8 +972,8 @@ export type MediaUncheckedUpdateWithoutOwnerInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   albums?: Prisma.AlbumUncheckedUpdateManyWithoutMediaNestedInput
-  group?: Prisma.GroupUncheckedUpdateManyWithoutMediaNestedInput
   files?: Prisma.MediaFileUncheckedUpdateManyWithoutMediaNestedInput
 }
 
@@ -961,6 +989,7 @@ export type MediaUncheckedUpdateManyWithoutOwnerInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
 }
 
 export type MediaUpdateWithoutAlbumsInput = {
@@ -976,7 +1005,7 @@ export type MediaUpdateWithoutAlbumsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutMediaNestedInput
-  group?: Prisma.GroupUpdateManyWithoutMediaNestedInput
+  group?: Prisma.GroupUpdateOneRequiredWithoutMediaNestedInput
   files?: Prisma.MediaFileUpdateManyWithoutMediaNestedInput
 }
 
@@ -993,7 +1022,7 @@ export type MediaUncheckedUpdateWithoutAlbumsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
-  group?: Prisma.GroupUncheckedUpdateManyWithoutMediaNestedInput
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   files?: Prisma.MediaFileUncheckedUpdateManyWithoutMediaNestedInput
 }
 
@@ -1010,6 +1039,22 @@ export type MediaUncheckedUpdateManyWithoutAlbumsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
+}
+
+export type MediaCreateManyGroupInput = {
+  id?: string
+  url: string
+  path: string
+  thumbnailPath?: string | null
+  hash: string
+  stemKey: string
+  metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  capturedAt?: Date | string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  deletedAt?: Date | string | null
+  ownerId: string
 }
 
 export type MediaUpdateWithoutGroupInput = {
@@ -1068,13 +1113,11 @@ export type MediaUncheckedUpdateManyWithoutGroupInput = {
 
 export type MediaCountOutputType = {
   albums: number
-  group: number
   files: number
 }
 
 export type MediaCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   albums?: boolean | MediaCountOutputTypeCountAlbumsArgs
-  group?: boolean | MediaCountOutputTypeCountGroupArgs
   files?: boolean | MediaCountOutputTypeCountFilesArgs
 }
 
@@ -1098,13 +1141,6 @@ export type MediaCountOutputTypeCountAlbumsArgs<ExtArgs extends runtime.Types.Ex
 /**
  * MediaCountOutputType without action
  */
-export type MediaCountOutputTypeCountGroupArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  where?: Prisma.GroupWhereInput
-}
-
-/**
- * MediaCountOutputType without action
- */
 export type MediaCountOutputTypeCountFilesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.MediaFileWhereInput
 }
@@ -1123,9 +1159,10 @@ export type MediaSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   updatedAt?: boolean
   deletedAt?: boolean
   ownerId?: boolean
+  groupId?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
   albums?: boolean | Prisma.Media$albumsArgs<ExtArgs>
-  group?: boolean | Prisma.Media$groupArgs<ExtArgs>
   files?: boolean | Prisma.Media$filesArgs<ExtArgs>
   _count?: boolean | Prisma.MediaCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["media"]>
@@ -1143,7 +1180,9 @@ export type MediaSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   updatedAt?: boolean
   deletedAt?: boolean
   ownerId?: boolean
+  groupId?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["media"]>
 
 export type MediaSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
@@ -1159,7 +1198,9 @@ export type MediaSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   updatedAt?: boolean
   deletedAt?: boolean
   ownerId?: boolean
+  groupId?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["media"]>
 
 export type MediaSelectScalar = {
@@ -1175,29 +1216,32 @@ export type MediaSelectScalar = {
   updatedAt?: boolean
   deletedAt?: boolean
   ownerId?: boolean
+  groupId?: boolean
 }
 
-export type MediaOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "url" | "path" | "thumbnailPath" | "hash" | "stemKey" | "metadata" | "capturedAt" | "createdAt" | "updatedAt" | "deletedAt" | "ownerId", ExtArgs["result"]["media"]>
+export type MediaOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "url" | "path" | "thumbnailPath" | "hash" | "stemKey" | "metadata" | "capturedAt" | "createdAt" | "updatedAt" | "deletedAt" | "ownerId" | "groupId", ExtArgs["result"]["media"]>
 export type MediaInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
   albums?: boolean | Prisma.Media$albumsArgs<ExtArgs>
-  group?: boolean | Prisma.Media$groupArgs<ExtArgs>
   files?: boolean | Prisma.Media$filesArgs<ExtArgs>
   _count?: boolean | Prisma.MediaCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type MediaIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
 }
 export type MediaIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
 }
 
 export type $MediaPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "Media"
   objects: {
     owner: Prisma.$UserPayload<ExtArgs>
+    group: Prisma.$GroupPayload<ExtArgs>
     albums: Prisma.$AlbumPayload<ExtArgs>[]
-    group: Prisma.$GroupPayload<ExtArgs>[]
     files: Prisma.$MediaFilePayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
@@ -1213,6 +1257,7 @@ export type $MediaPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     updatedAt: Date
     deletedAt: Date | null
     ownerId: string
+    groupId: string
   }, ExtArgs["result"]["media"]>
   composites: {}
 }
@@ -1608,8 +1653,8 @@ readonly fields: MediaFieldRefs;
 export interface Prisma__MediaClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
   owner<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+  group<T extends Prisma.GroupDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.GroupDefaultArgs<ExtArgs>>): Prisma.Prisma__GroupClient<runtime.Types.Result.GetResult<Prisma.$GroupPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   albums<T extends Prisma.Media$albumsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Media$albumsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AlbumPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
-  group<T extends Prisma.Media$groupArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Media$groupArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   files<T extends Prisma.Media$filesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Media$filesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MediaFilePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
@@ -1652,6 +1697,7 @@ export interface MediaFieldRefs {
   readonly updatedAt: Prisma.FieldRef<"Media", 'DateTime'>
   readonly deletedAt: Prisma.FieldRef<"Media", 'DateTime'>
   readonly ownerId: Prisma.FieldRef<"Media", 'String'>
+  readonly groupId: Prisma.FieldRef<"Media", 'String'>
 }
     
 
@@ -2069,30 +2115,6 @@ export type Media$albumsArgs<ExtArgs extends runtime.Types.Extensions.InternalAr
   take?: number
   skip?: number
   distinct?: Prisma.AlbumScalarFieldEnum | Prisma.AlbumScalarFieldEnum[]
-}
-
-/**
- * Media.group
- */
-export type Media$groupArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  /**
-   * Select specific fields to fetch from the Group
-   */
-  select?: Prisma.GroupSelect<ExtArgs> | null
-  /**
-   * Omit specific fields from the Group
-   */
-  omit?: Prisma.GroupOmit<ExtArgs> | null
-  /**
-   * Choose, which related nodes to fetch as well
-   */
-  include?: Prisma.GroupInclude<ExtArgs> | null
-  where?: Prisma.GroupWhereInput
-  orderBy?: Prisma.GroupOrderByWithRelationInput | Prisma.GroupOrderByWithRelationInput[]
-  cursor?: Prisma.GroupWhereUniqueInput
-  take?: number
-  skip?: number
-  distinct?: Prisma.GroupScalarFieldEnum | Prisma.GroupScalarFieldEnum[]
 }
 
 /**

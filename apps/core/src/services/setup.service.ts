@@ -3,7 +3,7 @@ import { Prisma, type SetupRequest, type AuthResponse, type InstanceSetupState }
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { Err } from '@/common/api-message';
-import { resolveGroupPath } from '@/common/group-path';
+import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
 import { PrismaService } from '@/common/prisma.service';
 import { AuthService } from './auth.service';
 import { UsersService } from './users.service';
@@ -45,8 +45,9 @@ export class SetupService implements OnModuleInit {
 
     const groupId = `personal-${randomUUID()}`;
     const groupPath = resolveGroupPath(groupId);
+    const storageGroupPath = resolveStorageGroupPath(groupId);
     const password = await this.usersService.hashPassword(dto.password);
-    await mkdir(groupPath, { recursive: true });
+    await Promise.all([mkdir(groupPath, { recursive: true }), mkdir(storageGroupPath, { recursive: true })]);
 
     try {
       const result = await this.prisma.$transaction(async (tx) => {
@@ -79,7 +80,10 @@ export class SetupService implements OnModuleInit {
       this.state = 'configured';
       return result;
     } catch (error) {
-      await rm(groupPath, { recursive: true, force: true });
+      await Promise.all([
+        rm(groupPath, { recursive: true, force: true }),
+        rm(storageGroupPath, { recursive: true, force: true }),
+      ]);
       const persisted = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
       if (persisted) this.state = persisted.state;
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -98,5 +102,4 @@ export class SetupService implements OnModuleInit {
     }
     throw Err.Forbidden('setup.originNotAllowed');
   }
-
 }

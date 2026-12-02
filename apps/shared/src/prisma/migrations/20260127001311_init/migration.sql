@@ -65,6 +65,7 @@ CREATE TABLE "Media" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "deletedAt" TIMESTAMP(3),
     "ownerId" TEXT NOT NULL,
+    "groupId" TEXT NOT NULL,
 
     CONSTRAINT "Media_pkey" PRIMARY KEY ("id")
 );
@@ -92,6 +93,7 @@ CREATE TABLE "Album" (
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "deletedAt" TIMESTAMP(3),
     "ownerId" TEXT NOT NULL,
+    "groupId" TEXT NOT NULL,
     "parentId" TEXT,
 
     CONSTRAINT "Album_pkey" PRIMARY KEY ("id")
@@ -179,22 +181,6 @@ CREATE TABLE "_AlbumToMedia" (
     CONSTRAINT "_AlbumToMedia_AB_pkey" PRIMARY KEY ("A","B")
 );
 
--- CreateTable
-CREATE TABLE "_AlbumToGroup" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
-
-    CONSTRAINT "_AlbumToGroup_AB_pkey" PRIMARY KEY ("A","B")
-);
-
--- CreateTable
-CREATE TABLE "_GroupToMedia" (
-    "A" TEXT NOT NULL,
-    "B" TEXT NOT NULL,
-
-    CONSTRAINT "_GroupToMedia_AB_pkey" PRIMARY KEY ("A","B")
-);
-
 -- CreateIndex
 CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
 
@@ -202,10 +188,13 @@ CREATE UNIQUE INDEX "User_email_key" ON "User"("email");
 CREATE INDEX "Session_userId_idx" ON "Session"("userId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "Media_ownerId_stemKey_key" ON "Media"("ownerId", "stemKey");
+CREATE UNIQUE INDEX "Media_groupId_stemKey_key" ON "Media"("groupId", "stemKey");
 
 -- CreateIndex
-CREATE INDEX "Media_ownerId_capturedAt_createdAt_idx" ON "Media"("ownerId", "capturedAt", "createdAt");
+CREATE INDEX "Media_groupId_capturedAt_createdAt_idx" ON "Media"("groupId", "capturedAt", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "Media_ownerId_createdAt_idx" ON "Media"("ownerId", "createdAt");
 
 -- CreateIndex
 CREATE INDEX "MediaFile_mediaId_idx" ON "MediaFile"("mediaId");
@@ -214,7 +203,10 @@ CREATE INDEX "MediaFile_mediaId_idx" ON "MediaFile"("mediaId");
 CREATE INDEX "MediaFile_hash_idx" ON "MediaFile"("hash");
 
 -- CreateIndex
-CREATE INDEX "Album_ownerId_capturedAt_createdAt_idx" ON "Album"("ownerId", "capturedAt", "createdAt");
+CREATE INDEX "Album_groupId_capturedAt_createdAt_idx" ON "Album"("groupId", "capturedAt", "createdAt");
+
+-- CreateIndex
+CREATE INDEX "Album_ownerId_createdAt_idx" ON "Album"("ownerId", "createdAt");
 
 -- CreateIndex
 CREATE INDEX "Album_parentId_capturedAt_createdAt_idx" ON "Album"("parentId", "capturedAt", "createdAt");
@@ -237,12 +229,6 @@ CREATE INDEX "Note_ownerId_updatedAt_createdAt_idx" ON "Note"("ownerId", "update
 -- CreateIndex
 CREATE INDEX "_AlbumToMedia_B_index" ON "_AlbumToMedia"("B");
 
--- CreateIndex
-CREATE INDEX "_AlbumToGroup_B_index" ON "_AlbumToGroup"("B");
-
--- CreateIndex
-CREATE INDEX "_GroupToMedia_B_index" ON "_GroupToMedia"("B");
-
 -- AddForeignKey
 ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
@@ -250,10 +236,16 @@ ALTER TABLE "Session" ADD CONSTRAINT "Session_userId_fkey" FOREIGN KEY ("userId"
 ALTER TABLE "Media" ADD CONSTRAINT "Media_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "Media" ADD CONSTRAINT "Media_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "MediaFile" ADD CONSTRAINT "MediaFile_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Album" ADD CONSTRAINT "Album_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Album" ADD CONSTRAINT "Album_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Album" ADD CONSTRAINT "Album_parentId_fkey" FOREIGN KEY ("parentId") REFERENCES "Album"("id") ON DELETE SET NULL ON UPDATE CASCADE;
@@ -281,18 +273,6 @@ ALTER TABLE "_AlbumToMedia" ADD CONSTRAINT "_AlbumToMedia_A_fkey" FOREIGN KEY ("
 
 -- AddForeignKey
 ALTER TABLE "_AlbumToMedia" ADD CONSTRAINT "_AlbumToMedia_B_fkey" FOREIGN KEY ("B") REFERENCES "Media"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_AlbumToGroup" ADD CONSTRAINT "_AlbumToGroup_A_fkey" FOREIGN KEY ("A") REFERENCES "Album"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_AlbumToGroup" ADD CONSTRAINT "_AlbumToGroup_B_fkey" FOREIGN KEY ("B") REFERENCES "Group"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_GroupToMedia" ADD CONSTRAINT "_GroupToMedia_A_fkey" FOREIGN KEY ("A") REFERENCES "Group"("id") ON DELETE CASCADE ON UPDATE CASCADE;
-
--- AddForeignKey
-ALTER TABLE "_GroupToMedia" ADD CONSTRAINT "_GroupToMedia_B_fkey" FOREIGN KEY ("B") REFERENCES "Media"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 INSERT INTO "InstanceSettings" ("id", "state", "updatedAt")
 VALUES (1, 'unconfigured', CURRENT_TIMESTAMP);

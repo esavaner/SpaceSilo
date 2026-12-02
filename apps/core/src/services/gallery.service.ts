@@ -15,6 +15,7 @@ import {
 } from '@repo/shared';
 import { resolveCapturedAt } from '@/common/captured-at';
 import {
+  getStoredMediaPath,
   getStemKeyForStoredFile,
   getStoragePaths,
   isIgnoredFile,
@@ -23,12 +24,10 @@ import {
 } from '@/common/media-assets';
 import { compareNewest, uniqueIds } from '@/common/utils';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
+import { resolveStorageGroupPath } from '@/common/group-path';
 
 const DEFAULT_GALLERY_PAGE_SIZE = 50;
 const MAX_GALLERY_PAGE_SIZE = 200;
-// Incoming backups are copies of other servers' data, so only their images are indexed.
-const BACKUPS_DIRECTORY_NAME = 'backups';
-
 @Injectable()
 export class GalleryService {
   constructor(
@@ -48,13 +47,22 @@ export class GalleryService {
 
     const groupIds = (await this.groupAccess.findAccessibleGroupIds(user, required)).map((group) => group.id);
     return {
-      media: {
-        OR: [{ ownerId: user.sub, group: { none: {} } }, { group: { some: { id: { in: groupIds } } } }],
-      },
-      album: {
-        OR: [{ ownerId: user.sub, group: { none: {} } }, { group: { some: { id: { in: groupIds } } } }],
-      },
+      media: { groupId: { in: groupIds } },
+      album: { groupId: { in: groupIds } },
     };
+  }
+
+  private async accessibleGroups(user: TokenPayload, required: GroupAccessRequirement) {
+    const groupIds = (await this.groupAccess.findAccessibleGroupIds(user, required)).map((group) => group.id);
+    return this.prisma.group.findMany({
+      where: groupIds.length
+        ? { id: { in: groupIds } }
+        : this.groupAccess.hasServerWideAccess(user)
+          ? {}
+          : { id: { in: [] } },
+      select: { id: true, name: true, ownerId: true },
+      orderBy: { name: 'asc' },
+    });
   }
 
   private resolvePageSize(take?: number) {
@@ -66,44 +74,80 @@ export class GalleryService {
   }
 
   async getStats(user: TokenPayload): Promise<GalleryStatsResponse> {
-    const allFiles = listFilesRecursive(getStoragePaths().storagePath);
-    const accessScope = await this.accessScope(user, GroupAccess.read);
-    const indexedImages = await this.prisma.media.count({
-      where: accessScope.media,
-    });
+    const groups = await this.accessibleGroups(user, GroupAccess.read);
+    const stats = await Promise.all(
+      groups.map(async (group) => {
+        const files = listFilesRecursive(resolveStorageGroupPath(group.id));
+        const indexedImages = await this.prisma.media.count({ where: { groupId: group.id } });
+        return {
+          groupId: group.id,
+          groupName: group.name,
+          totalFiles: files.length,
+          totalImages: files.filter(isSupportedImage).length,
+          indexedImages,
+          storageSize: files.reduce((total, filePath) => total + fs.statSync(filePath).size, 0),
+        };
+      })
+    );
 
     return {
-      totalFiles: allFiles.length,
-      totalImages: allFiles.filter(isSupportedImage).length,
-      indexedImages,
-      storageSize: allFiles.reduce((total, filePath) => total + fs.statSync(filePath).size, 0),
+      totalFiles: stats.reduce((total, group) => total + group.totalFiles, 0),
+      totalImages: stats.reduce((total, group) => total + group.totalImages, 0),
+      indexedImages: stats.reduce((total, group) => total + group.indexedImages, 0),
+      storageSize: stats.reduce((total, group) => total + group.storageSize, 0),
+      groups: stats,
     };
   }
 
-  private isIndexableFile(storagePath: string, filePath: string) {
-    if (isSupportedImage(filePath)) {
-      return true;
-    }
-
-    const [topLevelEntry] = path.relative(storagePath, filePath).split(path.sep);
-    return topLevelEntry !== BACKUPS_DIRECTORY_NAME && !isIgnoredFile(filePath);
+  private isIndexableFile(filePath: string) {
+    return !isIgnoredFile(filePath);
   }
 
-  async scan(user: TokenPayload): Promise<GalleryScanResponse> {
+  async scan(_user: TokenPayload): Promise<GalleryScanResponse> {
     const { storagePath } = getStoragePaths();
-    const files = listFilesRecursive(storagePath).filter((filePath) => this.isIndexableFile(storagePath, filePath));
+    const groups = await this.prisma.group.findMany({
+      select: { id: true, ownerId: true },
+    });
+    const groupIds = new Set(groups.map((group) => group.id));
+    const skippedPaths: string[] = [];
+    const failedPaths: string[] = [];
+    const files: { groupId: string; ownerId: string; filePath: string }[] = [];
+
+    if (fs.existsSync(storagePath)) {
+      for (const entry of fs.readdirSync(storagePath, { withFileTypes: true })) {
+        if (groupIds.has(entry.name)) {
+          continue;
+        }
+
+        skippedPaths.push(entry.name);
+      }
+    }
+
+    for (const group of groups) {
+      try {
+        const groupPath = resolveStorageGroupPath(group.id);
+        files.push(
+          ...listFilesRecursive(groupPath)
+            .filter((filePath) => this.isIndexableFile(filePath))
+            .map((filePath) => ({ groupId: group.id, ownerId: group.ownerId, filePath }))
+        );
+      } catch {
+        failedPaths.push(group.id);
+      }
+    }
 
     let addedFiles = 0;
 
-    for (const filePath of files) {
+    for (const { groupId, ownerId, filePath } of files) {
       try {
         const fileBuffer = fs.readFileSync(filePath);
         const result = await this.mediaService.attachFile({
-          ownerId: user.sub,
+          ownerId,
+          groupId,
           buffer: fileBuffer,
           filePath,
           originalName: path.basename(filePath),
-          stemKey: getStemKeyForStoredFile(filePath),
+          stemKey: getStemKeyForStoredFile(filePath, groupId),
         });
 
         if (result.duplicate) {
@@ -111,23 +155,21 @@ export class GalleryService {
         } else {
           addedFiles += 1;
         }
-      } catch (error) {
-        console.log(error);
+      } catch {
+        failedPaths.push(getStoredMediaPath(filePath));
       }
     }
 
     return {
       scannedImages: files.length,
       addedImages: addedFiles,
+      skippedPaths,
+      failedPaths,
     };
   }
 
   async resetAndScan(user: TokenPayload): Promise<GalleryScanResponse> {
-    const accessScope = await this.accessScope(user, GroupAccess.admin);
-    await this.prisma.$transaction([
-      this.prisma.album.deleteMany({ where: accessScope.album }),
-      this.prisma.media.deleteMany({ where: accessScope.media }),
-    ]);
+    await this.prisma.$transaction([this.prisma.album.deleteMany(), this.prisma.media.deleteMany()]);
     return this.scan(user);
   }
 
@@ -138,9 +180,13 @@ export class GalleryService {
     const isTrashView = query.trash === true;
     const viewMode = isTrashView ? 'photos-only' : this.resolveGalleryViewMode(query);
     const excludedGroupIds = uniqueIds(query.excludedGroupIds);
+    const groupIds = uniqueIds(query.groupIds);
 
     if (skip === 0) {
-      await this.mediaService.repairCapturedAtFromMetadata(user.sub);
+      const readableGroups = await this.accessibleGroups(user, GroupAccess.read);
+      await this.mediaService.repairCapturedAtFromMetadata(
+        readableGroups.map((group) => group.id).filter((groupId) => !groupIds.length || groupIds.includes(groupId))
+      );
     }
 
     if (query.parentAlbumId && !isTrashView) {
@@ -152,8 +198,15 @@ export class GalleryService {
     const currentAlbumTreeIds = query.parentAlbumId && !isTrashView ? [query.parentAlbumId, ...descendantAlbumIds] : [];
 
     const deletedFilter: Prisma.MediaWhereInput = isTrashView ? { deletedAt: { not: null } } : { deletedAt: null };
-    const excludedGroupsFilter: Prisma.MediaWhereInput =
-      excludedGroupIds.length > 0 ? { group: { none: { id: { in: excludedGroupIds } } } } : {};
+    const groupFilter: Prisma.MediaWhereInput =
+      groupIds.length || excludedGroupIds.length
+        ? {
+            groupId: {
+              ...(groupIds.length ? { in: groupIds } : {}),
+              ...(excludedGroupIds.length ? { notIn: excludedGroupIds } : {}),
+            },
+          }
+        : {};
     const shouldFetchAlbums = !isTrashView && (viewMode === 'photos-and-albums' || viewMode === 'albums-only');
 
     let albumScope: Prisma.MediaWhereInput | null;
@@ -181,7 +234,9 @@ export class GalleryService {
     }
 
     const accessScope = await this.accessScope(user, GroupAccess.read);
-    const photoWhere = albumScope && { ...accessScope.media, ...deletedFilter, ...excludedGroupsFilter, ...albumScope };
+    const photoWhere =
+      albumScope &&
+      ({ AND: [accessScope.media, deletedFilter, groupFilter, albumScope] } satisfies Prisma.MediaWhereInput);
 
     const [photos, albums] = await Promise.all([
       photoWhere
@@ -195,6 +250,8 @@ export class GalleryService {
               capturedAt: true,
               metadata: true,
               thumbnailPath: true,
+              groupId: true,
+              group: { select: { id: true, name: true } },
               _count: { select: { files: true } },
             },
           })
@@ -204,6 +261,8 @@ export class GalleryService {
             user,
             parentId: query.parentAlbumId ?? null,
             take: fetchLimit,
+            groupIds,
+            excludedGroupIds,
           })
         : Promise.resolve([]),
     ]);

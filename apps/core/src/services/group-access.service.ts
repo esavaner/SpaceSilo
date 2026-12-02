@@ -1,4 +1,4 @@
-import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { GroupAccessLevel, type TokenPayload } from '@repo/shared';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
@@ -13,8 +13,7 @@ export const GroupAccess = {
 export type GroupAccessRequirement = (typeof GroupAccess)[keyof typeof GroupAccess];
 
 type GroupResource = {
-  ownerId: string;
-  groupIds: string[];
+  groupId: string;
 };
 
 const ACCESS_RANK: Record<GroupAccessRequirement, number> = {
@@ -72,32 +71,30 @@ export class GroupAccessService {
     resource: GroupResource,
     required: GroupAccessRequirement = GroupAccess.read
   ) {
-    if (resource.groupIds.length === 0) {
-      if (resource.ownerId === user.sub || this.hasServerWideAccess(user)) {
-        return GroupAccess.owner;
-      }
+    return (await this.assert(user, resource.groupId, required)).access;
+  }
 
-      throw Err.Unauthorized('api.groups.accessDenied');
+  async resolveGroupId(
+    user: TokenPayload,
+    groupId: string | undefined,
+    required: GroupAccessRequirement = GroupAccess.edit
+  ) {
+    if (groupId) {
+      await this.assert(user, groupId, required);
+      return groupId;
     }
 
-    let forbidden = false;
-    for (const groupId of resource.groupIds) {
-      try {
-        const result = await this.assert(user, groupId, required);
-        return result.access;
-      } catch (error) {
-        if (error instanceof ForbiddenException) {
-          forbidden = true;
-          continue;
-        }
-        if (error instanceof UnauthorizedException) {
-          continue;
-        }
-        throw error;
-      }
+    const personalGroup = await this.prisma.group.findFirst({
+      where: { ownerId: user.sub, personal: true, deletedAt: null },
+      select: { id: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!personalGroup) {
+      throw Err.NotFound('api.groups.Err.NotFound');
     }
 
-    throw forbidden ? Err.Forbidden('api.groups.accessDenied') : Err.Unauthorized('api.groups.accessDenied');
+    await this.assert(user, personalGroup.id, required);
+    return personalGroup.id;
   }
 
   async findAccessibleGroupIds(user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {

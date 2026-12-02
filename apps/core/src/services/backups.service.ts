@@ -15,6 +15,7 @@ import * as path from 'path';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
+import { resolveStorageNamespacePath } from '@/common/group-path';
 
 type MediaKey = 'photos' | 'files' | 'notes';
 
@@ -345,8 +346,8 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
         key: 'photos',
         sourcePath,
         targetPath: path.join(backup.destinationPath!, 'photos'),
-        stats: this.collectDirectoryStats(sourcePath, ['backups']),
-        excludePatterns: ['backups'],
+        stats: this.collectDirectoryStats(sourcePath, ['_backups', 'backups']),
+        excludePatterns: ['_backups', 'backups'],
       });
     }
 
@@ -652,7 +653,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     const normalized = this.requireText(value, 'api.backups.serverKeyRequired')
       .toLowerCase()
       .replace(/[^a-z0-9.-]+/g, '-')
-      .replace(/^-+|-+$/g, '');
+      .replace(/^[.-]+|[.-]+$/g, '');
 
     if (!normalized) {
       throw Err.BadRequest('api.backups.serverKeyRequired');
@@ -694,7 +695,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private ensureIncomingDestinationPath(sourceServerKey: string) {
-    const rootPath = path.join(environment.storagePath, 'backups', sourceServerKey);
+    const rootPath = resolveStorageNamespacePath('_backups', sourceServerKey);
     this.ensureDirectory(path.join(rootPath, 'photos'));
     this.ensureDirectory(path.join(rootPath, 'files'));
     this.ensureDirectory(path.join(rootPath, 'notes', 'data'));

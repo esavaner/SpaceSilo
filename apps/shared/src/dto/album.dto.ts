@@ -18,9 +18,9 @@ export class CreateAlbumRequest {
   photoIds?: string[];
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  groupIds?: string[];
+  @IsString()
+  @IsNotEmpty()
+  groupId?: string;
 }
 
 export class AddPhotosToAlbumRequest {
@@ -33,6 +33,10 @@ export class FindAlbumsRequest {
   @IsOptional()
   @IsString()
   parentId?: string | null;
+
+  @IsOptional()
+  @IsString()
+  groupId?: string;
 }
 
 export class SearchAlbumsRequest {
@@ -46,6 +50,10 @@ export class SearchAlbumsRequest {
   @Min(1)
   @Max(100)
   limit?: number;
+
+  @IsOptional()
+  @IsString()
+  groupId?: string;
 }
 
 export class UpdateAlbumRequest {
@@ -62,11 +70,6 @@ export class UpdateAlbumRequest {
   @IsArray()
   @IsString({ each: true })
   photoIds?: string[];
-
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  groupIds?: string[];
 }
 
 /* ------------------------- Responses ------------------------- */
@@ -85,6 +88,9 @@ export class AlbumSearchResponse {
 
   @IsString()
   name!: string;
+
+  @IsString()
+  groupId!: string;
 
   @IsOptional()
   @IsString()
@@ -120,6 +126,12 @@ export class AlbumResponse {
   @IsString()
   ownerId!: string;
 
+  @IsString()
+  groupId!: string;
+
+  @IsString()
+  groupName!: string;
+
   @IsOptional()
   @IsString()
   parentId?: string | null;
@@ -133,11 +145,6 @@ export class AlbumResponse {
   @IsArray()
   @IsString({ each: true })
   photoIds?: string[];
-
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  groupIds?: string[];
 
   @IsOptional()
   @IsInt()

@@ -48,6 +48,12 @@ export class FindGalleryImagesRequest {
   @Transform(({ value }) => (value === undefined ? undefined : Array.isArray(value) ? value : [value]))
   @IsArray()
   @IsString({ each: true })
+  groupIds?: string[];
+
+  @IsOptional()
+  @Transform(({ value }) => (value === undefined ? undefined : Array.isArray(value) ? value : [value]))
+  @IsArray()
+  @IsString({ each: true })
   excludedGroupIds?: string[];
 }
 
@@ -59,6 +65,12 @@ export class GalleryImageResponse {
 
   @IsIn(galleryItemTypes)
   type!: GalleryItemType;
+
+  @IsString()
+  groupId!: string;
+
+  @IsString()
+  groupName!: string;
 
   @IsOptional()
   @IsString()
@@ -134,6 +146,29 @@ export class GalleryStatsResponse {
 
   @IsNumber()
   storageSize!: number;
+
+  @IsArray()
+  groups!: GalleryGroupStatsResponse[];
+}
+
+export class GalleryGroupStatsResponse {
+  @IsString()
+  groupId!: string;
+
+  @IsString()
+  groupName!: string;
+
+  @IsNumber()
+  totalFiles!: number;
+
+  @IsNumber()
+  totalImages!: number;
+
+  @IsNumber()
+  indexedImages!: number;
+
+  @IsNumber()
+  storageSize!: number;
 }
 
 export class GalleryScanResponse {
@@ -142,4 +177,12 @@ export class GalleryScanResponse {
 
   @IsNumber()
   addedImages!: number;
+
+  @IsArray()
+  @IsString({ each: true })
+  skippedPaths!: string[];
+
+  @IsArray()
+  @IsString({ each: true })
+  failedPaths!: string[];
 }

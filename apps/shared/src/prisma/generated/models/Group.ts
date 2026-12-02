@@ -378,6 +378,11 @@ export type GroupOrderByRelationAggregateInput = {
   _count?: Prisma.SortOrder
 }
 
+export type GroupScalarRelationFilter = {
+  is?: Prisma.GroupWhereInput
+  isNot?: Prisma.GroupWhereInput
+}
+
 export type GroupCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   name?: Prisma.SortOrder
@@ -409,11 +414,6 @@ export type GroupMinOrderByAggregateInput = {
   ownerId?: Prisma.SortOrder
   personal?: Prisma.SortOrder
   color?: Prisma.SortOrder
-}
-
-export type GroupScalarRelationFilter = {
-  is?: Prisma.GroupWhereInput
-  isNot?: Prisma.GroupWhereInput
 }
 
 export type GroupCreateNestedManyWithoutOwnerInput = {
@@ -458,80 +458,32 @@ export type GroupUncheckedUpdateManyWithoutOwnerNestedInput = {
   deleteMany?: Prisma.GroupScalarWhereInput | Prisma.GroupScalarWhereInput[]
 }
 
-export type GroupCreateNestedManyWithoutMediaInput = {
-  create?: Prisma.XOR<Prisma.GroupCreateWithoutMediaInput, Prisma.GroupUncheckedCreateWithoutMediaInput> | Prisma.GroupCreateWithoutMediaInput[] | Prisma.GroupUncheckedCreateWithoutMediaInput[]
-  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutMediaInput | Prisma.GroupCreateOrConnectWithoutMediaInput[]
-  connect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
+export type GroupCreateNestedOneWithoutMediaInput = {
+  create?: Prisma.XOR<Prisma.GroupCreateWithoutMediaInput, Prisma.GroupUncheckedCreateWithoutMediaInput>
+  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutMediaInput
+  connect?: Prisma.GroupWhereUniqueInput
 }
 
-export type GroupUncheckedCreateNestedManyWithoutMediaInput = {
-  create?: Prisma.XOR<Prisma.GroupCreateWithoutMediaInput, Prisma.GroupUncheckedCreateWithoutMediaInput> | Prisma.GroupCreateWithoutMediaInput[] | Prisma.GroupUncheckedCreateWithoutMediaInput[]
-  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutMediaInput | Prisma.GroupCreateOrConnectWithoutMediaInput[]
-  connect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
+export type GroupUpdateOneRequiredWithoutMediaNestedInput = {
+  create?: Prisma.XOR<Prisma.GroupCreateWithoutMediaInput, Prisma.GroupUncheckedCreateWithoutMediaInput>
+  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutMediaInput
+  upsert?: Prisma.GroupUpsertWithoutMediaInput
+  connect?: Prisma.GroupWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.GroupUpdateToOneWithWhereWithoutMediaInput, Prisma.GroupUpdateWithoutMediaInput>, Prisma.GroupUncheckedUpdateWithoutMediaInput>
 }
 
-export type GroupUpdateManyWithoutMediaNestedInput = {
-  create?: Prisma.XOR<Prisma.GroupCreateWithoutMediaInput, Prisma.GroupUncheckedCreateWithoutMediaInput> | Prisma.GroupCreateWithoutMediaInput[] | Prisma.GroupUncheckedCreateWithoutMediaInput[]
-  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutMediaInput | Prisma.GroupCreateOrConnectWithoutMediaInput[]
-  upsert?: Prisma.GroupUpsertWithWhereUniqueWithoutMediaInput | Prisma.GroupUpsertWithWhereUniqueWithoutMediaInput[]
-  set?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  disconnect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  delete?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  connect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  update?: Prisma.GroupUpdateWithWhereUniqueWithoutMediaInput | Prisma.GroupUpdateWithWhereUniqueWithoutMediaInput[]
-  updateMany?: Prisma.GroupUpdateManyWithWhereWithoutMediaInput | Prisma.GroupUpdateManyWithWhereWithoutMediaInput[]
-  deleteMany?: Prisma.GroupScalarWhereInput | Prisma.GroupScalarWhereInput[]
+export type GroupCreateNestedOneWithoutAlbumsInput = {
+  create?: Prisma.XOR<Prisma.GroupCreateWithoutAlbumsInput, Prisma.GroupUncheckedCreateWithoutAlbumsInput>
+  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutAlbumsInput
+  connect?: Prisma.GroupWhereUniqueInput
 }
 
-export type GroupUncheckedUpdateManyWithoutMediaNestedInput = {
-  create?: Prisma.XOR<Prisma.GroupCreateWithoutMediaInput, Prisma.GroupUncheckedCreateWithoutMediaInput> | Prisma.GroupCreateWithoutMediaInput[] | Prisma.GroupUncheckedCreateWithoutMediaInput[]
-  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutMediaInput | Prisma.GroupCreateOrConnectWithoutMediaInput[]
-  upsert?: Prisma.GroupUpsertWithWhereUniqueWithoutMediaInput | Prisma.GroupUpsertWithWhereUniqueWithoutMediaInput[]
-  set?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  disconnect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  delete?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  connect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  update?: Prisma.GroupUpdateWithWhereUniqueWithoutMediaInput | Prisma.GroupUpdateWithWhereUniqueWithoutMediaInput[]
-  updateMany?: Prisma.GroupUpdateManyWithWhereWithoutMediaInput | Prisma.GroupUpdateManyWithWhereWithoutMediaInput[]
-  deleteMany?: Prisma.GroupScalarWhereInput | Prisma.GroupScalarWhereInput[]
-}
-
-export type GroupCreateNestedManyWithoutAlbumsInput = {
-  create?: Prisma.XOR<Prisma.GroupCreateWithoutAlbumsInput, Prisma.GroupUncheckedCreateWithoutAlbumsInput> | Prisma.GroupCreateWithoutAlbumsInput[] | Prisma.GroupUncheckedCreateWithoutAlbumsInput[]
-  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutAlbumsInput | Prisma.GroupCreateOrConnectWithoutAlbumsInput[]
-  connect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-}
-
-export type GroupUncheckedCreateNestedManyWithoutAlbumsInput = {
-  create?: Prisma.XOR<Prisma.GroupCreateWithoutAlbumsInput, Prisma.GroupUncheckedCreateWithoutAlbumsInput> | Prisma.GroupCreateWithoutAlbumsInput[] | Prisma.GroupUncheckedCreateWithoutAlbumsInput[]
-  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutAlbumsInput | Prisma.GroupCreateOrConnectWithoutAlbumsInput[]
-  connect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-}
-
-export type GroupUpdateManyWithoutAlbumsNestedInput = {
-  create?: Prisma.XOR<Prisma.GroupCreateWithoutAlbumsInput, Prisma.GroupUncheckedCreateWithoutAlbumsInput> | Prisma.GroupCreateWithoutAlbumsInput[] | Prisma.GroupUncheckedCreateWithoutAlbumsInput[]
-  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutAlbumsInput | Prisma.GroupCreateOrConnectWithoutAlbumsInput[]
-  upsert?: Prisma.GroupUpsertWithWhereUniqueWithoutAlbumsInput | Prisma.GroupUpsertWithWhereUniqueWithoutAlbumsInput[]
-  set?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  disconnect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  delete?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  connect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  update?: Prisma.GroupUpdateWithWhereUniqueWithoutAlbumsInput | Prisma.GroupUpdateWithWhereUniqueWithoutAlbumsInput[]
-  updateMany?: Prisma.GroupUpdateManyWithWhereWithoutAlbumsInput | Prisma.GroupUpdateManyWithWhereWithoutAlbumsInput[]
-  deleteMany?: Prisma.GroupScalarWhereInput | Prisma.GroupScalarWhereInput[]
-}
-
-export type GroupUncheckedUpdateManyWithoutAlbumsNestedInput = {
-  create?: Prisma.XOR<Prisma.GroupCreateWithoutAlbumsInput, Prisma.GroupUncheckedCreateWithoutAlbumsInput> | Prisma.GroupCreateWithoutAlbumsInput[] | Prisma.GroupUncheckedCreateWithoutAlbumsInput[]
-  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutAlbumsInput | Prisma.GroupCreateOrConnectWithoutAlbumsInput[]
-  upsert?: Prisma.GroupUpsertWithWhereUniqueWithoutAlbumsInput | Prisma.GroupUpsertWithWhereUniqueWithoutAlbumsInput[]
-  set?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  disconnect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  delete?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  connect?: Prisma.GroupWhereUniqueInput | Prisma.GroupWhereUniqueInput[]
-  update?: Prisma.GroupUpdateWithWhereUniqueWithoutAlbumsInput | Prisma.GroupUpdateWithWhereUniqueWithoutAlbumsInput[]
-  updateMany?: Prisma.GroupUpdateManyWithWhereWithoutAlbumsInput | Prisma.GroupUpdateManyWithWhereWithoutAlbumsInput[]
-  deleteMany?: Prisma.GroupScalarWhereInput | Prisma.GroupScalarWhereInput[]
+export type GroupUpdateOneRequiredWithoutAlbumsNestedInput = {
+  create?: Prisma.XOR<Prisma.GroupCreateWithoutAlbumsInput, Prisma.GroupUncheckedCreateWithoutAlbumsInput>
+  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutAlbumsInput
+  upsert?: Prisma.GroupUpsertWithoutAlbumsInput
+  connect?: Prisma.GroupWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.GroupUpdateToOneWithWhereWithoutAlbumsInput, Prisma.GroupUpdateWithoutAlbumsInput>, Prisma.GroupUncheckedUpdateWithoutAlbumsInput>
 }
 
 export type NullableBoolFieldUpdateOperationsInput = {
@@ -667,20 +619,43 @@ export type GroupCreateOrConnectWithoutMediaInput = {
   create: Prisma.XOR<Prisma.GroupCreateWithoutMediaInput, Prisma.GroupUncheckedCreateWithoutMediaInput>
 }
 
-export type GroupUpsertWithWhereUniqueWithoutMediaInput = {
-  where: Prisma.GroupWhereUniqueInput
+export type GroupUpsertWithoutMediaInput = {
   update: Prisma.XOR<Prisma.GroupUpdateWithoutMediaInput, Prisma.GroupUncheckedUpdateWithoutMediaInput>
   create: Prisma.XOR<Prisma.GroupCreateWithoutMediaInput, Prisma.GroupUncheckedCreateWithoutMediaInput>
+  where?: Prisma.GroupWhereInput
 }
 
-export type GroupUpdateWithWhereUniqueWithoutMediaInput = {
-  where: Prisma.GroupWhereUniqueInput
+export type GroupUpdateToOneWithWhereWithoutMediaInput = {
+  where?: Prisma.GroupWhereInput
   data: Prisma.XOR<Prisma.GroupUpdateWithoutMediaInput, Prisma.GroupUncheckedUpdateWithoutMediaInput>
 }
 
-export type GroupUpdateManyWithWhereWithoutMediaInput = {
-  where: Prisma.GroupScalarWhereInput
-  data: Prisma.XOR<Prisma.GroupUpdateManyMutationInput, Prisma.GroupUncheckedUpdateManyWithoutMediaInput>
+export type GroupUpdateWithoutMediaInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
+  members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
+  albums?: Prisma.AlbumUpdateManyWithoutGroupNestedInput
+  notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
+}
+
+export type GroupUncheckedUpdateWithoutMediaInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
+  albums?: Prisma.AlbumUncheckedUpdateManyWithoutGroupNestedInput
+  notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
 }
 
 export type GroupCreateWithoutAlbumsInput = {
@@ -716,20 +691,43 @@ export type GroupCreateOrConnectWithoutAlbumsInput = {
   create: Prisma.XOR<Prisma.GroupCreateWithoutAlbumsInput, Prisma.GroupUncheckedCreateWithoutAlbumsInput>
 }
 
-export type GroupUpsertWithWhereUniqueWithoutAlbumsInput = {
-  where: Prisma.GroupWhereUniqueInput
+export type GroupUpsertWithoutAlbumsInput = {
   update: Prisma.XOR<Prisma.GroupUpdateWithoutAlbumsInput, Prisma.GroupUncheckedUpdateWithoutAlbumsInput>
   create: Prisma.XOR<Prisma.GroupCreateWithoutAlbumsInput, Prisma.GroupUncheckedCreateWithoutAlbumsInput>
+  where?: Prisma.GroupWhereInput
 }
 
-export type GroupUpdateWithWhereUniqueWithoutAlbumsInput = {
-  where: Prisma.GroupWhereUniqueInput
+export type GroupUpdateToOneWithWhereWithoutAlbumsInput = {
+  where?: Prisma.GroupWhereInput
   data: Prisma.XOR<Prisma.GroupUpdateWithoutAlbumsInput, Prisma.GroupUncheckedUpdateWithoutAlbumsInput>
 }
 
-export type GroupUpdateManyWithWhereWithoutAlbumsInput = {
-  where: Prisma.GroupScalarWhereInput
-  data: Prisma.XOR<Prisma.GroupUpdateManyMutationInput, Prisma.GroupUncheckedUpdateManyWithoutAlbumsInput>
+export type GroupUpdateWithoutAlbumsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
+  members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
+  media?: Prisma.MediaUpdateManyWithoutGroupNestedInput
+  notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
+}
+
+export type GroupUncheckedUpdateWithoutAlbumsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
+  media?: Prisma.MediaUncheckedUpdateManyWithoutGroupNestedInput
+  notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
 }
 
 export type GroupCreateWithoutNotesInput = {
@@ -920,84 +918,6 @@ export type GroupUncheckedUpdateManyWithoutOwnerInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-}
-
-export type GroupUpdateWithoutMediaInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
-  members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
-  albums?: Prisma.AlbumUpdateManyWithoutGroupNestedInput
-  notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
-}
-
-export type GroupUncheckedUpdateWithoutMediaInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  ownerId?: Prisma.StringFieldUpdateOperationsInput | string
-  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
-  albums?: Prisma.AlbumUncheckedUpdateManyWithoutGroupNestedInput
-  notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
-}
-
-export type GroupUncheckedUpdateManyWithoutMediaInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  ownerId?: Prisma.StringFieldUpdateOperationsInput | string
-  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-}
-
-export type GroupUpdateWithoutAlbumsInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
-  members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
-  media?: Prisma.MediaUpdateManyWithoutGroupNestedInput
-  notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
-}
-
-export type GroupUncheckedUpdateWithoutAlbumsInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  ownerId?: Prisma.StringFieldUpdateOperationsInput | string
-  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
-  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
-  members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
-  media?: Prisma.MediaUncheckedUpdateManyWithoutGroupNestedInput
-  notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
-}
-
-export type GroupUncheckedUpdateManyWithoutAlbumsInput = {
-  id?: Prisma.StringFieldUpdateOperationsInput | string
-  name?: Prisma.StringFieldUpdateOperationsInput | string
-  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
-  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
-  ownerId?: Prisma.StringFieldUpdateOperationsInput | string
   personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }

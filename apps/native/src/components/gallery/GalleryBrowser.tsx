@@ -8,12 +8,13 @@ import {
   type GalleryPhotoItem,
 } from '@/components/gallery/GalleryBrowserGrid';
 import { GalleryAddToAlbumModal, GalleryCreateAlbumModal } from '@/components/modals/GalleryAlbum.modal';
+import { GalleryUploadModal } from '@/components/modals/GalleryUpload.modal';
 import { toast } from '@repo/shared/toast';
 import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { useGalleryFeed } from '@/hooks/useGalleryFeed';
-import { useGroupList } from '@/hooks/useGroupList';
+import { canAdminGroup, canEditGroup, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
 import { ServerErrors } from '@/components/ServerErrors';
 import { type GalleryImageResponse, type GalleryViewMode } from '@repo/shared';
 import { Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/components';
@@ -53,6 +54,7 @@ type AlbumPathEntry = {
   name: string;
   serverId: string;
   label: string;
+  groupId: string;
 };
 
 type SelectedPhoto = {
@@ -60,6 +62,7 @@ type SelectedPhoto = {
   id: string;
   serverId: string;
   label: string;
+  groupId: string;
 };
 
 type GalleryLightboxItem = {
@@ -144,6 +147,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadTargetRef = useRef<GroupListItem | null>(null);
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
   const [viewMode, setViewMode] = useState<GalleryViewMode>('photos-only');
   const [albumPath, setAlbumPath] = useState<AlbumPathEntry[]>([]);
@@ -231,7 +235,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const allTrashActions: Record<
     AllTrashAction,
     {
-      run: (server: ServerConnectionWithClient) => Promise<{ count: number }>;
+      run: (server: ServerConnectionWithClient, groupIds: string[]) => Promise<{ count: number }>;
       success: (count: number) => string;
       failure: (count: number) => string;
       empty: string;
@@ -239,13 +243,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     }
   > = {
     'restore-all': {
-      run: (server) => server.client.photo.restoreAll(),
+      run: (server, groupIds) => server.client.photo.restoreAll({ groupIds }),
       success: (count) => t('gallery.toasts.allRestoreSuccess', { photoCount: formatPhotoCount(count) }),
       failure: (count) => t('gallery.toasts.allRestoreFailure', { serverCount: formatServerCount(count) }),
       empty: t('gallery.toasts.allRestoreEmpty'),
     },
     'delete-all': {
-      run: (server) => server.client.photo.removeAllTrashed(),
+      run: (server, groupIds) => server.client.photo.removeAllTrashed({ groupIds }),
       success: (count) => t('gallery.toasts.allDeleteSuccess', { photoCount: formatPhotoCount(count) }),
       failure: (count) => t('gallery.toasts.allDeleteFailure', { serverCount: formatServerCount(count) }),
       empty: t('gallery.toasts.allDeleteEmpty'),
@@ -331,8 +335,33 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       photoIds: selectedPhotos.filter((photo) => photo.serverId === server.id).map((photo) => photo.id),
     }))
     .filter((group) => group.photoIds.length > 0);
-  const selectedServerIds = new Set(selectedPhotos.map((photo) => photo.serverId));
-  const selectedServer = selectedServerIds.size === 1 ? (selectedPhotoGroups[0]?.server ?? null) : null;
+  const selectedGroupKeys = new Set(
+    selectedPhotos.map((photo) => getGalleryGroupFilterKey(photo.serverId, photo.groupId))
+  );
+  const selectedGroup =
+    selectedGroupKeys.size === 1
+      ? (groups.find((group) => getGalleryGroupFilterKey(group.serverId, group.id) === [...selectedGroupKeys][0]) ??
+        null)
+      : null;
+  const selectedServer = selectedGroup
+    ? (servers.find((server) => server.id === selectedGroup.serverId) ?? null)
+    : null;
+  const selectedGroups = selectedPhotos.map((photo) =>
+    groups.find((group) => group.serverId === photo.serverId && group.id === photo.groupId)
+  );
+  const canEditSelection =
+    selectedPhotos.length > 0 && selectedGroups.every((group) => Boolean(group && canEditGroup(group)));
+  const canAdminSelection =
+    selectedPhotos.length > 0 && selectedGroups.every((group) => Boolean(group && canAdminGroup(group)));
+  const writableGroups = groups.filter(canEditGroup);
+  const includedWritableGroups = includedGroups.filter(canEditGroup);
+  const includedAdminGroups = includedGroups.filter(canAdminGroup);
+  const currentAlbumGroup = currentAlbum
+    ? groups.find((group) => group.serverId === currentAlbum.serverId && group.id === currentAlbum.groupId)
+    : null;
+  const canCreateAlbum = currentAlbum
+    ? Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup))
+    : writableGroups.length > 0;
   const isSelectionMode = selectedPhotos.length > 0;
   const galleryGroups = groupGalleryItems(galleryItems, effectiveGroupBy, groupFormatters);
   const lightboxImages: GalleryLightboxItem[] = photos
@@ -354,7 +383,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const handleTogglePhotoSelection = (item: GalleryPhotoItem) => {
     const key = `${item.serverId}:${item.id}`;
-
     setSelectedPhotoMap((current) => {
       if (current[key]) {
         const next = { ...current };
@@ -362,7 +390,16 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         return next;
       }
 
-      return { ...current, [key]: { key, id: item.id, serverId: item.serverId, label: item.label } };
+      return {
+        ...current,
+        [key]: {
+          key,
+          id: item.id,
+          serverId: item.serverId,
+          label: item.label,
+          groupId: item.groupId,
+        },
+      };
     });
   };
 
@@ -384,6 +421,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           name: item.name,
           serverId: item.serverId,
           label: item.label,
+          groupId: item.groupId,
         },
       ]);
       setSelectedPhotoIndex(null);
@@ -406,23 +444,29 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         ...pathItem,
         serverId: album.serverId,
         label: album.label,
+        groupId: album.groupId,
       }))
     );
     setSelectedPhotoIndex(null);
     clearSearch();
   };
 
-  const albumSearchOptions = albumSearchResults.map((album) => (
-    <AlbumSearchResult key={`${album.serverId}:${album.id}`} onPress={() => handleSearchAlbumSelect(album)}>
-      <Icon.Folder color={colors.text.brand} size={18} aria-hidden />
-      <AlbumSearchDetails>
-        <Text numberOfLines={1}>{album.name}</Text>
-        <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
-          {album.path.map((pathItem) => pathItem.name).join(' / ')}
-        </Text.Caption>
-      </AlbumSearchDetails>
-    </AlbumSearchResult>
-  ));
+  const albumSearchOptions = albumSearchResults
+    .filter((album) => {
+      const group = groups.find((candidate) => candidate.serverId === album.serverId && candidate.id === album.groupId);
+      return !group || isGroupIncluded(group);
+    })
+    .map((album) => (
+      <AlbumSearchResult key={`${album.serverId}:${album.id}`} onPress={() => handleSearchAlbumSelect(album)}>
+        <Icon.Folder color={colors.text.brand} size={18} aria-hidden />
+        <AlbumSearchDetails>
+          <Text numberOfLines={1}>{album.name}</Text>
+          <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
+            {album.path.map((pathItem) => pathItem.name).join(' / ')}
+          </Text.Caption>
+        </AlbumSearchDetails>
+      </AlbumSearchResult>
+    ));
 
   const confirmAction = (title: string, message: string) =>
     Platform.OS === 'web'
@@ -517,10 +561,14 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const handleAllTrashAction = (action: AllTrashAction) => {
     const config = allTrashActions[action];
+    const groupsForAction = action === 'restore-all' ? includedWritableGroups : includedAdminGroups;
 
     return runServerTasks({
       action,
-      tasks: scopedServers.map((server) => ({ serverId: server.id, photoIds: [], run: () => config.run(server) })),
+      tasks: scopedServers.flatMap((server) => {
+        const groupIds = groupsForAction.filter((group) => group.serverId === server.id).map((group) => group.id);
+        return groupIds.length ? [{ serverId: server.id, photoIds: [], run: () => config.run(server, groupIds) }] : [];
+      }),
       confirm: config.confirm,
       messages: config,
       onSuccess: () => {
@@ -547,8 +595,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     : [];
 
   const handleOpenCreateAlbumModal = () => {
-    if (selectedPhotos.length > 0 && !selectedServer) {
-      toast.error(t('gallery.errors.createAlbumDifferentServer'));
+    if (selectedPhotos.length > 0 && (!selectedServer || !selectedGroup || !canEditSelection)) {
+      toast.error(t('gallery.errors.createAlbumDifferentGroup'));
       return;
     }
 
@@ -561,8 +609,16 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       openModal(
         <GalleryCreateAlbumModal
           servers={candidateServers}
+          groups={groups.filter((group) => candidateServers.some((server) => server.id === group.serverId))}
           parentAlbum={
-            currentAlbum ? { id: currentAlbum.id, name: currentAlbum.name, serverId: currentAlbum.serverId } : null
+            currentAlbum
+              ? {
+                  id: currentAlbum.id,
+                  name: currentAlbum.name,
+                  serverId: currentAlbum.serverId,
+                  groupId: currentAlbum.groupId,
+                }
+              : null
           }
           selectedPhotos={selectedPhotos}
           onCreated={() => (selectedPhotos.length > 0 ? setSelectedPhotoMap({}) : refreshGalleryQueries())}
@@ -572,12 +628,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const handleOpenAddToAlbumModal = () => {
     if (selectedPhotos.length) {
-      if (!selectedServer) {
-        toast.error(t('gallery.errors.addToAlbumDifferentServer'));
+      if (!selectedServer || !selectedGroup || !canEditSelection) {
+        toast.error(t('gallery.errors.addToAlbumDifferentGroup'));
       } else
         openModal(
           <GalleryAddToAlbumModal
             server={selectedServer}
+            groupId={selectedGroup.id}
             selectedPhotos={selectedPhotos}
             onAdded={() => {
               setSelectedPhotoMap({});
@@ -600,15 +657,28 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const { mutate: uploadFiles, isPending: isUploading } = useMutation({
     mutationKey: ['gallery-upload'],
-    mutationFn: async (files: File[]) => {
-      const targetServer = servers[0];
+    mutationFn: async ({ files, target }: { files: File[]; target: GroupListItem }) => {
+      const targetServer = servers.find((server) => server.id === target.serverId);
       if (!targetServer) {
         throw new Error(t('gallery.errors.noActiveServers'));
       }
 
-      const settled = await Promise.allSettled(
-        files.map((file) => targetServer.client.photo.uploadFile(file, file.name))
+      const orderedFiles = [...files].sort(
+        (left, right) =>
+          Number(/\.(?:xmp|json|aae|mov|mp4)$/i.test(left.name)) -
+          Number(/\.(?:xmp|json|aae|mov|mp4)$/i.test(right.name))
       );
+      const settled: PromiseSettledResult<unknown>[] = [];
+      for (const file of orderedFiles) {
+        try {
+          settled.push({
+            status: 'fulfilled',
+            value: await targetServer.client.photo.uploadFile(target.id, file, file.name),
+          });
+        } catch (reason) {
+          settled.push({ status: 'rejected', reason });
+        }
+      }
 
       const successCount = settled.filter((item) => item.status === 'fulfilled').length;
       const failedCount = settled.length - successCount;
@@ -629,14 +699,32 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   });
 
   const handleUploadButtonPress = () => {
-    if (Platform.OS !== 'web') toast.error(t('gallery.toasts.uploadWebOnly'));
-    else uploadInputRef.current?.click();
+    if (Platform.OS !== 'web') {
+      toast.error(t('gallery.toasts.uploadWebOnly'));
+      return;
+    }
+    if (!writableGroups.length) {
+      toast.error(t('gallery.uploadModal.noWritableGroups'));
+      return;
+    }
+
+    openModal(
+      <GalleryUploadModal
+        groups={writableGroups}
+        serverLabels={Object.fromEntries(servers.map((server) => [server.id, server.label]))}
+        onSelect={(group) => {
+          uploadTargetRef.current = group;
+          uploadInputRef.current?.click();
+        }}
+      />
+    );
   };
 
   const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     const selected = event.target.files;
-    if (selected?.length) {
-      uploadFiles(Array.from(selected));
+    const target = uploadTargetRef.current;
+    if (selected?.length && target) {
+      uploadFiles({ files: Array.from(selected), target });
       event.target.value = '';
     }
   };
@@ -672,7 +760,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       }}
       isSelectionMode={isSelectionMode}
       selectedPhotoCountLabel={t('gallery.selectionCount', { photoCount: formatPhotoCount(selectedPhotos.length) })}
-      hasSelectedServer={Boolean(selectedServer)}
+      hasSelectedGroup={Boolean(selectedGroup)}
+      canEditSelection={canEditSelection}
+      canAdminSelection={canAdminSelection}
+      canUpload={writableGroups.length > 0}
+      canCreateAlbum={canCreateAlbum}
+      canRestoreAll={includedWritableGroups.length > 0}
+      canDeleteAll={includedAdminGroups.length > 0}
       pendingAction={pendingAction}
       serverCount={isTrashMode ? scopedServers.length : servers.length}
       isUploading={isUploading}

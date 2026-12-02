@@ -56,6 +56,25 @@ async function request(
   });
 }
 
+async function uploadGalleryFile(
+  token: string,
+  fileName: string,
+  content: string,
+  fields: { groupId?: string; capturedAt?: string } = {}
+) {
+  const form = new FormData();
+  Object.entries(fields).forEach(([name, value]) => {
+    if (value) form.append(name, value);
+  });
+  form.append('file', new Blob([content], { type: 'application/octet-stream' }), fileName);
+
+  return fetch(`${baseUrl}/api/gallery/photo`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+}
+
 async function register(name: string): Promise<Account> {
   const response = await request('/auth/register', undefined, 'POST', {
     email: `${name}@example.test`,
@@ -167,6 +186,7 @@ beforeAll(async () => {
     ],
   });
   expect(group.status).toBe(201);
+  expect((await lstat(join(tempDir, 'storage', 'shared-group'))).isDirectory()).toBe(true);
   const note = await request('/notes', owner.accessToken, 'POST', {
     groupId: 'shared-group',
     content: 'Owner note',
@@ -176,12 +196,12 @@ beforeAll(async () => {
   const linkedMedia = await prisma!.media.create({
     data: {
       url: '',
-      path: join(tempDir, 'linked-media.jpg'),
+      path: 'shared-group/linked-media.jpg',
       hash: 'linked-media-hash',
       stemKey: 'linked-media',
       capturedAt: new Date(),
       ownerId: owner.user.id,
-      group: { connect: { id: 'shared-group' } },
+      groupId: 'shared-group',
     },
   });
   linkedMediaId = linkedMedia.id;
@@ -189,7 +209,7 @@ beforeAll(async () => {
     data: {
       name: 'Shared album',
       ownerId: owner.user.id,
-      group: { connect: { id: 'shared-group' } },
+      groupId: 'shared-group',
     },
   });
   linkedAlbumId = linkedAlbum.id;
@@ -404,6 +424,193 @@ describe('backend permissions', () => {
         })
       ).status
     ).toBe(200);
+  });
+
+  it('stores gallery uploads in the selected group reserved date path', async () => {
+    const denied = await uploadGalleryFile(reader.accessToken, 'reader.jpg', 'reader data', {
+      groupId: 'shared-group',
+      capturedAt: '2024-05-06T12:00:00.000Z',
+    });
+    expect(denied.status).toBe(403);
+
+    const uploaded = await uploadGalleryFile(editor.accessToken, 'holiday.cr2', 'group upload data', {
+      groupId: 'shared-group',
+      capturedAt: '2024-05-06T12:00:00.000Z',
+    });
+    expect(uploaded.status).toBe(201);
+    const result = (await uploaded.json()) as { id: string; groupId: string };
+    const sidecar = await uploadGalleryFile(editor.accessToken, 'holiday.cr2.xmp', 'group sidecar data', {
+      groupId: 'shared-group',
+    });
+    expect(sidecar.status).toBe(201);
+    expect(((await sidecar.json()) as { id: string }).id).toBe(result.id);
+
+    const media = await prisma!.media.findUniqueOrThrow({ where: { id: result.id }, include: { files: true } });
+    expect(result.groupId).toBe('shared-group');
+    expect(media.groupId).toBe('shared-group');
+    expect(media.path).toBe('shared-group/_media/2024/05/holiday.cr2');
+    expect(media.files.map((file) => file.path)).toEqual([
+      'shared-group/_media/2024/05/holiday.cr2',
+      'shared-group/_media/2024/05/holiday.cr2.xmp',
+    ]);
+    expect(
+      await readFile(join(tempDir!, 'storage', 'shared-group', '_media', '2024', '05', 'holiday.cr2'), 'utf8')
+    ).toBe('group upload data');
+
+    const info = await request(`/gallery/photo/${result.id}/info`, reader.accessToken);
+    expect(info.status).toBe(200);
+    const infoBody = (await info.json()) as { groupId: string; groupName: string; files: { path: string }[] };
+    expect(infoBody).toMatchObject({ groupId: 'shared-group', groupName: 'Shared' });
+    expect(infoBody.files[0]?.path).toBe(media.path);
+    expect(infoBody.files[0]?.path).not.toContain(tempDir!);
+  });
+
+  it('defaults uploads to the personal group and scopes exact deduplication by group', async () => {
+    const personalGroup = await prisma!.group.findFirstOrThrow({
+      where: { ownerId: owner.user.id, personal: true },
+      select: { id: true },
+    });
+    const content = 'same content in two groups';
+    const shared = await uploadGalleryFile(owner.accessToken, 'shared-copy.bin', content, {
+      groupId: 'shared-group',
+      capturedAt: '2024-06-01T00:00:00.000Z',
+    });
+    const personal = await uploadGalleryFile(owner.accessToken, 'personal-copy.bin', content, {
+      capturedAt: '2024-06-01T00:00:00.000Z',
+    });
+
+    expect(shared.status).toBe(201);
+    expect(personal.status).toBe(201);
+    const sharedResult = (await shared.json()) as { id: string; groupId: string };
+    const personalResult = (await personal.json()) as { id: string; groupId: string };
+    expect(sharedResult.groupId).toBe('shared-group');
+    expect(personalResult.groupId).toBe(personalGroup.id);
+    expect(sharedResult.id).not.toBe(personalResult.id);
+    expect(
+      await prisma!.mediaFile.count({
+        where: { hash: createHash('sha256').update(content).digest('hex') },
+      })
+    ).toBe(2);
+  });
+
+  it('keeps albums and their media in one group', async () => {
+    const personalPhoto = await prisma!.media.findFirstOrThrow({
+      where: { ownerId: owner.user.id, group: { personal: true } },
+      select: { id: true },
+    });
+
+    const denied = await request('/gallery/album', reader.accessToken, 'POST', {
+      name: 'Reader album',
+      groupId: 'shared-group',
+    });
+    expect(denied.status).toBe(403);
+
+    const created = await request('/gallery/album', editor.accessToken, 'POST', {
+      name: 'Editor album',
+      groupId: 'shared-group',
+      photoIds: [linkedMediaId],
+    });
+    expect(created.status).toBe(201);
+    const album = (await created.json()) as { groupId: string; groupName: string };
+    expect(album).toMatchObject({ groupId: 'shared-group', groupName: 'Shared' });
+
+    const mismatched = await request('/gallery/album', owner.accessToken, 'POST', {
+      name: 'Mixed album',
+      groupId: 'shared-group',
+      photoIds: [personalPhoto.id],
+    });
+    expect(mismatched.status).toBe(400);
+  });
+
+  it('scans only known group roots and reports reserved or unknown roots', async () => {
+    const groupRoot = join(tempDir!, 'storage', 'shared-group', 'collection', 'nested');
+    const backupRoot = join(tempDir!, 'storage', '_backups', 'source', 'photos');
+    const legacyBackupRoot = join(tempDir!, 'storage', 'backups', 'source', 'photos');
+    const unknownRoot = join(tempDir!, 'storage', 'unknown-root');
+    await Promise.all([
+      mkdir(groupRoot, { recursive: true }),
+      mkdir(backupRoot, { recursive: true }),
+      mkdir(legacyBackupRoot, { recursive: true }),
+      mkdir(unknownRoot, { recursive: true }),
+    ]);
+    await Promise.all([
+      writeFile(join(groupRoot, 'scan-photo.bin'), 'scanned group data'),
+      writeFile(join(backupRoot, 'private-backup.bin'), 'reserved backup data'),
+      writeFile(join(legacyBackupRoot, 'legacy-backup.bin'), 'legacy backup data'),
+      writeFile(join(unknownRoot, 'unknown.bin'), 'unknown data'),
+    ]);
+
+    expect((await request('/gallery/scan', editor.accessToken, 'POST')).status).toBe(403);
+    const scan = await request('/gallery/scan', serverOwner.accessToken, 'POST');
+    expect(scan.status).toBe(201);
+    const report = (await scan.json()) as { skippedPaths: string[]; failedPaths: string[] };
+    expect(report.skippedPaths).toEqual(expect.arrayContaining(['_backups', 'backups', 'unknown-root']));
+    expect(report.failedPaths).toEqual([]);
+
+    const indexed = await prisma!.mediaFile.findFirstOrThrow({
+      where: { path: 'shared-group/collection/nested/scan-photo.bin' },
+      include: { media: true },
+    });
+    expect(indexed.media.groupId).toBe('shared-group');
+    expect(indexed.media.stemKey).toBe('collection/nested/scan-photo');
+    expect(
+      await prisma!.mediaFile.findFirst({
+        where: { path: { startsWith: '_backups' } },
+      })
+    ).toBeNull();
+  });
+
+  it('returns gallery stats and lists only from groups the caller can read', async () => {
+    const statsResponse = await request('/gallery/stats', reader.accessToken);
+    expect(statsResponse.status).toBe(200);
+    const stats = (await statsResponse.json()) as { groups: { groupId: string }[] };
+    expect(stats.groups.map((group) => group.groupId)).toEqual(
+      expect.arrayContaining(['shared-group', 'personal-reader'])
+    );
+    expect(stats.groups.map((group) => group.groupId)).not.toContain('personal-owner');
+
+    const galleryResponse = await request('/gallery?groupIds=shared-group', reader.accessToken);
+    expect(galleryResponse.status).toBe(200);
+    const gallery = (await galleryResponse.json()) as { items: { groupId: string }[] };
+    expect(gallery.items.length).toBeGreaterThan(0);
+    expect(gallery.items.every((item) => item.groupId === 'shared-group')).toBe(true);
+  });
+
+  it('uses a reserved underscore namespace for incoming backups', async () => {
+    const incoming = await request('/backups/incoming', serverAdmin.accessToken, 'POST', {
+      pairSecret: 'backup-secret',
+      schedule: '0 2 * * *',
+      copyPhotos: true,
+      sourceServerLabel: 'Source',
+      sourceServerBaseUrl: 'http://source.example.test',
+      sourceServerKey: 'source-layout',
+      destinationServerLabel: 'Destination',
+      destinationServerBaseUrl: 'http://destination.example.test',
+      destinationServerKey: 'destination-layout',
+    });
+
+    expect(incoming.status).toBe(201);
+    const backup = (await incoming.json()) as { id: string };
+    const storedBackup = await prisma!.backup.findUniqueOrThrow({ where: { id: backup.id } });
+    expect(storedBackup.destinationPath).toBe(join(tempDir!, 'storage', '_backups', 'source-layout'));
+    expect((await lstat(join(tempDir!, 'storage', '_backups', 'source-layout', 'photos'))).isDirectory()).toBe(true);
+
+    const unsafe = await request('/backups/incoming', serverAdmin.accessToken, 'POST', {
+      pairSecret: 'backup-secret',
+      schedule: '0 2 * * *',
+      copyPhotos: true,
+      sourceServerLabel: 'Source',
+      sourceServerBaseUrl: 'http://source.example.test',
+      sourceServerKey: '../outside',
+      destinationServerLabel: 'Destination',
+      destinationServerBaseUrl: 'http://destination.example.test',
+      destinationServerKey: 'destination-unsafe',
+    });
+    expect(unsafe.status).toBe(201);
+    const normalizedBackup = (await unsafe.json()) as { id: string; sourceServerKey: string };
+    const normalizedRecord = await prisma!.backup.findUniqueOrThrow({ where: { id: normalizedBackup.id } });
+    expect(normalizedBackup.sourceServerKey).toBe('outside');
+    expect(normalizedRecord.destinationPath).toBe(join(tempDir!, 'storage', '_backups', 'outside'));
   });
 
   it('validates request bodies and rejects non-whitelisted fields', async () => {

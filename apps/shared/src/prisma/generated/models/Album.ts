@@ -32,6 +32,7 @@ export type AlbumMinAggregateOutputType = {
   updatedAt: Date | null
   deletedAt: Date | null
   ownerId: string | null
+  groupId: string | null
   parentId: string | null
 }
 
@@ -43,6 +44,7 @@ export type AlbumMaxAggregateOutputType = {
   updatedAt: Date | null
   deletedAt: Date | null
   ownerId: string | null
+  groupId: string | null
   parentId: string | null
 }
 
@@ -54,6 +56,7 @@ export type AlbumCountAggregateOutputType = {
   updatedAt: number
   deletedAt: number
   ownerId: number
+  groupId: number
   parentId: number
   _all: number
 }
@@ -67,6 +70,7 @@ export type AlbumMinAggregateInputType = {
   updatedAt?: true
   deletedAt?: true
   ownerId?: true
+  groupId?: true
   parentId?: true
 }
 
@@ -78,6 +82,7 @@ export type AlbumMaxAggregateInputType = {
   updatedAt?: true
   deletedAt?: true
   ownerId?: true
+  groupId?: true
   parentId?: true
 }
 
@@ -89,6 +94,7 @@ export type AlbumCountAggregateInputType = {
   updatedAt?: true
   deletedAt?: true
   ownerId?: true
+  groupId?: true
   parentId?: true
   _all?: true
 }
@@ -173,6 +179,7 @@ export type AlbumGroupByOutputType = {
   updatedAt: Date
   deletedAt: Date | null
   ownerId: string
+  groupId: string
   parentId: string | null
   _count: AlbumCountAggregateOutputType | null
   _min: AlbumMinAggregateOutputType | null
@@ -205,12 +212,13 @@ export type AlbumWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"Album"> | Date | string
   deletedAt?: Prisma.DateTimeNullableFilter<"Album"> | Date | string | null
   ownerId?: Prisma.StringFilter<"Album"> | string
+  groupId?: Prisma.StringFilter<"Album"> | string
   parentId?: Prisma.StringNullableFilter<"Album"> | string | null
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
+  group?: Prisma.XOR<Prisma.GroupScalarRelationFilter, Prisma.GroupWhereInput>
   parent?: Prisma.XOR<Prisma.AlbumNullableScalarRelationFilter, Prisma.AlbumWhereInput> | null
   subalbums?: Prisma.AlbumListRelationFilter
   media?: Prisma.MediaListRelationFilter
-  group?: Prisma.GroupListRelationFilter
 }
 
 export type AlbumOrderByWithRelationInput = {
@@ -221,12 +229,13 @@ export type AlbumOrderByWithRelationInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
   parentId?: Prisma.SortOrderInput | Prisma.SortOrder
   owner?: Prisma.UserOrderByWithRelationInput
+  group?: Prisma.GroupOrderByWithRelationInput
   parent?: Prisma.AlbumOrderByWithRelationInput
   subalbums?: Prisma.AlbumOrderByRelationAggregateInput
   media?: Prisma.MediaOrderByRelationAggregateInput
-  group?: Prisma.GroupOrderByRelationAggregateInput
 }
 
 export type AlbumWhereUniqueInput = Prisma.AtLeast<{
@@ -240,12 +249,13 @@ export type AlbumWhereUniqueInput = Prisma.AtLeast<{
   updatedAt?: Prisma.DateTimeFilter<"Album"> | Date | string
   deletedAt?: Prisma.DateTimeNullableFilter<"Album"> | Date | string | null
   ownerId?: Prisma.StringFilter<"Album"> | string
+  groupId?: Prisma.StringFilter<"Album"> | string
   parentId?: Prisma.StringNullableFilter<"Album"> | string | null
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
+  group?: Prisma.XOR<Prisma.GroupScalarRelationFilter, Prisma.GroupWhereInput>
   parent?: Prisma.XOR<Prisma.AlbumNullableScalarRelationFilter, Prisma.AlbumWhereInput> | null
   subalbums?: Prisma.AlbumListRelationFilter
   media?: Prisma.MediaListRelationFilter
-  group?: Prisma.GroupListRelationFilter
 }, "id">
 
 export type AlbumOrderByWithAggregationInput = {
@@ -256,6 +266,7 @@ export type AlbumOrderByWithAggregationInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
   parentId?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.AlbumCountOrderByAggregateInput
   _max?: Prisma.AlbumMaxOrderByAggregateInput
@@ -273,6 +284,7 @@ export type AlbumScalarWhereWithAggregatesInput = {
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"Album"> | Date | string
   deletedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Album"> | Date | string | null
   ownerId?: Prisma.StringWithAggregatesFilter<"Album"> | string
+  groupId?: Prisma.StringWithAggregatesFilter<"Album"> | string
   parentId?: Prisma.StringNullableWithAggregatesFilter<"Album"> | string | null
 }
 
@@ -284,10 +296,10 @@ export type AlbumCreateInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   owner: Prisma.UserCreateNestedOneWithoutAlbumsInput
+  group: Prisma.GroupCreateNestedOneWithoutAlbumsInput
   parent?: Prisma.AlbumCreateNestedOneWithoutSubalbumsInput
   subalbums?: Prisma.AlbumCreateNestedManyWithoutParentInput
   media?: Prisma.MediaCreateNestedManyWithoutAlbumsInput
-  group?: Prisma.GroupCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumUncheckedCreateInput = {
@@ -298,10 +310,10 @@ export type AlbumUncheckedCreateInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
+  groupId: string
   parentId?: string | null
   subalbums?: Prisma.AlbumUncheckedCreateNestedManyWithoutParentInput
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutAlbumsInput
-  group?: Prisma.GroupUncheckedCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumUpdateInput = {
@@ -312,10 +324,10 @@ export type AlbumUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutAlbumsNestedInput
+  group?: Prisma.GroupUpdateOneRequiredWithoutAlbumsNestedInput
   parent?: Prisma.AlbumUpdateOneWithoutSubalbumsNestedInput
   subalbums?: Prisma.AlbumUpdateManyWithoutParentNestedInput
   media?: Prisma.MediaUpdateManyWithoutAlbumsNestedInput
-  group?: Prisma.GroupUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumUncheckedUpdateInput = {
@@ -326,10 +338,10 @@ export type AlbumUncheckedUpdateInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   subalbums?: Prisma.AlbumUncheckedUpdateManyWithoutParentNestedInput
   media?: Prisma.MediaUncheckedUpdateManyWithoutAlbumsNestedInput
-  group?: Prisma.GroupUncheckedUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumCreateManyInput = {
@@ -340,6 +352,7 @@ export type AlbumCreateManyInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
+  groupId: string
   parentId?: string | null
 }
 
@@ -360,6 +373,7 @@ export type AlbumUncheckedUpdateManyInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -386,6 +400,7 @@ export type AlbumCountOrderByAggregateInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
   parentId?: Prisma.SortOrder
 }
 
@@ -397,6 +412,7 @@ export type AlbumMaxOrderByAggregateInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
   parentId?: Prisma.SortOrder
 }
 
@@ -408,6 +424,7 @@ export type AlbumMinOrderByAggregateInput = {
   updatedAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
   ownerId?: Prisma.SortOrder
+  groupId?: Prisma.SortOrder
   parentId?: Prisma.SortOrder
 }
 
@@ -552,12 +569,14 @@ export type AlbumUncheckedUpdateManyWithoutParentNestedInput = {
 export type AlbumCreateNestedManyWithoutGroupInput = {
   create?: Prisma.XOR<Prisma.AlbumCreateWithoutGroupInput, Prisma.AlbumUncheckedCreateWithoutGroupInput> | Prisma.AlbumCreateWithoutGroupInput[] | Prisma.AlbumUncheckedCreateWithoutGroupInput[]
   connectOrCreate?: Prisma.AlbumCreateOrConnectWithoutGroupInput | Prisma.AlbumCreateOrConnectWithoutGroupInput[]
+  createMany?: Prisma.AlbumCreateManyGroupInputEnvelope
   connect?: Prisma.AlbumWhereUniqueInput | Prisma.AlbumWhereUniqueInput[]
 }
 
 export type AlbumUncheckedCreateNestedManyWithoutGroupInput = {
   create?: Prisma.XOR<Prisma.AlbumCreateWithoutGroupInput, Prisma.AlbumUncheckedCreateWithoutGroupInput> | Prisma.AlbumCreateWithoutGroupInput[] | Prisma.AlbumUncheckedCreateWithoutGroupInput[]
   connectOrCreate?: Prisma.AlbumCreateOrConnectWithoutGroupInput | Prisma.AlbumCreateOrConnectWithoutGroupInput[]
+  createMany?: Prisma.AlbumCreateManyGroupInputEnvelope
   connect?: Prisma.AlbumWhereUniqueInput | Prisma.AlbumWhereUniqueInput[]
 }
 
@@ -565,6 +584,7 @@ export type AlbumUpdateManyWithoutGroupNestedInput = {
   create?: Prisma.XOR<Prisma.AlbumCreateWithoutGroupInput, Prisma.AlbumUncheckedCreateWithoutGroupInput> | Prisma.AlbumCreateWithoutGroupInput[] | Prisma.AlbumUncheckedCreateWithoutGroupInput[]
   connectOrCreate?: Prisma.AlbumCreateOrConnectWithoutGroupInput | Prisma.AlbumCreateOrConnectWithoutGroupInput[]
   upsert?: Prisma.AlbumUpsertWithWhereUniqueWithoutGroupInput | Prisma.AlbumUpsertWithWhereUniqueWithoutGroupInput[]
+  createMany?: Prisma.AlbumCreateManyGroupInputEnvelope
   set?: Prisma.AlbumWhereUniqueInput | Prisma.AlbumWhereUniqueInput[]
   disconnect?: Prisma.AlbumWhereUniqueInput | Prisma.AlbumWhereUniqueInput[]
   delete?: Prisma.AlbumWhereUniqueInput | Prisma.AlbumWhereUniqueInput[]
@@ -578,6 +598,7 @@ export type AlbumUncheckedUpdateManyWithoutGroupNestedInput = {
   create?: Prisma.XOR<Prisma.AlbumCreateWithoutGroupInput, Prisma.AlbumUncheckedCreateWithoutGroupInput> | Prisma.AlbumCreateWithoutGroupInput[] | Prisma.AlbumUncheckedCreateWithoutGroupInput[]
   connectOrCreate?: Prisma.AlbumCreateOrConnectWithoutGroupInput | Prisma.AlbumCreateOrConnectWithoutGroupInput[]
   upsert?: Prisma.AlbumUpsertWithWhereUniqueWithoutGroupInput | Prisma.AlbumUpsertWithWhereUniqueWithoutGroupInput[]
+  createMany?: Prisma.AlbumCreateManyGroupInputEnvelope
   set?: Prisma.AlbumWhereUniqueInput | Prisma.AlbumWhereUniqueInput[]
   disconnect?: Prisma.AlbumWhereUniqueInput | Prisma.AlbumWhereUniqueInput[]
   delete?: Prisma.AlbumWhereUniqueInput | Prisma.AlbumWhereUniqueInput[]
@@ -594,10 +615,10 @@ export type AlbumCreateWithoutOwnerInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   deletedAt?: Date | string | null
+  group: Prisma.GroupCreateNestedOneWithoutAlbumsInput
   parent?: Prisma.AlbumCreateNestedOneWithoutSubalbumsInput
   subalbums?: Prisma.AlbumCreateNestedManyWithoutParentInput
   media?: Prisma.MediaCreateNestedManyWithoutAlbumsInput
-  group?: Prisma.GroupCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumUncheckedCreateWithoutOwnerInput = {
@@ -607,10 +628,10 @@ export type AlbumUncheckedCreateWithoutOwnerInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   deletedAt?: Date | string | null
+  groupId: string
   parentId?: string | null
   subalbums?: Prisma.AlbumUncheckedCreateNestedManyWithoutParentInput
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutAlbumsInput
-  group?: Prisma.GroupUncheckedCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumCreateOrConnectWithoutOwnerInput = {
@@ -650,6 +671,7 @@ export type AlbumScalarWhereInput = {
   updatedAt?: Prisma.DateTimeFilter<"Album"> | Date | string
   deletedAt?: Prisma.DateTimeNullableFilter<"Album"> | Date | string | null
   ownerId?: Prisma.StringFilter<"Album"> | string
+  groupId?: Prisma.StringFilter<"Album"> | string
   parentId?: Prisma.StringNullableFilter<"Album"> | string | null
 }
 
@@ -661,9 +683,9 @@ export type AlbumCreateWithoutMediaInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   owner: Prisma.UserCreateNestedOneWithoutAlbumsInput
+  group: Prisma.GroupCreateNestedOneWithoutAlbumsInput
   parent?: Prisma.AlbumCreateNestedOneWithoutSubalbumsInput
   subalbums?: Prisma.AlbumCreateNestedManyWithoutParentInput
-  group?: Prisma.GroupCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumUncheckedCreateWithoutMediaInput = {
@@ -674,9 +696,9 @@ export type AlbumUncheckedCreateWithoutMediaInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
+  groupId: string
   parentId?: string | null
   subalbums?: Prisma.AlbumUncheckedCreateNestedManyWithoutParentInput
-  group?: Prisma.GroupUncheckedCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumCreateOrConnectWithoutMediaInput = {
@@ -708,9 +730,9 @@ export type AlbumCreateWithoutSubalbumsInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   owner: Prisma.UserCreateNestedOneWithoutAlbumsInput
+  group: Prisma.GroupCreateNestedOneWithoutAlbumsInput
   parent?: Prisma.AlbumCreateNestedOneWithoutSubalbumsInput
   media?: Prisma.MediaCreateNestedManyWithoutAlbumsInput
-  group?: Prisma.GroupCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumUncheckedCreateWithoutSubalbumsInput = {
@@ -721,9 +743,9 @@ export type AlbumUncheckedCreateWithoutSubalbumsInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
+  groupId: string
   parentId?: string | null
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutAlbumsInput
-  group?: Prisma.GroupUncheckedCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumCreateOrConnectWithoutSubalbumsInput = {
@@ -739,9 +761,9 @@ export type AlbumCreateWithoutParentInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   owner: Prisma.UserCreateNestedOneWithoutAlbumsInput
+  group: Prisma.GroupCreateNestedOneWithoutAlbumsInput
   subalbums?: Prisma.AlbumCreateNestedManyWithoutParentInput
   media?: Prisma.MediaCreateNestedManyWithoutAlbumsInput
-  group?: Prisma.GroupCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumUncheckedCreateWithoutParentInput = {
@@ -752,9 +774,9 @@ export type AlbumUncheckedCreateWithoutParentInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
+  groupId: string
   subalbums?: Prisma.AlbumUncheckedCreateNestedManyWithoutParentInput
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutAlbumsInput
-  group?: Prisma.GroupUncheckedCreateNestedManyWithoutAlbumsInput
 }
 
 export type AlbumCreateOrConnectWithoutParentInput = {
@@ -786,9 +808,9 @@ export type AlbumUpdateWithoutSubalbumsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutAlbumsNestedInput
+  group?: Prisma.GroupUpdateOneRequiredWithoutAlbumsNestedInput
   parent?: Prisma.AlbumUpdateOneWithoutSubalbumsNestedInput
   media?: Prisma.MediaUpdateManyWithoutAlbumsNestedInput
-  group?: Prisma.GroupUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumUncheckedUpdateWithoutSubalbumsInput = {
@@ -799,9 +821,9 @@ export type AlbumUncheckedUpdateWithoutSubalbumsInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   media?: Prisma.MediaUncheckedUpdateManyWithoutAlbumsNestedInput
-  group?: Prisma.GroupUncheckedUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumUpsertWithWhereUniqueWithoutParentInput = {
@@ -851,6 +873,11 @@ export type AlbumCreateOrConnectWithoutGroupInput = {
   create: Prisma.XOR<Prisma.AlbumCreateWithoutGroupInput, Prisma.AlbumUncheckedCreateWithoutGroupInput>
 }
 
+export type AlbumCreateManyGroupInputEnvelope = {
+  data: Prisma.AlbumCreateManyGroupInput | Prisma.AlbumCreateManyGroupInput[]
+  skipDuplicates?: boolean
+}
+
 export type AlbumUpsertWithWhereUniqueWithoutGroupInput = {
   where: Prisma.AlbumWhereUniqueInput
   update: Prisma.XOR<Prisma.AlbumUpdateWithoutGroupInput, Prisma.AlbumUncheckedUpdateWithoutGroupInput>
@@ -874,6 +901,7 @@ export type AlbumCreateManyOwnerInput = {
   createdAt?: Date | string
   updatedAt?: Date | string
   deletedAt?: Date | string | null
+  groupId: string
   parentId?: string | null
 }
 
@@ -884,10 +912,10 @@ export type AlbumUpdateWithoutOwnerInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  group?: Prisma.GroupUpdateOneRequiredWithoutAlbumsNestedInput
   parent?: Prisma.AlbumUpdateOneWithoutSubalbumsNestedInput
   subalbums?: Prisma.AlbumUpdateManyWithoutParentNestedInput
   media?: Prisma.MediaUpdateManyWithoutAlbumsNestedInput
-  group?: Prisma.GroupUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumUncheckedUpdateWithoutOwnerInput = {
@@ -897,10 +925,10 @@ export type AlbumUncheckedUpdateWithoutOwnerInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   subalbums?: Prisma.AlbumUncheckedUpdateManyWithoutParentNestedInput
   media?: Prisma.MediaUncheckedUpdateManyWithoutAlbumsNestedInput
-  group?: Prisma.GroupUncheckedUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumUncheckedUpdateManyWithoutOwnerInput = {
@@ -910,6 +938,7 @@ export type AlbumUncheckedUpdateManyWithoutOwnerInput = {
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -921,9 +950,9 @@ export type AlbumUpdateWithoutMediaInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutAlbumsNestedInput
+  group?: Prisma.GroupUpdateOneRequiredWithoutAlbumsNestedInput
   parent?: Prisma.AlbumUpdateOneWithoutSubalbumsNestedInput
   subalbums?: Prisma.AlbumUpdateManyWithoutParentNestedInput
-  group?: Prisma.GroupUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumUncheckedUpdateWithoutMediaInput = {
@@ -934,9 +963,9 @@ export type AlbumUncheckedUpdateWithoutMediaInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   subalbums?: Prisma.AlbumUncheckedUpdateManyWithoutParentNestedInput
-  group?: Prisma.GroupUncheckedUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumUncheckedUpdateManyWithoutMediaInput = {
@@ -947,6 +976,7 @@ export type AlbumUncheckedUpdateManyWithoutMediaInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   parentId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
 }
 
@@ -958,6 +988,7 @@ export type AlbumCreateManyParentInput = {
   updatedAt?: Date | string
   deletedAt?: Date | string | null
   ownerId: string
+  groupId: string
 }
 
 export type AlbumUpdateWithoutParentInput = {
@@ -968,9 +999,9 @@ export type AlbumUpdateWithoutParentInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutAlbumsNestedInput
+  group?: Prisma.GroupUpdateOneRequiredWithoutAlbumsNestedInput
   subalbums?: Prisma.AlbumUpdateManyWithoutParentNestedInput
   media?: Prisma.MediaUpdateManyWithoutAlbumsNestedInput
-  group?: Prisma.GroupUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumUncheckedUpdateWithoutParentInput = {
@@ -981,9 +1012,9 @@ export type AlbumUncheckedUpdateWithoutParentInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
   subalbums?: Prisma.AlbumUncheckedUpdateManyWithoutParentNestedInput
   media?: Prisma.MediaUncheckedUpdateManyWithoutAlbumsNestedInput
-  group?: Prisma.GroupUncheckedUpdateManyWithoutAlbumsNestedInput
 }
 
 export type AlbumUncheckedUpdateManyWithoutParentInput = {
@@ -994,6 +1025,18 @@ export type AlbumUncheckedUpdateManyWithoutParentInput = {
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  groupId?: Prisma.StringFieldUpdateOperationsInput | string
+}
+
+export type AlbumCreateManyGroupInput = {
+  id?: string
+  name: string
+  capturedAt?: Date | string | null
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  deletedAt?: Date | string | null
+  ownerId: string
+  parentId?: string | null
 }
 
 export type AlbumUpdateWithoutGroupInput = {
@@ -1041,13 +1084,11 @@ export type AlbumUncheckedUpdateManyWithoutGroupInput = {
 export type AlbumCountOutputType = {
   subalbums: number
   media: number
-  group: number
 }
 
 export type AlbumCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   subalbums?: boolean | AlbumCountOutputTypeCountSubalbumsArgs
   media?: boolean | AlbumCountOutputTypeCountMediaArgs
-  group?: boolean | AlbumCountOutputTypeCountGroupArgs
 }
 
 /**
@@ -1074,13 +1115,6 @@ export type AlbumCountOutputTypeCountMediaArgs<ExtArgs extends runtime.Types.Ext
   where?: Prisma.MediaWhereInput
 }
 
-/**
- * AlbumCountOutputType without action
- */
-export type AlbumCountOutputTypeCountGroupArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  where?: Prisma.GroupWhereInput
-}
-
 
 export type AlbumSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1090,12 +1124,13 @@ export type AlbumSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   updatedAt?: boolean
   deletedAt?: boolean
   ownerId?: boolean
+  groupId?: boolean
   parentId?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Album$parentArgs<ExtArgs>
   subalbums?: boolean | Prisma.Album$subalbumsArgs<ExtArgs>
   media?: boolean | Prisma.Album$mediaArgs<ExtArgs>
-  group?: boolean | Prisma.Album$groupArgs<ExtArgs>
   _count?: boolean | Prisma.AlbumCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["album"]>
 
@@ -1107,8 +1142,10 @@ export type AlbumSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   updatedAt?: boolean
   deletedAt?: boolean
   ownerId?: boolean
+  groupId?: boolean
   parentId?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Album$parentArgs<ExtArgs>
 }, ExtArgs["result"]["album"]>
 
@@ -1120,8 +1157,10 @@ export type AlbumSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   updatedAt?: boolean
   deletedAt?: boolean
   ownerId?: boolean
+  groupId?: boolean
   parentId?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Album$parentArgs<ExtArgs>
 }, ExtArgs["result"]["album"]>
 
@@ -1133,24 +1172,27 @@ export type AlbumSelectScalar = {
   updatedAt?: boolean
   deletedAt?: boolean
   ownerId?: boolean
+  groupId?: boolean
   parentId?: boolean
 }
 
-export type AlbumOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "capturedAt" | "createdAt" | "updatedAt" | "deletedAt" | "ownerId" | "parentId", ExtArgs["result"]["album"]>
+export type AlbumOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "name" | "capturedAt" | "createdAt" | "updatedAt" | "deletedAt" | "ownerId" | "groupId" | "parentId", ExtArgs["result"]["album"]>
 export type AlbumInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Album$parentArgs<ExtArgs>
   subalbums?: boolean | Prisma.Album$subalbumsArgs<ExtArgs>
   media?: boolean | Prisma.Album$mediaArgs<ExtArgs>
-  group?: boolean | Prisma.Album$groupArgs<ExtArgs>
   _count?: boolean | Prisma.AlbumCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type AlbumIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Album$parentArgs<ExtArgs>
 }
 export type AlbumIncludeUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
+  group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
   parent?: boolean | Prisma.Album$parentArgs<ExtArgs>
 }
 
@@ -1158,10 +1200,10 @@ export type $AlbumPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   name: "Album"
   objects: {
     owner: Prisma.$UserPayload<ExtArgs>
+    group: Prisma.$GroupPayload<ExtArgs>
     parent: Prisma.$AlbumPayload<ExtArgs> | null
     subalbums: Prisma.$AlbumPayload<ExtArgs>[]
     media: Prisma.$MediaPayload<ExtArgs>[]
-    group: Prisma.$GroupPayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1171,6 +1213,7 @@ export type $AlbumPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     updatedAt: Date
     deletedAt: Date | null
     ownerId: string
+    groupId: string
     parentId: string | null
   }, ExtArgs["result"]["album"]>
   composites: {}
@@ -1567,10 +1610,10 @@ readonly fields: AlbumFieldRefs;
 export interface Prisma__AlbumClient<T, Null = never, ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs, GlobalOmitOptions = {}> extends Prisma.PrismaPromise<T> {
   readonly [Symbol.toStringTag]: "PrismaPromise"
   owner<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
+  group<T extends Prisma.GroupDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.GroupDefaultArgs<ExtArgs>>): Prisma.Prisma__GroupClient<runtime.Types.Result.GetResult<Prisma.$GroupPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   parent<T extends Prisma.Album$parentArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Album$parentArgs<ExtArgs>>): Prisma.Prisma__AlbumClient<runtime.Types.Result.GetResult<Prisma.$AlbumPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | null, null, ExtArgs, GlobalOmitOptions>
   subalbums<T extends Prisma.Album$subalbumsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Album$subalbumsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AlbumPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   media<T extends Prisma.Album$mediaArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Album$mediaArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MediaPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
-  group<T extends Prisma.Album$groupArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Album$groupArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -1607,6 +1650,7 @@ export interface AlbumFieldRefs {
   readonly updatedAt: Prisma.FieldRef<"Album", 'DateTime'>
   readonly deletedAt: Prisma.FieldRef<"Album", 'DateTime'>
   readonly ownerId: Prisma.FieldRef<"Album", 'String'>
+  readonly groupId: Prisma.FieldRef<"Album", 'String'>
   readonly parentId: Prisma.FieldRef<"Album", 'String'>
 }
     
@@ -2068,30 +2112,6 @@ export type Album$mediaArgs<ExtArgs extends runtime.Types.Extensions.InternalArg
   take?: number
   skip?: number
   distinct?: Prisma.MediaScalarFieldEnum | Prisma.MediaScalarFieldEnum[]
-}
-
-/**
- * Album.group
- */
-export type Album$groupArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
-  /**
-   * Select specific fields to fetch from the Group
-   */
-  select?: Prisma.GroupSelect<ExtArgs> | null
-  /**
-   * Omit specific fields from the Group
-   */
-  omit?: Prisma.GroupOmit<ExtArgs> | null
-  /**
-   * Choose, which related nodes to fetch as well
-   */
-  include?: Prisma.GroupInclude<ExtArgs> | null
-  where?: Prisma.GroupWhereInput
-  orderBy?: Prisma.GroupOrderByWithRelationInput | Prisma.GroupOrderByWithRelationInput[]
-  cursor?: Prisma.GroupWhereUniqueInput
-  take?: number
-  skip?: number
-  distinct?: Prisma.GroupScalarFieldEnum | Prisma.GroupScalarFieldEnum[]
 }
 
 /**

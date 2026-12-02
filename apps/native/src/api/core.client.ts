@@ -32,6 +32,7 @@ import {
   type NoteResponse,
   type MediaBulkActionRequest,
   type MediaBulkActionResponse,
+  type MediaBulkScopeRequest,
   type MediaInfoResponse,
   type RefreshResponse,
   type RemoveGroupMemberRequest,
@@ -344,7 +345,8 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   public readonly album = {
     create: (dto: CreateAlbumRequest) => this.post<CreateAlbumRequest, AlbumResponse>(endpoints.album, dto),
     findAll: (dto?: FindAlbumsRequest) => this.get<AlbumResponse[]>(buildQuery(endpoints.album, { ...(dto ?? {}) })),
-    search: (query: string) => this.get<AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query })),
+    search: (query: string, groupId?: string) =>
+      this.get<AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query, groupId })),
     findOne: (id: string) => this.get<AlbumResponse>(`${endpoints.album}/${id}`),
     addPhotos: (id: string, dto: AddPhotosToAlbumRequest) =>
       this.post<AddPhotosToAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}/photos`, dto),
@@ -356,19 +358,22 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   public readonly photo = {
     findOne: (id: string) => this.get<GalleryImageResponse>(`${endpoints.photo}/${id}`),
     info: (id: string) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`),
-    uploadFile: (file: Blob, fileName: string) => {
+    uploadFile: (groupId: string, file: Blob, fileName: string) => {
       const formData = new FormData();
+      formData.append('groupId', groupId);
       formData.append('file', file, fileName);
-      return this.postFormData(endpoints.photo, formData);
+      return this.postFormData<GalleryImageResponse>(endpoints.photo, formData);
     },
     trashMany: (dto: MediaBulkActionRequest) =>
       this.patch<MediaBulkActionRequest, MediaBulkActionResponse>(`${endpoints.photo}/trash`, dto),
     restoreMany: (dto: MediaBulkActionRequest) =>
       this.patch<MediaBulkActionRequest, MediaBulkActionResponse>(`${endpoints.photo}/restore`, dto),
-    restoreAll: () => this.patch<undefined, MediaBulkActionResponse>(`${endpoints.photo}/restore-all`),
+    restoreAll: (dto: MediaBulkScopeRequest = {}) =>
+      this.patch<MediaBulkScopeRequest, MediaBulkActionResponse>(`${endpoints.photo}/restore-all`, dto),
     removeManyPermanently: (dto: MediaBulkActionRequest) =>
       this.delete<MediaBulkActionRequest, MediaBulkActionResponse>(`${endpoints.photo}/permanent`, dto),
-    removeAllTrashed: () => this.delete<undefined, MediaBulkActionResponse>(`${endpoints.photo}/trash`),
+    removeAllTrashed: (dto: MediaBulkScopeRequest = {}) =>
+      this.delete<MediaBulkScopeRequest, MediaBulkActionResponse>(`${endpoints.photo}/trash`, dto),
     remove: (id: string) => this.delete<undefined, unknown>(`${endpoints.photo}/${id}`),
   };
 }

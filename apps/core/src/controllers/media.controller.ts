@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MediaService } from '@/services/media.service';
-import { MediaBulkActionRequest, type TokenPayload } from '@repo/shared';
+import { MediaBulkActionRequest, MediaBulkScopeRequest, UploadMediaRequest, type TokenPayload } from '@repo/shared';
 import { User } from '@/decorators/user.decorator';
 
 const GALLERY_CACHE_CONTROL_HEADER = 'private, max-age=31536000, immutable';
@@ -30,10 +30,10 @@ export class MediaController {
   @UseInterceptors(FileInterceptor('file'))
   async uploadFile(
     @UploadedFile() file: UploadedImageFile,
-    @Body() _body: Record<string, unknown>,
+    @Body() body: UploadMediaRequest,
     @User() user: TokenPayload
   ) {
-    const photo = await this.mediaService.create(file, user);
+    const photo = await this.mediaService.create(file, body, user);
     return photo;
   }
 
@@ -48,8 +48,8 @@ export class MediaController {
   }
 
   @Patch('restore-all')
-  restoreAll(@User() user: TokenPayload) {
-    return this.mediaService.restoreAll(user);
+  restoreAll(@Body() dto: MediaBulkScopeRequest, @User() user: TokenPayload) {
+    return this.mediaService.restoreAll(user, dto?.groupIds);
   }
 
   @Delete('permanent')
@@ -58,8 +58,8 @@ export class MediaController {
   }
 
   @Delete('trash')
-  removeAllTrashed(@User() user: TokenPayload) {
-    return this.mediaService.removeAllTrashed(user);
+  removeAllTrashed(@Body() dto: MediaBulkScopeRequest, @User() user: TokenPayload) {
+    return this.mediaService.removeAllTrashed(user, dto?.groupIds);
   }
 
   @Get(':id')
