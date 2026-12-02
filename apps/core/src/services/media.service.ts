@@ -29,6 +29,7 @@ import {
   isSupportedImage,
 } from '@/common/media-assets';
 import { uniqueIds } from '@/common/utils';
+import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 
 const MEDIA_SUMMARY_SELECT = {
   id: true,
@@ -63,7 +64,8 @@ type BulkAction = MediaBulkActionResponse['action'];
 export class MediaService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly albumService: AlbumService
+    private readonly albumService: AlbumService,
+    private readonly groupAccess: GroupAccessService
   ) {}
 
   private async ensureCapturedAt(photo: {
@@ -160,34 +162,76 @@ export class MediaService {
     };
   }
 
-  private findOwnedPhoto(id: string, user: TokenPayload) {
-    return this.prisma.media.findFirst({
-      where: { id, ownerId: user.sub },
-      include: { _count: { select: { files: true } } },
+  private findPhoto(id: string) {
+    return this.prisma.media.findUnique({
+      where: { id },
+      include: {
+        group: { select: { id: true } },
+        _count: { select: { files: true } },
+      },
     });
   }
 
-  private async getOwnedPhotoOrThrow(id: string, user: TokenPayload) {
-    const photo = await this.findOwnedPhoto(id, user);
+  private async getPhotoOrThrow(id: string, user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {
+    const photo = await this.findPhoto(id);
     if (!photo) {
       throw Err.NotFound('api.photos.Err.NotFound');
     }
 
+    await this.groupAccess.assertResource(
+      user,
+      { ownerId: photo.ownerId, groupIds: photo.group.map((group) => group.id) },
+      required
+    );
+
     return photo;
   }
 
-  private async ensureOwnedPhotoIds(photoIds: string[], ownerId: string, state: Prisma.MediaWhereInput) {
+  private async ensurePhotoIds(
+    photoIds: string[],
+    user: TokenPayload,
+    state: Prisma.MediaWhereInput,
+    required: GroupAccessRequirement
+  ) {
     const ids = uniqueIds(photoIds);
     if (!ids.length) {
       return ids;
     }
 
-    const count = await this.prisma.media.count({ where: { id: { in: ids }, ownerId, ...state } });
-    if (count !== ids.length) {
+    const photos = await this.prisma.media.findMany({
+      where: { id: { in: ids }, ...state },
+      select: {
+        id: true,
+        ownerId: true,
+        group: { select: { id: true } },
+      },
+    });
+    if (photos.length !== ids.length) {
       throw Err.BadRequest('api.photos.photosMissing');
     }
 
+    await Promise.all(
+      photos.map((photo) =>
+        this.groupAccess.assertResource(
+          user,
+          { ownerId: photo.ownerId, groupIds: photo.group.map((group) => group.id) },
+          required
+        )
+      )
+    );
+
     return ids;
+  }
+
+  private async accessScope(user: TokenPayload, required: GroupAccessRequirement): Promise<Prisma.MediaWhereInput> {
+    if (this.groupAccess.hasServerWideAccess(user)) {
+      return {};
+    }
+
+    const groupIds = (await this.groupAccess.findAccessibleGroupIds(user, required)).map((group) => group.id);
+    return {
+      OR: [{ ownerId: user.sub, group: { none: {} } }, { group: { some: { id: { in: groupIds } } } }],
+    };
   }
 
   // Trash, restore and permanent delete act on the whole media item, sidecar files included.
@@ -195,9 +239,11 @@ export class MediaService {
   private async bulkAction(action: BulkAction, user: TokenPayload, ids?: string[]): Promise<MediaBulkActionResponse> {
     const scope = ids ? 'selected' : 'all';
     const state: Prisma.MediaWhereInput = { deletedAt: action === 'trash' ? null : { not: null } };
+    const required: GroupAccessRequirement = action === 'delete-permanently' ? GroupAccess.admin : GroupAccess.edit;
+    const accessScope = await this.accessScope(user, required);
     const photoIds = ids
-      ? await this.ensureOwnedPhotoIds(ids, user.sub, state)
-      : (await this.prisma.media.findMany({ where: { ownerId: user.sub, ...state }, select: { id: true } })).map(
+      ? await this.ensurePhotoIds(ids, user, state, required)
+      : (await this.prisma.media.findMany({ where: { ...accessScope, ...state }, select: { id: true } })).map(
           (photo) => photo.id
         );
 
@@ -207,7 +253,7 @@ export class MediaService {
 
     // Albums must be read before a permanent delete drops the links.
     const albumIds = await this.albumService.findIdsForMedia(photoIds);
-    const where: Prisma.MediaWhereInput = { ownerId: user.sub, ...state, ...(ids ? { id: { in: photoIds } } : {}) };
+    const where: Prisma.MediaWhereInput = { ...accessScope, ...state, ...(ids ? { id: { in: photoIds } } : {}) };
     const { count } =
       action === 'delete-permanently'
         ? await this.prisma.media.deleteMany({ where })
@@ -403,7 +449,7 @@ export class MediaService {
   }
 
   async findOne(id: string, user: TokenPayload): Promise<GalleryImageResponse> {
-    const photo = await this.getOwnedPhotoOrThrow(id, user);
+    const photo = await this.getPhotoOrThrow(id, user);
     return this.toGalleryImageResponse({ ...photo, capturedAt: await this.ensureCapturedAt(photo) });
   }
 
@@ -455,7 +501,7 @@ export class MediaService {
   }
 
   async findInfo(id: string, user: TokenPayload): Promise<MediaInfoResponse> {
-    const media = await this.getOwnedPhotoOrThrow(id, user);
+    const media = await this.getPhotoOrThrow(id, user);
     const { storagePath } = getStoragePaths();
     const files = await this.prisma.mediaFile.findMany({
       where: { mediaId: media.id },
@@ -496,7 +542,7 @@ export class MediaService {
   // }
 
   async remove(id: string, user: TokenPayload) {
-    const photo = await this.getOwnedPhotoOrThrow(id, user);
+    const photo = await this.getPhotoOrThrow(id, user);
 
     if (!photo.deletedAt) {
       await this.trashMany([photo.id], user);
@@ -527,7 +573,7 @@ export class MediaService {
   }
 
   async findImage(id: string, user: TokenPayload) {
-    const photo = await this.findOwnedPhoto(id, user);
+    const photo = await this.getPhotoOrThrow(id, user);
     if (!photo?.path || !fs.existsSync(photo.path)) {
       throw Err.NotFound('api.photos.Err.NotFound');
     }
@@ -536,7 +582,7 @@ export class MediaService {
   }
 
   async findPreview(id: string, user: TokenPayload) {
-    const photo = await this.findOwnedPhoto(id, user);
+    const photo = await this.getPhotoOrThrow(id, user);
     if (!photo?.path || !photo.thumbnailPath || !fs.existsSync(photo.path)) {
       throw Err.NotFound('api.photos.Err.NotFound');
     }
@@ -546,7 +592,7 @@ export class MediaService {
   }
 
   async findThumbnail(id: string, user: TokenPayload) {
-    const photo = await this.findOwnedPhoto(id, user);
+    const photo = await this.getPhotoOrThrow(id, user);
     if (!photo?.thumbnailPath || !fs.existsSync(photo.thumbnailPath)) {
       throw Err.NotFound('api.photos.thumbnailErr.NotFound');
     }

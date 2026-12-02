@@ -818,6 +818,7 @@
       "accessDenied": "You are not allowed to access this group",
       "duplicateId": "Group with this ID already exists",
       "Err.NotFound": "Group not found",
+      "membersInvalid": "One or more group members do not exist or are invalid",
       "ownerRequired": "Only the group owner can manage this group",
       "resourceAccessDenied": "You are not allowed to access this resource"
     },

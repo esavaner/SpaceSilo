@@ -21,6 +21,7 @@ import { AlbumService } from './services/album.service';
 import { BackupsService } from './services/backups.service';
 import { FilesService } from './services/files.service';
 import { GalleryService } from './services/gallery.service';
+import { GroupAccessService } from './services/group-access.service';
 import { GroupsService } from './services/groups.service';
 import { NotesService } from './services/notes.service';
 import { MediaService } from './services/media.service';
@@ -65,6 +66,7 @@ import { validateEnvironment } from './common/env.validation';
     BackupsService,
     FilesService,
     GalleryService,
+    GroupAccessService,
     GroupsService,
     NotesService,
     SetupService,

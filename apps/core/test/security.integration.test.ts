@@ -15,7 +15,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 type Account = { accessToken: string; refreshToken: string; user: { id: string; email: string; role?: string } };
 
-const pendingSecurity = process.env.RUN_PENDING_SECURITY_TESTS === '1' ? it : it.skip;
 const testDir = dirname(fileURLToPath(import.meta.url));
 const sharedDir = resolve(testDir, '../../shared');
 const buildDir = resolve(testDir, '../build');
@@ -33,8 +32,11 @@ let serverAdmin: Account;
 let owner: Account;
 let editor: Account;
 let reader: Account;
+let groupAdmin: Account;
 let outsider: Account;
 let noteId: string;
+let linkedAlbumId: string;
+let linkedMediaId: string;
 
 async function request(
   path: string,
@@ -62,6 +64,20 @@ async function register(name: string): Promise<Account> {
   });
   expect(response.status).toBe(201);
   return response.json() as Promise<Account>;
+}
+
+async function createAccount(name: string): Promise<Account> {
+  const created = await usersService!.create({
+    email: `${name}@example.test`,
+    password: 'test-password',
+    groupId: `personal-${name}`,
+  });
+  const loggedIn = await authService!.login({ email: created.email, password: 'test-password' });
+  return {
+    accessToken: loggedIn.accessToken,
+    refreshToken: loggedIn.refreshToken,
+    user: { id: created.id, email: created.email, role: created.role },
+  };
 }
 
 beforeAll(async () => {
@@ -138,6 +154,7 @@ beforeAll(async () => {
   owner = await register('owner');
   editor = await register('editor');
   reader = await register('reader');
+  groupAdmin = await createAccount('group-admin');
   outsider = await register('outsider');
 
   const group = await request('/groups', owner.accessToken, 'POST', {
@@ -146,6 +163,7 @@ beforeAll(async () => {
     members: [
       { userId: editor.user.id, access: 'edit' },
       { userId: reader.user.id, access: 'read' },
+      { userId: groupAdmin.user.id, access: 'admin' },
     ],
   });
   expect(group.status).toBe(201);
@@ -155,6 +173,26 @@ beforeAll(async () => {
   });
   expect(note.status).toBe(201);
   noteId = ((await note.json()) as { id: string }).id;
+  const linkedMedia = await prisma!.media.create({
+    data: {
+      url: '',
+      path: join(tempDir, 'linked-media.jpg'),
+      hash: 'linked-media-hash',
+      stemKey: 'linked-media',
+      capturedAt: new Date(),
+      ownerId: owner.user.id,
+      group: { connect: { id: 'shared-group' } },
+    },
+  });
+  linkedMediaId = linkedMedia.id;
+  const linkedAlbum = await prisma!.album.create({
+    data: {
+      name: 'Shared album',
+      ownerId: owner.user.id,
+      group: { connect: { id: 'shared-group' } },
+    },
+  });
+  linkedAlbumId = linkedAlbum.id;
   await writeFile(join(tempDir, 'sentinel.txt'), 'private test data');
 }, 120_000);
 
@@ -198,16 +236,96 @@ describe('backend permissions', () => {
     expect((await request('/groups/shared-group', editor.accessToken, 'PATCH', { name: 'Changed' })).status).toBe(403);
   });
 
-  it('lets an editor create a folder', async () => {
+  it('validates group members during group creation', async () => {
+    const missingUser = await request('/groups', owner.accessToken, 'POST', {
+      id: 'invalid-members',
+      name: 'Invalid members',
+      members: [{ userId: 'missing-user', access: 'edit' }],
+    });
+    expect(missingUser.status).toBe(400);
+    expect(await prisma!.group.findUnique({ where: { id: 'invalid-members' } })).toBeNull();
+
+    const invalidAccess = await request('/groups', owner.accessToken, 'POST', {
+      id: 'invalid-member-access',
+      name: 'Invalid access',
+      members: [{ userId: outsider.user.id, access: 'owner' }],
+    });
+    expect(invalidAccess.status).toBe(400);
+    expect(await prisma!.group.findUnique({ where: { id: 'invalid-member-access' } })).toBeNull();
+  });
+
+  it('allows server owners and admins to list all groups', async () => {
+    expect((await request('/groups/all', serverOwner.accessToken)).status).toBe(200);
+    expect((await request('/groups/all', serverAdmin.accessToken)).status).toBe(200);
+    expect((await request('/groups/all', owner.accessToken)).status).toBe(403);
+  });
+
+  it('applies read, edit, admin, and owner levels to files', async () => {
+    const groupId = 'shared-group';
+    const list = await request('/files/all', reader.accessToken, 'POST', { items: [{ groupId, path: '' }] });
+    expect(list.status).toBe(201);
+
+    expect(
+      (
+        await request('/files/folder', reader.accessToken, 'POST', {
+          groupId,
+          newPath: '',
+          name: 'reader-folder',
+        })
+      ).status
+    ).toBe(403);
     expect(
       (
         await request('/files/folder', editor.accessToken, 'POST', {
-          groupId: 'shared-group',
+          groupId,
           newPath: '',
-          name: 'ok',
+          name: 'editor-folder',
         })
       ).status
     ).toBe(201);
+    expect(
+      (
+        await request('/files/folder', groupAdmin.accessToken, 'POST', {
+          groupId,
+          newPath: '',
+          name: 'admin-folder',
+        })
+      ).status
+    ).toBe(201);
+    expect(
+      (
+        await request('/files/folder', owner.accessToken, 'POST', {
+          groupId,
+          newPath: '',
+          name: 'owner-folder',
+        })
+      ).status
+    ).toBe(201);
+
+    expect(
+      (
+        await request('/files', editor.accessToken, 'DELETE', {
+          groupId,
+          fileUri: 'admin-folder',
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request('/files', groupAdmin.accessToken, 'DELETE', {
+          groupId,
+          fileUri: 'admin-folder',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request('/files', owner.accessToken, 'DELETE', {
+          groupId,
+          fileUri: 'owner-folder',
+        })
+      ).status
+    ).toBe(200);
   });
 
   it('lets editors create notes but rejects readers and outsiders', async () => {
@@ -215,6 +333,77 @@ describe('backend permissions', () => {
     expect((await request('/notes', editor.accessToken, 'POST', body)).status).toBe(201);
     expect((await request('/notes', reader.accessToken, 'POST', body)).status).toBe(403);
     expect((await request('/notes', outsider.accessToken, 'POST', body)).status).toBe(403);
+  });
+
+  it('applies read, edit, admin, and owner levels to notes', async () => {
+    expect((await request(`/notes/${noteId}`, reader.accessToken)).status).toBe(200);
+
+    const editorNote = await request('/notes', editor.accessToken, 'POST', {
+      groupId: 'shared-group',
+      content: 'Editor matrix note',
+    });
+    expect(editorNote.status).toBe(201);
+    const editorNoteId = ((await editorNote.json()) as { id: string }).id;
+    expect((await request(`/notes/${editorNoteId}`, editor.accessToken, 'PATCH', { content: 'Updated' })).status).toBe(
+      200
+    );
+    expect((await request(`/notes/${editorNoteId}`, editor.accessToken, 'DELETE')).status).toBe(403);
+    expect((await request(`/notes/${editorNoteId}`, groupAdmin.accessToken, 'DELETE')).status).toBe(200);
+
+    const adminNote = await request('/notes', groupAdmin.accessToken, 'POST', {
+      groupId: 'shared-group',
+      content: 'Admin matrix note',
+    });
+    expect(adminNote.status).toBe(201);
+
+    const ownerNote = await request('/notes', owner.accessToken, 'POST', {
+      groupId: 'shared-group',
+      content: 'Owner matrix note',
+    });
+    expect(ownerNote.status).toBe(201);
+  });
+
+  it('uses group access for linked albums and media', async () => {
+    expect((await request(`/gallery/album/${linkedAlbumId}`, reader.accessToken)).status).toBe(200);
+    expect((await request(`/gallery/photo/${linkedMediaId}`, reader.accessToken)).status).toBe(200);
+    expect((await request(`/gallery/photo/${linkedMediaId}`, outsider.accessToken)).status).toBe(401);
+
+    expect(
+      (
+        await request(`/gallery/album/${linkedAlbumId}`, reader.accessToken, 'PATCH', {
+          name: 'Reader change',
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request(`/gallery/album/${linkedAlbumId}`, editor.accessToken, 'PATCH', {
+          name: 'Editor change',
+        })
+      ).status
+    ).toBe(200);
+
+    expect(
+      (
+        await request('/gallery/photo/trash', reader.accessToken, 'PATCH', {
+          photoIds: [linkedMediaId],
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request('/gallery/photo/trash', editor.accessToken, 'PATCH', {
+          photoIds: [linkedMediaId],
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request('/gallery/photo/restore', groupAdmin.accessToken, 'PATCH', {
+          photoIds: [linkedMediaId],
+        })
+      ).status
+    ).toBe(200);
   });
 
   it('validates request bodies and rejects non-whitelisted fields', async () => {
@@ -569,7 +758,7 @@ describe('backend permissions', () => {
     expect(await readFile(join(outside, 'file.txt'), 'utf8')).toBe('outside data');
   });
 
-  pendingSecurity('rejects folder creation by a read-only member', async () => {
+  it('rejects folder creation by a read-only member', async () => {
     const response = await request('/files/folder', reader.accessToken, 'POST', {
       groupId: 'shared-group',
       newPath: '',
@@ -578,8 +767,8 @@ describe('backend permissions', () => {
     expect(response.status).toBe(403);
   });
 
-  pendingSecurity('rejects edits to an owned note after write access is revoked', async () => {
-    const formerEditor = await register('former-editor');
+  it('rejects edits to an owned note after write access is revoked', async () => {
+    const formerEditor = await createAccount('former-editor');
     const added = await request('/groups/shared-group/add_member', owner.accessToken, 'PATCH', {
       userId: formerEditor.user.id,
       access: 'edit',

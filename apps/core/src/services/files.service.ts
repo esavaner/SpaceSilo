@@ -20,6 +20,7 @@ import * as path from 'path';
 import * as crypto from 'crypto';
 import { type TokenPayload } from '@repo/shared';
 import { GroupsService } from './groups.service';
+import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';
 import { assertValidGroupId, resolveGroupPath } from '@/common/group-path';
 
@@ -36,11 +37,18 @@ const io = <T>(action: () => T): T => {
 
 @Injectable()
 export class FilesService {
-  constructor(private readonly groupService: GroupsService) {}
+  constructor(
+    private readonly groupService: GroupsService,
+    private readonly groupAccess: GroupAccessService
+  ) {}
 
-  private async assertGroupAccess(groupId: string, user: TokenPayload) {
+  private async assertGroupAccess(
+    groupId: string,
+    user: TokenPayload,
+    required: GroupAccessRequirement = GroupAccess.read
+  ) {
     assertValidGroupId(groupId);
-    return this.groupService.assertGroupAccess(groupId, user);
+    return this.groupAccess.assert(user, groupId, required);
   }
 
   private isSafeLink(groupId: string, groupPath: string, filePath: string) {
@@ -89,7 +97,7 @@ export class FilesService {
   }
 
   async createFile(dto: CreateFileRequest, file: Express.Multer.File, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user);
+    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     const groupPath = resolveGroupPath(dto.groupId);
     const fileDir = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
     const name = path.win32.basename(file.originalname);
@@ -101,7 +109,7 @@ export class FilesService {
   }
 
   async createFolder(dto: CreateFolderRequest, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user);
+    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     const groupPath = resolveGroupPath(dto.groupId);
     const folderDir = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
     fs.mkdirSync(folderDir, { recursive: true });
@@ -143,7 +151,7 @@ export class FilesService {
     }
 
     const limit = dto.limit ?? 50;
-    const groups = await this.groupService.findAccessibleGroupIds(user);
+    const groups = await this.groupAccess.findAccessibleGroupIds(user);
     const results: FileSearchResponse[] = [];
 
     for (const group of groups) {
@@ -226,7 +234,7 @@ export class FilesService {
   }
 
   async move(dto: MoveFileRequest, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user);
+    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     const target = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
     const filePath = this.existingPath(dto.groupId, dto.fileUri);
     const freeTarget = this.freeTargetPath(dto, filePath, target);
@@ -236,7 +244,7 @@ export class FilesService {
   }
 
   async remove(dto: RemoveFileRequest, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user);
+    await this.assertGroupAccess(dto.groupId, user, GroupAccess.admin);
     const filePath = this.existingPath(dto.groupId, dto.fileUri);
 
     io(() => fsa.removeSync(filePath));
@@ -244,7 +252,7 @@ export class FilesService {
   }
 
   async copy(dto: CopyFileRequest, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user);
+    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     const groupPath = resolveGroupPath(dto.groupId);
     const target = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
     const filePath = this.existingPath(dto.groupId, dto.fileUri);

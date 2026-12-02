@@ -22,6 +22,7 @@ import {
   listFilesRecursive,
 } from '@/common/media-assets';
 import { compareNewest, uniqueIds } from '@/common/utils';
+import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 
 const DEFAULT_GALLERY_PAGE_SIZE = 50;
 const MAX_GALLERY_PAGE_SIZE = 200;
@@ -33,8 +34,28 @@ export class GalleryService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mediaService: MediaService,
-    private readonly albumService: AlbumService
+    private readonly albumService: AlbumService,
+    private readonly groupAccess: GroupAccessService
   ) {}
+
+  private async accessScope(
+    user: TokenPayload,
+    required: GroupAccessRequirement
+  ): Promise<{ media: Prisma.MediaWhereInput; album: Prisma.AlbumWhereInput }> {
+    if (this.groupAccess.hasServerWideAccess(user)) {
+      return { media: {}, album: {} };
+    }
+
+    const groupIds = (await this.groupAccess.findAccessibleGroupIds(user, required)).map((group) => group.id);
+    return {
+      media: {
+        OR: [{ ownerId: user.sub, group: { none: {} } }, { group: { some: { id: { in: groupIds } } } }],
+      },
+      album: {
+        OR: [{ ownerId: user.sub, group: { none: {} } }, { group: { some: { id: { in: groupIds } } } }],
+      },
+    };
+  }
 
   private resolvePageSize(take?: number) {
     return Math.min(Math.max(take ?? DEFAULT_GALLERY_PAGE_SIZE, 1), MAX_GALLERY_PAGE_SIZE);
@@ -46,8 +67,9 @@ export class GalleryService {
 
   async getStats(user: TokenPayload): Promise<GalleryStatsResponse> {
     const allFiles = listFilesRecursive(getStoragePaths().storagePath);
+    const accessScope = await this.accessScope(user, GroupAccess.read);
     const indexedImages = await this.prisma.media.count({
-      where: { ownerId: user.sub },
+      where: accessScope.media,
     });
 
     return {
@@ -101,7 +123,11 @@ export class GalleryService {
   }
 
   async resetAndScan(user: TokenPayload): Promise<GalleryScanResponse> {
-    await this.prisma.$transaction([this.prisma.album.deleteMany(), this.prisma.media.deleteMany()]);
+    const accessScope = await this.accessScope(user, GroupAccess.admin);
+    await this.prisma.$transaction([
+      this.prisma.album.deleteMany({ where: accessScope.album }),
+      this.prisma.media.deleteMany({ where: accessScope.media }),
+    ]);
     return this.scan(user);
   }
 
@@ -122,9 +148,7 @@ export class GalleryService {
     }
 
     const descendantAlbumIds =
-      query.parentAlbumId && !isTrashView
-        ? await this.albumService.findDescendantIds(query.parentAlbumId, user.sub)
-        : [];
+      query.parentAlbumId && !isTrashView ? await this.albumService.findDescendantIds(query.parentAlbumId, user) : [];
     const currentAlbumTreeIds = query.parentAlbumId && !isTrashView ? [query.parentAlbumId, ...descendantAlbumIds] : [];
 
     const deletedFilter: Prisma.MediaWhereInput = isTrashView ? { deletedAt: { not: null } } : { deletedAt: null };
@@ -156,7 +180,8 @@ export class GalleryService {
         break;
     }
 
-    const photoWhere = albumScope && { ownerId: user.sub, ...deletedFilter, ...excludedGroupsFilter, ...albumScope };
+    const accessScope = await this.accessScope(user, GroupAccess.read);
+    const photoWhere = albumScope && { ...accessScope.media, ...deletedFilter, ...excludedGroupsFilter, ...albumScope };
 
     const [photos, albums] = await Promise.all([
       photoWhere
@@ -176,7 +201,7 @@ export class GalleryService {
         : Promise.resolve([]),
       shouldFetchAlbums
         ? this.albumService.findGalleryAlbums({
-            ownerId: user.sub,
+            user,
             parentId: query.parentAlbumId ?? null,
             take: fetchLimit,
           })

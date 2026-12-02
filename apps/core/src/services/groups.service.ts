@@ -15,6 +15,7 @@ import { type TokenPayload } from '@repo/shared';
 import { Err } from '@/common/api-message';
 import { resolveGroupPath } from '@/common/group-path';
 import { randomUUID } from 'node:crypto';
+import { GroupAccess, GroupAccessService } from './group-access.service';
 
 @Injectable()
 export class GroupsService {
@@ -39,40 +40,13 @@ export class GroupsService {
     },
   };
 
-  constructor(private readonly prisma: PrismaService) {}
-
-  private verifyGroupAccess(group: { ownerId: string; members: readonly unknown[] }, user: TokenPayload) {
-    const isOwner = group.ownerId === user.sub;
-    const isMember = group.members.length > 0;
-    const isAdmin = user.role === 'admin';
-
-    if (!isOwner && !isMember && !isAdmin) {
-      throw Err.Unauthorized('api.groups.accessDenied');
-    }
-  }
-
-  async assertGroupAccess(groupId: string, user: TokenPayload) {
-    const group = await this.prisma.group.findUnique({
-      where: { id: groupId },
-      select: {
-        id: true,
-        ownerId: true,
-        members: {
-          where: { userId: user.sub },
-          select: { userId: true },
-        },
-      },
-    });
-
-    if (!group) {
-      throw Err.NotFound('api.groups.Err.NotFound');
-    }
-
-    this.verifyGroupAccess(group, user);
-    return group;
-  }
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly groupAccess: GroupAccessService
+  ) {}
 
   async findFileInfoGroup(groupId: string, user: TokenPayload) {
+    const access = await this.groupAccess.assert(user, groupId, GroupAccess.read);
     const group = await this.prisma.group.findUnique({
       where: { id: groupId },
       select: {
@@ -83,10 +57,6 @@ export class GroupsService {
         owner: {
           select: { id: true, email: true, name: true },
         },
-        members: {
-          where: { userId: user.sub },
-          select: { access: true },
-        },
       },
     });
 
@@ -94,31 +64,35 @@ export class GroupsService {
       throw Err.NotFound('api.groups.Err.NotFound');
     }
 
-    this.verifyGroupAccess(group, user);
     return {
       id: group.id,
       name: group.name,
       personal: group.personal,
       owner: group.owner,
-      access: group.ownerId === user.sub ? 'owner' : group.members[0]?.access,
+      access: access.access,
     };
   }
 
   private async assertGroupOwner(groupId: string, user: TokenPayload) {
-    const group = await this.assertGroupAccess(groupId, user);
-    const isOwner = group.ownerId === user.sub;
-    const isAdmin = user.role === 'admin';
-
-    if (!isOwner && !isAdmin) {
-      throw Err.Forbidden('api.groups.ownerRequired');
-    }
-
-    return group;
+    return this.groupAccess.assert(user, groupId, GroupAccess.owner);
   }
 
   async create(dto: CreateGroupRequest, userId: string): Promise<GroupResponse> {
     const id = dto.id ?? randomUUID();
     resolveGroupPath(id);
+    const members = dto.members ?? [];
+    const memberIds = members.map((member) => member.userId);
+    if (new Set(memberIds).size !== memberIds.length || memberIds.includes(userId)) {
+      throw Err.BadRequest('api.groups.membersInvalid');
+    }
+
+    if (memberIds.length) {
+      const count = await this.prisma.user.count({ where: { id: { in: memberIds } } });
+      if (count !== memberIds.length) {
+        throw Err.BadRequest('api.groups.membersInvalid');
+      }
+    }
+
     const existingGroup = await this.prisma.group.findUnique({ where: { id } });
 
     if (existingGroup) {
@@ -132,7 +106,7 @@ export class GroupsService {
         id,
         personal: dto.personal,
         color: dto.color,
-        members: { create: dto.members },
+        members: { create: members },
       },
       ...this.options,
     });
@@ -143,7 +117,7 @@ export class GroupsService {
   }
 
   async findAll(user: TokenPayload) {
-    if (user.role !== 'admin') {
+    if (!this.groupAccess.hasServerWideAccess(user)) {
       throw Err.Unauthorized('api.groups.resourceAccessDenied');
     }
     return await this.prisma.group.findMany({
@@ -161,17 +135,11 @@ export class GroupsService {
   }
 
   async findAccessibleGroupIds(user: TokenPayload): Promise<{ id: string }[]> {
-    return await this.prisma.group.findMany({
-      where:
-        user.role === 'admin'
-          ? undefined
-          : { OR: [{ members: { some: { userId: user.sub } } }, { ownerId: user.sub }] },
-      select: { id: true },
-    });
+    return this.groupAccess.findAccessibleGroupIds(user);
   }
 
   async findOne(id: string, user: TokenPayload): Promise<GroupResponse> {
-    await this.assertGroupAccess(id, user);
+    await this.groupAccess.assert(user, id, GroupAccess.read);
 
     const group = await this.prisma.group.findUnique({
       where: { id },
@@ -191,15 +159,15 @@ export class GroupsService {
   }
 
   addMember(id: string, dto: AddGroupMemberRequest, user: TokenPayload) {
-    return this.updateAsOwner(id, user, { members: { create: { ...dto } } });
+    return this.updateAsAdmin(id, user, { members: { create: { ...dto } } });
   }
 
   addMembers(id: string, dto: AddGroupMembersRequest, user: TokenPayload) {
-    return this.updateAsOwner(id, user, { members: { createMany: { data: dto.members } } });
+    return this.updateAsAdmin(id, user, { members: { createMany: { data: dto.members } } });
   }
 
   removeMember(id: string, dto: RemoveGroupMemberRequest, user: TokenPayload) {
-    return this.updateAsOwner(id, user, {
+    return this.updateAsAdmin(id, user, {
       members: { delete: { groupId_userId: { groupId: id, userId: dto.userId } } },
     });
   }
@@ -209,7 +177,7 @@ export class GroupsService {
   }
 
   updateMember(id: string, dto: UpdateGroupMemberRequest, user: TokenPayload) {
-    return this.updateAsOwner(id, user, {
+    return this.updateAsAdmin(id, user, {
       members: {
         update: {
           where: { groupId_userId: { groupId: id, userId: dto.userId } },
@@ -226,5 +194,10 @@ export class GroupsService {
       where: { id },
       ...this.options,
     });
+  }
+
+  private async updateAsAdmin(id: string, user: TokenPayload, data: Prisma.GroupUpdateInput): Promise<GroupResponse> {
+    await this.groupAccess.assert(user, id, GroupAccess.admin);
+    return this.prisma.group.update({ where: { id }, data, ...this.options });
   }
 }

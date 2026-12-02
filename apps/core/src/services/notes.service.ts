@@ -1,14 +1,14 @@
 import { Injectable } from '@nestjs/common';
 import {
-  GroupAccessLevel,
   type CreateNoteRequest,
   type NoteResponse,
-  type Prisma,
   type TokenPayload,
   type UpdateNoteRequest,
+  type Prisma,
 } from '@repo/shared';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
+import { GroupAccess, GroupAccessService } from './group-access.service';
 
 const NOTE_RESPONSE_SELECT = {
   id: true,
@@ -25,19 +25,12 @@ type NoteRecord = Prisma.NoteGetPayload<{
   select: typeof NOTE_RESPONSE_SELECT;
 }>;
 
-type NoteAccessRecord = NoteRecord & {
-  group: {
-    ownerId: string;
-    members: Array<{
-      userId: string;
-      access: GroupAccessLevel;
-    }>;
-  };
-};
-
 @Injectable()
 export class NotesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly groupAccess: GroupAccessService
+  ) {}
 
   private normalizeTitle(title?: string | null) {
     const normalized = title?.trim();
@@ -53,74 +46,26 @@ export class NotesService {
     return normalized;
   }
 
-  private canWrite(user: TokenPayload, group: { ownerId: string; members: Array<{ access: GroupAccessLevel }> }) {
-    const access = group.members[0]?.access;
-    return (
-      user.role === 'admin' ||
-      group.ownerId === user.sub ||
-      access === GroupAccessLevel.admin ||
-      access === GroupAccessLevel.edit
-    );
-  }
-
-  private async ensureWritableGroup(groupId: string, user: TokenPayload) {
-    const group = await this.prisma.group.findUnique({
-      where: { id: groupId },
-      select: {
-        ownerId: true,
-        members: {
-          where: { userId: user.sub },
-          select: { access: true },
-        },
-      },
-    });
-
-    if (!group) {
-      throw Err.NotFound('api.notes.groupErr.NotFound');
-    }
-
-    if (!this.canWrite(user, group)) {
-      throw Err.Forbidden('api.notes.groupWriteDenied');
-    }
-  }
-
-  private async getNoteAccess(noteId: string, user: TokenPayload): Promise<NoteAccessRecord> {
+  private async getNoteAccess(
+    noteId: string,
+    user: TokenPayload,
+    access: typeof GroupAccess.read | typeof GroupAccess.edit = GroupAccess.read
+  ): Promise<NoteRecord> {
     const note = await this.prisma.note.findUnique({
       where: { id: noteId },
-      select: {
-        ...NOTE_RESPONSE_SELECT,
-        group: {
-          select: {
-            ownerId: true,
-            members: {
-              where: { userId: user.sub },
-              select: { userId: true, access: true },
-            },
-          },
-        },
-      },
+      select: NOTE_RESPONSE_SELECT,
     });
 
     if (!note) {
       throw Err.NotFound('api.notes.Err.NotFound');
     }
 
-    const canRead = user.role === 'admin' || note.group.ownerId === user.sub || note.group.members.length > 0;
-    if (!canRead) {
-      throw Err.Unauthorized('api.notes.noteAccessDenied');
-    }
-
+    await this.groupAccess.assert(user, note.groupId, access);
     return note;
   }
 
-  private ensureCanModifyNote(note: NoteAccessRecord, user: TokenPayload) {
-    if (note.ownerId !== user.sub && !this.canWrite(user, note.group)) {
-      throw Err.Forbidden('api.notes.noteWriteDenied');
-    }
-  }
-
   async create(createNoteDto: CreateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
-    await this.ensureWritableGroup(createNoteDto.groupId, user);
+    await this.groupAccess.assert(user, createNoteDto.groupId, GroupAccess.edit);
 
     return this.prisma.note.create({
       data: {
@@ -134,34 +79,27 @@ export class NotesService {
   }
 
   async findAll(user: TokenPayload): Promise<NoteResponse[]> {
+    const groups = await this.groupAccess.findAccessibleGroupIds(user);
     return this.prisma.note.findMany({
-      where: {
-        OR: [
-          { group: { ownerId: user.sub } },
-          { group: { members: { some: { userId: user.sub } } } },
-          { ownerId: user.sub },
-        ],
-      },
+      where: { groupId: { in: groups.map((group) => group.id) } },
       orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       select: NOTE_RESPONSE_SELECT,
     });
   }
 
   async findOne(id: string, user: TokenPayload): Promise<NoteResponse> {
-    const note = await this.getNoteAccess(id, user);
-    return this.toNoteResponse(note);
+    return this.getNoteAccess(id, user);
   }
 
   async update(id: string, updateNoteDto: UpdateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
-    const note = await this.getNoteAccess(id, user);
-    this.ensureCanModifyNote(note, user);
+    const note = await this.getNoteAccess(id, user, GroupAccess.edit);
 
     if (!updateNoteDto.groupId && updateNoteDto.title === undefined && updateNoteDto.content === undefined) {
       return this.toNoteResponse(note);
     }
 
     if (updateNoteDto.groupId && updateNoteDto.groupId !== note.groupId) {
-      await this.ensureWritableGroup(updateNoteDto.groupId, user);
+      await this.groupAccess.assert(user, updateNoteDto.groupId, GroupAccess.edit);
     }
 
     const data: Prisma.NoteUpdateInput = {};
@@ -186,8 +124,7 @@ export class NotesService {
   }
 
   async remove(id: string, user: TokenPayload): Promise<NoteResponse> {
-    const note = await this.getNoteAccess(id, user);
-    this.ensureCanModifyNote(note, user);
+    await this.groupAccess.assert(user, (await this.getNoteAccess(id, user)).groupId, GroupAccess.admin);
 
     return this.prisma.note.delete({
       where: { id },
@@ -195,7 +132,7 @@ export class NotesService {
     });
   }
 
-  private toNoteResponse({ group: _group, ...note }: NoteAccessRecord): NoteResponse {
+  private toNoteResponse(note: NoteRecord): NoteResponse {
     return note;
   }
 }
