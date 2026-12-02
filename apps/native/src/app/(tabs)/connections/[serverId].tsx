@@ -11,7 +11,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useLocalSearchParams } from 'expo-router';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Controller, useForm } from 'react-hook-form';
@@ -124,6 +124,7 @@ export default function ConnectionDetailsPage() {
   const { t } = useTranslation();
   const validators = useValidators();
   const queryClient = useQueryClient();
+  const isFocused = useIsFocused();
   const { serverId } = useLocalSearchParams<{ serverId: string }>();
   const { allServers, loginAndSaveServer } = useServerContext();
 
@@ -152,8 +153,8 @@ export default function ConnectionDetailsPage() {
   const { data: scanStatus } = useQuery({
     queryKey: ['server-gallery-scan-status', serverId],
     queryFn: () => server!.client.gallery.getScanStatus(),
-    enabled: canManageGallery,
-    refetchInterval: (query) => (query.state.data?.status === 'running' ? 1000 : false),
+    enabled: canManageGallery && isFocused,
+    refetchInterval: (query) => (isFocused && query.state.data?.status === 'running' ? 2000 : false),
   });
 
   const scanStatusKind = scanStatus?.status ?? (scanStatus ? 'completed' : 'idle');
@@ -177,11 +178,7 @@ export default function ConnectionDetailsPage() {
 
       if (result.status === 'running') {
         toast.info(
-          t(
-            shouldReset
-              ? 'connections.details.scanStatus.resetStarted'
-              : 'connections.details.scanStatus.scanStarted'
-          )
+          t(shouldReset ? 'connections.details.scanStatus.resetStarted' : 'connections.details.scanStatus.scanStarted')
         );
       } else if (result.status === 'failed') {
         toast.error(
@@ -192,7 +189,9 @@ export default function ConnectionDetailsPage() {
       } else {
         toast.success(
           t(
-            shouldReset ? 'connections.details.messages.resetAndScanSuccess' : 'connections.details.messages.scanSuccess',
+            shouldReset
+              ? 'connections.details.messages.resetAndScanSuccess'
+              : 'connections.details.messages.scanSuccess',
             {
               scanned: result.scannedImages ?? result.imageFiles ?? result.filesSeen ?? 0,
               added: result.addedImages ?? result.indexedFiles ?? 0,
@@ -201,12 +200,11 @@ export default function ConnectionDetailsPage() {
         );
 
         const skippedCount =
-          ((result.reservedRoots?.length ?? 0) + (result.unknownRoots?.length ?? 0)) ||
+          (result.reservedRoots?.length ?? 0) + (result.unknownRoots?.length ?? 0) ||
           result.skippedPaths?.length ||
           result.skippedFiles ||
           0;
-        const failedCount =
-          result.failures?.length ?? result.failedPaths?.length ?? result.failedFiles ?? 0;
+        const failedCount = result.failures?.length ?? result.failedPaths?.length ?? result.failedFiles ?? 0;
 
         if (skippedCount) {
           toast.info(t('connections.details.messages.scanSkipped', { pathCount: skippedCount }));
@@ -313,17 +311,15 @@ export default function ConnectionDetailsPage() {
   const indexedFiles = scanStatus?.indexedFiles ?? scanStatus?.addedImages ?? 0;
   const movedFiles = scanStatus?.movedFiles ?? 0;
   const skippedFiles = scanStatus?.skippedFiles ?? scanStatus?.skippedPaths?.length ?? 0;
-  const failedFiles =
-    scanStatus?.failedFiles ?? scanStatus?.failures?.length ?? scanStatus?.failedPaths?.length ?? 0;
+  const failedFiles = scanStatus?.failedFiles ?? scanStatus?.failures?.length ?? scanStatus?.failedPaths?.length ?? 0;
   const reservedRoots = scanStatus?.reservedRoots ?? scanStatus?.skippedPaths ?? [];
   const unknownRoots = scanStatus?.unknownRoots ?? [];
-  const scanFailures =
-    scanStatus?.failures?.length
-      ? scanStatus.failures
-      : (scanStatus?.failedPaths ?? []).map((path) => ({
-          path,
-          messageKey: 'connections.details.scanStatus.fileFailure',
-        }));
+  const scanFailures = scanStatus?.failures?.length
+    ? scanStatus.failures
+    : (scanStatus?.failedPaths ?? []).map((path) => ({
+        path,
+        messageKey: 'connections.details.scanStatus.fileFailure',
+      }));
   const finalCounters = [
     [t('connections.details.scanStatus.totalFiles'), totalFiles],
     [t('connections.details.scanStatus.processedFiles'), processedFiles],
@@ -360,11 +356,7 @@ export default function ConnectionDetailsPage() {
               )}
             </ServerDetails>
           </ServerInfo>
-          <Button
-            onPress={() => triggerScan(false)}
-            loading={isScanning}
-            disabled={!canManageGallery || isScanRunning}
-          >
+          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canManageGallery || isScanRunning}>
             {t('connections.details.actions.scanImages')}
           </Button>
         </Header>
@@ -399,8 +391,7 @@ export default function ConnectionDetailsPage() {
           {scanStatusKind === 'running' ? (
             <>
               <Text.S>
-                {t('connections.details.scanStatus.phase')}:{' '}
-                {t(`connections.details.scanStatus.${scanPhaseKey}`)}
+                {t('connections.details.scanStatus.phase')}: {t(`connections.details.scanStatus.${scanPhaseKey}`)}
               </Text.S>
               <Text.S>
                 {t('connections.details.scanStatus.progress')}: {scanProgress}%
@@ -424,8 +415,7 @@ export default function ConnectionDetailsPage() {
                 </Text.S>
               )}
               <Text.S>
-                {t('connections.details.scanStatus.phase')}:{' '}
-                {t(`connections.details.scanStatus.${scanPhaseKey}`)}
+                {t('connections.details.scanStatus.phase')}: {t(`connections.details.scanStatus.${scanPhaseKey}`)}
               </Text.S>
               <Text.S>
                 {t('connections.details.scanStatus.progress')}: {scanProgress}%
@@ -471,11 +461,7 @@ export default function ConnectionDetailsPage() {
         <Text.H3>{t('common.labels.actions')}</Text.H3>
         <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
         <ActionButtons>
-          <Button
-            onPress={() => triggerScan(false)}
-            loading={isScanning}
-            disabled={!canManageGallery || isScanRunning}
-          >
+          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canManageGallery || isScanRunning}>
             {t('connections.details.actions.scanAndIndex')}
           </Button>
           <Button
