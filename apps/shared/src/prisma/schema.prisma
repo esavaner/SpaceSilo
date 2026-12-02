@@ -150,6 +150,8 @@ model MediaFile {
   path         String
   hash         String
   size         Int
+  modifiedAt   DateTime?
+  available    Boolean  @default(true)
   displayable  Boolean
   createdAt    DateTime @default(now())
 

@@ -47,6 +47,12 @@ export class GalleryController {
     return this.galleryService.getStats(user);
   }
 
+  @Get('scan/status')
+  @Roles('admin', 'owner')
+  getScanStatus() {
+    return this.galleryService.getScanStatus();
+  }
+
   @Post('scan')
   @Roles('admin', 'owner')
   scan(@User() user: TokenPayload) {

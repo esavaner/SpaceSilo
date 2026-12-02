@@ -40,6 +40,8 @@ export type MediaFileMinAggregateOutputType = {
   path: string | null
   hash: string | null
   size: number | null
+  modifiedAt: Date | null
+  available: boolean | null
   displayable: boolean | null
   createdAt: Date | null
   mediaId: string | null
@@ -51,6 +53,8 @@ export type MediaFileMaxAggregateOutputType = {
   path: string | null
   hash: string | null
   size: number | null
+  modifiedAt: Date | null
+  available: boolean | null
   displayable: boolean | null
   createdAt: Date | null
   mediaId: string | null
@@ -62,6 +66,8 @@ export type MediaFileCountAggregateOutputType = {
   path: number
   hash: number
   size: number
+  modifiedAt: number
+  available: number
   displayable: number
   createdAt: number
   mediaId: number
@@ -83,6 +89,8 @@ export type MediaFileMinAggregateInputType = {
   path?: true
   hash?: true
   size?: true
+  modifiedAt?: true
+  available?: true
   displayable?: true
   createdAt?: true
   mediaId?: true
@@ -94,6 +102,8 @@ export type MediaFileMaxAggregateInputType = {
   path?: true
   hash?: true
   size?: true
+  modifiedAt?: true
+  available?: true
   displayable?: true
   createdAt?: true
   mediaId?: true
@@ -105,6 +115,8 @@ export type MediaFileCountAggregateInputType = {
   path?: true
   hash?: true
   size?: true
+  modifiedAt?: true
+  available?: true
   displayable?: true
   createdAt?: true
   mediaId?: true
@@ -203,6 +215,8 @@ export type MediaFileGroupByOutputType = {
   path: string
   hash: string
   size: number
+  modifiedAt: Date | null
+  available: boolean
   displayable: boolean
   createdAt: Date
   mediaId: string
@@ -237,6 +251,8 @@ export type MediaFileWhereInput = {
   path?: Prisma.StringFilter<"MediaFile"> | string
   hash?: Prisma.StringFilter<"MediaFile"> | string
   size?: Prisma.IntFilter<"MediaFile"> | number
+  modifiedAt?: Prisma.DateTimeNullableFilter<"MediaFile"> | Date | string | null
+  available?: Prisma.BoolFilter<"MediaFile"> | boolean
   displayable?: Prisma.BoolFilter<"MediaFile"> | boolean
   createdAt?: Prisma.DateTimeFilter<"MediaFile"> | Date | string
   mediaId?: Prisma.StringFilter<"MediaFile"> | string
@@ -249,6 +265,8 @@ export type MediaFileOrderByWithRelationInput = {
   path?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   size?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  available?: Prisma.SortOrder
   displayable?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   mediaId?: Prisma.SortOrder
@@ -264,6 +282,8 @@ export type MediaFileWhereUniqueInput = Prisma.AtLeast<{
   path?: Prisma.StringFilter<"MediaFile"> | string
   hash?: Prisma.StringFilter<"MediaFile"> | string
   size?: Prisma.IntFilter<"MediaFile"> | number
+  modifiedAt?: Prisma.DateTimeNullableFilter<"MediaFile"> | Date | string | null
+  available?: Prisma.BoolFilter<"MediaFile"> | boolean
   displayable?: Prisma.BoolFilter<"MediaFile"> | boolean
   createdAt?: Prisma.DateTimeFilter<"MediaFile"> | Date | string
   mediaId?: Prisma.StringFilter<"MediaFile"> | string
@@ -276,6 +296,8 @@ export type MediaFileOrderByWithAggregationInput = {
   path?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   size?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  available?: Prisma.SortOrder
   displayable?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   mediaId?: Prisma.SortOrder
@@ -295,6 +317,8 @@ export type MediaFileScalarWhereWithAggregatesInput = {
   path?: Prisma.StringWithAggregatesFilter<"MediaFile"> | string
   hash?: Prisma.StringWithAggregatesFilter<"MediaFile"> | string
   size?: Prisma.IntWithAggregatesFilter<"MediaFile"> | number
+  modifiedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"MediaFile"> | Date | string | null
+  available?: Prisma.BoolWithAggregatesFilter<"MediaFile"> | boolean
   displayable?: Prisma.BoolWithAggregatesFilter<"MediaFile"> | boolean
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"MediaFile"> | Date | string
   mediaId?: Prisma.StringWithAggregatesFilter<"MediaFile"> | string
@@ -306,6 +330,8 @@ export type MediaFileCreateInput = {
   path: string
   hash: string
   size: number
+  modifiedAt?: Date | string | null
+  available?: boolean
   displayable: boolean
   createdAt?: Date | string
   media: Prisma.MediaCreateNestedOneWithoutFilesInput
@@ -317,6 +343,8 @@ export type MediaFileUncheckedCreateInput = {
   path: string
   hash: string
   size: number
+  modifiedAt?: Date | string | null
+  available?: boolean
   displayable: boolean
   createdAt?: Date | string
   mediaId: string
@@ -328,6 +356,8 @@ export type MediaFileUpdateInput = {
   path?: Prisma.StringFieldUpdateOperationsInput | string
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   size?: Prisma.IntFieldUpdateOperationsInput | number
+  modifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  available?: Prisma.BoolFieldUpdateOperationsInput | boolean
   displayable?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   media?: Prisma.MediaUpdateOneRequiredWithoutFilesNestedInput
@@ -339,6 +369,8 @@ export type MediaFileUncheckedUpdateInput = {
   path?: Prisma.StringFieldUpdateOperationsInput | string
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   size?: Prisma.IntFieldUpdateOperationsInput | number
+  modifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  available?: Prisma.BoolFieldUpdateOperationsInput | boolean
   displayable?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   mediaId?: Prisma.StringFieldUpdateOperationsInput | string
@@ -350,6 +382,8 @@ export type MediaFileCreateManyInput = {
   path: string
   hash: string
   size: number
+  modifiedAt?: Date | string | null
+  available?: boolean
   displayable: boolean
   createdAt?: Date | string
   mediaId: string
@@ -361,6 +395,8 @@ export type MediaFileUpdateManyMutationInput = {
   path?: Prisma.StringFieldUpdateOperationsInput | string
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   size?: Prisma.IntFieldUpdateOperationsInput | number
+  modifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  available?: Prisma.BoolFieldUpdateOperationsInput | boolean
   displayable?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -371,6 +407,8 @@ export type MediaFileUncheckedUpdateManyInput = {
   path?: Prisma.StringFieldUpdateOperationsInput | string
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   size?: Prisma.IntFieldUpdateOperationsInput | number
+  modifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  available?: Prisma.BoolFieldUpdateOperationsInput | boolean
   displayable?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   mediaId?: Prisma.StringFieldUpdateOperationsInput | string
@@ -392,6 +430,8 @@ export type MediaFileCountOrderByAggregateInput = {
   path?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   size?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
+  available?: Prisma.SortOrder
   displayable?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   mediaId?: Prisma.SortOrder
@@ -407,6 +447,8 @@ export type MediaFileMaxOrderByAggregateInput = {
   path?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   size?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
+  available?: Prisma.SortOrder
   displayable?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   mediaId?: Prisma.SortOrder
@@ -418,6 +460,8 @@ export type MediaFileMinOrderByAggregateInput = {
   path?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   size?: Prisma.SortOrder
+  modifiedAt?: Prisma.SortOrder
+  available?: Prisma.SortOrder
   displayable?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   mediaId?: Prisma.SortOrder
@@ -475,6 +519,8 @@ export type MediaFileCreateWithoutMediaInput = {
   path: string
   hash: string
   size: number
+  modifiedAt?: Date | string | null
+  available?: boolean
   displayable: boolean
   createdAt?: Date | string
 }
@@ -485,6 +531,8 @@ export type MediaFileUncheckedCreateWithoutMediaInput = {
   path: string
   hash: string
   size: number
+  modifiedAt?: Date | string | null
+  available?: boolean
   displayable: boolean
   createdAt?: Date | string
 }
@@ -524,6 +572,8 @@ export type MediaFileScalarWhereInput = {
   path?: Prisma.StringFilter<"MediaFile"> | string
   hash?: Prisma.StringFilter<"MediaFile"> | string
   size?: Prisma.IntFilter<"MediaFile"> | number
+  modifiedAt?: Prisma.DateTimeNullableFilter<"MediaFile"> | Date | string | null
+  available?: Prisma.BoolFilter<"MediaFile"> | boolean
   displayable?: Prisma.BoolFilter<"MediaFile"> | boolean
   createdAt?: Prisma.DateTimeFilter<"MediaFile"> | Date | string
   mediaId?: Prisma.StringFilter<"MediaFile"> | string
@@ -535,6 +585,8 @@ export type MediaFileCreateManyMediaInput = {
   path: string
   hash: string
   size: number
+  modifiedAt?: Date | string | null
+  available?: boolean
   displayable: boolean
   createdAt?: Date | string
 }
@@ -545,6 +597,8 @@ export type MediaFileUpdateWithoutMediaInput = {
   path?: Prisma.StringFieldUpdateOperationsInput | string
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   size?: Prisma.IntFieldUpdateOperationsInput | number
+  modifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  available?: Prisma.BoolFieldUpdateOperationsInput | boolean
   displayable?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -555,6 +609,8 @@ export type MediaFileUncheckedUpdateWithoutMediaInput = {
   path?: Prisma.StringFieldUpdateOperationsInput | string
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   size?: Prisma.IntFieldUpdateOperationsInput | number
+  modifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  available?: Prisma.BoolFieldUpdateOperationsInput | boolean
   displayable?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -565,6 +621,8 @@ export type MediaFileUncheckedUpdateManyWithoutMediaInput = {
   path?: Prisma.StringFieldUpdateOperationsInput | string
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   size?: Prisma.IntFieldUpdateOperationsInput | number
+  modifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  available?: Prisma.BoolFieldUpdateOperationsInput | boolean
   displayable?: Prisma.BoolFieldUpdateOperationsInput | boolean
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
 }
@@ -577,6 +635,8 @@ export type MediaFileSelect<ExtArgs extends runtime.Types.Extensions.InternalArg
   path?: boolean
   hash?: boolean
   size?: boolean
+  modifiedAt?: boolean
+  available?: boolean
   displayable?: boolean
   createdAt?: boolean
   mediaId?: boolean
@@ -589,6 +649,8 @@ export type MediaFileSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Ext
   path?: boolean
   hash?: boolean
   size?: boolean
+  modifiedAt?: boolean
+  available?: boolean
   displayable?: boolean
   createdAt?: boolean
   mediaId?: boolean
@@ -601,6 +663,8 @@ export type MediaFileSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Ext
   path?: boolean
   hash?: boolean
   size?: boolean
+  modifiedAt?: boolean
+  available?: boolean
   displayable?: boolean
   createdAt?: boolean
   mediaId?: boolean
@@ -613,12 +677,14 @@ export type MediaFileSelectScalar = {
   path?: boolean
   hash?: boolean
   size?: boolean
+  modifiedAt?: boolean
+  available?: boolean
   displayable?: boolean
   createdAt?: boolean
   mediaId?: boolean
 }
 
-export type MediaFileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "originalName" | "path" | "hash" | "size" | "displayable" | "createdAt" | "mediaId", ExtArgs["result"]["mediaFile"]>
+export type MediaFileOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "originalName" | "path" | "hash" | "size" | "modifiedAt" | "available" | "displayable" | "createdAt" | "mediaId", ExtArgs["result"]["mediaFile"]>
 export type MediaFileInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   media?: boolean | Prisma.MediaDefaultArgs<ExtArgs>
 }
@@ -640,6 +706,8 @@ export type $MediaFilePayload<ExtArgs extends runtime.Types.Extensions.InternalA
     path: string
     hash: string
     size: number
+    modifiedAt: Date | null
+    available: boolean
     displayable: boolean
     createdAt: Date
     mediaId: string
@@ -1072,6 +1140,8 @@ export interface MediaFileFieldRefs {
   readonly path: Prisma.FieldRef<"MediaFile", 'String'>
   readonly hash: Prisma.FieldRef<"MediaFile", 'String'>
   readonly size: Prisma.FieldRef<"MediaFile", 'Int'>
+  readonly modifiedAt: Prisma.FieldRef<"MediaFile", 'DateTime'>
+  readonly available: Prisma.FieldRef<"MediaFile", 'Boolean'>
   readonly displayable: Prisma.FieldRef<"MediaFile", 'Boolean'>
   readonly createdAt: Prisma.FieldRef<"MediaFile", 'DateTime'>
   readonly mediaId: Prisma.FieldRef<"MediaFile", 'String'>

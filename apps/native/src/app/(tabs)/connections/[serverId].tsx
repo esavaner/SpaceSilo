@@ -12,6 +12,7 @@ import { fileSize } from '@/utils/common';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocalSearchParams } from 'expo-router';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Controller, useForm } from 'react-hook-form';
 import { Alert, Platform } from 'react-native';
@@ -20,6 +21,16 @@ import { tApiErr } from '@/i18n/translate';
 import * as yup from 'yup';
 
 type LoginForm = { email: string; password: string };
+
+const scanPhaseKeys: Record<GalleryScanResponse['phase'], string> = {
+  idle: 'phaseIdle',
+  resetting: 'phaseResetting',
+  discovering: 'phaseDiscovering',
+  hashing: 'phaseHashing',
+  reconciling: 'phaseReconciling',
+  completed: 'phaseCompleted',
+  failed: 'phaseFailed',
+};
 
 const Header = styled.View`
   flex-direction: row;
@@ -90,6 +101,25 @@ const ActionButtons = styled.View`
   margin-top: ${theme.spacing[200]};
 `;
 
+const ScanStatusPanel = styled.View`
+  gap: ${theme.spacing[300]};
+  padding: ${theme.spacing[400]};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border-radius: ${theme.radius[200]};
+  background-color: ${theme.colors.surface.medium};
+`;
+
+const ScanFailureList = styled.View`
+  gap: ${theme.spacing[200]};
+`;
+
+const ScanFailureItem = styled.View`
+  gap: ${theme.spacing[100]};
+  padding: ${theme.spacing[300]};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border-radius: ${theme.radius[200]};
+`;
+
 export default function ConnectionDetailsPage() {
   const { t } = useTranslation();
   const validators = useValidators();
@@ -119,24 +149,75 @@ export default function ConnectionDetailsPage() {
     enabled: canQuery,
   });
 
+  const { data: scanStatus } = useQuery({
+    queryKey: ['server-gallery-scan-status', serverId],
+    queryFn: () => server!.client.gallery.getScanStatus(),
+    enabled: canManageGallery,
+    refetchInterval: (query) => (query.state.data?.status === 'running' ? 1000 : false),
+  });
+
+  const scanStatusKind = scanStatus?.status ?? (scanStatus ? 'completed' : 'idle');
+  const isScanRunning = scanStatusKind === 'running';
+
+  useEffect(() => {
+    if (scanStatus?.status !== 'completed') {
+      return;
+    }
+
+    void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', serverId] });
+    void queryClient.invalidateQueries({ queryKey: ['gallery'] });
+  }, [queryClient, scanStatus?.status, serverId]);
+
   const { mutate: triggerScan, isPending: isScanning } = useMutation({
     mutationKey: ['server-gallery-scan', serverId],
     mutationFn: (shouldReset: boolean) =>
       shouldReset ? server!.client.gallery.resetAndScan() : server!.client.gallery.scan(),
     onSuccess: (result: GalleryScanResponse, shouldReset) => {
-      toast.success(
-        t(
-          shouldReset ? 'connections.details.messages.resetAndScanSuccess' : 'connections.details.messages.scanSuccess',
-          { scanned: result.scannedImages, added: result.addedImages }
-        )
-      );
-      if (result.skippedPaths.length) {
-        toast.info(t('connections.details.messages.scanSkipped', { pathCount: result.skippedPaths.length }));
+      queryClient.setQueryData<GalleryScanResponse>(['server-gallery-scan-status', serverId], result);
+
+      if (result.status === 'running') {
+        toast.info(
+          t(
+            shouldReset
+              ? 'connections.details.scanStatus.resetStarted'
+              : 'connections.details.scanStatus.scanStarted'
+          )
+        );
+      } else if (result.status === 'failed') {
+        toast.error(
+          t(result.errorKey ?? 'connections.details.scanStatus.errorFallback', {
+            defaultValue: t('connections.details.scanStatus.errorFallback'),
+          })
+        );
+      } else {
+        toast.success(
+          t(
+            shouldReset ? 'connections.details.messages.resetAndScanSuccess' : 'connections.details.messages.scanSuccess',
+            {
+              scanned: result.scannedImages ?? result.imageFiles ?? result.filesSeen ?? 0,
+              added: result.addedImages ?? result.indexedFiles ?? 0,
+            }
+          )
+        );
+
+        const skippedCount =
+          ((result.reservedRoots?.length ?? 0) + (result.unknownRoots?.length ?? 0)) ||
+          result.skippedPaths?.length ||
+          result.skippedFiles ||
+          0;
+        const failedCount =
+          result.failures?.length ?? result.failedPaths?.length ?? result.failedFiles ?? 0;
+
+        if (skippedCount) {
+          toast.info(t('connections.details.messages.scanSkipped', { pathCount: skippedCount }));
+        }
+        if (failedCount) {
+          toast.error(t('connections.details.messages.scanItemsFailed', { pathCount: failedCount }));
+        }
       }
-      if (result.failedPaths.length) {
-        toast.error(t('connections.details.messages.scanItemsFailed', { pathCount: result.failedPaths.length }));
-      }
+
       queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', serverId] });
+      queryClient.invalidateQueries({ queryKey: ['server-gallery-scan-status', serverId] });
       queryClient.invalidateQueries({ queryKey: ['gallery'] });
     },
     onError: (error, shouldReset) => {
@@ -215,6 +296,49 @@ export default function ConnectionDetailsPage() {
     groups: [],
   };
 
+  const scanPhaseKey =
+    (scanStatus?.phase && scanPhaseKeys[scanStatus.phase]) ??
+    (scanStatusKind === 'completed'
+      ? scanPhaseKeys.completed
+      : scanStatusKind === 'failed'
+        ? scanPhaseKeys.failed
+        : scanPhaseKeys.idle);
+  const scanProgress = Math.max(0, Math.min(100, scanStatus?.progress ?? 100));
+  const totalFiles = scanStatus?.totalFiles ?? scanStatus?.scannedImages ?? 0;
+  const processedFiles = scanStatus?.processedFiles ?? scanStatus?.scannedImages ?? 0;
+  const filesSeen = scanStatus?.filesSeen ?? scanStatus?.scannedImages ?? 0;
+  const imageFiles = scanStatus?.imageFiles ?? scanStatus?.scannedImages ?? 0;
+  const sidecarFiles = scanStatus?.sidecarFiles ?? 0;
+  const otherFiles = scanStatus?.otherFiles ?? 0;
+  const indexedFiles = scanStatus?.indexedFiles ?? scanStatus?.addedImages ?? 0;
+  const movedFiles = scanStatus?.movedFiles ?? 0;
+  const skippedFiles = scanStatus?.skippedFiles ?? scanStatus?.skippedPaths?.length ?? 0;
+  const failedFiles =
+    scanStatus?.failedFiles ?? scanStatus?.failures?.length ?? scanStatus?.failedPaths?.length ?? 0;
+  const reservedRoots = scanStatus?.reservedRoots ?? scanStatus?.skippedPaths ?? [];
+  const unknownRoots = scanStatus?.unknownRoots ?? [];
+  const scanFailures =
+    scanStatus?.failures?.length
+      ? scanStatus.failures
+      : (scanStatus?.failedPaths ?? []).map((path) => ({
+          path,
+          messageKey: 'connections.details.scanStatus.fileFailure',
+        }));
+  const finalCounters = [
+    [t('connections.details.scanStatus.totalFiles'), totalFiles],
+    [t('connections.details.scanStatus.processedFiles'), processedFiles],
+    [t('connections.details.scanStatus.filesSeen'), filesSeen],
+    [t('connections.details.scanStatus.imageFiles'), imageFiles],
+    [t('connections.details.scanStatus.sidecarFiles'), sidecarFiles],
+    [t('connections.details.scanStatus.otherFiles'), otherFiles],
+    [t('connections.details.scanStatus.indexedFiles'), indexedFiles],
+    [t('connections.details.scanStatus.movedFiles'), movedFiles],
+    [t('connections.details.scanStatus.skippedFiles'), skippedFiles],
+    [t('connections.details.scanStatus.failedFiles'), failedFiles],
+    [t('connections.details.scanStatus.reservedRoots'), reservedRoots.length],
+    [t('connections.details.scanStatus.unknownRoots'), unknownRoots.length],
+  ];
+
   return (
     <BaseLayout
       header={
@@ -236,7 +360,11 @@ export default function ConnectionDetailsPage() {
               )}
             </ServerDetails>
           </ServerInfo>
-          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canManageGallery}>
+          <Button
+            onPress={() => triggerScan(false)}
+            loading={isScanning}
+            disabled={!canManageGallery || isScanRunning}
+          >
             {t('connections.details.actions.scanImages')}
           </Button>
         </Header>
@@ -263,14 +391,99 @@ export default function ConnectionDetailsPage() {
         />
       </StatsGrid>
 
+      {canManageGallery && scanStatus && (
+        <ScanStatusPanel>
+          <Text.H3>{t('connections.details.scanStatus.title')}</Text.H3>
+          <Text.S>{t(`connections.details.scanStatus.${scanStatusKind}`)}</Text.S>
+
+          {scanStatusKind === 'running' ? (
+            <>
+              <Text.S>
+                {t('connections.details.scanStatus.phase')}:{' '}
+                {t(`connections.details.scanStatus.${scanPhaseKey}`)}
+              </Text.S>
+              <Text.S>
+                {t('connections.details.scanStatus.progress')}: {scanProgress}%
+              </Text.S>
+              <Text.S>
+                {t('connections.details.scanStatus.processedProgress', {
+                  processed: processedFiles,
+                  total: totalFiles,
+                })}
+              </Text.S>
+            </>
+          ) : scanStatusKind === 'idle' ? null : (
+            <>
+              {scanStatusKind === 'failed' && (
+                <Text.S color={theme.colors.text.secondary}>
+                  {scanStatus.errorKey
+                    ? t(scanStatus.errorKey, {
+                        defaultValue: t('connections.details.scanStatus.errorFallback'),
+                      })
+                    : t('connections.details.scanStatus.errorFallback')}
+                </Text.S>
+              )}
+              <Text.S>
+                {t('connections.details.scanStatus.phase')}:{' '}
+                {t(`connections.details.scanStatus.${scanPhaseKey}`)}
+              </Text.S>
+              <Text.S>
+                {t('connections.details.scanStatus.progress')}: {scanProgress}%
+              </Text.S>
+              <Text.H3>{t('connections.details.scanStatus.finalCounters')}</Text.H3>
+              <StatsGrid>
+                {finalCounters.map(([label, value]) => (
+                  <StatCard key={String(label)} label={String(label)} value={String(value)} />
+                ))}
+              </StatsGrid>
+              {reservedRoots.length > 0 && (
+                <Text.S color={theme.colors.text.secondary}>
+                  {t('connections.details.scanStatus.reservedRoots')}: {reservedRoots.join(', ')}
+                </Text.S>
+              )}
+              {unknownRoots.length > 0 && (
+                <Text.S color={theme.colors.text.secondary}>
+                  {t('connections.details.scanStatus.unknownRoots')}: {unknownRoots.join(', ')}
+                </Text.S>
+              )}
+            </>
+          )}
+
+          {scanFailures.length > 0 && (
+            <ScanFailureList>
+              <Text.H3>{t('connections.details.scanStatus.failures')}</Text.H3>
+              {scanFailures.map((failure, index) => (
+                <ScanFailureItem key={`${failure.path}-${index}`}>
+                  <Text.S>{failure.path}</Text.S>
+                  <Text.S color={theme.colors.text.secondary}>
+                    {t(failure.messageKey, {
+                      defaultValue: t('connections.details.scanStatus.fileFailure'),
+                    })}
+                  </Text.S>
+                </ScanFailureItem>
+              ))}
+            </ScanFailureList>
+          )}
+        </ScanStatusPanel>
+      )}
+
       <ActionsPanel>
         <Text.H3>{t('common.labels.actions')}</Text.H3>
         <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
         <ActionButtons>
-          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canManageGallery}>
+          <Button
+            onPress={() => triggerScan(false)}
+            loading={isScanning}
+            disabled={!canManageGallery || isScanRunning}
+          >
             {t('connections.details.actions.scanAndIndex')}
           </Button>
-          <Button onPress={confirmResetAndScan} loading={isScanning} disabled={!canManageGallery} variant="destructive">
+          <Button
+            onPress={confirmResetAndScan}
+            loading={isScanning}
+            disabled={!canManageGallery || isScanRunning}
+            variant="destructive"
+          >
             {t('connections.details.actions.resetAndScan')}
           </Button>
         </ActionButtons>

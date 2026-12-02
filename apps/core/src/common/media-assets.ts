@@ -1,4 +1,5 @@
 import sharp, { type Metadata } from 'sharp';
+import { createHash } from 'node:crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { environment } from '@/common/env.validation';
@@ -11,8 +12,7 @@ const PREVIEW_MAX_WIDTH = 1920;
 const PREVIEW_MAX_HEIGHT = 1080;
 const PREVIEW_JPEG_QUALITY = 90;
 const SUPPORTED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.avif']);
-// Extensions that may appear before a sidecar extension, as in IMG_1.jpg.xmp.
-const KNOWN_MEDIA_EXTENSIONS = new Set([
+const GALLERY_IMAGE_EXTENSIONS = new Set([
   ...SUPPORTED_IMAGE_EXTENSIONS,
   '.heic',
   '.heif',
@@ -24,6 +24,10 @@ const KNOWN_MEDIA_EXTENSIONS = new Set([
   '.raf',
   '.orf',
   '.rw2',
+]);
+// Extensions that may appear before a sidecar extension, as in IMG_1.jpg.xmp.
+const KNOWN_MEDIA_EXTENSIONS = new Set([
+  ...GALLERY_IMAGE_EXTENSIONS,
   '.mov',
   '.mp4',
 ]);
@@ -62,23 +66,48 @@ const relativeToRoot = (rootPath: string, filePath: string) => {
   return toPortablePath(relative);
 };
 
-export function listFilesRecursive(dirPath: string): string[] {
-  if (!fs.existsSync(dirPath)) {
-    return [];
-  }
-
-  return fs.readdirSync(dirPath, { withFileTypes: true }).flatMap((entry) => {
-    const entryPath = path.join(dirPath, entry.name);
-    if (entry.isSymbolicLink()) {
+export async function listFilesRecursive(dirPath: string): Promise<string[]> {
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
       return [];
     }
+    throw error;
+  }
 
-    return entry.isDirectory() ? listFilesRecursive(entryPath) : [entryPath];
-  });
+  const files: string[] = [];
+  for (const entry of entries) {
+    const entryPath = path.join(dirPath, entry.name);
+    if (entry.isSymbolicLink()) {
+      continue;
+    }
+
+    if (entry.isDirectory()) {
+      for (const file of await listFilesRecursive(entryPath)) {
+        files.push(file);
+      }
+    } else if (entry.isFile()) {
+      files.push(entryPath);
+    }
+  }
+
+  return files;
+}
+
+export async function hashFile(filePath: string) {
+  const hash = createHash('sha256');
+  for await (const chunk of fs.createReadStream(filePath)) {
+    hash.update(chunk);
+  }
+  return hash.digest('hex');
 }
 
 export const isSupportedImage = (filePath: string) =>
   SUPPORTED_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+
+export const isGalleryImage = (filePath: string) => GALLERY_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
 export const isIgnoredFile = (filePath: string) => {
   const name = path.basename(filePath).toLowerCase();
@@ -97,14 +126,26 @@ export function getStemKey(relativeDir: string, fileName: string) {
   return path.posix.join(relativeDir.split(path.sep).join('/'), stem).toLowerCase();
 }
 
-export function getStemKeyForStoredFile(filePath: string, groupId: string) {
-  const relativePath = path.relative(resolveStorageGroupPath(groupId), filePath);
+export function getStemKeyForStoredFile(filePath: string, groupId: string, groupPath = resolveStorageGroupPath(groupId)) {
+  const relativePath = path.relative(groupPath, filePath);
   if (!relativePath || relativePath === '..' || relativePath.startsWith(`..${path.sep}`)) {
     throw invalidPath();
   }
 
   const dir = path.dirname(relativePath);
   return getStemKey(dir === '.' ? '' : dir, path.basename(filePath));
+}
+
+export function getStemKeyForStoredPath(storedPath: string, groupId: string) {
+  const portablePath = storedPath.replace(/\\/g, '/');
+  const prefix = `${groupId}/`;
+  if (!portablePath.startsWith(prefix)) {
+    throw invalidPath();
+  }
+
+  const relativePath = portablePath.slice(prefix.length);
+  const dir = path.posix.dirname(relativePath);
+  return getStemKey(dir === '.' ? '' : dir, path.posix.basename(relativePath));
 }
 
 export const getStoredMediaPath = (filePath: string) => relativeToRoot(getStoragePaths().storagePath, filePath);
@@ -148,6 +189,9 @@ const derivedPath = (rootPath: string, imagePath: string) => {
 
 export const getThumbnailOutputPath = (imagePath: string) => derivedPath(getStoragePaths().thumbnailsPath, imagePath);
 
+export const getStoredThumbnailPathForMediaPath = (storedPath: string) =>
+  path.posix.join('thumbnails', `${storedPath.replace(/\\/g, '/')}.jpg`);
+
 const getPreviewOutputPath = (imagePath: string) => derivedPath(getStoragePaths().previewsPath, imagePath);
 
 export function getNormalizedDimensions(metadata: Metadata) {
@@ -158,10 +202,10 @@ export function getNormalizedDimensions(metadata: Metadata) {
   return { width: width ?? 0, height: height ?? 0 };
 }
 
-export async function createThumbnail(fileBuffer: Buffer, targetPath: string) {
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+export async function createThumbnail(source: Buffer | string, targetPath: string) {
+  await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
 
-  await sharp(fileBuffer)
+  await sharp(source)
     .rotate()
     .resize({ height: THUMBNAIL_HEIGHT })
     .jpeg({ quality: THUMBNAIL_JPEG_QUALITY })
@@ -169,16 +213,16 @@ export async function createThumbnail(fileBuffer: Buffer, targetPath: string) {
 }
 
 // Small images need no preview; returns false and removes any stale one.
-async function createPreview(fileBuffer: Buffer, targetPath: string) {
-  const image = sharp(fileBuffer).rotate();
+async function createPreview(source: Buffer | string, targetPath: string) {
+  const image = sharp(source).rotate();
   const { width, height } = getNormalizedDimensions(await image.metadata());
 
   if (width && height && width <= PREVIEW_MAX_WIDTH && height <= PREVIEW_MAX_HEIGHT) {
-    fs.rmSync(targetPath, { force: true });
+    await fs.promises.rm(targetPath, { force: true });
     return false;
   }
 
-  fs.mkdirSync(path.dirname(targetPath), { recursive: true });
+  await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
   await image
     .resize({ width: PREVIEW_MAX_WIDTH, height: PREVIEW_MAX_HEIGHT, fit: 'inside', withoutEnlargement: true })
     .jpeg({ quality: PREVIEW_JPEG_QUALITY, progressive: true })
@@ -187,12 +231,26 @@ async function createPreview(fileBuffer: Buffer, targetPath: string) {
   return true;
 }
 
-export async function ensurePreviewAsset(imagePath: string, fileBuffer?: Buffer) {
+export async function ensurePreviewAsset(imagePath: string, source?: Buffer | string) {
   const previewPath = getPreviewOutputPath(imagePath);
-  if (fs.existsSync(previewPath)) {
+  try {
+    await fs.promises.access(previewPath);
     return previewPath;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
   }
 
-  const source = fileBuffer ?? (fs.existsSync(imagePath) ? fs.readFileSync(imagePath) : null);
-  return source && (await createPreview(source, previewPath)) ? previewPath : null;
+  const resolvedSource = source ?? imagePath;
+  try {
+    await fs.promises.access(typeof resolvedSource === 'string' ? resolvedSource : imagePath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return null;
+    }
+    throw error;
+  }
+
+  return (await createPreview(resolvedSource, previewPath)) ? previewPath : null;
 }

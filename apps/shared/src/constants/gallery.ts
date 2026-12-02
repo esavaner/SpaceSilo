@@ -10,3 +10,19 @@ export const galleryViewModes = [
 ] as const;
 
 export type GalleryViewMode = (typeof galleryViewModes)[number];
+
+export const galleryScanStatuses = ['idle', 'running', 'completed', 'failed'] as const;
+
+export type GalleryScanStatus = (typeof galleryScanStatuses)[number];
+
+export const galleryScanPhases = [
+  'idle',
+  'resetting',
+  'discovering',
+  'hashing',
+  'reconciling',
+  'completed',
+  'failed',
+] as const;
+
+export type GalleryScanPhase = (typeof galleryScanPhases)[number];

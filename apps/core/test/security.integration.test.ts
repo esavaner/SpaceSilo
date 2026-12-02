@@ -6,7 +6,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { compare } from 'bcrypt';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -54,6 +54,34 @@ async function request(
     },
     body: body ? JSON.stringify(body) : undefined,
   });
+}
+
+async function waitForGalleryScan(token: string) {
+  const deadline = Date.now() + 15_000;
+  while (Date.now() < deadline) {
+    const response = await request('/gallery/scan/status', token);
+    expect(response.status).toBe(200);
+    const status = (await response.json()) as {
+      status: 'running' | 'completed' | 'failed';
+      failures: { path: string; messageKey: string }[];
+      filesSeen: number;
+      imageFiles: number;
+      sidecarFiles: number;
+      otherFiles: number;
+      indexedFiles: number;
+      movedFiles: number;
+      skippedFiles: number;
+      failedFiles: number;
+      reservedRoots: string[];
+      unknownRoots: string[];
+    };
+    if (status.status !== 'running') {
+      return status;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+
+  throw new Error('Gallery scan did not finish in time.');
 }
 
 async function uploadGalleryFile(
@@ -535,22 +563,32 @@ describe('backend permissions', () => {
     ]);
     await Promise.all([
       writeFile(join(groupRoot, 'scan-photo.bin'), 'scanned group data'),
+      writeFile(join(groupRoot, 'sidecar-photo.jpg'), 'image data'),
+      writeFile(join(groupRoot, 'sidecar-photo.jpg.xmp'), 'sidecar data'),
       writeFile(join(backupRoot, 'private-backup.bin'), 'reserved backup data'),
       writeFile(join(legacyBackupRoot, 'legacy-backup.bin'), 'legacy backup data'),
       writeFile(join(unknownRoot, 'unknown.bin'), 'unknown data'),
     ]);
 
     expect((await request('/gallery/scan', editor.accessToken, 'POST')).status).toBe(403);
-    const scan = await request('/gallery/scan', serverOwner.accessToken, 'POST');
-    expect(scan.status).toBe(201);
-    const report = (await scan.json()) as { skippedPaths: string[]; failedPaths: string[] };
-    expect(report.skippedPaths).toEqual(expect.arrayContaining(['_backups', 'backups', 'unknown-root']));
-    expect(report.failedPaths).toEqual([]);
+    expect((await request('/gallery/scan/status', editor.accessToken)).status).toBe(403);
+    const started = await request('/gallery/scan', serverOwner.accessToken, 'POST');
+    expect(started.status).toBe(201);
+    expect(((await started.json()) as { status: string }).status).toBe('running');
+    const report = await waitForGalleryScan(serverOwner.accessToken);
+    expect(report.status).toBe('completed');
+    expect(report.reservedRoots).toEqual(expect.arrayContaining(['_backups', 'backups']));
+    expect(report.unknownRoots).toContain('unknown-root');
+    expect(report.failedFiles).toBe(0);
+    expect(report.filesSeen).toBeGreaterThan(0);
+    expect(report.sidecarFiles).toBeGreaterThan(0);
+    expect(report.imageFiles + report.sidecarFiles + report.otherFiles).toBe(report.filesSeen);
 
     const indexed = await prisma!.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/collection/nested/scan-photo.bin' },
       include: { media: true },
     });
+    const scannedMediaId = indexed.media.id;
     expect(indexed.media.groupId).toBe('shared-group');
     expect(indexed.media.stemKey).toBe('collection/nested/scan-photo');
     expect(
@@ -558,6 +596,56 @@ describe('backend permissions', () => {
         where: { path: { startsWith: '_backups' } },
       })
     ).toBeNull();
+
+    await prisma!.album.update({
+      where: { id: linkedAlbumId },
+      data: { media: { connect: { id: scannedMediaId } } },
+    });
+    const movedPath = join(tempDir!, 'storage', 'shared-group', 'collection', 'scan-photo.bin');
+    await rename(join(groupRoot, 'scan-photo.bin'), movedPath);
+
+    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
+    const movedReport = await waitForGalleryScan(serverOwner.accessToken);
+    expect(movedReport.movedFiles).toBeGreaterThan(0);
+    const moved = await prisma!.mediaFile.findFirstOrThrow({
+      where: { path: 'shared-group/collection/scan-photo.bin' },
+    });
+    expect(moved.mediaId).toBe(scannedMediaId);
+    const preservedAlbum = await prisma!.album.findUniqueOrThrow({
+      where: { id: linkedAlbumId },
+      include: { media: { where: { id: scannedMediaId }, select: { id: true } } },
+    });
+    expect(preservedAlbum.media).toEqual([{ id: scannedMediaId }]);
+
+    await prisma!.mediaFile.deleteMany({ where: { mediaId: scannedMediaId } });
+    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
+    const rebuiltReport = await waitForGalleryScan(serverOwner.accessToken);
+    expect(rebuiltReport.movedFiles).toBeGreaterThan(0);
+    const rebuilt = await prisma!.mediaFile.findFirstOrThrow({
+      where: { path: 'shared-group/collection/scan-photo.bin' },
+    });
+    expect(rebuilt.mediaId).toBe(scannedMediaId);
+
+    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
+    const incrementalReport = await waitForGalleryScan(serverOwner.accessToken);
+    expect(incrementalReport.skippedFiles).toBeGreaterThan(0);
+
+    await writeFile(movedPath, 'changed scanned group data with a different size');
+    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
+    const changedReport = await waitForGalleryScan(serverOwner.accessToken);
+    expect(changedReport.indexedFiles).toBeGreaterThan(0);
+    const changed = await prisma!.mediaFile.findFirstOrThrow({
+      where: { path: 'shared-group/collection/scan-photo.bin' },
+    });
+    expect(changed.mediaId).toBe(scannedMediaId);
+    expect(changed.hash).toBe(createHash('sha256').update('changed scanned group data with a different size').digest('hex'));
+
+    await rm(movedPath, { force: true });
+    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
+    await waitForGalleryScan(serverOwner.accessToken);
+    const unavailable = await prisma!.mediaFile.findFirstOrThrow({ where: { id: changed.id } });
+    expect(unavailable.available).toBe(false);
+    expect(await prisma!.media.findUnique({ where: { id: scannedMediaId } })).not.toBeNull();
   });
 
   it('returns gallery stats and lists only from groups the caller can read', async () => {

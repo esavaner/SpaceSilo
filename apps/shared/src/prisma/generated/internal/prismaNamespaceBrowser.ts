@@ -179,6 +179,8 @@ export const MediaFileScalarFieldEnum = {
   path: 'path',
   hash: 'hash',
   size: 'size',
+  modifiedAt: 'modifiedAt',
+  available: 'available',
   displayable: 'displayable',
   createdAt: 'createdAt',
   mediaId: 'mediaId'

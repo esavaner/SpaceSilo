@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import { lstat, realpath } from 'node:fs/promises';
 import * as path from 'node:path';
 import { Err } from './api-message';
 import { environment } from './env.validation';
@@ -89,6 +90,67 @@ function resolveRootGroupPath(rootPath: string, groupId: string, segments: strin
   return target;
 }
 
+async function resolveRootGroupPathAsync(rootPath: string, groupId: string, segments: string[]): Promise<string> {
+  for (const segment of segments) {
+    const decoded = decodeForValidation(segment).replace(/\\/g, '/');
+    const parts = decoded.split('/');
+    if (
+      decoded.startsWith('/') ||
+      /^[a-z]:/i.test(decoded) ||
+      decoded.includes('\0') ||
+      parts.includes('..') ||
+      (process.platform === 'win32' && parts.some((part) => part !== '.' && /[. ]$/.test(part)))
+    ) {
+      throw invalidPath();
+    }
+  }
+
+  const root = path.resolve(rootPath);
+  const groupRoot = path.resolve(root, groupId);
+  const target = path.resolve(groupRoot, ...segments.map((segment) => segment.replace(/\\/g, '/')));
+  if (groupRoot === root || !isWithin(root, groupRoot) || !isWithin(groupRoot, target)) {
+    throw invalidPath();
+  }
+
+  let current = groupRoot;
+  for (const part of ['', ...path.relative(groupRoot, target).split(path.sep).filter(Boolean)]) {
+    if (part) current = path.join(current, part);
+
+    let stats: Awaited<ReturnType<typeof lstat>> | undefined;
+    try {
+      stats = await lstat(current);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        break;
+      }
+      throw error;
+    }
+
+    if (
+      current === groupRoot &&
+      process.platform === 'win32' &&
+      !stats.isSymbolicLink() &&
+      path.basename(await realpath(groupRoot)) !== groupId
+    ) {
+      throw invalidPath();
+    }
+    if (!stats.isSymbolicLink()) continue;
+    if (current === groupRoot) throw invalidPath();
+
+    try {
+      const [realRoot, realTarget] = await Promise.all([realpath(groupRoot), realpath(current)]);
+      if (!isWithin(realRoot, realTarget)) throw invalidPath();
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && ['ENOENT', 'ELOOP', 'ENOTDIR'].includes(String(error.code))) {
+        throw invalidPath();
+      }
+      throw error;
+    }
+  }
+
+  return target;
+}
+
 export function resolveGroupPath(groupId: string, ...segments: string[]): string {
   assertValidGroupId(groupId);
   return resolveRootGroupPath(environment.filesPath, groupId, segments);
@@ -97,6 +159,11 @@ export function resolveGroupPath(groupId: string, ...segments: string[]): string
 export function resolveStorageGroupPath(groupId: string, ...segments: string[]): string {
   assertValidGroupId(groupId);
   return resolveRootGroupPath(environment.storagePath, groupId, segments);
+}
+
+export async function resolveStorageGroupPathAsync(groupId: string, ...segments: string[]): Promise<string> {
+  assertValidGroupId(groupId);
+  return resolveRootGroupPathAsync(environment.storagePath, groupId, segments);
 }
 
 export function resolveStorageNamespacePath(namespace: string, ...segments: string[]): string {

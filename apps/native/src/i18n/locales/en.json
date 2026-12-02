@@ -145,7 +145,7 @@
       "removed": "Connection removed"
     },
     "details": {
-      "actionDescription": "Run a scan after adding image files directly to the server storage folders. The server will scan supported image files, skip ones already indexed, and create entries for new images.",
+      "actionDescription": "Scan group storage to index new files, reconcile moves, and mark missing files unavailable. Originals and albums stay in place.",
       "actions": {
         "resetAndScan": "Reset and rescan images",
         "scanAndIndex": "Scan and index new images",
@@ -168,6 +168,41 @@
         "indexedImages": "Indexed images",
         "storageSize": "Storage size",
         "storedFiles": "Stored files"
+      },
+      "scanStatus": {
+        "title": "Gallery scan",
+        "idle": "Idle",
+        "running": "Scan in progress",
+        "completed": "Scan completed",
+        "failed": "Scan failed",
+        "phase": "Phase",
+        "progress": "Progress",
+        "phaseIdle": "Idle",
+        "phaseResetting": "Resetting",
+        "phaseDiscovering": "Discovering files",
+        "phaseHashing": "Hashing files",
+        "phaseReconciling": "Reconciling files",
+        "phaseCompleted": "Completed",
+        "phaseFailed": "Failed",
+        "processedProgress": "{{processed}} of {{total}} files processed",
+        "finalCounters": "Final counters",
+        "totalFiles": "Total files",
+        "processedFiles": "Processed files",
+        "filesSeen": "Files seen",
+        "imageFiles": "Image files",
+        "sidecarFiles": "Sidecar files",
+        "otherFiles": "Other files",
+        "indexedFiles": "Indexed files",
+        "movedFiles": "Moved/reconciled files",
+        "skippedFiles": "Skipped files",
+        "failedFiles": "Failed files",
+        "reservedRoots": "Reserved roots",
+        "unknownRoots": "Unknown roots",
+        "failures": "Per-file failures",
+        "fileFailure": "The file could not be processed",
+        "errorFallback": "The scan could not finish",
+        "scanStarted": "Gallery scan started",
+        "resetStarted": "Reset and scan started"
       },
       "session": {
         "title": "Account",
@@ -830,6 +865,12 @@
       "invalidPath": "Invalid or unsafe file path or group ID",
       "moveSuccess": "File moved",
       "removeSuccess": "File removed"
+    },
+    "gallery": {
+      "scanFailed": "Gallery scan could not finish",
+      "scanFileFailed": "This file could not be processed",
+      "scanGroupFailed": "This group could not be scanned",
+      "scanInProgress": "A gallery scan is already running"
     },
     "groups": {
       "accessDenied": "You are not allowed to access this group",

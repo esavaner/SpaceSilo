@@ -1,6 +1,15 @@
 import { Transform } from 'class-transformer';
 import { IsArray, IsBoolean, IsDate, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
-import { galleryItemTypes, galleryViewModes, type GalleryItemType, type GalleryViewMode } from '../constants/gallery';
+import {
+  galleryItemTypes,
+  galleryScanPhases,
+  galleryScanStatuses,
+  galleryViewModes,
+  type GalleryItemType,
+  type GalleryScanPhase,
+  type GalleryScanStatus,
+  type GalleryViewMode,
+} from '../constants/gallery';
 
 export * from '../constants/gallery';
 
@@ -161,7 +170,93 @@ export class GalleryGroupStatsResponse {
   storageSize!: number;
 }
 
+export class GalleryScanFailureResponse {
+  @IsString()
+  path!: string;
+
+  @IsString()
+  messageKey!: string;
+}
+
 export class GalleryScanResponse {
+  @IsIn(galleryScanStatuses)
+  status!: GalleryScanStatus;
+
+  @IsIn(galleryScanPhases)
+  phase!: GalleryScanPhase;
+
+  @IsIn(['incremental', 'reset'])
+  mode!: 'incremental' | 'reset';
+
+  @IsNumber()
+  @Min(0)
+  @Max(100)
+  progress!: number;
+
+  @IsInt()
+  @Min(0)
+  totalFiles!: number;
+
+  @IsInt()
+  @Min(0)
+  processedFiles!: number;
+
+  @IsInt()
+  @Min(0)
+  filesSeen!: number;
+
+  @IsInt()
+  @Min(0)
+  imageFiles!: number;
+
+  @IsInt()
+  @Min(0)
+  sidecarFiles!: number;
+
+  @IsInt()
+  @Min(0)
+  otherFiles!: number;
+
+  @IsInt()
+  @Min(0)
+  indexedFiles!: number;
+
+  @IsInt()
+  @Min(0)
+  movedFiles!: number;
+
+  @IsInt()
+  @Min(0)
+  skippedFiles!: number;
+
+  @IsInt()
+  @Min(0)
+  failedFiles!: number;
+
+  @IsArray()
+  @IsString({ each: true })
+  reservedRoots!: string[];
+
+  @IsArray()
+  @IsString({ each: true })
+  unknownRoots!: string[];
+
+  @IsArray()
+  failures!: GalleryScanFailureResponse[];
+
+  @IsOptional()
+  @IsDate()
+  startedAt?: Date;
+
+  @IsOptional()
+  @IsDate()
+  completedAt?: Date;
+
+  @IsOptional()
+  @IsString()
+  errorKey?: string;
+
+  // Kept for clients that still display the previous summary fields.
   @IsNumber()
   scannedImages!: number;
 
