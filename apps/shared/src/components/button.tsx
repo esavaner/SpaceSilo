@@ -14,28 +14,30 @@ type StyleProps = {
   clicked: ReturnType<typeof css>;
 };
 
-const webOutline = (color: string) => css`
-  outline: 1px solid ${color};
-  outline-offset: 4px;
-`;
+const webOutline = (color: string) =>
+  Platform.OS === 'web' &&
+  css`
+    outline: 1px solid ${color};
+    outline-offset: 4px;
+  `;
 
 const styles: Record<Variant, StyleProps> = {
   primary: {
     textColor: 'inverted',
     default: css`
       color: ${theme.colors.text.inverted};
-      background: ${theme.colors.primary.default};
+      background-color: ${theme.colors.primary.default};
       border-color: ${theme.colors.border.primary.default};
     `,
     hover: css`
       color: ${theme.colors.text.inverted};
-      background: ${theme.colors.primary.hover};
+      background-color: ${theme.colors.primary.hover};
       border-color: ${theme.colors.border.primary.hover};
       box-shadow: 0 0 0 4px ${theme.colors.shadow.hover};
     `,
     clicked: css`
       color: ${theme.colors.text.inverted};
-      background: ${theme.colors.primary.active};
+      background-color: ${theme.colors.primary.active};
       border-color: ${theme.colors.border.primary.active};
       ${webOutline(theme.colors.border.primary.active)}
     `,
@@ -44,17 +46,17 @@ const styles: Record<Variant, StyleProps> = {
     textColor: 'default',
     default: css`
       color: ${theme.colors.text.default};
-      background: ${theme.colors.secondary.default};
+      background-color: ${theme.colors.secondary.default};
       border-color: ${theme.colors.border.secondary.default};
     `,
     hover: css`
       color: ${theme.colors.text.default};
-      background: ${theme.colors.secondary.hover};
+      background-color: ${theme.colors.secondary.hover};
       border-color: ${theme.colors.border.secondary.hover};
     `,
     clicked: css`
       color: ${theme.colors.text.default};
-      background: ${theme.colors.secondary.active};
+      background-color: ${theme.colors.secondary.active};
       border-color: ${theme.colors.border.secondary.active};
       ${webOutline(theme.colors.border.secondary.active)}
     `,
@@ -63,17 +65,17 @@ const styles: Record<Variant, StyleProps> = {
     textColor: 'brand',
     default: css`
       color: ${theme.colors.text.brand};
-      background: ${theme.colors.tertiary.default};
+      background-color: ${theme.colors.tertiary.default};
       border-color: transparent;
     `,
     hover: css`
       color: ${theme.colors.text.brand};
-      background: ${theme.colors.tertiary.hover};
+      background-color: ${theme.colors.tertiary.hover};
       border-color: transparent;
     `,
     clicked: css`
       color: ${theme.colors.text.brand};
-      background: ${theme.colors.tertiary.active};
+      background-color: ${theme.colors.tertiary.active};
       border-color: transparent;
     `,
   },
@@ -81,17 +83,17 @@ const styles: Record<Variant, StyleProps> = {
     textColor: 'inverted',
     default: css`
       color: ${theme.colors.text.inverted};
-      background: ${theme.colors.destructive.default};
+      background-color: ${theme.colors.destructive.default};
       border-color: ${theme.colors.border.destructive.default};
     `,
     hover: css`
       color: ${theme.colors.text.inverted};
-      background: ${theme.colors.destructive.hover};
+      background-color: ${theme.colors.destructive.hover};
       border-color: ${theme.colors.border.destructive.hover};
     `,
     clicked: css`
       color: ${theme.colors.text.inverted};
-      background: ${theme.colors.destructive.active};
+      background-color: ${theme.colors.destructive.active};
       border-color: ${theme.colors.border.destructive.active};
       ${webOutline(theme.colors.border.destructive.active)}
     `,
@@ -100,19 +102,19 @@ const styles: Record<Variant, StyleProps> = {
     textColor: 'default',
     default: css`
       color: ${theme.colors.text.default};
-      background: transparent;
+      background-color: transparent;
       border-color: transparent;
       text-decoration: underline;
     `,
     hover: css`
       color: ${theme.colors.text.default};
-      background: ${theme.colors.tertiary.hover};
+      background-color: ${theme.colors.tertiary.hover};
       border-color: transparent;
       text-decoration: underline;
     `,
     clicked: css`
       color: ${theme.colors.text.default};
-      background: ${theme.colors.tertiary.active};
+      background-color: ${theme.colors.tertiary.active};
       border-color: transparent;
       text-decoration: underline;
     `,
@@ -208,38 +210,40 @@ const StyledButton = styled.Pressable<StyledProps>`
       ? $variant === 'tertiary' || $variant === 'link'
         ? css`
             color: ${theme.colors.text.disabled};
-            background: transparent;
+            background-color: transparent;
             border-color: transparent;
           `
         : css`
             color: ${theme.colors.text.disabled};
-            background: ${theme.colors.disabled};
+            background-color: ${theme.colors.disabled};
             border-color: ${theme.colors.disabled};
           `
       : ''}
 
-  ${({ $variant }) => css`
-    cursor: pointer;
-    transition:
-      color 0.15s ease,
-      background-color 0.15s ease,
-      border-color 0.15s ease,
-      box-shadow 0.15s ease,
-      outline-color 0.01s ease 0.1s;
+  ${({ $variant }) =>
+    Platform.OS === 'web' &&
+    css`
+      cursor: pointer;
+      transition:
+        color 0.15s ease,
+        background-color 0.15s ease,
+        border-color 0.15s ease,
+        box-shadow 0.15s ease,
+        outline-color 0.01s ease 0.1s;
 
-    &[aria-disabled='true'] {
-      cursor: not-allowed;
-    }
+      &[aria-disabled='true'] {
+        cursor: not-allowed;
+      }
 
-    &:hover:not([aria-disabled='true']):not(:active):not(:focus-visible) {
-      ${styles[$variant].hover}
-    }
+      &:hover:not([aria-disabled='true']):not(:active):not(:focus-visible) {
+        ${styles[$variant].hover}
+      }
 
-    &:active:not([aria-disabled='true']),
-    &:focus-visible:not([aria-disabled='true']) {
-      ${styles[$variant].clicked}
-    }
-  `}
+      &:active:not([aria-disabled='true']),
+      &:focus-visible:not([aria-disabled='true']) {
+        ${styles[$variant].clicked}
+      }
+    `}
 
   ${({ $disabled, $isActive, $variant }) =>
     !$disabled && Platform.OS !== 'web' && $isActive ? styles[$variant].clicked : ''}

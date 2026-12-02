@@ -40,7 +40,7 @@ const InputLabel = styled(Text.FormLabel)`
 const InputContainer = styled.View`
   position: relative;
   border-radius: ${theme.radius[300]};
-  background: ${theme.colors.surface.weak};
+  background-color: ${theme.colors.surface.weak};
 `;
 // Absolute children without top/bottom are centered by justify-content on native and web.
 const InputField = styled.View`

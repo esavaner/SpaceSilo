@@ -15,7 +15,7 @@ type StyledProps = {
 };
 
 const activeStyles = css`
-  background: ${theme.colors.surface.medium};
+  background-color: ${theme.colors.surface.medium};
   border: ${theme.borderWeight[25]} solid ${theme.colors.border.input.active};
   box-shadow: 0 0 0 1px ${theme.colors.border.input.active};
 `;
@@ -27,7 +27,7 @@ const Label = styled.Pressable<StyledProps>`
   align-items: center;
   margin: 1px;
   border-radius: ${theme.radius[400]};
-  background: ${theme.colors.surface.weak};
+  background-color: ${theme.colors.surface.weak};
   border: ${theme.borderWeight[25]} solid
     ${({ $disabled, $isError }) =>
       $disabled
@@ -50,7 +50,7 @@ const Label = styled.Pressable<StyledProps>`
         `}
 
   transition:
-    background 0.15s ease,
+    background-color 0.15s ease,
     border 0.15s ease,
     color 0.15s ease;
 
@@ -65,7 +65,7 @@ const Label = styled.Pressable<StyledProps>`
           cursor: pointer;
 
           &:hover:not([aria-checked='true']) {
-            background: ${theme.colors.surface.default};
+            background-color: ${theme.colors.surface.default};
             border: ${theme.borderWeight[25]} solid ${theme.colors.border.input.hover};
             box-shadow: 0 0 0 4px ${theme.colors.shadow.hover};
           }

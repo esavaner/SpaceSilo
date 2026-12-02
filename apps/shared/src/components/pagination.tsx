@@ -18,7 +18,7 @@ const Button = styled(ButtonBase)`
   min-height: 40px;
 `;
 const ArrowButton = styled(Button)`
-  background: transparent;
+  background-color: transparent;
 `;
 const StaticPage = styled.View`
   padding: ${theme.spacing[100]} ${theme.spacing[200]};

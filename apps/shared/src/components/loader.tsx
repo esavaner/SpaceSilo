@@ -78,7 +78,7 @@ const LogoContainer = styled.View`
   padding: ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
   border: 1px solid ${theme.colors.border.default};
-  background: ${theme.colors.surface.weak};
+  background-color: ${theme.colors.surface.weak};
 `;
 
 type Props = ViewProps & {
