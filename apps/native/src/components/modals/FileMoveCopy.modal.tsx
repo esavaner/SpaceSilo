@@ -13,7 +13,7 @@ import {
   theme,
   useModal,
   useThemeColors,
-} from '@repo/shared/components';
+} from '@repo/shared/native';
 import { FileListItem } from '@/hooks/useFileList';
 
 type Props = {

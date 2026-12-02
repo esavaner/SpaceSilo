@@ -1,6 +1,6 @@
 import { Body, Controller, Headers, Post, UseGuards } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import { SetupRequest } from '@repo/shared';
+import { SetupRequest } from '@repo/shared/server';
 import { Auth, AuthType } from '@/decorators/auth.decorator';
 import { SetupService } from '@/services/setup.service';
 

@@ -1,8 +1,8 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
-import { CreateNoteRequest, NoteResponse, UpdateNoteRequest } from '@repo/shared';
+import { CreateNoteRequest, NoteResponse, UpdateNoteRequest } from '@repo/shared/server';
 import { NotesService } from '@/services/notes.service';
 import { User } from '@/decorators/user.decorator';
-import { type TokenPayload } from '@repo/shared';
+import { type TokenPayload } from '@repo/shared/server';
 
 @Controller('notes')
 export class NotesController {

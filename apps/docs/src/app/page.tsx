@@ -24,9 +24,9 @@ import {
   theme,
   useModal,
   usePagination,
-} from '@repo/shared/components';
+} from '@repo/shared/native';
 // Web-only: createGlobalStyle doesn't exist in styled-components' native build.
-import { GlobalStyle } from '@repo/shared/style';
+import { GlobalStyle } from '@repo/shared/web';
 
 const options = ['Photos', 'Videos', 'Documents', 'Music', 'Archives'].map((label) => ({ label, value: label }));
 const rows = Array.from({ length: 95 }, (_, i) => i);

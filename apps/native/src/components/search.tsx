@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { TextInput } from 'react-native';
 import styled from 'styled-components/native';
-import { Input, theme } from '@repo/shared/components';
+import { Input, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 
 const SearchContainer = styled.View<{ $open: boolean }>`

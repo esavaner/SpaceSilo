@@ -7,7 +7,7 @@ import {
   UpdateUserRequest,
   type UserResponse,
   type UserSearchResponse,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { Roles } from '@/decorators/roles.decorator';
 import { User } from '@/decorators/user.decorator';
 import { UsersService } from '@/services/users.service';

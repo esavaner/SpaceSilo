@@ -1,9 +1,9 @@
 import { ApiError } from '@/api/_client';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { type SessionResponse } from '@repo/shared';
-import { Button, Text, theme } from '@repo/shared/components';
-import { toast } from '@repo/shared/toast';
+import { type SessionResponse } from '@repo/shared/common';
+import { Button, Text, theme } from '@repo/shared/native';
+import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { Alert, Platform } from 'react-native';

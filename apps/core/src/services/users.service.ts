@@ -7,7 +7,7 @@ import {
   type TokenPayload,
   UpdateProfileRequest,
   UpdateUserRequest,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { compare, genSalt, hash } from 'bcrypt';
 import { GroupsService } from './groups.service';
 import { PrismaService } from '@/common/prisma.service';

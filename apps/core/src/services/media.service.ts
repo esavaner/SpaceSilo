@@ -1,7 +1,7 @@
 import { Injectable, StreamableFile } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
-import { API_PREFIX_PATH } from '@repo/shared/constants/api';
+import { API_PREFIX_PATH } from '@repo/shared/common';
 import {
   Prisma,
   type UploadMediaRequest,
@@ -10,7 +10,7 @@ import {
   type MediaFileInfoResponse,
   type MediaInfoResponse,
   type TokenPayload,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import exifr from 'exifr';
 import sharp from 'sharp';
 import * as crypto from 'crypto';

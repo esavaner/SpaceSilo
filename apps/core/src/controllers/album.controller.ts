@@ -7,7 +7,7 @@ import {
   SearchAlbumsRequest,
   type TokenPayload,
   UpdateAlbumRequest,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { AlbumService } from '@/services/album.service';
 
 @Controller('gallery/album')

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
-import { type BackupResponse, type CreateBackupRequest, type UpdateBackupRequest } from '@repo/shared';
-import { Button, EmptyState, Icon, Input, Select, Text, theme, useThemeColors } from '@repo/shared/components';
+import { type BackupResponse, type CreateBackupRequest, type UpdateBackupRequest } from '@repo/shared/common';
+import { Button, EmptyState, Icon, Input, Select, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
 import { ServerType } from '@/api/_client';
@@ -9,7 +9,7 @@ import { tApiErr } from '@/i18n/translate';
 import { BaseLayout, BaseLayoutHeading } from '@/components/base-layout';
 import { ServerErrors } from '@/components/ServerErrors';
 import { useServerQueries } from '@/hooks/useServerQueries';
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
 import { createId } from '@/utils/common';
 import { useTranslation } from 'react-i18next';

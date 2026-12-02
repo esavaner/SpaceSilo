@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 import { Navigation, NavigationToggleContext } from '@/components/navigation';
 import { useWindowDimensions } from 'react-native';
 import { Tabs } from 'expo-router';
-import { SideDrawer, theme } from '@repo/shared/components';
+import { SideDrawer, theme } from '@repo/shared/native';
 
 export default function TabLayout() {
   const { width } = useWindowDimensions();

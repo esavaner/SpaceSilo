@@ -1,6 +1,6 @@
 import { Fragment } from 'react';
 import styled from 'styled-components/native';
-import { Button, DropdownMenu, DropdownOption, Icon, Text, theme, useThemeColors } from '@repo/shared/components';
+import { Button, DropdownMenu, DropdownOption, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 
 export type IncludedGroupOption = {
   key: string;

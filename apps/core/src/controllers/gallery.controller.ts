@@ -2,7 +2,7 @@ import { Controller, Get, Post, Query } from '@nestjs/common';
 import { Err } from '@/common/api-message';
 import { GalleryService } from '@/services/gallery.service';
 import { User } from '@/decorators/user.decorator';
-import { FindGalleryImagesRequest, type TokenPayload } from '@repo/shared';
+import { FindGalleryImagesRequest, type TokenPayload } from '@repo/shared/server';
 import { Roles } from '@/decorators/roles.decorator';
 
 const parseOptionalBooleanQuery = (value: unknown) => {

@@ -1,5 +1,5 @@
 import { useServerContext } from '@/providers/ServerProvider';
-import { type NoteResponse } from '@repo/shared';
+import { type NoteResponse } from '@repo/shared/common';
 import { useServerQueries } from './useServerQueries';
 
 export type NoteListItem = NoteResponse & {

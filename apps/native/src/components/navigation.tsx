@@ -1,7 +1,7 @@
 import { router, usePathname } from 'expo-router';
 import { ScrollView } from 'react-native';
 import styled from 'styled-components/native';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/components';
+import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { routeIcons, routeLabels, routes } from '@/constants/routes';
 import { useServerContext } from '@/providers/ServerProvider';
 import { serverIcons } from '@/constants/server-icons';

@@ -12,7 +12,7 @@ import {
   TokenPayload,
   type Prisma,
   type UserResponse,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { compare } from 'bcrypt';
 import { createHash, randomUUID } from 'node:crypto';
 import { Err } from '@/common/api-message';

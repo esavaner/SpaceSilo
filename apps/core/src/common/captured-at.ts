@@ -1,4 +1,4 @@
-import type { Prisma } from '@repo/shared';
+import type { Prisma } from '@repo/shared/server';
 import exifr from 'exifr';
 
 type StoredMetadata = Prisma.InputJsonObject & { capturedAt?: string | null };

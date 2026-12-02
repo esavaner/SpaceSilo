@@ -1,7 +1,7 @@
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
-import { type MediaFileInfoResponse } from '@repo/shared';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/components';
+import { type MediaFileInfoResponse } from '@repo/shared/common';
+import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';

@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import { LoginRequest, RefreshRequest, RegisterRequest, type TokenPayload } from '@repo/shared';
+import { LoginRequest, RefreshRequest, RegisterRequest, type TokenPayload } from '@repo/shared/server';
 import { Auth, AuthType } from '@/decorators/auth.decorator';
 import { User } from '@/decorators/user.decorator';
 import { AuthService } from '@/services/auth.service';

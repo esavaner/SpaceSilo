@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
-import { API_PREFIX_PATH } from '@repo/shared/constants/api';
+import { API_PREFIX_PATH } from '@repo/shared/common';
 import {
   AddPhotosToAlbumRequest,
   type AlbumResponse,
@@ -12,7 +12,7 @@ import {
   type SearchAlbumsRequest,
   type TokenPayload,
   type UpdateAlbumRequest,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { Err } from '@/common/api-message';
 import { compareNewest, uniqueIds } from '@/common/utils';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';

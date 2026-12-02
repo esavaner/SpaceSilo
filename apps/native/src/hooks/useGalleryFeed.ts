@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { type FindGalleryImagesRequest, type GalleryImageResponse } from '@repo/shared';
+import { type FindGalleryImagesRequest, type GalleryImageResponse } from '@repo/shared/common';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type ServerQueryError } from './useServerQueries';
 

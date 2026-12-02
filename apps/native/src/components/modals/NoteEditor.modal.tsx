@@ -1,10 +1,10 @@
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Input, Modal, ModalButtons, ModalTitle, Select, Text, Textarea, theme, useModal } from '@repo/shared/components';
+import { Button, Input, Modal, ModalButtons, ModalTitle, Select, Text, Textarea, theme, useModal } from '@repo/shared/native';
 import styled from 'styled-components/native';
 
 const Field = styled.View`

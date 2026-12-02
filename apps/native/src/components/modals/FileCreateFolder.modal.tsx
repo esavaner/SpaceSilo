@@ -4,7 +4,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
 import { useFileActions } from '@/hooks/useFileActions';
 import { useFilesContext } from '@/providers/FilesProvider';
-import { Button, Input, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/components';
+import { Button, Input, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
 
 type FileCreateFolderModalProps = {
   currentPath?: string;

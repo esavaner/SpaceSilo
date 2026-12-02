@@ -13,10 +13,10 @@ import {
   RemoveFileRequest,
   FileSearchResponse,
   SearchFilesRequest,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { FilesService } from '@/services/files.service';
-import { type TokenPayload } from '@repo/shared';
+import { type TokenPayload } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
 
 @Controller('files')

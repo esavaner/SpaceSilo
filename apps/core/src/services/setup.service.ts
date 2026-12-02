@@ -1,5 +1,5 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import { Prisma, type SetupRequest, type AuthResponse, type InstanceSetupState } from '@repo/shared';
+import { Prisma, type SetupRequest, type AuthResponse, type InstanceSetupState } from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { Err } from '@/common/api-message';

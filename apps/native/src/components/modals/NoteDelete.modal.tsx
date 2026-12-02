@@ -1,6 +1,6 @@
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
-import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/components';
+import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 

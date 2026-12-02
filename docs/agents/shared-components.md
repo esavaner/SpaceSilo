@@ -62,7 +62,7 @@ Run an Expo Android export only after dependency, package-export, or Metro/Babel
 
 ### Icons and accessibility
 
-- Import `Icon` from `@repo/shared/components` and render canonical names, for example `<Icon.Eye />`.
+- Import `Icon` from `@repo/shared/native` and render canonical names, for example `<Icon.Eye />`.
 - Lucide icons use `currentColor`. When theme color propagation is unreliable, pass `color` explicitly or wrap the icon in a View with CSS `color`.
 - Use `role`, `aria-*`, `accessibilityLabel`, and `accessibilityState`.
 - Do not pass `accessible={false}` to SVG icons on web; `aria-hidden` is safe.
@@ -70,4 +70,4 @@ Run an Expo Android export only after dependency, package-export, or Metro/Babel
 
 ### Side drawers
 
-Import `SideDrawer` from `@repo/shared/components`. Supply `open`, `panel`, and caller-controlled `onClose`; `children` are required only when using push mode. Set an expanded accessibility state on the trigger. Nested drawers keep independent state, and the panel unmounts after closing.
+Import `SideDrawer` from `@repo/shared/native`. Supply `open`, `panel`, and caller-controlled `onClose`; `children` are required only when using push mode. Set an expanded accessibility state on the trigger. Nested drawers keep independent state, and the panel unmounts after closing.

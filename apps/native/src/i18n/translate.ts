@@ -1,5 +1,5 @@
 import { ApiError } from '@/api/_client';
-import { type ApiErrorResponse } from '@repo/shared';
+import { type ApiErrorResponse } from '@repo/shared/common';
 import { type TFunction } from 'i18next';
 
 export const translateDescriptor = (t: TFunction, message?: string, fallbackKey = 'common.messages.genericError') =>

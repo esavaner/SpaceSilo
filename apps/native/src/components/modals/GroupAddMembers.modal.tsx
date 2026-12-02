@@ -15,8 +15,8 @@ import {
   theme,
   useModal,
   useThemeColors,
-} from '@repo/shared/components';
-import { type AddGroupMemberRequest, type GroupResponse, type UserResponse } from '@repo/shared';
+} from '@repo/shared/native';
+import { type AddGroupMemberRequest, type GroupResponse, type UserResponse } from '@repo/shared/common';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useUserSearch } from '@/hooks/useUserSearch';

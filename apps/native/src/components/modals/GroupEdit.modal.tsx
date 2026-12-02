@@ -4,7 +4,7 @@ import ColorPicker, { HueSlider, Panel1, Preview } from 'reanimated-color-picker
 import styled from 'styled-components/native';
 import { useTranslation } from 'react-i18next';
 import * as yup from 'yup';
-import { Button, Input, Modal, ModalButtons, ModalTitle, theme, useModal } from '@repo/shared/components';
+import { Button, Input, Modal, ModalButtons, ModalTitle, theme, useModal } from '@repo/shared/native';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useGroupActions } from '@/hooks/useGroupActions';
 

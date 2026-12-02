@@ -8,10 +8,10 @@ import {
   UpdateGroupRequest,
   UpdateGroupMemberRequest,
   type Prisma,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import * as fs from 'fs';
-import { type TokenPayload } from '@repo/shared';
+import { type TokenPayload } from '@repo/shared/server';
 import { Err } from '@/common/api-message';
 import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
 import { randomUUID } from 'node:crypto';

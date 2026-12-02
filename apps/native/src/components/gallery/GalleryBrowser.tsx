@@ -9,15 +9,15 @@ import {
 } from '@/components/gallery/GalleryBrowserGrid';
 import { GalleryAddToAlbumModal, GalleryCreateAlbumModal } from '@/components/modals/GalleryAlbum.modal';
 import { GalleryUploadModal } from '@/components/modals/GalleryUpload.modal';
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { useGalleryFeed } from '@/hooks/useGalleryFeed';
 import { canAdminGroup, canEditGroup, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
 import { ServerErrors } from '@/components/ServerErrors';
-import { type GalleryImageResponse, type GalleryViewMode } from '@repo/shared';
-import { Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/components';
+import { type GalleryImageResponse, type GalleryViewMode } from '@repo/shared/common';
+import { Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';

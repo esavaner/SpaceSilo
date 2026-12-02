@@ -1,5 +1,5 @@
 import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
-import { Button, Modal, ModalButtons, ModalTitle, Select, Text, theme, useModal } from '@repo/shared/components';
+import { Button, Modal, ModalButtons, ModalTitle, Select, Text, theme, useModal } from '@repo/shared/native';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';

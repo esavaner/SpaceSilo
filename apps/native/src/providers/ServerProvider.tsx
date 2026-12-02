@@ -5,7 +5,7 @@ import { CoreApiClient, withSessionLock } from '../api/core.client';
 import { storage } from '../utils/storage';
 import { createId } from '../utils/common';
 import { isSameOrigin } from '../lib/home';
-import { type AuthResponse } from '@repo/shared';
+import { type AuthResponse } from '@repo/shared/common';
 
 export type ServerConnection = {
   id: string;

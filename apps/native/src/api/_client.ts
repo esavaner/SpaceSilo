@@ -1,5 +1,5 @@
-import { API_PREFIX_PATH } from '@repo/shared/constants/api';
-import { type ApiErrorResponse } from '@repo/shared';
+import { API_PREFIX_PATH } from '@repo/shared/common';
+import { type ApiErrorResponse } from '@repo/shared/common';
 
 export const ServerType = { CORE: 'core', DROPBOX: 'dropbox', GOOGLE_DRIVE: 'googleDrive' } as const;
 

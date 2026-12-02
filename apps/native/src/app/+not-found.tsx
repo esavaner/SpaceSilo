@@ -1,6 +1,6 @@
 import { Link } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { Button, Text } from '@repo/shared/components';
+import { Button, Text } from '@repo/shared/native';
 import { FullScreenPage, FullScreenPageContent } from '@/components/full-screen-page';
 
 export default function NotFoundScreen() {

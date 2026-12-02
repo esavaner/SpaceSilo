@@ -1,7 +1,7 @@
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
-import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/components';
+import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
 
 type GroupRemoveModalProps = {
   group: Pick<GroupListItem, 'id' | 'name' | 'serverId'>;

@@ -1,5 +1,5 @@
-import { type AuthResponse } from '@repo/shared';
-import { API_PREFIX_PATH } from '@repo/shared/constants/api';
+import { type AuthResponse } from '@repo/shared/common';
+import { API_PREFIX_PATH } from '@repo/shared/common';
 import { createApiError } from '../api/_client';
 import { useEffect, useState } from 'react';
 

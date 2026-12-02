@@ -1,6 +1,6 @@
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { type NoteListItem } from '@/hooks/useNoteList';
-import { Button, Icon, Modal, ModalButtons, ModalTitle, Text, theme, useModal, useThemeColors } from '@repo/shared/components';
+import { Button, Icon, Modal, ModalButtons, ModalTitle, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import styled from 'styled-components/native';
 import { useTranslation } from 'react-i18next';
 import { NoteDeleteModal } from './NoteDelete.modal';

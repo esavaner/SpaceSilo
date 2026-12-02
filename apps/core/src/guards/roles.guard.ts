@@ -1,6 +1,6 @@
 import { CanActivate, ExecutionContext, Injectable } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { type Role, type TokenPayload } from '@repo/shared';
+import { type Role, type TokenPayload } from '@repo/shared/server';
 
 @Injectable()
 export class RolesGuard implements CanActivate {

@@ -1,5 +1,5 @@
 import { useServerContext } from '@/providers/ServerProvider';
-import { GroupAccessLevel, type GroupResponse, type UserResponse } from '@repo/shared';
+import { GroupAccessLevel, type GroupResponse, type UserResponse } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useServerQueries } from './useServerQueries';
 

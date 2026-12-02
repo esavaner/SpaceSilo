@@ -5,7 +5,7 @@ import {
   type TokenPayload,
   type UpdateNoteRequest,
   type Prisma,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 import { GroupAccess, GroupAccessService } from './group-access.service';

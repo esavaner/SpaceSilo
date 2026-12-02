@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { GroupAccessLevel, type TokenPayload } from '@repo/shared';
+import { GroupAccessLevel, type TokenPayload } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 

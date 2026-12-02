@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { type AlbumSearchResponse } from '@repo/shared';
+import { type AlbumSearchResponse } from '@repo/shared/common';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useServerQueries } from './useServerQueries';
 

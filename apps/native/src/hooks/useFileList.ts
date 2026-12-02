@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { useGroupList } from './useGroupList';
 import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
-import { type FileResponse } from '@repo/shared';
+import { type FileResponse } from '@repo/shared/common';
 
 type Props = {
   onPathChange?: (path: string) => void;

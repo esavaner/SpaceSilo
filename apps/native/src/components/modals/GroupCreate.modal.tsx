@@ -5,7 +5,7 @@ import { yupResolver } from '@hookform/resolvers/yup';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import ColorPicker, { Panel1, Preview, HueSlider } from 'reanimated-color-picker';
 import styled from 'styled-components/native';
-import { Button, Input, Modal, ModalButtons, ModalTitle, theme, useModal } from '@repo/shared/components';
+import { Button, Input, Modal, ModalButtons, ModalTitle, theme, useModal } from '@repo/shared/native';
 
 const PickerContainer = styled.View`
   width: 100%;

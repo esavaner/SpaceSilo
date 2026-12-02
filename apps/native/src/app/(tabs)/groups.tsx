@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { Button, Icon, Input, Text, theme, useModal, useThemeColors } from '@repo/shared/components';
+import { Button, Icon, Input, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { GroupCreateModal } from '@/components/modals/GroupCreate.modal';
 import { GroupList } from '@/components/GroupList';
 import { ServerErrors } from '@/components/ServerErrors';

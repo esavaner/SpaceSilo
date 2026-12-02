@@ -12,7 +12,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { MediaService } from '@/services/media.service';
-import { MediaBulkActionRequest, MediaBulkScopeRequest, UploadMediaRequest, type TokenPayload } from '@repo/shared';
+import { MediaBulkActionRequest, MediaBulkScopeRequest, UploadMediaRequest, type TokenPayload } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
 
 const GALLERY_CACHE_CONTROL_HEADER = 'private, max-age=31536000, immutable';

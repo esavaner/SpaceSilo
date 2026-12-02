@@ -1,7 +1,7 @@
 import { Breadcrumb, type BreadcrumbItem } from '@/components/breadcrumb';
 import { IncludedGroupsDropdown, type IncludedGroupOption } from '@/components/dropdowns/IncludedGroups.dropdown';
 import { Search } from '@/components/search';
-import { Button, Dropdown, Icon, Text, theme, useThemeColors } from '@repo/shared/components';
+import { Button, Dropdown, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWindowDimensions } from 'react-native';

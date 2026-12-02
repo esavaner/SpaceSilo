@@ -1,5 +1,5 @@
 import { type INestApplication } from '@nestjs/common';
-import { API_PREFIX_PATH } from '@repo/shared/constants/api';
+import { API_PREFIX_PATH } from '@repo/shared/common';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, relative, resolve, sep } from 'node:path';
 import { type NextFunction, type Request, type Response } from 'express';

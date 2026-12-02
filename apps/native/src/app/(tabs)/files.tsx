@@ -11,7 +11,7 @@ import { FileMoveCopyModal } from '@/components/modals/FileMoveCopy.modal';
 import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
 import { Search } from '@/components/search';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
-import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/components';
+import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 
 const HeadingRow = styled.View`
   flex-direction: row;

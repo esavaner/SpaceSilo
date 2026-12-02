@@ -3,7 +3,7 @@ import { Reflector } from '@nestjs/core';
 import { AuthType } from '../decorators/auth.decorator';
 import { Request } from 'express';
 import { JwtService } from '@nestjs/jwt';
-import { type TokenPayload } from '@repo/shared';
+import { type TokenPayload } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 
 @Injectable()

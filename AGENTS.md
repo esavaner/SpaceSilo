@@ -31,7 +31,9 @@ When product work is finished, tick the issue acceptance criteria, comment with 
 - `apps/docs`: future Next.js documentation site; parked. Do not edit or validate it unless requested.
 - `README.md`: canonical install, development, production, and environment guide.
 - `apps/shared/src/prisma/schema.prisma`: canonical data model.
-- `apps/shared/src/index.tsx`: shared DTO/Prisma/API exports. Keep web-only styled-components APIs out of the component barrel; use `@repo/shared/style`.
+- `apps/shared/src/common.ts`: environment-safe types and runtime values at `@repo/shared/common`.
+- `apps/shared/src/server.ts`: DTO classes and Prisma at `@repo/shared/server`; backend-only imports belong on this entry.
+- `apps/shared/src/components/index.ts`: native-first UI at `@repo/shared/native`; toast is available at `@repo/shared/native/toast`.
 
 TypeScript is used throughout. The workspace uses pnpm 10, Prisma 7, ESLint 9, Prettier, React 19, and SWC builds. On Windows PowerShell, use `pnpm.cmd`.
 

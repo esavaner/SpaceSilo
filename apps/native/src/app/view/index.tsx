@@ -2,7 +2,7 @@ import { useLocalSearchParams } from 'expo-router';
 import { useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { Image } from 'expo-image';
-import { Text, theme } from '@repo/shared/components';
+import { Text, theme } from '@repo/shared/native';
 import { FileType, getFileType } from '@/utils/files';
 
 const Page = styled.View`

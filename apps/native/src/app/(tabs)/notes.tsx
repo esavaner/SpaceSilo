@@ -21,7 +21,7 @@ import {
   theme,
   useModal,
   useThemeColors,
-} from '@repo/shared/components';
+} from '@repo/shared/native';
 
 const FiltersPanel = styled.View`
   gap: ${theme.spacing[300]};

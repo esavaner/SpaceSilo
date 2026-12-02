@@ -1,4 +1,4 @@
-import { type UserResponse } from '@repo/shared';
+import { type UserResponse } from '@repo/shared/common';
 import { createContext, useContext, useState } from 'react';
 
 type UserContextType = {

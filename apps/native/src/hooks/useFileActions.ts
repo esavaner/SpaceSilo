@@ -1,9 +1,9 @@
 // import { Api } from '@/api/api';
 // import { CopyFileDto, CreateFolderDto, MoveFileDto, RemoveFileDto } from '@/api/generated';
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { useFilesContext } from '@/providers/FilesProvider';
 import { useServerContext } from '@/providers/ServerProvider';
-import { useModal } from '@repo/shared/components';
+import { useModal } from '@repo/shared/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -11,7 +11,7 @@ import {
   type CreateFolderRequest,
   type MoveFileRequest,
   type RemoveFileRequest,
-} from '@repo/shared';
+} from '@repo/shared/common';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 
 type RequestWithServerId<T> = T & {

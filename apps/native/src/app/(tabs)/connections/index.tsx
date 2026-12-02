@@ -3,7 +3,7 @@ import { ServerLogo } from '@/components/general/server-logo';
 import { ServerType } from '@/api/_client';
 import { useValidators } from '@/hooks/useValidators';
 import { useServerContext } from '@/providers/ServerProvider';
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import { Controller, useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
-import { Button, EmptyState, Input, Switch, Text, theme } from '@repo/shared/components';
+import { Button, EmptyState, Input, Switch, Text, theme } from '@repo/shared/native';
 import * as yup from 'yup';
 
 const providerMeta = {

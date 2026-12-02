@@ -1,4 +1,4 @@
-import { Icon, type LucideIcon } from '@repo/shared/components';
+import { Icon, type LucideIcon } from '@repo/shared/native';
 
 export const routes = {
   index: 'index',

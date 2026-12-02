@@ -1,4 +1,4 @@
-import { Button, Input, Text, theme } from '@repo/shared/components';
+import { Button, Input, Text, theme } from '@repo/shared/native';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';

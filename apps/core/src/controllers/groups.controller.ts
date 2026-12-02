@@ -8,8 +8,8 @@ import {
   RemoveGroupMemberRequest,
   UpdateGroupRequest,
   UpdateGroupMemberRequest,
-} from '@repo/shared';
-import { type TokenPayload } from '@repo/shared';
+} from '@repo/shared/server';
+import { type TokenPayload } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
 import { Roles } from '@/decorators/roles.decorator';
 

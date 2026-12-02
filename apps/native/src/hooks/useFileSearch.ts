@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { type FileSearchResponse } from '@repo/shared';
+import { type FileSearchResponse } from '@repo/shared/common';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useServerQueries } from './useServerQueries';
 

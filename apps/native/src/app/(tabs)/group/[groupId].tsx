@@ -14,14 +14,14 @@ import {
   theme,
   useModal,
   useThemeColors,
-} from '@repo/shared/components';
+} from '@repo/shared/native';
 import { GroupEditModal } from '@/components/modals/GroupEdit.modal';
 import { GroupAddMembersModal } from '@/components/modals/GroupAddMembers.modal';
 import { GroupRemoveModal } from '@/components/modals/GroupRemove.modal';
 import { BaseLayout } from '@/components/base-layout';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { useServerContext } from '@/providers/ServerProvider';
-import { type AddGroupMemberRequest, type GroupResponse, type UserResponse } from '@repo/shared';
+import { type AddGroupMemberRequest, type GroupResponse, type UserResponse } from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
 
 type AccessLevel = NonNullable<AddGroupMemberRequest['access']>;

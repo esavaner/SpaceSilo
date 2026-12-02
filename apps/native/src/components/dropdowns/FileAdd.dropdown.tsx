@@ -1,6 +1,6 @@
 import { FileCreateFolderModal } from '../modals/FileCreateFolder.modal';
 import styled from 'styled-components/native';
-import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/components';
+import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';

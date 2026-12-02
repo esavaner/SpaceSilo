@@ -1,5 +1,5 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
-import { API_PREFIX } from '@repo/shared/constants/api';
+import { API_PREFIX } from '@repo/shared/common';
 import { environment, parseCorsOrigins } from './env.validation';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { serveWebApp } from './web-app.middleware';

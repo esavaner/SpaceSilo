@@ -50,7 +50,7 @@ import {
   type UserResponse,
   type UserSearchResponse,
   type FileSearchResponse,
-} from '@repo/shared';
+} from '@repo/shared/common';
 
 export const endpoints = {
   auth: '/auth',

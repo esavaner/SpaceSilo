@@ -6,7 +6,7 @@ import {
   type Prisma,
   type TokenPayload,
   type UpdateBackupRequest,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { CronExpressionParser } from 'cron-parser';
 import { spawn } from 'child_process';
 import * as crypto from 'crypto';

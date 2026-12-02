@@ -1,6 +1,6 @@
 import { useFilesContext } from '@/providers/FilesProvider';
 import { useServerContext } from '@/providers/ServerProvider';
-import { Button, Checkbox, DropdownMenu, Icon, OverflowFade, Text, theme, useThemeColors } from '@repo/shared/components';
+import { Button, Checkbox, DropdownMenu, Icon, OverflowFade, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 

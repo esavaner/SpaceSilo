@@ -1,18 +1,8 @@
 import { Transform } from 'class-transformer';
 import { IsArray, IsBoolean, IsDate, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import { galleryItemTypes, galleryViewModes, type GalleryItemType, type GalleryViewMode } from '../constants/gallery';
 
-export const galleryItemTypes = ['photo', 'album'] as const;
-
-export type GalleryItemType = (typeof galleryItemTypes)[number];
-
-export const galleryViewModes = [
-  'photos-only',
-  'photos-and-albums',
-  'albums-only',
-  'photos-not-in-albums-only',
-] as const;
-
-export type GalleryViewMode = (typeof galleryViewModes)[number];
+export * from '../constants/gallery';
 
 /* ------------------------- Requests -------------------------- */
 

@@ -1,12 +1,12 @@
-import { type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared';
-import { Button, Input, Text, theme } from '@repo/shared/components';
+import { type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
+import { Button, Input, Text, theme } from '@repo/shared/native';
 import { ApiError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
 import { serverIcons } from '@/constants/server-icons';
 import { useValidators } from '@/hooks/useValidators';
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { yupResolver } from '@hookform/resolvers/yup';

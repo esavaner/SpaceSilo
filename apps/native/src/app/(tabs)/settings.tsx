@@ -13,7 +13,7 @@ import {
   useThemeColors,
   useThemeMode,
   type ThemeMode,
-} from '@repo/shared/components';
+} from '@repo/shared/native';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useTranslation } from 'react-i18next';

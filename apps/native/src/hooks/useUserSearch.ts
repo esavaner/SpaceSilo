@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useServerContext } from '@/providers/ServerProvider';
-import { type UserSearchResponse } from '@repo/shared';
+import { type UserSearchResponse } from '@repo/shared/common';
 
 type UserSearchQueryResult = {
   data: UserSearchResponse[];

@@ -10,8 +10,8 @@ import {
   defaultPasswordRequirements,
   theme,
   useThemeColors,
-} from '@repo/shared/components';
-import { toast } from '@repo/shared/toast';
+} from '@repo/shared/native';
+import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import ColorPicker, { HueSlider, Panel1, Preview } from 'reanimated-color-picker';
 import { useEffect, useMemo, useState } from 'react';

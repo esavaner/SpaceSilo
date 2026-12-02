@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { getApiErrorDetails } from '@/i18n/translate';
 import { requestHomeSetup, useBundledHome } from '@/lib/home';
 import { useServerContext } from '@/providers/ServerProvider';

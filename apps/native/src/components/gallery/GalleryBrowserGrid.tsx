@@ -1,5 +1,5 @@
-import { type GalleryImageResponse } from '@repo/shared';
-import { Icon, Text, theme, useThemeColors } from '@repo/shared/components';
+import { type GalleryImageResponse } from '@repo/shared/common';
+import { Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
 import { memo, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';

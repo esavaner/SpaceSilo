@@ -1,5 +1,5 @@
 import { GalleryMediaInfo } from '@/components/gallery/GalleryMediaInfo';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/components';
+import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';

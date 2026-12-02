@@ -4,7 +4,7 @@ import * as yup from 'yup';
 import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
 import { FileListItem } from '@/hooks/useFileList';
-import { Button, Input, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/components';
+import { Button, Input, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
 
 type FileRenameModalProps = {
   file: FileListItem;

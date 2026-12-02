@@ -1,8 +1,8 @@
 // import { Api } from '@/api/api';
 // import { AddMemberDto, CreateGroupDto } from '@/api/generated';
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
-import { useModal } from '@repo/shared/components';
+import { useModal } from '@repo/shared/native';
 import { useQueryClient, useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
@@ -13,7 +13,7 @@ import {
   type RemoveGroupMemberRequest,
   type UpdateGroupRequest,
   type UpdateGroupMemberRequest,
-} from '@repo/shared';
+} from '@repo/shared/common';
 import { tApiErr } from '@/i18n/translate';
 
 type GroupMutationBase = {

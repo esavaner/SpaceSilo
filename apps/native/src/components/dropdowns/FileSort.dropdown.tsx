@@ -1,6 +1,6 @@
 import { Comparator, SortBy } from '@/hooks/useFileList';
 import { useTranslation } from 'react-i18next';
-import { Button, DropdownMenu, DropdownOption, Icon, Text, useThemeColors } from '@repo/shared/components';
+import { Button, DropdownMenu, DropdownOption, Icon, Text, useThemeColors } from '@repo/shared/native';
 import { View } from 'react-native';
 
 type Props = {

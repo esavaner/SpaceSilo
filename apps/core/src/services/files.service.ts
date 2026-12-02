@@ -13,12 +13,12 @@ import {
   RemoveFileRequest,
   FileSearchResponse,
   SearchFilesRequest,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import * as fs from 'fs';
 import * as fsa from 'fs-extra';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { type TokenPayload } from '@repo/shared';
+import { type TokenPayload } from '@repo/shared/server';
 import { GroupsService } from './groups.service';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';

@@ -6,7 +6,7 @@ import { FileRenameModal } from '../modals/FileRename.modal';
 import { FileRemoveModal } from '../modals/FileRemove.modal';
 import { FileMoveCopyModal } from '../modals/FileMoveCopy.modal';
 import { FileInfoModal } from '../modals/FileInfo.modal';
-import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/components';
+import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
 import { type FileListItem } from '@/hooks/useFileList';
 
 type FileOptionsDropdownProps = {

@@ -12,7 +12,7 @@ import {
   type GalleryViewMode,
   type Prisma,
   type TokenPayload,
-} from '@repo/shared';
+} from '@repo/shared/server';
 import { resolveCapturedAt } from '@/common/captured-at';
 import {
   getStoredMediaPath,

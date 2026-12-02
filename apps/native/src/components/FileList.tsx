@@ -9,7 +9,7 @@ import { FileAddDropdown } from './dropdowns/FileAdd.dropdown';
 import { useFilesContext } from '@/providers/FilesProvider';
 import { FileSortDropdown } from './dropdowns/FileSort.dropdown';
 import { FileFilterDropdown } from './dropdowns/FileFilter.dropdown';
-import { Checkbox, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/components';
+import { Checkbox, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { type FileListItem } from '@/hooks/useFileList';
 import { ServerErrors } from './ServerErrors';
 import { useTranslation } from 'react-i18next';

@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/components';
+import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
 import { GroupAddMembersModal } from '../modals/GroupAddMembers.modal';
 import { GroupEditModal } from '../modals/GroupEdit.modal';
 import { GroupRemoveModal } from '../modals/GroupRemove.modal';

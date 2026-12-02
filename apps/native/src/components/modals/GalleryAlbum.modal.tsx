@@ -1,8 +1,8 @@
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type AlbumResponse } from '@repo/shared';
+import { type AlbumResponse } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -18,7 +18,7 @@ import {
   theme,
   useModal,
   useThemeColors,
-} from '@repo/shared/components';
+} from '@repo/shared/native';
 
 const Field = styled.View`
   gap: ${theme.spacing[200]};

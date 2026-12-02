@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
-import { Button, Modal, ModalButtons, ModalTitle, Text, useModal } from '@repo/shared/components';
+import { Button, Modal, ModalButtons, ModalTitle, Text, useModal } from '@repo/shared/native';
 import { FileListItem } from '@/hooks/useFileList';
 
 type FileRemoveModalProps = {

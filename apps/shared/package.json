@@ -2,28 +2,26 @@
   "name": "@repo/shared",
   "version": "0.0.1",
   "type": "module",
-  "main": "./dist/index.js",
-  "types": "./dist/index.d.ts",
   "exports": {
-    ".": {
-      "default": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+    "./common": {
+      "types": "./dist/common.d.ts",
+      "default": "./dist/common.js"
     },
-    "./constants/api": {
-      "default": "./dist/constants/api.js",
-      "types": "./dist/constants/api.d.ts"
-    },
-    "./components": {
+    "./native": {
       "types": "./dist/components/index.d.ts",
       "default": "./dist/components/index.js"
     },
-    "./toast": {
+    "./native/toast": {
       "types": "./dist/components/toast.d.ts",
       "react-native": "./dist/components/toast.native.js",
       "browser": "./dist/components/toast.web.js",
       "default": "./dist/components/toast.web.js"
     },
-    "./style": {
+    "./server": {
+      "types": "./dist/server.d.ts",
+      "default": "./dist/server.js"
+    },
+    "./web": {
       "types": "./dist/config/style.d.ts",
       "default": "./dist/config/style.js"
     }

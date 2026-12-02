@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { fileSize } from '@/utils/common';
 import { useServerContext } from '@/providers/ServerProvider';
-import { Modal, ModalTitle, Text, theme } from '@repo/shared/components';
+import { Modal, ModalTitle, Text, theme } from '@repo/shared/native';
 import { type FileListItem } from '@/hooks/useFileList';
 
 type FileInfoModalProps = {

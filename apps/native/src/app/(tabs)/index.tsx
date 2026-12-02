@@ -34,8 +34,8 @@ import {
   useModal,
   useThemeMode,
   type ThemeMode,
-} from '@repo/shared/components';
-import { toast } from '@repo/shared/toast';
+} from '@repo/shared/native';
+import { toast } from '@repo/shared/native/toast';
 import styled from 'styled-components/native';
 
 const Section = styled.View`

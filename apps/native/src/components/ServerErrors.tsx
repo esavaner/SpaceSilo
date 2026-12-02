@@ -1,4 +1,4 @@
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/components';
+import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { type ServerQueryError } from '@/hooks/useServerQueries';

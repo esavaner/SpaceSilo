@@ -1,8 +1,8 @@
-import { toast } from '@repo/shared/toast';
+import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { type CreateNoteRequest, type NoteResponse, type UpdateNoteRequest } from '@repo/shared';
-import { useModal } from '@repo/shared/components';
+import { type CreateNoteRequest, type NoteResponse, type UpdateNoteRequest } from '@repo/shared/common';
+import { useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 

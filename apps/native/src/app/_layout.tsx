@@ -13,8 +13,8 @@ import { FilesProvider } from '@/providers/FilesProvider';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { UserProvider } from '@/providers/UserProvider';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
-import { ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/components';
-import { Toaster } from '@repo/shared/toast';
+import { ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/native';
+import { Toaster } from '@repo/shared/native/toast';
 import { storage } from '@/utils/storage';
 import { useBundledHome } from '@/lib/home';
 
