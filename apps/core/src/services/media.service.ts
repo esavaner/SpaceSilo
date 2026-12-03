@@ -28,14 +28,14 @@ import {
   createThumbnail,
   ensurePreviewAsset,
   getStoredMediaPath,
-  getStoredThumbnailPath,
   getMimeType,
   getNormalizedDimensions,
   getStemKeyForStoredPath,
   getStemKey,
-  getStoredThumbnailPathForMediaPath,
+  getStoredThumbnailPathForMedia,
   getUploadDirectory,
   getThumbnailOutputPath,
+  type DerivativeAssetPath,
   isSupportedImage,
   resolveStoredMediaPath,
   resolveStoredThumbnailPath,
@@ -79,7 +79,10 @@ type AttachFileInput = {
 type AttachFileResult = { duplicate: boolean; media: MediaSummary; fileId: string };
 
 type IndexScannedFileInput = Required<
-  Pick<AttachFileInput, 'ownerId' | 'groupId' | 'filePath' | 'originalName' | 'stemKey' | 'hash' | 'size' | 'modifiedAt'>
+  Pick<
+    AttachFileInput,
+    'ownerId' | 'groupId' | 'filePath' | 'originalName' | 'stemKey' | 'hash' | 'size' | 'modifiedAt'
+  >
 > & {
   existingFileId?: string;
   mediaId?: string;
@@ -399,20 +402,30 @@ export class MediaService {
   private async prepareDisplayableAssets(
     filePath: string,
     source: Buffer | string,
-    capturedAtHint?: Date | null
+    input: Omit<DerivativeAssetPath, 'capturedAt'> & {
+      capturedAtHint?: Date | null;
+      fallbackCapturedAt: Date;
+    }
   ) {
-    const thumbnailOutputPath = getThumbnailOutputPath(filePath);
+    const capturedAt = input.capturedAtHint ?? (await extractCapturedAt(source));
+    const asset = {
+      groupId: input.groupId,
+      hash: input.hash,
+      capturedAt: capturedAt ?? input.fallbackCapturedAt,
+    };
+    const thumbnailOutputPath = getThumbnailOutputPath(asset);
 
     try {
       await createThumbnail(source, thumbnailOutputPath);
-      await ensurePreviewAsset(filePath, source);
+      await ensurePreviewAsset(filePath, asset, source);
     } catch {
       return null;
     }
 
     return {
-      thumbnailPath: getStoredThumbnailPath(thumbnailOutputPath),
-      capturedAt: capturedAtHint ?? (await extractCapturedAt(source)),
+      thumbnailPath: getStoredThumbnailPathForMedia(asset),
+      capturedAt,
+      resolvedCapturedAt: asset.capturedAt,
     };
   }
 
@@ -433,24 +446,30 @@ export class MediaService {
       return { duplicate: true, media: duplicate.media, fileId: duplicate.id };
     }
 
-    const assets = isSupportedImage(originalName)
-      ? await this.prepareDisplayableAssets(filePath, source, capturedAt)
-      : null;
-    const fileData = {
-      originalName,
-      path: getStoredMediaPath(filePath),
-      hash,
-      size,
-      modifiedAt,
-      available: true,
-      displayable: assets !== null,
-    };
-
     for (let attempt = 0; ; attempt += 1) {
       const existing = await this.prisma.media.findUnique({
         where: { groupId_stemKey: { groupId, stemKey } },
-        select: { id: true, createdAt: true, metadata: true, thumbnailPath: true },
+        select: { id: true, createdAt: true, capturedAt: true, metadata: true, thumbnailPath: true },
       });
+      const createdAt = existing?.createdAt ?? new Date();
+      const fallbackCapturedAt = existing ? resolveCapturedAt(existing) : createdAt;
+      const assets = isSupportedImage(originalName)
+        ? await this.prepareDisplayableAssets(filePath, source, {
+            groupId,
+            hash,
+            capturedAtHint: capturedAt,
+            fallbackCapturedAt,
+          })
+        : null;
+      const fileData = {
+        originalName,
+        path: getStoredMediaPath(filePath),
+        hash,
+        size,
+        modifiedAt,
+        available: true,
+        displayable: assets !== null,
+      };
 
       if (existing) {
         // The main file is the first displayable one; a later displayable file only takes over from a non-displayable main.
@@ -464,7 +483,7 @@ export class MediaService {
                   path: getStoredMediaPath(filePath),
                   hash,
                   thumbnailPath: assets.thumbnailPath,
-                  capturedAt: assets.capturedAt ?? existing.createdAt,
+                  capturedAt: assets.resolvedCapturedAt,
                   metadata: withCapturedAt(existing.metadata, assets.capturedAt),
                 }
               : {}),
@@ -484,8 +503,6 @@ export class MediaService {
         return { duplicate: false, media, fileId: file.id };
       }
 
-      const createdAt = new Date();
-
       try {
         const storedPath = getStoredMediaPath(filePath);
         const media = await this.prisma.media.create({
@@ -495,9 +512,9 @@ export class MediaService {
             hash,
             stemKey,
             thumbnailPath: assets?.thumbnailPath ?? null,
-            capturedAt: capturedAt ?? assets?.capturedAt ?? createdAt,
+            capturedAt: assets?.resolvedCapturedAt ?? capturedAt ?? createdAt,
             createdAt,
-            metadata: withCapturedAt(null, capturedAt ?? assets?.capturedAt ?? null),
+            metadata: withCapturedAt(null, assets?.capturedAt ?? capturedAt ?? null),
             ownerId,
             groupId,
             files: { create: fileData },
@@ -523,17 +540,26 @@ export class MediaService {
 
   async indexScannedFile(input: IndexScannedFileInput) {
     const storedPath = getStoredMediaPath(input.filePath);
-    const assets = isSupportedImage(input.originalName)
-      ? await this.prepareDisplayableAssets(input.filePath, input.filePath)
-      : null;
-    const fileData = {
-      originalName: input.originalName,
-      path: storedPath,
-      hash: input.hash,
-      size: input.size,
-      modifiedAt: input.modifiedAt,
-      available: true,
-      displayable: assets !== null,
+    const prepareFile = async (fallbackCapturedAt: Date) => {
+      const assets = isSupportedImage(input.originalName)
+        ? await this.prepareDisplayableAssets(input.filePath, input.filePath, {
+            groupId: input.groupId,
+            hash: input.hash,
+            fallbackCapturedAt,
+          })
+        : null;
+      return {
+        assets,
+        fileData: {
+          originalName: input.originalName,
+          path: storedPath,
+          hash: input.hash,
+          size: input.size,
+          modifiedAt: input.modifiedAt,
+          available: true,
+          displayable: assets !== null,
+        },
+      };
     };
 
     if (input.existingFileId) {
@@ -552,6 +578,7 @@ export class MediaService {
           },
         },
       });
+      const { assets, fileData } = await prepareFile(resolveCapturedAt(existing.media));
       const isMain = existing.media.path === existing.path;
       const mediaData: Prisma.MediaUpdateInput = isMain
         ? {
@@ -559,7 +586,7 @@ export class MediaService {
             hash: input.hash,
             stemKey: input.stemKey,
             thumbnailPath: assets?.thumbnailPath ?? null,
-            capturedAt: assets?.capturedAt ?? existing.media.capturedAt,
+            capturedAt: assets?.resolvedCapturedAt ?? existing.media.capturedAt,
             metadata: withCapturedAt(existing.media.metadata, assets?.capturedAt ?? null),
           }
         : {};
@@ -580,8 +607,16 @@ export class MediaService {
     if (input.mediaId) {
       const target = await this.prisma.media.findUniqueOrThrow({
         where: { id: input.mediaId },
-        select: { id: true, hash: true, thumbnailPath: true, capturedAt: true, metadata: true },
+        select: {
+          id: true,
+          hash: true,
+          thumbnailPath: true,
+          createdAt: true,
+          capturedAt: true,
+          metadata: true,
+        },
       });
+      const { assets, fileData } = await prepareFile(resolveCapturedAt(target));
       const promote = target.hash === input.hash || !target.thumbnailPath;
       const [file, media] = await this.prisma.$transaction([
         this.prisma.mediaFile.create({ data: { ...fileData, mediaId: target.id } }),
@@ -593,7 +628,7 @@ export class MediaService {
                 hash: input.hash,
                 stemKey: input.stemKey,
                 thumbnailPath: assets?.thumbnailPath ?? null,
-                capturedAt: assets?.capturedAt ?? target.capturedAt,
+                capturedAt: assets?.resolvedCapturedAt ?? target.capturedAt,
                 metadata: withCapturedAt(target.metadata, assets?.capturedAt ?? null),
               }
             : {},
@@ -622,6 +657,7 @@ export class MediaService {
         path: true,
         hash: true,
         thumbnailPath: true,
+        capturedAt: true,
         stemKey: true,
         files: {
           where: { available: true },
@@ -641,13 +677,22 @@ export class MediaService {
           });
         }
 
+        const expectedThumbnailPath = main.displayable
+          ? getStoredThumbnailPathForMedia({ groupId, capturedAt: item.capturedAt, hash: main.hash })
+          : null;
+        const thumbnailPath =
+          expectedThumbnailPath && fs.existsSync(resolveStoredThumbnailPath(expectedThumbnailPath))
+            ? expectedThumbnailPath
+            : item.path === main.path && item.hash === main.hash
+              ? item.thumbnailPath
+              : null;
         return this.prisma.media.update({
           where: { id: item.id },
           data: {
             path: main.path,
             hash: main.hash,
             stemKey: getStemKeyForStoredPath(main.path, groupId),
-            thumbnailPath: main.displayable ? getStoredThumbnailPathForMediaPath(main.path) : null,
+            thumbnailPath: main.displayable ? thumbnailPath : null,
           },
         });
       })
@@ -802,7 +847,8 @@ export class MediaService {
       throw Err.NotFound('api.photos.Err.NotFound');
     }
 
-    const previewPath = await ensurePreviewAsset(photoPath);
+    const capturedAt = resolveCapturedAt(photo);
+    const previewPath = await ensurePreviewAsset(photoPath, { groupId: photo.groupId, capturedAt, hash: photo.hash });
     return this.createStreamableFile(previewPath ?? photoPath);
   }
 

@@ -4,13 +4,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { environment } from '@/common/env.validation';
 import { Err } from '@/common/api-message';
-import { resolveStorageGroupPath } from '@/common/group-path';
+import { assertValidGroupId, resolveStorageGroupPath } from '@/common/group-path';
 
 const THUMBNAIL_HEIGHT = 300;
 const THUMBNAIL_JPEG_QUALITY = 82;
 const PREVIEW_MAX_WIDTH = 1920;
 const PREVIEW_MAX_HEIGHT = 1080;
 const PREVIEW_JPEG_QUALITY = 90;
+const DERIVATIVE_HASH_PREFIX_LENGTH = 16;
 const SUPPORTED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.avif']);
 const GALLERY_IMAGE_EXTENSIONS = new Set([
   ...SUPPORTED_IMAGE_EXTENSIONS,
@@ -26,11 +27,7 @@ const GALLERY_IMAGE_EXTENSIONS = new Set([
   '.rw2',
 ]);
 // Extensions that may appear before a sidecar extension, as in IMG_1.jpg.xmp.
-const KNOWN_MEDIA_EXTENSIONS = new Set([
-  ...GALLERY_IMAGE_EXTENSIONS,
-  '.mov',
-  '.mp4',
-]);
+const KNOWN_MEDIA_EXTENSIONS = new Set([...GALLERY_IMAGE_EXTENSIONS, '.mov', '.mp4']);
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
 
 export const MIME_TYPES: Record<string, string> = {
@@ -130,7 +127,11 @@ export function getStemKey(relativeDir: string, fileName: string) {
   return path.posix.join(relativeDir.split(path.sep).join('/'), getMediaFileStem(fileName)).toLowerCase();
 }
 
-export function getStemKeyForStoredFile(filePath: string, groupId: string, groupPath = resolveStorageGroupPath(groupId)) {
+export function getStemKeyForStoredFile(
+  filePath: string,
+  groupId: string,
+  groupPath = resolveStorageGroupPath(groupId)
+) {
   const relativePath = path.relative(groupPath, filePath);
   if (!relativePath || relativePath === '..' || relativePath.startsWith(`..${path.sep}`)) {
     throw invalidPath();
@@ -185,18 +186,31 @@ export function getUploadDirectory(groupId: string, capturedAt: Date) {
   return resolveStorageGroupPath(groupId, '_media', year, month);
 }
 
-// Keep the source extension so IMG_1.jpg and IMG_1.png don't share one derived file.
-const derivedPath = (rootPath: string, imagePath: string) => {
-  const { dir, base } = path.parse(path.relative(getStoragePaths().storagePath, imagePath));
-  return path.join(rootPath, dir, `${base}.jpg`);
+export type DerivativeAssetPath = {
+  groupId: string;
+  capturedAt: Date;
+  hash: string;
 };
 
-export const getThumbnailOutputPath = (imagePath: string) => derivedPath(getStoragePaths().thumbnailsPath, imagePath);
+const derivedPath = (rootPath: string, asset: DerivativeAssetPath) => {
+  assertValidGroupId(asset.groupId);
+  if (Number.isNaN(asset.capturedAt.getTime()) || !/^[a-f0-9]{64}$/i.test(asset.hash)) {
+    throw invalidPath();
+  }
 
-export const getStoredThumbnailPathForMediaPath = (storedPath: string) =>
-  path.posix.join('thumbnails', `${storedPath.replace(/\\/g, '/')}.jpg`);
+  const year = String(asset.capturedAt.getUTCFullYear());
+  const month = String(asset.capturedAt.getUTCMonth() + 1).padStart(2, '0');
+  const hashPrefix = asset.hash.slice(0, DERIVATIVE_HASH_PREFIX_LENGTH).toLowerCase();
+  return path.join(rootPath, asset.groupId, year, month, `${hashPrefix}.jpg`);
+};
 
-const getPreviewOutputPath = (imagePath: string) => derivedPath(getStoragePaths().previewsPath, imagePath);
+export const getThumbnailOutputPath = (asset: DerivativeAssetPath) =>
+  derivedPath(getStoragePaths().thumbnailsPath, asset);
+
+export const getPreviewOutputPath = (asset: DerivativeAssetPath) => derivedPath(getStoragePaths().previewsPath, asset);
+
+export const getStoredThumbnailPathForMedia = (asset: DerivativeAssetPath) =>
+  getStoredThumbnailPath(getThumbnailOutputPath(asset));
 
 export function getNormalizedDimensions(metadata: Metadata) {
   const isRotated = metadata.orientation !== undefined && [5, 6, 7, 8].includes(metadata.orientation);
@@ -235,8 +249,8 @@ async function createPreview(source: Buffer | string, targetPath: string) {
   return true;
 }
 
-export async function ensurePreviewAsset(imagePath: string, source?: Buffer | string) {
-  const previewPath = getPreviewOutputPath(imagePath);
+export async function ensurePreviewAsset(imagePath: string, asset: DerivativeAssetPath, source?: Buffer | string) {
+  const previewPath = getPreviewOutputPath(asset);
   try {
     await fs.promises.access(previewPath);
     return previewPath;

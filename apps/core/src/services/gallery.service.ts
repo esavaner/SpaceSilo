@@ -21,7 +21,7 @@ import {
   ensurePreviewAsset,
   getMediaFileStem,
   getStoredMediaPath,
-  getStoredThumbnailPathForMediaPath,
+  getStoredThumbnailPathForMedia,
   getStemKeyForStoredFile,
   getStemKeyForStoredPath,
   getStoragePaths,
@@ -754,6 +754,7 @@ export class GalleryService {
   }
 
   private async persistOrganizedMedia(
+    groupId: string,
     media: OrganizationMedia,
     plan: OrganizationPlan,
     modifiedAtByFileId: Map<string, Date>
@@ -761,9 +762,10 @@ export class GalleryService {
     const { mainMove } = plan;
     let thumbnailPath: string | null = null;
     if (mainMove.file.displayable) {
-      await createThumbnail(mainMove.targetPath, getThumbnailOutputPath(mainMove.targetPath));
-      await ensurePreviewAsset(mainMove.targetPath);
-      thumbnailPath = getStoredThumbnailPathForMediaPath(mainMove.targetStoredPath);
+      const asset = { groupId, capturedAt: media.capturedAt, hash: mainMove.file.hash };
+      await createThumbnail(mainMove.targetPath, getThumbnailOutputPath(asset));
+      await ensurePreviewAsset(mainMove.targetPath, asset);
+      thumbnailPath = getStoredThumbnailPathForMedia(asset);
     }
 
     await this.prisma.$transaction([
@@ -832,7 +834,7 @@ export class GalleryService {
         for (const move of plan.moves) {
           modifiedAtByFileId.set(move.file.id, await this.moveOrganizationFile(move));
         }
-        await this.persistOrganizedMedia(media, plan, modifiedAtByFileId);
+        await this.persistOrganizedMedia(groupId, media, plan, modifiedAtByFileId);
         this.updateScanStatus({
           movedItems: this.scanStatus.movedItems + 1,
           collisionRenamedItems: this.scanStatus.collisionRenamedItems + (plan.collisionRenamed ? 1 : 0),

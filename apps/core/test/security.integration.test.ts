@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 type Account = { accessToken: string; refreshToken: string; user: { id: string; email: string; role?: string } };
@@ -93,14 +94,15 @@ async function waitForGalleryScan(token: string) {
 async function uploadGalleryFile(
   token: string,
   fileName: string,
-  content: string,
+  content: string | Uint8Array,
   fields: { groupId?: string; capturedAt?: string } = {}
 ) {
   const form = new FormData();
   Object.entries(fields).forEach(([name, value]) => {
     if (value) form.append(name, value);
   });
-  form.append('file', new Blob([content], { type: 'application/octet-stream' }), fileName);
+  const uploadContent = typeof content === 'string' ? content : new Uint8Array(content);
+  form.append('file', new Blob([uploadContent], { type: 'application/octet-stream' }), fileName);
 
   return fetch(`${baseUrl}/api/gallery/photo`, {
     method: 'POST',
@@ -490,6 +492,29 @@ describe('backend permissions', () => {
     expect(
       await readFile(join(tempDir!, 'storage', 'shared-group', '_media', '2024', '05', 'holiday.cr2'), 'utf8')
     ).toBe('group upload data');
+
+    const derivativeImage = await sharp({
+      create: { width: 1921, height: 1081, channels: 3, background: { r: 20, g: 40, b: 60 } },
+    })
+      .jpeg()
+      .toBuffer();
+    const derivativeUpload = await uploadGalleryFile(editor.accessToken, 'derivative-layout.jpg', derivativeImage, {
+      groupId: 'shared-group',
+      capturedAt: '2024-05-07T12:00:00.000Z',
+    });
+    expect(derivativeUpload.status).toBe(201);
+    const derivativeMedia = await prisma!.media.findUniqueOrThrow({
+      where: { id: ((await derivativeUpload.json()) as { id: string }).id },
+      select: { hash: true, thumbnailPath: true },
+    });
+    const derivativeName = `${derivativeMedia.hash.slice(0, 16)}.jpg`;
+    expect(derivativeMedia.thumbnailPath).toBe(`thumbnails/shared-group/2024/05/${derivativeName}`);
+    expect(
+      (await lstat(join(tempDir!, 'appdata', 'thumbnails', 'shared-group', '2024', '05', derivativeName))).isFile()
+    ).toBe(true);
+    expect(
+      (await lstat(join(tempDir!, 'appdata', 'previews', 'shared-group', '2024', '05', derivativeName))).isFile()
+    ).toBe(true);
 
     const info = await request(`/gallery/photo/${result.id}/info`, reader.accessToken);
     expect(info.status).toBe(200);
