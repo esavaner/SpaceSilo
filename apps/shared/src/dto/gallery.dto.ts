@@ -2,10 +2,12 @@ import { Transform } from 'class-transformer';
 import { IsArray, IsBoolean, IsDate, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import {
   galleryItemTypes,
+  galleryScanModes,
   galleryScanPhases,
   galleryScanStatuses,
   galleryViewModes,
   type GalleryItemType,
+  type GalleryScanMode,
   type GalleryScanPhase,
   type GalleryScanStatus,
   type GalleryViewMode,
@@ -54,6 +56,17 @@ export class FindGalleryImagesRequest {
   @IsArray()
   @IsString({ each: true })
   excludedGroupIds?: string[];
+}
+
+export class GalleryScanRequest {
+  @IsOptional()
+  @IsIn(galleryScanModes)
+  mode?: GalleryScanMode;
+
+  @IsOptional()
+  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
+  @IsBoolean()
+  reset?: boolean;
 }
 
 /* ------------------------- Responses ------------------------- */
@@ -185,8 +198,11 @@ export class GalleryScanResponse {
   @IsIn(galleryScanPhases)
   phase!: GalleryScanPhase;
 
-  @IsIn(['incremental', 'reset'])
-  mode!: 'incremental' | 'reset';
+  @IsIn(galleryScanModes)
+  mode!: GalleryScanMode;
+
+  @IsBoolean()
+  reset!: boolean;
 
   @IsNumber()
   @Min(0)
@@ -227,11 +243,27 @@ export class GalleryScanResponse {
 
   @IsInt()
   @Min(0)
+  movedItems!: number;
+
+  @IsInt()
+  @Min(0)
+  collisionRenamedItems!: number;
+
+  @IsInt()
+  @Min(0)
   skippedFiles!: number;
 
   @IsInt()
   @Min(0)
+  skippedItems!: number;
+
+  @IsInt()
+  @Min(0)
   failedFiles!: number;
+
+  @IsInt()
+  @Min(0)
+  failedItems!: number;
 
   @IsArray()
   @IsString({ each: true })

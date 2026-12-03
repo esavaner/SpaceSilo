@@ -1,5 +1,5 @@
-import { type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
-import { Button, Input, Text, theme } from '@repo/shared/native';
+import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
+import { Button, Input, Select, Text, theme } from '@repo/shared/native';
 import { ApiError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { ServerProfile } from '@/components/server-profile';
@@ -12,7 +12,7 @@ import { fileSize } from '@/utils/common';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Controller, useForm } from 'react-hook-form';
 import { Alert, Platform } from 'react-native';
@@ -21,6 +21,21 @@ import { tApiErr } from '@/i18n/translate';
 import * as yup from 'yup';
 
 type LoginForm = { email: string; password: string };
+type GalleryScanOption = 'index' | 'index-and-organize' | 'reset-index' | 'reset-index-and-organize';
+
+const scanRequestByOption: Record<GalleryScanOption, { mode: GalleryScanMode; reset: boolean }> = {
+  index: { mode: 'index', reset: false },
+  'index-and-organize': { mode: 'index-and-organize', reset: false },
+  'reset-index': { mode: 'index', reset: true },
+  'reset-index-and-organize': { mode: 'index-and-organize', reset: true },
+};
+
+const scanOperationKeyByOption: Record<GalleryScanOption, string> = {
+  index: 'connections.details.scanStatus.operationIndex',
+  'index-and-organize': 'connections.details.scanStatus.operationIndexAndOrganize',
+  'reset-index': 'connections.details.scanStatus.operationResetIndex',
+  'reset-index-and-organize': 'connections.details.scanStatus.operationResetIndexAndOrganize',
+};
 
 const scanPhaseKeys: Record<GalleryScanResponse['phase'], string> = {
   idle: 'phaseIdle',
@@ -28,6 +43,7 @@ const scanPhaseKeys: Record<GalleryScanResponse['phase'], string> = {
   discovering: 'phaseDiscovering',
   hashing: 'phaseHashing',
   reconciling: 'phaseReconciling',
+  organizing: 'phaseOrganizing',
   completed: 'phaseCompleted',
   failed: 'phaseFailed',
 };
@@ -127,6 +143,8 @@ export default function ConnectionDetailsPage() {
   const isFocused = useIsFocused();
   const { serverId } = useLocalSearchParams<{ serverId: string }>();
   const { allServers, loginAndSaveServer } = useServerContext();
+  const [selectedScanOption, setSelectedScanOption] = useState<GalleryScanOption>('index');
+  const selectedScanRequest = scanRequestByOption[selectedScanOption];
 
   const server = allServers.find((item) => item.id === serverId);
   const canQuery = !!server && !server.disabled && server.client.status === 'logged_in';
@@ -171,14 +189,18 @@ export default function ConnectionDetailsPage() {
 
   const { mutate: triggerScan, isPending: isScanning } = useMutation({
     mutationKey: ['server-gallery-scan', serverId],
-    mutationFn: (shouldReset: boolean) =>
-      shouldReset ? server!.client.gallery.resetAndScan() : server!.client.gallery.scan(),
-    onSuccess: (result: GalleryScanResponse, shouldReset) => {
+    mutationFn: ({ mode, reset }: { mode: GalleryScanMode; reset: boolean }) =>
+      server!.client.gallery.scan({ mode, reset }),
+    onSuccess: (result: GalleryScanResponse, variables) => {
       queryClient.setQueryData<GalleryScanResponse>(['server-gallery-scan-status', serverId], result);
 
       if (result.status === 'running') {
         toast.info(
-          t(shouldReset ? 'connections.details.scanStatus.resetStarted' : 'connections.details.scanStatus.scanStarted')
+          t(
+            variables.reset
+              ? 'connections.details.scanStatus.resetStarted'
+              : 'connections.details.scanStatus.scanStarted'
+          )
         );
       } else if (result.status === 'failed') {
         toast.error(
@@ -189,7 +211,7 @@ export default function ConnectionDetailsPage() {
       } else {
         toast.success(
           t(
-            shouldReset
+            variables.reset
               ? 'connections.details.messages.resetAndScanSuccess'
               : 'connections.details.messages.scanSuccess',
             {
@@ -218,12 +240,14 @@ export default function ConnectionDetailsPage() {
       queryClient.invalidateQueries({ queryKey: ['server-gallery-scan-status', serverId] });
       queryClient.invalidateQueries({ queryKey: ['gallery'] });
     },
-    onError: (error, shouldReset) => {
+    onError: (error, variables) => {
       toast.error(
         tApiErr(
           t,
           error,
-          shouldReset ? 'connections.details.messages.resetAndScanFailed' : 'connections.details.messages.scanFailed'
+          variables.reset
+            ? 'connections.details.messages.resetAndScanFailed'
+            : 'connections.details.messages.scanFailed'
         )
       );
     },
@@ -261,20 +285,43 @@ export default function ConnectionDetailsPage() {
     onError: (error) => toast.error(authErrorMessage(error, 'connections.details.session.loginFailed')),
   });
 
-  const confirmResetAndScan = () => {
-    const title = t('connections.details.messages.resetAndScanTitle');
-    const message = t('connections.details.messages.resetAndScanDescription');
+  const confirmSelectedScan = () => {
+    const { mode, reset } = selectedScanRequest;
+
+    if (!reset && mode === 'index') {
+      triggerScan({ mode, reset });
+      return;
+    }
+
+    const title = t(
+      reset
+        ? mode === 'index-and-organize'
+          ? 'connections.details.messages.resetAndOrganizeScanTitle'
+          : 'connections.details.messages.resetAndScanTitle'
+        : 'connections.details.messages.organizeScanTitle'
+    );
+    const message = t(
+      reset
+        ? mode === 'index-and-organize'
+          ? 'connections.details.messages.resetAndOrganizeScanDescription'
+          : 'connections.details.messages.resetAndScanDescription'
+        : 'connections.details.messages.organizeScanDescription'
+    );
 
     if (Platform.OS === 'web') {
       if (typeof window === 'undefined' || window.confirm(message)) {
-        triggerScan(true);
+        triggerScan({ mode, reset });
       }
       return;
     }
 
     Alert.alert(title, message, [
       { text: t('common.actions.cancel'), style: 'cancel' },
-      { text: t('common.actions.continue'), style: 'destructive', onPress: () => triggerScan(true) },
+      {
+        text: t('common.actions.continue'),
+        style: 'destructive',
+        onPress: () => triggerScan({ mode, reset }),
+      },
     ]);
   };
 
@@ -301,6 +348,15 @@ export default function ConnectionDetailsPage() {
       : scanStatusKind === 'failed'
         ? scanPhaseKeys.failed
         : scanPhaseKeys.idle);
+  const currentScanMode = scanStatus?.mode ?? selectedScanRequest.mode;
+  const currentScanReset = scanStatus?.reset ?? selectedScanRequest.reset;
+  const currentScanOption: GalleryScanOption = currentScanReset
+    ? currentScanMode === 'index-and-organize'
+      ? 'reset-index-and-organize'
+      : 'reset-index'
+    : currentScanMode === 'index-and-organize'
+      ? 'index-and-organize'
+      : 'index';
   const scanProgress = Math.max(0, Math.min(100, scanStatus?.progress ?? 100));
   const totalFiles = scanStatus?.totalFiles ?? scanStatus?.scannedImages ?? 0;
   const processedFiles = scanStatus?.processedFiles ?? scanStatus?.scannedImages ?? 0;
@@ -310,8 +366,12 @@ export default function ConnectionDetailsPage() {
   const otherFiles = scanStatus?.otherFiles ?? 0;
   const indexedFiles = scanStatus?.indexedFiles ?? scanStatus?.addedImages ?? 0;
   const movedFiles = scanStatus?.movedFiles ?? 0;
+  const movedItems = scanStatus?.movedItems ?? movedFiles;
+  const collisionRenamedItems = scanStatus?.collisionRenamedItems ?? 0;
   const skippedFiles = scanStatus?.skippedFiles ?? scanStatus?.skippedPaths?.length ?? 0;
+  const skippedItems = scanStatus?.skippedItems ?? skippedFiles;
   const failedFiles = scanStatus?.failedFiles ?? scanStatus?.failures?.length ?? scanStatus?.failedPaths?.length ?? 0;
+  const failedItems = scanStatus?.failedItems ?? failedFiles;
   const reservedRoots = scanStatus?.reservedRoots ?? scanStatus?.skippedPaths ?? [];
   const unknownRoots = scanStatus?.unknownRoots ?? [];
   const scanFailures = scanStatus?.failures?.length
@@ -329,8 +389,12 @@ export default function ConnectionDetailsPage() {
     [t('connections.details.scanStatus.otherFiles'), otherFiles],
     [t('connections.details.scanStatus.indexedFiles'), indexedFiles],
     [t('connections.details.scanStatus.movedFiles'), movedFiles],
+    [t('connections.details.scanStatus.movedItems'), movedItems],
+    [t('connections.details.scanStatus.collisionRenamedItems'), collisionRenamedItems],
     [t('connections.details.scanStatus.skippedFiles'), skippedFiles],
+    [t('connections.details.scanStatus.skippedItems'), skippedItems],
     [t('connections.details.scanStatus.failedFiles'), failedFiles],
+    [t('connections.details.scanStatus.failedItems'), failedItems],
     [t('connections.details.scanStatus.reservedRoots'), reservedRoots.length],
     [t('connections.details.scanStatus.unknownRoots'), unknownRoots.length],
   ];
@@ -356,9 +420,6 @@ export default function ConnectionDetailsPage() {
               )}
             </ServerDetails>
           </ServerInfo>
-          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canManageGallery || isScanRunning}>
-            {t('connections.details.actions.scanImages')}
-          </Button>
         </Header>
       }
     >
@@ -387,6 +448,9 @@ export default function ConnectionDetailsPage() {
         <ScanStatusPanel>
           <Text.H3>{t('connections.details.scanStatus.title')}</Text.H3>
           <Text.S>{t(`connections.details.scanStatus.${scanStatusKind}`)}</Text.S>
+          <Text.S>
+            {t('connections.details.scanStatus.operation')}: {t(scanOperationKeyByOption[currentScanOption])}
+          </Text.S>
 
           {scanStatusKind === 'running' ? (
             <>
@@ -460,17 +524,34 @@ export default function ConnectionDetailsPage() {
       <ActionsPanel>
         <Text.H3>{t('common.labels.actions')}</Text.H3>
         <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
+        <Select
+          label={t('connections.details.scanMode.label')}
+          options={[
+            { label: t('connections.details.scanMode.index'), value: 'index' },
+            {
+              label: t('connections.details.scanMode.indexAndOrganize'),
+              value: 'index-and-organize',
+            },
+            { label: t('connections.details.scanMode.resetIndex'), value: 'reset-index' },
+            {
+              label: t('connections.details.scanMode.resetIndexAndOrganize'),
+              value: 'reset-index-and-organize',
+            },
+          ]}
+          value={selectedScanOption}
+          onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
+          closeLabel={t('common.actions.close')}
+        />
         <ActionButtons>
-          <Button onPress={() => triggerScan(false)} loading={isScanning} disabled={!canManageGallery || isScanRunning}>
-            {t('connections.details.actions.scanAndIndex')}
-          </Button>
           <Button
-            onPress={confirmResetAndScan}
+            onPress={confirmSelectedScan}
             loading={isScanning}
             disabled={!canManageGallery || isScanRunning}
-            variant="destructive"
+            variant={
+              selectedScanRequest.reset || selectedScanRequest.mode === 'index-and-organize' ? 'destructive' : undefined
+            }
           >
-            {t('connections.details.actions.resetAndScan')}
+            {t('common.actions.scan')}
           </Button>
         </ActionButtons>
       </ActionsPanel>

@@ -15,11 +15,16 @@ export const galleryScanStatuses = ['idle', 'running', 'completed', 'failed'] as
 
 export type GalleryScanStatus = (typeof galleryScanStatuses)[number];
 
+export const galleryScanModes = ['index', 'index-and-organize'] as const;
+
+export type GalleryScanMode = (typeof galleryScanModes)[number];
+
 export const galleryScanPhases = [
   'idle',
   'resetting',
   'discovering',
   'hashing',
+  'organizing',
   'reconciling',
   'completed',
   'failed',

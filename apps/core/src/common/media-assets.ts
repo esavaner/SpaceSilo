@@ -114,8 +114,7 @@ export const isIgnoredFile = (filePath: string) => {
   return name.startsWith('.') || IGNORED_FILE_NAMES.has(name);
 };
 
-// Files in the same directory with the same stem (any extension) belong to one media item.
-export function getStemKey(relativeDir: string, fileName: string) {
+export function getMediaFileStem(fileName: string) {
   let stem = path.parse(fileName).name;
   const innerExtension = path.extname(stem).toLowerCase();
 
@@ -123,7 +122,12 @@ export function getStemKey(relativeDir: string, fileName: string) {
     stem = stem.slice(0, -innerExtension.length);
   }
 
-  return path.posix.join(relativeDir.split(path.sep).join('/'), stem).toLowerCase();
+  return stem;
+}
+
+// Files in the same directory with the same stem (any extension) belong to one media item.
+export function getStemKey(relativeDir: string, fileName: string) {
+  return path.posix.join(relativeDir.split(path.sep).join('/'), getMediaFileStem(fileName)).toLowerCase();
 }
 
 export function getStemKeyForStoredFile(filePath: string, groupId: string, groupPath = resolveStorageGroupPath(groupId)) {

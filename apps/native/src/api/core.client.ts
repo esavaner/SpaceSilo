@@ -25,6 +25,7 @@ import {
   type FindGalleryImagesRequest,
   type GalleryImageResponse,
   type GalleryImagePageResponse,
+  type GalleryScanRequest,
   type GalleryScanResponse,
   type GalleryStatsResponse,
   type GroupResponse,
@@ -338,8 +339,10 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     findAll: (dto?: FindGalleryImagesRequest) =>
       this.get<GalleryImagePageResponse>(buildQuery(endpoints.gallery, { ...(dto ?? {}) })),
     getStats: () => this.get<GalleryStatsResponse>(`${endpoints.gallery}/stats`),
-    scan: () => this.post<undefined, GalleryScanResponse>(`${endpoints.gallery}/scan`),
-    resetAndScan: () => this.post<undefined, GalleryScanResponse>(`${endpoints.gallery}/reset-and-scan`),
+    scan: (dto?: GalleryScanRequest) =>
+      this.post<GalleryScanRequest, GalleryScanResponse>(`${endpoints.gallery}/scan`, dto),
+    resetAndScan: (dto?: GalleryScanRequest) =>
+      this.post<GalleryScanRequest, GalleryScanResponse>(`${endpoints.gallery}/reset-and-scan`, dto),
     getScanStatus: () => this.get<GalleryScanResponse>(`${endpoints.gallery}/scan/status`),
   };
 

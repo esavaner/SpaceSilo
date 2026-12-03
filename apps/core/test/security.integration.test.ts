@@ -63,6 +63,8 @@ async function waitForGalleryScan(token: string) {
     expect(response.status).toBe(200);
     const status = (await response.json()) as {
       status: 'running' | 'completed' | 'failed';
+      mode: 'index' | 'index-and-organize';
+      reset: boolean;
       failures: { path: string; messageKey: string }[];
       filesSeen: number;
       imageFiles: number;
@@ -70,8 +72,12 @@ async function waitForGalleryScan(token: string) {
       otherFiles: number;
       indexedFiles: number;
       movedFiles: number;
+      movedItems: number;
+      collisionRenamedItems: number;
       skippedFiles: number;
+      skippedItems: number;
       failedFiles: number;
+      failedItems: number;
       reservedRoots: string[];
       unknownRoots: string[];
     };
@@ -638,7 +644,9 @@ describe('backend permissions', () => {
       where: { path: 'shared-group/collection/scan-photo.bin' },
     });
     expect(changed.mediaId).toBe(scannedMediaId);
-    expect(changed.hash).toBe(createHash('sha256').update('changed scanned group data with a different size').digest('hex'));
+    expect(changed.hash).toBe(
+      createHash('sha256').update('changed scanned group data with a different size').digest('hex')
+    );
 
     await rm(movedPath, { force: true });
     expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
@@ -647,6 +655,298 @@ describe('backend permissions', () => {
     expect(unavailable.available).toBe(false);
     expect(await prisma!.media.findUnique({ where: { id: scannedMediaId } })).not.toBeNull();
   });
+
+  it('supports index, organization, reset, and reset-and-organize scans safely', async () => {
+    const spa84StorageRoot = join(tempDir!, 'storage', 'shared-group');
+    const indexSource = join(spa84StorageRoot, 'spa84-index');
+    const collisionOneSource = join(spa84StorageRoot, 'spa84-collision-a');
+    const collisionTwoSource = join(spa84StorageRoot, 'spa84-collision-b');
+    const failureSource = join(spa84StorageRoot, 'spa84-failure');
+    const partialSource = join(spa84StorageRoot, 'spa84-partial');
+    await Promise.all([
+      mkdir(indexSource, { recursive: true }),
+      mkdir(collisionOneSource, { recursive: true }),
+      mkdir(collisionTwoSource, { recursive: true }),
+      mkdir(failureSource, { recursive: true }),
+      mkdir(partialSource, { recursive: true }),
+    ]);
+
+    await Promise.all([
+      writeFile(join(indexSource, 'spa84-sidecar.jpg'), 'spa84 sidecar main'),
+      writeFile(join(indexSource, 'spa84-sidecar.jpg.xmp'), 'spa84 sidecar metadata'),
+      writeFile(join(collisionOneSource, 'spa84-collision.bin'), 'spa84 collision one'),
+      writeFile(join(collisionTwoSource, 'spa84-collision.bin'), 'spa84 collision two'),
+      writeFile(join(failureSource, 'spa84-failure.jpg'), 'spa84 failure main'),
+      writeFile(join(failureSource, 'spa84-failure.jpg.xmp'), 'spa84 failure sidecar'),
+      writeFile(join(partialSource, 'spa84-partial.bin'), 'spa84 partial physical move'),
+    ]);
+
+    const indexStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST');
+    expect(indexStarted.status).toBe(201);
+    expect(((await indexStarted.json()) as { status: string }).status).toBe('running');
+    const indexReport = await waitForGalleryScan(serverOwner.accessToken);
+    expect(indexReport.status).toBe('completed');
+    expect(indexReport.mode).toBe('index');
+    expect(indexReport.reset).toBe(false);
+    expect(indexReport.movedItems).toBe(0);
+    expect(indexReport.collisionRenamedItems).toBe(0);
+
+    expect(await readFile(join(indexSource, 'spa84-sidecar.jpg'), 'utf8')).toBe('spa84 sidecar main');
+    expect(await readFile(join(indexSource, 'spa84-sidecar.jpg.xmp'), 'utf8')).toBe('spa84 sidecar metadata');
+    expect(await readFile(join(collisionOneSource, 'spa84-collision.bin'), 'utf8')).toBe('spa84 collision one');
+    expect(await readFile(join(failureSource, 'spa84-failure.jpg'), 'utf8')).toBe('spa84 failure main');
+
+    const sidecarMain = await prisma!.mediaFile.findFirstOrThrow({
+      where: { path: 'shared-group/spa84-index/spa84-sidecar.jpg' },
+      include: { media: { include: { files: true } } },
+    });
+    const sidecarMediaId = sidecarMain.media.id;
+    const sidecarFileIds = sidecarMain.media.files.map((file) => file.id).sort();
+
+    const collisionFiles = await prisma!.mediaFile.findMany({
+      where: {
+        originalName: 'spa84-collision.bin',
+        media: { groupId: 'shared-group' },
+        path: {
+          in: [
+            'shared-group/spa84-collision-a/spa84-collision.bin',
+            'shared-group/spa84-collision-b/spa84-collision.bin',
+          ],
+        },
+      },
+      include: { media: true },
+    });
+    expect(collisionFiles).toHaveLength(2);
+    const collisionItems = collisionFiles.map((file) => ({
+      mediaId: file.media.id,
+      fileId: file.id,
+    }));
+
+    const failureMain = await prisma!.mediaFile.findFirstOrThrow({
+      where: { path: 'shared-group/spa84-failure/spa84-failure.jpg' },
+      include: { media: { include: { files: true } } },
+    });
+    const failureMediaId = failureMain.media.id;
+    const failureSidecar = failureMain.media.files.find((file) => file.path.endsWith('.jpg.xmp'));
+    expect(failureSidecar).toBeDefined();
+    const failureSidecarFileId = failureSidecar!.id;
+    const failureFileIds = failureMain.media.files.map((file) => file.id).sort();
+
+    await prisma!.mediaFile.update({
+      where: { id: failureSidecarFileId },
+      data: { originalName: '../broken.xmp' },
+    });
+
+    const partialMain = await prisma!.mediaFile.findFirstOrThrow({
+      where: { path: 'shared-group/spa84-partial/spa84-partial.bin' },
+      include: { media: true },
+    });
+    const partialMediaId = partialMain.media.id;
+    const partialFileId = partialMain.id;
+
+    const spa84CapturedAt = new Date('2023-04-15T12:00:00.000Z');
+    await Promise.all([
+      prisma!.media.update({ where: { id: sidecarMediaId }, data: { capturedAt: spa84CapturedAt } }),
+      prisma!.media.updateMany({
+        where: { id: { in: collisionItems.map((item) => item.mediaId) } },
+        data: { capturedAt: spa84CapturedAt },
+      }),
+      prisma!.media.update({ where: { id: failureMediaId }, data: { capturedAt: spa84CapturedAt } }),
+      prisma!.media.update({ where: { id: partialMediaId }, data: { capturedAt: spa84CapturedAt } }),
+      prisma!.album.update({
+        where: { id: linkedAlbumId },
+        data: { media: { connect: { id: sidecarMediaId } } },
+      }),
+    ]);
+
+    const partialTargetStored = 'shared-group/_media/2023/04/spa84-partial.bin';
+    const partialTarget = join(spa84StorageRoot, '_media', '2023', '04', 'spa84-partial.bin');
+    await mkdir(dirname(partialTarget), { recursive: true });
+    await rename(join(partialSource, 'spa84-partial.bin'), partialTarget);
+
+    const organizedStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST', {
+      mode: 'index-and-organize',
+    });
+    expect(organizedStarted.status).toBe(201);
+    expect(((await organizedStarted.json()) as { status: string }).status).toBe('running');
+    const organizedReport = await waitForGalleryScan(serverOwner.accessToken);
+    expect(organizedReport.status).toBe('completed');
+    expect(organizedReport.mode).toBe('index-and-organize');
+    expect(organizedReport.reset).toBe(false);
+    expect(organizedReport.movedItems).toBeGreaterThan(0);
+    expect(organizedReport.collisionRenamedItems).toBeGreaterThan(0);
+    expect(organizedReport.skippedItems).toBeGreaterThan(0);
+    expect(organizedReport.movedFiles).toBeGreaterThan(0);
+    expect(organizedReport.failedItems).toBeGreaterThan(0);
+    expect(organizedReport.failedFiles).toBeGreaterThan(0);
+
+    const storedAbsolute = (storedPath: string) => join(tempDir!, 'storage', ...storedPath.split('/'));
+    const organizedSidecar = await prisma!.media.findUniqueOrThrow({
+      where: { id: sidecarMediaId },
+      include: { files: true },
+    });
+    expect(organizedSidecar.path).toBe('shared-group/_media/2023/04/spa84-sidecar.jpg');
+    expect(organizedSidecar.files.map((file) => file.id).sort()).toEqual(sidecarFileIds);
+    expect(organizedSidecar.files.map((file) => file.path).sort()).toEqual([
+      'shared-group/_media/2023/04/spa84-sidecar.jpg',
+      'shared-group/_media/2023/04/spa84-sidecar.jpg.xmp',
+    ]);
+    for (const file of organizedSidecar.files) {
+      expect(file.path.startsWith('shared-group/_media/')).toBe(true);
+      expect(file.path).not.toContain('..');
+      expect(file.path.split('/').some((segment) => segment.startsWith('.'))).toBe(false);
+      expect((await lstat(storedAbsolute(file.path))).isFile()).toBe(true);
+    }
+
+    const albumWithSidecar = await prisma!.album.findUniqueOrThrow({
+      where: { id: linkedAlbumId },
+      include: { media: { where: { id: sidecarMediaId }, select: { id: true } } },
+    });
+    expect(albumWithSidecar.media).toEqual([{ id: sidecarMediaId }]);
+
+    const organizedCollisions = await Promise.all(
+      collisionItems.map((item) =>
+        prisma!.media.findUniqueOrThrow({ where: { id: item.mediaId }, include: { files: true } })
+      )
+    );
+    const collisionPaths = organizedCollisions.map((media) => media.path);
+    expect(collisionPaths).toHaveLength(2);
+    expect(collisionPaths).toEqual(
+      expect.arrayContaining([
+        'shared-group/_media/2023/04/spa84-collision.bin',
+        'shared-group/_media/2023/04/spa84-collision (1).bin',
+      ])
+    );
+    expect(organizedCollisions.flatMap((media) => media.files.map((file) => file.id)).sort()).toEqual(
+      collisionItems.map((item) => item.fileId).sort()
+    );
+    for (const media of organizedCollisions) {
+      expect(media.files).toHaveLength(1);
+      expect(media.files[0].path).toBe(media.path);
+      expect(media.path.startsWith('shared-group/_media/2023/04/')).toBe(true);
+      expect(media.path).not.toContain('..');
+      expect((await lstat(storedAbsolute(media.path))).isFile()).toBe(true);
+    }
+
+    const failedItem = await prisma!.media.findUniqueOrThrow({
+      where: { id: failureMediaId },
+      include: { files: true },
+    });
+    expect(failedItem.path).toBe('shared-group/spa84-failure/spa84-failure.jpg');
+    expect(failedItem.files.map((file) => file.id).sort()).toEqual(failureFileIds);
+    expect(failedItem.files.map((file) => file.path).sort()).toEqual([
+      'shared-group/spa84-failure/spa84-failure.jpg',
+      'shared-group/spa84-failure/spa84-failure.jpg.xmp',
+    ]);
+    expect((await lstat(join(failureSource, 'spa84-failure.jpg'))).isFile()).toBe(true);
+    expect((await lstat(join(failureSource, 'spa84-failure.jpg.xmp'))).isFile()).toBe(true);
+
+    const reconciledPartial = await prisma!.media.findUniqueOrThrow({
+      where: { id: partialMediaId },
+      include: { files: true },
+    });
+    expect(reconciledPartial.path).toBe(partialTargetStored);
+    expect(reconciledPartial.files).toHaveLength(1);
+    expect(reconciledPartial.files[0].id).toBe(partialFileId);
+    expect(reconciledPartial.files[0].path).toBe(partialTargetStored);
+    expect((await lstat(partialTarget)).isFile()).toBe(true);
+
+    await prisma!.mediaFile.update({
+      where: { id: failureSidecarFileId },
+      data: { originalName: 'spa84-failure.jpg.xmp' },
+    });
+    const retryStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST', {
+      mode: 'index-and-organize',
+    });
+    expect(retryStarted.status).toBe(201);
+    expect(((await retryStarted.json()) as { status: string }).status).toBe('running');
+    const retryReport = await waitForGalleryScan(serverOwner.accessToken);
+    expect(retryReport.status).toBe('completed');
+    expect(retryReport.mode).toBe('index-and-organize');
+    expect(retryReport.reset).toBe(false);
+    expect(retryReport.failedItems).toBe(0);
+    expect(retryReport.failedFiles).toBe(0);
+    expect(retryReport.movedItems).toBeGreaterThan(0);
+
+    const repairedFailure = await prisma!.media.findUniqueOrThrow({
+      where: { id: failureMediaId },
+      include: { files: true },
+    });
+    expect(repairedFailure.path).toBe('shared-group/_media/2023/04/spa84-failure.jpg');
+    expect(repairedFailure.files.map((file) => file.id).sort()).toEqual(failureFileIds);
+    expect(repairedFailure.files.map((file) => file.path).sort()).toEqual([
+      'shared-group/_media/2023/04/spa84-failure.jpg',
+      'shared-group/_media/2023/04/spa84-failure.jpg.xmp',
+    ]);
+    expect(repairedFailure.files[0].mediaId).toBe(failureMediaId);
+    expect(repairedFailure.files[1].mediaId).toBe(failureMediaId);
+    for (const file of repairedFailure.files) {
+      expect(file.path.startsWith('shared-group/_media/')).toBe(true);
+      expect(file.path).not.toContain('..');
+      expect(file.path.split('/').some((segment) => segment.startsWith('.'))).toBe(false);
+      expect((await lstat(storedAbsolute(file.path))).isFile()).toBe(true);
+    }
+
+    const resetSource = join(spa84StorageRoot, 'spa84-reset');
+    await mkdir(resetSource, { recursive: true });
+    await Promise.all([
+      writeFile(join(resetSource, 'spa84-reset.jpg'), 'spa84 reset main'),
+      writeFile(join(resetSource, 'spa84-reset.jpg.xmp'), 'spa84 reset metadata'),
+    ]);
+
+    const resetIndexStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST', {
+      mode: 'index',
+      reset: true,
+    });
+    expect(resetIndexStarted.status).toBe(201);
+    const resetIndexReport = await waitForGalleryScan(serverOwner.accessToken);
+    expect(resetIndexReport).toMatchObject({
+      status: 'completed',
+      mode: 'index',
+      reset: true,
+      movedItems: 0,
+    });
+    expect(resetIndexReport.indexedFiles).toBeGreaterThan(0);
+    expect(await prisma!.album.count()).toBe(0);
+    expect(
+      await prisma!.mediaFile.findFirst({
+        where: { path: 'shared-group/spa84-reset/spa84-reset.jpg' },
+      })
+    ).not.toBeNull();
+    expect((await lstat(join(resetSource, 'spa84-reset.jpg'))).isFile()).toBe(true);
+    expect((await lstat(join(resetSource, 'spa84-reset.jpg.xmp'))).isFile()).toBe(true);
+
+    const resetOrganizeStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST', {
+      mode: 'index-and-organize',
+      reset: true,
+    });
+    expect(resetOrganizeStarted.status).toBe(201);
+    const resetOrganizeReport = await waitForGalleryScan(serverOwner.accessToken);
+    expect(resetOrganizeReport).toMatchObject({
+      status: 'completed',
+      mode: 'index-and-organize',
+      reset: true,
+    });
+    expect(resetOrganizeReport.movedItems).toBeGreaterThan(0);
+
+    const resetOrganizedMain = await prisma!.mediaFile.findFirstOrThrow({
+      where: {
+        originalName: 'spa84-reset.jpg',
+        media: { groupId: 'shared-group' },
+      },
+      include: { media: { include: { files: true } } },
+    });
+    expect(resetOrganizedMain.path.startsWith('shared-group/_media/')).toBe(true);
+    expect(resetOrganizedMain.media.files.map((file) => file.path)).toEqual([
+      resetOrganizedMain.path,
+      `${resetOrganizedMain.path}.xmp`,
+    ]);
+    for (const file of resetOrganizedMain.media.files) {
+      expect((await lstat(storedAbsolute(file.path))).isFile()).toBe(true);
+    }
+    await expect(lstat(join(resetSource, 'spa84-reset.jpg'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(join(resetSource, 'spa84-reset.jpg.xmp'))).rejects.toMatchObject({ code: 'ENOENT' });
+  }, 120_000);
 
   it('returns gallery stats and lists only from groups the caller can read', async () => {
     const statsResponse = await request('/gallery/stats', reader.accessToken);
@@ -702,6 +1002,14 @@ describe('backend permissions', () => {
   });
 
   it('validates request bodies and rejects non-whitelisted fields', async () => {
+    expect(
+      (
+        await request('/gallery/scan', serverOwner.accessToken, 'POST', {
+          mode: 'index',
+          reset: 'yes',
+        })
+      ).status
+    ).toBe(400);
     expect((await request('/notes', editor.accessToken, 'POST', { groupId: 'shared-group' })).status).toBe(400);
     expect(
       (

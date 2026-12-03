@@ -1,8 +1,8 @@
-import { Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { Err } from '@/common/api-message';
 import { GalleryService } from '@/services/gallery.service';
 import { User } from '@/decorators/user.decorator';
-import { FindGalleryImagesRequest, type TokenPayload } from '@repo/shared/server';
+import { FindGalleryImagesRequest, GalleryScanRequest, type TokenPayload } from '@repo/shared/server';
 import { Roles } from '@/decorators/roles.decorator';
 
 const parseOptionalBooleanQuery = (value: unknown) => {
@@ -55,13 +55,13 @@ export class GalleryController {
 
   @Post('scan')
   @Roles('admin', 'owner')
-  scan(@User() user: TokenPayload) {
-    return this.galleryService.scan(user);
+  scan(@Body() dto: GalleryScanRequest, @User() user: TokenPayload) {
+    return this.galleryService.scan(user, dto);
   }
 
   @Post('reset-and-scan')
   @Roles('admin', 'owner')
-  resetAndScan(@User() user: TokenPayload) {
-    return this.galleryService.resetAndScan(user);
+  resetAndScan(@Body() dto: GalleryScanRequest, @User() user: TokenPayload) {
+    return this.galleryService.resetAndScan(user, dto);
   }
 }

@@ -145,18 +145,17 @@
       "removed": "Connection removed"
     },
     "details": {
-      "actionDescription": "Scan group storage to index new files, reconcile moves, and mark missing files unavailable. Originals and albums stay in place.",
-      "actions": {
-        "resetAndScan": "Reset and rescan images",
-        "scanAndIndex": "Scan and index new images",
-        "scanImages": "Scan images"
-      },
+      "actionDescription": "Choose a gallery scan operation.",
       "messages": {
         "Err.NotFound": "Server connection not found.",
-        "resetAndScanDescription": "This will permanently remove every gallery index record and album, then rebuild the index from server storage. Original files are not deleted.",
+        "organizeScanDescription": "Index and organize will physically move original media and sidecar files into the gallery storage layout. Continue?",
+        "organizeScanTitle": "Index and organize files?",
+        "resetAndScanDescription": "This will permanently replace every gallery index record and album, then rebuild the index from server storage. Original files are not deleted. Continue?",
         "resetAndScanFailed": "Reset and rescan failed",
         "resetAndScanSuccess": "Reset image index and scanned {{scanned}} images",
         "resetAndScanTitle": "Reset image index?",
+        "resetAndOrganizeScanDescription": "This will permanently replace every gallery index record and album, rebuild the index, and physically move original media and sidecar files into the gallery storage layout. Original files are not deleted. Continue?",
+        "resetAndOrganizeScanTitle": "Reset, index and organize all files?",
         "scanFailed": "Scan failed",
         "scanItemsFailed": "Scan could not index {{pathCount}} paths",
         "scanSkipped": "Scan skipped {{pathCount}} reserved or unknown storage roots",
@@ -169,6 +168,13 @@
         "storageSize": "Storage size",
         "storedFiles": "Stored files"
       },
+      "scanMode": {
+        "label": "Gallery scan operation",
+        "index": "Index new files",
+        "indexAndOrganize": "Index and organize new files",
+        "resetIndex": "Reset and index all files",
+        "resetIndexAndOrganize": "Reset, index and organize all files"
+      },
       "scanStatus": {
         "title": "Gallery scan",
         "idle": "Idle",
@@ -177,10 +183,16 @@
         "failed": "Scan failed",
         "phase": "Phase",
         "progress": "Progress",
+        "operation": "Operation",
+        "operationIndex": "Index new files",
+        "operationIndexAndOrganize": "Index and organize new files",
+        "operationResetIndex": "Reset and index all files",
+        "operationResetIndexAndOrganize": "Reset, index and organize all files",
         "phaseIdle": "Idle",
         "phaseResetting": "Resetting",
         "phaseDiscovering": "Discovering files",
         "phaseHashing": "Hashing files",
+        "phaseOrganizing": "Organizing media",
         "phaseReconciling": "Reconciling files",
         "phaseCompleted": "Completed",
         "phaseFailed": "Failed",
@@ -194,8 +206,12 @@
         "otherFiles": "Other files",
         "indexedFiles": "Indexed files",
         "movedFiles": "Moved/reconciled files",
+        "movedItems": "Moved items",
+        "collisionRenamedItems": "Collision-renamed items",
         "skippedFiles": "Skipped files",
+        "skippedItems": "Skipped items",
         "failedFiles": "Failed files",
+        "failedItems": "Failed items",
         "reservedRoots": "Reserved roots",
         "unknownRoots": "Unknown roots",
         "failures": "Per-file failures",
@@ -870,7 +886,8 @@
       "scanFailed": "Gallery scan could not finish",
       "scanFileFailed": "This file could not be processed",
       "scanGroupFailed": "This group could not be scanned",
-      "scanInProgress": "A gallery scan is already running"
+      "scanInProgress": "A gallery scan is already running",
+      "scanOrganizeFailed": "This media item could not be organized"
     },
     "groups": {
       "accessDenied": "You are not allowed to access this group",
