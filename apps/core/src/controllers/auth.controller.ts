@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import { LoginRequest, RefreshRequest, RegisterRequest, type TokenPayload } from '@repo/shared/server';
+import { LoginRequest, RefreshRequest, type TokenPayload } from '@repo/shared/server';
 import { Auth, AuthType } from '@/decorators/auth.decorator';
 import { User } from '@/decorators/user.decorator';
 import { AuthService } from '@/services/auth.service';
@@ -27,13 +27,6 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async refresh(@Body() dto: RefreshRequest) {
     const result = await this.authService.refresh(dto);
-    return result;
-  }
-
-  @Post('register')
-  async register(@Body() registerDto: RegisterRequest, @Headers('user-agent') deviceLabel?: string) {
-    this.setupService.assertAuthenticationAllowed();
-    const result = await this.authService.register(registerDto, deviceLabel);
     return result;
   }
 

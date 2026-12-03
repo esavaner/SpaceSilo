@@ -99,7 +99,7 @@ describe('first-run setup', () => {
     expect((await request('/api/setup/status')).status).toBe(404);
   });
 
-  it('gates login and registration and rejects a cross-site setup request', async () => {
+  it('gates login, removes public registration, and rejects a cross-site setup request', async () => {
     const login = await request('/api/auth/login', {
       method: 'POST',
       headers: jsonHeaders,
@@ -108,7 +108,7 @@ describe('first-run setup', () => {
     expect(login.status).toBe(409);
     expect(await login.json()).toMatchObject({ message: 'setup.required' });
 
-    const register = await request('/api/auth/register', {
+    const publicRegistration = await request('/api/auth/register', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({
@@ -117,8 +117,7 @@ describe('first-run setup', () => {
         groupId: 'other',
       }),
     });
-    expect(register.status).toBe(409);
-    expect(await register.json()).toMatchObject({ message: 'setup.required' });
+    expect(publicRegistration.status).toBe(404);
 
     const crossSite = await request('/api/setup', {
       method: 'POST',

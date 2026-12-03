@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post
 import {
   ChangePasswordRequest,
   CreateUserRequest,
+  DeleteUserRequest,
   type TokenPayload,
   UpdateProfileRequest,
   UpdateUserRequest,
@@ -61,7 +62,7 @@ export class UsersController {
 
   @Delete(':id')
   @Roles('owner', 'admin')
-  remove(@Param('id') id: string, @User() caller: TokenPayload): Promise<UserResponse> {
-    return this.usersService.remove(id, caller);
+  remove(@Param('id') id: string, @Body() dto: DeleteUserRequest, @User() caller: TokenPayload): Promise<UserResponse> {
+    return this.usersService.remove(id, dto, caller);
   }
 }

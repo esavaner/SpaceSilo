@@ -33,6 +33,7 @@ export type UserMinAggregateOutputType = {
   role: $Enums.Role | null
   createdAt: Date | null
   updatedAt: Date | null
+  disabledAt: Date | null
   deletedAt: Date | null
 }
 
@@ -45,6 +46,7 @@ export type UserMaxAggregateOutputType = {
   role: $Enums.Role | null
   createdAt: Date | null
   updatedAt: Date | null
+  disabledAt: Date | null
   deletedAt: Date | null
 }
 
@@ -57,6 +59,7 @@ export type UserCountAggregateOutputType = {
   role: number
   createdAt: number
   updatedAt: number
+  disabledAt: number
   deletedAt: number
   settings: number
   _all: number
@@ -72,6 +75,7 @@ export type UserMinAggregateInputType = {
   role?: true
   createdAt?: true
   updatedAt?: true
+  disabledAt?: true
   deletedAt?: true
 }
 
@@ -84,6 +88,7 @@ export type UserMaxAggregateInputType = {
   role?: true
   createdAt?: true
   updatedAt?: true
+  disabledAt?: true
   deletedAt?: true
 }
 
@@ -96,6 +101,7 @@ export type UserCountAggregateInputType = {
   role?: true
   createdAt?: true
   updatedAt?: true
+  disabledAt?: true
   deletedAt?: true
   settings?: true
   _all?: true
@@ -182,6 +188,7 @@ export type UserGroupByOutputType = {
   role: $Enums.Role
   createdAt: Date
   updatedAt: Date
+  disabledAt: Date | null
   deletedAt: Date | null
   settings: runtime.JsonValue | null
   _count: UserCountAggregateOutputType | null
@@ -216,6 +223,7 @@ export type UserWhereInput = {
   role?: Prisma.EnumRoleFilter<"User"> | $Enums.Role
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
+  disabledAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   settings?: Prisma.JsonNullableFilter<"User">
   media?: Prisma.MediaListRelationFilter
@@ -236,6 +244,7 @@ export type UserOrderByWithRelationInput = {
   role?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  disabledAt?: Prisma.SortOrderInput | Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   settings?: Prisma.SortOrderInput | Prisma.SortOrder
   media?: Prisma.MediaOrderByRelationAggregateInput
@@ -259,6 +268,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   role?: Prisma.EnumRoleFilter<"User"> | $Enums.Role
   createdAt?: Prisma.DateTimeFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeFilter<"User"> | Date | string
+  disabledAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableFilter<"User"> | Date | string | null
   settings?: Prisma.JsonNullableFilter<"User">
   media?: Prisma.MediaListRelationFilter
@@ -279,6 +289,7 @@ export type UserOrderByWithAggregationInput = {
   role?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  disabledAt?: Prisma.SortOrderInput | Prisma.SortOrder
   deletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   settings?: Prisma.SortOrderInput | Prisma.SortOrder
   _count?: Prisma.UserCountOrderByAggregateInput
@@ -298,6 +309,7 @@ export type UserScalarWhereWithAggregatesInput = {
   role?: Prisma.EnumRoleWithAggregatesFilter<"User"> | $Enums.Role
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"User"> | Date | string
   updatedAt?: Prisma.DateTimeWithAggregatesFilter<"User"> | Date | string
+  disabledAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
   deletedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"User"> | Date | string | null
   settings?: Prisma.JsonNullableWithAggregatesFilter<"User">
 }
@@ -311,6 +323,7 @@ export type UserCreateInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
@@ -331,6 +344,7 @@ export type UserUncheckedCreateInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
@@ -351,6 +365,7 @@ export type UserUpdateInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
@@ -371,6 +386,7 @@ export type UserUncheckedUpdateInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
@@ -391,6 +407,7 @@ export type UserCreateManyInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
 }
@@ -404,6 +421,7 @@ export type UserUpdateManyMutationInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
 }
@@ -417,6 +435,7 @@ export type UserUncheckedUpdateManyInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
 }
@@ -430,6 +449,7 @@ export type UserCountOrderByAggregateInput = {
   role?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  disabledAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
   settings?: Prisma.SortOrder
 }
@@ -443,6 +463,7 @@ export type UserMaxOrderByAggregateInput = {
   role?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  disabledAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
 }
 
@@ -455,6 +476,7 @@ export type UserMinOrderByAggregateInput = {
   role?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
   updatedAt?: Prisma.SortOrder
+  disabledAt?: Prisma.SortOrder
   deletedAt?: Prisma.SortOrder
 }
 
@@ -582,6 +604,7 @@ export type UserCreateWithoutSessionsInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
@@ -601,6 +624,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
@@ -636,6 +660,7 @@ export type UserUpdateWithoutSessionsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
@@ -655,6 +680,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
@@ -674,6 +700,7 @@ export type UserCreateWithoutBackupsInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
@@ -693,6 +720,7 @@ export type UserUncheckedCreateWithoutBackupsInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
@@ -728,6 +756,7 @@ export type UserUpdateWithoutBackupsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
@@ -747,6 +776,7 @@ export type UserUncheckedUpdateWithoutBackupsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
@@ -766,6 +796,7 @@ export type UserCreateWithoutMediaInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   albums?: Prisma.AlbumCreateNestedManyWithoutOwnerInput
@@ -785,6 +816,7 @@ export type UserUncheckedCreateWithoutMediaInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutOwnerInput
@@ -820,6 +852,7 @@ export type UserUpdateWithoutMediaInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   albums?: Prisma.AlbumUpdateManyWithoutOwnerNestedInput
@@ -839,6 +872,7 @@ export type UserUncheckedUpdateWithoutMediaInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   albums?: Prisma.AlbumUncheckedUpdateManyWithoutOwnerNestedInput
@@ -858,6 +892,7 @@ export type UserCreateWithoutAlbumsInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
@@ -877,6 +912,7 @@ export type UserUncheckedCreateWithoutAlbumsInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
@@ -912,6 +948,7 @@ export type UserUpdateWithoutAlbumsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
@@ -931,6 +968,7 @@ export type UserUncheckedUpdateWithoutAlbumsInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
@@ -950,6 +988,7 @@ export type UserCreateWithoutOwnerOfInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
@@ -969,6 +1008,7 @@ export type UserUncheckedCreateWithoutOwnerOfInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
@@ -1004,6 +1044,7 @@ export type UserUpdateWithoutOwnerOfInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
@@ -1023,6 +1064,7 @@ export type UserUncheckedUpdateWithoutOwnerOfInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
@@ -1042,6 +1084,7 @@ export type UserCreateWithoutNotesInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
@@ -1061,6 +1104,7 @@ export type UserUncheckedCreateWithoutNotesInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
@@ -1096,6 +1140,7 @@ export type UserUpdateWithoutNotesInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
@@ -1115,6 +1160,7 @@ export type UserUncheckedUpdateWithoutNotesInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
@@ -1134,6 +1180,7 @@ export type UserCreateWithoutMemberOfInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
@@ -1153,6 +1200,7 @@ export type UserUncheckedCreateWithoutMemberOfInput = {
   role?: $Enums.Role
   createdAt?: Date | string
   updatedAt?: Date | string
+  disabledAt?: Date | string | null
   deletedAt?: Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
@@ -1188,6 +1236,7 @@ export type UserUpdateWithoutMemberOfInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
@@ -1207,6 +1256,7 @@ export type UserUncheckedUpdateWithoutMemberOfInput = {
   role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
   updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
   media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
@@ -1311,6 +1361,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   role?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  disabledAt?: boolean
   deletedAt?: boolean
   settings?: boolean
   media?: boolean | Prisma.User$mediaArgs<ExtArgs>
@@ -1332,6 +1383,7 @@ export type UserSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   role?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  disabledAt?: boolean
   deletedAt?: boolean
   settings?: boolean
 }, ExtArgs["result"]["user"]>
@@ -1345,6 +1397,7 @@ export type UserSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensio
   role?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  disabledAt?: boolean
   deletedAt?: boolean
   settings?: boolean
 }, ExtArgs["result"]["user"]>
@@ -1358,11 +1411,12 @@ export type UserSelectScalar = {
   role?: boolean
   createdAt?: boolean
   updatedAt?: boolean
+  disabledAt?: boolean
   deletedAt?: boolean
   settings?: boolean
 }
 
-export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "password" | "name" | "color" | "role" | "createdAt" | "updatedAt" | "deletedAt" | "settings", ExtArgs["result"]["user"]>
+export type UserOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "email" | "password" | "name" | "color" | "role" | "createdAt" | "updatedAt" | "disabledAt" | "deletedAt" | "settings", ExtArgs["result"]["user"]>
 export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   media?: boolean | Prisma.User$mediaArgs<ExtArgs>
   albums?: boolean | Prisma.User$albumsArgs<ExtArgs>
@@ -1396,6 +1450,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     role: $Enums.Role
     createdAt: Date
     updatedAt: Date
+    disabledAt: Date | null
     deletedAt: Date | null
     settings: runtime.JsonValue | null
   }, ExtArgs["result"]["user"]>
@@ -1836,6 +1891,7 @@ export interface UserFieldRefs {
   readonly role: Prisma.FieldRef<"User", 'Role'>
   readonly createdAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly updatedAt: Prisma.FieldRef<"User", 'DateTime'>
+  readonly disabledAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly deletedAt: Prisma.FieldRef<"User", 'DateTime'>
   readonly settings: Prisma.FieldRef<"User", 'Json'>
 }

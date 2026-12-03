@@ -14,23 +14,6 @@ export class LoginRequest {
   password!: string;
 }
 
-export class RegisterRequest {
-  @IsEmail()
-  email!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  password!: string;
-
-  @IsOptional()
-  @IsString()
-  name?: string;
-
-  @IsString()
-  @IsNotEmpty()
-  groupId!: string;
-}
-
 export class SetupRequest {
   @IsEmail()
   email!: string;

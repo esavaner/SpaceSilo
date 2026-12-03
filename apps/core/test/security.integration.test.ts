@@ -123,22 +123,15 @@ async function uploadFile(token: string, fields: Record<string, string>, fileNam
   });
 }
 
-async function register(name: string): Promise<Account> {
-  const response = await request('/auth/register', undefined, 'POST', {
+async function createAuthorizedAccount(name: string): Promise<Account> {
+  const response = await request('/users', serverOwner.accessToken, 'POST', {
     email: `${name}@example.test`,
     password: 'test-password',
+    name,
     groupId: `personal-${name}`,
   });
   expect(response.status).toBe(201);
-  return response.json() as Promise<Account>;
-}
-
-async function createAccount(name: string): Promise<Account> {
-  const created = await usersService!.create({
-    email: `${name}@example.test`,
-    password: 'test-password',
-    groupId: `personal-${name}`,
-  });
+  const created = (await response.json()) as { id: string; email: string; role: string };
   const loggedIn = await authService!.login({ email: created.email, password: 'test-password' });
   return {
     accessToken: loggedIn.accessToken,
@@ -218,11 +211,11 @@ beforeAll(async () => {
   };
 
   serverAdmin = await createPrivilegedAccount('server-admin', 'admin');
-  owner = await register('owner');
-  editor = await register('editor');
-  reader = await register('reader');
-  groupAdmin = await createAccount('group-admin');
-  outsider = await register('outsider');
+  owner = await createAuthorizedAccount('owner');
+  editor = await createAuthorizedAccount('editor');
+  reader = await createAuthorizedAccount('reader');
+  groupAdmin = await createAuthorizedAccount('group-admin');
+  outsider = await createAuthorizedAccount('outsider');
 
   const group = await request('/groups', owner.accessToken, 'POST', {
     id: 'shared-group',
@@ -1279,13 +1272,13 @@ describe('backend permissions', () => {
     expect(await group.json()).toMatchObject({ message: 'api.files.invalidPath' });
     expect(await prisma.group.findUnique({ where: { id: '../outside' } })).toBeNull();
 
-    const registration = await request('/auth/register', undefined, 'POST', {
+    const unsafeUser = await request('/users', serverOwner.accessToken, 'POST', {
       email: 'unsafe-group@example.test',
       password: 'test-password',
       groupId: '..\\outside',
     });
-    expect(registration.status).toBe(400);
-    expect(await registration.json()).toMatchObject({ message: 'api.files.invalidPath' });
+    expect(unsafeUser.status).toBe(400);
+    expect(await unsafeUser.json()).toMatchObject({ message: 'api.files.invalidPath' });
     expect(await prisma.user.findUnique({ where: { email: 'unsafe-group@example.test' } })).toBeNull();
   });
 
@@ -1483,7 +1476,7 @@ describe('backend permissions', () => {
   });
 
   it('rejects edits and deletes of an owned note after group access is removed', async () => {
-    const formerEditor = await createAccount('former-editor');
+    const formerEditor = await createAuthorizedAccount('former-editor');
     const added = await request('/groups/shared-group/add_member', owner.accessToken, 'PATCH', {
       userId: formerEditor.user.id,
       access: 'edit',
@@ -1522,38 +1515,19 @@ describe('backend permissions', () => {
   it('rejects user deletion by an ordinary user', async () => {
     if (!prisma) throw new Error('Prisma was not initialized');
     const user = await prisma.user.create({ data: { email: 'deletable@example.test', password: 'test-password' } });
-    expect((await request(`/users/${user.id}`, reader.accessToken, 'DELETE')).status).toBe(403);
+    expect(
+      (
+        await request(`/users/${user.id}`, reader.accessToken, 'DELETE', {
+          personalGroupAction: 'transfer',
+        })
+      ).status
+    ).toBe(403);
   });
 
   it('rejects role escalation by an ordinary user', async () => {
     expect((await request(`/users/${reader.user.id}`, reader.accessToken, 'PATCH', { role: 'admin' })).status).toBe(
       403
     );
-  });
-
-  it('rejects role in public registration and never exposes password in auth responses', async () => {
-    if (!authService) throw new Error('AuthService was not initialized');
-
-    const withRole = await request('/auth/register', undefined, 'POST', {
-      email: 'role-attempt@example.test',
-      password: 'test-password',
-      groupId: 'personal-role-attempt',
-      role: 'admin',
-    });
-    expect(withRole.status).toBe(400);
-
-    const registered = await request('/auth/register', undefined, 'POST', {
-      email: 'clean-register@example.test',
-      password: 'test-password',
-      groupId: 'personal-clean-register',
-    });
-    expect(registered.status).toBe(201);
-    const registeredBody = (await registered.json()) as { user: Record<string, unknown> };
-    expect(registeredBody.user.role).toBe('user');
-    expect(registeredBody.user).not.toHaveProperty('password');
-
-    const loggedIn = await authService.login({ email: 'clean-register@example.test', password: 'test-password' });
-    expect(loggedIn.user).not.toHaveProperty('password');
   });
 
   it('restricts user creation roles to owner, hashes passwords, and omits password from responses', async () => {
@@ -1573,7 +1547,6 @@ describe('backend permissions', () => {
       password: 'admin-created-password',
       name: 'Created By Admin',
       role: 'admin',
-      groupId: 'personal-created-by-admin',
     });
     expect(adminCreateRes.status).toBe(201);
     const adminCreated = (await adminCreateRes.json()) as Record<string, unknown> & { id: string; role: string };
@@ -1583,6 +1556,11 @@ describe('backend permissions', () => {
     const storedAdminCreated = await prisma.user.findUniqueOrThrow({ where: { id: adminCreated.id } });
     expect(storedAdminCreated.password).not.toBe('admin-created-password');
     expect(await compare('admin-created-password', storedAdminCreated.password)).toBe(true);
+    expect(
+      await prisma.group.findFirst({
+        where: { ownerId: adminCreated.id, personal: true, deletedAt: null },
+      })
+    ).not.toBeNull();
     await expect(
       authService.login({ email: 'created-by-admin@example.test', password: 'admin-created-password' })
     ).resolves.toMatchObject({ user: { id: adminCreated.id, role: 'user' } });
@@ -1591,7 +1569,6 @@ describe('backend permissions', () => {
       email: 'created-admin@example.test',
       password: 'owner-created-password',
       role: 'admin',
-      groupId: 'personal-created-admin',
     });
     expect(ownerAdminRes.status).toBe(201);
     const ownerCreatedAdmin = (await ownerAdminRes.json()) as Record<string, unknown> & { id: string; role: string };
@@ -1706,7 +1683,7 @@ describe('backend permissions', () => {
 
   it('supports /users/me profile color updates and verified password changes', async () => {
     if (!authService) throw new Error('AuthService was not initialized');
-    const account = await register('profile-flow');
+    const account = await createAuthorizedAccount('profile-flow');
 
     const profileRes = await request('/users/me', account.accessToken);
     expect(profileRes.status).toBe(200);
@@ -1765,6 +1742,51 @@ describe('backend permissions', () => {
     });
   });
 
+  it('disables regular users immediately and allows an authorized admin to enable them again', async () => {
+    if (!prisma || !authService) throw new Error('Services were not initialized');
+    const account = await createAuthorizedAccount('disable-target');
+
+    expect(
+      (
+        await request(`/users/${account.user.id}`, reader.accessToken, 'PATCH', {
+          disabled: true,
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request(`/users/${serverAdmin.user.id}`, serverAdmin.accessToken, 'PATCH', {
+          disabled: true,
+        })
+      ).status
+    ).toBe(403);
+
+    const disabled = await request(`/users/${account.user.id}`, serverAdmin.accessToken, 'PATCH', {
+      disabled: true,
+    });
+    expect(disabled.status).toBe(200);
+    expect(await disabled.json()).toMatchObject({ id: account.user.id, disabledAt: expect.any(String) });
+    expect(await prisma.session.count({ where: { userId: account.user.id } })).toBe(0);
+    expect((await request('/users/me', account.accessToken)).status).toBe(401);
+    expect((await request('/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken })).status).toBe(
+      401
+    );
+    await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
+      status: 401,
+    });
+    const disabledSearch = await request('/users/search/disable-target@example.test', serverOwner.accessToken);
+    expect(await disabledSearch.json()).toEqual([]);
+
+    const enabled = await request(`/users/${account.user.id}`, serverAdmin.accessToken, 'PATCH', {
+      disabled: false,
+    });
+    expect(enabled.status).toBe(200);
+    expect(await enabled.json()).toMatchObject({ id: account.user.id, disabledAt: null });
+    await expect(authService.login({ email: account.user.email, password: 'test-password' })).resolves.toMatchObject({
+      user: { id: account.user.id },
+    });
+  });
+
   it('allows owner and admin to delete regular users while protecting owner and admin accounts', async () => {
     if (!prisma) throw new Error('Prisma was not initialized');
 
@@ -1775,32 +1797,135 @@ describe('backend permissions', () => {
       data: { email: 'removable-admin@example.test', password: 'removable-password', role: 'admin' },
     });
 
-    expect((await request(`/users/${serverOwner.user.id}`, serverAdmin.accessToken, 'DELETE')).status).toBe(403);
-    expect((await request(`/users/${targetAdmin.id}`, serverAdmin.accessToken, 'DELETE')).status).toBe(403);
-    expect((await request(`/users/${serverOwner.user.id}`, serverOwner.accessToken, 'DELETE')).status).toBe(403);
+    expect(
+      (
+        await request(`/users/${serverOwner.user.id}`, serverAdmin.accessToken, 'DELETE', {
+          personalGroupAction: 'transfer',
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request(`/users/${targetAdmin.id}`, serverAdmin.accessToken, 'DELETE', {
+          personalGroupAction: 'transfer',
+        })
+      ).status
+    ).toBe(403);
+    expect(
+      (
+        await request(`/users/${serverOwner.user.id}`, serverOwner.accessToken, 'DELETE', {
+          personalGroupAction: 'transfer',
+        })
+      ).status
+    ).toBe(403);
 
-    const adminDeleteUserRes = await request(`/users/${targetUser.id}`, serverAdmin.accessToken, 'DELETE');
+    const adminDeleteUserRes = await request(`/users/${targetUser.id}`, serverAdmin.accessToken, 'DELETE', {
+      personalGroupAction: 'transfer',
+    });
     expect(adminDeleteUserRes.status).toBe(200);
     expect((await adminDeleteUserRes.json()) as Record<string, unknown>).not.toHaveProperty('password');
 
-    const ownerDeleteAdminRes = await request(`/users/${targetAdmin.id}`, serverOwner.accessToken, 'DELETE');
+    const ownerDeleteAdminRes = await request(`/users/${targetAdmin.id}`, serverOwner.accessToken, 'DELETE', {
+      personalGroupAction: 'transfer',
+    });
     expect(ownerDeleteAdminRes.status).toBe(200);
     expect((await ownerDeleteAdminRes.json()) as Record<string, unknown>).not.toHaveProperty('password');
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: targetUser.id } })).deletedAt).toBeInstanceOf(Date);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: targetAdmin.id } })).deletedAt).toBeInstanceOf(Date);
+  });
+
+  it('transfers a deleted user personal group and content to the managing account', async () => {
+    if (!prisma || !authService) throw new Error('Prisma was not initialized');
+    const account = await createAuthorizedAccount('transfer-target');
+    const personalGroup = await prisma.group.findFirstOrThrow({
+      where: { ownerId: account.user.id, personal: true },
+    });
+    const note = await prisma.note.create({
+      data: {
+        content: 'Transfer this note',
+        ownerId: account.user.id,
+        groupId: personalGroup.id,
+      },
+    });
+
+    const deleted = await request(`/users/${account.user.id}`, serverAdmin.accessToken, 'DELETE', {
+      personalGroupAction: 'transfer',
+    });
+    expect(deleted.status).toBe(200);
+    expect(await deleted.json()).toMatchObject({
+      id: account.user.id,
+      disabledAt: expect.any(String),
+      deletedAt: expect.any(String),
+    });
+    expect(await prisma.group.findUniqueOrThrow({ where: { id: personalGroup.id } })).toMatchObject({
+      ownerId: serverAdmin.user.id,
+      personal: false,
+      deletedAt: null,
+    });
+    expect((await prisma.note.findUniqueOrThrow({ where: { id: note.id } })).ownerId).toBe(serverAdmin.user.id);
+    expect(await prisma.session.count({ where: { userId: account.user.id } })).toBe(0);
+    expect((await request('/users/me', account.accessToken)).status).toBe(401);
+    await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
+      status: 401,
+    });
+  });
+
+  it('deletes a user personal group data and keeps the account as a soft-deleted record', async () => {
+    if (!prisma || !tempDir) throw new Error('Services were not initialized');
+    const account = await createAuthorizedAccount('delete-data-target');
+    const personalGroup = await prisma.group.findFirstOrThrow({
+      where: { ownerId: account.user.id, personal: true },
+    });
+    const fileGroupPath = join(tempDir, 'files', personalGroup.id);
+    const storageGroupPath = join(tempDir, 'storage', personalGroup.id);
+    await writeFile(join(fileGroupPath, 'keep.txt'), 'personal data');
+    await writeFile(join(storageGroupPath, 'keep.jpg'), 'gallery data');
+    const note = await prisma.note.create({
+      data: {
+        content: 'Delete this note',
+        ownerId: account.user.id,
+        groupId: personalGroup.id,
+      },
+    });
+    const media = await prisma.media.create({
+      data: {
+        url: '/keep.jpg',
+        path: `${personalGroup.id}/keep.jpg`,
+        hash: 'delete-data-hash',
+        stemKey: 'keep',
+        ownerId: account.user.id,
+        groupId: personalGroup.id,
+      },
+    });
+
+    const deleted = await request(`/users/${account.user.id}`, serverOwner.accessToken, 'DELETE', {
+      personalGroupAction: 'delete',
+    });
+    expect(deleted.status).toBe(200);
+    expect((await prisma.user.findUniqueOrThrow({ where: { id: account.user.id } })).deletedAt).toBeInstanceOf(Date);
+    expect((await prisma.group.findUniqueOrThrow({ where: { id: personalGroup.id } })).deletedAt).toBeInstanceOf(Date);
+    expect(await prisma.note.findUnique({ where: { id: note.id } })).toBeNull();
+    expect(await prisma.media.findUnique({ where: { id: media.id } })).toBeNull();
+    await expect(lstat(fileGroupPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(storageGroupPath)).rejects.toMatchObject({ code: 'ENOENT' });
+    const listed = (await (await request('/users', serverOwner.accessToken)).json()) as { id: string }[];
+    expect(listed.some((user) => user.id === account.user.id)).toBe(false);
   });
 });
 
 describe('session security', () => {
   it('stores hashed tokens, rotates them with a sliding expiry, and revokes a reused token family', async () => {
     if (!prisma || !authService || !jwtService) throw new Error('Services were not initialized');
-    const registered = await request(
-      '/auth/register',
-      undefined,
-      'POST',
-      { email: 'session-family@example.test', password: 'test-password', groupId: 'session-family' },
-      { 'User-Agent': 'Session test device' }
+    const created = await request('/users', serverOwner.accessToken, 'POST', {
+      email: 'session-family@example.test',
+      password: 'test-password',
+      groupId: 'session-family',
+    });
+    expect(created.status).toBe(201);
+    const first = await authService.login(
+      { email: 'session-family@example.test', password: 'test-password' },
+      'Session test device'
     );
-    expect(registered.status).toBe(201);
-    const first = (await registered.json()) as Account;
     const claims = jwtService.verify<{ sid: string; iat: number; exp: number; jti: string }>(first.refreshToken);
     expect(claims.exp - claims.iat).toBe(30 * 24 * 60 * 60);
 

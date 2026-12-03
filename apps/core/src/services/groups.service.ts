@@ -47,8 +47,8 @@ export class GroupsService {
 
   async findFileInfoGroup(groupId: string, user: TokenPayload) {
     const access = await this.groupAccess.assert(user, groupId, GroupAccess.read);
-    const group = await this.prisma.group.findUnique({
-      where: { id: groupId },
+    const group = await this.prisma.group.findFirst({
+      where: { id: groupId, deletedAt: null },
       select: {
         id: true,
         name: true,
@@ -122,6 +122,7 @@ export class GroupsService {
       throw Err.Unauthorized('api.groups.resourceAccessDenied');
     }
     return await this.prisma.group.findMany({
+      where: { deletedAt: null },
       ...this.options,
     });
   }
@@ -129,6 +130,7 @@ export class GroupsService {
   async findUserGroups(user: TokenPayload) {
     return await this.prisma.group.findMany({
       where: {
+        deletedAt: null,
         OR: [{ members: { some: { userId: user.sub } } }, { ownerId: user.sub }],
       },
       ...this.options,
@@ -142,8 +144,8 @@ export class GroupsService {
   async findOne(id: string, user: TokenPayload): Promise<GroupResponse> {
     await this.groupAccess.assert(user, id, GroupAccess.read);
 
-    const group = await this.prisma.group.findUnique({
-      where: { id },
+    const group = await this.prisma.group.findFirst({
+      where: { id, deletedAt: null },
       ...this.options,
     });
 

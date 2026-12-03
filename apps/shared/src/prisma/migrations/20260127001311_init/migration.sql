@@ -32,6 +32,7 @@ CREATE TABLE "User" (
     "role" "Role" NOT NULL DEFAULT 'user',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
+    "disabledAt" TIMESTAMP(3),
     "deletedAt" TIMESTAMP(3),
     "settings" JSONB,
 

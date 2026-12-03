@@ -11,7 +11,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Controller, useForm } from 'react-hook-form';
@@ -149,6 +149,7 @@ export default function ConnectionDetailsPage() {
   const server = allServers.find((item) => item.id === serverId);
   const canQuery = !!server && !server.disabled && server.client.status === 'logged_in';
   const canManageGallery = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
+  const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const authErrorMessage = (error: unknown, fallback: string) =>
     error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
 
@@ -443,6 +444,23 @@ export default function ConnectionDetailsPage() {
           value={isPending ? '...' : fileSize(statValues.storageSize)}
         />
       </StatsGrid>
+
+      {canManageUsers && (
+        <ActionsPanel>
+          <Text.H3>{t('connections.details.users.title')}</Text.H3>
+          <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.description')}</Text.S>
+          <ActionButtons>
+            <Button
+              variant="secondary"
+              onPress={() =>
+                router.push({ pathname: '/connections/[serverId]/users', params: { serverId: server.id } })
+              }
+            >
+              {t('connections.details.users.manage')}
+            </Button>
+          </ActionButtons>
+        </ActionsPanel>
+      )}
 
       {canManageGallery && scanStatus && (
         <ScanStatusPanel>

@@ -32,8 +32,8 @@ export class GroupAccessService {
   }
 
   async assert(user: TokenPayload, groupId: string, required: GroupAccessRequirement = GroupAccess.read) {
-    const group = await this.prisma.group.findUnique({
-      where: { id: groupId },
+    const group = await this.prisma.group.findFirst({
+      where: { id: groupId, deletedAt: null },
       select: {
         id: true,
         ownerId: true,
@@ -99,7 +99,7 @@ export class GroupAccessService {
 
   async findAccessibleGroupIds(user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {
     if (this.hasServerWideAccess(user)) {
-      return this.prisma.group.findMany({ select: { id: true } });
+      return this.prisma.group.findMany({ where: { deletedAt: null }, select: { id: true } });
     }
 
     const memberAccess =
@@ -113,6 +113,7 @@ export class GroupAccessService {
 
     return this.prisma.group.findMany({
       where: {
+        deletedAt: null,
         OR: [
           { ownerId: user.sub },
           ...(memberAccess.length ? [{ members: { some: { userId: user.sub, access: { in: memberAccess } } } }] : []),

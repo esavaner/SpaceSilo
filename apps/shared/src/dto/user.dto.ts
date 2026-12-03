@@ -1,9 +1,11 @@
 import {
   IsArray,
+  IsBoolean,
   IsDate,
   IsEmail,
   IsEnum,
   IsHexColor,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -30,9 +32,10 @@ export class CreateUserRequest {
   @IsEnum(Role)
   role?: Role;
 
+  @IsOptional()
   @IsString()
   @IsNotEmpty()
-  groupId!: string;
+  groupId?: string;
 
   @IsOptional()
   settings?: Prisma.InputJsonValue | null;
@@ -57,7 +60,18 @@ export class UpdateUserRequest {
   role?: Role;
 
   @IsOptional()
+  @IsBoolean()
+  disabled?: boolean;
+
+  @IsOptional()
   settings?: Prisma.InputJsonValue | null;
+}
+
+export type PersonalGroupDeleteAction = 'transfer' | 'delete';
+
+export class DeleteUserRequest {
+  @IsIn(['transfer', 'delete'])
+  personalGroupAction!: PersonalGroupDeleteAction;
 }
 
 export class UpdateProfileRequest {
@@ -125,6 +139,10 @@ export class UserResponse {
 
   @IsDate()
   updatedAt!: Date;
+
+  @IsOptional()
+  @IsDate()
+  disabledAt?: Date | null;
 
   @IsOptional()
   @IsDate()

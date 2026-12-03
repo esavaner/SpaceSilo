@@ -12,6 +12,7 @@ import {
   type CopyFileRequest,
   type CreateAlbumRequest,
   type CreateBackupRequest,
+  type CreateUserRequest,
   type CreateFileRequest,
   type CreateGroupRequest,
   type CreateFolderRequest,
@@ -47,6 +48,7 @@ import {
   type UpdateGroupMemberRequest,
   type UpdateNoteRequest,
   type UpdateProfileRequest,
+  type DeleteUserRequest,
   type UpdateUserRequest,
   type UserResponse,
   type UserSearchResponse,
@@ -57,7 +59,6 @@ export const endpoints = {
   auth: '/auth',
   login: '/auth/login',
   refresh: '/auth/refresh',
-  register: '/auth/register',
   logout: '/auth/logout',
   sessions: '/auth/sessions',
   users: '/users',
@@ -312,6 +313,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
 
   public readonly users = {
     findAll: () => this.get<UserResponse[]>(endpoints.users),
+    create: (dto: CreateUserRequest) => this.post<CreateUserRequest, UserResponse>(endpoints.users, dto),
     getMe: () => this.get<UserResponse>(`${endpoints.users}/me`),
     updateMe: (dto: UpdateProfileRequest) =>
       this.patch<UpdateProfileRequest, UserResponse>(`${endpoints.users}/me`, dto),
@@ -320,6 +322,8 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     findOne: (id: string) => this.get<UserResponse>(`${endpoints.users}/${id}`),
     update: (id: string, dto: UpdateUserRequest) =>
       this.patch<UpdateUserRequest, UserResponse>(`${endpoints.users}/${id}`, dto),
+    remove: (id: string, dto: DeleteUserRequest) =>
+      this.delete<DeleteUserRequest, UserResponse>(`${endpoints.users}/${id}`, dto),
     search: (query: string) => this.get<UserSearchResponse[]>(`${endpoints.users}/search/${encodeURIComponent(query)}`),
   };
 

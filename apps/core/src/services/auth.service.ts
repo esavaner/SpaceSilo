@@ -6,7 +6,6 @@ import {
   LoginRequest,
   RefreshRequest,
   RefreshResponse,
-  RegisterRequest,
   SessionResponse,
   TokenClaims,
   TokenPayload,
@@ -69,15 +68,9 @@ export class AuthService {
 
   async login(loginDto: LoginRequest, deviceLabel?: string): Promise<AuthResponse> {
     const user = await this.usersService.findByEmail(loginDto.email);
-    if (!user || !(await compare(loginDto.password, user.password))) {
+    if (!user || user.disabledAt || user.deletedAt || !(await compare(loginDto.password, user.password))) {
       throw Err.Unauthorized('api.auth.invalidCredentials');
     }
-
-    return this.createSession(user, deviceLabel);
-  }
-
-  async register(registerDto: RegisterRequest, deviceLabel?: string): Promise<AuthResponse> {
-    const user = await this.usersService.create(registerDto);
 
     return this.createSession(user, deviceLabel);
   }
@@ -103,7 +96,7 @@ export class AuthService {
       where: { id: payload.sid },
       include: { user: true },
     });
-    if (!session || session.userId !== payload.sub || session.user.deletedAt) {
+    if (!session || session.userId !== payload.sub || session.user.disabledAt || session.user.deletedAt) {
       throw Err.Unauthorized('api.auth.invalidRefreshToken');
     }
 

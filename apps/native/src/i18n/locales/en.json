@@ -278,6 +278,53 @@
         "retry": "Retry",
         "empty": "No active sessions"
       },
+      "users": {
+        "title": "Users",
+        "description": "Create and manage the accounts allowed to use this server.",
+        "serverDescription": "Manage accounts on {{server}}.",
+        "manage": "Manage users",
+        "back": "Back to server",
+        "accessDenied": "Only a server owner or admin can manage users.",
+        "loadFailed": "Could not load users.",
+        "empty": "No users found.",
+        "summary": "{{email}} · {{role}} · {{state}}",
+        "role": "Role",
+        "updated": "User updated",
+        "enabled": "User enabled",
+        "disabled": "User disabled",
+        "created": "User created",
+        "createFailed": "Could not create the user",
+        "updateFailed": "Could not update the user",
+        "deleted": "User deleted",
+        "deleteFailed": "Could not delete the user",
+        "roles": {
+          "owner": "Owner",
+          "admin": "Admin",
+          "user": "User"
+        },
+        "states": {
+          "active": "Active",
+          "disabled": "Disabled"
+        },
+        "create": {
+          "action": "Add user",
+          "title": "Add user",
+          "description": "Choose an initial temporary password and share it with the user. They can change it from their account settings.",
+          "name": "Name (optional)",
+          "password": "Temporary password",
+          "role": "Role"
+        },
+        "delete": {
+          "title": "Delete user",
+          "description": "Delete {{name}}? The account will be soft deleted and all active sessions will be revoked.",
+          "dataAction": "Personal group data",
+          "transfer": "Transfer it to this account",
+          "removeData": "Delete the data",
+          "transferHelp": "The personal group remains available to you as a regular group.",
+          "removeDataHelp": "The user's personal files, gallery items, albums, and notes will be permanently removed.",
+          "action": "Delete user"
+        }
+      },
       "state": {
         "connected": "Connected",
         "disabled": "Disabled",
@@ -915,10 +962,12 @@
       "thumbnailErr.NotFound": "Thumbnail not found"
     },
     "users": {
+      "accountStateChangeForbidden": "A user cannot change their own account state",
       "accessDenied": "You are not allowed to access or modify this user",
       "Err.NotFound": "User not found",
       "ownerDeleteForbidden": "The server owner account cannot be deleted",
       "ownerRoleForbidden": "The owner role cannot be assigned or changed",
+      "ownerStateChangeForbidden": "The server owner account state cannot be changed",
       "roleChangeForbidden": "Only the server owner can change user roles",
       "currentPasswordInvalid": "Current password is incorrect",
       "selfCredentialsFlowRequired": "Email and password must be changed through account settings"
