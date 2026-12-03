@@ -11,6 +11,7 @@ import { FileSortDropdown } from './dropdowns/FileSort.dropdown';
 import { FileFilterDropdown } from './dropdowns/FileFilter.dropdown';
 import { Checkbox, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { type FileListItem } from '@/hooks/useFileList';
+import { canEditGroup } from '@/hooks/useGroupList';
 import { ServerErrors } from './ServerErrors';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
@@ -132,6 +133,7 @@ export const FileList = () => {
     comparator,
     currentPath,
     groups,
+    includedGroups,
     items,
     handleClearSelection,
     handleItemClick,
@@ -172,7 +174,7 @@ export const FileList = () => {
         />
         <FileSortDropdown handleSort={handleSort} comparator={comparator} />
         <FileFilterDropdown />
-        <FileAddDropdown currentPath={currentPath} />
+        <FileAddDropdown currentPath={currentPath} disabled={!includedGroups.some(canEditGroup)} />
       </Toolbar>
       <List keyboardShouldPersistTaps="handled">
         <ListContent>
@@ -181,7 +183,9 @@ export const FileList = () => {
           {items.map((item) => {
             const itemKey = `${item.serverId}:${item.groupId}:${item.uri}`;
             const isSelected = selectedItems.find((i) => i.uri === item.uri);
-            const color = groups.find((group) => group.id === item.groupId)?.color;
+            const itemGroup = groups.find(
+              (group) => group.serverId === item.serverId && group.id === item.groupId
+            );
             return (
               <FileEntry key={itemKey} $selected={!!isSelected} $menuOpen={openMenu === itemKey}>
                 <FileTarget onPress={() => handleItemClick(item)} onLongPress={() => handleSelectItem(item)}>
@@ -206,10 +210,14 @@ export const FileList = () => {
                 </FileTarget>
 
                 {!hasSelectedItems && (
-                  <FileOptionsDropdown file={item} onOpenChange={(open) => setOpenMenu(open ? itemKey : null)} />
+                  <FileOptionsDropdown
+                    file={item}
+                    canEdit={Boolean(itemGroup && canEditGroup(itemGroup))}
+                    onOpenChange={(open) => setOpenMenu(open ? itemKey : null)}
+                  />
                 )}
 
-                <GroupMarker $color={color} pointerEvents="none" />
+                <GroupMarker $color={itemGroup?.color} pointerEvents="none" />
               </FileEntry>
             );
           })}

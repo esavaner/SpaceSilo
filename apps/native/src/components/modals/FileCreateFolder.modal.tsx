@@ -5,6 +5,7 @@ import * as yup from 'yup';
 import { useFileActions } from '@/hooks/useFileActions';
 import { useFilesContext } from '@/providers/FilesProvider';
 import { Button, Input, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
+import { canEditGroup } from '@/hooks/useGroupList';
 
 type FileCreateFolderModalProps = {
   currentPath?: string;
@@ -19,6 +20,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
   const { create, isPending } = useFileActions();
   const { closeModal } = useModal();
   const { includedGroups } = useFilesContext();
+  const targetGroup = includedGroups.find(canEditGroup);
   const schema = yup.object().shape({
     folder: yup.string().required(t('files.createFolder.validation.folderRequired')),
   });
@@ -35,13 +37,13 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
   });
 
   const onSubmit = (values: CreateFolderForm) => {
-    const targetGroup = includedGroups[0];
+    if (!targetGroup) return;
 
     create({
       newPath: currentPath,
       name: values.folder,
-      groupId: targetGroup?.id ?? '',
-      serverId: targetGroup?.serverId ?? '',
+      groupId: targetGroup.id,
+      serverId: targetGroup.serverId,
     });
   };
 
@@ -66,7 +68,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('common.actions.cancel')}
         </Button>
-        <Button onPress={handleSubmit(onSubmit)} loading={isPending}>
+        <Button onPress={handleSubmit(onSubmit)} loading={isPending} disabled={!targetGroup}>
           {t('files.createFolder.submit')}
         </Button>
       </ModalButtons>

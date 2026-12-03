@@ -15,6 +15,7 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { FileListItem } from '@/hooks/useFileList';
+import { canEditGroup } from '@/hooks/useGroupList';
 
 type Props = {
   path?: string;
@@ -44,11 +45,18 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const colors = useThemeColors();
-  const { currentPath, handleItemClick, handlePathClick, items } = useFileList({ path });
+  const { currentPath, groups, handleItemClick, handlePathClick, items } = useFileList({ path });
   const { copy, move, isPending } = useFileActions();
   const directoryItems = items.filter((item) => item.isDirectory);
+  const canEditSelection =
+    selectedItems.length > 0 &&
+    selectedItems.every((item) => {
+      const group = groups.find((candidate) => candidate.serverId === item.serverId && candidate.id === item.groupId);
+      return Boolean(group && canEditGroup(group));
+    });
 
   const handleMove = () => {
+    if (!canEditSelection) return;
     selectedItems.forEach((item) => {
       move({
         fileUri: item.uri,
@@ -61,6 +69,7 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
   };
 
   const handleCopy = () => {
+    if (!canEditSelection) return;
     // @TODO copy files between groups
     selectedItems.forEach((item) => {
       copy({
@@ -97,10 +106,10 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
         <Button onPress={closeModal} variant="secondary" disabled={isPending}>
           {t('common.actions.cancel')}
         </Button>
-        <Button onPress={handleCopy} disabled={isPending}>
+        <Button onPress={handleCopy} disabled={isPending || !canEditSelection}>
           {t('files.moveCopy.copyHere')}
         </Button>
-        <Button onPress={handleMove} disabled={isPending}>
+        <Button onPress={handleMove} disabled={isPending || !canEditSelection}>
           {t('files.moveCopy.moveHere')}
         </Button>
       </ModalButtons>

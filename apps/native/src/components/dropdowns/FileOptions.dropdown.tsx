@@ -11,6 +11,7 @@ import { type FileListItem } from '@/hooks/useFileList';
 
 type FileOptionsDropdownProps = {
   file: FileListItem;
+  canEdit: boolean;
   onOpenChange: (open: boolean) => void;
 };
 
@@ -18,7 +19,7 @@ const OptionsMenu = styled(DropdownMenu)`
   margin-left: auto;
 `;
 
-export const FileOptionsDropdown = ({ file, onOpenChange }: FileOptionsDropdownProps) => {
+export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptionsDropdownProps) => {
   const { t } = useTranslation();
   const { openModal } = useModal();
   const colors = useThemeColors();
@@ -31,21 +32,25 @@ export const FileOptionsDropdown = ({ file, onOpenChange }: FileOptionsDropdownP
       onPress: () => openModal(<FileInfoModal file={file} />),
     },
     { label: t('dropdown.share'), icon: <Icon.Share size={18} color={colors.text.default} />, onPress: () => {} },
-    {
-      label: t('dropdown.rename'),
-      icon: <Icon.PencilLine size={18} color={colors.text.default} />,
-      onPress: () => openModal(<FileRenameModal file={file} />),
-    },
-    {
-      label: `${t('dropdown.move')} / ${t('dropdown.copy')}`,
-      icon: <Icon.Copy size={18} color={colors.text.default} />,
-      onPress: () => openModal(<FileMoveCopyModal selectedItems={[file]} />),
-    },
-    {
-      label: t('dropdown.remove'),
-      icon: <Icon.Trash size={18} color={colors.text.default} />,
-      onPress: () => openModal(<FileRemoveModal files={[file]} />),
-    },
+    ...(canEdit
+      ? [
+          {
+            label: t('dropdown.rename'),
+            icon: <Icon.PencilLine size={18} color={colors.text.default} />,
+            onPress: () => openModal(<FileRenameModal file={file} />),
+          },
+          {
+            label: `${t('dropdown.move')} / ${t('dropdown.copy')}`,
+            icon: <Icon.Copy size={18} color={colors.text.default} />,
+            onPress: () => openModal(<FileMoveCopyModal selectedItems={[file]} />),
+          },
+          {
+            label: t('dropdown.remove'),
+            icon: <Icon.Trash size={18} color={colors.text.default} />,
+            onPress: () => openModal(<FileRemoveModal files={[file]} />),
+          },
+        ]
+      : []),
   ];
 
   return (

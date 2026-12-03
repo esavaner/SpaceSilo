@@ -12,6 +12,7 @@ import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
 import { Search } from '@/components/search';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
 import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { canEditGroup } from '@/hooks/useGroupList';
 
 const HeadingRow = styled.View`
   flex-direction: row;
@@ -68,8 +69,14 @@ export default function FilesPage() {
   const { width } = useWindowDimensions();
   const { clearSearch, query, results, searchFiles } = useFileSearch();
 
-  const { currentPath, handlePathClick, handleClearSelection, hasSelectedItems, selectedItems, setInitialPath } =
+  const { currentPath, groups, handlePathClick, handleClearSelection, hasSelectedItems, selectedItems, setInitialPath } =
     useFilesContext();
+  const canEditSelection =
+    selectedItems.length > 0 &&
+    selectedItems.every((item) => {
+      const group = groups.find((candidate) => candidate.serverId === item.serverId && candidate.id === item.groupId);
+      return Boolean(group && canEditGroup(group));
+    });
 
   useEffect(() => {
     if (path) {
@@ -131,6 +138,7 @@ export default function FilesPage() {
               onPress={() => openModal(<FileMoveCopyModal path={currentPath} selectedItems={selectedItems} />)}
               variant="tertiary"
               size="small"
+              disabled={!canEditSelection}
               accessibilityLabel={t('files.moveCopy.title')}
             >
               <Icon.Copy size={18} color={colors.text.brand} />
@@ -139,6 +147,7 @@ export default function FilesPage() {
               onPress={() => openModal(<FileRemoveModal files={selectedItems} />)}
               variant="tertiary"
               size="small"
+              disabled={!canEditSelection}
               accessibilityLabel={t('common.actions.remove')}
             >
               <Icon.Trash size={18} color={colors.text.danger} />

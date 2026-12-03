@@ -111,6 +111,18 @@ async function uploadGalleryFile(
   });
 }
 
+async function uploadFile(token: string, fields: Record<string, string>, fileName: string, content: string) {
+  const form = new FormData();
+  Object.entries(fields).forEach(([name, value]) => form.append(name, value));
+  form.append('file', new Blob([content], { type: 'text/plain' }), fileName);
+
+  return fetch(`${baseUrl}/api/files`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+  });
+}
+
 async function register(name: string): Promise<Account> {
   const response = await request('/auth/register', undefined, 'POST', {
     email: `${name}@example.test`,
@@ -317,19 +329,63 @@ describe('backend permissions', () => {
   });
 
   it('applies read, edit, admin, and owner levels to files', async () => {
+    if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
+    const sourceUri = 'permission-source.txt';
+    await writeFile(join(tempDir, 'files', groupId, sourceUri), 'readable data');
+
     const list = await request('/files/all', reader.accessToken, 'POST', { items: [{ groupId, path: '' }] });
     expect(list.status).toBe(201);
+    const search = await request('/files/search?query=permission-source.txt', reader.accessToken);
+    expect(search.status).toBe(200);
+    expect(await search.json()).toContainEqual(expect.objectContaining({ groupId, uri: sourceUri }));
+    const query = new URLSearchParams({ groupId, fileUri: sourceUri });
+    expect((await request(`/files/info?${query}`, reader.accessToken)).status).toBe(200);
+    const download = await request(`/files/download?${query}`, reader.accessToken);
+    expect(download.status).toBe(200);
+    expect(await download.text()).toBe('readable data');
+    expect((await request(`/files?${query}`, reader.accessToken)).status).toBe(200);
 
-    expect(
-      (
-        await request('/files/folder', reader.accessToken, 'POST', {
-          groupId,
-          newPath: '',
-          name: 'reader-folder',
-        })
-      ).status
-    ).toBe(403);
+    const expectForbidden = async (response: Response) => {
+      expect(response.status).toBe(403);
+      expect(await response.json()).toMatchObject({ message: 'api.groups.accessDenied' });
+    };
+    const forbiddenWrites = [
+      request('/files/folder', reader.accessToken, 'POST', {
+        groupId,
+        newPath: '',
+        name: 'reader-folder',
+      }),
+      uploadFile(reader.accessToken, { groupId, newPath: '', name: 'reader-upload' }, 'reader.txt', 'reader data'),
+      request('/files', reader.accessToken, 'PATCH', {
+        groupId,
+        fileUri: sourceUri,
+        newPath: 'reader-target',
+        name: 'moved.txt',
+      }),
+      request('/files', reader.accessToken, 'PATCH', {
+        groupId,
+        fileUri: sourceUri,
+        newPath: '',
+        name: 'renamed.txt',
+      }),
+      request('/files/copy', reader.accessToken, 'POST', {
+        groupId,
+        fileUri: sourceUri,
+        newPath: '',
+        name: 'copied.txt',
+      }),
+      request('/files', reader.accessToken, 'DELETE', { groupId, fileUri: sourceUri }),
+      request('/files/folder', outsider.accessToken, 'POST', {
+        groupId,
+        newPath: '',
+        name: 'outsider-folder',
+      }),
+    ];
+    for (const response of forbiddenWrites) {
+      await expectForbidden(await response);
+    }
+
     expect(
       (
         await request('/files/folder', editor.accessToken, 'POST', {
@@ -339,6 +395,55 @@ describe('backend permissions', () => {
         })
       ).status
     ).toBe(201);
+    const upload = await uploadFile(
+      editor.accessToken,
+      { groupId, newPath: 'editor-folder', name: 'upload' },
+      'source.txt',
+      'editor data'
+    );
+    expect(upload.status).toBe(201);
+    expect((await upload.json()) as { filePath: string }).toMatchObject({
+      filePath: 'editor-folder/upload/source.txt',
+    });
+    expect(
+      (
+        await request('/files', editor.accessToken, 'PATCH', {
+          groupId,
+          fileUri: 'editor-folder/upload/source.txt',
+          newPath: 'editor-folder',
+          name: 'moved.txt',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request('/files', editor.accessToken, 'PATCH', {
+          groupId,
+          fileUri: 'editor-folder/moved.txt',
+          newPath: 'editor-folder',
+          name: 'renamed.txt',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
+        await request('/files/copy', editor.accessToken, 'POST', {
+          groupId,
+          fileUri: 'editor-folder/renamed.txt',
+          newPath: 'editor-folder',
+          name: 'copied.txt',
+        })
+      ).status
+    ).toBe(201);
+    expect(
+      (
+        await request('/files', editor.accessToken, 'DELETE', {
+          groupId,
+          fileUri: 'editor-folder/copied.txt',
+        })
+      ).status
+    ).toBe(200);
+
     expect(
       (
         await request('/files/folder', groupAdmin.accessToken, 'POST', {
@@ -350,6 +455,14 @@ describe('backend permissions', () => {
     ).toBe(201);
     expect(
       (
+        await request('/files', groupAdmin.accessToken, 'DELETE', {
+          groupId,
+          fileUri: 'admin-folder',
+        })
+      ).status
+    ).toBe(200);
+    expect(
+      (
         await request('/files/folder', owner.accessToken, 'POST', {
           groupId,
           newPath: '',
@@ -357,23 +470,6 @@ describe('backend permissions', () => {
         })
       ).status
     ).toBe(201);
-
-    expect(
-      (
-        await request('/files', editor.accessToken, 'DELETE', {
-          groupId,
-          fileUri: 'admin-folder',
-        })
-      ).status
-    ).toBe(403);
-    expect(
-      (
-        await request('/files', groupAdmin.accessToken, 'DELETE', {
-          groupId,
-          fileUri: 'admin-folder',
-        })
-      ).status
-    ).toBe(200);
     expect(
       (
         await request('/files', owner.accessToken, 'DELETE', {
@@ -1384,15 +1480,6 @@ describe('backend permissions', () => {
     expect(copy.status).toBe(201);
     expect(await readFile(join(groupRoot, 'collision_copy_copy', 'nested', 'file.txt'), 'utf8')).toBe('group data');
     expect(await readFile(join(outside, 'file.txt'), 'utf8')).toBe('outside data');
-  });
-
-  it('rejects folder creation by a read-only member', async () => {
-    const response = await request('/files/folder', reader.accessToken, 'POST', {
-      groupId: 'shared-group',
-      newPath: '',
-      name: 'forbidden',
-    });
-    expect(response.status).toBe(403);
   });
 
   it('rejects edits to an owned note after write access is revoked', async () => {

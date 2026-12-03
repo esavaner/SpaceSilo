@@ -7,13 +7,14 @@ import { View } from 'react-native';
 
 type FileAddDropdownProps = {
   currentPath: string;
+  disabled: boolean;
 };
 
 const AddMenu = styled(DropdownMenu)`
   margin-left: auto;
 `;
 
-export const FileAddDropdown = ({ currentPath }: FileAddDropdownProps) => {
+export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps) => {
   const { t } = useTranslation();
   const { openModal } = useModal();
   const colors = useThemeColors();
@@ -31,6 +32,7 @@ export const FileAddDropdown = ({ currentPath }: FileAddDropdownProps) => {
       trigger={({ isOpen, toggle, menuId }) => (
         <Button
           size="small"
+          disabled={disabled}
           onPress={toggle}
           aria-haspopup="menu"
           aria-expanded={isOpen}

@@ -244,7 +244,7 @@ export class FilesService {
   }
 
   async remove(dto: RemoveFileRequest, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user, GroupAccess.admin);
+    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     const filePath = this.existingPath(dto.groupId, dto.fileUri);
 
     io(() => fsa.removeSync(filePath));
