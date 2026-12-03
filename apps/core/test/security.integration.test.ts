@@ -1482,7 +1482,7 @@ describe('backend permissions', () => {
     expect(await readFile(join(outside, 'file.txt'), 'utf8')).toBe('outside data');
   });
 
-  it('rejects edits to an owned note after write access is revoked', async () => {
+  it('rejects edits and deletes of an owned note after group access is removed', async () => {
     const formerEditor = await createAccount('former-editor');
     const added = await request('/groups/shared-group/add_member', owner.accessToken, 'PATCH', {
       userId: formerEditor.user.id,
@@ -1495,12 +1495,12 @@ describe('backend permissions', () => {
     });
     expect(note.status).toBe(201);
     const id = ((await note.json()) as { id: string }).id;
-    const downgraded = await request('/groups/shared-group/update_member', owner.accessToken, 'PATCH', {
+    const removed = await request('/groups/shared-group/remove_member', owner.accessToken, 'PATCH', {
       userId: formerEditor.user.id,
-      access: 'read',
     });
-    expect(downgraded.status).toBe(200);
+    expect(removed.status).toBe(200);
     expect((await request(`/notes/${id}`, formerEditor.accessToken, 'PATCH', { content: 'Changed' })).status).toBe(403);
+    expect((await request(`/notes/${id}`, formerEditor.accessToken, 'DELETE')).status).toBe(403);
   });
 
   it('rejects user listing for an ordinary user', async () => {

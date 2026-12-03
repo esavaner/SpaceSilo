@@ -8,7 +8,7 @@ import {
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
-import { GroupAccess, GroupAccessService } from './group-access.service';
+import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 
 const NOTE_RESPONSE_SELECT = {
   id: true,
@@ -49,7 +49,7 @@ export class NotesService {
   private async getNoteAccess(
     noteId: string,
     user: TokenPayload,
-    access: typeof GroupAccess.read | typeof GroupAccess.edit = GroupAccess.read
+    access: GroupAccessRequirement = GroupAccess.read
   ): Promise<NoteRecord> {
     const note = await this.prisma.note.findUnique({
       where: { id: noteId },
@@ -124,7 +124,7 @@ export class NotesService {
   }
 
   async remove(id: string, user: TokenPayload): Promise<NoteResponse> {
-    await this.groupAccess.assert(user, (await this.getNoteAccess(id, user)).groupId, GroupAccess.admin);
+    await this.getNoteAccess(id, user, GroupAccess.admin);
 
     return this.prisma.note.delete({
       where: { id },
