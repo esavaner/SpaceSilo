@@ -494,6 +494,9 @@
         "edit": "Edit",
         "read": "Read"
       },
+      "noSearchResults": "No users found",
+      "search": "Search users",
+      "searchPlaceholder": "Search users",
       "title": "Add members"
     },
     "removeModal": {

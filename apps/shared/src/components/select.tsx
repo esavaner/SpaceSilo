@@ -118,6 +118,7 @@ export type SelectProps = Omit<InputProps, 'onChange' | 'onBlur' | 'value' | 'de
   onValuesChange?: (values: string[]) => void;
   onOptionChange?: (option: SelectOption) => void;
   onOptionsChange?: (options: SelectOption[]) => void;
+  onSearchChange?: (query: string) => void;
   containerStyle?: ViewProps['style'];
 };
 
@@ -146,6 +147,7 @@ export const Select = forwardRef<View, SelectProps>(
       onValuesChange,
       onOptionChange,
       onOptionsChange,
+      onSearchChange,
       containerStyle,
       ...rest
     },
@@ -194,6 +196,7 @@ export const Select = forwardRef<View, SelectProps>(
         style={containerStyle}
         onClose={() => {
           setSearch('');
+          onSearchChange?.('');
           onBlur?.();
         }}
         trigger={({ isOpen, toggle, menuId }) => (
@@ -317,7 +320,10 @@ export const Select = forwardRef<View, SelectProps>(
                   label={searchPlaceholder}
                   placeholder={searchPlaceholder}
                   value={search}
-                  onChangeText={setSearch}
+                  onChangeText={(query) => {
+                    setSearch(query);
+                    onSearchChange?.(query);
+                  }}
                   inputMode="search"
                   autoFocus={!isMobile}
                 />

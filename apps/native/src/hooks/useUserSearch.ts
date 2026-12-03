@@ -3,43 +3,35 @@ import { useState } from 'react';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type UserSearchResponse } from '@repo/shared/common';
 
-type UserSearchQueryResult = {
-  data: UserSearchResponse[];
-};
-
 export const useUserSearch = (serverId?: string) => {
   const [query, setQuery] = useState('');
   const { allServers, servers } = useServerContext();
 
   const server =
     (serverId ? allServers.find((item) => item.id === serverId) : undefined) ?? servers[0] ?? allServers[0];
+  const normalizedQuery = query.trim();
 
-  const { data, isLoading } = useQuery<UserSearchQueryResult>({
-    queryKey: ['users', server?.id, query],
+  const { data, error, isLoading } = useQuery<UserSearchResponse[]>({
+    queryKey: ['users', server?.id, normalizedQuery],
     queryFn: async () => {
-      if (!server || query.length === 0) {
-        return { data: [] };
+      if (!server || normalizedQuery.length === 0) {
+        return [];
       }
 
-      const results = await server.client.users.search(query);
-      return { data: results };
+      return server.client.users.search(normalizedQuery);
     },
-    enabled: query.length > 0 && Boolean(server),
+    enabled: normalizedQuery.length > 0 && Boolean(server),
   });
 
   const searchUsers = (text: string) => {
     setQuery(text);
   };
 
-  const resetSearch = () => {
-    setQuery('');
-  };
-
   return {
     isSearchLoading: isLoading,
     query,
-    resetSearch,
-    results: query.length > 0 ? data?.data || [] : [],
+    searchError: error,
+    results: normalizedQuery.length > 0 ? (data ?? []) : [],
     searchUsers,
   };
 };

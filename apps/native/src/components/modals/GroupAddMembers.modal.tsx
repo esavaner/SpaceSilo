@@ -3,9 +3,7 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import {
   Button,
-  DropdownOption,
   Icon,
-  Input,
   ListRow,
   Modal,
   ModalButtons,
@@ -16,13 +14,13 @@ import {
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
-import { type AddGroupMemberRequest, type GroupResponse, type UserResponse } from '@repo/shared/common';
+import { type AddGroupMemberRequest, type GroupResponse, type UserSearchResponse } from '@repo/shared/common';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useUserSearch } from '@/hooks/useUserSearch';
 
 type AccessLevel = NonNullable<AddGroupMemberRequest['access']>;
-type SearchUserResult = Pick<UserResponse, 'id' | 'email' | 'name'>;
+type SearchUserResult = UserSearchResponse;
 type ExistingGroupMember = NonNullable<GroupResponse['members']>[number] & { user?: SearchUserResult };
 type GroupWithMembers = Omit<GroupResponse, 'members'> & {
   members?: ExistingGroupMember[];
@@ -48,16 +46,12 @@ const AccessField = styled.View`
   width: 130px;
 `;
 
-const ResultDetails = styled.View`
-  flex: 1;
-`;
-
 export const GroupAddMembersModal = ({ group }: Props) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const colors = useThemeColors();
   const { addMembers, isPending } = useGroupActions();
-  const { query, resetSearch, results, searchUsers } = useUserSearch(group.serverId);
+  const { query, results, isSearchLoading, searchError, searchUsers } = useUserSearch(group.serverId);
   const existingMembers = group.members ?? [];
   const [selectedMembers, setSelectedMembers] = useState<SelectedUser[]>([]);
   const accessOptions = [
@@ -67,11 +61,16 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   ] as const satisfies { label: string; value: AccessLevel }[];
 
   const handleSelect = (user: SearchUserResult) => {
-    setSelectedMembers((current) => [...current, { ...user, userId: user.id, access: 'read' }]);
-    resetSearch();
+    setSelectedMembers((current) =>
+      current.some((member) => member.id === user.id)
+        ? current
+        : [...current, { ...user, userId: user.id, access: 'edit' }]
+    );
   };
 
   const handleSubmit = () => {
+    if (selectedMembers.length === 0) return;
+
     addMembers({
       id: group.id,
       serverId: group.serverId,
@@ -79,11 +78,16 @@ export const GroupAddMembersModal = ({ group }: Props) => {
     });
   };
 
-  const options = results.filter(
+  const availableUsers = results.filter(
     (user) =>
+      user.id !== group.ownerId &&
       !selectedMembers.some((member) => member.id === user.id) &&
       !existingMembers.some((member) => member.userId === user.id)
   );
+  const options = availableUsers.map((user) => ({
+    label: user.name ? `${user.name} (${user.email})` : user.email,
+    value: user.id,
+  }));
 
   return (
     <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('groups.membersModal.title')}>
@@ -93,7 +97,8 @@ export const GroupAddMembersModal = ({ group }: Props) => {
         <ListRow
           key={member.id}
           bordered={false}
-          title={<MemberName>{member.name}</MemberName>}
+          title={<MemberName>{member.name ?? member.email}</MemberName>}
+          description={member.name ? member.email : undefined}
           trailing={
             <MemberActions>
               <AccessField>
@@ -103,6 +108,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
                   closeLabel={t('common.actions.close')}
                   value={member.access}
                   options={accessOptions}
+                  disabled={isPending}
                   onOptionChange={(option) => {
                     const access = accessOptions.find((item) => item.value === option.value);
                     if (access) {
@@ -116,35 +122,46 @@ export const GroupAddMembersModal = ({ group }: Props) => {
               <Button
                 variant="tertiary"
                 size="small"
-                accessibilityLabel={t('groups.details.removeMember', { name: member.name })}
+                disabled={isPending}
+                accessibilityLabel={t('groups.details.removeMember', { name: member.name ?? member.email })}
                 onPress={() => setSelectedMembers((current) => current.filter((item) => item.id !== member.id))}
               >
-                <Icon.X size={18} color={colors.text.brand} aria-hidden />
+                <Icon.X size={18} color={isPending ? colors.text.disabled : colors.text.brand} aria-hidden />
               </Button>
             </MemberActions>
           }
         />
       ))}
-      <Input hideLabel label={t('common.labels.search')} value={query} onChangeText={searchUsers} />
-      {options.map((user) => (
-        <DropdownOption
-          key={user.id}
-          role="button"
-          accessibilityLabel={`${user.name}, ${user.email}`}
-          onPress={() => handleSelect(user)}
-        >
-          <Icon.Users size={20} color={colors.text.default} aria-hidden />
-          <ResultDetails>
-            <Text.M>{user.name}</Text.M>
-            <Text.S color={theme.colors.text.secondary}>{user.email}</Text.S>
-          </ResultDetails>
-        </DropdownOption>
-      ))}
+      <Select
+        hideLabel
+        label={t('groups.membersModal.search')}
+        placeholder={t('groups.membersModal.searchPlaceholder')}
+        searchable
+        searchPlaceholder={t('groups.membersModal.searchPlaceholder')}
+        noOptionsLabel={
+          searchError
+            ? t('common.messages.genericError')
+            : isSearchLoading
+              ? t('common.status.loading')
+              : query.trim()
+                ? t('groups.membersModal.noSearchResults')
+                : t('groups.membersModal.searchPlaceholder')
+        }
+        closeLabel={t('common.actions.close')}
+        value=""
+        options={options}
+        disabled={isPending}
+        onSearchChange={searchUsers}
+        onOptionChange={(option) => {
+          const user = availableUsers.find((item) => item.id === option.value);
+          if (user) handleSelect(user);
+        }}
+      />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('common.actions.cancel')}
         </Button>
-        <Button onPress={handleSubmit} loading={isPending}>
+        <Button onPress={handleSubmit} loading={isPending} disabled={selectedMembers.length === 0 || isPending}>
           {t('common.actions.add')}
         </Button>
       </ModalButtons>

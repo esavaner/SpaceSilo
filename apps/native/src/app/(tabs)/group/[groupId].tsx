@@ -21,7 +21,12 @@ import { GroupRemoveModal } from '@/components/modals/GroupRemove.modal';
 import { BaseLayout } from '@/components/base-layout';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { useServerContext } from '@/providers/ServerProvider';
-import { type AddGroupMemberRequest, type GroupResponse, type UserResponse } from '@repo/shared/common';
+import {
+  type AddGroupMemberRequest,
+  GroupAccessLevel,
+  type GroupResponse,
+  type UserResponse,
+} from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
 
 type AccessLevel = NonNullable<AddGroupMemberRequest['access']>;
@@ -192,8 +197,15 @@ export default function SingleGroupPage() {
   });
 
   const currentServer = getServerById(group?.serverId ?? serverId);
-  const currentUserId = currentServer?.client.account?.id;
+  const currentAccount = currentServer?.client.account;
+  const currentUserId = currentAccount?.id;
   const isOwner = Boolean(group && currentUserId && group.ownerId === currentUserId);
+  const canManageGroup = isOwner || currentAccount?.role === 'owner' || currentAccount?.role === 'admin';
+  const canAdminGroup =
+    canManageGroup ||
+    Boolean(
+      group?.members.some((member) => member.userId === currentUserId && member.access === GroupAccessLevel.admin)
+    );
 
   const handleAccessChange = (member: GroupMemberWithUser, access: AccessLevel) => {
     if (!group) {
@@ -271,23 +283,29 @@ export default function SingleGroupPage() {
           </Chip>
         </Row>
 
-        {isOwner ? (
+        {canAdminGroup ? (
           <Row>
             <Button onPress={() => openModal(<GroupAddMembersModal group={group} />)}>
               <Icon.Plus size={18} color={colors.text.inverted} aria-hidden />
               {t('groups.membersModal.title')}
             </Button>
-            <Button variant="secondary" onPress={() => openModal(<GroupEditModal group={group} />)}>
-              <Icon.PenLine size={18} color={colors.text.default} aria-hidden />
-              {t('groups.details.editGroup')}
-            </Button>
-            <Button
-              variant="destructive"
-              onPress={() => openModal(<GroupRemoveModal group={group} onRemoved={() => router.replace('/groups')} />)}
-            >
-              <Icon.Trash size={18} color={colors.text.inverted} aria-hidden />
-              {t('groups.details.removeGroup')}
-            </Button>
+            {canManageGroup ? (
+              <>
+                <Button variant="secondary" onPress={() => openModal(<GroupEditModal group={group} />)}>
+                  <Icon.PenLine size={18} color={colors.text.default} aria-hidden />
+                  {t('groups.details.editGroup')}
+                </Button>
+                <Button
+                  variant="destructive"
+                  onPress={() =>
+                    openModal(<GroupRemoveModal group={group} onRemoved={() => router.replace('/groups')} />)
+                  }
+                >
+                  <Icon.Trash size={18} color={colors.text.inverted} aria-hidden />
+                  {t('groups.details.removeGroup')}
+                </Button>
+              </>
+            ) : null}
           </Row>
         ) : null}
       </Card>
@@ -318,7 +336,7 @@ export default function SingleGroupPage() {
                   }
                   description={member.user.email}
                   trailing={
-                    isOwner && !memberIsOwner ? (
+                    canAdminGroup && !memberIsOwner ? (
                       <Row>
                         <AccessSelect value={member.access} onChange={(value) => handleAccessChange(member, value)} />
                         <Button
