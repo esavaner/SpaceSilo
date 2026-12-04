@@ -759,6 +759,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           <GalleryAddToAlbumModal
             server={selectedServer}
             groupId={selectedGroup.id}
+            groupName={selectedGroup.name}
             selectedPhotos={selectedPhotos}
             onAdded={() => {
               setSelectedItemMap({});
