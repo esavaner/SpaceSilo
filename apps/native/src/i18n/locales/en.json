@@ -629,7 +629,7 @@
       "deselectAlbum": "Deselect album {{name}}"
     },
     "selectionCount": "{{itemCount}} selected",
-    "mixedSelectionReason": "Bulk actions are not available for selections containing albums yet.",
+    "mixedSelectionReason": "Selected albums stay unchanged; inside an album, only Remove from album can change a mixed selection.",
     "selected": "Selected",
     "singleServerRequired": "Album actions require items from a single server.",
     "singleGroupRequired": "Select writable items from a single group to use album actions.",
@@ -645,6 +645,7 @@
       "newAlbum": "New album",
       "newSubalbum": "New subalbum",
       "renameAlbum": "Rename album",
+      "removeFromAlbum": "Remove from album",
       "restoreAlbum": "Restore album",
       "restoreAll": "Restore all",
       "restoreSelected": "Restore selected",
@@ -719,7 +720,9 @@
       "deleteAllMessage": "Permanently delete trashed photos in included groups where you have delete access? This cannot be undone.",
       "deleteAllTitle": "Delete everything permanently",
       "deletePermanentMessage": "Permanently delete {{photoCount}}? This cannot be undone.",
-      "deletePermanentTitle": "Delete permanently"
+      "deletePermanentTitle": "Delete permanently",
+      "removeFromAlbumMessage": "Remove {{photoCount}} from {{albumName}}? The photos will remain in the library.",
+      "removeFromAlbumTitle": "Remove from album"
     },
     "toasts": {
       "addToAlbumSuccess": "Photos added to album",
@@ -740,6 +743,8 @@
       "moveAlbumSuccess": "Moved {{name}}",
       "renameAlbumFailure": "Failed to rename album",
       "renameAlbumSuccess": "Renamed album to {{name}}",
+      "removeFromAlbumFailure": "Failed to remove photos from album on {{serverCount}}",
+      "removeFromAlbumSuccess": "Removed {{photoCount}} from album",
       "restoreAlbumFailure": "Failed to restore album",
       "restoreAlbumSuccess": "Restored {{name}}",
       "restoreFailure": "Failed to restore photos on {{serverCount}}",

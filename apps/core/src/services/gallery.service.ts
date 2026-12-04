@@ -916,9 +916,9 @@ export class GalleryService {
       );
     }
 
-    if (query.parentAlbumId && !isTrashView) {
-      await this.albumService.findOne(query.parentAlbumId, user);
-    }
+    const parentAlbum =
+      query.parentAlbumId && !isTrashView ? await this.albumService.findOne(query.parentAlbumId, user) : null;
+    const parentAlbumPhotoIds = new Set(parentAlbum?.photoIds ?? []);
 
     const descendantAlbumIds =
       query.parentAlbumId && !isTrashView ? await this.albumService.findDescendantIds(query.parentAlbumId, user) : [];
@@ -998,9 +998,10 @@ export class GalleryService {
 
     await this.mediaService.repairCapturedAtForPhotos(photos);
 
-    const photoItems = photos.map((photo) =>
-      this.mediaService.toGalleryImageResponse({ ...photo, capturedAt: resolveCapturedAt(photo) })
-    );
+    const photoItems = photos.map((photo) => ({
+      ...this.mediaService.toGalleryImageResponse({ ...photo, capturedAt: resolveCapturedAt(photo) }),
+      ...(parentAlbum && parentAlbumPhotoIds.has(photo.id) ? { parentAlbumId: parentAlbum.id } : {}),
+    }));
 
     const albumItems = albums.map((album) => this.albumService.toGalleryItemResponse(album));
     const pagedItems = photoItems

@@ -104,7 +104,7 @@ type GalleryLightboxItem = {
   mediaId: string;
 };
 
-type SelectedPhotoAction = 'trash' | 'restore' | 'delete-permanently';
+type SelectedPhotoAction = 'trash' | 'restore' | 'delete-permanently' | 'remove-from-album';
 
 type AllTrashAction = 'restore-all' | 'delete-all';
 
@@ -260,6 +260,24 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       run: (server, photoIds) => server.client.photo.restoreMany({ photoIds }),
       success: (count) => t('gallery.toasts.restoreSuccess', { photoCount: formatPhotoCount(count) }),
       failure: (count) => t('gallery.toasts.restoreFailure', { serverCount: formatServerCount(count) }),
+    },
+    'remove-from-album': {
+      run: async (server, photoIds) => {
+        if (!currentAlbum) {
+          throw new Error(t('gallery.errors.noActiveServers'));
+        }
+        await server.client.album.removePhotos(currentAlbum.id, { photoIds });
+        return { count: photoIds.length };
+      },
+      success: (count) => t('gallery.toasts.removeFromAlbumSuccess', { photoCount: formatPhotoCount(count) }),
+      failure: (count) => t('gallery.toasts.removeFromAlbumFailure', { serverCount: formatServerCount(count) }),
+      confirm: (count) => ({
+        title: t('gallery.confirmations.removeFromAlbumTitle'),
+        message: t('gallery.confirmations.removeFromAlbumMessage', {
+          photoCount: formatPhotoCount(count),
+          albumName: currentAlbum?.name ?? '',
+        }),
+      }),
     },
     'delete-permanently': {
       run: (server, photoIds) => server.client.photo.removeManyPermanently({ photoIds }),
@@ -419,10 +437,22 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const currentAlbumGroup = currentAlbum
     ? groups.find((group) => group.serverId === currentAlbum.serverId && group.id === currentAlbum.groupId)
     : null;
+  const selectedCurrentAlbumPhotos = currentAlbum
+    ? selectedPhotos.filter((photo) => photo.parentAlbumId === currentAlbum.id)
+    : [];
   const canCreateAlbum = currentAlbum
     ? Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup))
     : writableGroups.length > 0;
   const canEditAlbum = Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup));
+  const canRemoveFromAlbum = Boolean(
+    currentAlbum &&
+      currentAlbumGroup &&
+      canEditGroup(currentAlbumGroup) &&
+      selectedCurrentAlbumPhotos.length > 0 &&
+      selectedCurrentAlbumPhotos.every(
+        (photo) => photo.serverId === currentAlbum.serverId && photo.groupId === currentAlbum.groupId
+      )
+  );
   const isSelectionMode = selectedItems.length > 0;
   const galleryGroups = groupGalleryItems(galleryItems, effectiveGroupBy, groupFormatters);
   const lightboxImages: GalleryLightboxItem[] = photos
@@ -683,28 +713,42 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   };
 
   const handleSelectedPhotoAction = (action: SelectedPhotoAction) => {
-    if (hasAlbumSelection) {
-      toast.error(mixedSelectionReason);
-      return;
-    }
-    if (selectedPhotos.length === 0) {
-      return;
-    }
-    if (action === 'delete-permanently' ? !canAdminSelection : !canEditSelection) {
-      toast.error(t('gallery.singleGroupRequired'));
-      return;
+    if (action === 'remove-from-album') {
+      if (!currentAlbum || selectedPhotos.length === 0) {
+        return;
+      }
+      if (!canRemoveFromAlbum) {
+        toast.error(t('gallery.singleGroupRequired'));
+        return;
+      }
+    } else {
+      if (hasAlbumSelection) {
+        toast.error(mixedSelectionReason);
+        return;
+      }
+      if (selectedPhotos.length === 0) {
+        return;
+      }
+      if (action === 'delete-permanently' ? !canAdminSelection : !canEditSelection) {
+        toast.error(t('gallery.singleGroupRequired'));
+        return;
+      }
     }
 
     const config = selectedActions[action];
+    const photosForAction = action === 'remove-from-album' ? selectedCurrentAlbumPhotos : selectedPhotos;
+    const photoIdsByServer = new Map<string, string[]>();
+    for (const photo of photosForAction) {
+      photoIdsByServer.set(photo.serverId, [...(photoIdsByServer.get(photo.serverId) ?? []), photo.id]);
+    }
 
     return runServerTasks({
       action,
-      tasks: selectedPhotoGroups.map(({ server, photoIds }) => ({
-        serverId: server.id,
-        photoIds,
-        run: () => config.run(server, photoIds),
-      })),
-      confirm: config.confirm?.(selectedPhotos.length),
+      tasks: selectedPhotoGroups.flatMap(({ server }) => {
+        const photoIds = photoIdsByServer.get(server.id) ?? [];
+        return photoIds.length ? [{ serverId: server.id, photoIds, run: () => config.run(server, photoIds) }] : [];
+      }),
+      confirm: config.confirm?.(photosForAction.length),
       messages: config,
       onSuccess: (successful) => {
         const successfulKeys = new Set(
@@ -956,6 +1000,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       hasAlbumSelection={hasAlbumSelection}
       mixedSelectionReason={mixedSelectionReason}
       hasSelectedGroup={Boolean(selectedGroup)}
+      showRemoveFromAlbum={Boolean(currentAlbum && selectedPhotos.length > 0)}
+      canRemoveFromAlbum={canRemoveFromAlbum}
       canEditSelection={canEditSelection}
       canAdminSelection={canAdminSelection}
       canUpload={writableGroups.length > 0}
@@ -974,6 +1020,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       onUpload={handleUploadButtonPress}
       onClearSelection={handleClearSelection}
       onAddToAlbum={handleOpenAddToAlbumModal}
+      onRemoveFromAlbum={() => void handleSelectedPhotoAction('remove-from-album')}
       onTrashSelected={() => void handleSelectedPhotoAction('trash')}
       onRestoreSelected={() => void handleSelectedPhotoAction('restore')}
       onDeleteSelectedPermanently={() => void handleSelectedPhotoAction('delete-permanently')}

@@ -10,6 +10,7 @@ import {
   type FindAlbumsRequest,
   type GalleryImageResponse,
   type Prisma,
+  type RemovePhotosFromAlbumRequest,
   type SearchAlbumsRequest,
   type TokenPayload,
   type UpdateAlbumRequest,
@@ -416,6 +417,31 @@ export class AlbumService {
       await this.prisma.album.update({
         where: { id: album.id },
         data: { media: { connect: connectIds(photoIds) } },
+      });
+
+      await this.refreshAlbumCapturedAtCascade(album.id);
+    }
+
+    return this.findOne(album.id, user);
+  }
+
+  async removePhotos(id: string, dto: RemovePhotosFromAlbumRequest, user: TokenPayload) {
+    const album = await this.findAccessibleAlbumOrThrow(id, user, GroupAccess.edit);
+    const photoIds = uniqueIds(dto.photoIds);
+    await this.ensureEditablePhotos(photoIds, user, album.groupId);
+    const connectedPhotoIds = photoIds.length
+      ? (
+          await this.prisma.album.findUniqueOrThrow({
+            where: { id: album.id },
+            select: { media: { where: { id: { in: photoIds } }, select: { id: true } } },
+          })
+        ).media.map((photo) => photo.id)
+      : [];
+
+    if (connectedPhotoIds.length) {
+      await this.prisma.album.update({
+        where: { id: album.id },
+        data: { media: { disconnect: connectIds(connectedPhotoIds) } },
       });
 
       await this.refreshAlbumCapturedAtCascade(album.id);

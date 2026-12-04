@@ -5,6 +5,7 @@ import {
   CreateAlbumRequest,
   DeleteAlbumRequest,
   FindAlbumsRequest,
+  RemovePhotosFromAlbumRequest,
   SearchAlbumsRequest,
   type TokenPayload,
   UpdateAlbumRequest,
@@ -23,6 +24,15 @@ export class AlbumController {
   @Post(':id/photos')
   addPhotos(@Param('id') id: string, @Body() dto: AddPhotosToAlbumRequest, @User() user: TokenPayload) {
     return this.albumService.addPhotos(id, dto, user);
+  }
+
+  @Delete(':id/photos')
+  removePhotos(
+    @Param('id') id: string,
+    @Body() dto: RemovePhotosFromAlbumRequest,
+    @User() user: TokenPayload
+  ) {
+    return this.albumService.removePhotos(id, dto, user);
   }
 
   @Get()

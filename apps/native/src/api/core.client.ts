@@ -41,6 +41,7 @@ import {
   type RefreshResponse,
   type RemoveGroupMemberRequest,
   type RemoveFileRequest,
+  type RemovePhotosFromAlbumRequest,
   type SearchFilesRequest,
   type SessionResponse,
   type CreateNoteRequest,
@@ -377,6 +378,11 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     findOne: (id: string) => this.get<AlbumResponse>(`${endpoints.album}/${id}`),
     addPhotos: (id: string, dto: AddPhotosToAlbumRequest) =>
       this.post<AddPhotosToAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}/photos`, dto),
+    removePhotos: (id: string, dto: RemovePhotosFromAlbumRequest) =>
+      this.delete<RemovePhotosFromAlbumRequest, AlbumResponse>(
+        `${endpoints.album}/${encodeURIComponent(id)}/photos`,
+        dto
+      ),
     update: (id: string, dto: UpdateAlbumRequest) =>
       this.patch<UpdateAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}`, dto),
     restore: (id: string) => this.patch<undefined, AlbumResponse>(`${endpoints.album}/${id}/restore`),

@@ -118,6 +118,7 @@ export class GalleryImageResponse {
   @IsDate()
   createdAt!: Date;
 
+  // For a photo, set only when it is directly in the requested parent album.
   @IsOptional()
   @IsString()
   parentAlbumId?: string | null;

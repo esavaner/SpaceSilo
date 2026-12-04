@@ -44,6 +44,12 @@ export class AddPhotosToAlbumRequest {
   photoIds!: string[];
 }
 
+export class RemovePhotosFromAlbumRequest {
+  @IsArray()
+  @IsString({ each: true })
+  photoIds!: string[];
+}
+
 export class DeleteAlbumRequest {
   @IsIn(albumChildDeletionActions)
   childAction!: AlbumChildDeletionAction;

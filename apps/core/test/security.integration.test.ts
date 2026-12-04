@@ -1094,6 +1094,228 @@ describe('backend permissions', () => {
     expect(mismatched.status).toBe(400);
   });
 
+  it('removes only requested album membership and refreshes album metadata', async () => {
+    const personalGroup = await prisma!.group.findFirstOrThrow({
+      where: { ownerId: owner.user.id, personal: true },
+      select: { id: true },
+    });
+    const newestDate = new Date('2025-05-10T12:00:00.000Z');
+    const olderDate = new Date('2024-02-10T12:00:00.000Z');
+    const removedPhoto = await prisma!.media.create({
+      data: {
+        url: '',
+        path: 'shared-group/spa89-newest.jpg',
+        thumbnailPath: 'shared-group/spa89-newest.jpg',
+        hash: 'spa89-newest-hash',
+        stemKey: 'spa89-newest',
+        capturedAt: newestDate,
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+        files: {
+          create: [
+            {
+              originalName: 'spa89-newest.jpg',
+              path: 'shared-group/spa89-newest.jpg',
+              hash: 'spa89-newest-main',
+              size: 1,
+              displayable: true,
+            },
+            {
+              originalName: 'spa89-newest.xmp',
+              path: 'shared-group/spa89-newest.xmp',
+              hash: 'spa89-newest-sidecar',
+              size: 1,
+              displayable: false,
+            },
+          ],
+        },
+      },
+      include: { files: { select: { id: true } } },
+    });
+    const retainedPhoto = await prisma!.media.create({
+      data: {
+        url: '',
+        path: 'shared-group/spa89-retained.jpg',
+        thumbnailPath: 'shared-group/spa89-retained.jpg',
+        hash: 'spa89-retained-hash',
+        stemKey: 'spa89-retained',
+        capturedAt: olderDate,
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+      },
+    });
+    const personalPhoto = await prisma!.media.create({
+      data: {
+        url: '',
+        path: `${personalGroup.id}/spa89-private.jpg`,
+        hash: 'spa89-private-hash',
+        stemKey: 'spa89-private',
+        capturedAt: olderDate,
+        ownerId: owner.user.id,
+        groupId: personalGroup.id,
+      },
+    });
+    const parentAlbum = await prisma!.album.create({
+      data: {
+        name: 'SPA-89 parent',
+        capturedAt: newestDate,
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+      },
+    });
+    const targetAlbum = await prisma!.album.create({
+      data: {
+        name: 'SPA-89 target',
+        capturedAt: newestDate,
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+        parentId: parentAlbum.id,
+        media: { connect: [{ id: removedPhoto.id }, { id: retainedPhoto.id }] },
+      },
+    });
+    const otherAlbum = await prisma!.album.create({
+      data: {
+        name: 'SPA-89 other membership',
+        capturedAt: newestDate,
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+        media: { connect: { id: removedPhoto.id } },
+      },
+    });
+
+    try {
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}/photos`, reader.accessToken, 'DELETE', {
+            photoIds: [removedPhoto.id],
+          })
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}/photos`, outsider.accessToken, 'DELETE', {
+            photoIds: [removedPhoto.id],
+          })
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
+            photoIds: [personalPhoto.id],
+          })
+        ).status
+      ).toBe(400);
+
+      const missing = await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
+        photoIds: [removedPhoto.id, 'missing-photo'],
+      });
+      expect(missing.status).toBe(400);
+      expect(
+        (
+          await prisma!.album.findUniqueOrThrow({
+            where: { id: targetAlbum.id },
+            select: { media: { select: { id: true } } },
+          })
+        ).media
+      ).toHaveLength(2);
+
+      const flattenedResponse = await request(
+        `/gallery?parentAlbumId=${parentAlbum.id}&viewMode=photos-only`,
+        reader.accessToken
+      );
+      expect(flattenedResponse.status).toBe(200);
+      const flattened = (await flattenedResponse.json()) as {
+        items: { id: string; parentAlbumId?: string | null }[];
+      };
+      expect(flattened.items.find(({ id }) => id === removedPhoto.id)?.parentAlbumId).toBeUndefined();
+
+      const directResponse = await request(
+        `/gallery?parentAlbumId=${targetAlbum.id}&viewMode=photos-only`,
+        reader.accessToken
+      );
+      expect(directResponse.status).toBe(200);
+      const direct = (await directResponse.json()) as {
+        items: { id: string; parentAlbumId?: string | null }[];
+      };
+      expect(direct.items.find(({ id }) => id === removedPhoto.id)?.parentAlbumId).toBe(targetAlbum.id);
+
+      const removed = await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
+        photoIds: [removedPhoto.id, removedPhoto.id],
+      });
+      expect(removed.status).toBe(200);
+      const removedBody = (await removed.json()) as { updatedAt: string; photoIds: string[]; photoCount: number };
+      expect(removedBody).toMatchObject({
+        id: targetAlbum.id,
+        photoIds: [retainedPhoto.id],
+        photoCount: 1,
+      });
+
+      const repeated = await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
+        photoIds: [removedPhoto.id],
+      });
+      expect(repeated.status).toBe(200);
+      expect(await repeated.json()).toMatchObject({
+        updatedAt: removedBody.updatedAt,
+        photoIds: [retainedPhoto.id],
+        photoCount: 1,
+      });
+
+      const updatedTarget = await prisma!.album.findUniqueOrThrow({
+        where: { id: targetAlbum.id },
+        include: { media: { select: { id: true } } },
+      });
+      const updatedParent = await prisma!.album.findUniqueOrThrow({ where: { id: parentAlbum.id } });
+      const preservedOtherAlbum = await prisma!.album.findUniqueOrThrow({
+        where: { id: otherAlbum.id },
+        include: { media: { select: { id: true } } },
+      });
+      const preservedPhoto = await prisma!.media.findUniqueOrThrow({
+        where: { id: removedPhoto.id },
+        include: { files: { select: { id: true } } },
+      });
+
+      expect(updatedTarget.media).toEqual([{ id: retainedPhoto.id }]);
+      expect(updatedTarget.capturedAt?.toISOString()).toBe(olderDate.toISOString());
+      expect(updatedParent.capturedAt?.toISOString()).toBe(olderDate.toISOString());
+      expect(preservedOtherAlbum.media).toEqual([{ id: removedPhoto.id }]);
+      expect(preservedPhoto.deletedAt).toBeNull();
+      expect(preservedPhoto.files.map(({ id }) => id).sort()).toEqual(
+        removedPhoto.files.map(({ id }) => id).sort()
+      );
+
+      const galleryResponse = await request(
+        `/gallery?parentAlbumId=${parentAlbum.id}&viewMode=albums-only`,
+        reader.accessToken
+      );
+      expect(galleryResponse.status).toBe(200);
+      const gallery = (await galleryResponse.json()) as {
+        items: { id: string; thumbnailPath?: string; photoCount?: number }[];
+      };
+      expect(gallery.items.find(({ id }) => id === targetAlbum.id)).toMatchObject({
+        photoCount: 1,
+        thumbnailPath: `/api/gallery/photo/${retainedPhoto.id}/thumbnail`,
+      });
+
+      const emptied = await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
+        photoIds: [retainedPhoto.id],
+      });
+      expect(emptied.status).toBe(200);
+      expect(await emptied.json()).toMatchObject({
+        photoIds: [],
+        photoCount: 0,
+        capturedAt: null,
+      });
+      const emptyParent = await prisma!.album.findUniqueOrThrow({ where: { id: parentAlbum.id } });
+      expect(emptyParent.capturedAt).toBeNull();
+    } finally {
+      await prisma!.album.deleteMany({ where: { id: { in: [targetAlbum.id, otherAlbum.id] } } });
+      await prisma!.album.deleteMany({ where: { id: parentAlbum.id } });
+      await prisma!.media.deleteMany({
+        where: { id: { in: [removedPhoto.id, retainedPhoto.id, personalPhoto.id] } },
+      });
+    }
+  });
+
   it('scans only known group roots and reports reserved or unknown roots', async () => {
     const groupRoot = join(tempDir!, 'storage', 'shared-group', 'collection', 'nested');
     const backupRoot = join(tempDir!, 'storage', '_backups', 'source', 'photos');

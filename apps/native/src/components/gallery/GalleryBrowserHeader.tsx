@@ -78,6 +78,8 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   hasAlbumSelection: boolean;
   mixedSelectionReason: string;
   hasSelectedGroup: boolean;
+  showRemoveFromAlbum: boolean;
+  canRemoveFromAlbum: boolean;
   canEditSelection: boolean;
   canAdminSelection: boolean;
   canUpload: boolean;
@@ -96,6 +98,7 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   onUpload: () => void;
   onClearSelection: () => void;
   onAddToAlbum: () => void;
+  onRemoveFromAlbum: () => void;
   onTrashSelected: () => void;
   onRestoreSelected: () => void;
   onDeleteSelectedPermanently: () => void;
@@ -151,6 +154,8 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   hasAlbumSelection,
   mixedSelectionReason,
   hasSelectedGroup,
+  showRemoveFromAlbum,
+  canRemoveFromAlbum,
   canEditSelection,
   canAdminSelection,
   canUpload,
@@ -169,6 +174,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   onUpload,
   onClearSelection,
   onAddToAlbum,
+  onRemoveFromAlbum,
   onTrashSelected,
   onRestoreSelected,
   onDeleteSelectedPermanently,
@@ -367,6 +373,21 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   />
                   {t('gallery.actions.addToAlbum')}
                 </Button>
+                {showRemoveFromAlbum ? (
+                  <Button
+                    variant="secondary"
+                    onPress={onRemoveFromAlbum}
+                    loading={pendingAction === 'remove-from-album'}
+                    disabled={!canRemoveFromAlbum}
+                  >
+                    <Icon.FolderInput
+                      size={18}
+                      color={canRemoveFromAlbum ? colors.text.default : colors.text.disabled}
+                      aria-hidden
+                    />
+                    {t('gallery.actions.removeFromAlbum')}
+                  </Button>
+                ) : null}
                 <Button
                   variant="secondary"
                   onPress={onTrashSelected}
