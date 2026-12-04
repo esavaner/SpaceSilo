@@ -82,6 +82,7 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   canAdminSelection: boolean;
   canUpload: boolean;
   canCreateAlbum: boolean;
+  canEditAlbum: boolean;
   canDeleteAlbum: boolean;
   canRestoreAll: boolean;
   canDeleteAll: boolean;
@@ -89,6 +90,8 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   serverCount: number;
   isUploading: boolean;
   onCreateAlbum: () => void;
+  onRenameAlbum: () => void;
+  onMoveAlbum: () => void;
   onDeleteAlbum: () => void;
   onUpload: () => void;
   onClearSelection: () => void;
@@ -152,6 +155,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   canAdminSelection,
   canUpload,
   canCreateAlbum,
+  canEditAlbum,
   canDeleteAlbum,
   canRestoreAll,
   canDeleteAll,
@@ -159,6 +163,8 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   serverCount,
   isUploading,
   onCreateAlbum,
+  onRenameAlbum,
+  onMoveAlbum,
   onDeleteAlbum,
   onUpload,
   onClearSelection,
@@ -256,14 +262,32 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
               </Button>
 
               {breadcrumbItems.length > 0 ? (
-                <Button variant="destructive" onPress={onDeleteAlbum} disabled={!canDeleteAlbum}>
-                  <Icon.Trash
-                    size={18}
-                    color={canDeleteAlbum ? colors.text.inverted : colors.text.disabled}
-                    aria-hidden
-                  />
-                  {t('gallery.actions.deleteAlbum')}
-                </Button>
+                <>
+                  <Button variant="secondary" onPress={onRenameAlbum} disabled={!canEditAlbum}>
+                    <Icon.Pencil
+                      size={18}
+                      color={canEditAlbum ? colors.text.default : colors.text.disabled}
+                      aria-hidden
+                    />
+                    {t('gallery.actions.renameAlbum')}
+                  </Button>
+                  <Button variant="secondary" onPress={onMoveAlbum} disabled={!canEditAlbum}>
+                    <Icon.FolderInput
+                      size={18}
+                      color={canEditAlbum ? colors.text.default : colors.text.disabled}
+                      aria-hidden
+                    />
+                    {t('gallery.actions.moveAlbum')}
+                  </Button>
+                  <Button variant="destructive" onPress={onDeleteAlbum} disabled={!canDeleteAlbum}>
+                    <Icon.Trash
+                      size={18}
+                      color={canDeleteAlbum ? colors.text.inverted : colors.text.disabled}
+                      aria-hidden
+                    />
+                    {t('gallery.actions.deleteAlbum')}
+                  </Button>
+                </>
               ) : null}
 
               <Button onPress={onUpload} loading={isUploading} disabled={!canUpload}>

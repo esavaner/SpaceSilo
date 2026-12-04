@@ -12,6 +12,7 @@ import {
   GalleryAddToAlbumModal,
   GalleryCreateAlbumModal,
   GalleryDeleteAlbumModal,
+  GalleryManageAlbumModal,
 } from '@/components/modals/GalleryAlbum.modal';
 import { GalleryUploadModal } from '@/components/modals/GalleryUpload.modal';
 import { toast } from '@repo/shared/native/toast';
@@ -421,7 +422,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const canCreateAlbum = currentAlbum
     ? Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup))
     : writableGroups.length > 0;
-  const canDeleteAlbum = Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup));
+  const canEditAlbum = Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup));
   const isSelectionMode = selectedItems.length > 0;
   const galleryGroups = groupGalleryItems(galleryItems, effectiveGroupBy, groupFormatters);
   const lightboxImages: GalleryLightboxItem[] = photos
@@ -438,6 +439,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const refreshGalleryQueries = () => {
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
     void queryClient.invalidateQueries({ queryKey: ['albums'] });
+    void queryClient.invalidateQueries({ queryKey: ['album-search'] });
     // The server page stays mounted in the tab navigator, so it won't refetch on its own.
     void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
   };
@@ -545,6 +547,54 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         onDeleted={() => {
           setAlbumPath((current) => current.slice(0, -1));
           setSelectedPhotoIndex(null);
+        }}
+      />
+    );
+  };
+
+  const handleOpenManageAlbumModal = (mode: 'rename' | 'move') => {
+    const server = currentAlbum ? serversById.get(currentAlbum.serverId) : undefined;
+    if (!currentAlbum || !currentAlbumGroup || !server) {
+      return;
+    }
+
+    openModal(
+      <GalleryManageAlbumModal
+        mode={mode}
+        server={server}
+        album={{
+          id: currentAlbum.id,
+          name: currentAlbum.name,
+          groupId: currentAlbum.groupId,
+          groupName: currentAlbumGroup.name,
+          parentId: albumPath.length > 1 ? albumPath[albumPath.length - 2].id : null,
+        }}
+        onRenamed={(updatedAlbum) => {
+          setAlbumPath((current) =>
+            current.map((entry, index) =>
+              index === current.length - 1 ? { ...entry, name: updatedAlbum.name } : entry
+            )
+          );
+          refreshGalleryQueries();
+        }}
+        onMoved={(updatedAlbum, parentPath) => {
+          setAlbumPath([
+            ...parentPath.map((pathItem) => ({
+              ...pathItem,
+              serverId: currentAlbum.serverId,
+              label: currentAlbum.label,
+              groupId: currentAlbum.groupId,
+            })),
+            {
+              id: updatedAlbum.id,
+              name: updatedAlbum.name,
+              serverId: currentAlbum.serverId,
+              label: currentAlbum.label,
+              groupId: currentAlbum.groupId,
+            },
+          ]);
+          setSelectedPhotoIndex(null);
+          refreshGalleryQueries();
         }}
       />
     );
@@ -910,7 +960,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       canAdminSelection={canAdminSelection}
       canUpload={writableGroups.length > 0}
       canCreateAlbum={canCreateAlbum}
-      canDeleteAlbum={canDeleteAlbum}
+      canDeleteAlbum={canEditAlbum}
+      canEditAlbum={canEditAlbum}
       canRestoreAll={includedWritableGroups.length > 0}
       canDeleteAll={includedAdminGroups.length > 0}
       pendingAction={pendingAction}
@@ -918,6 +969,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       isUploading={isUploading}
       onCreateAlbum={handleOpenCreateAlbumModal}
       onDeleteAlbum={handleOpenDeleteAlbumModal}
+      onRenameAlbum={() => handleOpenManageAlbumModal('rename')}
+      onMoveAlbum={() => handleOpenManageAlbumModal('move')}
       onUpload={handleUploadButtonPress}
       onClearSelection={handleClearSelection}
       onAddToAlbum={handleOpenAddToAlbumModal}

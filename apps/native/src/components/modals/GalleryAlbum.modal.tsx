@@ -2,7 +2,7 @@ import { toast } from '@repo/shared/native/toast';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type AlbumChildDeletionAction } from '@repo/shared/common';
+import { type AlbumChildDeletionAction, type AlbumResponse } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -32,6 +32,28 @@ type SelectedPhoto = {
   id: string;
   serverId: string;
   groupId: string;
+};
+
+type AlbumPathItem = {
+  id: string;
+  name: string;
+};
+
+const buildAlbumPath = (albums: AlbumResponse[], albumId: string | null) => {
+  const albumsById = new Map(albums.map((album) => [album.id, album]));
+  const visited = new Set<string>();
+  const path: AlbumPathItem[] = [];
+  let currentId = albumId;
+
+  while (currentId && !visited.has(currentId)) {
+    visited.add(currentId);
+    const album = albumsById.get(currentId);
+    if (!album) break;
+    path.push({ id: album.id, name: album.name });
+    currentId = album.parentId ?? null;
+  }
+
+  return path.reverse();
 };
 
 type GalleryCreateAlbumModalProps = {
@@ -271,6 +293,145 @@ export const GalleryCreateAlbumModal = ({
         </Button>
         <Button onPress={() => createAlbum()} loading={isPending} disabled={!selectedGroup}>
           {parentAlbum ? t('gallery.albumModal.createSubalbum') : t('gallery.albumModal.createAlbum')}
+        </Button>
+      </ModalButtons>
+    </Modal>
+  );
+};
+
+type GalleryManageAlbumModalProps = {
+  mode: 'rename' | 'move';
+  server: ServerConnectionWithClient;
+  album: {
+    id: string;
+    name: string;
+    groupId: string;
+    groupName: string;
+    parentId?: string | null;
+  };
+  onRenamed?: (album: AlbumResponse) => void;
+  onMoved?: (album: AlbumResponse, parentPath: AlbumPathItem[]) => void;
+};
+
+export const GalleryManageAlbumModal = ({
+  mode,
+  server,
+  album,
+  onRenamed,
+  onMoved,
+}: GalleryManageAlbumModalProps) => {
+  const { t } = useTranslation();
+  const { closeModal } = useModal();
+  const isRename = mode === 'rename';
+  const [name, setName] = useState(album.name);
+  const [selectedParentId, setSelectedParentId] = useState<string | null>(album.parentId ?? null);
+  const currentParentId = album.parentId ?? null;
+  const trimmedName = name.trim();
+  const {
+    data: albums = [],
+    isPending: isLoadingAlbums,
+    error: albumsError,
+  } = useQuery({
+    queryKey: ['albums', server.id, album.groupId],
+    queryFn: () => server.client.album.findAll({ groupId: album.groupId }),
+    enabled: !isRename,
+  });
+  const { mutate: updateAlbum, isPending } = useMutation({
+    mutationFn: async () => {
+      if (isRename) {
+        if (!trimmedName) {
+          throw new Error(t('gallery.albumModal.nameRequired'));
+        }
+
+        return {
+          album: await server.client.album.update(album.id, { name: trimmedName }),
+          parentPath: [] as AlbumPathItem[],
+        };
+      }
+
+      const updatedAlbum = await server.client.album.update(album.id, { parentId: selectedParentId });
+      return {
+        album: updatedAlbum,
+        parentPath: buildAlbumPath(albums, updatedAlbum.parentId ?? null),
+      };
+    },
+    onSuccess: (result) => {
+      if (isRename) {
+        onRenamed?.(result.album);
+        toast.success(t('gallery.toasts.renameAlbumSuccess', { name: result.album.name }));
+      } else {
+        onMoved?.(result.album, result.parentPath);
+        toast.success(t('gallery.toasts.moveAlbumSuccess', { name: result.album.name }));
+      }
+      closeModal();
+    },
+    onError: (error) => {
+      const fallback = isRename
+        ? t('gallery.toasts.renameAlbumFailure')
+        : t('gallery.toasts.moveAlbumFailure');
+      toast.error(error instanceof Error ? error.message : fallback);
+    },
+  });
+  const title = isRename ? t('gallery.albumModal.renameTitle') : t('gallery.albumModal.moveTitle');
+  const description = isRename
+    ? t('gallery.albumModal.renameDescription', { name: album.name })
+    : t('gallery.albumModal.moveDescription', { name: album.name });
+  const submitDisabled = isRename
+    ? !trimmedName || trimmedName === album.name
+    : isLoadingAlbums || Boolean(albumsError) || selectedParentId === currentParentId;
+
+  return (
+    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={title} disableClickOutside={isPending}>
+      <ModalTitle>{title}</ModalTitle>
+      <SecondaryText>{description}</SecondaryText>
+
+      {isRename ? (
+        <Field>
+          <Input
+            label={t('common.labels.albumName')}
+            value={name}
+            onChangeText={setName}
+            placeholder={t('common.labels.albumName')}
+            error={trimmedName ? undefined : t('gallery.albumModal.nameRequired')}
+            onSubmitEditing={() => {
+              if (!submitDisabled) updateAlbum();
+            }}
+            autoFocus
+          />
+        </Field>
+      ) : (
+        <Field>
+          <Text>{t('common.labels.parentAlbum')}</Text>
+          {albumsError ? (
+            <SecondaryText>
+              {albumsError instanceof Error ? albumsError.message : t('gallery.albumModal.loadDestinationsFailure')}
+            </SecondaryText>
+          ) : (
+            <GalleryAlbumTreePicker
+              albums={albums}
+              value={selectedParentId}
+              onValueChange={setSelectedParentId}
+              excludedAlbumIds={[album.id]}
+              rootOption={{
+                label: t('gallery.albumModal.moveRootLevel'),
+                description: t('gallery.albumModal.moveRootLevelDescription'),
+              }}
+              loading={isLoadingAlbums}
+              disabled={isPending}
+              emptyLabel={t('gallery.albumModal.noAlbumsInGroup')}
+              maxHeight={320}
+              accessibilityContext={`${album.groupName} · ${server.label}`}
+            />
+          )}
+        </Field>
+      )}
+
+      <ModalButtons>
+        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
+          {t('common.actions.cancel')}
+        </Button>
+        <Button onPress={() => updateAlbum()} loading={isPending} disabled={submitDisabled}>
+          {isRename ? t('gallery.albumModal.renameAlbum') : t('gallery.albumModal.moveAlbum')}
         </Button>
       </ModalButtons>
     </Modal>
