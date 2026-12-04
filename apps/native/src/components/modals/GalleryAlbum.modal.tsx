@@ -2,7 +2,7 @@ import { toast } from '@repo/shared/native/toast';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type AlbumResponse } from '@repo/shared/common';
+import { type AlbumChildDeletionAction, type AlbumResponse } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -464,6 +464,84 @@ export const GalleryAddToAlbumModal = ({ server, groupId, selectedPhotos, onAdde
       <Actions>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('common.actions.close')}
+        </Button>
+      </Actions>
+    </Modal>
+  );
+};
+
+type GalleryDeleteAlbumModalProps = {
+  server: ServerConnectionWithClient;
+  album: {
+    id: string;
+    name: string;
+  };
+  onDeleted?: () => void;
+};
+
+export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDeleteAlbumModalProps) => {
+  const { t } = useTranslation();
+  const { closeModal } = useModal();
+  const queryClient = useQueryClient();
+  const [childAction, setChildAction] = useState<AlbumChildDeletionAction | undefined>();
+  const { mutate: remove, isPending } = useMutation({
+    mutationFn: (selectedAction: AlbumChildDeletionAction) =>
+      server.client.album.remove(album.id, {
+        childAction: selectedAction,
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['gallery'] });
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
+      toast.success(t('gallery.toasts.deleteAlbumSuccess', { name: album.name }));
+      onDeleted?.();
+      closeModal();
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : t('gallery.toasts.deleteAlbumFailure'));
+    },
+  });
+
+  return (
+    <Modal
+      closeLabel={t('common.actions.close')}
+      accessibilityLabel={t('gallery.albumModal.deleteTitle')}
+      disableClickOutside={isPending}
+    >
+      <ModalTitle>{t('gallery.albumModal.deleteTitle')}</ModalTitle>
+      <SecondaryText>{t('gallery.albumModal.deleteDescription', { name: album.name })}</SecondaryText>
+      <Field>
+        <Select
+          label={t('gallery.albumModal.subalbumAction')}
+          placeholder={t('gallery.albumModal.selectSubalbumAction')}
+          closeLabel={t('common.actions.close')}
+          value={childAction}
+          options={[
+            {
+              label: t('gallery.albumModal.moveSubalbums'),
+              value: 'move-to-parent',
+            },
+            {
+              label: t('gallery.albumModal.deleteSubalbums'),
+              value: 'delete-recursively',
+            },
+          ]}
+          onValueChange={(value) => setChildAction(value as AlbumChildDeletionAction)}
+        />
+        <SecondaryText>{t('gallery.albumModal.photoDeleteSafety')}</SecondaryText>
+      </Field>
+      <Actions>
+        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
+          {t('common.actions.cancel')}
+        </Button>
+        <Button
+          variant="destructive"
+          onPress={() => {
+            if (childAction) remove(childAction);
+          }}
+          loading={isPending}
+          disabled={!childAction}
+        >
+          {t('gallery.albumModal.deleteAlbum')}
         </Button>
       </Actions>
     </Modal>

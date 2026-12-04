@@ -1,5 +1,20 @@
-import { Type } from 'class-transformer';
-import { IsArray, IsDate, IsInt, IsNotEmpty, IsOptional, IsString, Max, Min, ValidateNested } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsDate,
+  IsIn,
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+
+export const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
+export type AlbumChildDeletionAction = (typeof albumChildDeletionActions)[number];
 
 /* ------------------------- Requests -------------------------- */
 
@@ -29,6 +44,11 @@ export class AddPhotosToAlbumRequest {
   photoIds!: string[];
 }
 
+export class DeleteAlbumRequest {
+  @IsIn(albumChildDeletionActions)
+  childAction!: AlbumChildDeletionAction;
+}
+
 export class FindAlbumsRequest {
   @IsOptional()
   @IsString()
@@ -37,6 +57,14 @@ export class FindAlbumsRequest {
   @IsOptional()
   @IsString()
   groupId?: string;
+
+  @IsOptional()
+  @Transform(({ obj, key }) => {
+    const value = (obj as Record<string, unknown>)[key];
+    return value === 'true' ? true : value === 'false' ? false : value;
+  })
+  @IsBoolean()
+  trash?: boolean;
 }
 
 export class SearchAlbumsRequest {

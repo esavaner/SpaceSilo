@@ -3,6 +3,7 @@ import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestj
 import {
   AddPhotosToAlbumRequest,
   CreateAlbumRequest,
+  DeleteAlbumRequest,
   FindAlbumsRequest,
   SearchAlbumsRequest,
   type TokenPayload,
@@ -44,8 +45,13 @@ export class AlbumController {
     return this.albumService.update(id, updateAlbumDto, user);
   }
 
+  @Patch(':id/restore')
+  restore(@Param('id') id: string, @User() user: TokenPayload) {
+    return this.albumService.restore(id, user);
+  }
+
   @Delete(':id')
-  remove(@Param('id') id: string, @User() user: TokenPayload) {
-    return this.albumService.remove(id, user);
+  remove(@Param('id') id: string, @Body() dto: DeleteAlbumRequest, @User() user: TokenPayload) {
+    return this.albumService.remove(id, dto, user);
   }
 }

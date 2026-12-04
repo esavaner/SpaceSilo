@@ -631,10 +631,12 @@
     "actions": {
       "addToAlbum": "Add to album",
       "clearSelection": "Clear selection",
+      "deleteAlbum": "Delete album",
       "deleteAll": "Delete everything permanently",
       "deletePermanently": "Delete permanently",
       "newAlbum": "New album",
       "newSubalbum": "New subalbum",
+      "restoreAlbum": "Restore album",
       "restoreAll": "Restore all",
       "restoreSelected": "Restore selected",
       "trash": "Trash",
@@ -644,6 +646,9 @@
       "album": "This album is empty",
       "library": "No photos or albums yet",
       "trash": "Trash is empty"
+    },
+    "trashAlbums": {
+      "title": "Albums"
     },
     "groupBy": {
       "label": "Group by",
@@ -718,8 +723,12 @@
       "createAlbumFailure": "Failed to create album",
       "createAlbumSuccess": "Album created",
       "createAlbumWithPhotosSuccess": "Album created with {{photoCount}}",
+      "deleteAlbumFailure": "Failed to move album to trash",
+      "deleteAlbumSuccess": "Moved {{name}} to trash",
       "deleteFailure": "Failed to delete photos permanently on {{serverCount}}",
       "deleteSuccess": "Deleted {{photoCount}} permanently",
+      "restoreAlbumFailure": "Failed to restore album",
+      "restoreAlbumSuccess": "Restored {{name}}",
       "restoreFailure": "Failed to restore photos on {{serverCount}}",
       "restoreSuccess": "Restored {{photoCount}}",
       "trashFailure": "Failed to move photos to trash on {{serverCount}}",
@@ -768,7 +777,15 @@
       "selectedOnServer": "{{photoCount}} selected on {{server}}",
       "emptyState": "No albums yet. Create one first, then add the selected photos.",
       "close": "Close",
-      "addToAlbumFailure": "Failed to add photos to album"
+      "addToAlbumFailure": "Failed to add photos to album",
+      "deleteTitle": "Delete album",
+      "deleteDescription": "Choose what should happen to the subalbums in {{name}}. The album can be restored from Trash.",
+      "subalbumAction": "Subalbums",
+      "selectSubalbumAction": "Choose an action",
+      "moveSubalbums": "Move subalbums up to the parent",
+      "deleteSubalbums": "Delete subalbums recursively",
+      "photoDeleteSafety": "Photos are never deleted. Only their membership in the deleted albums is removed.",
+      "deleteAlbum": "Move album to trash"
     }
   },
   "backups": {

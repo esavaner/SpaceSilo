@@ -7,7 +7,11 @@ import {
   type GalleryItem,
   type GalleryPhotoItem,
 } from '@/components/gallery/GalleryBrowserGrid';
-import { GalleryAddToAlbumModal, GalleryCreateAlbumModal } from '@/components/modals/GalleryAlbum.modal';
+import {
+  GalleryAddToAlbumModal,
+  GalleryCreateAlbumModal,
+  GalleryDeleteAlbumModal,
+} from '@/components/modals/GalleryAlbum.modal';
 import { GalleryUploadModal } from '@/components/modals/GalleryUpload.modal';
 import { toast } from '@repo/shared/native/toast';
 import { resolveAppLanguage } from '@/i18n';
@@ -15,9 +19,10 @@ import { useServerContext, type ServerConnectionWithClient } from '@/providers/S
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { useGalleryFeed } from '@/hooks/useGalleryFeed';
 import { canAdminGroup, canEditGroup, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
+import { useServerQueries } from '@/hooks/useServerQueries';
 import { ServerErrors } from '@/components/ServerErrors';
-import { type GalleryImageResponse, type GalleryViewMode } from '@repo/shared/common';
-import { Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { type AlbumResponse, type GalleryImageResponse, type GalleryViewMode } from '@repo/shared/common';
+import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
@@ -43,6 +48,27 @@ const AlbumSearchDetails = styled.View`
   gap: ${theme.spacing[50]};
 `;
 
+const TrashAlbumList = styled.View`
+  gap: ${theme.spacing[200]};
+`;
+
+const TrashAlbumCard = styled.View`
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${theme.spacing[300]};
+  padding: ${theme.spacing[300]};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border-radius: ${theme.radius[300]};
+  background-color: ${theme.colors.surface.medium};
+`;
+
+const TrashAlbumDetails = styled.View`
+  flex: 1;
+  min-width: 180px;
+  gap: ${theme.spacing[50]};
+`;
+
 export type GalleryBrowserMode = 'gallery' | 'trash';
 
 type GroupBy = 'day' | 'week' | 'month' | 'year' | 'none';
@@ -55,6 +81,10 @@ type AlbumPathEntry = {
   serverId: string;
   label: string;
   groupId: string;
+};
+
+type TrashedAlbum = AlbumResponse & {
+  serverId: string;
 };
 
 type SelectedPhoto = {
@@ -280,6 +310,21 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const excludedGroupFilterKey = JSON.stringify([...excludedGroupIdsByServer.entries()]);
   const includedGroupKeys = includedGroups.map((group) => getGalleryGroupFilterKey(group.serverId, group.id));
+  const includedGroupKeySet = new Set(includedGroupKeys);
+  const {
+    data: trashedAlbums,
+    isLoading: isLoadingTrashedAlbums,
+    errors: trashedAlbumErrors,
+  } = useServerQueries({
+    resource: 'albums',
+    servers,
+    params: () => ['trash'],
+    queryFn: (server) => server.client.album.findAll({ trash: true }),
+    enabled: isTrashMode,
+  });
+  const visibleTrashedAlbums = trashedAlbums.filter((album) =>
+    includedGroupKeySet.has(getGalleryGroupFilterKey(album.serverId, album.groupId))
+  );
 
   useEffect(() => {
     if (isTrashMode) {
@@ -325,6 +370,11 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const serverErrors = [
     ...groupErrors,
     ...feedErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
+    ...trashedAlbumErrors.filter(
+      (error) =>
+        !groupErrors.some((groupError) => groupError.serverId === error.serverId) &&
+        !feedErrors.some((feedError) => feedError.serverId === error.serverId)
+    ),
   ];
   const photos = galleryItems.filter((item): item is GalleryPhotoItem => item.type === 'photo');
   const selectedPhotos = Object.values(selectedPhotoMap);
@@ -362,6 +412,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const canCreateAlbum = currentAlbum
     ? Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup))
     : writableGroups.length > 0;
+  const canDeleteAlbum = Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup));
   const isSelectionMode = selectedPhotos.length > 0;
   const galleryGroups = groupGalleryItems(galleryItems, effectiveGroupBy, groupFormatters);
   const lightboxImages: GalleryLightboxItem[] = photos
@@ -377,9 +428,31 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const refreshGalleryQueries = () => {
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
+    void queryClient.invalidateQueries({ queryKey: ['albums'] });
     // The server page stays mounted in the tab navigator, so it won't refetch on its own.
     void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
   };
+
+  const {
+    mutate: restoreAlbum,
+    isPending: isRestoringAlbum,
+    variables: restoringAlbum,
+  } = useMutation({
+    mutationFn: ({
+      album,
+      server,
+    }: {
+      album: TrashedAlbum;
+      server: ServerConnectionWithClient;
+    }) => server.client.album.restore(album.id),
+    onSuccess: (_, { album }) => {
+      toast.success(t('gallery.toasts.restoreAlbumSuccess', { name: album.name }));
+      refreshGalleryQueries();
+    },
+    onError: (error) => {
+      toast.error(error instanceof Error ? error.message : t('gallery.toasts.restoreAlbumFailure'));
+    },
+  });
 
   const handleTogglePhotoSelection = (item: GalleryPhotoItem) => {
     const key = `${item.serverId}:${item.id}`;
@@ -449,6 +522,34 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     );
     setSelectedPhotoIndex(null);
     clearSearch();
+  };
+
+  const handleRestoreAlbum = (album: TrashedAlbum) => {
+    const server = serversById.get(album.serverId);
+    if (!server) {
+      toast.error(t('gallery.errors.noActiveServers'));
+      return;
+    }
+
+    restoreAlbum({ album, server });
+  };
+
+  const handleOpenDeleteAlbumModal = () => {
+    const server = currentAlbum ? serversById.get(currentAlbum.serverId) : undefined;
+    if (!currentAlbum || !server) {
+      return;
+    }
+
+    openModal(
+      <GalleryDeleteAlbumModal
+        server={server}
+        album={{ id: currentAlbum.id, name: currentAlbum.name }}
+        onDeleted={() => {
+          setAlbumPath((current) => current.slice(0, -1));
+          setSelectedPhotoIndex(null);
+        }}
+      />
+    );
   };
 
   const albumSearchOptions = albumSearchResults
@@ -765,12 +866,14 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       canAdminSelection={canAdminSelection}
       canUpload={writableGroups.length > 0}
       canCreateAlbum={canCreateAlbum}
+      canDeleteAlbum={canDeleteAlbum}
       canRestoreAll={includedWritableGroups.length > 0}
       canDeleteAll={includedAdminGroups.length > 0}
       pendingAction={pendingAction}
       serverCount={isTrashMode ? scopedServers.length : servers.length}
       isUploading={isUploading}
       onCreateAlbum={handleOpenCreateAlbumModal}
+      onDeleteAlbum={handleOpenDeleteAlbumModal}
       onUpload={handleUploadButtonPress}
       onClearSelection={handleClearSelection}
       onAddToAlbum={handleOpenAddToAlbumModal}
@@ -790,8 +893,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
       <ServerErrors errors={serverErrors} />
 
-      {isPending ? <Text color={theme.colors.text.secondary}>{t('gallery.loading')}</Text> : null}
-      {!isPending && galleryItems.length === 0 ? (
+      {isPending || (isTrashMode && isLoadingTrashedAlbums) ? (
+        <Text color={theme.colors.text.secondary}>{t('gallery.loading')}</Text>
+      ) : null}
+      {!isPending &&
+      !(isTrashMode && isLoadingTrashedAlbums) &&
+      galleryItems.length === 0 &&
+      (!isTrashMode || visibleTrashedAlbums.length === 0) ? (
         <Text color={theme.colors.text.secondary}>
           {isTrashMode
             ? t('gallery.empty.trash')
@@ -799,6 +907,46 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               ? t('gallery.empty.album')
               : t('gallery.empty.library')}
         </Text>
+      ) : null}
+
+      {isTrashMode && visibleTrashedAlbums.length > 0 ? (
+        <TrashAlbumList>
+          <Text.H3>{t('gallery.trashAlbums.title')}</Text.H3>
+          {visibleTrashedAlbums.map((album) => {
+            const server = serversById.get(album.serverId);
+            const group = groups.find(
+              (candidate) =>
+                candidate.serverId === album.serverId && candidate.id === album.groupId
+            );
+            const albumKey = `${album.serverId}:${album.id}`;
+            const isRestoring =
+              isRestoringAlbum &&
+              restoringAlbum?.album.id === album.id &&
+              restoringAlbum.album.serverId === album.serverId;
+
+            return (
+              <TrashAlbumCard key={albumKey}>
+                <Icon.Folder color={colors.text.brand} size={24} aria-hidden />
+                <TrashAlbumDetails>
+                  <Text.M numberOfLines={1}>{album.name}</Text.M>
+                  <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
+                    {[album.groupName, server?.label].filter(Boolean).join(' / ')}
+                  </Text.Caption>
+                </TrashAlbumDetails>
+                <Button
+                  variant="secondary"
+                  size="small"
+                  onPress={() => handleRestoreAlbum(album)}
+                  loading={isRestoring}
+                  disabled={isRestoringAlbum || !server || !group || !canEditGroup(group)}
+                >
+                  <Icon.Check size={16} color={colors.text.default} aria-hidden />
+                  {t('gallery.actions.restoreAlbum')}
+                </Button>
+              </TrashAlbumCard>
+            );
+          })}
+        </TrashAlbumList>
       ) : null}
 
       <GalleryGrid

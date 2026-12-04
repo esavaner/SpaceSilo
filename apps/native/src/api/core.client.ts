@@ -13,6 +13,7 @@ import {
   type CreateAlbumRequest,
   type CreateBackupRequest,
   type CreateUserRequest,
+  type DeleteAlbumRequest,
   type CreateFileRequest,
   type CreateGroupRequest,
   type CreateFolderRequest,
@@ -378,7 +379,9 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       this.post<AddPhotosToAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}/photos`, dto),
     update: (id: string, dto: UpdateAlbumRequest) =>
       this.patch<UpdateAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}`, dto),
-    remove: (id: string) => this.delete<undefined, AlbumResponse>(`${endpoints.album}/${id}`),
+    restore: (id: string) => this.patch<undefined, AlbumResponse>(`${endpoints.album}/${id}/restore`),
+    remove: (id: string, dto: DeleteAlbumRequest) =>
+      this.delete<DeleteAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}`, dto),
   };
 
   public readonly photo = {

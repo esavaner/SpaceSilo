@@ -80,12 +80,14 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   canAdminSelection: boolean;
   canUpload: boolean;
   canCreateAlbum: boolean;
+  canDeleteAlbum: boolean;
   canRestoreAll: boolean;
   canDeleteAll: boolean;
   pendingAction: PendingAction | null;
   serverCount: number;
   isUploading: boolean;
   onCreateAlbum: () => void;
+  onDeleteAlbum: () => void;
   onUpload: () => void;
   onClearSelection: () => void;
   onAddToAlbum: () => void;
@@ -146,12 +148,14 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   canAdminSelection,
   canUpload,
   canCreateAlbum,
+  canDeleteAlbum,
   canRestoreAll,
   canDeleteAll,
   pendingAction,
   serverCount,
   isUploading,
   onCreateAlbum,
+  onDeleteAlbum,
   onUpload,
   onClearSelection,
   onAddToAlbum,
@@ -235,6 +239,17 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                 />
                 {breadcrumbItems.length > 0 ? t('gallery.actions.newSubalbum') : t('gallery.actions.newAlbum')}
               </Button>
+
+              {breadcrumbItems.length > 0 ? (
+                <Button variant="destructive" onPress={onDeleteAlbum} disabled={!canDeleteAlbum}>
+                  <Icon.Trash
+                    size={18}
+                    color={canDeleteAlbum ? colors.text.inverted : colors.text.disabled}
+                    aria-hidden
+                  />
+                  {t('gallery.actions.deleteAlbum')}
+                </Button>
+              ) : null}
 
               <Button onPress={onUpload} loading={isUploading} disabled={!canUpload}>
                 <Icon.Plus size={18} color={colors.text.inverted} aria-hidden />

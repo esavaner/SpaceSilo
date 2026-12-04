@@ -706,6 +706,275 @@ describe('backend permissions', () => {
     ).toBe(200);
   });
 
+  it('supports album trash actions, recursive deletion, and restore fallback', async () => {
+    const moveParent = await prisma!.album.create({
+      data: {
+        name: 'SPA-30 move parent',
+        capturedAt: new Date('2024-01-01T00:00:00.000Z'),
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+      },
+    });
+    const moveTarget = await prisma!.album.create({
+      data: {
+        name: 'SPA-30 move target',
+        capturedAt: new Date('2024-06-15T00:00:00.000Z'),
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+        parentId: moveParent.id,
+      },
+    });
+    const moveChild = await prisma!.album.create({
+      data: {
+        name: 'SPA-30 move child',
+        capturedAt: new Date('2024-05-15T00:00:00.000Z'),
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+        parentId: moveTarget.id,
+      },
+    });
+    const recursiveGrandparent = await prisma!.album.create({
+      data: {
+        name: 'SPA-30 recursive grandparent',
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+      },
+    });
+    const recursiveRoot = await prisma!.album.create({
+      data: {
+        name: 'SPA-30 recursive root',
+        capturedAt: new Date('2024-04-30T00:00:00.000Z'),
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+        parentId: recursiveGrandparent.id,
+      },
+    });
+    const recursiveDescendant = await prisma!.album.create({
+      data: {
+        name: 'SPA-30 recursive descendant',
+        capturedAt: new Date('2024-04-15T00:00:00.000Z'),
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+        parentId: recursiveRoot.id,
+      },
+    });
+
+    const [moveTargetMedia, moveChildMedia, recursiveRootMedia, recursiveDescendantMedia] = await Promise.all([
+      prisma!.media.create({
+        data: {
+          url: '',
+          path: 'shared-group/spa30-move-target.jpg',
+          hash: 'spa30-move-target-hash',
+          stemKey: 'spa30-move-target',
+          capturedAt: new Date('2024-06-15T00:00:00.000Z'),
+          ownerId: owner.user.id,
+          groupId: 'shared-group',
+        },
+      }),
+      prisma!.media.create({
+        data: {
+          url: '',
+          path: 'shared-group/spa30-move-child.jpg',
+          hash: 'spa30-move-child-hash',
+          stemKey: 'spa30-move-child',
+          capturedAt: new Date('2024-05-15T00:00:00.000Z'),
+          ownerId: owner.user.id,
+          groupId: 'shared-group',
+        },
+      }),
+      prisma!.media.create({
+        data: {
+          url: '',
+          path: 'shared-group/spa30-recursive-root.jpg',
+          hash: 'spa30-recursive-root-hash',
+          stemKey: 'spa30-recursive-root',
+          capturedAt: new Date('2024-04-30T00:00:00.000Z'),
+          ownerId: owner.user.id,
+          groupId: 'shared-group',
+        },
+      }),
+      prisma!.media.create({
+        data: {
+          url: '',
+          path: 'shared-group/spa30-recursive-descendant.jpg',
+          hash: 'spa30-recursive-descendant-hash',
+          stemKey: 'spa30-recursive-descendant',
+          capturedAt: new Date('2024-04-15T00:00:00.000Z'),
+          ownerId: owner.user.id,
+          groupId: 'shared-group',
+        },
+      }),
+    ]);
+
+    await Promise.all([
+      prisma!.album.update({
+        where: { id: moveTarget.id },
+        data: { media: { connect: { id: moveTargetMedia.id } } },
+      }),
+      prisma!.album.update({
+        where: { id: moveChild.id },
+        data: { media: { connect: { id: moveChildMedia.id } } },
+      }),
+      prisma!.album.update({
+        where: { id: recursiveRoot.id },
+        data: { media: { connect: { id: recursiveRootMedia.id } } },
+      }),
+      prisma!.album.update({
+        where: { id: recursiveDescendant.id },
+        data: { media: { connect: { id: recursiveDescendantMedia.id } } },
+      }),
+    ]);
+
+    const albumIds = [
+      moveParent.id,
+      moveTarget.id,
+      moveChild.id,
+      recursiveGrandparent.id,
+      recursiveRoot.id,
+      recursiveDescendant.id,
+    ];
+    const mediaIds = [
+      moveTargetMedia.id,
+      moveChildMedia.id,
+      recursiveRootMedia.id,
+      recursiveDescendantMedia.id,
+    ];
+
+    try {
+      expect(
+        (
+          await request(`/gallery/album/${moveTarget.id}`, reader.accessToken, 'DELETE', {
+            childAction: 'move-to-parent',
+          })
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await request(`/gallery/album/${moveTarget.id}`, editor.accessToken, 'DELETE', {
+            childAction: 'move-to-parent',
+          })
+        ).status
+      ).toBe(200);
+
+      const trashedMoveTarget = await prisma!.album.findUniqueOrThrow({
+        where: { id: moveTarget.id },
+        include: { media: { select: { id: true } }, subalbums: { select: { id: true } } },
+      });
+      expect(trashedMoveTarget.deletedAt).toBeInstanceOf(Date);
+      expect(trashedMoveTarget.media).toEqual([]);
+      expect(trashedMoveTarget.subalbums).toEqual([]);
+
+      const activeMoveChild = await prisma!.album.findUniqueOrThrow({ where: { id: moveChild.id } });
+      expect(activeMoveChild.deletedAt).toBeNull();
+      expect(activeMoveChild.parentId).toBe(moveParent.id);
+
+      expect(
+        (await prisma!.media.findUniqueOrThrow({ where: { id: moveTargetMedia.id } })).deletedAt
+      ).toBeNull();
+      expect(
+        (await prisma!.media.findUniqueOrThrow({ where: { id: moveChildMedia.id } })).deletedAt
+      ).toBeNull();
+
+      const recomputedMoveParent = await prisma!.album.findUniqueOrThrow({ where: { id: moveParent.id } });
+      expect(recomputedMoveParent.capturedAt).toEqual(new Date('2024-05-15T00:00:00.000Z'));
+
+      expect(
+        (
+          await request(`/gallery/album/${recursiveRoot.id}`, editor.accessToken, 'DELETE', {
+            childAction: 'delete-recursively',
+          })
+        ).status
+      ).toBe(200);
+
+      const trashedRecursiveRoot = await prisma!.album.findUniqueOrThrow({
+        where: { id: recursiveRoot.id },
+        include: { media: { select: { id: true } } },
+      });
+      const trashedRecursiveDescendant = await prisma!.album.findUniqueOrThrow({
+        where: { id: recursiveDescendant.id },
+        include: { media: { select: { id: true } } },
+      });
+      expect(trashedRecursiveRoot.deletedAt).toBeInstanceOf(Date);
+      expect(trashedRecursiveDescendant.deletedAt).toBeInstanceOf(Date);
+      expect(trashedRecursiveRoot.media).toEqual([]);
+      expect(trashedRecursiveDescendant.media).toEqual([]);
+      expect(
+        (await prisma!.media.findUniqueOrThrow({ where: { id: recursiveRootMedia.id } })).deletedAt
+      ).toBeNull();
+      expect(
+        (await prisma!.media.findUniqueOrThrow({ where: { id: recursiveDescendantMedia.id } })).deletedAt
+      ).toBeNull();
+
+      const trashResponse = await request('/gallery/album?trash=true', reader.accessToken);
+      expect(trashResponse.status).toBe(200);
+      const trashIds = ((await trashResponse.json()) as { id: string }[]).map((album) => album.id);
+      expect(trashIds).toEqual(
+        expect.arrayContaining([moveTarget.id, recursiveRoot.id, recursiveDescendant.id])
+      );
+      expect(trashIds).not.toContain(moveParent.id);
+      expect(trashIds).not.toContain(moveChild.id);
+      expect(trashIds).not.toContain(recursiveGrandparent.id);
+
+      const activeResponse = await request('/gallery/album', reader.accessToken);
+      expect(activeResponse.status).toBe(200);
+      const activeIds = ((await activeResponse.json()) as { id: string }[]).map((album) => album.id);
+      expect(activeIds).not.toContain(moveTarget.id);
+      expect(activeIds).not.toContain(recursiveRoot.id);
+      expect(activeIds).not.toContain(recursiveDescendant.id);
+      expect(activeIds).toContain(moveChild.id);
+
+      expect(
+        (
+          await request(`/gallery/album/${moveTarget.id}/restore`, editor.accessToken, 'PATCH')
+        ).status
+      ).toBe(200);
+      const restoredMoveTarget = await prisma!.album.findUniqueOrThrow({ where: { id: moveTarget.id } });
+      expect(restoredMoveTarget.deletedAt).toBeNull();
+      expect(restoredMoveTarget.parentId).toBe(moveParent.id);
+
+      expect(
+        (
+          await request(`/gallery/album/${recursiveDescendant.id}/restore`, editor.accessToken, 'PATCH')
+        ).status
+      ).toBe(200);
+      const restoredRecursiveDescendant = await prisma!.album.findUniqueOrThrow({
+        where: { id: recursiveDescendant.id },
+      });
+      expect(restoredRecursiveDescendant.deletedAt).toBeNull();
+      expect(restoredRecursiveDescendant.parentId).toBe(recursiveGrandparent.id);
+
+      expect(
+        (
+          await request(`/gallery/album/${recursiveRoot.id}/restore`, editor.accessToken, 'PATCH')
+        ).status
+      ).toBe(200);
+      const restoredRecursiveRoot = await prisma!.album.findUniqueOrThrow({ where: { id: recursiveRoot.id } });
+      expect(restoredRecursiveRoot.deletedAt).toBeNull();
+      expect(restoredRecursiveRoot.parentId).toBe(recursiveGrandparent.id);
+
+      const finalTrashResponse = await request('/gallery/album?trash=true', reader.accessToken);
+      expect(finalTrashResponse.status).toBe(200);
+      const finalTrashIds = ((await finalTrashResponse.json()) as { id: string }[]).map((album) => album.id);
+      expect(finalTrashIds).not.toContain(moveTarget.id);
+      expect(finalTrashIds).not.toContain(recursiveRoot.id);
+      expect(finalTrashIds).not.toContain(recursiveDescendant.id);
+
+      const finalActiveResponse = await request('/gallery/album', reader.accessToken);
+      expect(finalActiveResponse.status).toBe(200);
+      const finalActiveIds = ((await finalActiveResponse.json()) as { id: string }[]).map((album) => album.id);
+      expect(finalActiveIds).toContain(moveTarget.id);
+      expect(finalActiveIds).toContain(recursiveRoot.id);
+      expect(finalActiveIds).toContain(recursiveDescendant.id);
+    } finally {
+      await prisma!.album.updateMany({
+        where: { id: { in: albumIds } },
+        data: { parentId: null },
+      });
+      await prisma!.album.deleteMany({ where: { id: { in: albumIds } } });
+      await prisma!.media.deleteMany({ where: { id: { in: mediaIds } } });
+    }
+  });
+
   it('stores gallery uploads in the selected group reserved date path', async () => {
     const denied = await uploadGalleryFile(reader.accessToken, 'reader.jpg', 'reader data', {
       groupId: 'shared-group',
