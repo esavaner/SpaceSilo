@@ -11,6 +11,8 @@ import {
   type CreateGroupRequest,
   type GroupResponse,
   type RemoveGroupMemberRequest,
+  type GroupInviteResponse,
+  type TransferGroupOwnershipRequest,
   type UpdateGroupRequest,
   type UpdateGroupMemberRequest,
 } from '@repo/shared/common';
@@ -27,6 +29,12 @@ type RemoveGroupMutation = GroupMutationBase;
 type RemoveMemberMutation = GroupMutationBase & RemoveGroupMemberRequest;
 type UpdateGroupMutation = GroupMutationBase & UpdateGroupRequest;
 type UpdateMemberMutation = GroupMutationBase & UpdateGroupMemberRequest;
+type InviteMutationBase = {
+  inviteId: string;
+  serverId?: string;
+};
+type LeaveGroupMutation = GroupMutationBase;
+type TransferOwnershipMutation = GroupMutationBase & TransferGroupOwnershipRequest;
 
 export const useGroupActions = () => {
   const { t } = useTranslation();
@@ -67,11 +75,38 @@ export const useGroupActions = () => {
     throw new Error(t('api.groups.Err.NotFound'));
   };
 
+  const resolveInviteClient = async ({ inviteId, serverId }: InviteMutationBase) => {
+    if (serverId) {
+      return getServerClient(serverId);
+    }
+
+    for (const server of servers) {
+      try {
+        const invites = await server.client.groups.findInvites();
+        if (invites.some((invite) => invite.id === inviteId)) {
+          return server.client;
+        }
+      } catch {
+        continue;
+      }
+    }
+
+    throw new Error(t('api.groups.inviteErr.NotFound'));
+  };
+
+  const invalidateMembershipQueries = () => {
+    queryClient.invalidateQueries({ queryKey: ['groupInvites'] });
+    queryClient.invalidateQueries({ queryKey: ['groups'] });
+    queryClient.invalidateQueries({ queryKey: ['files'] });
+    queryClient.invalidateQueries({ queryKey: ['notes'] });
+    queryClient.invalidateQueries({ queryKey: ['gallery'] });
+    queryClient.invalidateQueries({ queryKey: ['albums'] });
+  };
+
   const success = (message: string) => {
     closeModal();
     toast.success(message);
-    queryClient.invalidateQueries({ queryKey: ['groups'] });
-    queryClient.invalidateQueries({ queryKey: ['files'] });
+    invalidateMembershipQueries();
   };
 
   const { mutate: addMember, isPending: isAddingMember } = useMutation<GroupResponse, Error, AddMemberMutation>({
@@ -163,6 +198,66 @@ export const useGroupActions = () => {
     }
   );
 
+  const { mutate: acceptInvite, isPending: isAcceptingInvite } = useMutation<
+    GroupInviteResponse,
+    Error,
+    InviteMutationBase
+  >({
+    mutationKey: ['acceptGroupInvite'],
+    mutationFn: async ({ inviteId, serverId }) => {
+      const client = await resolveInviteClient({ inviteId, serverId });
+      return client.groups.acceptInvite(inviteId);
+    },
+    onSuccess: () => success(t('groups.invites.toasts.acceptSuccess')),
+    onError: (error) => {
+      toast.error(tApiErr(t, error, 'groups.invites.errors.accept'));
+    },
+  });
+
+  const { mutate: declineInvite, isPending: isDecliningInvite } = useMutation<
+    GroupInviteResponse,
+    Error,
+    InviteMutationBase
+  >({
+    mutationKey: ['declineGroupInvite'],
+    mutationFn: async ({ inviteId, serverId }) => {
+      const client = await resolveInviteClient({ inviteId, serverId });
+      return client.groups.declineInvite(inviteId);
+    },
+    onSuccess: () => success(t('groups.invites.toasts.declineSuccess')),
+    onError: (error) => {
+      toast.error(tApiErr(t, error, 'groups.invites.errors.decline'));
+    },
+  });
+
+  const { mutate: leaveGroup, isPending: isLeavingGroup } = useMutation<GroupResponse, Error, LeaveGroupMutation>({
+    mutationKey: ['leaveGroup'],
+    mutationFn: async ({ id, serverId }) => {
+      const client = await resolveGroupClient({ id, serverId });
+      return client.groups.leave(id);
+    },
+    onSuccess: () => success(t('groups.toasts.leaveSuccess')),
+    onError: (error) => {
+      toast.error(tApiErr(t, error, 'groups.errors.leave'));
+    },
+  });
+
+  const { mutate: transferOwnership, isPending: isTransferringOwnership } = useMutation<
+    GroupResponse,
+    Error,
+    TransferOwnershipMutation
+  >({
+    mutationKey: ['transferGroupOwnership'],
+    mutationFn: async ({ id, serverId, ...dto }) => {
+      const client = await resolveGroupClient({ id, serverId });
+      return client.groups.transferOwnership(id, dto);
+    },
+    onSuccess: () => success(t('groups.toasts.transferOwnershipSuccess')),
+    onError: (error) => {
+      toast.error(tApiErr(t, error, 'groups.errors.transferOwnership'));
+    },
+  });
+
   return {
     addMember,
     addMembers,
@@ -171,6 +266,10 @@ export const useGroupActions = () => {
     removeMember,
     updateGroup,
     updateMember,
+    acceptInvite,
+    declineInvite,
+    leaveGroup,
+    transferOwnership,
     isPending:
       isAddingMember ||
       isAddingMembers ||
@@ -178,6 +277,14 @@ export const useGroupActions = () => {
       isRemovingGroup ||
       isRemovingMember ||
       isUpdatingGroup ||
-      isUpdatingMember,
+      isUpdatingMember ||
+      isAcceptingInvite ||
+      isDecliningInvite ||
+      isLeavingGroup ||
+      isTransferringOwnership,
+    isAcceptingInvite,
+    isDecliningInvite,
+    isLeavingGroup,
+    isTransferringOwnership,
   };
 };

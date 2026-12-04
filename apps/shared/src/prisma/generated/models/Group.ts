@@ -208,6 +208,7 @@ export type GroupWhereInput = {
   color?: Prisma.StringNullableFilter<"Group"> | string | null
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   members?: Prisma.GroupMemberListRelationFilter
+  invites?: Prisma.GroupInviteListRelationFilter
   albums?: Prisma.AlbumListRelationFilter
   media?: Prisma.MediaListRelationFilter
   notes?: Prisma.NoteListRelationFilter
@@ -224,6 +225,7 @@ export type GroupOrderByWithRelationInput = {
   color?: Prisma.SortOrderInput | Prisma.SortOrder
   owner?: Prisma.UserOrderByWithRelationInput
   members?: Prisma.GroupMemberOrderByRelationAggregateInput
+  invites?: Prisma.GroupInviteOrderByRelationAggregateInput
   albums?: Prisma.AlbumOrderByRelationAggregateInput
   media?: Prisma.MediaOrderByRelationAggregateInput
   notes?: Prisma.NoteOrderByRelationAggregateInput
@@ -243,6 +245,7 @@ export type GroupWhereUniqueInput = Prisma.AtLeast<{
   color?: Prisma.StringNullableFilter<"Group"> | string | null
   owner?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
   members?: Prisma.GroupMemberListRelationFilter
+  invites?: Prisma.GroupInviteListRelationFilter
   albums?: Prisma.AlbumListRelationFilter
   media?: Prisma.MediaListRelationFilter
   notes?: Prisma.NoteListRelationFilter
@@ -286,6 +289,7 @@ export type GroupCreateInput = {
   color?: string | null
   owner: Prisma.UserCreateNestedOneWithoutOwnerOfInput
   members?: Prisma.GroupMemberCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteCreateNestedManyWithoutGroupInput
@@ -301,6 +305,7 @@ export type GroupUncheckedCreateInput = {
   personal?: boolean | null
   color?: string | null
   members?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteUncheckedCreateNestedManyWithoutGroupInput
@@ -316,6 +321,7 @@ export type GroupUpdateInput = {
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
   members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
@@ -331,6 +337,7 @@ export type GroupUncheckedUpdateInput = {
   personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUncheckedUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUncheckedUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUncheckedUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
@@ -518,6 +525,20 @@ export type GroupUpdateOneRequiredWithoutMembersNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.GroupUpdateToOneWithWhereWithoutMembersInput, Prisma.GroupUpdateWithoutMembersInput>, Prisma.GroupUncheckedUpdateWithoutMembersInput>
 }
 
+export type GroupCreateNestedOneWithoutInvitesInput = {
+  create?: Prisma.XOR<Prisma.GroupCreateWithoutInvitesInput, Prisma.GroupUncheckedCreateWithoutInvitesInput>
+  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutInvitesInput
+  connect?: Prisma.GroupWhereUniqueInput
+}
+
+export type GroupUpdateOneRequiredWithoutInvitesNestedInput = {
+  create?: Prisma.XOR<Prisma.GroupCreateWithoutInvitesInput, Prisma.GroupUncheckedCreateWithoutInvitesInput>
+  connectOrCreate?: Prisma.GroupCreateOrConnectWithoutInvitesInput
+  upsert?: Prisma.GroupUpsertWithoutInvitesInput
+  connect?: Prisma.GroupWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.GroupUpdateToOneWithWhereWithoutInvitesInput, Prisma.GroupUpdateWithoutInvitesInput>, Prisma.GroupUncheckedUpdateWithoutInvitesInput>
+}
+
 export type GroupCreateWithoutOwnerInput = {
   id?: string
   name: string
@@ -527,6 +548,7 @@ export type GroupCreateWithoutOwnerInput = {
   personal?: boolean | null
   color?: string | null
   members?: Prisma.GroupMemberCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteCreateNestedManyWithoutGroupInput
@@ -541,6 +563,7 @@ export type GroupUncheckedCreateWithoutOwnerInput = {
   personal?: boolean | null
   color?: string | null
   members?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteUncheckedCreateNestedManyWithoutGroupInput
@@ -596,6 +619,7 @@ export type GroupCreateWithoutMediaInput = {
   color?: string | null
   owner: Prisma.UserCreateNestedOneWithoutOwnerOfInput
   members?: Prisma.GroupMemberCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteCreateNestedManyWithoutGroupInput
 }
@@ -610,6 +634,7 @@ export type GroupUncheckedCreateWithoutMediaInput = {
   personal?: boolean | null
   color?: string | null
   members?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteUncheckedCreateNestedManyWithoutGroupInput
 }
@@ -640,6 +665,7 @@ export type GroupUpdateWithoutMediaInput = {
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
   members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
 }
@@ -654,6 +680,7 @@ export type GroupUncheckedUpdateWithoutMediaInput = {
   personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUncheckedUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUncheckedUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
 }
@@ -668,6 +695,7 @@ export type GroupCreateWithoutAlbumsInput = {
   color?: string | null
   owner: Prisma.UserCreateNestedOneWithoutOwnerOfInput
   members?: Prisma.GroupMemberCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteCreateNestedManyWithoutGroupInput
 }
@@ -682,6 +710,7 @@ export type GroupUncheckedCreateWithoutAlbumsInput = {
   personal?: boolean | null
   color?: string | null
   members?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteUncheckedCreateNestedManyWithoutGroupInput
 }
@@ -712,6 +741,7 @@ export type GroupUpdateWithoutAlbumsInput = {
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
   members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
 }
@@ -726,6 +756,7 @@ export type GroupUncheckedUpdateWithoutAlbumsInput = {
   personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUncheckedUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUncheckedUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
 }
@@ -740,6 +771,7 @@ export type GroupCreateWithoutNotesInput = {
   color?: string | null
   owner: Prisma.UserCreateNestedOneWithoutOwnerOfInput
   members?: Prisma.GroupMemberCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaCreateNestedManyWithoutGroupInput
 }
@@ -754,6 +786,7 @@ export type GroupUncheckedCreateWithoutNotesInput = {
   personal?: boolean | null
   color?: string | null
   members?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutGroupInput
+  invites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutGroupInput
 }
@@ -784,6 +817,7 @@ export type GroupUpdateWithoutNotesInput = {
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
   members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUpdateManyWithoutGroupNestedInput
 }
@@ -798,6 +832,7 @@ export type GroupUncheckedUpdateWithoutNotesInput = {
   personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUncheckedUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUncheckedUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUncheckedUpdateManyWithoutGroupNestedInput
 }
@@ -811,6 +846,7 @@ export type GroupCreateWithoutMembersInput = {
   personal?: boolean | null
   color?: string | null
   owner: Prisma.UserCreateNestedOneWithoutOwnerOfInput
+  invites?: Prisma.GroupInviteCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteCreateNestedManyWithoutGroupInput
@@ -825,6 +861,7 @@ export type GroupUncheckedCreateWithoutMembersInput = {
   ownerId: string
   personal?: boolean | null
   color?: string | null
+  invites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutGroupInput
   albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutGroupInput
   media?: Prisma.MediaUncheckedCreateNestedManyWithoutGroupInput
   notes?: Prisma.NoteUncheckedCreateNestedManyWithoutGroupInput
@@ -855,6 +892,7 @@ export type GroupUpdateWithoutMembersInput = {
   personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
+  invites?: Prisma.GroupInviteUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
@@ -869,6 +907,83 @@ export type GroupUncheckedUpdateWithoutMembersInput = {
   ownerId?: Prisma.StringFieldUpdateOperationsInput | string
   personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  invites?: Prisma.GroupInviteUncheckedUpdateManyWithoutGroupNestedInput
+  albums?: Prisma.AlbumUncheckedUpdateManyWithoutGroupNestedInput
+  media?: Prisma.MediaUncheckedUpdateManyWithoutGroupNestedInput
+  notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
+}
+
+export type GroupCreateWithoutInvitesInput = {
+  id?: string
+  name: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  deletedAt?: Date | string | null
+  personal?: boolean | null
+  color?: string | null
+  owner: Prisma.UserCreateNestedOneWithoutOwnerOfInput
+  members?: Prisma.GroupMemberCreateNestedManyWithoutGroupInput
+  albums?: Prisma.AlbumCreateNestedManyWithoutGroupInput
+  media?: Prisma.MediaCreateNestedManyWithoutGroupInput
+  notes?: Prisma.NoteCreateNestedManyWithoutGroupInput
+}
+
+export type GroupUncheckedCreateWithoutInvitesInput = {
+  id?: string
+  name: string
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  deletedAt?: Date | string | null
+  ownerId: string
+  personal?: boolean | null
+  color?: string | null
+  members?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutGroupInput
+  albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutGroupInput
+  media?: Prisma.MediaUncheckedCreateNestedManyWithoutGroupInput
+  notes?: Prisma.NoteUncheckedCreateNestedManyWithoutGroupInput
+}
+
+export type GroupCreateOrConnectWithoutInvitesInput = {
+  where: Prisma.GroupWhereUniqueInput
+  create: Prisma.XOR<Prisma.GroupCreateWithoutInvitesInput, Prisma.GroupUncheckedCreateWithoutInvitesInput>
+}
+
+export type GroupUpsertWithoutInvitesInput = {
+  update: Prisma.XOR<Prisma.GroupUpdateWithoutInvitesInput, Prisma.GroupUncheckedUpdateWithoutInvitesInput>
+  create: Prisma.XOR<Prisma.GroupCreateWithoutInvitesInput, Prisma.GroupUncheckedCreateWithoutInvitesInput>
+  where?: Prisma.GroupWhereInput
+}
+
+export type GroupUpdateToOneWithWhereWithoutInvitesInput = {
+  where?: Prisma.GroupWhereInput
+  data: Prisma.XOR<Prisma.GroupUpdateWithoutInvitesInput, Prisma.GroupUncheckedUpdateWithoutInvitesInput>
+}
+
+export type GroupUpdateWithoutInvitesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  owner?: Prisma.UserUpdateOneRequiredWithoutOwnerOfNestedInput
+  members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
+  albums?: Prisma.AlbumUpdateManyWithoutGroupNestedInput
+  media?: Prisma.MediaUpdateManyWithoutGroupNestedInput
+  notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
+}
+
+export type GroupUncheckedUpdateWithoutInvitesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.StringFieldUpdateOperationsInput | string
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  ownerId?: Prisma.StringFieldUpdateOperationsInput | string
+  personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUncheckedUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUncheckedUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
@@ -893,6 +1008,7 @@ export type GroupUpdateWithoutOwnerInput = {
   personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   members?: Prisma.GroupMemberUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUpdateManyWithoutGroupNestedInput
@@ -907,6 +1023,7 @@ export type GroupUncheckedUpdateWithoutOwnerInput = {
   personal?: Prisma.NullableBoolFieldUpdateOperationsInput | boolean | null
   color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   members?: Prisma.GroupMemberUncheckedUpdateManyWithoutGroupNestedInput
+  invites?: Prisma.GroupInviteUncheckedUpdateManyWithoutGroupNestedInput
   albums?: Prisma.AlbumUncheckedUpdateManyWithoutGroupNestedInput
   media?: Prisma.MediaUncheckedUpdateManyWithoutGroupNestedInput
   notes?: Prisma.NoteUncheckedUpdateManyWithoutGroupNestedInput
@@ -929,6 +1046,7 @@ export type GroupUncheckedUpdateManyWithoutOwnerInput = {
 
 export type GroupCountOutputType = {
   members: number
+  invites: number
   albums: number
   media: number
   notes: number
@@ -936,6 +1054,7 @@ export type GroupCountOutputType = {
 
 export type GroupCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   members?: boolean | GroupCountOutputTypeCountMembersArgs
+  invites?: boolean | GroupCountOutputTypeCountInvitesArgs
   albums?: boolean | GroupCountOutputTypeCountAlbumsArgs
   media?: boolean | GroupCountOutputTypeCountMediaArgs
   notes?: boolean | GroupCountOutputTypeCountNotesArgs
@@ -956,6 +1075,13 @@ export type GroupCountOutputTypeDefaultArgs<ExtArgs extends runtime.Types.Extens
  */
 export type GroupCountOutputTypeCountMembersArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.GroupMemberWhereInput
+}
+
+/**
+ * GroupCountOutputType without action
+ */
+export type GroupCountOutputTypeCountInvitesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.GroupInviteWhereInput
 }
 
 /**
@@ -991,6 +1117,7 @@ export type GroupSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   color?: boolean
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   members?: boolean | Prisma.Group$membersArgs<ExtArgs>
+  invites?: boolean | Prisma.Group$invitesArgs<ExtArgs>
   albums?: boolean | Prisma.Group$albumsArgs<ExtArgs>
   media?: boolean | Prisma.Group$mediaArgs<ExtArgs>
   notes?: boolean | Prisma.Group$notesArgs<ExtArgs>
@@ -1036,6 +1163,7 @@ export type GroupOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = ru
 export type GroupInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   members?: boolean | Prisma.Group$membersArgs<ExtArgs>
+  invites?: boolean | Prisma.Group$invitesArgs<ExtArgs>
   albums?: boolean | Prisma.Group$albumsArgs<ExtArgs>
   media?: boolean | Prisma.Group$mediaArgs<ExtArgs>
   notes?: boolean | Prisma.Group$notesArgs<ExtArgs>
@@ -1053,6 +1181,7 @@ export type $GroupPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
   objects: {
     owner: Prisma.$UserPayload<ExtArgs>
     members: Prisma.$GroupMemberPayload<ExtArgs>[]
+    invites: Prisma.$GroupInvitePayload<ExtArgs>[]
     albums: Prisma.$AlbumPayload<ExtArgs>[]
     media: Prisma.$MediaPayload<ExtArgs>[]
     notes: Prisma.$NotePayload<ExtArgs>[]
@@ -1462,6 +1591,7 @@ export interface Prisma__GroupClient<T, Null = never, ExtArgs extends runtime.Ty
   readonly [Symbol.toStringTag]: "PrismaPromise"
   owner<T extends Prisma.UserDefaultArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.UserDefaultArgs<ExtArgs>>): Prisma.Prisma__UserClient<runtime.Types.Result.GetResult<Prisma.$UserPayload<ExtArgs>, T, "findUniqueOrThrow", GlobalOmitOptions> | Null, Null, ExtArgs, GlobalOmitOptions>
   members<T extends Prisma.Group$membersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Group$membersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupMemberPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  invites<T extends Prisma.Group$invitesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Group$invitesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupInvitePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   albums<T extends Prisma.Group$albumsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Group$albumsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$AlbumPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   media<T extends Prisma.Group$mediaArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Group$mediaArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$MediaPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   notes<T extends Prisma.Group$notesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.Group$notesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$NotePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -1919,6 +2049,30 @@ export type Group$membersArgs<ExtArgs extends runtime.Types.Extensions.InternalA
   take?: number
   skip?: number
   distinct?: Prisma.GroupMemberScalarFieldEnum | Prisma.GroupMemberScalarFieldEnum[]
+}
+
+/**
+ * Group.invites
+ */
+export type Group$invitesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the GroupInvite
+   */
+  select?: Prisma.GroupInviteSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the GroupInvite
+   */
+  omit?: Prisma.GroupInviteOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.GroupInviteInclude<ExtArgs> | null
+  where?: Prisma.GroupInviteWhereInput
+  orderBy?: Prisma.GroupInviteOrderByWithRelationInput | Prisma.GroupInviteOrderByWithRelationInput[]
+  cursor?: Prisma.GroupInviteWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.GroupInviteScalarFieldEnum | Prisma.GroupInviteScalarFieldEnum[]
 }
 
 /**

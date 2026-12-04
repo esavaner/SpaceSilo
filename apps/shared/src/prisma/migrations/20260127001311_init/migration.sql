@@ -5,6 +5,9 @@ CREATE TYPE "Role" AS ENUM ('owner', 'admin', 'user');
 CREATE TYPE "GroupAccessLevel" AS ENUM ('admin', 'edit', 'read');
 
 -- CreateEnum
+CREATE TYPE "GroupInviteStatus" AS ENUM ('pending', 'accepted', 'declined');
+
+-- CreateEnum
 CREATE TYPE "BackupDirection" AS ENUM ('outgoing', 'incoming');
 
 -- CreateEnum
@@ -163,6 +166,20 @@ CREATE TABLE "GroupMember" (
 );
 
 -- CreateTable
+CREATE TABLE "GroupInvite" (
+    "id" TEXT NOT NULL,
+    "groupId" TEXT NOT NULL,
+    "inviteeId" TEXT NOT NULL,
+    "inviterId" TEXT NOT NULL,
+    "access" "GroupAccessLevel" NOT NULL DEFAULT 'read',
+    "status" "GroupInviteStatus" NOT NULL DEFAULT 'pending',
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+
+    CONSTRAINT "GroupInvite_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "Note" (
     "id" TEXT NOT NULL,
     "title" TEXT,
@@ -227,6 +244,12 @@ CREATE INDEX "Backup_createdById_direction_idx" ON "Backup"("createdById", "dire
 CREATE INDEX "Note_groupId_updatedAt_createdAt_idx" ON "Note"("groupId", "updatedAt", "createdAt");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "GroupInvite_groupId_inviteeId_key" ON "GroupInvite"("groupId", "inviteeId");
+
+-- CreateIndex
+CREATE INDEX "GroupInvite_inviteeId_status_idx" ON "GroupInvite"("inviteeId", "status");
+
+-- CreateIndex
 CREATE INDEX "Note_ownerId_updatedAt_createdAt_idx" ON "Note"("ownerId", "updatedAt", "createdAt");
 
 -- CreateIndex
@@ -260,10 +283,19 @@ ALTER TABLE "Group" ADD CONSTRAINT "Group_ownerId_fkey" FOREIGN KEY ("ownerId") 
 ALTER TABLE "Backup" ADD CONSTRAINT "Backup_createdById_fkey" FOREIGN KEY ("createdById") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
-ALTER TABLE "GroupMember" ADD CONSTRAINT "GroupMember_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "GroupMember" ADD CONSTRAINT "GroupMember_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "GroupMember" ADD CONSTRAINT "GroupMember_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "GroupInvite" ADD CONSTRAINT "GroupInvite_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "GroupInvite" ADD CONSTRAINT "GroupInvite_inviteeId_fkey" FOREIGN KEY ("inviteeId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "GroupInvite" ADD CONSTRAINT "GroupInvite_inviterId_fkey" FOREIGN KEY ("inviterId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Note" ADD CONSTRAINT "Note_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

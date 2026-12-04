@@ -30,6 +30,12 @@ enum BackupDirection {
   incoming
 }
 
+enum GroupInviteStatus {
+  pending
+  accepted
+  declined
+}
+
 enum InstanceSetupState {
   unconfigured
   configured
@@ -63,6 +69,8 @@ model User {
   sessions  Session[]
   ownerOf   Group[]
   memberOf  GroupMember[]
+  sentGroupInvites     GroupInvite[] @relation("GroupInviter")
+  receivedGroupInvites GroupInvite[] @relation("GroupInvitee")
 }
 
 model Session {
@@ -198,6 +206,7 @@ model Group {
   personal  Boolean?  @default(false)
   color     String?
   members   GroupMember[]
+  invites   GroupInvite[]
   albums    Album[]
   media     Media[]
   notes     Note[]
@@ -228,11 +237,29 @@ enum GroupAccessLevel {
 
 model GroupMember {
   groupId   String
-  group     Group    @relation(fields: [groupId], references: [id])
+  group     Group    @relation(fields: [groupId], references: [id], onDelete: Cascade)
   userId    String
   user      User     @relation(fields: [userId], references: [id])
   access    GroupAccessLevel @default(read)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
   @@id([groupId, userId])
+}
+
+model GroupInvite {
+  id        String            @id @default(cuid())
+  groupId   String
+  group     Group             @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  inviteeId String
+  invitee   User              @relation("GroupInvitee", fields: [inviteeId], references: [id])
+  inviterId String
+  inviter   User              @relation("GroupInviter", fields: [inviterId], references: [id])
+  access    GroupAccessLevel  @default(read)
+  status    GroupInviteStatus @default(pending)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  @@unique([groupId, inviteeId])
+  @@index([inviteeId, status])
 }

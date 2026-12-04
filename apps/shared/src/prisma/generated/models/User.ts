@@ -233,6 +233,8 @@ export type UserWhereInput = {
   sessions?: Prisma.SessionListRelationFilter
   ownerOf?: Prisma.GroupListRelationFilter
   memberOf?: Prisma.GroupMemberListRelationFilter
+  sentGroupInvites?: Prisma.GroupInviteListRelationFilter
+  receivedGroupInvites?: Prisma.GroupInviteListRelationFilter
 }
 
 export type UserOrderByWithRelationInput = {
@@ -254,6 +256,8 @@ export type UserOrderByWithRelationInput = {
   sessions?: Prisma.SessionOrderByRelationAggregateInput
   ownerOf?: Prisma.GroupOrderByRelationAggregateInput
   memberOf?: Prisma.GroupMemberOrderByRelationAggregateInput
+  sentGroupInvites?: Prisma.GroupInviteOrderByRelationAggregateInput
+  receivedGroupInvites?: Prisma.GroupInviteOrderByRelationAggregateInput
 }
 
 export type UserWhereUniqueInput = Prisma.AtLeast<{
@@ -278,6 +282,8 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   sessions?: Prisma.SessionListRelationFilter
   ownerOf?: Prisma.GroupListRelationFilter
   memberOf?: Prisma.GroupMemberListRelationFilter
+  sentGroupInvites?: Prisma.GroupInviteListRelationFilter
+  receivedGroupInvites?: Prisma.GroupInviteListRelationFilter
 }, "id" | "email">
 
 export type UserOrderByWithAggregationInput = {
@@ -333,6 +339,8 @@ export type UserCreateInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
 }
 
 export type UserUncheckedCreateInput = {
@@ -354,6 +362,8 @@ export type UserUncheckedCreateInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
 }
 
 export type UserUpdateInput = {
@@ -375,6 +385,8 @@ export type UserUpdateInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserUncheckedUpdateInput = {
@@ -396,6 +408,8 @@ export type UserUncheckedUpdateInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserCreateManyInput = {
@@ -595,6 +609,34 @@ export type UserUpdateOneRequiredWithoutMemberOfNestedInput = {
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutMemberOfInput, Prisma.UserUpdateWithoutMemberOfInput>, Prisma.UserUncheckedUpdateWithoutMemberOfInput>
 }
 
+export type UserCreateNestedOneWithoutReceivedGroupInvitesInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutReceivedGroupInvitesInput, Prisma.UserUncheckedCreateWithoutReceivedGroupInvitesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutReceivedGroupInvitesInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserCreateNestedOneWithoutSentGroupInvitesInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutSentGroupInvitesInput, Prisma.UserUncheckedCreateWithoutSentGroupInvitesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSentGroupInvitesInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutReceivedGroupInvitesNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutReceivedGroupInvitesInput, Prisma.UserUncheckedCreateWithoutReceivedGroupInvitesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutReceivedGroupInvitesInput
+  upsert?: Prisma.UserUpsertWithoutReceivedGroupInvitesInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutReceivedGroupInvitesInput, Prisma.UserUpdateWithoutReceivedGroupInvitesInput>, Prisma.UserUncheckedUpdateWithoutReceivedGroupInvitesInput>
+}
+
+export type UserUpdateOneRequiredWithoutSentGroupInvitesNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutSentGroupInvitesInput, Prisma.UserUncheckedCreateWithoutSentGroupInvitesInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutSentGroupInvitesInput
+  upsert?: Prisma.UserUpsertWithoutSentGroupInvitesInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutSentGroupInvitesInput, Prisma.UserUpdateWithoutSentGroupInvitesInput>, Prisma.UserUncheckedUpdateWithoutSentGroupInvitesInput>
+}
+
 export type UserCreateWithoutSessionsInput = {
   id?: string
   email: string
@@ -613,6 +655,8 @@ export type UserCreateWithoutSessionsInput = {
   backups?: Prisma.BackupCreateNestedManyWithoutCreatedByInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
 }
 
 export type UserUncheckedCreateWithoutSessionsInput = {
@@ -633,6 +677,8 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   backups?: Prisma.BackupUncheckedCreateNestedManyWithoutCreatedByInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
 }
 
 export type UserCreateOrConnectWithoutSessionsInput = {
@@ -669,6 +715,8 @@ export type UserUpdateWithoutSessionsInput = {
   backups?: Prisma.BackupUpdateManyWithoutCreatedByNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserUncheckedUpdateWithoutSessionsInput = {
@@ -689,6 +737,8 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   backups?: Prisma.BackupUncheckedUpdateManyWithoutCreatedByNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserCreateWithoutBackupsInput = {
@@ -709,6 +759,8 @@ export type UserCreateWithoutBackupsInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
 }
 
 export type UserUncheckedCreateWithoutBackupsInput = {
@@ -729,6 +781,8 @@ export type UserUncheckedCreateWithoutBackupsInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
 }
 
 export type UserCreateOrConnectWithoutBackupsInput = {
@@ -765,6 +819,8 @@ export type UserUpdateWithoutBackupsInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserUncheckedUpdateWithoutBackupsInput = {
@@ -785,6 +841,8 @@ export type UserUncheckedUpdateWithoutBackupsInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserCreateWithoutMediaInput = {
@@ -805,6 +863,8 @@ export type UserCreateWithoutMediaInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
 }
 
 export type UserUncheckedCreateWithoutMediaInput = {
@@ -825,6 +885,8 @@ export type UserUncheckedCreateWithoutMediaInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
 }
 
 export type UserCreateOrConnectWithoutMediaInput = {
@@ -861,6 +923,8 @@ export type UserUpdateWithoutMediaInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserUncheckedUpdateWithoutMediaInput = {
@@ -881,6 +945,8 @@ export type UserUncheckedUpdateWithoutMediaInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserCreateWithoutAlbumsInput = {
@@ -901,6 +967,8 @@ export type UserCreateWithoutAlbumsInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
 }
 
 export type UserUncheckedCreateWithoutAlbumsInput = {
@@ -921,6 +989,8 @@ export type UserUncheckedCreateWithoutAlbumsInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
 }
 
 export type UserCreateOrConnectWithoutAlbumsInput = {
@@ -957,6 +1027,8 @@ export type UserUpdateWithoutAlbumsInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserUncheckedUpdateWithoutAlbumsInput = {
@@ -977,6 +1049,8 @@ export type UserUncheckedUpdateWithoutAlbumsInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserCreateWithoutOwnerOfInput = {
@@ -997,6 +1071,8 @@ export type UserCreateWithoutOwnerOfInput = {
   backups?: Prisma.BackupCreateNestedManyWithoutCreatedByInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
 }
 
 export type UserUncheckedCreateWithoutOwnerOfInput = {
@@ -1017,6 +1093,8 @@ export type UserUncheckedCreateWithoutOwnerOfInput = {
   backups?: Prisma.BackupUncheckedCreateNestedManyWithoutCreatedByInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
 }
 
 export type UserCreateOrConnectWithoutOwnerOfInput = {
@@ -1053,6 +1131,8 @@ export type UserUpdateWithoutOwnerOfInput = {
   backups?: Prisma.BackupUpdateManyWithoutCreatedByNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserUncheckedUpdateWithoutOwnerOfInput = {
@@ -1073,6 +1153,8 @@ export type UserUncheckedUpdateWithoutOwnerOfInput = {
   backups?: Prisma.BackupUncheckedUpdateManyWithoutCreatedByNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserCreateWithoutNotesInput = {
@@ -1093,6 +1175,8 @@ export type UserCreateWithoutNotesInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
 }
 
 export type UserUncheckedCreateWithoutNotesInput = {
@@ -1113,6 +1197,8 @@ export type UserUncheckedCreateWithoutNotesInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
 }
 
 export type UserCreateOrConnectWithoutNotesInput = {
@@ -1149,6 +1235,8 @@ export type UserUpdateWithoutNotesInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserUncheckedUpdateWithoutNotesInput = {
@@ -1169,6 +1257,8 @@ export type UserUncheckedUpdateWithoutNotesInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserCreateWithoutMemberOfInput = {
@@ -1189,6 +1279,8 @@ export type UserCreateWithoutMemberOfInput = {
   backups?: Prisma.BackupCreateNestedManyWithoutCreatedByInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
 }
 
 export type UserUncheckedCreateWithoutMemberOfInput = {
@@ -1209,6 +1301,8 @@ export type UserUncheckedCreateWithoutMemberOfInput = {
   backups?: Prisma.BackupUncheckedCreateNestedManyWithoutCreatedByInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
 }
 
 export type UserCreateOrConnectWithoutMemberOfInput = {
@@ -1245,6 +1339,8 @@ export type UserUpdateWithoutMemberOfInput = {
   backups?: Prisma.BackupUpdateManyWithoutCreatedByNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
 }
 
 export type UserUncheckedUpdateWithoutMemberOfInput = {
@@ -1265,6 +1361,216 @@ export type UserUncheckedUpdateWithoutMemberOfInput = {
   backups?: Prisma.BackupUncheckedUpdateManyWithoutCreatedByNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
+}
+
+export type UserCreateWithoutReceivedGroupInvitesInput = {
+  id?: string
+  email: string
+  password: string
+  name?: string | null
+  color?: string | null
+  role?: $Enums.Role
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  disabledAt?: Date | string | null
+  deletedAt?: Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
+  albums?: Prisma.AlbumCreateNestedManyWithoutOwnerInput
+  notes?: Prisma.NoteCreateNestedManyWithoutOwnerInput
+  backups?: Prisma.BackupCreateNestedManyWithoutCreatedByInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
+  memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+}
+
+export type UserUncheckedCreateWithoutReceivedGroupInvitesInput = {
+  id?: string
+  email: string
+  password: string
+  name?: string | null
+  color?: string | null
+  role?: $Enums.Role
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  disabledAt?: Date | string | null
+  deletedAt?: Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
+  albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutOwnerInput
+  notes?: Prisma.NoteUncheckedCreateNestedManyWithoutOwnerInput
+  backups?: Prisma.BackupUncheckedCreateNestedManyWithoutCreatedByInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
+  memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+}
+
+export type UserCreateOrConnectWithoutReceivedGroupInvitesInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutReceivedGroupInvitesInput, Prisma.UserUncheckedCreateWithoutReceivedGroupInvitesInput>
+}
+
+export type UserCreateWithoutSentGroupInvitesInput = {
+  id?: string
+  email: string
+  password: string
+  name?: string | null
+  color?: string | null
+  role?: $Enums.Role
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  disabledAt?: Date | string | null
+  deletedAt?: Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
+  albums?: Prisma.AlbumCreateNestedManyWithoutOwnerInput
+  notes?: Prisma.NoteCreateNestedManyWithoutOwnerInput
+  backups?: Prisma.BackupCreateNestedManyWithoutCreatedByInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
+  memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
+}
+
+export type UserUncheckedCreateWithoutSentGroupInvitesInput = {
+  id?: string
+  email: string
+  password: string
+  name?: string | null
+  color?: string | null
+  role?: $Enums.Role
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  disabledAt?: Date | string | null
+  deletedAt?: Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
+  albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutOwnerInput
+  notes?: Prisma.NoteUncheckedCreateNestedManyWithoutOwnerInput
+  backups?: Prisma.BackupUncheckedCreateNestedManyWithoutCreatedByInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
+  memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
+}
+
+export type UserCreateOrConnectWithoutSentGroupInvitesInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutSentGroupInvitesInput, Prisma.UserUncheckedCreateWithoutSentGroupInvitesInput>
+}
+
+export type UserUpsertWithoutReceivedGroupInvitesInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutReceivedGroupInvitesInput, Prisma.UserUncheckedUpdateWithoutReceivedGroupInvitesInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutReceivedGroupInvitesInput, Prisma.UserUncheckedCreateWithoutReceivedGroupInvitesInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutReceivedGroupInvitesInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutReceivedGroupInvitesInput, Prisma.UserUncheckedUpdateWithoutReceivedGroupInvitesInput>
+}
+
+export type UserUpdateWithoutReceivedGroupInvitesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  password?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
+  albums?: Prisma.AlbumUpdateManyWithoutOwnerNestedInput
+  notes?: Prisma.NoteUpdateManyWithoutOwnerNestedInput
+  backups?: Prisma.BackupUpdateManyWithoutCreatedByNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
+  memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+}
+
+export type UserUncheckedUpdateWithoutReceivedGroupInvitesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  password?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
+  albums?: Prisma.AlbumUncheckedUpdateManyWithoutOwnerNestedInput
+  notes?: Prisma.NoteUncheckedUpdateManyWithoutOwnerNestedInput
+  backups?: Prisma.BackupUncheckedUpdateManyWithoutCreatedByNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
+  memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+}
+
+export type UserUpsertWithoutSentGroupInvitesInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutSentGroupInvitesInput, Prisma.UserUncheckedUpdateWithoutSentGroupInvitesInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutSentGroupInvitesInput, Prisma.UserUncheckedCreateWithoutSentGroupInvitesInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutSentGroupInvitesInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutSentGroupInvitesInput, Prisma.UserUncheckedUpdateWithoutSentGroupInvitesInput>
+}
+
+export type UserUpdateWithoutSentGroupInvitesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  password?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
+  albums?: Prisma.AlbumUpdateManyWithoutOwnerNestedInput
+  notes?: Prisma.NoteUpdateManyWithoutOwnerNestedInput
+  backups?: Prisma.BackupUpdateManyWithoutCreatedByNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
+  memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
+}
+
+export type UserUncheckedUpdateWithoutSentGroupInvitesInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  password?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
+  albums?: Prisma.AlbumUncheckedUpdateManyWithoutOwnerNestedInput
+  notes?: Prisma.NoteUncheckedUpdateManyWithoutOwnerNestedInput
+  backups?: Prisma.BackupUncheckedUpdateManyWithoutCreatedByNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
+  memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
 }
 
 
@@ -1280,6 +1586,8 @@ export type UserCountOutputType = {
   sessions: number
   ownerOf: number
   memberOf: number
+  sentGroupInvites: number
+  receivedGroupInvites: number
 }
 
 export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
@@ -1290,6 +1598,8 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   sessions?: boolean | UserCountOutputTypeCountSessionsArgs
   ownerOf?: boolean | UserCountOutputTypeCountOwnerOfArgs
   memberOf?: boolean | UserCountOutputTypeCountMemberOfArgs
+  sentGroupInvites?: boolean | UserCountOutputTypeCountSentGroupInvitesArgs
+  receivedGroupInvites?: boolean | UserCountOutputTypeCountReceivedGroupInvitesArgs
 }
 
 /**
@@ -1351,6 +1661,20 @@ export type UserCountOutputTypeCountMemberOfArgs<ExtArgs extends runtime.Types.E
   where?: Prisma.GroupMemberWhereInput
 }
 
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountSentGroupInvitesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.GroupInviteWhereInput
+}
+
+/**
+ * UserCountOutputType without action
+ */
+export type UserCountOutputTypeCountReceivedGroupInvitesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.GroupInviteWhereInput
+}
+
 
 export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
@@ -1371,6 +1695,8 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   ownerOf?: boolean | Prisma.User$ownerOfArgs<ExtArgs>
   memberOf?: boolean | Prisma.User$memberOfArgs<ExtArgs>
+  sentGroupInvites?: boolean | Prisma.User$sentGroupInvitesArgs<ExtArgs>
+  receivedGroupInvites?: boolean | Prisma.User$receivedGroupInvitesArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }, ExtArgs["result"]["user"]>
 
@@ -1425,6 +1751,8 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   ownerOf?: boolean | Prisma.User$ownerOfArgs<ExtArgs>
   memberOf?: boolean | Prisma.User$memberOfArgs<ExtArgs>
+  sentGroupInvites?: boolean | Prisma.User$sentGroupInvitesArgs<ExtArgs>
+  receivedGroupInvites?: boolean | Prisma.User$receivedGroupInvitesArgs<ExtArgs>
   _count?: boolean | Prisma.UserCountOutputTypeDefaultArgs<ExtArgs>
 }
 export type UserIncludeCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {}
@@ -1440,6 +1768,8 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     sessions: Prisma.$SessionPayload<ExtArgs>[]
     ownerOf: Prisma.$GroupPayload<ExtArgs>[]
     memberOf: Prisma.$GroupMemberPayload<ExtArgs>[]
+    sentGroupInvites: Prisma.$GroupInvitePayload<ExtArgs>[]
+    receivedGroupInvites: Prisma.$GroupInvitePayload<ExtArgs>[]
   }
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: string
@@ -1854,6 +2184,8 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   sessions<T extends Prisma.User$sessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$sessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   ownerOf<T extends Prisma.User$ownerOfArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$ownerOfArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   memberOf<T extends Prisma.User$memberOfArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$memberOfArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupMemberPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  sentGroupInvites<T extends Prisma.User$sentGroupInvitesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$sentGroupInvitesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupInvitePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  receivedGroupInvites<T extends Prisma.User$receivedGroupInvitesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$receivedGroupInvitesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupInvitePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   /**
    * Attaches callbacks for the resolution and/or rejection of the Promise.
    * @param onfulfilled The callback to execute when the Promise is resolved.
@@ -2447,6 +2779,54 @@ export type User$memberOfArgs<ExtArgs extends runtime.Types.Extensions.InternalA
   take?: number
   skip?: number
   distinct?: Prisma.GroupMemberScalarFieldEnum | Prisma.GroupMemberScalarFieldEnum[]
+}
+
+/**
+ * User.sentGroupInvites
+ */
+export type User$sentGroupInvitesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the GroupInvite
+   */
+  select?: Prisma.GroupInviteSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the GroupInvite
+   */
+  omit?: Prisma.GroupInviteOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.GroupInviteInclude<ExtArgs> | null
+  where?: Prisma.GroupInviteWhereInput
+  orderBy?: Prisma.GroupInviteOrderByWithRelationInput | Prisma.GroupInviteOrderByWithRelationInput[]
+  cursor?: Prisma.GroupInviteWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.GroupInviteScalarFieldEnum | Prisma.GroupInviteScalarFieldEnum[]
+}
+
+/**
+ * User.receivedGroupInvites
+ */
+export type User$receivedGroupInvitesArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the GroupInvite
+   */
+  select?: Prisma.GroupInviteSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the GroupInvite
+   */
+  omit?: Prisma.GroupInviteOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.GroupInviteInclude<ExtArgs> | null
+  where?: Prisma.GroupInviteWhereInput
+  orderBy?: Prisma.GroupInviteOrderByWithRelationInput | Prisma.GroupInviteOrderByWithRelationInput[]
+  cursor?: Prisma.GroupInviteWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.GroupInviteScalarFieldEnum | Prisma.GroupInviteScalarFieldEnum[]
 }
 
 /**

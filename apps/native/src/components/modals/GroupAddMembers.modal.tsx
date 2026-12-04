@@ -89,10 +89,19 @@ export const GroupAddMembersModal = ({ group }: Props) => {
     value: user.id,
   }));
 
+  if (group.personal) {
+    return null;
+  }
+
   return (
     <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('groups.membersModal.title')}>
       <ModalTitle>{t('groups.membersModal.title')}</ModalTitle>
-      {selectedMembers.length > 0 && <Text.S>{`${selectedMembers.length} ${t('common.nouns.members')}`}</Text.S>}
+      <Text.S color={theme.colors.text.secondary}>
+        {t('groups.membersModal.invitationDescription')}
+      </Text.S>
+      {selectedMembers.length > 0 && (
+        <Text.S>{t('groups.membersModal.selectedCount', { count: selectedMembers.length })}</Text.S>
+      )}
       {selectedMembers.map((member) => (
         <ListRow
           key={member.id}
@@ -162,7 +171,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
           {t('common.actions.cancel')}
         </Button>
         <Button onPress={handleSubmit} loading={isPending} disabled={selectedMembers.length === 0 || isPending}>
-          {t('common.actions.add')}
+          {t('groups.membersModal.inviteButton')}
         </Button>
       </ModalButtons>
     </Modal>

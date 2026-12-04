@@ -10,6 +10,7 @@ import { GroupFilterDropdown, type GroupFilter } from '@/components/dropdowns/Gr
 import { BaseLayout, BaseLayoutHeading, BaseLayoutHeadingRow } from '@/components/base-layout';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type GroupListItem } from '@/hooks/useGroupList';
+import { PendingGroupInvites } from '@/components/PendingGroupInvites';
 
 const Filters = styled.View`
   gap: ${theme.spacing[300]};
@@ -85,6 +86,8 @@ export default function GroupsPage() {
         </BaseLayoutHeadingRow>
       }
     >
+      <PendingGroupInvites />
+
       <Filters>
         <Input
           value={query}

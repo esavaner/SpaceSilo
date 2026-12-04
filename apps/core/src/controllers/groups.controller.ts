@@ -1,11 +1,13 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { GroupsService } from '@/services/groups.service';
 import {
   AddGroupMemberRequest,
   AddGroupMembersRequest,
   CreateGroupRequest,
+  GroupInviteResponse,
   GroupResponse,
   RemoveGroupMemberRequest,
+  TransferGroupOwnershipRequest,
   UpdateGroupRequest,
   UpdateGroupMemberRequest,
 } from '@repo/shared/server';
@@ -72,6 +74,39 @@ export class GroupsController {
   @Roles('admin', 'owner')
   findAll(@User() user: TokenPayload): Promise<GroupResponse[]> {
     return this.groupsService.findAll(user);
+  }
+
+  @Get('invites')
+  findInvites(@User() user: TokenPayload): Promise<GroupInviteResponse[]> {
+    return this.groupsService.findInvites(user);
+  }
+
+  @Post('invites/:inviteId/accept')
+  @HttpCode(HttpStatus.OK)
+  acceptInvite(@Param('inviteId') inviteId: string, @User() user: TokenPayload): Promise<GroupInviteResponse> {
+    return this.groupsService.acceptInvite(inviteId, user);
+  }
+
+  @Post('invites/:inviteId/decline')
+  @HttpCode(HttpStatus.OK)
+  declineInvite(@Param('inviteId') inviteId: string, @User() user: TokenPayload): Promise<GroupInviteResponse> {
+    return this.groupsService.declineInvite(inviteId, user);
+  }
+
+  @Post(':id/leave')
+  @HttpCode(HttpStatus.OK)
+  leave(@Param('id') id: string, @User() user: TokenPayload): Promise<GroupResponse> {
+    return this.groupsService.leave(id, user);
+  }
+
+  @Post(':id/transfer_ownership')
+  @HttpCode(HttpStatus.OK)
+  transferOwnership(
+    @Param('id') id: string,
+    @Body() dto: TransferGroupOwnershipRequest,
+    @User() user: TokenPayload
+  ): Promise<GroupResponse> {
+    return this.groupsService.transferOwnership(id, dto, user);
   }
 
   @Get(':id')

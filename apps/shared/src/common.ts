@@ -4,6 +4,7 @@ export * from './constants/api';
 export * from './constants/gallery';
 export type * from './dto/group.dto';
 export type * from './dto/group-member.dto';
+export type * from './dto/group-invite.dto';
 export type * from './dto/user.dto';
 export type * from './dto/album.dto';
 export type * from './dto/gallery.dto';

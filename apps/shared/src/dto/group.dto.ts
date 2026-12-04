@@ -78,6 +78,12 @@ export class RemoveGroupMemberRequest {
   userId!: string;
 }
 
+export class TransferGroupOwnershipRequest {
+  @IsString()
+  @IsNotEmpty()
+  userId!: string;
+}
+
 /* ------------------------- Responses ------------------------- */
 
 export class GroupResponse {

@@ -26,6 +26,15 @@ export const BackupDirection = {
 export type BackupDirection = (typeof BackupDirection)[keyof typeof BackupDirection]
 
 
+export const GroupInviteStatus = {
+  pending: 'pending',
+  accepted: 'accepted',
+  declined: 'declined'
+} as const
+
+export type GroupInviteStatus = (typeof GroupInviteStatus)[keyof typeof GroupInviteStatus]
+
+
 export const InstanceSetupState = {
   unconfigured: 'unconfigured',
   configured: 'configured'

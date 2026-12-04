@@ -60,7 +60,8 @@ export const ModelName = {
   Album: 'Album',
   Group: 'Group',
   Note: 'Note',
-  GroupMember: 'GroupMember'
+  GroupMember: 'GroupMember',
+  GroupInvite: 'GroupInvite'
 } as const
 
 export type ModelName = (typeof ModelName)[keyof typeof ModelName]
@@ -242,6 +243,20 @@ export const GroupMemberScalarFieldEnum = {
 } as const
 
 export type GroupMemberScalarFieldEnum = (typeof GroupMemberScalarFieldEnum)[keyof typeof GroupMemberScalarFieldEnum]
+
+
+export const GroupInviteScalarFieldEnum = {
+  id: 'id',
+  groupId: 'groupId',
+  inviteeId: 'inviteeId',
+  inviterId: 'inviterId',
+  access: 'access',
+  status: 'status',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt'
+} as const
+
+export type GroupInviteScalarFieldEnum = (typeof GroupInviteScalarFieldEnum)[keyof typeof GroupInviteScalarFieldEnum]
 
 
 export const SortOrder = {

@@ -37,6 +37,7 @@ import {
 } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import styled from 'styled-components/native';
+import { PendingGroupInvites } from '@/components/PendingGroupInvites';
 
 const Section = styled.View`
   border: 1px solid grey;
@@ -219,6 +220,7 @@ export default function IndexPage() {
         }
       />
       <BaseLayout style={{ backgroundColor: colors.surface.medium }}>
+        <PendingGroupInvites />
         <Section>
           <SectionHeader>Button</SectionHeader>
           <Row>

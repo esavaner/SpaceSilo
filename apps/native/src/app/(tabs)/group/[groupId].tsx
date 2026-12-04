@@ -17,7 +17,9 @@ import {
 } from '@repo/shared/native';
 import { GroupEditModal } from '@/components/modals/GroupEdit.modal';
 import { GroupAddMembersModal } from '@/components/modals/GroupAddMembers.modal';
+import { GroupLeaveModal } from '@/components/modals/GroupLeave.modal';
 import { GroupRemoveModal } from '@/components/modals/GroupRemove.modal';
+import { GroupTransferOwnershipModal } from '@/components/modals/GroupTransferOwnership.modal';
 import { BaseLayout } from '@/components/base-layout';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -206,6 +208,13 @@ export default function SingleGroupPage() {
     Boolean(
       group?.members.some((member) => member.userId === currentUserId && member.access === GroupAccessLevel.admin)
     );
+  const canLeaveGroup = Boolean(
+    group &&
+    currentUserId &&
+    group.ownerId !== currentUserId &&
+    group.members.some((member) => member.userId === currentUserId)
+  );
+  const transferCandidates = group?.members.filter((member) => member.userId !== group.ownerId) ?? [];
 
   const handleAccessChange = (member: GroupMemberWithUser, access: AccessLevel) => {
     if (!group) {
@@ -283,29 +292,45 @@ export default function SingleGroupPage() {
           </Chip>
         </Row>
 
-        {canAdminGroup ? (
+        {canAdminGroup && !group.personal ? (
           <Row>
             <Button onPress={() => openModal(<GroupAddMembersModal group={group} />)}>
               <Icon.Plus size={18} color={colors.text.inverted} aria-hidden />
               {t('groups.membersModal.title')}
             </Button>
-            {canManageGroup ? (
-              <>
-                <Button variant="secondary" onPress={() => openModal(<GroupEditModal group={group} />)}>
-                  <Icon.PenLine size={18} color={colors.text.default} aria-hidden />
-                  {t('groups.details.editGroup')}
-                </Button>
-                <Button
-                  variant="destructive"
-                  onPress={() =>
-                    openModal(<GroupRemoveModal group={group} onRemoved={() => router.replace('/groups')} />)
-                  }
-                >
-                  <Icon.Trash size={18} color={colors.text.inverted} aria-hidden />
-                  {t('groups.details.removeGroup')}
-                </Button>
-              </>
+          </Row>
+        ) : null}
+
+        {canManageGroup ? (
+          <Row>
+            <Button variant="secondary" onPress={() => openModal(<GroupEditModal group={group} />)}>
+              <Icon.PenLine size={18} color={colors.text.default} aria-hidden />
+              {t('groups.details.editGroup')}
+            </Button>
+            {!group.personal && transferCandidates.length > 0 ? (
+              <Button variant="secondary" onPress={() => openModal(<GroupTransferOwnershipModal group={group} />)}>
+                <Icon.Users size={18} color={colors.text.default} aria-hidden />
+                {t('groups.details.transferOwnership')}
+              </Button>
             ) : null}
+            <Button
+              variant="destructive"
+              onPress={() => openModal(<GroupRemoveModal group={group} onRemoved={() => router.replace('/groups')} />)}
+            >
+              <Icon.Trash size={18} color={colors.text.inverted} aria-hidden />
+              {t('groups.details.removeGroup')}
+            </Button>
+          </Row>
+        ) : null}
+
+        {canLeaveGroup ? (
+          <Row>
+            <Button
+              variant="destructive"
+              onPress={() => openModal(<GroupLeaveModal group={group} onLeft={() => router.replace('/groups')} />)}
+            >
+              {t('groups.details.leaveGroup')}
+            </Button>
           </Row>
         ) : null}
       </Card>

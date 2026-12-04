@@ -57,6 +57,17 @@ async function request(
   });
 }
 
+async function acceptGroupInvite(account: Account, groupId: string) {
+  const response = await request('/groups/invites', account.accessToken);
+  expect(response.status).toBe(200);
+  const invites = (await response.json()) as { id: string; groupId: string }[];
+  const invite = invites.find((item) => item.groupId === groupId);
+  expect(invite).toBeDefined();
+
+  const accepted = await request(`/groups/invites/${invite!.id}/accept`, account.accessToken, 'POST');
+  expect(accepted.status).toBe(200);
+}
+
 async function waitForGalleryScan(token: string) {
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
@@ -227,6 +238,9 @@ beforeAll(async () => {
     ],
   });
   expect(group.status).toBe(201);
+  await acceptGroupInvite(editor, 'shared-group');
+  await acceptGroupInvite(reader, 'shared-group');
+  await acceptGroupInvite(groupAdmin, 'shared-group');
   expect((await lstat(join(tempDir, 'storage', 'shared-group'))).isDirectory()).toBe(true);
   const note = await request('/notes', owner.accessToken, 'POST', {
     groupId: 'shared-group',
@@ -313,6 +327,147 @@ describe('backend permissions', () => {
     });
     expect(invalidAccess.status).toBe(400);
     expect(await prisma!.group.findUnique({ where: { id: 'invalid-member-access' } })).toBeNull();
+  });
+
+  it('creates invites without granting membership until acceptance and supports declining', async () => {
+    if (!prisma) throw new Error('Prisma was not initialized');
+    const invitee = await createAuthorizedAccount('invite-accept');
+    const decliningInvitee = await createAuthorizedAccount('invite-decline');
+
+    const invited = await request('/groups/shared-group/add_member', owner.accessToken, 'PATCH', {
+      userId: invitee.user.id,
+      access: 'edit',
+    });
+    expect(invited.status).toBe(200);
+    expect(
+      await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId: 'shared-group', userId: invitee.user.id } },
+      })
+    ).toBeNull();
+
+    const pending = await request('/groups/invites', invitee.accessToken);
+    expect(pending.status).toBe(200);
+    const pendingInvite = ((await pending.json()) as { id: string; groupId: string; status: string }[]).find(
+      (invite) => invite.groupId === 'shared-group'
+    );
+    expect(pendingInvite).toMatchObject({ groupId: 'shared-group', status: 'pending' });
+    expect((await request(`/groups/invites/${pendingInvite!.id}/accept`, outsider.accessToken, 'POST')).status).toBe(
+      404
+    );
+
+    expect((await request(`/groups/invites/${pendingInvite!.id}/accept`, invitee.accessToken, 'POST')).status).toBe(
+      200
+    );
+    expect(
+      await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId: 'shared-group', userId: invitee.user.id } },
+      })
+    ).toMatchObject({ access: 'edit' });
+    expect((await request(`/groups/invites/${pendingInvite!.id}/accept`, invitee.accessToken, 'POST')).status).toBe(
+      404
+    );
+
+    const declining = await request('/groups/shared-group/add_member', groupAdmin.accessToken, 'PATCH', {
+      userId: decliningInvitee.user.id,
+      access: 'read',
+    });
+    expect(declining.status).toBe(200);
+    const declineList = await request('/groups/invites', decliningInvitee.accessToken);
+    const declineInvite = ((await declineList.json()) as { id: string; groupId: string }[]).find(
+      (invite) => invite.groupId === 'shared-group'
+    );
+    expect(declineInvite).toBeDefined();
+    expect(
+      (await request(`/groups/invites/${declineInvite!.id}/decline`, decliningInvitee.accessToken, 'POST')).status
+    ).toBe(200);
+    expect(
+      await prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId: 'shared-group', userId: decliningInvitee.user.id } },
+      })
+    ).toBeNull();
+    expect(await request('/groups/invites', decliningInvitee.accessToken).then((response) => response.json())).toEqual(
+      []
+    );
+  });
+
+  it('does not allow other members or pending invites in personal groups', async () => {
+    if (!prisma) throw new Error('Prisma was not initialized');
+    const personal = await prisma.group.findFirstOrThrow({
+      where: { ownerId: owner.user.id, personal: true },
+      select: { id: true },
+    });
+
+    const added = await request(`/groups/${personal.id}/add_member`, owner.accessToken, 'PATCH', {
+      userId: outsider.user.id,
+      access: 'read',
+    });
+    expect(added.status).toBe(403);
+    expect(
+      await prisma.groupInvite.findUnique({
+        where: { groupId_inviteeId: { groupId: personal.id, inviteeId: outsider.user.id } },
+      })
+    ).toBeNull();
+
+    const created = await request('/groups', owner.accessToken, 'POST', {
+      id: 'personal-with-member',
+      name: 'Not personal',
+      personal: true,
+      members: [{ userId: outsider.user.id, access: 'read' }],
+    });
+    expect(created.status).toBe(400);
+    expect(await prisma.group.findUnique({ where: { id: 'personal-with-member' } })).toBeNull();
+
+    const converted = await request('/groups/shared-group', owner.accessToken, 'PATCH', { personal: true });
+    expect(converted.status).toBe(400);
+  });
+
+  it('allows members to leave and transfers ownership to an existing member', async () => {
+    if (!prisma) throw new Error('Prisma was not initialized');
+    const leavingMember = await createAuthorizedAccount('leaving-member');
+    await request('/groups/shared-group/add_member', owner.accessToken, 'PATCH', {
+      userId: leavingMember.user.id,
+      access: 'read',
+    });
+    await acceptGroupInvite(leavingMember, 'shared-group');
+
+    const left = await request('/groups/shared-group/leave', leavingMember.accessToken, 'POST');
+    expect(left.status).toBe(200);
+    expect((await request('/groups/shared-group', leavingMember.accessToken)).status).toBe(401);
+    expect((await request('/groups/shared-group/leave', owner.accessToken, 'POST')).status).toBe(403);
+
+    const nextOwner = await createAuthorizedAccount('next-owner');
+    const created = await request('/groups', owner.accessToken, 'POST', {
+      id: 'transfer-ownership-group',
+      name: 'Transfer ownership',
+    });
+    expect(created.status).toBe(201);
+    expect(
+      (
+        await request('/groups/transfer-ownership-group/add_member', owner.accessToken, 'PATCH', {
+          userId: nextOwner.user.id,
+          access: 'admin',
+        })
+      ).status
+    ).toBe(200);
+    await acceptGroupInvite(nextOwner, 'transfer-ownership-group');
+
+    const transferred = await request(
+      '/groups/transfer-ownership-group/transfer_ownership',
+      owner.accessToken,
+      'POST',
+      { userId: nextOwner.user.id }
+    );
+    expect(transferred.status).toBe(200);
+    expect(await prisma.group.findUniqueOrThrow({ where: { id: 'transfer-ownership-group' } })).toMatchObject({
+      ownerId: nextOwner.user.id,
+    });
+    expect(
+      await prisma.groupMember.findUniqueOrThrow({
+        where: { groupId_userId: { groupId: 'transfer-ownership-group', userId: owner.user.id } },
+      })
+    ).toMatchObject({ access: 'admin' });
+    expect((await request('/groups/transfer-ownership-group/leave', owner.accessToken, 'POST')).status).toBe(200);
+    expect((await request('/groups/transfer-ownership-group/leave', nextOwner.accessToken, 'POST')).status).toBe(403);
   });
 
   it('allows server owners and admins to list all groups', async () => {
@@ -1482,6 +1637,7 @@ describe('backend permissions', () => {
       access: 'edit',
     });
     expect(added.status).toBe(200);
+    await acceptGroupInvite(formerEditor, 'shared-group');
     const note = await request('/notes', formerEditor.accessToken, 'POST', {
       groupId: 'shared-group',
       content: 'Former editor note',

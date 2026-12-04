@@ -29,6 +29,7 @@ import {
   type GalleryScanRequest,
   type GalleryScanResponse,
   type GalleryStatsResponse,
+  type GroupInviteResponse,
   type GroupResponse,
   type MoveFileRequest,
   type NoteResponse,
@@ -50,6 +51,7 @@ import {
   type UpdateProfileRequest,
   type DeleteUserRequest,
   type UpdateUserRequest,
+  type TransferGroupOwnershipRequest,
   type UserResponse,
   type UserSearchResponse,
   type FileSearchResponse,
@@ -296,6 +298,22 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       this.patch<UpdateGroupRequest, GroupResponse>(`${endpoints.groups}/${id}`, dto),
     updateMember: (id: string, dto: UpdateGroupMemberRequest) =>
       this.patch<UpdateGroupMemberRequest, GroupResponse>(`${endpoints.groups}/${id}/update_member`, dto),
+    findInvites: () => this.get<GroupInviteResponse[]>(`${endpoints.groups}/invites`),
+    acceptInvite: (inviteId: string) =>
+      this.post<undefined, GroupInviteResponse>(
+        `${endpoints.groups}/invites/${encodeURIComponent(inviteId)}/accept`
+      ),
+    declineInvite: (inviteId: string) =>
+      this.post<undefined, GroupInviteResponse>(
+        `${endpoints.groups}/invites/${encodeURIComponent(inviteId)}/decline`
+      ),
+    leave: (id: string) =>
+      this.post<undefined, GroupResponse>(`${endpoints.groups}/${encodeURIComponent(id)}/leave`),
+    transferOwnership: (id: string, dto: TransferGroupOwnershipRequest) =>
+      this.post<TransferGroupOwnershipRequest, GroupResponse>(
+        `${endpoints.groups}/${encodeURIComponent(id)}/transfer_ownership`,
+        dto
+      ),
     findUserGroups: () => this.get<GroupResponse[]>(endpoints.groups),
     findAll: () => this.get<GroupResponse[]>(`${endpoints.groups}/all`),
     findOne: (id: string) => this.get<GroupResponse>(`${endpoints.groups}/${id}`),

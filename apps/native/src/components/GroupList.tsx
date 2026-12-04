@@ -121,7 +121,7 @@ export const GroupList = ({ groups, emptyText, scrollable = true, viewerIds = []
               <Options>
                 <GroupOptionsDropdown
                   group={group}
-                  canManage={isOwnedByViewer}
+                  canManage={isOwnedByViewer || group.access === 'owner'}
                   onOpenChange={(open) => setOpenMenu(open ? key : null)}
                 />
               </Options>

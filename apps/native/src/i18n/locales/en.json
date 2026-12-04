@@ -478,6 +478,7 @@
       "editGroup": "Edit group",
       "emptyMembers": "No additional members yet",
       "fullAccess": "Full access",
+      "leaveGroup": "Leave group",
       "loading": "Loading group...",
       "members": "Members",
       "Err.NotFound": "Group not found",
@@ -485,7 +486,8 @@
       "owner": "Owner",
       "removeGroup": "Remove group",
       "removeMember": "Remove {{name}}",
-      "shared": "Shared"
+      "shared": "Shared",
+      "transferOwnership": "Transfer ownership"
     },
     "membersModal": {
       "access": "Access",
@@ -494,29 +496,66 @@
         "edit": "Edit",
         "read": "Read"
       },
+      "inviteButton": "Send invitations",
+      "invitationDescription": "Selected users become members only after accepting.",
       "noSearchResults": "No users found",
       "search": "Search users",
-      "searchPlaceholder": "Search users",
-      "title": "Add members"
+      "searchPlaceholder": "Search users to invite",
+      "selectedCount_one": "{{count}} invitation",
+      "selectedCount_other": "{{count}} invitations",
+      "title": "Invite members"
+    },
+    "invites": {
+      "title": "Pending invitations",
+      "loading": "Loading pending invitations...",
+      "invitedBy": "Invited by {{name}}",
+      "access": "Access: {{access}}",
+      "server": "Server: {{server}}",
+      "actions": {
+        "accept": "Accept",
+        "decline": "Decline"
+      },
+      "toasts": {
+        "acceptSuccess": "Invitation accepted",
+        "declineSuccess": "Invitation declined"
+      },
+      "errors": {
+        "accept": "Error accepting invitation",
+        "decline": "Error declining invitation"
+      }
+    },
+    "transferModal": {
+      "title": "Transfer ownership",
+      "description": "Choose an existing member to own {{name}}.",
+      "member": "New owner",
+      "noMembers": "There are no existing members to transfer ownership to",
+      "confirm": "Transfer ownership"
+    },
+    "leaveModal": {
+      "description": "You will lose access to this group and its content. You can rejoin only after accepting a new invitation."
     },
     "removeModal": {
       "description": "This permanently removes the group and its membership references."
     },
     "toasts": {
-      "addMemberSuccess": "Member added",
-      "addMembersSuccess": "Members added",
+      "addMemberSuccess": "Invitation sent",
+      "addMembersSuccess": "Invitations sent",
       "createSuccess": "Group {{name}} created",
+      "leaveSuccess": "Left the group",
       "removeMemberSuccess": "Member removed",
       "removeSuccess": "Group removed",
+      "transferOwnershipSuccess": "Group ownership transferred",
       "updateMemberSuccess": "Member updated",
       "updateSuccess": "Group updated"
     },
     "errors": {
-      "addMember": "Error adding member",
-      "addMembers": "Error adding members",
+      "addMember": "Error sending invitation",
+      "addMembers": "Error sending invitations",
       "create": "Error creating group: {{name}}",
+      "leave": "Error leaving group",
       "remove": "Error removing group",
       "removeMember": "Error removing member",
+      "transferOwnership": "Error transferring group ownership",
       "update": "Error updating group",
       "updateMember": "Error updating member"
     }
@@ -943,7 +982,10 @@
       "accessDenied": "You are not allowed to access this group",
       "duplicateId": "Group with this ID already exists",
       "Err.NotFound": "Group not found",
+      "inviteErr.NotFound": "Invitation not found",
       "membersInvalid": "One or more group members do not exist or are invalid",
+      "ownerCannotLeave": "The group owner cannot leave; transfer ownership first",
+      "personalMembersForbidden": "Personal groups cannot have invited members",
       "ownerRequired": "Only the group owner can manage this group",
       "resourceAccessDenied": "You are not allowed to access this resource"
     },
@@ -986,7 +1028,7 @@
   "Folder Name": "Folder name",
   "removeItem": "Remove item(s)",
   "renameItem": "Rename item(s)",
-  "addMembers": "Add members",
+  "addMembers": "Invite members",
   "Add": "Add",
   "Create Group": "Create group",
   "Name": "Name",

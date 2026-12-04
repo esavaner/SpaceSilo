@@ -89,3 +89,8 @@ export type Note = Prisma.NoteModel
  * 
  */
 export type GroupMember = Prisma.GroupMemberModel
+/**
+ * Model GroupInvite
+ * 
+ */
+export type GroupInvite = Prisma.GroupInviteModel
