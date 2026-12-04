@@ -622,10 +622,17 @@
     "loadingMore": "Loading more items...",
     "scrollToLoadMore": "Scroll to load more items",
     "searchAlbumsPlaceholder": "Search albums",
-    "selectionCount": "{{photoCount}} selected",
+    "a11y": {
+      "selectPhoto": "Select photo",
+      "selectAlbum": "Select album {{name}}",
+      "deselectPhoto": "Deselect photo",
+      "deselectAlbum": "Deselect album {{name}}"
+    },
+    "selectionCount": "{{itemCount}} selected",
+    "mixedSelectionReason": "Bulk actions are not available for selections containing albums yet.",
     "selected": "Selected",
-    "singleServerRequired": "Album actions require photos from a single server.",
-    "singleGroupRequired": "Select writable photos from a single group to use album actions.",
+    "singleServerRequired": "Album actions require items from a single server.",
+    "singleGroupRequired": "Select writable items from a single group to use album actions.",
     "title": "Gallery",
     "trash": "Trash",
     "actions": {

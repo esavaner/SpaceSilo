@@ -6,6 +6,7 @@ import {
   type GalleryGroup,
   type GalleryItem,
   type GalleryPhotoItem,
+  type GalleryScrollMetrics,
 } from '@/components/gallery/GalleryBrowserGrid';
 import {
   GalleryAddToAlbumModal,
@@ -28,7 +29,14 @@ import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Alert, NativeScrollEvent, NativeSyntheticEvent, Platform, useWindowDimensions } from 'react-native';
+import {
+  Alert,
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Platform,
+  ScrollView,
+  useWindowDimensions,
+} from 'react-native';
 import styled from 'styled-components/native';
 import { GalleryLightbox } from './GalleryLightbox';
 
@@ -85,14 +93,6 @@ type AlbumPathEntry = {
 
 type TrashedAlbum = AlbumResponse & {
   serverId: string;
-};
-
-type SelectedPhoto = {
-  key: string;
-  id: string;
-  serverId: string;
-  label: string;
-  groupId: string;
 };
 
 type GalleryLightboxItem = {
@@ -178,11 +178,17 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const { width } = useWindowDimensions();
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetRef = useRef<GroupListItem | null>(null);
+  const galleryScrollViewRef = useRef<ScrollView>(null);
+  const galleryScrollMetricsRef = useRef<GalleryScrollMetrics>({
+    contentHeight: 0,
+    offsetY: 0,
+    viewportHeight: 0,
+  });
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
   const [viewMode, setViewMode] = useState<GalleryViewMode>('photos-only');
   const [albumPath, setAlbumPath] = useState<AlbumPathEntry[]>([]);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null);
-  const [selectedPhotoMap, setSelectedPhotoMap] = useState<Record<string, SelectedPhoto>>({});
+  const [selectedItemMap, setSelectedItemMap] = useState<Record<string, GalleryItem>>({});
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const {
     groups,
@@ -196,7 +202,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const appLanguage = resolveAppLanguage(i18n.language);
   const dateLocale = appLanguage === 'pl' ? pl : enUS;
   const formatPhotoCount = (count: number) => `${count} ${t('common.nouns.photos')}`;
+  const formatItemCount = (count: number) => t('common.counts.item', { count });
   const formatServerCount = (count: number) => `${count} ${t('common.nouns.servers')}`;
+  const mixedSelectionReason = t('gallery.mixedSelectionReason');
   const groupByOptions: LabelledOption<GroupBy>[] = [
     { label: t('gallery.groupBy.day'), value: 'day' },
     { label: t('gallery.groupBy.week'), value: 'week' },
@@ -341,7 +349,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   }, [currentAlbum, scopedServers.length]);
 
   useEffect(() => {
-    setSelectedPhotoMap({});
+    setSelectedItemMap({});
     setSelectedPhotoIndex(null);
   }, [currentAlbum?.id, effectiveViewMode, isTrashMode, excludedGroupFilterKey]);
 
@@ -377,17 +385,18 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     ),
   ];
   const photos = galleryItems.filter((item): item is GalleryPhotoItem => item.type === 'photo');
-  const selectedPhotos = Object.values(selectedPhotoMap);
-  const selectedPhotoKeys = new Set(Object.keys(selectedPhotoMap));
+  const selectedItems = Object.values(selectedItemMap);
+  const selectedPhotos = selectedItems.filter((item): item is GalleryPhotoItem => item.type === 'photo');
+  const selectedAlbums = selectedItems.filter((item): item is GalleryAlbumItem => item.type === 'album');
+  const selectedItemKeys = new Set(Object.keys(selectedItemMap));
+  const hasAlbumSelection = selectedAlbums.length > 0;
   const selectedPhotoGroups = servers
     .map((server) => ({
       server,
       photoIds: selectedPhotos.filter((photo) => photo.serverId === server.id).map((photo) => photo.id),
     }))
     .filter((group) => group.photoIds.length > 0);
-  const selectedGroupKeys = new Set(
-    selectedPhotos.map((photo) => getGalleryGroupFilterKey(photo.serverId, photo.groupId))
-  );
+  const selectedGroupKeys = new Set(selectedItems.map((item) => getGalleryGroupFilterKey(item.serverId, item.groupId)));
   const selectedGroup =
     selectedGroupKeys.size === 1
       ? (groups.find((group) => getGalleryGroupFilterKey(group.serverId, group.id) === [...selectedGroupKeys][0]) ??
@@ -396,13 +405,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const selectedServer = selectedGroup
     ? (servers.find((server) => server.id === selectedGroup.serverId) ?? null)
     : null;
-  const selectedGroups = selectedPhotos.map((photo) =>
-    groups.find((group) => group.serverId === photo.serverId && group.id === photo.groupId)
+  const selectedGroups = selectedItems.map((item) =>
+    groups.find((group) => group.serverId === item.serverId && group.id === item.groupId)
   );
   const canEditSelection =
-    selectedPhotos.length > 0 && selectedGroups.every((group) => Boolean(group && canEditGroup(group)));
+    selectedItems.length > 0 && selectedGroups.every((group) => Boolean(group && canEditGroup(group)));
   const canAdminSelection =
-    selectedPhotos.length > 0 && selectedGroups.every((group) => Boolean(group && canAdminGroup(group)));
+    selectedItems.length > 0 && selectedGroups.every((group) => Boolean(group && canAdminGroup(group)));
   const writableGroups = groups.filter(canEditGroup);
   const includedWritableGroups = includedGroups.filter(canEditGroup);
   const includedAdminGroups = includedGroups.filter(canAdminGroup);
@@ -413,7 +422,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     ? Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup))
     : writableGroups.length > 0;
   const canDeleteAlbum = Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup));
-  const isSelectionMode = selectedPhotos.length > 0;
+  const isSelectionMode = selectedItems.length > 0;
   const galleryGroups = groupGalleryItems(galleryItems, effectiveGroupBy, groupFormatters);
   const lightboxImages: GalleryLightboxItem[] = photos
     .filter((item) => item.displayable !== false)
@@ -438,13 +447,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     isPending: isRestoringAlbum,
     variables: restoringAlbum,
   } = useMutation({
-    mutationFn: ({
-      album,
-      server,
-    }: {
-      album: TrashedAlbum;
-      server: ServerConnectionWithClient;
-    }) => server.client.album.restore(album.id),
+    mutationFn: ({ album, server }: { album: TrashedAlbum; server: ServerConnectionWithClient }) =>
+      server.client.album.restore(album.id),
     onSuccess: (_, { album }) => {
       toast.success(t('gallery.toasts.restoreAlbumSuccess', { name: album.name }));
       refreshGalleryQueries();
@@ -454,9 +458,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     },
   });
 
-  const handleTogglePhotoSelection = (item: GalleryPhotoItem) => {
+  const handleToggleItemSelection = (item: GalleryItem) => {
     const key = `${item.serverId}:${item.id}`;
-    setSelectedPhotoMap((current) => {
+    setSelectedItemMap((current) => {
       if (current[key]) {
         const next = { ...current };
         delete next[key];
@@ -465,19 +469,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
       return {
         ...current,
-        [key]: {
-          key,
-          id: item.id,
-          serverId: item.serverId,
-          label: item.label,
-          groupId: item.groupId,
-        },
+        [key]: item,
       };
     });
   };
 
   const handleClearSelection = () => {
-    setSelectedPhotoMap({});
+    setSelectedItemMap({});
   };
 
   const handleToggleIncludedGroup = (groupKey: string) => {
@@ -635,6 +633,18 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   };
 
   const handleSelectedPhotoAction = (action: SelectedPhotoAction) => {
+    if (hasAlbumSelection) {
+      toast.error(mixedSelectionReason);
+      return;
+    }
+    if (selectedPhotos.length === 0) {
+      return;
+    }
+    if (action === 'delete-permanently' ? !canAdminSelection : !canEditSelection) {
+      toast.error(t('gallery.singleGroupRequired'));
+      return;
+    }
+
     const config = selectedActions[action];
 
     return runServerTasks({
@@ -651,7 +661,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           successful.flatMap(({ serverId, photoIds }) => photoIds.map((photoId) => `${serverId}:${photoId}`))
         );
 
-        setSelectedPhotoMap((current) =>
+        setSelectedItemMap((current) =>
           Object.fromEntries(Object.entries(current).filter(([key]) => !successfulKeys.has(key)))
         );
         setSelectedPhotoIndex(null);
@@ -661,6 +671,11 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   };
 
   const handleAllTrashAction = (action: AllTrashAction) => {
+    if (hasAlbumSelection) {
+      toast.error(mixedSelectionReason);
+      return;
+    }
+
     const config = allTrashActions[action];
     const groupsForAction = action === 'restore-all' ? includedWritableGroups : includedAdminGroups;
 
@@ -696,6 +711,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     : [];
 
   const handleOpenCreateAlbumModal = () => {
+    if (hasAlbumSelection) {
+      toast.error(mixedSelectionReason);
+      return;
+    }
     if (selectedPhotos.length > 0 && (!selectedServer || !selectedGroup || !canEditSelection)) {
       toast.error(t('gallery.errors.createAlbumDifferentGroup'));
       return;
@@ -722,12 +741,16 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               : null
           }
           selectedPhotos={selectedPhotos}
-          onCreated={() => (selectedPhotos.length > 0 ? setSelectedPhotoMap({}) : refreshGalleryQueries())}
+          onCreated={() => (selectedPhotos.length > 0 ? setSelectedItemMap({}) : refreshGalleryQueries())}
         />
       );
   };
 
   const handleOpenAddToAlbumModal = () => {
+    if (hasAlbumSelection) {
+      toast.error(mixedSelectionReason);
+      return;
+    }
     if (selectedPhotos.length) {
       if (!selectedServer || !selectedGroup || !canEditSelection) {
         toast.error(t('gallery.errors.addToAlbumDifferentGroup'));
@@ -738,7 +761,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
             groupId={selectedGroup.id}
             selectedPhotos={selectedPhotos}
             onAdded={() => {
-              setSelectedPhotoMap({});
+              setSelectedItemMap({});
               refreshGalleryQueries();
             }}
           />
@@ -747,13 +770,31 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   };
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
+    galleryScrollMetricsRef.current = {
+      contentHeight: contentSize.height,
+      offsetY: contentOffset.y,
+      viewportHeight: layoutMeasurement.height,
+    };
+
     if (hasMorePhotos) {
-      const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
       const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
       if (distanceFromBottom <= LOAD_MORE_THRESHOLD_PX) {
         loadMore();
       }
     }
+  };
+
+  const handleScrollLayout = (event: NativeSyntheticEvent<{ layout: { height: number } }>) => {
+    galleryScrollMetricsRef.current.viewportHeight = event.nativeEvent.layout.height;
+  };
+
+  const handleScrollContentSizeChange = (_contentWidth: number, contentHeight: number) => {
+    galleryScrollMetricsRef.current.contentHeight = contentHeight;
+  };
+
+  const handleScrollToOffset = (offsetY: number) => {
+    galleryScrollViewRef.current?.scrollTo({ y: offsetY, animated: false });
   };
 
   const { mutate: uploadFiles, isPending: isUploading } = useMutation({
@@ -860,7 +901,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         onToggleIncluded: handleToggleIncludedGroup,
       }}
       isSelectionMode={isSelectionMode}
-      selectedPhotoCountLabel={t('gallery.selectionCount', { photoCount: formatPhotoCount(selectedPhotos.length) })}
+      selectedItemCountLabel={t('gallery.selectionCount', { itemCount: formatItemCount(selectedItems.length) })}
+      hasAlbumSelection={hasAlbumSelection}
+      mixedSelectionReason={mixedSelectionReason}
       hasSelectedGroup={Boolean(selectedGroup)}
       canEditSelection={canEditSelection}
       canAdminSelection={canAdminSelection}
@@ -886,7 +929,14 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   );
 
   return (
-    <BaseLayout onScroll={handleScroll} scrollEventThrottle={16} header={header}>
+    <BaseLayout
+      onScroll={handleScroll}
+      onLayout={handleScrollLayout}
+      onContentSizeChange={handleScrollContentSizeChange}
+      scrollEventThrottle={16}
+      header={header}
+      scrollerRef={galleryScrollViewRef}
+    >
       {!isTrashMode && Platform.OS === 'web' ? (
         <input ref={uploadInputRef} type="file" multiple onChange={handleFileInputChange} style={{ display: 'none' }} />
       ) : null}
@@ -915,8 +965,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           {visibleTrashedAlbums.map((album) => {
             const server = serversById.get(album.serverId);
             const group = groups.find(
-              (candidate) =>
-                candidate.serverId === album.serverId && candidate.id === album.groupId
+              (candidate) => candidate.serverId === album.serverId && candidate.id === album.groupId
             );
             const albumKey = `${album.serverId}:${album.id}`;
             const isRestoring =
@@ -954,10 +1003,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         columnCount={columnCount}
         isSelectionMode={isSelectionMode}
         photoIndexByKey={photoIndexByKey}
-        selectedPhotoKeys={selectedPhotoKeys}
+        selectedItemKeys={selectedItemKeys}
+        scrollViewRef={galleryScrollViewRef}
+        scrollMetricsRef={galleryScrollMetricsRef}
         onOpenAlbum={handleOpenAlbum}
         onSelectPhoto={setSelectedPhotoIndex}
-        onTogglePhotoSelection={handleTogglePhotoSelection}
+        onToggleItemSelection={handleToggleItemSelection}
+        onScrollToOffset={handleScrollToOffset}
       />
 
       {!isPending && hasMorePhotos && !isLoadingMore ? (

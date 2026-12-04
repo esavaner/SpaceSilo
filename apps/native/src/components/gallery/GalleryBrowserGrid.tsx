@@ -1,13 +1,18 @@
 import { type GalleryImageResponse } from '@repo/shared/common';
 import { Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
-import { memo, useEffect, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, View } from 'react-native';
+import { AppState, Platform, View, type ScrollView } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 
 const TileCell = styled.View`
   padding: ${theme.spacing[100]};
+`;
+
+const TileFrame = styled.View`
+  position: relative;
 `;
 
 const Tile = styled.Pressable<{ $album: boolean; $selected: boolean }>`
@@ -15,8 +20,14 @@ const Tile = styled.Pressable<{ $album: boolean; $selected: boolean }>`
   aspect-ratio: 1;
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.medium};
-  border-width: ${({ $album, $selected }) => ($selected ? theme.borderWeight[50] : $album ? theme.borderWeight[25] : '0px')};
-  border-color: ${({ $album }) => ($album ? theme.colors.border.default : theme.colors.border.primary.default)};
+  border-width: ${({ $album, $selected }) =>
+    $selected ? theme.borderWeight[50] : $album ? theme.borderWeight[25] : '0px'};
+  border-color: ${({ $album, $selected }) =>
+    $selected
+      ? theme.colors.border.primary.default
+      : $album
+        ? theme.colors.border.default
+        : theme.colors.border.primary.default};
 `;
 
 const EmptyTile = styled.View`
@@ -153,7 +164,33 @@ export type GalleryGroup = {
   items: GalleryItem[];
 };
 
+export type GalleryScrollMetrics = {
+  contentHeight: number;
+  offsetY: number;
+  viewportHeight: number;
+};
+
+type TileBounds = {
+  height: number;
+  width: number;
+  x: number;
+  y: number;
+};
+
+type TileRegistration = {
+  bounds: TileBounds;
+  item: GalleryItem;
+};
+
+type DragPoint = {
+  x: number;
+  y: number;
+};
+
 const LONG_PRESS_DELAY_MS = 320;
+const AUTO_SCROLL_EDGE_PX = 72;
+const AUTO_SCROLL_MAX_PX_PER_SECOND = 720;
+const AUTO_SCROLL_FRAME_DELTA_MS = 32;
 
 const getSupportsHoverSelection = () => {
   if (Platform.OS !== 'web' || typeof window === 'undefined') {
@@ -187,22 +224,36 @@ function useSupportsHoverSelection() {
 
 const GalleryTile = memo(function GalleryTile({
   item,
+  itemKey,
   columnCount,
   isSelected,
   isSelectionMode,
   photoIndex,
+  rootRef,
   onOpenAlbum,
   onSelectPhoto,
-  onTogglePhotoSelection,
+  onToggleItemSelection,
+  onRegisterTile,
+  onUnregisterTile,
+  onSelectionDragStart,
+  onSelectionDragMove,
+  onSelectionDragEnd,
 }: {
   item: GalleryItem;
+  itemKey: string;
   columnCount: number;
   isSelected: boolean;
   isSelectionMode: boolean;
   photoIndex: number | null;
+  rootRef: RefObject<View | null>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;
   onSelectPhoto: (index: number | null) => void;
-  onTogglePhotoSelection: (item: GalleryPhotoItem) => void;
+  onToggleItemSelection: (item: GalleryItem) => void;
+  onRegisterTile: (itemKey: string, item: GalleryItem, bounds: TileBounds) => void;
+  onUnregisterTile: (itemKey: string) => void;
+  onSelectionDragStart: (item: GalleryItem, itemKey: string, point: DragPoint) => void;
+  onSelectionDragMove: (itemKey: string, point: DragPoint) => void;
+  onSelectionDragEnd: (itemKey: string) => void;
 }) {
   const imageUri = item.thumbnailPath && item.displayable !== false ? `${item.baseUrl}${item.thumbnailPath}` : null;
   const isEmptyBox = item.type === 'photo' && !imageUri;
@@ -210,128 +261,184 @@ const GalleryTile = memo(function GalleryTile({
   const [hovered, setHovered] = useState(false);
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const longPressTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const longPressHandledRef = useRef(false);
+  const tileCellRef = useRef<View>(null);
+  const itemRef = useRef(item);
+  const suppressPressRef = useRef(false);
+  const authorization = item.headers?.Authorization;
+  const imageSource = useMemo(
+    () =>
+      imageUri
+        ? {
+            uri: imageUri,
+            headers: authorization ? { Authorization: authorization } : undefined,
+          }
+        : undefined,
+    [authorization, imageUri]
+  );
+  itemRef.current = item;
 
-  const clearLongPressTimeout = () => {
-    if (longPressTimeoutRef.current) {
-      clearTimeout(longPressTimeoutRef.current);
-      longPressTimeoutRef.current = null;
-    }
-  };
+  useEffect(
+    () => () => {
+      onSelectionDragEnd(itemKey);
+      onUnregisterTile(itemKey);
+    },
+    [itemKey, onSelectionDragEnd, onUnregisterTile]
+  );
 
-  useEffect(() => clearLongPressTimeout, []);
+  const measureTile = useCallback(() => {
+    const tile = tileCellRef.current;
+    const root = rootRef.current;
 
-  const handlePress = () => {
-    if (longPressHandledRef.current) {
-      longPressHandledRef.current = false;
+    if (!tile || !root) {
       return;
     }
 
-    if (item.type === 'album') {
+    tile.measureLayout(
+      root,
+      (x, y, width, height) => onRegisterTile(itemKey, itemRef.current, { x, y, width, height }),
+      () => onUnregisterTile(itemKey)
+    );
+  }, [itemKey, onRegisterTile, onUnregisterTile, rootRef]);
+
+  const selectionGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .maxPointers(1)
+        .activateAfterLongPress(LONG_PRESS_DELAY_MS)
+        .onStart((event) => {
+          suppressPressRef.current = true;
+          onSelectionDragStart(itemRef.current, itemKey, { x: event.absoluteX, y: event.absoluteY });
+        })
+        .onUpdate((event) => {
+          onSelectionDragMove(itemKey, { x: event.absoluteX, y: event.absoluteY });
+        })
+        .onFinalize(() => {
+          onSelectionDragEnd(itemKey);
+        }),
+    [itemKey, onSelectionDragEnd, onSelectionDragMove, onSelectionDragStart]
+  );
+
+  const handlePress = () => {
+    if (suppressPressRef.current) {
+      suppressPressRef.current = false;
+      return;
+    }
+
+    if (isSelectionMode) {
+      onToggleItemSelection(item);
+    } else if (item.type === 'album') {
       onOpenAlbum(item);
-    } else if (isSelectionMode) {
-      onTogglePhotoSelection(item);
     } else if (!isEmptyBox) {
       onSelectPhoto(photoIndex);
     }
   };
 
-  const handlePressIn = () => {
-    if (item.type !== 'photo' || supportsHoverSelection) {
-      return;
-    }
-
-    longPressHandledRef.current = false;
-    clearLongPressTimeout();
-    longPressTimeoutRef.current = setTimeout(() => {
-      longPressHandledRef.current = true;
-      onTogglePhotoSelection(item);
-      clearLongPressTimeout();
-    }, LONG_PRESS_DELAY_MS);
-  };
-
-  const handlePressOut = () => {
-    clearLongPressTimeout();
-  };
+  const selectionAccessibilityLabel = isSelected
+    ? item.type === 'album'
+      ? t('gallery.a11y.deselectAlbum', { name: item.name })
+      : t('gallery.a11y.deselectPhoto')
+    : item.type === 'album'
+      ? t('gallery.a11y.selectAlbum', { name: item.name })
+      : t('gallery.a11y.selectPhoto');
 
   return (
-    <TileCell style={{ width: `${100 / columnCount}%` as `${number}%` }}>
-      <Tile
-        $album={item.type === 'album'}
-        $selected={isSelected && item.type === 'photo'}
-        onHoverIn={() => setHovered(true)}
-        onHoverOut={() => setHovered(false)}
-        onLongPress={Platform.OS !== 'web' && item.type === 'photo' ? () => onTogglePhotoSelection(item) : undefined}
-        delayLongPress={LONG_PRESS_DELAY_MS}
-        onPressIn={handlePressIn}
-        onPressOut={handlePressOut}
-        onPress={handlePress}
-      >
-        {imageUri ? (
-          <Image
-            source={{ uri: imageUri, headers: item.headers }}
-            cachePolicy="memory-disk"
-            contentFit="cover"
-            transition={0}
-            style={{ width: '100%', height: '100%' }}
-          />
-        ) : (
-          <EmptyTile>
-            {isEmptyBox ? (
-              <Icon.FileText color={colors.text.secondary} size={36} aria-hidden />
-            ) : (
-              <Icon.Folder color={colors.text.default} size={36} aria-hidden />
-            )}
-          </EmptyTile>
-        )}
-
-        {item.type === 'photo' && (item.sidecarCount ?? 0) > 0 ? (
-          <AttachmentBadge>
-            <Icon.Paperclip color={colors.text.inverted} size={14} aria-hidden />
-          </AttachmentBadge>
-        ) : null}
-
-        {item.type === 'album' ? <AlbumTint /> : null}
-
-        {item.type === 'photo' && (isSelected || isSelectionMode || supportsHoverSelection) ? (
-          <SelectionButton
+    <TileCell
+      ref={tileCellRef}
+      collapsable={false}
+      onLayout={measureTile}
+      style={{ width: `${100 / columnCount}%` as `${number}%` }}
+    >
+      <GestureDetector gesture={selectionGesture} touchAction="pan-y" userSelect="auto">
+        <TileFrame>
+          <Tile
+            $album={item.type === 'album'}
             $selected={isSelected}
-            $visible={isSelected || isSelectionMode || !supportsHoverSelection || hovered}
-            onPress={(event) => {
-              event.stopPropagation();
-              onTogglePhotoSelection(item);
+            accessibilityRole="button"
+            accessibilityState={{ selected: isSelected }}
+            onHoverIn={() => setHovered(true)}
+            onHoverOut={() => setHovered(false)}
+            onPressIn={() => {
+              suppressPressRef.current = false;
             }}
+            onPress={handlePress}
           >
-            {isSelected ? <Icon.Check color={colors.text.inverted} size={16} aria-hidden /> : <SelectionCircle />}
-          </SelectionButton>
-        ) : null}
+            {imageSource ? (
+              <Image
+                source={imageSource}
+                cachePolicy="memory-disk"
+                contentFit="cover"
+                transition={0}
+                style={{ width: '100%', height: '100%' }}
+              />
+            ) : (
+              <EmptyTile>
+                {isEmptyBox ? (
+                  <Icon.FileText color={colors.text.secondary} size={36} aria-hidden />
+                ) : (
+                  <Icon.Folder color={colors.text.default} size={36} aria-hidden />
+                )}
+              </EmptyTile>
+            )}
 
-        {item.type === 'album' ? (
-          <AlbumCaption>
-            <AlbumName>
-              <Icon.Folder color={colors.text.inverted} size={16} aria-hidden />
-              <Text color={theme.colors.text.inverted} style={{ flex: 1 }}>
-                {item.name}
-              </Text>
-            </AlbumName>
-            <Text.Caption color={theme.colors.text.inverted}>
-              {[
-                item.subalbumCount ? `${item.subalbumCount} ${t('common.nouns.albums')}` : '',
-                item.photoCount ? `${item.photoCount} ${t('common.nouns.photos')}` : '',
-              ]
-                .filter(Boolean)
-                .join(' / ') || t('gallery.albumModal.emptyAlbum')}
-            </Text.Caption>
-          </AlbumCaption>
-        ) : null}
+            {item.type === 'photo' && (item.sidecarCount ?? 0) > 0 ? (
+              <AttachmentBadge>
+                <Icon.Paperclip color={colors.text.inverted} size={14} aria-hidden />
+              </AttachmentBadge>
+            ) : null}
 
-        {isSelected && item.type === 'photo' ? (
-          <SelectedBadge>
-            <Text.Caption color={theme.colors.text.inverted}>{t('gallery.selected')}</Text.Caption>
-          </SelectedBadge>
-        ) : null}
-      </Tile>
+            {item.type === 'album' ? <AlbumTint /> : null}
+
+            {item.type === 'album' ? (
+              <AlbumCaption>
+                <AlbumName>
+                  <Icon.Folder color={colors.text.inverted} size={16} aria-hidden />
+                  <Text color={theme.colors.text.inverted} style={{ flex: 1 }}>
+                    {item.name}
+                  </Text>
+                </AlbumName>
+                <Text.Caption color={theme.colors.text.inverted}>
+                  {[
+                    item.subalbumCount ? `${item.subalbumCount} ${t('common.nouns.albums')}` : '',
+                    item.photoCount ? `${item.photoCount} ${t('common.nouns.photos')}` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' / ') || t('gallery.albumModal.emptyAlbum')}
+                </Text.Caption>
+              </AlbumCaption>
+            ) : null}
+
+            {isSelected ? (
+              <SelectedBadge>
+                <Text.Caption color={theme.colors.text.inverted}>{t('gallery.selected')}</Text.Caption>
+              </SelectedBadge>
+            ) : null}
+          </Tile>
+
+          {isSelected || isSelectionMode || supportsHoverSelection ? (
+            <SelectionButton
+              $selected={isSelected}
+              $visible={isSelected || isSelectionMode || !supportsHoverSelection || hovered}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              accessibilityLabel={selectionAccessibilityLabel}
+              onPressIn={() => {
+                suppressPressRef.current = false;
+              }}
+              onPress={(event) => {
+                event.stopPropagation();
+                if (suppressPressRef.current) {
+                  suppressPressRef.current = false;
+                  return;
+                }
+                onToggleItemSelection(item);
+              }}
+            >
+              {isSelected ? <Icon.Check color={colors.text.inverted} size={16} aria-hidden /> : <SelectionCircle />}
+            </SelectionButton>
+          ) : null}
+        </TileFrame>
+      </GestureDetector>
     </TileCell>
   );
 });
@@ -341,30 +448,334 @@ export const GalleryGrid = memo(function GalleryGrid({
   columnCount,
   isSelectionMode,
   photoIndexByKey,
-  selectedPhotoKeys,
+  selectedItemKeys,
+  scrollViewRef,
+  scrollMetricsRef,
   onOpenAlbum,
   onSelectPhoto,
-  onTogglePhotoSelection,
+  onToggleItemSelection,
+  onScrollToOffset,
 }: {
   galleryGroups: GalleryGroup[];
   columnCount: number;
   isSelectionMode: boolean;
   photoIndexByKey: Map<string, number>;
-  selectedPhotoKeys: Set<string>;
+  selectedItemKeys: Set<string>;
+  scrollViewRef: RefObject<ScrollView | null>;
+  scrollMetricsRef: RefObject<GalleryScrollMetrics>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;
   onSelectPhoto: (index: number | null) => void;
-  onTogglePhotoSelection: (item: GalleryPhotoItem) => void;
+  onToggleItemSelection: (item: GalleryItem) => void;
+  onScrollToOffset: (offsetY: number) => void;
 }) {
+  const groupsRef = useRef<View>(null);
+  const tileRegistryRef = useRef(new Map<string, TileRegistration>());
+  const selectedItemKeysRef = useRef(selectedItemKeys);
+  const toggleItemSelectionRef = useRef(onToggleItemSelection);
+  const scrollToOffsetRef = useRef(onScrollToOffset);
+  const savedBodyUserSelectRef = useRef<string | null>(null);
+  const dragStateRef = useRef({
+    active: false,
+    frameId: null as number | null,
+    hasRootMeasurement: false,
+    hasViewportMeasurement: false,
+    lastPoint: null as DragPoint | null,
+    previousFrameAt: null as number | null,
+    rootX: 0,
+    rootY: 0,
+    selectionIntent: true,
+    sourceKey: null as string | null,
+    startScrollY: 0,
+    targetScrollY: 0,
+    viewportHeight: 0,
+    viewportTop: 0,
+    visitedKeys: new Set<string>(),
+  });
+
+  selectedItemKeysRef.current = selectedItemKeys;
+  toggleItemSelectionRef.current = onToggleItemSelection;
+  scrollToOffsetRef.current = onScrollToOffset;
+
+  const setWebSelectionProtection = useCallback((enabled: boolean) => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') {
+      return;
+    }
+
+    if (enabled) {
+      if (savedBodyUserSelectRef.current === null) {
+        savedBodyUserSelectRef.current = document.body.style.userSelect;
+        document.body.style.userSelect = 'none';
+        window.getSelection()?.removeAllRanges();
+      }
+      return;
+    }
+
+    if (savedBodyUserSelectRef.current !== null) {
+      document.body.style.userSelect = savedBodyUserSelectRef.current;
+      savedBodyUserSelectRef.current = null;
+    }
+  }, []);
+
+  const endSelectionDrag = useCallback(
+    (sourceKey?: string) => {
+      const state = dragStateRef.current;
+      if (!state.active || (sourceKey && state.sourceKey !== sourceKey)) {
+        return;
+      }
+
+      state.active = false;
+      state.sourceKey = null;
+      state.lastPoint = null;
+      state.previousFrameAt = null;
+      state.hasRootMeasurement = false;
+      state.hasViewportMeasurement = false;
+      state.visitedKeys.clear();
+
+      if (state.frameId !== null) {
+        cancelAnimationFrame(state.frameId);
+        state.frameId = null;
+      }
+
+      setWebSelectionProtection(false);
+    },
+    [setWebSelectionProtection]
+  );
+
+  const processSelectionPoint = useCallback(() => {
+    const state = dragStateRef.current;
+    const point = state.lastPoint;
+    if (
+      !state.active ||
+      !point ||
+      !state.hasRootMeasurement ||
+      !state.hasViewportMeasurement ||
+      point.y < state.viewportTop ||
+      point.y > state.viewportTop + state.viewportHeight
+    ) {
+      return;
+    }
+
+    const rootY = state.rootY - (scrollMetricsRef.current.offsetY - state.startScrollY);
+    const x = point.x - state.rootX;
+    const y = point.y - rootY;
+
+    for (const [key, registration] of tileRegistryRef.current) {
+      const { bounds, item } = registration;
+      if (
+        x < bounds.x ||
+        x > bounds.x + bounds.width ||
+        y < bounds.y ||
+        y > bounds.y + bounds.height ||
+        state.visitedKeys.has(key)
+      ) {
+        continue;
+      }
+
+      state.visitedKeys.add(key);
+      if (selectedItemKeysRef.current.has(key) !== state.selectionIntent) {
+        toggleItemSelectionRef.current(item);
+      }
+      return;
+    }
+  }, [scrollMetricsRef]);
+
+  const measureSelectionDrag = useCallback(
+    (itemKey: string) => {
+      const state = dragStateRef.current;
+      if (!state.active || state.sourceKey !== itemKey) {
+        return;
+      }
+
+      groupsRef.current?.measureInWindow((x, y) => {
+        if (!state.active || state.sourceKey !== itemKey) {
+          return;
+        }
+        state.rootX = x;
+        state.rootY = y;
+        state.startScrollY = scrollMetricsRef.current.offsetY;
+        state.hasRootMeasurement = true;
+        processSelectionPoint();
+      });
+      scrollViewRef.current?.getNativeScrollRef()?.measureInWindow((_x, y, _width, height) => {
+        if (!state.active || state.sourceKey !== itemKey) {
+          return;
+        }
+        state.viewportTop = y;
+        state.viewportHeight = height;
+        state.hasViewportMeasurement = true;
+        processSelectionPoint();
+      });
+    },
+    [processSelectionPoint, scrollMetricsRef, scrollViewRef]
+  );
+
+  const startSelectionDrag = useCallback(
+    (item: GalleryItem, itemKey: string, point: DragPoint) => {
+      const state = dragStateRef.current;
+      if (state.active) {
+        return;
+      }
+
+      const metrics = scrollMetricsRef.current;
+      state.active = true;
+      state.frameId = null;
+      state.hasRootMeasurement = false;
+      state.hasViewportMeasurement = false;
+      state.lastPoint = point;
+      state.previousFrameAt = null;
+      state.rootX = 0;
+      state.rootY = 0;
+      state.selectionIntent = !selectedItemKeysRef.current.has(itemKey);
+      state.sourceKey = itemKey;
+      state.startScrollY = metrics.offsetY;
+      state.targetScrollY = metrics.offsetY;
+      state.viewportHeight = 0;
+      state.viewportTop = 0;
+      state.visitedKeys = new Set([itemKey]);
+
+      if (selectedItemKeysRef.current.has(itemKey) !== state.selectionIntent) {
+        toggleItemSelectionRef.current(item);
+      }
+      setWebSelectionProtection(true);
+
+      measureSelectionDrag(itemKey);
+
+      const frame = (frameAt: number) => {
+        const current = dragStateRef.current;
+        if (!current.active || current.sourceKey !== itemKey) {
+          current.frameId = null;
+          return;
+        }
+
+        const elapsedMs =
+          current.previousFrameAt === null
+            ? 1000 / 60
+            : Math.min(frameAt - current.previousFrameAt, AUTO_SCROLL_FRAME_DELTA_MS);
+        current.previousFrameAt = frameAt;
+
+        if (current.hasViewportMeasurement && current.lastPoint) {
+          const viewportBottom = current.viewportTop + current.viewportHeight;
+          let speed = 0;
+
+          if (current.lastPoint.y <= current.viewportTop + AUTO_SCROLL_EDGE_PX) {
+            const distance = Math.max(0, current.lastPoint.y - current.viewportTop);
+            speed = -AUTO_SCROLL_MAX_PX_PER_SECOND * (1 - distance / AUTO_SCROLL_EDGE_PX);
+          } else if (current.lastPoint.y >= viewportBottom - AUTO_SCROLL_EDGE_PX) {
+            const distance = Math.max(0, viewportBottom - current.lastPoint.y);
+            speed = AUTO_SCROLL_MAX_PX_PER_SECOND * (1 - distance / AUTO_SCROLL_EDGE_PX);
+          }
+
+          if (speed !== 0) {
+            const latestMetrics = scrollMetricsRef.current;
+            const maxScrollY = Math.max(0, latestMetrics.contentHeight - latestMetrics.viewportHeight);
+            const nextScrollY = Math.max(0, Math.min(maxScrollY, current.targetScrollY + (speed * elapsedMs) / 1000));
+
+            if (nextScrollY !== current.targetScrollY) {
+              current.targetScrollY = nextScrollY;
+              scrollToOffsetRef.current(nextScrollY);
+            }
+          }
+        }
+
+        processSelectionPoint();
+        current.frameId = requestAnimationFrame(frame);
+      };
+
+      state.frameId = requestAnimationFrame(frame);
+    },
+    [measureSelectionDrag, processSelectionPoint, scrollMetricsRef, setWebSelectionProtection]
+  );
+
+  const moveSelectionDrag = useCallback(
+    (itemKey: string, point: DragPoint) => {
+      const state = dragStateRef.current;
+      if (!state.active || state.sourceKey !== itemKey) {
+        return;
+      }
+      state.lastPoint = point;
+      processSelectionPoint();
+    },
+    [processSelectionPoint]
+  );
+
+  const registerTile = useCallback((itemKey: string, item: GalleryItem, bounds: TileBounds) => {
+    tileRegistryRef.current.set(itemKey, { item, bounds });
+  }, []);
+
+  const unregisterTile = useCallback((itemKey: string) => {
+    tileRegistryRef.current.delete(itemKey);
+  }, []);
+
+  useEffect(() => {
+    const cancel = () => endSelectionDrag();
+    const appStateSubscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') {
+        cancel();
+      }
+    });
+
+    if (Platform.OS !== 'web') {
+      return () => {
+        cancel();
+        appStateSubscription.remove();
+      };
+    }
+
+    const preventActiveDrag = (event: DragEvent) => {
+      if (dragStateRef.current.active) {
+        event.preventDefault();
+      }
+    };
+    const preventActiveTouchMove = (event: TouchEvent) => {
+      if (dragStateRef.current.active && event.cancelable) {
+        event.preventDefault();
+      }
+    };
+    const preventActiveContextMenu = (event: MouseEvent) => {
+      if (dragStateRef.current.active) {
+        event.preventDefault();
+      }
+    };
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        cancel();
+      }
+    };
+
+    document.addEventListener('dragstart', preventActiveDrag, true);
+    document.addEventListener('touchmove', preventActiveTouchMove, { capture: true, passive: false });
+    document.addEventListener('contextmenu', preventActiveContextMenu, true);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', cancel);
+
+    return () => {
+      cancel();
+      appStateSubscription.remove();
+      document.removeEventListener('dragstart', preventActiveDrag, true);
+      document.removeEventListener('touchmove', preventActiveTouchMove, true);
+      document.removeEventListener('contextmenu', preventActiveContextMenu, true);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', cancel);
+    };
+  }, [endSelectionDrag]);
+
+  useEffect(() => {
+    const sourceKey = dragStateRef.current.sourceKey;
+    if (dragStateRef.current.active && sourceKey) {
+      measureSelectionDrag(sourceKey);
+    }
+  }, [columnCount, galleryGroups, isSelectionMode, measureSelectionDrag]);
+
   return (
-    <Groups>
+    <Groups ref={groupsRef} collapsable={false}>
       {galleryGroups.map((group) => (
         <View key={group.key}>
-          {group.label && (
+          {group.label ? (
             <GroupHeading>
               <Text.H3>{group.label}</Text.H3>
               <GroupDivider />
             </GroupHeading>
-          )}
+          ) : null}
           <Grid>
             {group.items.map((item) => {
               const itemKey = `${item.serverId}:${item.id}`;
@@ -372,13 +783,20 @@ export const GalleryGrid = memo(function GalleryGrid({
                 <GalleryTile
                   key={itemKey}
                   item={item}
+                  itemKey={itemKey}
                   columnCount={columnCount}
-                  isSelected={selectedPhotoKeys.has(itemKey)}
+                  isSelected={selectedItemKeys.has(itemKey)}
                   isSelectionMode={isSelectionMode}
                   photoIndex={item.type === 'photo' ? (photoIndexByKey.get(itemKey) ?? null) : null}
+                  rootRef={groupsRef}
                   onOpenAlbum={onOpenAlbum}
                   onSelectPhoto={onSelectPhoto}
-                  onTogglePhotoSelection={onTogglePhotoSelection}
+                  onToggleItemSelection={onToggleItemSelection}
+                  onRegisterTile={registerTile}
+                  onUnregisterTile={unregisterTile}
+                  onSelectionDragStart={startSelectionDrag}
+                  onSelectionDragMove={moveSelectionDrag}
+                  onSelectionDragEnd={endSelectionDrag}
                 />
               );
             })}

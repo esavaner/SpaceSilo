@@ -1,4 +1,4 @@
-import { useContext, type ComponentProps, type ReactNode } from 'react';
+import { useContext, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView } from 'react-native';
 import styled from 'styled-components/native';
@@ -68,9 +68,10 @@ type Props = ComponentProps<typeof ScrollView> & {
   children?: ReactNode;
   header?: ReactNode;
   scrollable?: boolean;
+  scrollerRef?: RefObject<ScrollView | null>;
 };
 
-export const BaseLayout = ({ children, header, scrollable = true, ...props }: Props) => {
+export const BaseLayout = ({ children, header, scrollable = true, scrollerRef, ...props }: Props) => {
   const navigation = useContext(NavigationToggleContext);
   const { t } = useTranslation();
   const colors = useThemeColors();
@@ -101,7 +102,7 @@ export const BaseLayout = ({ children, header, scrollable = true, ...props }: Pr
 
       {/* RN Modal touches bubble through React ancestors; "never" would eat the first tap while typing in one. */}
       {scrollable ? (
-        <Scroller keyboardShouldPersistTaps="handled" {...props}>
+        <Scroller ref={scrollerRef} keyboardShouldPersistTaps="handled" {...props}>
           {content}
         </Scroller>
       ) : (
