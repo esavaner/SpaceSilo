@@ -5,6 +5,7 @@ import { fileSize } from '@/utils/common';
 import { useServerContext } from '@/providers/ServerProvider';
 import { Modal, ModalTitle, Text, theme } from '@repo/shared/native';
 import { type FileListItem } from '@/hooks/useFileList';
+import { getViewerFileKind } from '@repo/shared/common';
 
 type FileInfoModalProps = {
   file: FileListItem;
@@ -63,7 +64,9 @@ export const FileInfoModal = ({ file }: FileInfoModalProps) => {
       {fileInfo && server && (
         <Details>
           <DetailRow label={t('files.infoModal.labels.name')} value={fileInfo.name} />
-          <DetailRow label={t('files.infoModal.labels.type')} value={type} />
+          {(fileInfo.isDirectory || getViewerFileKind(fileInfo.name, fileInfo.mimeType) !== 'fallback') && (
+            <DetailRow label={t('files.infoModal.labels.type')} value={type} />
+          )}
           {!fileInfo.isDirectory && (
             <DetailRow label={t('files.infoModal.labels.size')} value={fileSize(fileInfo.size ?? 0)} />
           )}

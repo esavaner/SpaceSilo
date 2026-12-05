@@ -36,7 +36,8 @@ import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NativeScrollEvent, NativeSyntheticEvent, Platform, ScrollView, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { GalleryLightbox } from './GalleryLightbox';
+import { MediaViewer } from '@/components/media/MediaViewer';
+import { type MediaViewerSource } from '@/components/media/MediaViewer.types';
 
 const AlbumSearchResult = styled.Pressable`
   flex-direction: row;
@@ -91,14 +92,6 @@ type AlbumPathEntry = {
 
 type TrashedAlbum = AlbumResponse & {
   serverId: string;
-};
-
-type GalleryLightboxItem = {
-  key: string;
-  uri: string;
-  headers?: Record<string, string>;
-  serverId: string;
-  mediaId: string;
 };
 
 type SelectedPhotoAction = 'trash' | 'restore' | 'delete-permanently' | 'remove-from-album';
@@ -465,16 +458,14 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   );
   const isSelectionMode = selectedItems.length > 0;
   const galleryGroups = groupGalleryItems(galleryItems, effectiveGroupBy, groupFormatters);
-  const lightboxImages: GalleryLightboxItem[] = photos
-    .filter((item) => item.displayable !== false)
-    .map((item) => ({
-      key: `${item.serverId}:${item.id}`,
-      uri: `${item.baseUrl}${item.previewPath}`,
-      headers: item.headers,
-      serverId: item.serverId,
-      mediaId: item.id,
-    }));
-  const photoIndexByKey = new Map(lightboxImages.map((item, index) => [item.key, index]));
+  const viewerItems: MediaViewerSource[] = photos.map((item) => ({
+    kind: 'media',
+    serverId: item.serverId,
+    mediaId: item.id,
+  }));
+  const photoIndexByKey = new Map(
+    photos.map((item, index) => [`${item.serverId}:${item.id}`, index])
+  );
 
   const refreshGalleryQueries = () => {
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
@@ -1211,8 +1202,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         </Text>
       ) : null}
 
-      <GalleryLightbox
-        images={lightboxImages}
+      <MediaViewer
+        presentation="modal"
+        items={viewerItems}
         index={selectedPhotoIndex}
         onClose={() => setSelectedPhotoIndex(null)}
         onIndexChange={setSelectedPhotoIndex}

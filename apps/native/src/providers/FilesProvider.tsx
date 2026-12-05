@@ -19,7 +19,8 @@ export const FilesProvider = ({ children }: FilesProviderProps) => {
     path: initialPath,
     // @TODO
     onPathChange: (path) => router.setParams({ path }),
-    onFileSelect: (fileUri, groupId) => router.push({ pathname: '/view', params: { fileUri, groupId } }),
+    onFileSelect: (fileUri, groupId, serverId) =>
+      router.push({ pathname: '/view', params: { fileUri, groupId, serverId } }),
   });
 
   return <FilesContext.Provider value={{ ...fileList, setInitialPath }}>{children}</FilesContext.Provider>;

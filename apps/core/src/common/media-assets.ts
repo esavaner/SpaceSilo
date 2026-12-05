@@ -2,6 +2,7 @@ import sharp, { type Metadata } from 'sharp';
 import { createHash } from 'node:crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { getFileMimeType } from '@repo/shared/common';
 import { environment } from '@/common/env.validation';
 import { Err } from '@/common/api-message';
 import { assertValidGroupId, resolveStorageGroupPath } from '@/common/group-path';
@@ -30,19 +31,7 @@ const GALLERY_IMAGE_EXTENSIONS = new Set([
 const KNOWN_MEDIA_EXTENSIONS = new Set([...GALLERY_IMAGE_EXTENSIONS, '.mov', '.mp4']);
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
 
-export const MIME_TYPES: Record<string, string> = {
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.png': 'image/png',
-  '.webp': 'image/webp',
-  '.bmp': 'image/bmp',
-  '.tif': 'image/tiff',
-  '.tiff': 'image/tiff',
-  '.avif': 'image/avif',
-};
-
-export const getMimeType = (filePath: string) =>
-  MIME_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+export const getMimeType = (filePath: string) => getFileMimeType(filePath);
 
 export const getStoragePaths = () => ({
   storagePath: environment.storagePath,

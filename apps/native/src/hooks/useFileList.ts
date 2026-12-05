@@ -7,7 +7,7 @@ import { type FileResponse } from '@repo/shared/common';
 
 type Props = {
   onPathChange?: (path: string) => void;
-  onFileSelect?: (fileUri: string, groupId: string) => void;
+  onFileSelect?: (fileUri: string, groupId: string, serverId: string) => void;
   path?: string;
 };
 
@@ -127,7 +127,7 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '' }: Props) =>
     if (selectedItems.length > 0) {
       return;
     }
-    onFileSelect?.(file.uri, file.groupId);
+    onFileSelect?.(file.uri, file.groupId, file.serverId);
   };
 
   const handleItemClick = (item: FileListItem) =>

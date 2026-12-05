@@ -326,7 +326,7 @@ const GalleryTile = memo(function GalleryTile({
       onToggleItemSelection(item);
     } else if (item.type === 'album') {
       onOpenAlbum(item);
-    } else if (!isEmptyBox) {
+    } else if (photoIndex !== null) {
       onSelectPhoto(photoIndex);
     }
   };

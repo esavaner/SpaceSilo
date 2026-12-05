@@ -1,11 +1,16 @@
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
-import { type MediaFileInfoResponse } from '@repo/shared/common';
+import {
+  getViewerFileKind,
+  type FileInfoResponse,
+  type MediaFileInfoResponse,
+} from '@repo/shared/common';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
+import { type MediaViewerSource } from './MediaViewer.types';
 
 const Overlay = styled.View`
   position: absolute;
@@ -77,9 +82,8 @@ const Detail = styled.View`
   border-bottom-color: ${theme.colors.border.default};
 `;
 
-type GalleryMediaInfoProps = {
-  serverId: string;
-  mediaId: string;
+type MediaViewerInfoProps = {
+  source: MediaViewerSource;
   onClose: () => void;
 };
 
@@ -97,36 +101,85 @@ const DetailRow = ({ label, value }: DetailRowProps) => (
 
 const formatExposureTime = (seconds: number) => (seconds < 1 ? `1/${Math.round(1 / seconds)} s` : `${seconds} s`);
 
-export function GalleryMediaInfo({ serverId, mediaId, onClose }: GalleryMediaInfoProps) {
+export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
   const { t, i18n } = useTranslation();
   const colors = useThemeColors();
   const { allServers } = useServerContext();
-  const server = allServers.find((item) => item.id === serverId);
+  const server = allServers.find((item) => item.id === source.serverId);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
-
-  const {
-    data: info,
-    isLoading,
-    isError,
-  } = useQuery({
-    queryKey: ['media-info', serverId, mediaId],
-    queryFn: () => server!.client.photo.info(mediaId),
-    enabled: Boolean(server),
+  const fileQuery = useQuery({
+    queryKey: ['file-info', source.serverId, source.kind === 'file' ? source.groupId : '', source.kind === 'file' ? source.fileUri : ''],
+    queryFn: () =>
+      server!.client.files.info({
+        groupId: source.kind === 'file' ? source.groupId : '',
+        fileUri: source.kind === 'file' ? source.fileUri : '',
+      }),
+    enabled: Boolean(server) && source.kind === 'file',
   });
-
-  const files = info?.files ?? [];
-  const selectedFile: MediaFileInfoResponse | undefined = files.find((file) => file.id === selectedFileId) ?? files[0];
+  const mediaQuery = useQuery({
+    queryKey: ['media-info', source.serverId, source.kind === 'media' ? source.mediaId : ''],
+    queryFn: () => server!.client.photo.info(source.kind === 'media' ? source.mediaId : ''),
+    enabled: Boolean(server) && source.kind === 'media',
+  });
+  const isLoading = source.kind === 'file' ? fileQuery.isLoading : mediaQuery.isLoading;
+  const isError = source.kind === 'file' ? fileQuery.isError : mediaQuery.isError;
   const formatDate = (value: Date | string) => new Date(value).toLocaleString(i18n.language);
-
-  const rows: DetailRowProps[] = [];
-  if (info && selectedFile) {
-    rows.push(
-      { label: t('gallery.info.labels.group'), value: info.groupName },
-      { label: t('gallery.info.labels.name'), value: selectedFile.originalName },
+  const fileRows = (fileInfo: FileInfoResponse): DetailRowProps[] => {
+    const rows = [
+      { label: t('files.infoModal.labels.name'), value: fileInfo.name },
+      ...(!fileInfo.isDirectory && getViewerFileKind(fileInfo.name, fileInfo.mimeType) !== 'fallback'
+        ? [
+            {
+              label: t('files.infoModal.labels.type'),
+              value: fileInfo.mimeType ?? fileInfo.type?.toUpperCase() ?? t('files.infoModal.unknown'),
+            },
+          ]
+        : []),
+      { label: t('files.infoModal.labels.size'), value: fileSize(fileInfo.size ?? 0) },
+      { label: t('files.infoModal.labels.modified'), value: formatDate(fileInfo.modificationTime) },
+      { label: t('files.infoModal.labels.created'), value: formatDate(fileInfo.createdAt) },
+      { label: t('files.infoModal.labels.path'), value: `/${fileInfo.uri}` },
+      ...(fileInfo.md5 ? [{ label: t('files.infoModal.labels.checksum'), value: fileInfo.md5 }] : []),
+      { label: t('files.infoModal.labels.group'), value: fileInfo.group.name },
+      { label: t('files.infoModal.labels.groupId'), value: fileInfo.group.id },
       {
+        label: t('files.infoModal.labels.groupOwner'),
+        value: fileInfo.group.owner.name || fileInfo.group.owner.email,
+      },
+      ...(fileInfo.group.access
+        ? [
+            {
+              label: t('files.infoModal.labels.groupAccess'),
+              value: t(`files.infoModal.access.${fileInfo.group.access}`),
+            },
+          ]
+        : []),
+      { label: t('files.infoModal.labels.server'), value: server?.label ?? '' },
+      { label: t('files.infoModal.labels.serverAddress'), value: server?.baseUrl ?? '' },
+    ];
+    return rows;
+  };
+
+  const mediaInfo = mediaQuery.data;
+  const mediaFiles = mediaInfo?.files ?? [];
+  const selectedFile: MediaFileInfoResponse | undefined =
+    mediaFiles.find((file) => file.id === selectedFileId) ?? mediaFiles[0];
+  const rows: DetailRowProps[] = [];
+
+  if (source.kind === 'file' && fileQuery.data) {
+    rows.push(...fileRows(fileQuery.data));
+  } else if (mediaInfo && selectedFile) {
+    rows.push(
+      { label: t('gallery.info.labels.group'), value: mediaInfo.groupName },
+      { label: t('gallery.info.labels.name'), value: selectedFile.originalName }
+    );
+    if (getViewerFileKind(selectedFile.originalName, selectedFile.mimeType) !== 'fallback') {
+      rows.push({
         label: t('gallery.info.labels.type'),
         value: selectedFile.mimeType ?? (selectedFile.extension.slice(1).toUpperCase() || '-'),
-      },
+      });
+    }
+    rows.push(
       { label: t('gallery.info.labels.size'), value: fileSize(selectedFile.size) },
       {
         label: t('gallery.info.labels.preview'),
@@ -141,12 +194,8 @@ export function GalleryMediaInfo({ serverId, mediaId, onClose }: GalleryMediaInf
         value: `${selectedFile.width} × ${selectedFile.height}`,
       });
     }
-    if (selectedFile.camera) {
-      rows.push({ label: t('gallery.info.labels.camera'), value: selectedFile.camera });
-    }
-    if (selectedFile.lens) {
-      rows.push({ label: t('gallery.info.labels.lens'), value: selectedFile.lens });
-    }
+    if (selectedFile.camera) rows.push({ label: t('gallery.info.labels.camera'), value: selectedFile.camera });
+    if (selectedFile.lens) rows.push({ label: t('gallery.info.labels.lens'), value: selectedFile.lens });
     if (selectedFile.iso !== undefined) {
       rows.push({ label: t('gallery.info.labels.iso'), value: String(selectedFile.iso) });
     }
@@ -154,10 +203,16 @@ export function GalleryMediaInfo({ serverId, mediaId, onClose }: GalleryMediaInf
       rows.push({ label: t('gallery.info.labels.aperture'), value: `f/${selectedFile.aperture}` });
     }
     if (selectedFile.exposureTime !== undefined) {
-      rows.push({ label: t('gallery.info.labels.exposureTime'), value: formatExposureTime(selectedFile.exposureTime) });
+      rows.push({
+        label: t('gallery.info.labels.exposureTime'),
+        value: formatExposureTime(selectedFile.exposureTime),
+      });
     }
     if (selectedFile.focalLength !== undefined) {
-      rows.push({ label: t('gallery.info.labels.focalLength'), value: `${selectedFile.focalLength} mm` });
+      rows.push({
+        label: t('gallery.info.labels.focalLength'),
+        value: `${selectedFile.focalLength} mm`,
+      });
     }
     if (selectedFile.latitude !== undefined && selectedFile.longitude !== undefined) {
       rows.push({
@@ -171,33 +226,32 @@ export function GalleryMediaInfo({ serverId, mediaId, onClose }: GalleryMediaInf
       { label: t('gallery.info.labels.checksum'), value: selectedFile.hash }
     );
 
-    if (info.capturedAt) {
-      rows.push({ label: t('gallery.info.labels.captured'), value: formatDate(info.capturedAt) });
+    if (mediaInfo.capturedAt) {
+      rows.push({ label: t('gallery.info.labels.captured'), value: formatDate(mediaInfo.capturedAt) });
     }
-    if (info.deletedAt) {
+    if (mediaInfo.deletedAt) {
       rows.push({ label: t('gallery.info.labels.status'), value: t('gallery.info.inTrash') });
     }
   }
 
   return (
     <Overlay>
-      <Backdrop onPress={onClose} accessibilityRole="button" />
-
+      <Backdrop onPress={onClose} accessibilityRole="button" accessibilityLabel={t('viewer.close')} />
       <Panel>
         <PanelHeader>
-          <Text.H3>{t('gallery.info.title')}</Text.H3>
-          <Button variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('gallery.lightbox.close')}>
+          <Text.H3>{source.kind === 'file' ? t('files.infoModal.title') : t('gallery.info.title')}</Text.H3>
+          <Button variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('viewer.close')}>
             <Icon.X size={18} color={colors.text.default} aria-hidden />
           </Button>
         </PanelHeader>
 
-        {isLoading && <Text color={theme.colors.text.secondary}>{t('gallery.info.loading')}</Text>}
-        {(isError || !server) && <Text color={theme.colors.text.danger}>{t('gallery.info.unavailable')}</Text>}
+        {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loadingDetails')}</Text>}
+        {(isError || !server) && <Text color={theme.colors.text.danger}>{t('viewer.detailsUnavailable')}</Text>}
 
-        {files.length > 1 && (
+        {source.kind === 'media' && mediaFiles.length > 1 && (
           <Files>
             <Text.S color={theme.colors.text.secondary}>{t('gallery.info.files')}</Text.S>
-            {files.map((file) => (
+            {mediaFiles.map((file) => (
               <FileOption
                 key={file.id}
                 onPress={() => setSelectedFileId(file.id)}

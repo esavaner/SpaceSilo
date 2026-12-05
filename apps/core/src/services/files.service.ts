@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, InternalServerErrorException, StreamableFile } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import {
   CopyFileRequest,
   CreateFileRequest,
@@ -13,7 +13,9 @@ import {
   RemoveFileRequest,
   FileSearchResponse,
   SearchFilesRequest,
+  ViewerTokenResponse,
 } from '@repo/shared/server';
+import { JwtService } from '@nestjs/jwt';
 import * as fs from 'fs';
 import * as fsa from 'fs-extra';
 import * as path from 'path';
@@ -23,6 +25,10 @@ import { GroupsService } from './groups.service';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';
 import { assertValidGroupId, resolveGroupPath } from '@/common/group-path';
+import { getFileMimeType } from '@repo/shared/common';
+import type { Response } from 'express';
+import { createStreamableFile } from '@/common/stream-file';
+import { signViewerToken } from '@/common/viewer-token';
 
 const extensionOf = (name: string) => path.extname(name).replace('.', '').toLocaleLowerCase();
 const groupUri = (groupPath: string, filePath: string) => path.relative(groupPath, filePath).split(path.sep).join('/');
@@ -39,7 +45,8 @@ const io = <T>(action: () => T): T => {
 export class FilesService {
   constructor(
     private readonly groupService: GroupsService,
-    private readonly groupAccess: GroupAccessService
+    private readonly groupAccess: GroupAccessService,
+    private readonly jwtService: JwtService
   ) {}
 
   private async assertGroupAccess(
@@ -93,6 +100,7 @@ export class FilesService {
       type: extensionOf(filePath),
       md5,
       groupId,
+      mimeType: getFileMimeType(filePath),
     };
   }
 
@@ -224,13 +232,26 @@ export class FilesService {
     };
   }
 
-  async download(dto: DownloadFileRequest, user: TokenPayload) {
+  async download(dto: DownloadFileRequest, user: TokenPayload, response: Response, range?: string) {
     await this.assertGroupAccess(dto.groupId, user);
     const filePath = this.existingPath(dto.groupId, dto.fileUri);
 
-    return new StreamableFile(fs.createReadStream(filePath, { fd: fs.openSync(filePath, 'r') }), {
-      type: 'application/octet-stream',
-    });
+    return createStreamableFile(filePath, response, range);
+  }
+
+  async createViewerToken(dto: DownloadFileRequest, user: TokenPayload): Promise<ViewerTokenResponse> {
+    await this.assertGroupAccess(dto.groupId, user);
+    const filePath = this.existingPath(dto.groupId, dto.fileUri);
+    if (!fs.statSync(filePath).isFile()) {
+      throw Err.NotFound('api.files.fileErr.NotFound');
+    }
+    return {
+      token: signViewerToken(this.jwtService, user, {
+        kind: 'file',
+        groupId: dto.groupId,
+        fileUri: dto.fileUri,
+      }),
+    };
   }
 
   async move(dto: MoveFileRequest, user: TokenPayload): Promise<FileActionResponse> {

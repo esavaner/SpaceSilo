@@ -362,6 +362,36 @@
       "version": "App version: {{version}}"
     }
   },
+  "viewer": {
+    "title": "Viewer",
+    "back": "Back",
+    "close": "Close viewer",
+    "info": "Show details",
+    "next": "Next file",
+    "previous": "Previous file",
+    "loadingDetails": "Loading details...",
+    "detailsUnavailable": "Details are unavailable.",
+    "unavailable": "Viewer unavailable",
+    "invalidRoute": "This viewer link is incomplete.",
+    "serverUnavailable": "This server connection is unavailable.",
+    "loadFailed": "The file details could not be loaded.",
+    "navigationFailed": "Could not load the neighboring files.",
+    "size": "Size",
+    "type": "Type",
+    "download": "Download",
+    "downloaded": "{{name}} downloaded",
+    "downloadFailed": "Could not download this file.",
+    "openWithAction": "Open with",
+    "openWith": "Open {{name}} with",
+    "openUnavailable": "Sharing is unavailable on this device.",
+    "openFailed": "Could not open this file.",
+    "unsupported": "SpaceSilo cannot preview this file type yet.",
+    "imageUnavailable": "This image could not be displayed.",
+    "playbackUnavailable": "This audio or video file could not be played.",
+    "textTooLarge": "This text file is too large to preview safely.",
+    "textUnavailable": "This text file could not be read.",
+    "pdfNative": "Open this PDF in another app on your device."
+  },
   "files": {
     "title": "Files",
     "homeDir": "Home",
@@ -679,12 +709,6 @@
       "photosAndAlbums": "Photos + albums",
       "photosNotInAlbumsOnly": "Photos not in albums only",
       "photosOnly": "Photos only"
-    },
-    "lightbox": {
-      "close": "Close image viewer",
-      "info": "Show details",
-      "next": "Next image",
-      "previous": "Previous image"
     },
     "info": {
       "title": "Details",

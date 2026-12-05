@@ -628,6 +628,63 @@ describe('backend permissions', () => {
     ).toBe(200);
   });
 
+  it('streams file previews with MIME types and byte ranges', async () => {
+    if (!tempDir) throw new Error('Temporary storage was not initialized');
+    const groupId = 'shared-group';
+    const fileUri = 'viewer-sample.txt';
+    await writeFile(join(tempDir, 'files', groupId, fileUri), '0123456789');
+
+    const query = new URLSearchParams({ groupId, fileUri });
+    const info = await request(`/files/info?${query}`, reader.accessToken);
+    expect(info.status).toBe(200);
+    expect(await info.json()).toMatchObject({ mimeType: 'text/plain', name: fileUri, size: 10 });
+
+    const full = await request(`/files/download?${query}`, reader.accessToken);
+    expect(full.status).toBe(200);
+    expect(full.headers.get('content-type')).toContain('text/plain');
+    expect(full.headers.get('accept-ranges')).toBe('bytes');
+    expect(full.headers.get('content-length')).toBe('10');
+    expect(full.headers.get('content-disposition')).toContain('viewer-sample.txt');
+
+    const viewerTokenResponse = await request('/files/viewer-token', reader.accessToken, 'POST', {
+      groupId,
+      fileUri,
+    });
+    expect(viewerTokenResponse.status).toBe(201);
+    const { token } = (await viewerTokenResponse.json()) as { token: string };
+
+    const viewerQuery = new URLSearchParams({ groupId, fileUri, viewerToken: token });
+    const partial = await request(`/files/download?${viewerQuery}`, undefined, 'GET', undefined, {
+      Range: 'bytes=3-6',
+    });
+    expect(partial.status).toBe(206);
+    expect(partial.headers.get('content-range')).toBe('bytes 3-6/10');
+    expect(partial.headers.get('content-length')).toBe('4');
+    expect(await partial.text()).toBe('3456');
+
+    const unsatisfiable = await request(`/files/download?${viewerQuery}`, undefined, 'GET', undefined, {
+      Range: 'bytes=99-',
+    });
+    expect(unsatisfiable.status).toBe(416);
+    expect(unsatisfiable.headers.get('content-range')).toBe('bytes */10');
+
+    const wrongFile = new URLSearchParams({ groupId, fileUri: 'other.txt', viewerToken: token });
+    expect((await request(`/files/download?${wrongFile}`)).status).toBe(401);
+
+    await writeFile(join(tempDir, 'storage', groupId, 'linked-media.jpg'), 'media content');
+    const mediaTokenResponse = await request(
+      `/gallery/photo/${linkedMediaId}/viewer-token`,
+      owner.accessToken,
+      'POST'
+    );
+    expect(mediaTokenResponse.status).toBe(201);
+    const { token: mediaToken } = (await mediaTokenResponse.json()) as { token: string };
+    const media = await request(`/gallery/photo/${linkedMediaId}/file?viewerToken=${mediaToken}`);
+    expect(media.status).toBe(200);
+    expect(await media.text()).toBe('media content');
+    await rm(join(tempDir, 'storage', groupId, 'linked-media.jpg'), { force: true });
+  });
+
   it('lets editors create notes but rejects readers and outsiders', async () => {
     const body = { groupId: 'shared-group', content: 'Editor note' };
     expect((await request('/notes', editor.accessToken, 'POST', body)).status).toBe(201);

@@ -24,7 +24,6 @@ import {
   withCapturedAt,
 } from '@/common/captured-at';
 import {
-  MIME_TYPES,
   createThumbnail,
   ensurePreviewAsset,
   getStoredMediaPath,
@@ -40,9 +39,14 @@ import {
   resolveStoredMediaPath,
   resolveStoredThumbnailPath,
 } from '@/common/media-assets';
+import { getFileMimeType } from '@repo/shared/common';
+import type { Response } from 'express';
 import { uniqueIds } from '@/common/utils';
+import { createStreamableFile } from '@/common/stream-file';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { resolveStorageGroupPath } from '@/common/group-path';
+import { JwtService } from '@nestjs/jwt';
+import { signViewerToken } from '@/common/viewer-token';
 
 const MEDIA_SUMMARY_SELECT = {
   id: true,
@@ -95,6 +99,7 @@ export class MediaService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly albumService: AlbumService,
+    private readonly jwtService: JwtService,
     private readonly groupAccess: GroupAccessService
   ) {}
 
@@ -765,14 +770,13 @@ export class MediaService {
 
     const fileInfos = await Promise.all(
       files.map(async (file): Promise<MediaFileInfoResponse> => {
-        const extension = path.extname(file.originalName).toLowerCase();
         const filePath = resolveStoredMediaPath(media.groupId, file.path);
 
         return {
           id: file.id,
           originalName: file.originalName,
-          extension,
-          mimeType: MIME_TYPES[extension],
+          extension: path.extname(file.originalName).toLowerCase(),
+          mimeType: getFileMimeType(file.originalName),
           size: file.size,
           hash: file.hash,
           path: file.path,
@@ -830,14 +834,19 @@ export class MediaService {
     return this.bulkAction('delete-permanently', user, undefined, groupIds);
   }
 
-  async findImage(id: string, user: TokenPayload) {
+  async findImage(id: string, user: TokenPayload, response: Response, range?: string) {
     const photo = await this.getPhotoOrThrow(id, user);
     const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
     if (!photo?.path || !fs.existsSync(photoPath)) {
       throw Err.NotFound('api.photos.Err.NotFound');
     }
 
-    return this.createStreamableFile(photoPath);
+    return createStreamableFile(photoPath, response, range);
+  }
+
+  async createViewerToken(id: string, user: TokenPayload) {
+    await this.getPhotoOrThrow(id, user);
+    return { token: signViewerToken(this.jwtService, user, { kind: 'media', mediaId: id }) };
   }
 
   async findPreview(id: string, user: TokenPayload) {

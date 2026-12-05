@@ -4,9 +4,11 @@ import {
   Delete,
   Get,
   Header,
+  Headers,
   Param,
   Patch,
   Post,
+  Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
@@ -14,6 +16,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { MediaService } from '@/services/media.service';
 import { MediaBulkActionRequest, MediaBulkScopeRequest, UploadMediaRequest, type TokenPayload } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
+import type { Response } from 'express';
+import { Auth, AuthType } from '@/decorators/auth.decorator';
 
 const GALLERY_CACHE_CONTROL_HEADER = 'private, max-age=31536000, immutable';
 
@@ -73,13 +77,25 @@ export class MediaController {
   }
 
   @Get(':id/file')
+  @Auth(AuthType.Bearer, AuthType.Viewer)
   @Header('Cache-Control', GALLERY_CACHE_CONTROL_HEADER)
   @Header('Vary', 'Authorization')
-  async findImage(@Param('id') id: string, @User() user: TokenPayload) {
-    return await this.mediaService.findImage(id, user);
+  async findImage(
+    @Param('id') id: string,
+    @User() user: TokenPayload,
+    @Res({ passthrough: true }) response: Response,
+    @Headers('range') range?: string
+  ) {
+    return await this.mediaService.findImage(id, user, response, range);
+  }
+
+  @Post(':id/viewer-token')
+  createViewerToken(@Param('id') id: string, @User() user: TokenPayload) {
+    return this.mediaService.createViewerToken(id, user);
   }
 
   @Get(':id/preview')
+  @Auth(AuthType.Bearer, AuthType.Viewer)
   @Header('Cache-Control', GALLERY_CACHE_CONTROL_HEADER)
   @Header('Vary', 'Authorization')
   async findPreview(@Param('id') id: string, @User() user: TokenPayload) {

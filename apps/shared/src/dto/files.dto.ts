@@ -46,6 +46,12 @@ export class DownloadFileRequest {
   groupId!: string;
 }
 
+export class ViewerDownloadFileRequest extends DownloadFileRequest {
+  @IsOptional()
+  @IsString()
+  viewerToken?: string;
+}
+
 export class RemoveFileRequest extends DownloadFileRequest {}
 
 export class FindFileRequest extends DownloadFileRequest {}
@@ -135,6 +141,10 @@ export class FileResponse {
   @IsOptional()
   @IsString()
   type?: string;
+
+  @IsOptional()
+  @IsString()
+  mimeType?: string;
 }
 
 export class FileInfoOwnerResponse {
@@ -189,4 +199,9 @@ export class FileActionResponse {
   @IsOptional()
   @IsString()
   folderDir?: string;
+}
+
+export class ViewerTokenResponse {
+  @IsString()
+  token!: string;
 }

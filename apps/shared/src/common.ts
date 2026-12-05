@@ -2,6 +2,7 @@ export * from './prisma/generated/enums';
 export type * from './prisma/generated/browser';
 export * from './constants/api';
 export * from './constants/gallery';
+export * from './constants/mime';
 export type * from './dto/group.dto';
 export type * from './dto/group-member.dto';
 export type * from './dto/group-invite.dto';

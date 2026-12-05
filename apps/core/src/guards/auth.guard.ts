@@ -5,6 +5,10 @@ import { Request } from 'express';
 import { JwtService } from '@nestjs/jwt';
 import { type TokenPayload } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
+import {
+  VIEWER_TOKEN_AUDIENCE,
+  type ViewerTokenPayload,
+} from '@/common/viewer-token';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -47,6 +51,64 @@ export class AuthGuard implements CanActivate {
         },
       },
       [AuthType.None]: { canActivate: () => true },
+      [AuthType.Viewer]: {
+        canActivate: async (context: ExecutionContext): Promise<boolean> => {
+          const request = context.switchToHttp().getRequest<Request & { user?: TokenPayload }>();
+          const tokenValue = request.query.viewerToken;
+          const token = typeof tokenValue === 'string' ? tokenValue : undefined;
+          if (!token) {
+            throw new UnauthorizedException();
+          }
+
+          let payload: ViewerTokenPayload;
+          try {
+            payload = this.jwtService.verify<ViewerTokenPayload>(token, { audience: VIEWER_TOKEN_AUDIENCE });
+          } catch {
+            throw new UnauthorizedException();
+          }
+
+          const resource = payload.resource;
+          const queryValue = (key: string) => {
+            const value = request.query[key];
+            return typeof value === 'string' ? value : undefined;
+          };
+          const matchesFile =
+            resource?.kind === 'file' &&
+            request.path.endsWith('/files/download') &&
+            queryValue('groupId') === resource.groupId &&
+            queryValue('fileUri') === resource.fileUri;
+          const matchesMedia =
+            resource?.kind === 'media' &&
+            (request.path.endsWith('/file') || request.path.endsWith('/preview')) &&
+            request.params.id === resource.mediaId;
+
+          if (
+            payload.typ !== 'viewer' ||
+            typeof payload.sid !== 'string' ||
+            typeof payload.sub !== 'string' ||
+            (!matchesFile && !matchesMedia)
+          ) {
+            throw new UnauthorizedException();
+          }
+
+          const session = await this.prisma.session.findFirst({
+            where: { id: payload.sid, userId: payload.sub, expiresAt: { gt: new Date() } },
+            select: { id: true },
+          });
+          if (!session) {
+            throw new UnauthorizedException();
+          }
+
+          request.user = {
+            sub: payload.sub,
+            email: payload.email,
+            role: payload.role,
+            sid: payload.sid,
+            typ: 'access',
+          };
+          return true;
+        },
+      },
     };
   }
 

@@ -1,0 +1,113 @@
+export const DEFAULT_MIME_TYPE = 'application/octet-stream';
+
+export const MIME_TYPES: Readonly<Record<string, string>> = Object.freeze({
+  '.7z': 'application/x-7z-compressed',
+  '.aac': 'audio/aac',
+  '.avif': 'image/avif',
+  '.bmp': 'image/bmp',
+  '.c': 'text/plain',
+  '.cpp': 'text/plain',
+  '.cs': 'text/plain',
+  '.css': 'text/css',
+  '.csv': 'text/csv',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.flac': 'audio/flac',
+  '.gif': 'image/gif',
+  '.go': 'text/plain',
+  '.gz': 'application/gzip',
+  '.h': 'text/plain',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
+  '.htm': 'text/html',
+  '.html': 'text/html',
+  '.java': 'text/plain',
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.js': 'text/javascript',
+  '.json': 'application/json',
+  '.jsx': 'text/javascript',
+  '.kt': 'text/plain',
+  '.m4a': 'audio/mp4',
+  '.m4v': 'video/mp4',
+  '.markdown': 'text/markdown',
+  '.md': 'text/markdown',
+  '.mjs': 'text/javascript',
+  '.mkv': 'video/x-matroska',
+  '.mov': 'video/quicktime',
+  '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
+  '.ogg': 'audio/ogg',
+  '.ogv': 'video/ogg',
+  '.opus': 'audio/ogg',
+  '.pdf': 'application/pdf',
+  '.php': 'text/plain',
+  '.png': 'image/png',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.py': 'text/plain',
+  '.rar': 'application/vnd.rar',
+  '.rb': 'text/plain',
+  '.rs': 'text/plain',
+  '.scss': 'text/plain',
+  '.sh': 'text/plain',
+  '.sql': 'text/plain',
+  '.svg': 'image/svg+xml',
+  '.swift': 'text/plain',
+  '.tar': 'application/x-tar',
+  '.tif': 'image/tiff',
+  '.tiff': 'image/tiff',
+  '.ts': 'text/plain',
+  '.tsv': 'text/tab-separated-values',
+  '.tsx': 'text/plain',
+  '.txt': 'text/plain',
+  '.wav': 'audio/wav',
+  '.webm': 'video/webm',
+  '.webp': 'image/webp',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.xml': 'application/xml',
+  '.yaml': 'application/yaml',
+  '.yml': 'application/yaml',
+  '.zip': 'application/zip',
+});
+
+const RAW_MIME_TYPE = 'image/x-raw';
+const RAW_EXTENSIONS = new Set(['.arw', '.cr2', '.cr3', '.dng', '.nef', '.orf', '.raf', '.rw2']);
+const TEXT_APPLICATION_MIME_TYPES = new Set([
+  'application/javascript',
+  'application/json',
+  'application/ld+json',
+  'application/xml',
+  'application/yaml',
+]);
+const UNSUPPORTED_PREVIEW_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/x-raw']);
+
+export type ViewerFileKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'fallback';
+
+export const getFileExtension = (name: string) => {
+  const path = name.split(/[?#]/, 1)[0] ?? name;
+  const basename = path.replaceAll('\\', '/').split('/').pop() ?? '';
+  const dot = basename.lastIndexOf('.');
+  return dot > 0 ? basename.slice(dot).toLowerCase() : '';
+};
+
+export const getFileMimeType = (name: string) => {
+  const extension = getFileExtension(name);
+  if (RAW_EXTENSIONS.has(extension)) return RAW_MIME_TYPE;
+  return MIME_TYPES[extension] ?? DEFAULT_MIME_TYPE;
+};
+
+export const getViewerFileKind = (name: string, mimeType?: string): ViewerFileKind => {
+  const declaredMimeType = mimeType?.split(';', 1)[0]?.trim().toLowerCase();
+  const resolvedMimeType =
+    declaredMimeType && declaredMimeType !== DEFAULT_MIME_TYPE ? declaredMimeType : getFileMimeType(name);
+
+  if (UNSUPPORTED_PREVIEW_MIME_TYPES.has(resolvedMimeType)) return 'fallback';
+  if (resolvedMimeType === 'application/pdf') return 'pdf';
+  if (resolvedMimeType.startsWith('image/')) return 'image';
+  if (resolvedMimeType.startsWith('video/')) return 'video';
+  if (resolvedMimeType.startsWith('audio/')) return 'audio';
+  if (resolvedMimeType.startsWith('text/') || TEXT_APPLICATION_MIME_TYPES.has(resolvedMimeType)) return 'text';
+  return 'fallback';
+};

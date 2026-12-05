@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Patch, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
+import { Body, Controller, Delete, Get, Headers, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import {
   CopyFileRequest,
   CreateFileRequest,
@@ -13,11 +13,14 @@ import {
   RemoveFileRequest,
   FileSearchResponse,
   SearchFilesRequest,
+  ViewerDownloadFileRequest,
 } from '@repo/shared/server';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { FilesService } from '@/services/files.service';
 import { type TokenPayload } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
+import type { Response } from 'express';
+import { Auth, AuthType } from '@/decorators/auth.decorator';
 
 @Controller('files')
 export class FilesController {
@@ -61,8 +64,19 @@ export class FilesController {
   }
 
   @Get('/download')
-  download(@Query() dto: DownloadFileRequest, @User() user: TokenPayload) {
-    return this.filesService.download(dto, user);
+  @Auth(AuthType.Bearer, AuthType.Viewer)
+  download(
+    @Query() dto: ViewerDownloadFileRequest,
+    @User() user: TokenPayload,
+    @Res({ passthrough: true }) response: Response,
+    @Headers('range') range?: string
+  ) {
+    return this.filesService.download(dto, user, response, range);
+  }
+
+  @Post('/viewer-token')
+  createViewerToken(@Body() dto: DownloadFileRequest, @User() user: TokenPayload) {
+    return this.filesService.createViewerToken(dto, user);
   }
 
   @Patch()

@@ -1,7 +1,7 @@
 import { Breadcrumb } from '@/components/breadcrumb';
 import { FileList } from '@/components/FileList';
 import { useFilesContext } from '@/providers/FilesProvider';
-import { useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWindowDimensions } from 'react-native';
@@ -85,9 +85,14 @@ export default function FilesPage() {
   }, []);
 
   const handleSearchSelect = (file: FileSearchItem) => {
-    const lastSeparator = file.uri.lastIndexOf('/');
-    const parentPath = lastSeparator === -1 ? '' : file.uri.slice(0, lastSeparator);
-    handlePathClick(file.isDirectory ? file.uri : parentPath);
+    if (file.isDirectory) {
+      handlePathClick(file.uri);
+    } else {
+      router.push({
+        pathname: '/view',
+        params: { serverId: file.serverId, groupId: file.groupId, fileUri: file.uri },
+      });
+    }
     clearSearch();
   };
 

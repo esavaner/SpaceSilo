@@ -227,6 +227,11 @@ export class ApiClient<TAccount = unknown> {
     return response.blob();
   }
 
+  public async getText(path: string, config?: RequestInit) {
+    const response = await this.request<Response>(path, { ...config, method: 'GET' }, true);
+    return response.text();
+  }
+
   private bodyRequest<Req, Res>(method: string, path: string, body?: Req, config?: RequestInit) {
     return this.request<Res>(path, {
       ...config,

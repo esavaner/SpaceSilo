@@ -59,6 +59,7 @@ import {
   type UserResponse,
   type UserSearchResponse,
   type FileSearchResponse,
+  type ViewerTokenResponse,
 } from '@repo/shared/common';
 
 export const endpoints = {
@@ -287,7 +288,13 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     move: (dto: MoveFileRequest) => this.patch<MoveFileRequest, FileActionResponse>(endpoints.files, dto),
     copy: (dto: CopyFileRequest) => this.post<CopyFileRequest, FileActionResponse>(`${endpoints.files}/copy`, dto),
     remove: (dto: RemoveFileRequest) => this.delete<RemoveFileRequest, FileActionResponse>(endpoints.files, dto),
+    downloadUrl: (dto: DownloadFileRequest, viewerToken?: string) =>
+      this.buildApiUrl(buildQuery(`${endpoints.files}/download`, { ...dto, viewerToken })),
+    viewerToken: (dto: DownloadFileRequest) =>
+      this.post<DownloadFileRequest, ViewerTokenResponse>(`${endpoints.files}/viewer-token`, dto),
     download: (dto: DownloadFileRequest) => this.getBlob(buildQuery(`${endpoints.files}/download`, { ...dto })),
+    downloadText: (dto: DownloadFileRequest) =>
+      this.getText(buildQuery(`${endpoints.files}/download`, { ...dto })),
   };
 
   public readonly groups = {
@@ -397,6 +404,20 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   public readonly photo = {
     findOne: (id: string) => this.get<GalleryImageResponse>(`${endpoints.photo}/${id}`),
     info: (id: string) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`),
+    fileUrl: (id: string, viewerToken?: string) =>
+      this.buildApiUrl(
+        buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/file`, { viewerToken })
+      ),
+    previewUrl: (id: string, viewerToken?: string) =>
+      this.buildApiUrl(
+        buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/preview`, { viewerToken })
+      ),
+    viewerToken: (id: string) =>
+      this.post<undefined, ViewerTokenResponse>(
+        `${endpoints.photo}/${encodeURIComponent(id)}/viewer-token`
+      ),
+    download: (id: string) => this.getBlob(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
+    downloadText: (id: string) => this.getText(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
     uploadFile: (groupId: string, file: Blob, fileName: string) => {
       const formData = new FormData();
       formData.append('groupId', groupId);
