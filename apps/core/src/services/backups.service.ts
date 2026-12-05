@@ -346,8 +346,8 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
         key: 'photos',
         sourcePath,
         targetPath: path.join(backup.destinationPath!, 'photos'),
-        stats: this.collectDirectoryStats(sourcePath, ['_backups', 'backups']),
-        excludePatterns: ['_backups', 'backups'],
+        stats: this.collectDirectoryStats(sourcePath, ['_backups']),
+        excludePatterns: ['_backups'],
       });
     }
 

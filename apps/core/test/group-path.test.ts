@@ -70,7 +70,6 @@ describe('resolveGroupPath', () => {
     'group%2fother',
     'group:other',
     '_system',
-    'backups',
   ])('rejects an unsafe group ID: %s', (groupId) => {
     expect(() => resolveGroupPath(groupId)).toThrow(BadRequestException);
   });
@@ -110,6 +109,7 @@ describe('storage group paths', () => {
     expect(resolveStorageGroupPath('group', '_media', '2026', '12', 'photo.jpg')).toBe(
       path.join(tempDir, 'group', '_media', '2026', '12', 'photo.jpg')
     );
+    expect(resolveStorageGroupPath('backups', 'photo.jpg')).toBe(path.join(tempDir, 'backups', 'photo.jpg'));
     expect(resolveStorageNamespacePath('_backups', 'source-key')).toBe(path.join(tempDir, '_backups', 'source-key'));
   });
 

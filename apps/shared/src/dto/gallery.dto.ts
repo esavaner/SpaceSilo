@@ -39,10 +39,6 @@ export class FindGalleryImagesRequest {
 
   @IsOptional()
   @IsBoolean()
-  condensed?: boolean;
-
-  @IsOptional()
-  @IsBoolean()
   trash?: boolean;
 
   @IsOptional()
@@ -293,19 +289,4 @@ export class GalleryScanResponse {
   @IsOptional()
   @IsString()
   errorKey?: string;
-
-  // Kept for clients that still display the previous summary fields.
-  @IsNumber()
-  scannedImages!: number;
-
-  @IsNumber()
-  addedImages!: number;
-
-  @IsArray()
-  @IsString({ each: true })
-  skippedPaths!: string[];
-
-  @IsArray()
-  @IsString({ each: true })
-  failedPaths!: string[];
 }

@@ -31,7 +31,6 @@ export function assertValidGroupId(groupId: string): void {
     decoded === '.' ||
     decoded === '..' ||
     decoded.startsWith('_') ||
-    decoded.toLowerCase() === 'backups' ||
     /[\\/:\0]/.test(decoded) ||
     (process.platform === 'win32' && /[. ]$/.test(decoded))
   ) {

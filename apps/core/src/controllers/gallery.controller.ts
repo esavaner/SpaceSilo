@@ -28,14 +28,12 @@ export class GalleryController {
   @Get()
   findAll(
     @Query() query: FindGalleryImagesRequest,
-    @Query('condensed') condensed: string | undefined,
     @Query('trash') trash: string | undefined,
     @User() user: TokenPayload
   ) {
     return this.galleryService.findAll(
       {
         ...query,
-        condensed: parseOptionalBooleanQuery(condensed),
         trash: parseOptionalBooleanQuery(trash),
       },
       user
@@ -57,11 +55,5 @@ export class GalleryController {
   @Roles('admin', 'owner')
   scan(@Body() dto: GalleryScanRequest, @User() user: TokenPayload) {
     return this.galleryService.scan(user, dto);
-  }
-
-  @Post('reset-and-scan')
-  @Roles('admin', 'owner')
-  resetAndScan(@Body() dto: GalleryScanRequest, @User() user: TokenPayload) {
-    return this.galleryService.resetAndScan(user, dto);
   }
 }

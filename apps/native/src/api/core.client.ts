@@ -374,8 +374,6 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     getStats: () => this.get<GalleryStatsResponse>(`${endpoints.gallery}/stats`),
     scan: (dto?: GalleryScanRequest) =>
       this.post<GalleryScanRequest, GalleryScanResponse>(`${endpoints.gallery}/scan`, dto),
-    resetAndScan: (dto?: GalleryScanRequest) =>
-      this.post<GalleryScanRequest, GalleryScanResponse>(`${endpoints.gallery}/reset-and-scan`, dto),
     getScanStatus: () => this.get<GalleryScanResponse>(`${endpoints.gallery}/scan/status`),
   };
 

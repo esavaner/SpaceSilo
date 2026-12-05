@@ -216,18 +216,15 @@ export default function ConnectionDetailsPage() {
               ? 'connections.details.messages.resetAndScanSuccess'
               : 'connections.details.messages.scanSuccess',
             {
-              scanned: result.scannedImages ?? result.imageFiles ?? result.filesSeen ?? 0,
-              added: result.addedImages ?? result.indexedFiles ?? 0,
+              scanned: result.filesSeen,
+              added: result.indexedFiles,
             }
           )
         );
 
         const skippedCount =
-          (result.reservedRoots?.length ?? 0) + (result.unknownRoots?.length ?? 0) ||
-          result.skippedPaths?.length ||
-          result.skippedFiles ||
-          0;
-        const failedCount = result.failures?.length ?? result.failedPaths?.length ?? result.failedFiles ?? 0;
+          result.reservedRoots.length + result.unknownRoots.length || result.skippedFiles || 0;
+        const failedCount = result.failures.length;
 
         if (skippedCount) {
           toast.info(t('connections.details.messages.scanSkipped', { pathCount: skippedCount }));
@@ -359,28 +356,23 @@ export default function ConnectionDetailsPage() {
       ? 'index-and-organize'
       : 'index';
   const scanProgress = Math.max(0, Math.min(100, scanStatus?.progress ?? 100));
-  const totalFiles = scanStatus?.totalFiles ?? scanStatus?.scannedImages ?? 0;
-  const processedFiles = scanStatus?.processedFiles ?? scanStatus?.scannedImages ?? 0;
-  const filesSeen = scanStatus?.filesSeen ?? scanStatus?.scannedImages ?? 0;
-  const imageFiles = scanStatus?.imageFiles ?? scanStatus?.scannedImages ?? 0;
+  const totalFiles = scanStatus?.totalFiles ?? 0;
+  const processedFiles = scanStatus?.processedFiles ?? 0;
+  const filesSeen = scanStatus?.filesSeen ?? 0;
+  const imageFiles = scanStatus?.imageFiles ?? 0;
   const sidecarFiles = scanStatus?.sidecarFiles ?? 0;
   const otherFiles = scanStatus?.otherFiles ?? 0;
-  const indexedFiles = scanStatus?.indexedFiles ?? scanStatus?.addedImages ?? 0;
+  const indexedFiles = scanStatus?.indexedFiles ?? 0;
   const movedFiles = scanStatus?.movedFiles ?? 0;
-  const movedItems = scanStatus?.movedItems ?? movedFiles;
+  const movedItems = scanStatus?.movedItems ?? 0;
   const collisionRenamedItems = scanStatus?.collisionRenamedItems ?? 0;
-  const skippedFiles = scanStatus?.skippedFiles ?? scanStatus?.skippedPaths?.length ?? 0;
-  const skippedItems = scanStatus?.skippedItems ?? skippedFiles;
-  const failedFiles = scanStatus?.failedFiles ?? scanStatus?.failures?.length ?? scanStatus?.failedPaths?.length ?? 0;
-  const failedItems = scanStatus?.failedItems ?? failedFiles;
-  const reservedRoots = scanStatus?.reservedRoots ?? scanStatus?.skippedPaths ?? [];
+  const skippedFiles = scanStatus?.skippedFiles ?? 0;
+  const skippedItems = scanStatus?.skippedItems ?? 0;
+  const failedFiles = scanStatus?.failedFiles ?? 0;
+  const failedItems = scanStatus?.failedItems ?? 0;
+  const reservedRoots = scanStatus?.reservedRoots ?? [];
   const unknownRoots = scanStatus?.unknownRoots ?? [];
-  const scanFailures = scanStatus?.failures?.length
-    ? scanStatus.failures
-    : (scanStatus?.failedPaths ?? []).map((path) => ({
-        path,
-        messageKey: 'connections.details.scanStatus.fileFailure',
-      }));
+  const scanFailures = scanStatus?.failures ?? [];
   const finalCounters = [
     [t('connections.details.scanStatus.totalFiles'), totalFiles],
     [t('connections.details.scanStatus.processedFiles'), processedFiles],

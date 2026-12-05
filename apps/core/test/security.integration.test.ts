@@ -1615,12 +1615,10 @@ describe('backend permissions', () => {
   it('scans only known group roots and reports reserved or unknown roots', async () => {
     const groupRoot = join(tempDir!, 'storage', 'shared-group', 'collection', 'nested');
     const backupRoot = join(tempDir!, 'storage', '_backups', 'source', 'photos');
-    const legacyBackupRoot = join(tempDir!, 'storage', 'backups', 'source', 'photos');
     const unknownRoot = join(tempDir!, 'storage', 'unknown-root');
     await Promise.all([
       mkdir(groupRoot, { recursive: true }),
       mkdir(backupRoot, { recursive: true }),
-      mkdir(legacyBackupRoot, { recursive: true }),
       mkdir(unknownRoot, { recursive: true }),
     ]);
     await Promise.all([
@@ -1628,7 +1626,6 @@ describe('backend permissions', () => {
       writeFile(join(groupRoot, 'sidecar-photo.jpg'), 'image data'),
       writeFile(join(groupRoot, 'sidecar-photo.jpg.xmp'), 'sidecar data'),
       writeFile(join(backupRoot, 'private-backup.bin'), 'reserved backup data'),
-      writeFile(join(legacyBackupRoot, 'legacy-backup.bin'), 'legacy backup data'),
       writeFile(join(unknownRoot, 'unknown.bin'), 'unknown data'),
     ]);
 
@@ -1639,8 +1636,12 @@ describe('backend permissions', () => {
     expect(((await started.json()) as { status: string }).status).toBe('running');
     const report = await waitForGalleryScan(serverOwner.accessToken);
     expect(report.status).toBe('completed');
-    expect(report.reservedRoots).toEqual(expect.arrayContaining(['_backups', 'backups']));
+    expect(report.reservedRoots).toEqual(expect.arrayContaining(['_backups']));
     expect(report.unknownRoots).toContain('unknown-root');
+    expect(report).not.toHaveProperty('scannedImages');
+    expect(report).not.toHaveProperty('addedImages');
+    expect(report).not.toHaveProperty('skippedPaths');
+    expect(report).not.toHaveProperty('failedPaths');
     expect(report.failedFiles).toBe(0);
     expect(report.filesSeen).toBeGreaterThan(0);
     expect(report.sidecarFiles).toBeGreaterThan(0);
@@ -2067,6 +2068,10 @@ describe('backend permissions', () => {
       ).status
     ).toBe(400);
     expect((await request('/notes', editor.accessToken, 'POST', { groupId: 'shared-group' })).status).toBe(400);
+    expect((await request('/gallery?condensed=true', editor.accessToken)).status).toBe(400);
+    expect((await request('/gallery/reset-and-scan', serverOwner.accessToken, 'POST', { mode: 'index' })).status).toBe(
+      404
+    );
     expect(
       (
         await request('/notes', editor.accessToken, 'POST', {

@@ -111,10 +111,6 @@ const newScanStatus = (mode: GalleryScanResponse['mode'] = 'index', reset = fals
   reservedRoots: [],
   unknownRoots: [],
   failures: [],
-  scannedImages: 0,
-  addedImages: 0,
-  skippedPaths: [],
-  failedPaths: [],
 });
 
 @Injectable()
@@ -163,7 +159,7 @@ export class GalleryService {
   }
 
   private resolveGalleryViewMode(query: FindGalleryImagesRequest): GalleryViewMode {
-    return query.viewMode ?? (query.condensed ? 'photos-and-albums' : 'photos-only');
+    return query.viewMode ?? 'photos-only';
   }
 
   async getStats(user: TokenPayload): Promise<GalleryStatsResponse> {
@@ -208,17 +204,11 @@ export class GalleryService {
       reservedRoots: [...this.scanStatus.reservedRoots],
       unknownRoots: [...this.scanStatus.unknownRoots],
       failures: this.scanStatus.failures.map((failure) => ({ ...failure })),
-      skippedPaths: [...this.scanStatus.skippedPaths],
-      failedPaths: [...this.scanStatus.failedPaths],
     };
   }
 
   scan(_user: TokenPayload, dto: GalleryScanRequest = {}): GalleryScanResponse {
     return this.startScan(dto.mode ?? 'index', dto.reset ?? false);
-  }
-
-  resetAndScan(_user: TokenPayload, dto: GalleryScanRequest = {}): GalleryScanResponse {
-    return this.startScan(dto.mode ?? 'index', true);
   }
 
   private startScan(mode: GalleryScanResponse['mode'], reset: boolean) {
@@ -245,21 +235,10 @@ export class GalleryService {
     this.scanStatus = { ...this.scanStatus, ...update };
   }
 
-  private updateLegacySummary() {
-    const failures = this.scanStatus.failures;
-    this.updateScanStatus({
-      scannedImages: this.scanStatus.filesSeen,
-      addedImages: this.scanStatus.indexedFiles,
-      skippedPaths: [...this.scanStatus.reservedRoots, ...this.scanStatus.unknownRoots],
-      failedFiles: failures.length,
-      failedPaths: failures.map((failure) => failure.path),
-    });
-  }
-
   private addFailure(path: string, messageKey = 'api.gallery.scanFileFailed') {
     const failure: GalleryScanFailureResponse = { path, messageKey };
-    this.updateScanStatus({ failures: [...this.scanStatus.failures, failure] });
-    this.updateLegacySummary();
+    const failures = [...this.scanStatus.failures, failure];
+    this.updateScanStatus({ failures, failedFiles: failures.length });
     this.logger.warn(`Gallery scan failed for ${path}: ${messageKey}`);
   }
 
@@ -281,14 +260,13 @@ export class GalleryService {
       if (groupIds.has(entry.name)) {
         continue;
       }
-      if (entry.name === '_backups' || entry.name === 'backups' || entry.name.startsWith('_')) {
+      if (entry.name.startsWith('_')) {
         reservedRoots.push(entry.name);
       } else {
         unknownRoots.push(entry.name);
       }
     }
     this.updateScanStatus({ reservedRoots, unknownRoots });
-    this.updateLegacySummary();
 
     const files: ScannedFile[] = [];
     const unreadableGroupIds = new Set<string>();
@@ -356,7 +334,6 @@ export class GalleryService {
       sidecarFiles,
       otherFiles: files.length - imageFiles - sidecarFiles,
     });
-    this.updateLegacySummary();
     return { files, unreadableGroupIds, failedPaths };
   }
 
@@ -905,7 +882,6 @@ export class GalleryService {
         }
       }
       this.updateScanStatus({ phase: 'reconciling', progress: 99 });
-      this.updateLegacySummary();
       this.updateScanStatus({
         status: 'completed',
         phase: 'completed',
