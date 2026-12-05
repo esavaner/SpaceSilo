@@ -50,6 +50,15 @@ const AttachmentBadge = styled.View`
   background-color: ${theme.colors.surface.darker};
 `;
 
+const DurationBadge = styled.View`
+  position: absolute;
+  bottom: ${theme.spacing[200]};
+  left: ${theme.spacing[200]};
+  border-radius: ${theme.radius.full};
+  padding: ${theme.spacing[50]} ${theme.spacing[200]};
+  background-color: ${theme.colors.surface.darker};
+`;
+
 const SelectionButton = styled.Pressable<{ $selected: boolean; $visible: boolean }>`
   position: absolute;
   top: ${theme.spacing[200]};
@@ -183,6 +192,15 @@ const AUTO_SCROLL_EDGE_PX = 72;
 const AUTO_SCROLL_MAX_PX_PER_SECOND = 720;
 const AUTO_SCROLL_FRAME_DELTA_MS = 32;
 
+const formatDuration = (duration: number) => {
+  const totalSeconds = Math.max(0, Math.round(duration));
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
+};
+
 const getSupportsHoverSelection = () => {
   if (Platform.OS !== 'web' || typeof window === 'undefined') {
     return false;
@@ -247,10 +265,10 @@ const GalleryTile = memo(function GalleryTile({
   onSelectionDragEnd: (itemKey: string) => void;
 }) {
   const imageUri = item.thumbnailPath && item.displayable !== false ? `${item.baseUrl}${item.thumbnailPath}` : null;
-  const isEmptyBox = item.type === 'photo' && !imageUri;
   const supportsHoverSelection = useSupportsHoverSelection();
   const [hovered, setHovered] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  const isEmptyBox = item.type === 'photo' && (!imageUri || imageFailed);
 
   useEffect(() => {
     setImageFailed(false);
@@ -363,7 +381,7 @@ const GalleryTile = memo(function GalleryTile({
             {imageSource && !imageFailed ? (
               <Image
                 source={imageSource}
-                onError={item.type === 'album' ? () => setImageFailed(true) : undefined}
+                onError={() => setImageFailed(true)}
                 cachePolicy="memory-disk"
                 contentFit="cover"
                 transition={0}
@@ -383,6 +401,12 @@ const GalleryTile = memo(function GalleryTile({
               <AttachmentBadge>
                 <Icon.Paperclip color={colors.text.inverted} size={14} aria-hidden />
               </AttachmentBadge>
+            ) : null}
+
+            {item.type === 'photo' && item.duration !== undefined ? (
+              <DurationBadge>
+                <Text.Caption color={theme.colors.text.inverted}>{formatDuration(item.duration)}</Text.Caption>
+              </DurationBadge>
             ) : null}
 
             {item.type === 'album' ? (

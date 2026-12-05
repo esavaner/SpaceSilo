@@ -31,6 +31,8 @@ import {
   isGalleryImage,
   isIgnoredFile,
   isSupportedImage,
+  isSupportedMedia,
+  isSupportedVideo,
   listFilesRecursive,
   resolveStoredMediaPath,
 } from '@/common/media-assets';
@@ -182,7 +184,7 @@ export class GalleryService {
           groupId: group.id,
           groupName: group.name,
           totalFiles: files.length,
-          totalImages: files.filter(isSupportedImage).length,
+          totalImages: files.filter(isSupportedMedia).length,
           indexedImages,
           storageSize,
         };
@@ -371,12 +373,13 @@ export class GalleryService {
         size: true,
         modifiedAt: true,
         available: true,
+        displayable: true,
         mediaId: true,
       },
     });
     const existingMedia = await this.prisma.media.findMany({
       where: { groupId },
-      select: { id: true, hash: true },
+      select: { id: true, hash: true, path: true, thumbnailPath: true },
     });
     const filesByPath = new Map(existingFiles.map((file) => [file.path, file]));
     const filesByHash = new Map<string, typeof existingFiles>();
@@ -384,18 +387,26 @@ export class GalleryService {
       filesByHash.set(file.hash, [...(filesByHash.get(file.hash) ?? []), file]);
     }
     const mediaByHash = new Map(existingMedia.map((media) => [media.hash, media.id]));
+    const mediaById = new Map(existingMedia.map((media) => [media.id, media]));
     const activeFileIds = new Set<string>();
     const affectedMediaIds = new Set<string>();
     const failedExistingIds = new Set<string>();
 
     for (const file of files) {
       const existingAtPath = filesByPath.get(file.storedPath);
+      const existingMain = existingAtPath ? mediaById.get(existingAtPath.mediaId) : undefined;
+      const needsVideoIndexing = Boolean(
+        existingAtPath &&
+        isSupportedVideo(file.originalName) &&
+        (!existingAtPath.displayable || (existingMain?.path === existingAtPath.path && !existingMain.thumbnailPath))
+      );
       try {
         if (
           existingAtPath?.available &&
           existingAtPath.modifiedAt &&
           existingAtPath.size === file.size &&
-          existingAtPath.modifiedAt.getTime() === file.modifiedAt.getTime()
+          existingAtPath.modifiedAt.getTime() === file.modifiedAt.getTime() &&
+          !needsVideoIndexing
         ) {
           activeFileIds.add(existingAtPath.id);
           affectedMediaIds.add(existingAtPath.mediaId);
@@ -424,7 +435,7 @@ export class GalleryService {
           });
           result = 'mediaId' in indexed ? indexed : { fileId: indexed.fileId, mediaId: indexed.media.id };
           this.updateScanStatus({ movedFiles: this.scanStatus.movedFiles + 1 });
-        } else if (existingAtPath && existingAtPath.hash === hash) {
+        } else if (existingAtPath && existingAtPath.hash === hash && !needsVideoIndexing) {
           await this.prisma.mediaFile.update({
             where: { id: existingAtPath.id },
             data: {
@@ -482,6 +493,7 @@ export class GalleryService {
           size: file.size,
           modifiedAt: file.modifiedAt,
           available: true,
+          displayable: isSupportedMedia(file.originalName),
           mediaId: result.mediaId,
         });
         filesByHash.set(hash, [
@@ -493,6 +505,7 @@ export class GalleryService {
             size: file.size,
             modifiedAt: file.modifiedAt,
             available: true,
+            displayable: isSupportedMedia(file.originalName),
             mediaId: result.mediaId,
           },
         ]);
@@ -763,9 +776,20 @@ export class GalleryService {
     let thumbnailPath: string | null = null;
     if (mainMove.file.displayable) {
       const asset = { groupId, capturedAt: media.capturedAt, hash: mainMove.file.hash };
-      await createThumbnail(mainMove.targetPath, getThumbnailOutputPath(asset));
-      await ensurePreviewAsset(mainMove.targetPath, asset);
-      thumbnailPath = getStoredThumbnailPathForMedia(asset);
+      try {
+        await createThumbnail(mainMove.targetPath, getThumbnailOutputPath(asset));
+        thumbnailPath = getStoredThumbnailPathForMedia(asset);
+      } catch (error) {
+        this.logDerivativeFailure(mainMove.targetStoredPath, 'create a thumbnail', error);
+      }
+
+      if (isSupportedImage(mainMove.targetPath)) {
+        try {
+          await ensurePreviewAsset(mainMove.targetPath, asset);
+        } catch (error) {
+          this.logDerivativeFailure(mainMove.targetStoredPath, 'create a preview', error);
+        }
+      }
     }
 
     await this.prisma.$transaction([
@@ -790,6 +814,13 @@ export class GalleryService {
         },
       }),
     ]);
+  }
+
+  private logDerivativeFailure(filePath: string, operation: string, error: unknown) {
+    const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
+    this.logger.warn(
+      `Gallery scan could not ${operation} for ${filePath}${code ? ` (${code})` : ''}; indexing continued.`
+    );
   }
 
   private async organizeGroupFiles(groupId: string, failedPaths: Set<string>) {

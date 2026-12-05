@@ -1,11 +1,16 @@
 import sharp, { type Metadata } from 'sharp';
+import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { promisify } from 'node:util';
 import { getFileMimeType } from '@repo/shared/common';
 import { environment } from '@/common/env.validation';
 import { Err } from '@/common/api-message';
 import { assertValidGroupId, resolveStorageGroupPath } from '@/common/group-path';
+import { isSupportedVideo, parseVideoMetadata, SUPPORTED_VIDEO_EXTENSIONS } from './video-assets';
+
+export { isSupportedVideo, parseVideoMetadata, type VideoAssetMetadata } from './video-assets';
 
 const THUMBNAIL_HEIGHT = 300;
 const THUMBNAIL_JPEG_QUALITY = 82;
@@ -16,6 +21,7 @@ const DERIVATIVE_HASH_PREFIX_LENGTH = 16;
 const SUPPORTED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.avif']);
 const GALLERY_IMAGE_EXTENSIONS = new Set([
   ...SUPPORTED_IMAGE_EXTENSIONS,
+  ...SUPPORTED_VIDEO_EXTENSIONS,
   '.heic',
   '.heif',
   '.cr2',
@@ -28,8 +34,9 @@ const GALLERY_IMAGE_EXTENSIONS = new Set([
   '.rw2',
 ]);
 // Extensions that may appear before a sidecar extension, as in IMG_1.jpg.xmp.
-const KNOWN_MEDIA_EXTENSIONS = new Set([...GALLERY_IMAGE_EXTENSIONS, '.mov', '.mp4']);
+const KNOWN_MEDIA_EXTENSIONS = new Set(GALLERY_IMAGE_EXTENSIONS);
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
+const execFileAsync = promisify(execFile);
 
 export const getMimeType = (filePath: string) => getFileMimeType(filePath);
 
@@ -92,6 +99,8 @@ export async function hashFile(filePath: string) {
 
 export const isSupportedImage = (filePath: string) =>
   SUPPORTED_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+
+export const isSupportedMedia = (filePath: string) => isSupportedImage(filePath) || isSupportedVideo(filePath);
 
 export const isGalleryImage = (filePath: string) => GALLERY_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
@@ -209,8 +218,58 @@ export function getNormalizedDimensions(metadata: Metadata) {
   return { width: width ?? 0, height: height ?? 0 };
 }
 
+export async function probeVideo(filePath: string) {
+  const { stdout } = await execFileAsync(
+    'ffprobe',
+    [
+      '-v',
+      'error',
+      '-select_streams',
+      'v:0',
+      '-show_entries',
+      'stream=width,height,duration:format=duration',
+      '-of',
+      'json',
+      filePath,
+    ],
+    { encoding: 'utf8', maxBuffer: 1024 * 1024 }
+  );
+
+  return parseVideoMetadata(stdout);
+}
+
+async function createVideoFrame(sourcePath: string, targetPath: string, scale: string) {
+  await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+  await execFileAsync(
+    'ffmpeg',
+    [
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-y',
+      '-i',
+      sourcePath,
+      '-map',
+      '0:v:0',
+      '-frames:v',
+      '1',
+      '-vf',
+      `thumbnail,${scale}`,
+      '-q:v',
+      '2',
+      targetPath,
+    ],
+    { maxBuffer: 1024 * 1024 }
+  );
+}
+
 export async function createThumbnail(source: Buffer | string, targetPath: string) {
   await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
+
+  if (typeof source === 'string' && isSupportedVideo(source)) {
+    await createVideoFrame(source, targetPath, `scale=-2:${THUMBNAIL_HEIGHT}`);
+    return;
+  }
 
   await sharp(source)
     .rotate()
@@ -240,6 +299,10 @@ async function createPreview(source: Buffer | string, targetPath: string) {
 
 export async function ensurePreviewAsset(imagePath: string, asset: DerivativeAssetPath, source?: Buffer | string) {
   const previewPath = getPreviewOutputPath(asset);
+  if (!isSupportedImage(imagePath)) {
+    return null;
+  }
+
   try {
     await fs.promises.access(previewPath);
     return previewPath;

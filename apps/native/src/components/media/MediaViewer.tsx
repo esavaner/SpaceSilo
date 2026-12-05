@@ -80,8 +80,11 @@ const ControlButtons = styled.View`
 
 const SideControl = styled.View<{ $right?: boolean }>`
   position: absolute;
-  top: 0;
-  bottom: 0;
+  ${
+    Platform.OS === 'web'
+      ? `top: 50%; height: ${theme.spacing[1200]}; margin-top: -${theme.spacing[600]};`
+      : 'top: 0; bottom: 0;'
+  }
   ${({ $right }) => ($right ? 'right: 0;' : 'left: 0;')}
   z-index: ${theme.zIndex.raised};
   justify-content: center;
@@ -210,19 +213,21 @@ const useResolvedMedia = (source: MediaViewerSource) => {
       const file = metadata.files.find((item) => item.isMain) ?? metadata.files[0];
       if (!file) throw new Error(`Media ${source.mediaId} has no files`);
       const mimeType = file.mimeType ?? getFileMimeType(file.originalName);
+      const kind = getViewerFileKind(file.originalName, mimeType);
       const viewerToken =
         Platform.OS === 'web' ? (await server.client.photo.viewerToken(source.mediaId)).token : undefined;
       return {
         key,
-        kind: getViewerFileKind(file.originalName, mimeType),
+        kind,
         name: file.originalName,
         serverId: source.serverId,
         size: file.size,
         mimeType,
         uri: server.client.photo.fileUrl(source.mediaId, viewerToken),
-        previewUri: file.displayable
-          ? server.client.photo.previewUrl(source.mediaId, viewerToken)
-          : undefined,
+        previewUri:
+          kind === 'image' && file.displayable
+            ? server.client.photo.previewUrl(source.mediaId, viewerToken)
+            : undefined,
         getHeaders: () => server.client.getAuthHeaders(),
         download: () => server.client.photo.download(source.mediaId),
         readText: () => server.client.photo.downloadText(source.mediaId),

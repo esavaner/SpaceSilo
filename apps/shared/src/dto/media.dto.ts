@@ -215,6 +215,11 @@ export class MediaFileInfoResponse {
   height?: number;
 
   @IsOptional()
+  @IsNumber()
+  @Min(0)
+  duration?: number;
+
+  @IsOptional()
   @IsString()
   camera?: string;
 

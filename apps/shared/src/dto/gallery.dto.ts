@@ -105,6 +105,11 @@ export class GalleryImageResponse {
   @IsBoolean()
   displayable?: boolean;
 
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  duration?: number;
+
   // Number of files besides the main one.
   @IsOptional()
   @IsInt()
