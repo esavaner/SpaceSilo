@@ -55,6 +55,13 @@ export class DeleteAlbumRequest {
   childAction!: AlbumChildDeletionAction;
 }
 
+export class DeleteAllTrashedAlbumsRequest {
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  groupIds?: string[];
+}
+
 export class FindAlbumsRequest {
   @IsOptional()
   @IsString()
@@ -189,4 +196,23 @@ export class AlbumResponse {
   @IsInt()
   @Min(0)
   subalbumCount?: number;
+}
+
+export class AlbumBulkActionResponse {
+  @IsString()
+  action!: 'delete-permanently';
+
+  @IsArray()
+  @IsString({ each: true })
+  albumIds!: string[];
+
+  @IsString()
+  scope!: 'all';
+
+  @IsString()
+  status!: 'success';
+
+  @IsInt()
+  @Min(0)
+  count!: number;
 }

@@ -30,6 +30,33 @@ type AlbumTreeRow = {
 
 const MAX_VISIBLE_DEPTH = 4;
 
+export const getAlbumAndDescendantIds = (albums: AlbumResponse[], albumIds: readonly string[]) => {
+  const albumsByParent = new Map<string, AlbumResponse[]>();
+  const expandedIds = new Set(albumIds);
+  const queue = [...albumIds];
+
+  for (const album of albums) {
+    if (!album.parentId) {
+      continue;
+    }
+
+    const siblings = albumsByParent.get(album.parentId) ?? [];
+    siblings.push(album);
+    albumsByParent.set(album.parentId, siblings);
+  }
+
+  for (let index = 0; index < queue.length; index += 1) {
+    for (const child of albumsByParent.get(queue[index]) ?? []) {
+      if (!expandedIds.has(child.id)) {
+        expandedIds.add(child.id);
+        queue.push(child.id);
+      }
+    }
+  }
+
+  return expandedIds;
+};
+
 const compareAlbums = (left: AlbumResponse, right: AlbumResponse) => {
   const leftDate = new Date(left.capturedAt ?? left.createdAt).getTime();
   const rightDate = new Date(right.capturedAt ?? right.createdAt).getTime();
@@ -59,17 +86,7 @@ const buildAlbumRows = (albums: AlbumResponse[], excludedAlbumIds: readonly stri
     siblings.sort(compareAlbums);
   }
 
-  const excluded = new Set(excludedAlbumIds);
-  const exclusionQueue = [...excludedAlbumIds];
-
-  for (let index = 0; index < exclusionQueue.length; index += 1) {
-    for (const child of albumsByParent.get(exclusionQueue[index]) ?? []) {
-      if (!excluded.has(child.id)) {
-        excluded.add(child.id);
-        exclusionQueue.push(child.id);
-      }
-    }
-  }
+  const excluded = getAlbumAndDescendantIds(albums, excludedAlbumIds);
 
   const appendAlbum = (
     album: AlbumResponse,
@@ -213,7 +230,7 @@ export const GalleryAlbumTreePicker = ({
   const { t } = useTranslation();
   const colors = useThemeColors();
   const selectionMode = value !== undefined;
-  const disabledIds = new Set(disabledAlbumIds);
+  const disabledIds = getAlbumAndDescendantIds(albums, disabledAlbumIds);
   const albumRows = buildAlbumRows(albums, excludedAlbumIds);
   const nameCounts = new Map<string, number>();
 

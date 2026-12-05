@@ -75,13 +75,12 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   groupFilter: GroupFilter;
   isSelectionMode: boolean;
   selectedItemCountLabel: string;
-  hasAlbumSelection: boolean;
-  mixedSelectionReason: string;
   hasSelectedGroup: boolean;
   showRemoveFromAlbum: boolean;
   canRemoveFromAlbum: boolean;
   canEditSelection: boolean;
   canAdminSelection: boolean;
+  canTrashSelection: boolean;
   canUpload: boolean;
   canCreateAlbum: boolean;
   canEditAlbum: boolean;
@@ -151,13 +150,12 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   groupFilter,
   isSelectionMode,
   selectedItemCountLabel,
-  hasAlbumSelection,
-  mixedSelectionReason,
   hasSelectedGroup,
   showRemoveFromAlbum,
   canRemoveFromAlbum,
   canEditSelection,
   canAdminSelection,
+  canTrashSelection,
   canUpload,
   canCreateAlbum,
   canEditAlbum,
@@ -185,9 +183,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   const colors = useThemeColors();
   const { width } = useWindowDimensions();
   const noServers = serverCount === 0;
-  const albumSelectionBlocksActions = isSelectionMode && hasAlbumSelection;
-  const selectionBlocksAlbumCreation =
-    isSelectionMode && (albumSelectionBlocksActions || !hasSelectedGroup || !canEditSelection);
+  const selectionBlocksAlbumCreation = isSelectionMode && (!hasSelectedGroup || !canEditSelection);
 
   return (
     <>
@@ -324,7 +320,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   variant="secondary"
                   onPress={onRestoreSelected}
                   loading={pendingAction === 'restore'}
-                  disabled={hasAlbumSelection || !canEditSelection}
+                  disabled={!canEditSelection}
                 >
                   <Icon.Check size={18} color={colors.text.default} aria-hidden />
                   {t('gallery.actions.restoreSelected')}
@@ -333,7 +329,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   variant="destructive"
                   onPress={onDeleteSelectedPermanently}
                   loading={pendingAction === 'delete-permanently'}
-                  disabled={hasAlbumSelection || !canAdminSelection}
+                  disabled={!canAdminSelection}
                 >
                   <Icon.Trash size={18} color={colors.text.inverted} aria-hidden />
                   {t('gallery.actions.deletePermanently')}
@@ -341,34 +337,18 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
               </>
             ) : (
               <>
-                <Button
-                  variant="secondary"
-                  onPress={onCreateAlbum}
-                  disabled={hasAlbumSelection || !hasSelectedGroup || !canEditSelection}
-                >
+                <Button variant="secondary" onPress={onCreateAlbum} disabled={!hasSelectedGroup || !canEditSelection}>
                   <Icon.Folder
                     size={18}
-                    color={
-                      hasAlbumSelection || !hasSelectedGroup || !canEditSelection
-                        ? colors.text.disabled
-                        : colors.text.default
-                    }
+                    color={!hasSelectedGroup || !canEditSelection ? colors.text.disabled : colors.text.default}
                     aria-hidden
                   />
                   {t('gallery.actions.newAlbum')}
                 </Button>
-                <Button
-                  variant="secondary"
-                  onPress={onAddToAlbum}
-                  disabled={hasAlbumSelection || !hasSelectedGroup || !canEditSelection}
-                >
+                <Button variant="secondary" onPress={onAddToAlbum} disabled={!hasSelectedGroup || !canEditSelection}>
                   <Icon.Folder
                     size={18}
-                    color={
-                      hasAlbumSelection || !hasSelectedGroup || !canEditSelection
-                        ? colors.text.disabled
-                        : colors.text.default
-                    }
+                    color={!hasSelectedGroup || !canEditSelection ? colors.text.disabled : colors.text.default}
                     aria-hidden
                   />
                   {t('gallery.actions.addToAlbum')}
@@ -392,18 +372,20 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   variant="secondary"
                   onPress={onTrashSelected}
                   loading={pendingAction === 'trash'}
-                  disabled={hasAlbumSelection || !canEditSelection}
+                  disabled={!canTrashSelection}
                 >
-                  <Icon.Trash size={18} color={colors.text.default} aria-hidden />
+                  <Icon.Trash
+                    size={18}
+                    color={canTrashSelection ? colors.text.default : colors.text.disabled}
+                    aria-hidden
+                  />
                   {t('gallery.actions.trash')}
                 </Button>
               </>
             )}
           </Actions>
 
-          {!isTrashMode && hasAlbumSelection ? (
-            <Text.S color={theme.colors.text.secondary}>{mixedSelectionReason}</Text.S>
-          ) : !isTrashMode && (!hasSelectedGroup || !canEditSelection) ? (
+          {!isTrashMode && (!hasSelectedGroup || !canEditSelection) ? (
             <Text.S color={theme.colors.text.secondary}>{t('gallery.singleGroupRequired')}</Text.S>
           ) : null}
         </SelectionPanel>

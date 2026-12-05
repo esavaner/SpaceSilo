@@ -1094,6 +1094,245 @@ describe('backend permissions', () => {
     expect(mismatched.status).toBe(400);
   });
 
+  it('supports same-group album parent moves and rejects unsafe moves', async () => {
+    const crossGroup = await prisma!.group.create({
+      data: {
+        id: 'spa91-cross-group',
+        name: 'SPA-91 Cross',
+        ownerId: owner.user.id,
+        members: {
+          create: {
+            userId: editor.user.id,
+            access: 'edit',
+          },
+        },
+      },
+    });
+    const firstParent = await prisma!.album.create({
+      data: {
+        name: 'SPA-91 first parent',
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+      },
+    });
+    const secondParent = await prisma!.album.create({
+      data: {
+        name: 'SPA-91 second parent',
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+      },
+    });
+    const targetAlbum = await prisma!.album.create({
+      data: {
+        name: 'SPA-91 target',
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+      },
+    });
+    const descendant = await prisma!.album.create({
+      data: {
+        name: 'SPA-91 descendant',
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+        parentId: targetAlbum.id,
+      },
+    });
+    const crossGroupParent = await prisma!.album.create({
+      data: {
+        name: 'SPA-91 cross parent',
+        ownerId: owner.user.id,
+        groupId: crossGroup.id,
+      },
+    });
+    const preservedMedia = await prisma!.media.create({
+      data: {
+        url: '',
+        path: 'shared-group/spa91-preserved.jpg',
+        hash: 'spa91-preserved-hash',
+        stemKey: 'spa91-preserved',
+        capturedAt: new Date('2025-01-15T12:00:00.000Z'),
+        ownerId: owner.user.id,
+        groupId: 'shared-group',
+        albums: { connect: { id: targetAlbum.id } },
+      },
+    });
+    const albumIds = [firstParent.id, secondParent.id, targetAlbum.id, descendant.id, crossGroupParent.id];
+
+    try {
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}`, reader.accessToken, 'PATCH', {
+            parentId: firstParent.id,
+          })
+        ).status
+      ).toBe(403);
+
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
+            parentId: firstParent.id,
+          })
+        ).status
+      ).toBe(200);
+      expect((await prisma!.album.findUniqueOrThrow({ where: { id: targetAlbum.id } })).parentId).toBe(firstParent.id);
+
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
+            parentId: firstParent.id,
+          })
+        ).status
+      ).toBe(200);
+      expect((await prisma!.album.findUniqueOrThrow({ where: { id: targetAlbum.id } })).parentId).toBe(firstParent.id);
+
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
+            parentId: targetAlbum.id,
+          })
+        ).status
+      ).toBe(400);
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
+            parentId: descendant.id,
+          })
+        ).status
+      ).toBe(400);
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
+            parentId: crossGroupParent.id,
+          })
+        ).status
+      ).toBe(400);
+
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
+            parentId: secondParent.id,
+          })
+        ).status
+      ).toBe(200);
+      expect((await prisma!.album.findUniqueOrThrow({ where: { id: targetAlbum.id } })).parentId).toBe(secondParent.id);
+
+      expect(
+        (
+          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'DELETE', {
+            childAction: 'move-to-parent',
+          })
+        ).status
+      ).toBe(200);
+
+      const trashedTarget = await prisma!.album.findUniqueOrThrow({
+        where: { id: targetAlbum.id },
+        include: { media: { select: { id: true } } },
+      });
+      const movedDescendant = await prisma!.album.findUniqueOrThrow({
+        where: { id: descendant.id },
+      });
+      const originalMedia = await prisma!.media.findUniqueOrThrow({
+        where: { id: preservedMedia.id },
+      });
+      expect(trashedTarget.deletedAt).toBeInstanceOf(Date);
+      expect(trashedTarget.media).toEqual([]);
+      expect(movedDescendant.deletedAt).toBeNull();
+      expect(movedDescendant.parentId).toBe(secondParent.id);
+      expect(originalMedia.deletedAt).toBeNull();
+    } finally {
+      await prisma!.album.updateMany({
+        where: { id: { in: albumIds } },
+        data: { parentId: null },
+      });
+      await prisma!.album.deleteMany({ where: { id: { in: albumIds } } });
+      await prisma!.media.deleteMany({ where: { id: preservedMedia.id } });
+      await prisma!.group.delete({ where: { id: crossGroup.id } });
+    }
+  });
+
+  it('permanently removes only trashed albums in admin-accessible groups', async () => {
+    const group = await prisma!.group.create({
+      data: {
+        id: 'spa91-purge-group',
+        name: 'SPA-91 Purge',
+        ownerId: owner.user.id,
+        members: {
+          create: {
+            userId: editor.user.id,
+            access: 'edit',
+          },
+        },
+      },
+    });
+    const activeAlbum = await prisma!.album.create({
+      data: {
+        name: 'SPA-91 active album',
+        ownerId: owner.user.id,
+        groupId: group.id,
+      },
+    });
+    const trashedParent = await prisma!.album.create({
+      data: {
+        name: 'SPA-91 trashed parent',
+        ownerId: owner.user.id,
+        groupId: group.id,
+        deletedAt: new Date('2025-01-02T00:00:00.000Z'),
+      },
+    });
+    const trashedChild = await prisma!.album.create({
+      data: {
+        name: 'SPA-91 trashed child',
+        ownerId: owner.user.id,
+        groupId: group.id,
+        parentId: trashedParent.id,
+        deletedAt: new Date('2025-01-02T00:00:00.000Z'),
+      },
+    });
+    const preservedMedia = await prisma!.media.create({
+      data: {
+        url: '',
+        path: `${group.id}/spa91-purge-preserved.jpg`,
+        hash: 'spa91-purge-preserved-hash',
+        stemKey: 'spa91-purge-preserved',
+        ownerId: owner.user.id,
+        groupId: group.id,
+        albums: { connect: { id: trashedChild.id } },
+      },
+    });
+
+    try {
+      const editorResponse = await request('/gallery/album/trash', editor.accessToken, 'DELETE', {
+        groupIds: [group.id],
+      });
+      expect(editorResponse.status).toBe(200);
+      expect(await editorResponse.json()).toMatchObject({ count: 0, albumIds: [] });
+
+      const removed = await request('/gallery/album/trash', owner.accessToken, 'DELETE', {
+        groupIds: [group.id],
+      });
+      expect(removed.status).toBe(200);
+      expect(await removed.json()).toMatchObject({
+        action: 'delete-permanently',
+        count: 2,
+      });
+      expect(
+        (await prisma!.album.findMany({ where: { id: { in: [trashedParent.id, trashedChild.id] } } })).length
+      ).toBe(0);
+      expect(await prisma!.album.findUnique({ where: { id: activeAlbum.id } })).not.toBeNull();
+      expect(await prisma!.media.findUnique({ where: { id: preservedMedia.id } })).not.toBeNull();
+
+      const repeated = await request('/gallery/album/trash', owner.accessToken, 'DELETE', {
+        groupIds: [group.id],
+      });
+      expect(repeated.status).toBe(200);
+      expect(await repeated.json()).toMatchObject({ count: 0, albumIds: [] });
+    } finally {
+      await prisma!.album.deleteMany({ where: { groupId: group.id } });
+      await prisma!.media.deleteMany({ where: { id: preservedMedia.id } });
+      await prisma!.group.delete({ where: { id: group.id } });
+    }
+  });
+
   it('removes only requested album membership and refreshes album metadata', async () => {
     const personalGroup = await prisma!.group.findFirstOrThrow({
       where: { ownerId: owner.user.id, personal: true },

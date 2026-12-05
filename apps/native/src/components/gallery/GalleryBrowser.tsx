@@ -10,9 +10,12 @@ import {
 } from '@/components/gallery/GalleryBrowserGrid';
 import {
   GalleryAddToAlbumModal,
+  GalleryConfirmationModal,
   GalleryCreateAlbumModal,
   GalleryDeleteAlbumModal,
   GalleryManageAlbumModal,
+  GalleryTrashSelectionModal,
+  type GallerySelectionActionResult,
 } from '@/components/modals/GalleryAlbum.modal';
 import { GalleryUploadModal } from '@/components/modals/GalleryUpload.modal';
 import { toast } from '@repo/shared/native/toast';
@@ -22,6 +25,7 @@ import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { useGalleryFeed } from '@/hooks/useGalleryFeed';
 import { canAdminGroup, canEditGroup, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
 import { useServerQueries } from '@/hooks/useServerQueries';
+import { tApiErr } from '@/i18n/translate';
 import { ServerErrors } from '@/components/ServerErrors';
 import { type AlbumResponse, type GalleryImageResponse, type GalleryViewMode } from '@repo/shared/common';
 import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
@@ -30,14 +34,7 @@ import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Alert,
-  NativeScrollEvent,
-  NativeSyntheticEvent,
-  Platform,
-  ScrollView,
-  useWindowDimensions,
-} from 'react-native';
+import { NativeScrollEvent, NativeSyntheticEvent, Platform, ScrollView, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { GalleryLightbox } from './GalleryLightbox';
 
@@ -202,10 +199,19 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const currentAlbum = isTrashMode || albumPath.length === 0 ? null : albumPath[albumPath.length - 1];
   const appLanguage = resolveAppLanguage(i18n.language);
   const dateLocale = appLanguage === 'pl' ? pl : enUS;
-  const formatPhotoCount = (count: number) => `${count} ${t('common.nouns.photos')}`;
-  const formatItemCount = (count: number) => t('common.counts.item', { count });
-  const formatServerCount = (count: number) => `${count} ${t('common.nouns.servers')}`;
-  const mixedSelectionReason = t('gallery.mixedSelectionReason');
+  const formatPhotoCount = (count: number) => t('common.counts.photo', { count });
+  const formatAlbumCount = (count: number) => t('common.counts.album', { count });
+  const formatSelectionCount = (photoCount: number, albumCount: number) => {
+    const photoLabel = photoCount ? formatPhotoCount(photoCount) : '';
+    const albumLabel = albumCount ? formatAlbumCount(albumCount) : '';
+
+    if (photoLabel && albumLabel) {
+      return t('gallery.selectionCountMixed', { photoCount: photoLabel, albumCount: albumLabel });
+    }
+
+    return photoLabel || albumLabel;
+  };
+  const formatServerCount = (count: number) => t('common.counts.server', { count });
   const groupByOptions: LabelledOption<GroupBy>[] = [
     { label: t('gallery.groupBy.day'), value: 'day' },
     { label: t('gallery.groupBy.week'), value: 'week' },
@@ -293,7 +299,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     AllTrashAction,
     {
       run: (server: ServerConnectionWithClient, groupIds: string[]) => Promise<{ count: number }>;
-      success: (count: number) => string;
+      success: (count: number, itemCounts: { photoCount: number; albumCount: number }) => string;
       failure: (count: number) => string;
       empty: string;
       confirm?: { title: string; message: string };
@@ -307,7 +313,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     },
     'delete-all': {
       run: (server, groupIds) => server.client.photo.removeAllTrashed({ groupIds }),
-      success: (count) => t('gallery.toasts.allDeleteSuccess', { photoCount: formatPhotoCount(count) }),
+      success: (_count, { photoCount, albumCount }) =>
+        t('gallery.toasts.allDeleteSuccess', {
+          itemCount: formatSelectionCount(photoCount, albumCount),
+        }),
       failure: (count) => t('gallery.toasts.allDeleteFailure', { serverCount: formatServerCount(count) }),
       empty: t('gallery.toasts.allDeleteEmpty'),
       confirm: {
@@ -408,7 +417,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const selectedPhotos = selectedItems.filter((item): item is GalleryPhotoItem => item.type === 'photo');
   const selectedAlbums = selectedItems.filter((item): item is GalleryAlbumItem => item.type === 'album');
   const selectedItemKeys = new Set(Object.keys(selectedItemMap));
-  const hasAlbumSelection = selectedAlbums.length > 0;
   const selectedPhotoGroups = servers
     .map((server) => ({
       server,
@@ -431,6 +439,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     selectedItems.length > 0 && selectedGroups.every((group) => Boolean(group && canEditGroup(group)));
   const canAdminSelection =
     selectedItems.length > 0 && selectedGroups.every((group) => Boolean(group && canAdminGroup(group)));
+  const canTrashSelection = canEditSelection && (selectedAlbums.length === 0 || Boolean(selectedGroup));
+  const selectionCount = formatSelectionCount(selectedPhotos.length, selectedAlbums.length);
   const writableGroups = groups.filter(canEditGroup);
   const includedWritableGroups = includedGroups.filter(canEditGroup);
   const includedAdminGroups = includedGroups.filter(canAdminGroup);
@@ -486,7 +496,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       refreshGalleryQueries();
     },
     onError: (error) => {
-      toast.error(error instanceof Error ? error.message : t('gallery.toasts.restoreAlbumFailure'));
+      toast.error(tApiErr(t, error, 'gallery.toasts.restoreAlbumFailure'));
     },
   });
 
@@ -508,6 +518,18 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const handleClearSelection = () => {
     setSelectedItemMap({});
+  };
+
+  const handleSelectionActionCompleted = (serverId: string, result: GallerySelectionActionResult) => {
+    const completedKeys = new Set([
+      ...result.completedPhotoIds.map((photoId) => `${serverId}:${photoId}`),
+      ...result.completedAlbumIds.map((albumId) => `${serverId}:${albumId}`),
+    ]);
+
+    setSelectedItemMap((current) =>
+      Object.fromEntries(Object.entries(current).filter(([key]) => !completedKeys.has(key)))
+    );
+    setSelectedPhotoIndex(null);
   };
 
   const handleToggleIncludedGroup = (groupKey: string) => {
@@ -647,47 +669,27 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       </AlbumSearchResult>
     ));
 
-  const confirmAction = (title: string, message: string) =>
-    Platform.OS === 'web'
-      ? Promise.resolve(typeof window === 'undefined' ? true : window.confirm(message))
-      : new Promise<boolean>((resolve) => {
-          let finished = false;
-          const finish = (value: boolean) => {
-            if (!finished) {
-              finished = true;
-              resolve(value);
-            }
-          };
-
-          Alert.alert(
-            title,
-            message,
-            [
-              { text: t('common.actions.cancel'), style: 'cancel', onPress: () => finish(false) },
-              { text: t('common.actions.continue'), style: 'destructive', onPress: () => finish(true) },
-            ],
-            { cancelable: true, onDismiss: () => finish(false) }
-          );
-        });
-
   const runServerTasks = async ({
     action,
     tasks,
-    confirm,
     messages,
     onSuccess,
   }: {
     action: PendingAction;
-    tasks: { serverId: string; photoIds: string[]; run: () => Promise<{ count: number }> }[];
-    confirm?: { title: string; message: string };
-    messages: { success: (count: number) => string; failure: (count: number) => string; empty?: string };
+    tasks: {
+      serverId: string;
+      photoIds: string[];
+      kind?: 'photo' | 'album';
+      run: () => Promise<{ count: number }>;
+    }[];
+    messages: {
+      success: (count: number, itemCounts: { photoCount: number; albumCount: number }) => string;
+      failure: (count: number) => string;
+      empty?: string;
+    };
     onSuccess: (successful: { serverId: string; photoIds: string[] }[]) => void;
   }) => {
     if (!tasks.length) {
-      return;
-    }
-
-    if (confirm && !(await confirmAction(confirm.title, confirm.message))) {
       return;
     }
 
@@ -695,24 +697,41 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
     const settled = await Promise.allSettled(tasks.map(async (task) => ({ ...task, count: (await task.run()).count })));
     const successful = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
+    const failures = settled.flatMap((result, index) =>
+      result.status === 'rejected' ? [{ task: tasks[index], reason: result.reason }] : []
+    );
     const successCount = successful.reduce((total, result) => total + result.count, 0);
-    const failedCount = settled.length - successful.length;
+    const photoCount = successful.reduce((total, result) => total + (result.kind !== 'album' ? result.count : 0), 0);
+    const albumCount = successful.reduce((total, result) => total + (result.kind === 'album' ? result.count : 0), 0);
+    const failedServerCount = new Set(failures.map(({ task }) => task.serverId)).size;
 
     if (successCount > 0) {
       onSuccess(successful);
-      toast.success(messages.success(successCount));
-    } else if (failedCount === 0 && messages.empty) {
+      toast.success(messages.success(successCount, { photoCount, albumCount }));
+    } else if (failedServerCount === 0 && messages.empty) {
       toast.info(messages.empty);
     }
 
-    if (failedCount > 0) {
-      toast.error(messages.failure(failedCount));
+    if (failedServerCount > 0) {
+      const serverLabels = [
+        ...new Set(failures.map(({ task }) => serversById.get(task.serverId)?.label ?? task.serverId)),
+      ].join(', ');
+      const reason = [
+        ...new Set(failures.map(({ reason: failure }) => tApiErr(t, failure, 'common.messages.genericError'))),
+      ].join('; ');
+      toast.error(
+        t('gallery.toasts.serverActionFailure', {
+          actionFailure: messages.failure(failedServerCount),
+          server: serverLabels,
+          reason,
+        })
+      );
     }
 
     setPendingAction(null);
   };
 
-  const handleSelectedPhotoAction = (action: SelectedPhotoAction) => {
+  const handleSelectedPhotoAction = (action: SelectedPhotoAction, confirmed = false) => {
     if (action === 'remove-from-album') {
       if (!currentAlbum || selectedPhotos.length === 0) {
         return;
@@ -722,10 +741,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         return;
       }
     } else {
-      if (hasAlbumSelection) {
-        toast.error(mixedSelectionReason);
-        return;
-      }
       if (selectedPhotos.length === 0) {
         return;
       }
@@ -742,13 +757,28 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       photoIdsByServer.set(photo.serverId, [...(photoIdsByServer.get(photo.serverId) ?? []), photo.id]);
     }
 
+    const confirmation = config.confirm?.(photosForAction.length);
+    if (confirmation && !confirmed) {
+      openModal(
+        <GalleryConfirmationModal
+          title={confirmation.title}
+          message={confirmation.message}
+          confirmLabel={action === 'delete-permanently' ? t('common.actions.remove') : t('common.actions.continue')}
+          destructive={action === 'delete-permanently'}
+          onConfirm={async () => {
+            await handleSelectedPhotoAction(action, true);
+          }}
+        />
+      );
+      return;
+    }
+
     return runServerTasks({
       action,
       tasks: selectedPhotoGroups.flatMap(({ server }) => {
         const photoIds = photoIdsByServer.get(server.id) ?? [];
         return photoIds.length ? [{ serverId: server.id, photoIds, run: () => config.run(server, photoIds) }] : [];
       }),
-      confirm: config.confirm?.(photosForAction.length),
       messages: config,
       onSuccess: (successful) => {
         const successfulKeys = new Set(
@@ -764,22 +794,52 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     });
   };
 
-  const handleAllTrashAction = (action: AllTrashAction) => {
-    if (hasAlbumSelection) {
-      toast.error(mixedSelectionReason);
-      return;
-    }
-
+  const handleAllTrashAction = (action: AllTrashAction, confirmed = false) => {
     const config = allTrashActions[action];
     const groupsForAction = action === 'restore-all' ? includedWritableGroups : includedAdminGroups;
+
+    if (config.confirm && !confirmed) {
+      openModal(
+        <GalleryConfirmationModal
+          title={config.confirm.title}
+          message={config.confirm.message}
+          confirmLabel={t('common.actions.remove')}
+          destructive
+          onConfirm={async () => {
+            await handleAllTrashAction(action, true);
+          }}
+        />
+      );
+      return;
+    }
 
     return runServerTasks({
       action,
       tasks: scopedServers.flatMap((server) => {
         const groupIds = groupsForAction.filter((group) => group.serverId === server.id).map((group) => group.id);
-        return groupIds.length ? [{ serverId: server.id, photoIds: [], run: () => config.run(server, groupIds) }] : [];
+        if (!groupIds.length) {
+          return [];
+        }
+
+        const photoTask = {
+          serverId: server.id,
+          photoIds: [],
+          kind: 'photo' as const,
+          run: () => config.run(server, groupIds),
+        };
+
+        return action === 'delete-all'
+          ? [
+              photoTask,
+              {
+                serverId: server.id,
+                photoIds: [],
+                kind: 'album' as const,
+                run: () => server.client.album.removeAllTrashed({ groupIds }),
+              },
+            ]
+          : [photoTask];
       }),
-      confirm: config.confirm,
       messages: config,
       onSuccess: () => {
         handleClearSelection();
@@ -805,17 +865,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     : [];
 
   const handleOpenCreateAlbumModal = () => {
-    if (hasAlbumSelection) {
-      toast.error(mixedSelectionReason);
-      return;
-    }
-    if (selectedPhotos.length > 0 && (!selectedServer || !selectedGroup || !canEditSelection)) {
+    if (selectedItems.length > 0 && (!selectedServer || !selectedGroup || !canEditSelection)) {
       toast.error(t('gallery.errors.createAlbumDifferentGroup'));
       return;
     }
 
     const candidateServers =
-      selectedPhotos.length > 0 && selectedServer ? [selectedServer] : currentAlbum ? scopedServers : servers;
+      selectedItems.length > 0 && selectedServer ? [selectedServer] : currentAlbum ? scopedServers : servers;
 
     if (!candidateServers.length) {
       toast.error(t('gallery.errors.noActiveServers'));
@@ -835,33 +891,65 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               : null
           }
           selectedPhotos={selectedPhotos}
-          onCreated={() => (selectedPhotos.length > 0 ? setSelectedItemMap({}) : refreshGalleryQueries())}
+          selectedAlbums={selectedAlbums}
+          onCreated={(result) => {
+            if (selectedServer) {
+              handleSelectionActionCompleted(selectedServer.id, result);
+            } else {
+              refreshGalleryQueries();
+            }
+          }}
         />
       );
   };
 
   const handleOpenAddToAlbumModal = () => {
-    if (hasAlbumSelection) {
-      toast.error(mixedSelectionReason);
+    if (!selectedItems.length) {
       return;
     }
-    if (selectedPhotos.length) {
-      if (!selectedServer || !selectedGroup || !canEditSelection) {
-        toast.error(t('gallery.errors.addToAlbumDifferentGroup'));
-      } else
-        openModal(
-          <GalleryAddToAlbumModal
-            server={selectedServer}
-            groupId={selectedGroup.id}
-            groupName={selectedGroup.name}
-            selectedPhotos={selectedPhotos}
-            onAdded={() => {
-              setSelectedItemMap({});
-              refreshGalleryQueries();
-            }}
-          />
-        );
+
+    if (!selectedServer || !selectedGroup || !canEditSelection) {
+      toast.error(t('gallery.errors.addToAlbumDifferentGroup'));
+      return;
     }
+
+    openModal(
+      <GalleryAddToAlbumModal
+        server={selectedServer}
+        groupId={selectedGroup.id}
+        groupName={selectedGroup.name}
+        selectedPhotos={selectedPhotos}
+        selectedAlbums={selectedAlbums}
+        onAdded={(result) => handleSelectionActionCompleted(selectedServer.id, result)}
+      />
+    );
+  };
+
+  const handleTrashSelected = () => {
+    if (!selectedItems.length) {
+      return;
+    }
+
+    if (!selectedAlbums.length) {
+      void handleSelectedPhotoAction('trash');
+      return;
+    }
+
+    if (!selectedServer || !selectedGroup || !canTrashSelection) {
+      toast.error(t('gallery.singleGroupRequired'));
+      return;
+    }
+
+    openModal(
+      <GalleryTrashSelectionModal
+        server={selectedServer}
+        groupId={selectedGroup.id}
+        groupName={selectedGroup.name}
+        selectedPhotos={selectedPhotos}
+        selectedAlbums={selectedAlbums}
+        onCompleted={(result) => handleSelectionActionCompleted(selectedServer.id, result)}
+      />
+    );
   };
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -996,14 +1084,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         onToggleIncluded: handleToggleIncludedGroup,
       }}
       isSelectionMode={isSelectionMode}
-      selectedItemCountLabel={t('gallery.selectionCount', { itemCount: formatItemCount(selectedItems.length) })}
-      hasAlbumSelection={hasAlbumSelection}
-      mixedSelectionReason={mixedSelectionReason}
+      selectedItemCountLabel={t('gallery.selectionCount', { itemCount: selectionCount })}
       hasSelectedGroup={Boolean(selectedGroup)}
       showRemoveFromAlbum={Boolean(currentAlbum && selectedPhotos.length > 0)}
       canRemoveFromAlbum={canRemoveFromAlbum}
       canEditSelection={canEditSelection}
       canAdminSelection={canAdminSelection}
+      canTrashSelection={canTrashSelection}
       canUpload={writableGroups.length > 0}
       canCreateAlbum={canCreateAlbum}
       canDeleteAlbum={canEditAlbum}
@@ -1021,7 +1108,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       onClearSelection={handleClearSelection}
       onAddToAlbum={handleOpenAddToAlbumModal}
       onRemoveFromAlbum={() => void handleSelectedPhotoAction('remove-from-album')}
-      onTrashSelected={() => void handleSelectedPhotoAction('trash')}
+      onTrashSelected={handleTrashSelected}
       onRestoreSelected={() => void handleSelectedPhotoAction('restore')}
       onDeleteSelectedPermanently={() => void handleSelectedPhotoAction('delete-permanently')}
       onRestoreAll={() => void handleAllTrashAction('restore-all')}

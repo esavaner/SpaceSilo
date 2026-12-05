@@ -4,6 +4,7 @@ import {
   type AddGroupMemberRequest,
   type AddGroupMembersRequest,
   type AddPhotosToAlbumRequest,
+  type AlbumBulkActionResponse,
   type AlbumResponse,
   type AlbumSearchResponse,
   type AuthResponse,
@@ -14,6 +15,7 @@ import {
   type CreateBackupRequest,
   type CreateUserRequest,
   type DeleteAlbumRequest,
+  type DeleteAllTrashedAlbumsRequest,
   type CreateFileRequest,
   type CreateGroupRequest,
   type CreateFolderRequest,
@@ -388,6 +390,8 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     restore: (id: string) => this.patch<undefined, AlbumResponse>(`${endpoints.album}/${id}/restore`),
     remove: (id: string, dto: DeleteAlbumRequest) =>
       this.delete<DeleteAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}`, dto),
+    removeAllTrashed: (dto: DeleteAllTrashedAlbumsRequest = {}) =>
+      this.delete<DeleteAllTrashedAlbumsRequest, AlbumBulkActionResponse>(`${endpoints.album}/trash`, dto),
   };
 
   public readonly photo = {

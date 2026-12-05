@@ -3,6 +3,7 @@ import { PrismaService } from '@/common/prisma.service';
 import { API_PREFIX_PATH } from '@repo/shared/common';
 import {
   AddPhotosToAlbumRequest,
+  type AlbumBulkActionResponse,
   type AlbumResponse,
   type AlbumSearchResponse,
   type CreateAlbumRequest,
@@ -639,6 +640,41 @@ export class AlbumService {
     }
 
     return this.mapAlbumResponse(deletedAlbum);
+  }
+
+  async removeAllTrashed(user: TokenPayload, groupIds?: string[]): Promise<AlbumBulkActionResponse> {
+    const accessScope = await this.accessScope(user, GroupAccess.admin);
+    const groups = uniqueIds(groupIds);
+    const where: Prisma.AlbumWhereInput = {
+      AND: [accessScope, { deletedAt: { not: null } }, ...(groups.length ? [{ groupId: { in: groups } }] : [])],
+    };
+    const albums = await this.prisma.album.findMany({
+      where,
+      select: { id: true },
+    });
+    const albumIds = albums.map((album) => album.id);
+
+    if (!albumIds.length) {
+      return {
+        action: 'delete-permanently',
+        albumIds: [],
+        scope: 'all',
+        status: 'success',
+        count: 0,
+      };
+    }
+
+    const { count } = await this.prisma.album.deleteMany({
+      where: { id: { in: albumIds }, ...where },
+    });
+
+    return {
+      action: 'delete-permanently',
+      albumIds,
+      scope: 'all',
+      status: 'success',
+      count,
+    };
   }
 
   async restore(id: string, user: TokenPayload) {
