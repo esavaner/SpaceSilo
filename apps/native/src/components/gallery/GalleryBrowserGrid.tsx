@@ -50,15 +50,6 @@ const AttachmentBadge = styled.View`
   background-color: ${theme.colors.surface.darker};
 `;
 
-const AlbumTint = styled.View`
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  background-color: ${theme.colors.surface.darker};
-`;
-
 const SelectionButton = styled.Pressable<{ $selected: boolean; $visible: boolean }>`
   position: absolute;
   top: ${theme.spacing[200]};
@@ -259,6 +250,12 @@ const GalleryTile = memo(function GalleryTile({
   const isEmptyBox = item.type === 'photo' && !imageUri;
   const supportsHoverSelection = useSupportsHoverSelection();
   const [hovered, setHovered] = useState(false);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [imageUri]);
+
   const { t } = useTranslation();
   const colors = useThemeColors();
   const tileCellRef = useRef<View>(null);
@@ -363,9 +360,10 @@ const GalleryTile = memo(function GalleryTile({
             }}
             onPress={handlePress}
           >
-            {imageSource ? (
+            {imageSource && !imageFailed ? (
               <Image
                 source={imageSource}
+                onError={item.type === 'album' ? () => setImageFailed(true) : undefined}
                 cachePolicy="memory-disk"
                 contentFit="cover"
                 transition={0}
@@ -386,8 +384,6 @@ const GalleryTile = memo(function GalleryTile({
                 <Icon.Paperclip color={colors.text.inverted} size={14} aria-hidden />
               </AttachmentBadge>
             ) : null}
-
-            {item.type === 'album' ? <AlbumTint /> : null}
 
             {item.type === 'album' ? (
               <AlbumCaption>

@@ -10,7 +10,7 @@ import {
   type DeleteAlbumRequest,
   type FindAlbumsRequest,
   type GalleryImageResponse,
-  type Prisma,
+  Prisma,
   type RemovePhotosFromAlbumRequest,
   type SearchAlbumsRequest,
   type TokenPayload,
@@ -91,7 +91,10 @@ type AlbumResponseRecord = Prisma.AlbumGetPayload<{
 
 type GalleryAlbumRecord = Prisma.AlbumGetPayload<{
   select: typeof GALLERY_ALBUM_SELECT;
-}>;
+}> & {
+  // Newest eligible photo in active same-group descendant albums; used when the album has no direct cover.
+  fallbackCoverMediaId?: string;
+};
 
 type AlbumSearchRecord = Prisma.AlbumGetPayload<{
   select: typeof ALBUM_SEARCH_SELECT;
@@ -124,7 +127,7 @@ export class AlbumService {
   }
 
   toGalleryItemResponse(album: GalleryAlbumRecord): GalleryImageResponse {
-    const coverMediaId = album.media[0]?.id;
+    const coverMediaId = album.media[0]?.id ?? album.fallbackCoverMediaId;
 
     return {
       id: album.id,
@@ -349,6 +352,37 @@ export class AlbumService {
     return descendants;
   }
 
+  // One recursive query resolves fallback covers for all requested roots: the newest eligible photo
+  // (active, same group, thumbnail generated) reachable through active descendant albums.
+  private async findDescendantCoverIds(rootIds: string[]) {
+    if (!rootIds.length) {
+      return new Map<string, string>();
+    }
+
+    const rows = await this.prisma.$queryRaw<Array<{ rootId: string; mediaId: string }>>`
+      WITH RECURSIVE album_tree AS (
+        SELECT a."id" AS "rootId", a."id", a."groupId"
+        FROM "Album" a
+        WHERE a."id" IN (${Prisma.join(rootIds)})
+        UNION
+        SELECT t."rootId", child."id", child."groupId"
+        FROM "Album" child
+        JOIN album_tree t ON child."parentId" = t."id"
+        WHERE child."deletedAt" IS NULL AND child."groupId" = t."groupId"
+      )
+      SELECT DISTINCT ON (t."rootId") t."rootId", m."id" AS "mediaId"
+      FROM album_tree t
+      JOIN "_AlbumToMedia" am ON am."A" = t."id"
+      JOIN "Media" m ON m."id" = am."B"
+      WHERE m."deletedAt" IS NULL
+        AND m."thumbnailPath" IS NOT NULL
+        AND m."groupId" = t."groupId"
+      ORDER BY t."rootId", m."capturedAt" DESC, m."createdAt" DESC, m."id" DESC
+    `;
+
+    return new Map(rows.map((row) => [row.rootId, row.mediaId]));
+  }
+
   async findGalleryAlbums({
     user,
     parentId,
@@ -375,7 +409,15 @@ export class AlbumService {
       select: GALLERY_ALBUM_SELECT,
     });
 
-    return albums.sort(compareNewest).slice(0, take);
+    const pagedAlbums = albums.sort(compareNewest).slice(0, take);
+    const fallbackCoverIds = await this.findDescendantCoverIds(
+      pagedAlbums.filter((album) => !album.media.length).map((album) => album.id)
+    );
+
+    return pagedAlbums.map((album): GalleryAlbumRecord => ({
+      ...album,
+      fallbackCoverMediaId: fallbackCoverIds.get(album.id),
+    }));
   }
 
   async create(createAlbumDto: CreateAlbumRequest, user: TokenPayload) {
@@ -599,8 +641,7 @@ export class AlbumService {
 
   async remove(id: string, dto: DeleteAlbumRequest, user: TokenPayload) {
     const album = await this.findAccessibleAlbumOrThrow(id, user, GroupAccess.edit);
-    const descendantIds =
-      dto.childAction === 'delete-recursively' ? await this.findDescendantIds(album.id, user) : [];
+    const descendantIds = dto.childAction === 'delete-recursively' ? await this.findDescendantIds(album.id, user) : [];
     const deletedIds = [album.id, ...descendantIds];
     const deletedAt = new Date();
 
