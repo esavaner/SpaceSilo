@@ -18,6 +18,7 @@ The production shape is:
 
 - Node.js 26
 - pnpm 10.28.1 (`npm install --global pnpm@10.28.1`; Node.js 26 does not bundle Corepack)
+- ffmpeg and ExifTool on `PATH` for local Gallery and Files derivative generation
 - Docker and Docker Compose for the provided dev/prod container flows
 - PostgreSQL for production
 

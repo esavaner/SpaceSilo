@@ -23,4 +23,8 @@ describe('viewer MIME helpers', () => {
   it('falls back to the extension when a server reports an octet stream', () => {
     expect(getViewerFileKind('notes.json', 'application/octet-stream')).toBe('text');
   });
+
+  it.each(['photo.heic', 'negative.dng'])('uses a generated preview for %s', (name) => {
+    expect(getViewerFileKind(name, undefined, { previewAvailable: true })).toBe('image');
+  });
 });

@@ -213,7 +213,7 @@ const useResolvedMedia = (source: MediaViewerSource) => {
       const file = metadata.files.find((item) => item.isMain) ?? metadata.files[0];
       if (!file) throw new Error(`Media ${source.mediaId} has no files`);
       const mimeType = file.mimeType ?? getFileMimeType(file.originalName);
-      const kind = getViewerFileKind(file.originalName, mimeType);
+      const kind = getViewerFileKind(file.originalName, mimeType, { previewAvailable: file.displayable });
       const viewerToken =
         Platform.OS === 'web' ? (await server.client.photo.viewerToken(source.mediaId)).token : undefined;
       return {

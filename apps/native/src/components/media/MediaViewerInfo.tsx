@@ -173,7 +173,11 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
       { label: t('gallery.info.labels.group'), value: mediaInfo.groupName },
       { label: t('gallery.info.labels.name'), value: selectedFile.originalName }
     );
-    if (getViewerFileKind(selectedFile.originalName, selectedFile.mimeType) !== 'fallback') {
+    if (
+      getViewerFileKind(selectedFile.originalName, selectedFile.mimeType, {
+        previewAvailable: selectedFile.displayable,
+      }) !== 'fallback'
+    ) {
       rows.push({
         label: t('gallery.info.labels.type'),
         value: selectedFile.mimeType ?? (selectedFile.extension.slice(1).toUpperCase() || '-'),

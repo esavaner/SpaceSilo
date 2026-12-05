@@ -1,13 +1,15 @@
 import sharp, { type Metadata } from 'sharp';
+import exifr from 'exifr';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'node:util';
+import { Worker } from 'node:worker_threads';
 import { getFileMimeType } from '@repo/shared/common';
-import { environment } from '@/common/env.validation';
-import { Err } from '@/common/api-message';
-import { assertValidGroupId, resolveStorageGroupPath } from '@/common/group-path';
+import { environment } from './env.validation';
+import { Err } from './api-message';
+import { assertValidGroupId, resolveStorageGroupPath } from './group-path';
 import { isSupportedVideo, parseVideoMetadata, SUPPORTED_VIDEO_EXTENSIONS } from './video-assets';
 
 export { isSupportedVideo, parseVideoMetadata, type VideoAssetMetadata } from './video-assets';
@@ -18,24 +20,21 @@ const PREVIEW_MAX_WIDTH = 1920;
 const PREVIEW_MAX_HEIGHT = 1080;
 const PREVIEW_JPEG_QUALITY = 90;
 const DERIVATIVE_HASH_PREFIX_LENGTH = 16;
-const SUPPORTED_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.avif']);
-const GALLERY_IMAGE_EXTENSIONS = new Set([
-  ...SUPPORTED_IMAGE_EXTENSIONS,
-  ...SUPPORTED_VIDEO_EXTENSIONS,
-  '.heic',
-  '.heif',
-  '.cr2',
-  '.cr3',
-  '.nef',
-  '.arw',
-  '.dng',
-  '.raf',
-  '.orf',
-  '.rw2',
+const EXIFTOOL_MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
+const EXIF_PREFIX = Buffer.from('Exif\0\0');
+const NATIVE_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.avif']);
+const HEIF_IMAGE_EXTENSIONS = new Set(['.heic', '.heif']);
+const RAW_IMAGE_EXTENSIONS = new Set(['.cr2', '.cr3', '.nef', '.arw', '.dng', '.raf', '.orf', '.rw2']);
+const SUPPORTED_IMAGE_EXTENSIONS = new Set([
+  ...NATIVE_IMAGE_EXTENSIONS,
+  ...HEIF_IMAGE_EXTENSIONS,
+  ...RAW_IMAGE_EXTENSIONS,
 ]);
+const GALLERY_IMAGE_EXTENSIONS = new Set([...SUPPORTED_IMAGE_EXTENSIONS, ...SUPPORTED_VIDEO_EXTENSIONS]);
 // Extensions that may appear before a sidecar extension, as in IMG_1.jpg.xmp.
 const KNOWN_MEDIA_EXTENSIONS = new Set(GALLERY_IMAGE_EXTENSIONS);
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
+const RAW_PREVIEW_TAGS = ['PreviewImage', 'JpgFromRaw', 'EmbeddedImage', 'OtherImage', 'ThumbnailImage'];
 const execFileAsync = promisify(execFile);
 
 export const getMimeType = (filePath: string) => getFileMimeType(filePath);
@@ -101,6 +100,10 @@ export const isSupportedImage = (filePath: string) =>
   SUPPORTED_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
 export const isSupportedMedia = (filePath: string) => isSupportedImage(filePath) || isSupportedVideo(filePath);
+
+export const requiresImageDerivative = (filePath: string) =>
+  HEIF_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ||
+  RAW_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
 export const isGalleryImage = (filePath: string) => GALLERY_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
@@ -218,6 +221,61 @@ export function getNormalizedDimensions(metadata: Metadata) {
   return { width: width ?? 0, height: height ?? 0 };
 }
 
+type ExifrOptions = { pick?: Array<string | number> };
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
+async function parseExifWithExifTool(filePath: string, options?: ExifrOptions) {
+  const picked = options?.pick?.filter((tag): tag is string => typeof tag === 'string') ?? [];
+  const includesGps = options?.pick?.some((tag) => typeof tag === 'number' && tag >= 0x0001 && tag <= 0x0004);
+  const tags = includesGps ? [...picked, 'GPSLatitude', 'GPSLongitude'] : picked;
+  const uniqueTags = [...new Set(tags)];
+  const { stdout } = await execFileAsync(
+    'exiftool',
+    ['-j', '-n', '-q', '-q', ...uniqueTags.map((tag) => `-${tag}`), filePath],
+    { encoding: 'utf8', maxBuffer: 1024 * 1024 }
+  );
+  const parsed: unknown = JSON.parse(stdout);
+  const result = Array.isArray(parsed) ? asRecord(parsed[0]) : null;
+  if (!result) {
+    return undefined;
+  }
+
+  if (includesGps) {
+    if (typeof result.GPSLatitude === 'number') result.latitude = result.GPSLatitude;
+    if (typeof result.GPSLongitude === 'number') result.longitude = result.GPSLongitude;
+  }
+
+  return result;
+}
+
+export async function parseExif(source: Buffer | string, options?: ExifrOptions) {
+  let input: Buffer;
+  if (typeof source === 'string') {
+    try {
+      const { exif } = await sharp(source).metadata();
+      if (exif) {
+        input = exif.subarray(0, EXIF_PREFIX.length).equals(EXIF_PREFIX) ? exif.subarray(EXIF_PREFIX.length) : exif;
+      } else if (requiresImageDerivative(source)) {
+        return await parseExifWithExifTool(source, options);
+      } else {
+        return undefined;
+      }
+    } catch (error) {
+      if (!requiresImageDerivative(source)) {
+        throw error;
+      }
+      return await parseExifWithExifTool(source, options);
+    }
+  } else {
+    input = source;
+  }
+
+  const result: unknown = await exifr.parse(input, options);
+  return result && typeof result === 'object' ? (result as Record<string, unknown>) : undefined;
+}
+
 export async function probeVideo(filePath: string) {
   const { stdout } = await execFileAsync(
     'ffprobe',
@@ -236,6 +294,98 @@ export async function probeVideo(filePath: string) {
   );
 
   return parseVideoMetadata(stdout);
+}
+
+type HeicWorkerResult =
+  | ArrayBuffer
+  | {
+      error: string;
+    };
+
+function convertHeicToJpeg(sourcePath: string) {
+  return new Promise<Buffer>((resolve, reject) => {
+    const worker = new Worker(new URL('./heic-convert.worker.js', import.meta.url), {
+      workerData: { sourcePath },
+      execArgv: [],
+    });
+    let settled = false;
+
+    const fail = (error: unknown) => {
+      if (!settled) {
+        settled = true;
+        reject(error);
+      }
+    };
+
+    worker.once('message', (message: HeicWorkerResult) => {
+      if (settled) return;
+      settled = true;
+      if (message instanceof ArrayBuffer) {
+        resolve(Buffer.from(message));
+      } else {
+        reject(new Error(message.error));
+      }
+    });
+    worker.once('error', fail);
+    worker.once('exit', (code) => {
+      if (code !== 0) {
+        fail(new Error(`HEIC conversion worker exited with code ${code}.`));
+      }
+    });
+  });
+}
+
+async function extractRawPreview(filePath: string) {
+  let lastError: unknown;
+
+  for (const tag of RAW_PREVIEW_TAGS) {
+    try {
+      const { stdout } = await execFileAsync('exiftool', ['-b', `-${tag}`, '-q', '-q', filePath], {
+        encoding: 'buffer',
+        maxBuffer: EXIFTOOL_MAX_OUTPUT_BYTES,
+      });
+      const output = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
+      if (output.length > 2 && output[0] === 0xff && output[1] === 0xd8) {
+        return output;
+      }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        throw error;
+      }
+      lastError = error;
+    }
+  }
+
+  throw new Error(`No embedded JPEG preview found in ${path.basename(filePath)}.`, { cause: lastError });
+}
+
+async function withStillImageSource<T>(
+  mediaPath: string,
+  source: Buffer | string,
+  operation: (preparedSource: Buffer | string) => Promise<T>
+) {
+  const extension = path.extname(mediaPath).toLowerCase();
+
+  if (RAW_IMAGE_EXTENSIONS.has(extension)) {
+    return await operation(await extractRawPreview(mediaPath));
+  }
+
+  if (!HEIF_IMAGE_EXTENSIONS.has(extension)) {
+    return await operation(source);
+  }
+
+  try {
+    return await operation(source);
+  } catch (decodeError) {
+    try {
+      return await operation(await convertHeicToJpeg(mediaPath));
+    } catch (conversionError) {
+      throw new AggregateError(
+        [decodeError, conversionError],
+        `Could not decode HEIC/HEIF image ${path.basename(mediaPath)}.`
+      );
+    }
+  }
 }
 
 async function createVideoFrame(sourcePath: string, targetPath: string, scale: string) {
@@ -263,14 +413,7 @@ async function createVideoFrame(sourcePath: string, targetPath: string, scale: s
   );
 }
 
-export async function createThumbnail(source: Buffer | string, targetPath: string) {
-  await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
-
-  if (typeof source === 'string' && isSupportedVideo(source)) {
-    await createVideoFrame(source, targetPath, `scale=-2:${THUMBNAIL_HEIGHT}`);
-    return;
-  }
-
+async function createStillThumbnail(source: Buffer | string, targetPath: string) {
   await sharp(source)
     .rotate()
     .resize({ height: THUMBNAIL_HEIGHT })
@@ -278,12 +421,17 @@ export async function createThumbnail(source: Buffer | string, targetPath: strin
     .toFile(targetPath);
 }
 
-// Small images need no preview; returns false and removes any stale one.
-async function createPreview(source: Buffer | string, targetPath: string) {
+async function createPreview(mediaPath: string, source: Buffer | string, targetPath: string) {
   const image = sharp(source).rotate();
   const { width, height } = getNormalizedDimensions(await image.metadata());
 
-  if (width && height && width <= PREVIEW_MAX_WIDTH && height <= PREVIEW_MAX_HEIGHT) {
+  if (
+    !requiresImageDerivative(mediaPath) &&
+    width &&
+    height &&
+    width <= PREVIEW_MAX_WIDTH &&
+    height <= PREVIEW_MAX_HEIGHT
+  ) {
     await fs.promises.rm(targetPath, { force: true });
     return false;
   }
@@ -295,6 +443,45 @@ async function createPreview(source: Buffer | string, targetPath: string) {
     .toFile(targetPath);
 
   return true;
+}
+
+async function ensurePreviewFile(mediaPath: string, previewPath: string, source: Buffer | string) {
+  try {
+    await fs.promises.access(previewPath);
+    return previewPath;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+      throw error;
+    }
+  }
+
+  return (await createPreview(mediaPath, source, previewPath)) ? previewPath : null;
+}
+
+export async function prepareMediaDerivatives(input: {
+  mediaPath: string;
+  thumbnailPath: string;
+  previewPath?: string;
+  source?: Buffer | string;
+}) {
+  const { mediaPath, thumbnailPath, previewPath, source = mediaPath } = input;
+  await fs.promises.mkdir(path.dirname(thumbnailPath), { recursive: true });
+
+  if (isSupportedVideo(mediaPath)) {
+    await createVideoFrame(mediaPath, thumbnailPath, `scale=-2:${THUMBNAIL_HEIGHT}`);
+    return { thumbnailPath, previewPath: null };
+  }
+
+  if (!isSupportedImage(mediaPath)) {
+    throw new Error(`Unsupported media derivative input: ${path.basename(mediaPath)}.`);
+  }
+
+  return await withStillImageSource(mediaPath, source, async (resolvedSource) => {
+    await createStillThumbnail(resolvedSource, thumbnailPath);
+    const preparedPreviewPath = previewPath ? await ensurePreviewFile(mediaPath, previewPath, resolvedSource) : null;
+
+    return { thumbnailPath, previewPath: preparedPreviewPath };
+  });
 }
 
 export async function ensurePreviewAsset(imagePath: string, asset: DerivativeAssetPath, source?: Buffer | string) {
@@ -322,5 +509,18 @@ export async function ensurePreviewAsset(imagePath: string, asset: DerivativeAss
     throw error;
   }
 
-  return (await createPreview(resolvedSource, previewPath)) ? previewPath : null;
+  return await withStillImageSource(imagePath, resolvedSource, (preparedSource) =>
+    ensurePreviewFile(imagePath, previewPath, preparedSource)
+  );
+}
+
+export async function readImageDimensions(filePath: string) {
+  // Embedded RAW preview dimensions do not describe the original image.
+  if (RAW_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+    return { width: 0, height: 0 };
+  }
+
+  return await withStillImageSource(filePath, filePath, async (source) =>
+    getNormalizedDimensions(await sharp(source).metadata())
+  );
 }

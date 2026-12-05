@@ -17,9 +17,8 @@ import {
 } from '@repo/shared/server';
 import { resolveCapturedAt } from '@/common/captured-at';
 import {
-  createThumbnail,
-  ensurePreviewAsset,
   getMediaFileStem,
+  getPreviewOutputPath,
   getStoredMediaPath,
   getStoredThumbnailPathForMedia,
   getStemKeyForStoredFile,
@@ -30,10 +29,9 @@ import {
   hashFile,
   isGalleryImage,
   isIgnoredFile,
-  isSupportedImage,
   isSupportedMedia,
-  isSupportedVideo,
   listFilesRecursive,
+  prepareMediaDerivatives,
   resolveStoredMediaPath,
 } from '@/common/media-assets';
 import { compareNewest, uniqueIds } from '@/common/utils';
@@ -395,9 +393,9 @@ export class GalleryService {
     for (const file of files) {
       const existingAtPath = filesByPath.get(file.storedPath);
       const existingMain = existingAtPath ? mediaById.get(existingAtPath.mediaId) : undefined;
-      const needsVideoIndexing = Boolean(
+      const needsDerivativeIndexing = Boolean(
         existingAtPath &&
-        isSupportedVideo(file.originalName) &&
+        isSupportedMedia(file.originalName) &&
         (!existingAtPath.displayable || (existingMain?.path === existingAtPath.path && !existingMain.thumbnailPath))
       );
       try {
@@ -406,7 +404,7 @@ export class GalleryService {
           existingAtPath.modifiedAt &&
           existingAtPath.size === file.size &&
           existingAtPath.modifiedAt.getTime() === file.modifiedAt.getTime() &&
-          !needsVideoIndexing
+          !needsDerivativeIndexing
         ) {
           activeFileIds.add(existingAtPath.id);
           affectedMediaIds.add(existingAtPath.mediaId);
@@ -435,7 +433,7 @@ export class GalleryService {
           });
           result = 'mediaId' in indexed ? indexed : { fileId: indexed.fileId, mediaId: indexed.media.id };
           this.updateScanStatus({ movedFiles: this.scanStatus.movedFiles + 1 });
-        } else if (existingAtPath && existingAtPath.hash === hash && !needsVideoIndexing) {
+        } else if (existingAtPath && existingAtPath.hash === hash && !needsDerivativeIndexing) {
           await this.prisma.mediaFile.update({
             where: { id: existingAtPath.id },
             data: {
@@ -777,18 +775,14 @@ export class GalleryService {
     if (mainMove.file.displayable) {
       const asset = { groupId, capturedAt: media.capturedAt, hash: mainMove.file.hash };
       try {
-        await createThumbnail(mainMove.targetPath, getThumbnailOutputPath(asset));
+        await prepareMediaDerivatives({
+          mediaPath: mainMove.targetPath,
+          thumbnailPath: getThumbnailOutputPath(asset),
+          previewPath: getPreviewOutputPath(asset),
+        });
         thumbnailPath = getStoredThumbnailPathForMedia(asset);
       } catch (error) {
-        this.logDerivativeFailure(mainMove.targetStoredPath, 'create a thumbnail', error);
-      }
-
-      if (isSupportedImage(mainMove.targetPath)) {
-        try {
-          await ensurePreviewAsset(mainMove.targetPath, asset);
-        } catch (error) {
-          this.logDerivativeFailure(mainMove.targetStoredPath, 'create a preview', error);
-        }
+        this.logDerivativeFailure(mainMove.targetStoredPath, 'create derivatives', error);
       }
     }
 

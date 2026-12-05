@@ -1,11 +1,8 @@
 import type { Prisma } from '@repo/shared/server';
-import exifr from 'exifr';
-import sharp from 'sharp';
+import { parseExif } from './media-assets';
 
 type StoredMetadata = Prisma.InputJsonObject & { capturedAt?: string | null };
 type Photo = { createdAt: Date; capturedAt?: Date | null; metadata?: unknown };
-type ExifrOptions = { pick?: Array<string | number> };
-const EXIF_PREFIX = Buffer.from('Exif\0\0');
 
 const asStoredMetadata = (metadata: unknown): StoredMetadata | null =>
   metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? { ...(metadata as StoredMetadata) } : null;
@@ -15,7 +12,8 @@ const toDate = (value: unknown): Date | null => {
     return null;
   }
 
-  const date = new Date(value);
+  const normalized = typeof value === 'string' ? value.replace(/^(\d{4}):(\d{2}):(\d{2})(?:\s|T)/, '$1-$2-$3T') : value;
+  const date = new Date(normalized);
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
@@ -33,21 +31,7 @@ export const withCapturedAt = (metadata: unknown, capturedAt: Date | null): Stor
 export const resolveCapturedAt = (photo: Photo) =>
   metadataCapturedAt(photo.metadata) ?? photo.capturedAt ?? photo.createdAt;
 
-export async function parseExif(source: Buffer | string, options?: ExifrOptions) {
-  let input: Buffer;
-  if (typeof source === 'string') {
-    const { exif } = await sharp(source).metadata();
-    if (!exif) {
-      return undefined;
-    }
-    input = exif.subarray(0, EXIF_PREFIX.length).equals(EXIF_PREFIX) ? exif.subarray(EXIF_PREFIX.length) : exif;
-  } else {
-    input = source;
-  }
-
-  const result: unknown = await exifr.parse(input, options);
-  return result && typeof result === 'object' ? (result as Record<string, unknown>) : undefined;
-}
+export { parseExif };
 
 export async function extractCapturedAt(source: Buffer | string): Promise<Date | null> {
   try {

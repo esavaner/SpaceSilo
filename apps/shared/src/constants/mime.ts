@@ -84,6 +84,9 @@ const TEXT_APPLICATION_MIME_TYPES = new Set([
 const UNSUPPORTED_PREVIEW_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/x-raw']);
 
 export type ViewerFileKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'fallback';
+type ViewerFileKindOptions = {
+  previewAvailable?: boolean;
+};
 
 export const getFileExtension = (name: string) => {
   const path = name.split(/[?#]/, 1)[0] ?? name;
@@ -98,12 +101,16 @@ export const getFileMimeType = (name: string) => {
   return MIME_TYPES[extension] ?? DEFAULT_MIME_TYPE;
 };
 
-export const getViewerFileKind = (name: string, mimeType?: string): ViewerFileKind => {
+export const getViewerFileKind = (
+  name: string,
+  mimeType?: string,
+  options: ViewerFileKindOptions = {}
+): ViewerFileKind => {
   const declaredMimeType = mimeType?.split(';', 1)[0]?.trim().toLowerCase();
   const resolvedMimeType =
     declaredMimeType && declaredMimeType !== DEFAULT_MIME_TYPE ? declaredMimeType : getFileMimeType(name);
 
-  if (UNSUPPORTED_PREVIEW_MIME_TYPES.has(resolvedMimeType)) return 'fallback';
+  if (UNSUPPORTED_PREVIEW_MIME_TYPES.has(resolvedMimeType) && !options.previewAvailable) return 'fallback';
   if (resolvedMimeType === 'application/pdf') return 'pdf';
   if (resolvedMimeType.startsWith('image/')) return 'image';
   if (resolvedMimeType.startsWith('video/')) return 'video';

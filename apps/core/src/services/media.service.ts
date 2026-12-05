@@ -11,7 +11,6 @@ import {
   type MediaInfoResponse,
   type TokenPayload,
 } from '@repo/shared/server';
-import sharp from 'sharp';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -24,11 +23,10 @@ import {
   withCapturedAt,
 } from '@/common/captured-at';
 import {
-  createThumbnail,
   ensurePreviewAsset,
   getStoredMediaPath,
   getMimeType,
-  getNormalizedDimensions,
+  getPreviewOutputPath,
   getStemKeyForStoredPath,
   getStemKey,
   getStoredThumbnailPathForMedia,
@@ -38,7 +36,9 @@ import {
   isSupportedImage,
   isSupportedMedia,
   isSupportedVideo,
+  prepareMediaDerivatives,
   probeVideo,
+  readImageDimensions,
   resolveStoredMediaPath,
   resolveStoredThumbnailPath,
   type VideoAssetMetadata,
@@ -473,6 +473,7 @@ export class MediaService {
       capturedAt: capturedAt ?? input.fallbackCapturedAt,
     };
     const thumbnailOutputPath = getThumbnailOutputPath(asset);
+    const previewOutputPath = getPreviewOutputPath(asset);
 
     if (video) {
       let metadata: VideoAssetMetadata = { mediaType: 'video' };
@@ -485,7 +486,10 @@ export class MediaService {
       }
 
       try {
-        await createThumbnail(filePath, thumbnailOutputPath);
+        await prepareMediaDerivatives({
+          mediaPath: filePath,
+          thumbnailPath: thumbnailOutputPath,
+        });
         thumbnailPath = getStoredThumbnailPathForMedia(asset);
       } catch (error) {
         this.logDerivativeFailure(filePath, 'create a thumbnail', error);
@@ -500,8 +504,12 @@ export class MediaService {
     }
 
     try {
-      await createThumbnail(source, thumbnailOutputPath);
-      await ensurePreviewAsset(filePath, asset, source);
+      await prepareMediaDerivatives({
+        mediaPath: filePath,
+        source,
+        thumbnailPath: thumbnailOutputPath,
+        previewPath: previewOutputPath,
+      });
     } catch (error) {
       this.logDerivativeFailure(filePath, 'create image derivatives', error);
       return null;
@@ -803,7 +811,7 @@ export class MediaService {
     const details: Partial<MediaFileInfoResponse> = {};
 
     try {
-      const { width, height } = getNormalizedDimensions(await sharp(filePath).metadata());
+      const { width, height } = await readImageDimensions(filePath);
       if (width && height) {
         details.width = width;
         details.height = height;

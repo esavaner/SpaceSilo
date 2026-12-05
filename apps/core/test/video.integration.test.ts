@@ -4,10 +4,11 @@ import { NestFactory } from '@nestjs/core';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { access, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { access, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
@@ -79,7 +80,7 @@ afterAll(async () => {
   }
 }, 60_000);
 
-describe('video indexing', () => {
+describe('media derivative indexing', () => {
   it('keeps a video displayable when ffmpeg cannot produce derivatives', async () => {
     if (!prisma || !mediaService || !tempDir) throw new Error('Test services were not initialized');
     const content = Buffer.from('not a real video');
@@ -139,5 +140,43 @@ describe('video indexing', () => {
       displayable: true,
       duration: 8.5,
     });
+  });
+
+  it('generates displayable derivatives for HEIF-family content supported by Sharp', async () => {
+    if (!prisma || !mediaService || !tempDir) throw new Error('Test services were not initialized');
+    const content = await sharp({
+      create: { width: 640, height: 480, channels: 3, background: { r: 50, g: 130, b: 210 } },
+    })
+      .avif({ quality: 70 })
+      .toBuffer();
+    const groupPath = join(tempDir, 'storage', groupId);
+    const filePath = join(groupPath, 'phone-photo.heic');
+    await writeFile(filePath, content);
+
+    const indexed = await mediaService.indexScannedFile({
+      ownerId,
+      groupId,
+      filePath,
+      originalName: 'phone-photo.heic',
+      stemKey: 'phone-photo',
+      hash: createHash('sha256').update(content).digest('hex'),
+      size: content.length,
+      modifiedAt: new Date(),
+    });
+
+    expect(indexed).toHaveProperty('duplicate', false);
+    const media = await prisma.media.findUniqueOrThrow({
+      where: { groupId_stemKey: { groupId, stemKey: 'phone-photo' } },
+      include: { files: true },
+    });
+    expect(media.thumbnailPath).not.toBeNull();
+    expect(media.files[0]).toMatchObject({ displayable: true });
+    expect(content.equals(await readFile(filePath))).toBe(true);
+
+    const year = String(media.capturedAt.getUTCFullYear());
+    const month = String(media.capturedAt.getUTCMonth() + 1).padStart(2, '0');
+    const name = `${media.hash.slice(0, 16)}.jpg`;
+    await expect(access(join(tempDir, 'appdata', 'thumbnails', groupId, year, month, name))).resolves.toBeUndefined();
+    await expect(access(join(tempDir, 'appdata', 'previews', groupId, year, month, name))).resolves.toBeUndefined();
   });
 });
