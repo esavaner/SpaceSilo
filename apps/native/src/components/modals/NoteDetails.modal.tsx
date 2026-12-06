@@ -1,6 +1,21 @@
+import { MarkdownContent } from '@/components/MarkdownContent';
 import { type GroupListItem } from '@/hooks/useGroupList';
+import { useNoteActions } from '@/hooks/useNoteActions';
 import { type NoteListItem } from '@/hooks/useNoteList';
-import { Button, Icon, Modal, ModalButtons, ModalTitle, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { setMarkdownTaskChecked } from '@repo/shared/common';
+import {
+  Button,
+  Icon,
+  Modal,
+  ModalButtons,
+  ModalTitle,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
+import { type TaskListItemPressEvent } from 'react-native-enriched-markdown';
+import { useState } from 'react';
 import styled from 'styled-components/native';
 import { useTranslation } from 'react-i18next';
 import { NoteDeleteModal } from './NoteDelete.modal';
@@ -11,6 +26,8 @@ type NoteDetailsModalProps = {
   groups: GroupListItem[];
   groupName: string;
   serverLabel: string;
+  canEdit?: boolean;
+  canDelete?: boolean;
 };
 
 const Metadata = styled.View`
@@ -38,6 +55,12 @@ const NoteContent = styled.ScrollView`
   background-color: ${theme.colors.surface.medium};
 `;
 
+const ColorSwatch = styled.View`
+  width: 12px;
+  height: 12px;
+  border-radius: ${theme.radius.full};
+`;
+
 const formatDate = (value: Date | string, language: string) => new Date(value).toLocaleString(language);
 
 const getTitle = (note: Pick<NoteListItem, 'title' | 'content'>, untitledLabel: string) => {
@@ -52,40 +75,99 @@ const getTitle = (note: Pick<NoteListItem, 'title' | 'content'>, untitledLabel: 
   return preview.length > 64 ? `${preview.slice(0, 64).trimEnd()}...` : preview;
 };
 
-export const NoteDetailsModal = ({ note, groups, groupName, serverLabel }: NoteDetailsModalProps) => {
+export const NoteDetailsModal = ({
+  note,
+  groups,
+  groupName,
+  serverLabel,
+  canEdit = false,
+  canDelete = false,
+}: NoteDetailsModalProps) => {
   const { t, i18n } = useTranslation();
   const colors = useThemeColors();
   const { openModal } = useModal();
-  const title = getTitle(note, t('notes.details.untitled'));
+  const { updateNote, isPending } = useNoteActions();
+  const [currentNote, setCurrentNote] = useState(note);
+  const title = getTitle(currentNote, t('notes.details.untitled'));
+
+  const handleTaskPress = ({ index, checked }: TaskListItemPressEvent) => {
+    if (!canEdit || isPending) return;
+
+    const content = setMarkdownTaskChecked(currentNote.content, index, checked);
+    if (content === currentNote.content) return;
+
+    const previous = currentNote;
+    const optimistic = { ...currentNote, content };
+    setCurrentNote(optimistic);
+    updateNote(
+      {
+        id: currentNote.id,
+        serverId: currentNote.serverId,
+        updatedAt: currentNote.updatedAt,
+        content,
+        quiet: true,
+      },
+      {
+        onSuccess: (updated) => setCurrentNote({ ...updated, serverId: currentNote.serverId }),
+        onError: () => setCurrentNote(previous),
+      }
+    );
+  };
 
   return (
     <Modal closeLabel={t('common.actions.close')} accessibilityLabel={title}>
       <ModalTitle>{title}</ModalTitle>
-      <Text.S color={colors.text.secondary}>{`Shared via ${groupName} on ${serverLabel}`}</Text.S>
+      <Text.S color={colors.text.secondary}>
+        {t('notes.details.sharedVia', { group: groupName, server: serverLabel })}
+      </Text.S>
       <Metadata>
         <MetadataItem>
-          <MetadataText>{t('notes.details.updated', { value: formatDate(note.updatedAt, i18n.language) })}</MetadataText>
+          <MetadataText>
+            {t('notes.details.updated', { value: formatDate(currentNote.updatedAt, i18n.language) })}
+          </MetadataText>
         </MetadataItem>
         <MetadataItem>
-          <MetadataText>{`Created ${formatDate(note.createdAt, i18n.language)}`}</MetadataText>
+          <MetadataText>
+            {t('notes.details.created', { value: formatDate(currentNote.createdAt, i18n.language) })}
+          </MetadataText>
         </MetadataItem>
+        {currentNote.pinned ? (
+          <MetadataItem>
+            <MetadataText>{t('notes.badges.pinned')}</MetadataText>
+          </MetadataItem>
+        ) : null}
+        {currentNote.color ? (
+          <MetadataItem accessibilityLabel={t('notes.details.color', { value: currentNote.color })}>
+            <ColorSwatch aria-hidden style={{ backgroundColor: currentNote.color }} />
+          </MetadataItem>
+        ) : null}
       </Metadata>
-      <NoteContent>
-        <Text.L>{note.content}</Text.L>
+      <NoteContent style={currentNote.color ? { borderColor: currentNote.color } : undefined}>
+        <MarkdownContent
+          markdown={currentNote.content}
+          enableTaskListItemToggle={canEdit && !isPending}
+          onTaskListItemPress={canEdit ? handleTaskPress : undefined}
+        />
       </NoteContent>
-      <ModalButtons style={{ justifyContent: 'flex-end' }}>
-        <Button
-          variant="tertiary"
-          onPress={() => openModal(<NoteEditorModal note={note} groups={groups} />)}
-        >
-          <Icon.Pencil size={18} color={colors.text.brand} />
-          {t('common.actions.edit')}
-        </Button>
-        <Button variant="destructive" onPress={() => openModal(<NoteDeleteModal note={note} />)}>
-          <Icon.Trash size={18} color={colors.text.inverted} />
-          Delete
-        </Button>
-      </ModalButtons>
+      {canEdit || canDelete ? (
+        <ModalButtons style={{ justifyContent: 'flex-end' }}>
+          {canEdit ? (
+            <Button
+              variant="tertiary"
+              onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}
+            >
+              <Icon.Pencil size={18} color={colors.text.brand} />
+              {t('common.actions.edit')}
+            </Button>
+          ) : null}
+          {canDelete ? (
+            <Button variant="destructive" onPress={() => openModal(<NoteDeleteModal note={currentNote} />)}>
+              <Icon.Trash size={18} color={colors.text.inverted} />
+              {t('common.actions.remove')}
+            </Button>
+          ) : null}
+        </ModalButtons>
+      ) : null}
     </Modal>
   );
 };

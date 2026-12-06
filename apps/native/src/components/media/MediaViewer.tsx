@@ -1,3 +1,4 @@
+import { MarkdownContent } from '@/components/MarkdownContent';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
@@ -453,7 +454,7 @@ function PlaybackRenderer({ media, audio }: { media: ResolvedMedia; audio: boole
   );
 }
 
-function TextRenderer({ media }: { media: ResolvedMedia }) {
+function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markdown?: boolean }) {
   const { t } = useTranslation();
   const text = useQuery({
     queryKey: ['viewer-text', media.serverId, media.key],
@@ -480,9 +481,13 @@ function TextRenderer({ media }: { media: ResolvedMedia }) {
   return (
     <TextScroll>
       <TextPage>
-        <Text selectable style={{ fontFamily: 'monospace' }}>
-          {text.data}
-        </Text>
+        {markdown ? (
+          <MarkdownContent markdown={text.data ?? ''} />
+        ) : (
+          <Text selectable style={{ fontFamily: 'monospace' }}>
+            {text.data}
+          </Text>
+        )}
       </TextPage>
     </TextScroll>
   );
@@ -601,6 +606,9 @@ function MediaViewerShell({
         break;
       case 'pdf':
         content = <PdfRenderer media={media} />;
+        break;
+      case 'markdown':
+        content = <TextRenderer media={media} markdown />;
         break;
       case 'text':
         content = <TextRenderer media={media} />;

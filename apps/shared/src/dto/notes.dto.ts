@@ -1,4 +1,4 @@
-import { IsDate, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsBoolean, IsDate, IsHexColor, IsNotEmpty, IsOptional, IsString } from 'class-validator';
 
 /* ------------------------- Requests -------------------------- */
 
@@ -14,9 +14,20 @@ export class CreateNoteRequest {
   @IsString()
   @IsNotEmpty()
   content!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  pinned?: boolean;
+
+  @IsOptional()
+  @IsHexColor()
+  color?: string | null;
 }
 
 export class UpdateNoteRequest {
+  @IsDate()
+  updatedAt!: Date;
+
   @IsOptional()
   @IsString()
   @IsNotEmpty()
@@ -30,6 +41,14 @@ export class UpdateNoteRequest {
   @IsString()
   @IsNotEmpty()
   content?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  pinned?: boolean;
+
+  @IsOptional()
+  @IsHexColor()
+  color?: string | null;
 }
 
 /* ------------------------- Responses ------------------------- */
@@ -50,6 +69,13 @@ export class NoteResponse {
 
   @IsString()
   content!: string;
+
+  @IsBoolean()
+  pinned!: boolean;
+
+  @IsOptional()
+  @IsHexColor()
+  color?: string | null;
 
   @IsDate()
   createdAt!: Date;

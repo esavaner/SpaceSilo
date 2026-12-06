@@ -7,6 +7,12 @@ export type NoteListItem = NoteResponse & {
 };
 
 const compareNotes = (left: NoteListItem, right: NoteListItem) => {
+  const pinnedDifference = Number(right.pinned) - Number(left.pinned);
+
+  if (pinnedDifference !== 0) {
+    return pinnedDifference;
+  }
+
   const updatedDifference = +new Date(right.updatedAt) - +new Date(left.updatedAt);
 
   if (updatedDifference !== 0) {

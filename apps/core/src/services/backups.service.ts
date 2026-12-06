@@ -388,6 +388,8 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
         ownerId: true,
         title: true,
         content: true,
+        color: true,
+        pinned: true,
         createdAt: true,
         updatedAt: true,
       },

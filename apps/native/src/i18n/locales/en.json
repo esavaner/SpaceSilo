@@ -73,6 +73,7 @@
     "messages": {
       "connectedServer": "Connected server",
       "genericError": "Something went wrong",
+      "linkOpenFailed": "Could not open this link.",
       "noActiveServers": "No active server connections",
       "selectServerFirst": "Select a server first",
       "serverLoadFailed": "Couldn't load data from {{server}}",
@@ -620,8 +621,14 @@
       "noMatchesDescription": "Try a different search query."
     },
     "details": {
+      "color": "Note color {{value}}",
+      "created": "Created {{value}}",
+      "sharedVia": "Shared via {{group}} on {{server}}",
       "updated": "Updated {{value}}",
       "untitled": "Untitled note"
+    },
+    "badges": {
+      "pinned": "Pinned"
     },
     "editor": {
       "titleCreate": "Create note",
@@ -632,6 +639,9 @@
       "selectGroup": "Select a group",
       "writeHere": "Write the note here",
       "noAccessibleGroups": "No accessible groups are available for this note.",
+      "pinned": "Pin this note",
+      "color": "Note color",
+      "clearColor": "Use default color",
       "save": "Save",
       "create": "Create"
     },
@@ -1073,7 +1083,8 @@
       "groupWriteDenied": "You are not allowed to modify notes in this group",
       "Err.NotFound": "Note not found",
       "noteAccessDenied": "You are not allowed to access this note",
-      "noteWriteDenied": "You are not allowed to modify this note"
+      "noteWriteDenied": "You are not allowed to modify this note",
+      "staleUpdate": "This note changed elsewhere. Reopen it and try again."
     },
     "photos": {
       "duplicate": "Photo already exists",

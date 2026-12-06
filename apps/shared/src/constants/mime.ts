@@ -82,8 +82,9 @@ const TEXT_APPLICATION_MIME_TYPES = new Set([
   'application/yaml',
 ]);
 const UNSUPPORTED_PREVIEW_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/x-raw']);
+const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown']);
 
-export type ViewerFileKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'fallback';
+export type ViewerFileKind = 'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'text' | 'fallback';
 type ViewerFileKindOptions = {
   previewAvailable?: boolean;
 };
@@ -115,6 +116,12 @@ export const getViewerFileKind = (
   if (resolvedMimeType.startsWith('image/')) return 'image';
   if (resolvedMimeType.startsWith('video/')) return 'video';
   if (resolvedMimeType.startsWith('audio/')) return 'audio';
+  if (
+    resolvedMimeType === 'text/markdown' ||
+    (resolvedMimeType === 'text/plain' && MARKDOWN_EXTENSIONS.has(getFileExtension(name)))
+  ) {
+    return 'markdown';
+  }
   if (resolvedMimeType.startsWith('text/') || TEXT_APPLICATION_MIME_TYPES.has(resolvedMimeType)) return 'text';
   return 'fallback';
 };

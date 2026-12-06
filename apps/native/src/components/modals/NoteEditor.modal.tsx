@@ -1,10 +1,24 @@
-import { type GroupListItem } from '@/hooks/useGroupList';
+import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
+import ColorPicker, { HueSlider, Panel1, Preview } from 'reanimated-color-picker';
 import { toast } from '@repo/shared/native/toast';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Input, Modal, ModalButtons, ModalTitle, Select, Text, Textarea, theme, useModal } from '@repo/shared/native';
+import {
+  Button,
+  Input,
+  Modal,
+  ModalButtons,
+  ModalTitle,
+  Select,
+  Switch,
+  Text,
+  Textarea,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import styled from 'styled-components/native';
 
 const Field = styled.View`
@@ -26,6 +40,18 @@ const NoteTextarea = styled(Textarea)`
   padding-top: ${theme.spacing[300]};
 `;
 
+const ColorHeader = styled.View`
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${theme.spacing[200]};
+`;
+
+const PickerRow = styled.View`
+  flex-direction: row;
+  gap: ${theme.spacing[200]};
+`;
+
 type NoteEditorModalProps = {
   groups: GroupListItem[];
   note?: NoteListItem;
@@ -34,21 +60,26 @@ type NoteEditorModalProps = {
 
 export const NoteEditorModal = ({ groups, note, serverLabels = {} }: NoteEditorModalProps) => {
   const { t } = useTranslation();
-  const availableGroups = [...(note ? groups.filter((group) => group.serverId === note.serverId) : groups)].sort(
-    (left, right) => {
-      const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
+  const colors = useThemeColors();
+  const availableGroups = [
+    ...(note
+      ? groups.filter((group) => group.serverId === note.serverId && canEditGroup(group))
+      : groups.filter(canEditGroup)),
+  ].sort((left, right) => {
+    const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
 
-      if (personalDifference !== 0) {
-        return personalDifference;
-      }
-
-      return left.name.localeCompare(right.name);
+    if (personalDifference !== 0) {
+      return personalDifference;
     }
-  );
+
+    return left.name.localeCompare(right.name);
+  });
   const preferredCreateGroup = availableGroups.find((group) => group.personal) ?? availableGroups[0] ?? null;
   const initialGroupId = note?.groupId ?? preferredCreateGroup?.id ?? '';
   const [title, setTitle] = useState(note?.title ?? '');
   const [content, setContent] = useState(note?.content ?? '');
+  const [pinned, setPinned] = useState(note?.pinned ?? false);
+  const [color, setColor] = useState(note?.color ?? '');
   const [selectedGroupId, setSelectedGroupId] = useState(initialGroupId);
   const { createNote, updateNote, isPending } = useNoteActions();
   const { closeModal } = useModal();
@@ -91,6 +122,9 @@ export const NoteEditorModal = ({ groups, note, serverLabels = {} }: NoteEditorM
         groupId: selectedGroup.id,
         title,
         content: trimmedContent,
+        pinned,
+        color: color || null,
+        updatedAt: note.updatedAt,
       });
       return;
     }
@@ -100,6 +134,8 @@ export const NoteEditorModal = ({ groups, note, serverLabels = {} }: NoteEditorM
       groupId: selectedGroup.id,
       title,
       content: trimmedContent,
+      pinned,
+      color: color || null,
     });
   };
 
@@ -109,9 +145,7 @@ export const NoteEditorModal = ({ groups, note, serverLabels = {} }: NoteEditorM
       accessibilityLabel={isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}
     >
       <ModalTitle>{isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}</ModalTitle>
-      <Description>
-        {isEditing ? t('notes.editor.descriptionEdit') : t('notes.editor.descriptionCreate')}
-      </Description>
+      <Description>{isEditing ? t('notes.editor.descriptionEdit') : t('notes.editor.descriptionCreate')}</Description>
 
       <Field>
         <Input
@@ -138,6 +172,30 @@ export const NoteEditorModal = ({ groups, note, serverLabels = {} }: NoteEditorM
             onValueChange={setSelectedGroupId}
           />
         )}
+      </Field>
+
+      <Field>
+        <Switch checked={pinned} onValueChange={setPinned} label={t('notes.editor.pinned')} />
+      </Field>
+
+      <Field>
+        <ColorHeader>
+          <Text.S weight={700}>{t('notes.editor.color')}</Text.S>
+          <Button variant="tertiary" size="small" onPress={() => setColor('')} disabled={!color}>
+            {t('notes.editor.clearColor')}
+          </Button>
+        </ColorHeader>
+        <ColorPicker
+          value={color || colors.surface.brandPrimary}
+          style={{ width: '100%', gap: 10 }}
+          onComplete={(value) => setColor(value.hex)}
+        >
+          <Preview />
+          <PickerRow>
+            <Panel1 style={{ flex: 1 }} />
+            <HueSlider vertical />
+          </PickerRow>
+        </ColorPicker>
       </Field>
 
       <Field>

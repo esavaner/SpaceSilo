@@ -3,6 +3,11 @@
   "version": "1.0.0",
   "private": true,
   "main": "expo-router/entry",
+  "enriched-markdown": {
+    "enableCodeHighlight": false,
+    "enableMath": false,
+    "enableVideo": false
+  },
   "scripts": {
     "dev": "expo start --web",
     "start": "expo start",
@@ -41,6 +46,7 @@
     "react-hook-form": "^7.91.0",
     "react-i18next": "^17.1.11",
     "react-native": "0.86.3",
+    "react-native-enriched-markdown": "1.2.0",
     "react-native-gesture-handler": "~2.32.0",
     "react-native-reanimated": "~4.5.1",
     "react-native-safe-area-context": "~5.7.0",

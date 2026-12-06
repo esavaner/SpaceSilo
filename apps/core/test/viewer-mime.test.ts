@@ -7,7 +7,7 @@ describe('viewer MIME helpers', () => {
     ['clip.mp4', 'video/mp4', 'video'],
     ['song.flac', 'audio/flac', 'audio'],
     ['manual.pdf', 'application/pdf', 'pdf'],
-    ['README.md', 'text/markdown', 'text'],
+    ['README.md', 'text/markdown', 'markdown'],
     ['photo.heic', 'image/heic', 'fallback'],
     ['negative.dng', 'image/x-raw', 'fallback'],
     ['archive.zip', 'application/zip', 'fallback'],
@@ -22,6 +22,10 @@ describe('viewer MIME helpers', () => {
 
   it('falls back to the extension when a server reports an octet stream', () => {
     expect(getViewerFileKind('notes.json', 'application/octet-stream')).toBe('text');
+  });
+
+  it('recognizes Markdown when a server reports plain text', () => {
+    expect(getViewerFileKind('README.md', 'text/plain')).toBe('markdown');
   });
 
   it.each(['photo.heic', 'negative.dng'])('uses a generated preview for %s', (name) => {

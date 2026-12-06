@@ -184,6 +184,8 @@ CREATE TABLE "Note" (
     "id" TEXT NOT NULL,
     "title" TEXT,
     "content" TEXT NOT NULL,
+    "color" TEXT,
+    "pinned" BOOLEAN NOT NULL DEFAULT false,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
     "deletedAt" TIMESTAMP(3),

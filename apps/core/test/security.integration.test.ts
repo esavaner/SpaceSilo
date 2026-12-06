@@ -36,6 +36,7 @@ let reader: Account;
 let groupAdmin: Account;
 let outsider: Account;
 let noteId: string;
+let noteUpdatedAt: string;
 let linkedAlbumId: string;
 let linkedMediaId: string;
 
@@ -247,7 +248,9 @@ beforeAll(async () => {
     content: 'Owner note',
   });
   expect(note.status).toBe(201);
-  noteId = ((await note.json()) as { id: string }).id;
+  const ownerNote = (await note.json()) as { id: string; updatedAt: string };
+  noteId = ownerNote.id;
+  noteUpdatedAt = ownerNote.updatedAt;
   const linkedMedia = await prisma!.media.create({
     data: {
       url: '',
@@ -700,10 +703,16 @@ describe('backend permissions', () => {
       content: 'Editor matrix note',
     });
     expect(editorNote.status).toBe(201);
-    const editorNoteId = ((await editorNote.json()) as { id: string }).id;
-    expect((await request(`/notes/${editorNoteId}`, editor.accessToken, 'PATCH', { content: 'Updated' })).status).toBe(
-      200
-    );
+    const editorNoteBody = (await editorNote.json()) as { id: string; updatedAt: string };
+    expect(
+      (
+        await request(`/notes/${editorNoteBody.id}`, editor.accessToken, 'PATCH', {
+          content: 'Updated',
+          updatedAt: editorNoteBody.updatedAt,
+        })
+      ).status
+    ).toBe(200);
+    const editorNoteId = editorNoteBody.id;
     expect((await request(`/notes/${editorNoteId}`, editor.accessToken, 'DELETE')).status).toBe(403);
     expect((await request(`/notes/${editorNoteId}`, groupAdmin.accessToken, 'DELETE')).status).toBe(200);
 
@@ -718,6 +727,52 @@ describe('backend permissions', () => {
       content: 'Owner matrix note',
     });
     expect(ownerNote.status).toBe(201);
+  });
+
+  it('stores note pins and colors and rejects stale writes', async () => {
+    const created = await request('/notes', editor.accessToken, 'POST', {
+      groupId: 'shared-group',
+      content: 'Pinned checklist',
+      color: '#123456',
+      pinned: true,
+    });
+    expect(created.status).toBe(201);
+    const note = (await created.json()) as {
+      id: string;
+      color: string | null;
+      pinned: boolean;
+      updatedAt: string;
+    };
+    expect(note).toMatchObject({ color: '#123456', pinned: true });
+
+    const updated = await request(`/notes/${note.id}`, editor.accessToken, 'PATCH', {
+      content: 'Updated checklist',
+      color: null,
+      updatedAt: note.updatedAt,
+    });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toMatchObject({ color: null, pinned: true, content: 'Updated checklist' });
+
+    const stale = await request(`/notes/${note.id}`, editor.accessToken, 'PATCH', {
+      content: 'Stale checklist',
+      updatedAt: note.updatedAt,
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toMatchObject({ statusCode: 409, message: 'api.notes.staleUpdate' });
+
+    const notes = await request('/notes', editor.accessToken);
+    expect(notes.status).toBe(200);
+    expect(((await notes.json()) as Array<{ id: string }>)[0]?.id).toBe(note.id);
+
+    expect(
+      (
+        await request('/notes', editor.accessToken, 'POST', {
+          groupId: 'shared-group',
+          content: 'Invalid color',
+          color: 'not-a-color',
+        })
+      ).status
+    ).toBe(400);
   });
 
   it('uses group access for linked albums and media', async () => {
@@ -2163,9 +2218,21 @@ describe('backend permissions', () => {
 
   it("allows readers to view notes but not change another user's note", async () => {
     expect((await request(`/notes/${noteId}`, reader.accessToken)).status).toBe(200);
-    expect((await request(`/notes/${noteId}`, reader.accessToken, 'PATCH', { content: 'Changed' })).status).toBe(403);
+    expect(
+      (
+        await request(`/notes/${noteId}`, reader.accessToken, 'PATCH', {
+          content: 'Changed',
+          updatedAt: noteUpdatedAt,
+        })
+      ).status
+    ).toBe(403);
     expect((await request(`/notes/${noteId}`, outsider.accessToken)).status).toBe(401);
-    expect((await request(`/notes/${noteId}`, editor.accessToken, 'PATCH', { content: 'Edited' })).status).toBe(200);
+    const edited = await request(`/notes/${noteId}`, editor.accessToken, 'PATCH', {
+      content: 'Edited',
+      updatedAt: noteUpdatedAt,
+    });
+    expect(edited.status).toBe(200);
+    noteUpdatedAt = ((await edited.json()) as { updatedAt: string }).updatedAt;
   });
 
   it('rejects traversal, absolute paths, and invalid group IDs across file operations', async () => {
@@ -2435,12 +2502,20 @@ describe('backend permissions', () => {
       content: 'Former editor note',
     });
     expect(note.status).toBe(201);
-    const id = ((await note.json()) as { id: string }).id;
+    const body = (await note.json()) as { id: string; updatedAt: string };
+    const id = body.id;
     const removed = await request('/groups/shared-group/remove_member', owner.accessToken, 'PATCH', {
       userId: formerEditor.user.id,
     });
     expect(removed.status).toBe(200);
-    expect((await request(`/notes/${id}`, formerEditor.accessToken, 'PATCH', { content: 'Changed' })).status).toBe(403);
+    expect(
+      (
+        await request(`/notes/${id}`, formerEditor.accessToken, 'PATCH', {
+          content: 'Changed',
+          updatedAt: body.updatedAt,
+        })
+      ).status
+    ).toBe(403);
     expect((await request(`/notes/${id}`, formerEditor.accessToken, 'DELETE')).status).toBe(403);
   });
 

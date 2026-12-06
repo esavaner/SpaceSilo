@@ -7,7 +7,7 @@ import { NoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
 import { ServerErrors } from '@/components/ServerErrors';
-import { type GroupListItem, useGroupList } from '@/hooks/useGroupList';
+import { canAdminGroup, canEditGroup, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useTranslation } from 'react-i18next';
@@ -133,6 +133,7 @@ export default function NotesPage() {
   const { allServers, servers } = useServerContext();
   const { notes, isNotesLoading, noteErrors } = useNoteList();
   const { groups, groupErrors, includedGroups, isGroupsLoading, handleToggleIncludedGroup } = useGroupList();
+  const writableGroups = groups.filter(canEditGroup);
   const serverErrors = [
     ...groupErrors,
     ...noteErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
@@ -191,6 +192,8 @@ export default function NotesPage() {
         groups={groups}
         groupName={group?.name ?? t('common.messages.unknownGroup')}
         serverLabel={serverLabel}
+        canEdit={Boolean(group && canEditGroup(group))}
+        canDelete={Boolean(group && canAdminGroup(group))}
       />
     );
   };
@@ -215,7 +218,7 @@ export default function NotesPage() {
                 : `${visibleNotes.length} ${t('common.nouns.notes')} ${t('common.labels.inView')}`}
             </Text.S>
           </BaseLayoutHeading>
-          <Button onPress={openCreateModal} disabled={groups.length === 0}>
+          <Button onPress={openCreateModal} disabled={writableGroups.length === 0}>
             <Icon.Plus size={18} color={colors.text.inverted} />
             <Text.S color={colors.text.inverted}>{t('notes.actions.create')}</Text.S>
           </Button>
@@ -270,7 +273,11 @@ export default function NotesPage() {
           description={query.trim() ? t('notes.empty.noMatchesDescription') : t('notes.empty.noneDescription')}
           action={
             !query.trim() ? (
-              <Button onPress={openCreateModal} disabled={groups.length === 0} style={{ alignSelf: 'flex-start' }}>
+              <Button
+                onPress={openCreateModal}
+                disabled={writableGroups.length === 0}
+                style={{ alignSelf: 'flex-start' }}
+              >
                 <Icon.Plus size={18} color={colors.text.inverted} />
                 <Text.S color={colors.text.inverted}>{t('notes.actions.createFirst')}</Text.S>
               </Button>
@@ -282,9 +289,15 @@ export default function NotesPage() {
           {visibleNotes.map((note) => {
             const group = groupLookup.get(getGroupLookupKey(note));
             const serverLabel = serverLookup.get(note.serverId)?.label ?? t('common.messages.connectedServer');
+            const canEdit = Boolean(group && canEditGroup(group));
+            const canDelete = Boolean(group && canAdminGroup(group));
 
             return (
-              <NoteCard key={`${note.serverId}:${note.id}`} $width={cardWidth}>
+              <NoteCard
+                key={`${note.serverId}:${note.id}`}
+                $width={cardWidth}
+                style={note.color ? { borderLeftColor: note.color, borderLeftWidth: 4 } : undefined}
+              >
                 <NoteRow>
                   <NoteContent onPress={() => openDetailsModal(note)}>
                     <NoteDetails>
@@ -298,6 +311,11 @@ export default function NotesPage() {
                         <NoteTag>
                           <Text.Caption color={colors.text.secondary}>{serverLabel}</Text.Caption>
                         </NoteTag>
+                        {note.pinned ? (
+                          <NoteTag>
+                            <Text.Caption color={colors.text.brand}>{t('notes.badges.pinned')}</Text.Caption>
+                          </NoteTag>
+                        ) : null}
                       </TitleRow>
 
                       <Text.S color={colors.text.secondary} numberOfLines={3}>
@@ -319,22 +337,26 @@ export default function NotesPage() {
                     >
                       <Icon.FileText size={18} color={colors.text.brand} />
                     </Button>
-                    <Button
-                      variant="tertiary"
-                      size="small"
-                      style={{ width: 40, height: 40, padding: 0 }}
-                      onPress={() => openEditModal(note)}
-                    >
-                      <Icon.Pencil size={18} color={colors.text.brand} />
-                    </Button>
-                    <Button
-                      variant="tertiary"
-                      size="small"
-                      style={{ width: 40, height: 40, padding: 0 }}
-                      onPress={() => openDeleteModal(note)}
-                    >
-                      <Icon.Trash size={18} color={colors.text.brand} />
-                    </Button>
+                    {canEdit ? (
+                      <Button
+                        variant="tertiary"
+                        size="small"
+                        style={{ width: 40, height: 40, padding: 0 }}
+                        onPress={() => openEditModal(note)}
+                      >
+                        <Icon.Pencil size={18} color={colors.text.brand} />
+                      </Button>
+                    ) : null}
+                    {canDelete ? (
+                      <Button
+                        variant="tertiary"
+                        size="small"
+                        style={{ width: 40, height: 40, padding: 0 }}
+                        onPress={() => openDeleteModal(note)}
+                      >
+                        <Icon.Trash size={18} color={colors.text.brand} />
+                      </Button>
+                    ) : null}
                   </NoteActions>
                 </NoteRow>
               </NoteCard>

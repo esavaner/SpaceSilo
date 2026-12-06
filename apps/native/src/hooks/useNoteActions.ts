@@ -11,7 +11,7 @@ type NoteMutationBase = {
 };
 
 type CreateNoteMutation = NoteMutationBase & CreateNoteRequest;
-type UpdateNoteMutation = NoteMutationBase & UpdateNoteRequest & { id: string };
+type UpdateNoteMutation = NoteMutationBase & UpdateNoteRequest & { id: string; quiet?: boolean };
 type RemoveNoteMutation = NoteMutationBase & { id: string };
 
 export const useNoteActions = () => {
@@ -30,9 +30,11 @@ export const useNoteActions = () => {
     return server.client;
   };
 
-  const success = (message: string) => {
-    closeModal();
-    toast.success(message);
+  const success = (message: string, quiet = false) => {
+    if (!quiet) {
+      closeModal();
+      toast.success(message);
+    }
     queryClient.invalidateQueries({ queryKey: ['notes'] });
   };
 
@@ -47,8 +49,8 @@ export const useNoteActions = () => {
 
   const { mutate: updateNote, isPending: isUpdatingNote } = useMutation<NoteResponse, Error, UpdateNoteMutation>({
     mutationKey: ['updateNote'],
-    mutationFn: async ({ id, serverId, ...dto }) => getServerClient(serverId).notes.update(id, dto),
-    onSuccess: () => success(t('notes.toasts.updateSuccess')),
+    mutationFn: async ({ id, serverId, quiet: _quiet, ...dto }) => getServerClient(serverId).notes.update(id, dto),
+    onSuccess: (_note, variables) => success(t('notes.toasts.updateSuccess'), variables.quiet),
     onError: (error) => {
       toast.error(tApiErr(t, error, 'notes.errors.update'));
     },

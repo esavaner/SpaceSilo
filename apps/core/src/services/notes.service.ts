@@ -16,6 +16,8 @@ const NOTE_RESPONSE_SELECT = {
   ownerId: true,
   title: true,
   content: true,
+  color: true,
+  pinned: true,
   createdAt: true,
   updatedAt: true,
   deletedAt: true,
@@ -73,6 +75,8 @@ export class NotesService {
         groupId: createNoteDto.groupId,
         title: this.normalizeTitle(createNoteDto.title),
         content: this.normalizeContent(createNoteDto.content),
+        color: createNoteDto.color ?? null,
+        pinned: createNoteDto.pinned ?? false,
       },
       select: NOTE_RESPONSE_SELECT,
     });
@@ -82,7 +86,7 @@ export class NotesService {
     const groups = await this.groupAccess.findAccessibleGroupIds(user);
     return this.prisma.note.findMany({
       where: { groupId: { in: groups.map((group) => group.id) } },
-      orderBy: [{ updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ pinned: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       select: NOTE_RESPONSE_SELECT,
     });
   }
@@ -94,7 +98,17 @@ export class NotesService {
   async update(id: string, updateNoteDto: UpdateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
     const note = await this.getNoteAccess(id, user, GroupAccess.edit);
 
-    if (!updateNoteDto.groupId && updateNoteDto.title === undefined && updateNoteDto.content === undefined) {
+    if (note.updatedAt.getTime() !== updateNoteDto.updatedAt.getTime()) {
+      throw Err.Conflict('api.notes.staleUpdate');
+    }
+
+    if (
+      !updateNoteDto.groupId &&
+      updateNoteDto.title === undefined &&
+      updateNoteDto.content === undefined &&
+      updateNoteDto.color === undefined &&
+      updateNoteDto.pinned === undefined
+    ) {
       return this.toNoteResponse(note);
     }
 
@@ -102,10 +116,10 @@ export class NotesService {
       await this.groupAccess.assert(user, updateNoteDto.groupId, GroupAccess.edit);
     }
 
-    const data: Prisma.NoteUpdateInput = {};
+    const data: Prisma.NoteUncheckedUpdateManyInput = {};
 
     if (updateNoteDto.groupId) {
-      data.group = { connect: { id: updateNoteDto.groupId } };
+      data.groupId = updateNoteDto.groupId;
     }
 
     if (updateNoteDto.title !== undefined) {
@@ -116,11 +130,29 @@ export class NotesService {
       data.content = this.normalizeContent(updateNoteDto.content);
     }
 
-    return this.prisma.note.update({
-      where: { id },
+    if (updateNoteDto.color !== undefined) {
+      data.color = updateNoteDto.color;
+    }
+
+    if (updateNoteDto.pinned !== undefined) {
+      data.pinned = updateNoteDto.pinned;
+    }
+
+    const result = await this.prisma.note.updateMany({
+      where: { id, updatedAt: updateNoteDto.updatedAt },
       data,
+    });
+
+    if (result.count !== 1) {
+      throw Err.Conflict('api.notes.staleUpdate');
+    }
+
+    const updated = await this.prisma.note.findUnique({
+      where: { id },
       select: NOTE_RESPONSE_SELECT,
     });
+    if (!updated) throw Err.NotFound('api.notes.Err.NotFound');
+    return updated;
   }
 
   async remove(id: string, user: TokenPayload): Promise<NoteResponse> {
