@@ -2,7 +2,7 @@ import { MarkdownContent } from '@/components/MarkdownContent';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useQuery } from '@tanstack/react-query';
 import { useEvent } from 'expo';
@@ -10,10 +10,19 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as Sharing from 'expo-sharing';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Modal, Platform } from 'react-native';
-import { Directions, Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { ActivityIndicator, Modal, Platform, useWindowDimensions } from 'react-native';
+import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { MediaViewerInfo } from './MediaViewerInfo';
 import { mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
@@ -39,7 +48,6 @@ type MediaViewerProps = {
   index: number | null;
   onIndexChange: (index: number) => void;
   onClose?: () => void;
-  onTitleChange?: (title: string) => void;
   presentation?: 'screen' | 'modal';
 };
 
@@ -65,16 +73,21 @@ const TopControls = styled.View`
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: ${theme.spacing[400]};
+  padding: ${theme.spacing[200]} ${theme.spacing[400]};
 `;
 
-const ItemCount = styled.View`
-  border-radius: ${theme.radius.full};
+const NavigationLabel = styled.View`
+  min-width: 0;
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[200]};
+  margin-right: ${theme.spacing[300]};
   padding: ${theme.spacing[100]} ${theme.spacing[300]};
-  background-color: ${theme.colors.surface.darker};
 `;
 
 const ControlButtons = styled.View`
+  flex-shrink: 0;
   flex-direction: row;
   gap: ${theme.spacing[200]};
 `;
@@ -100,7 +113,34 @@ const Centered = styled.View`
   padding: ${theme.spacing[400]};
 `;
 
-const ImageTarget = styled.Pressable`
+const ImageTarget = styled.View`
+  flex: 1;
+  width: 100%;
+`;
+
+const ImageLoader = styled.View`
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  align-items: center;
+  justify-content: center;
+`;
+
+const PagerPage = styled.View`
+  position: absolute;
+  top: 0;
+  bottom: 0;
+`;
+
+const PagerViewport = styled.View`
+  flex: 1;
+  width: 100%;
+  overflow: hidden;
+`;
+
+const GestureArea = styled.View`
   flex: 1;
   width: 100%;
 `;
@@ -194,8 +234,7 @@ const useResolvedMedia = (source: MediaViewerSource) => {
         const file = { groupId: source.groupId, fileUri: source.fileUri };
         const metadata = await server.client.files.info(file);
         const mimeType = metadata.mimeType ?? getFileMimeType(metadata.name);
-        const viewerToken =
-          Platform.OS === 'web' ? (await server.client.files.viewerToken(file)).token : undefined;
+        const viewerToken = Platform.OS === 'web' ? (await server.client.files.viewerToken(file)).token : undefined;
         return {
           key,
           kind: getViewerFileKind(metadata.name, mimeType),
@@ -282,14 +321,10 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
   const downloadNative = async (cache: boolean) => {
     const directory = new Directory(cache ? Paths.cache : Paths.document, cache ? 'viewer' : 'downloads');
     directory.create({ idempotent: true, intermediates: true });
-    return File.downloadFileAsync(
-      media.uri,
-      new File(directory, safeFileName(media.name)),
-      {
-        headers: media.getHeaders(),
-        idempotent: true,
-      }
-    );
+    return File.downloadFileAsync(media.uri, new File(directory, safeFileName(media.name)), {
+      headers: media.getHeaders(),
+      idempotent: true,
+    });
   };
 
   const runDownload = async () => {
@@ -366,12 +401,7 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
           {t('viewer.download')}
         </Button>
         {Platform.OS !== 'web' ? (
-          <Button
-            variant="secondary"
-            onPress={shareNative}
-            loading={pending === 'share'}
-            disabled={Boolean(pending)}
-          >
+          <Button variant="secondary" onPress={shareNative} loading={pending === 'share'} disabled={Boolean(pending)}>
             <Icon.Share size={18} color={colors.text.default} aria-hidden />
             {t('viewer.openWithAction')}
           </Button>
@@ -381,11 +411,16 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
   );
 }
 
-function ImageRenderer({ media, onPress }: { media: ResolvedMedia; onPress: () => void }) {
+function ImageRenderer({ media }: { media: ResolvedMedia }) {
   const { t } = useTranslation();
+  const colors = useThemeColors();
   const [failed, setFailed] = useState(false);
+  const [loading, setLoading] = useState(true);
 
-  useEffect(() => setFailed(false), [media.key]);
+  useEffect(() => {
+    setFailed(false);
+    setLoading(true);
+  }, [media.key]);
 
   if (failed) {
     return (
@@ -396,15 +431,25 @@ function ImageRenderer({ media, onPress }: { media: ResolvedMedia; onPress: () =
   }
 
   return (
-    <ImageTarget onPress={onPress} accessibilityRole="button">
+    <ImageTarget>
       <Image
         source={{ uri: media.previewUri ?? media.uri, headers: media.getHeaders() }}
         cachePolicy="memory-disk"
         contentFit="contain"
-        onError={() => setFailed(true)}
+        onLoadStart={() => setLoading(true)}
+        onLoadEnd={() => setLoading(false)}
+        onError={() => {
+          setFailed(true);
+          setLoading(false);
+        }}
         accessibilityLabel={media.name}
         style={{ width: '100%', height: '100%' }}
       />
+      {loading ? (
+        <ImageLoader pointerEvents="none">
+          <ActivityIndicator size="large" color={colors.text.inverted} />
+        </ImageLoader>
+      ) : null}
     </ImageTarget>
   );
 }
@@ -456,6 +501,7 @@ function PlaybackRenderer({ media, audio }: { media: ResolvedMedia; audio: boole
 
 function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markdown?: boolean }) {
   const { t } = useTranslation();
+  const colors = useThemeColors();
   const text = useQuery({
     queryKey: ['viewer-text', media.serverId, media.key],
     queryFn: media.readText,
@@ -469,7 +515,13 @@ function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markd
       </Centered>
     );
   }
-  if (text.isLoading) return <ActivityIndicator size="large" />;
+  if (text.isLoading) {
+    return (
+      <Centered>
+        <ActivityIndicator size="large" color={colors.text.inverted} />
+      </Centered>
+    );
+  }
   if (text.isError) {
     return (
       <Centered>
@@ -506,12 +558,197 @@ function PdfRenderer({ media }: { media: ResolvedMedia }) {
   return <iframe title={media.name} src={media.uri} style={{ width: '100%', height: '100%', border: 0 }} />;
 }
 
+type ResolvedMediaResult = ReturnType<typeof useResolvedMedia>;
+
+function ViewerContent({ resolved }: { resolved: ResolvedMediaResult }) {
+  const { t } = useTranslation();
+  const colors = useThemeColors();
+  const { data: media, isLoading, isError, refetch, server } = resolved;
+
+  if (!server) {
+    return (
+      <Centered>
+        <ViewerMessage title={t('viewer.unavailable')} message={t('viewer.serverUnavailable')} />
+      </Centered>
+    );
+  }
+  if (isLoading) {
+    return (
+      <Centered>
+        <ActivityIndicator size="large" color={colors.text.inverted} />
+      </Centered>
+    );
+  }
+  if (isError || !media) {
+    return (
+      <Centered>
+        <ViewerMessage
+          title={t('viewer.unavailable')}
+          message={t('viewer.loadFailed')}
+          onRetry={() => void refetch()}
+        />
+      </Centered>
+    );
+  }
+
+  switch (media.kind) {
+    case 'image':
+      return <ImageRenderer media={media} />;
+    case 'video':
+      return <PlaybackRenderer media={media} audio={false} />;
+    case 'audio':
+      return <PlaybackRenderer media={media} audio />;
+    case 'pdf':
+      return <PdfRenderer media={media} />;
+    case 'markdown':
+      return <TextRenderer media={media} markdown />;
+    case 'text':
+      return <TextRenderer media={media} />;
+    default:
+      return (
+        <Centered>
+          <FileActions media={media} reason={t('viewer.unsupported')} />
+        </Centered>
+      );
+  }
+}
+
+function ViewerPage({ source }: { source: MediaViewerSource }) {
+  const resolved = useResolvedMedia(source);
+  return <ViewerContent resolved={resolved} />;
+}
+
+function ViewerPager({
+  items,
+  index,
+  onIndexChange,
+  onImagePress,
+  interactive,
+  animated,
+  imageActive,
+}: {
+  items: MediaViewerSource[];
+  index: number;
+  onIndexChange: (index: number) => void;
+  onImagePress: () => void;
+  interactive: boolean;
+  animated: boolean;
+  imageActive: boolean;
+}) {
+  const { width } = useWindowDimensions();
+  const [displayedIndex, setDisplayedIndex] = useState(index);
+  const displayedIndexRef = useRef(index);
+  const offset = useSharedValue(0);
+  const onIndexChangeRef = useRef(onIndexChange);
+  onIndexChangeRef.current = onIndexChange;
+
+  const commitIndex = useCallback((nextIndex: number, notifyParent: boolean) => {
+    displayedIndexRef.current = nextIndex;
+    setDisplayedIndex(nextIndex);
+    if (notifyParent) onIndexChangeRef.current(nextIndex);
+  }, []);
+
+  useLayoutEffect(() => {
+    offset.value = 0;
+  }, [displayedIndex, offset]);
+
+  useEffect(() => {
+    if (index === displayedIndexRef.current) return;
+
+    const targetIndex = Math.max(0, Math.min(index, items.length - 1));
+    const currentIndex = displayedIndexRef.current;
+    const step = targetIndex - currentIndex;
+    if (!animated || Math.abs(step) !== 1 || width <= 0) {
+      cancelAnimation(offset);
+      commitIndex(targetIndex, false);
+      return;
+    }
+
+    cancelAnimation(offset);
+    offset.value = withTiming(-step * width, { duration: 220, easing: Easing.out(Easing.cubic) }, (finished) => {
+      if (finished) scheduleOnRN(commitIndex, targetIndex, false);
+    });
+  }, [animated, commitIndex, index, items.length, offset, width]);
+
+  const trackStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: -width + offset.value }],
+  }));
+  const hasPrevious = displayedIndex > 0;
+  const hasNext = displayedIndex < items.length - 1;
+  const panGesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(interactive && items.length > 1)
+        .maxPointers(1)
+        .activeOffsetX([-12, 12])
+        .failOffsetY([-24, 24])
+        .onUpdate((event) => {
+          let nextOffset = event.translationX;
+          if (!hasPrevious && nextOffset > 0) nextOffset = Math.min(nextOffset * 0.2, width * 0.12);
+          if (!hasNext && nextOffset < 0) nextOffset = Math.max(nextOffset * 0.2, -width * 0.12);
+          offset.value = nextOffset;
+        })
+        .onEnd((event) => {
+          const threshold = width * 0.2;
+          let nextIndex = displayedIndex;
+          if (hasPrevious && (event.translationX > threshold || event.velocityX > 650)) {
+            nextIndex = displayedIndex - 1;
+          } else if (hasNext && (event.translationX < -threshold || event.velocityX < -650)) {
+            nextIndex = displayedIndex + 1;
+          }
+
+          if (nextIndex === displayedIndex) {
+            offset.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) });
+            return;
+          }
+
+          const targetOffset = nextIndex > displayedIndex ? -width : width;
+          offset.value = withTiming(targetOffset, { duration: 180, easing: Easing.out(Easing.cubic) }, (finished) => {
+            if (finished) scheduleOnRN(commitIndex, nextIndex, true);
+          });
+        })
+        .onFinalize((_, success) => {
+          if (!success) {
+            offset.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) });
+          }
+        }),
+    [commitIndex, displayedIndex, hasNext, hasPrevious, interactive, items.length, offset, width]
+  );
+  const tapGesture = useMemo(
+    () => Gesture.Tap().enabled(imageActive).maxDistance(10).runOnJS(true).onEnd(onImagePress),
+    [imageActive, onImagePress]
+  );
+  const gesture = useMemo(() => Gesture.Race(panGesture, tapGesture), [panGesture, tapGesture]);
+
+  const track = (
+    <Animated.View style={[{ width: width * 3, height: '100%' }, trackStyle]}>
+      {[-1, 0, 1].map((relativeIndex) => {
+        const itemIndex = displayedIndex + relativeIndex;
+        const item = items[itemIndex];
+        if (!item) return null;
+        return (
+          <PagerPage key={mediaViewerSourceKey(item)} style={{ left: (relativeIndex + 1) * width, width }}>
+            <ViewerPage source={item} />
+          </PagerPage>
+        );
+      })}
+    </Animated.View>
+  );
+
+  return (
+    <PagerViewport>
+      <GestureDetector gesture={gesture} touchAction="pan-y" userSelect="none">
+        <GestureArea collapsable={false}>{track}</GestureArea>
+      </GestureDetector>
+    </PagerViewport>
+  );
+}
+
 function MediaViewerShell({
   items,
   index,
   onIndexChange,
   onClose,
-  onTitleChange,
   presentation,
 }: Omit<MediaViewerProps, 'items' | 'index'> & {
   items: MediaViewerSource[];
@@ -520,23 +757,26 @@ function MediaViewerShell({
 }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const insets = useSafeAreaInsets();
+  const { width } = useWindowDimensions();
   const source = items[index];
   const currentKey = source ? mediaViewerSourceKey(source) : '';
-  const { data: media, isLoading, isError, refetch, server } = useResolvedMedia(source);
+  const resolved = useResolvedMedia(source);
+  const media = resolved.data;
   const [controlsVisible, setControlsVisible] = useState(true);
   const [infoOpen, setInfoOpen] = useState(false);
   const hasPrevious = index > 0;
   const hasNext = index < items.length - 1;
-  const controlStyle = { backgroundColor: colors.surface.darker, borderRadius: 999 };
+  const mobile = Platform.OS !== 'web' || width < theme.breakpointNumbers.sm;
+  const showSideNavigation = items.length > 1 && (!mobile || presentation === 'screen');
+  const title =
+    media?.name ?? (source.kind === 'file' ? source.fileUri.split('/').pop() || source.fileUri : t('viewer.title'));
+  const toggleControls = () => setControlsVisible((visible) => !visible);
 
   useEffect(() => {
     setControlsVisible(true);
     setInfoOpen(false);
   }, [currentKey]);
-
-  useEffect(() => {
-    if (media?.name) onTitleChange?.(media.name);
-  }, [media?.name, onTitleChange]);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -565,106 +805,60 @@ function MediaViewerShell({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [hasNext, hasPrevious, index, infoOpen, onClose, onIndexChange]);
 
-  const swipeGesture = Gesture.Exclusive(
-    Gesture.Fling()
-      .runOnJS(true)
-      .enabled(Platform.OS !== 'web' && !infoOpen && hasPrevious)
-      .direction(Directions.RIGHT)
-      .onEnd(() => onIndexChange(index - 1)),
-    Gesture.Fling()
-      .runOnJS(true)
-      .enabled(Platform.OS !== 'web' && !infoOpen && hasNext)
-      .direction(Directions.LEFT)
-      .onEnd(() => onIndexChange(index + 1))
-  );
-
-  let content;
-  if (!server) {
-    content = (
-      <Centered>
-        <ViewerMessage title={t('viewer.unavailable')} message={t('viewer.serverUnavailable')} />
-      </Centered>
-    );
-  } else if (isLoading) {
-    content = <ActivityIndicator size="large" />;
-  } else if (isError || !media) {
-    content = (
-      <Centered>
-        <ViewerMessage title={t('viewer.unavailable')} message={t('viewer.loadFailed')} onRetry={() => void refetch()} />
-      </Centered>
-    );
-  } else {
-    switch (media.kind) {
-      case 'image':
-        content = <ImageRenderer media={media} onPress={() => setControlsVisible((visible) => !visible)} />;
-        break;
-      case 'video':
-        content = <PlaybackRenderer media={media} audio={false} />;
-        break;
-      case 'audio':
-        content = <PlaybackRenderer media={media} audio />;
-        break;
-      case 'pdf':
-        content = <PdfRenderer media={media} />;
-        break;
-      case 'markdown':
-        content = <TextRenderer media={media} markdown />;
-        break;
-      case 'text':
-        content = <TextRenderer media={media} />;
-        break;
-      default:
-        content = (
-          <Centered>
-            <FileActions media={media} reason={t('viewer.unsupported')} />
-          </Centered>
-        );
-    }
-  }
-
   return (
     <Root>
-      <GestureDetector gesture={swipeGesture}>
-        <ViewerStage>{content}</ViewerStage>
-      </GestureDetector>
-
       {controlsVisible ? (
-        <>
-          <TopControls pointerEvents="box-none">
-            <ItemCount>
-              <Text.S color={theme.colors.text.inverted}>
-                {index + 1} / {items.length}
-              </Text.S>
-            </ItemCount>
-            <ControlButtons>
-              <Button
-                variant="tertiary"
-                size="small"
-                style={controlStyle}
-                onPress={() => setInfoOpen(true)}
-                accessibilityLabel={t('viewer.info')}
-              >
-                <Icon.Info size={18} color={colors.text.inverted} aria-hidden />
+        <TopControls
+          style={
+            presentation === 'modal' ? { paddingTop: insets.top + Number.parseFloat(theme.spacing[200]) } : undefined
+          }
+        >
+          <NavigationLabel pointerEvents="none">
+            <Text.S color={theme.colors.text.inverted} numberOfLines={1} style={{ flex: 1 }}>
+              {title}
+            </Text.S>
+            <Text.Caption color={theme.colors.text.inverted}>
+              {index + 1} / {items.length}
+            </Text.Caption>
+          </NavigationLabel>
+          <ControlButtons>
+            <Button
+              variant="tertiary"
+              size="small"
+              onPress={() => setInfoOpen(true)}
+              accessibilityLabel={t('viewer.info')}
+              accessibilityState={{ expanded: infoOpen }}
+            >
+              <Icon.Info size={18} color={colors.text.inverted} aria-hidden />
+            </Button>
+            {onClose ? (
+              <Button variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('viewer.close')}>
+                <Icon.X size={18} color={colors.text.inverted} aria-hidden />
               </Button>
-              {presentation === 'modal' && onClose ? (
-                <Button
-                  variant="tertiary"
-                  size="small"
-                  style={controlStyle}
-                  onPress={onClose}
-                  accessibilityLabel={t('viewer.close')}
-                >
-                  <Icon.X size={18} color={colors.text.inverted} aria-hidden />
-                </Button>
-              ) : null}
-            </ControlButtons>
-          </TopControls>
+            ) : null}
+          </ControlButtons>
+        </TopControls>
+      ) : null}
 
+      <ViewerStage>
+        <ViewerPager
+          items={items}
+          index={index}
+          onIndexChange={onIndexChange}
+          onImagePress={toggleControls}
+          interactive={mobile && !infoOpen}
+          animated
+          imageActive={media?.kind === 'image' && !infoOpen}
+        />
+      </ViewerStage>
+
+      {controlsVisible && showSideNavigation ? (
+        <>
           <SideControl pointerEvents="box-none">
             <Button
               variant="tertiary"
               size="small"
-              style={[controlStyle, !hasPrevious && { opacity: 0.5 }]}
+              style={[!hasPrevious && { opacity: 0.5 }]}
               disabled={!hasPrevious}
               onPress={() => onIndexChange(index - 1)}
               accessibilityLabel={t('viewer.previous')}
@@ -677,7 +871,7 @@ function MediaViewerShell({
             <Button
               variant="tertiary"
               size="small"
-              style={[controlStyle, !hasNext && { opacity: 0.5 }]}
+              style={[!hasNext && { opacity: 0.5 }]}
               disabled={!hasNext}
               onPress={() => onIndexChange(index + 1)}
               accessibilityLabel={t('viewer.next')}
@@ -688,21 +882,19 @@ function MediaViewerShell({
         </>
       ) : null}
 
-      {infoOpen ? (
-        <MediaViewerInfo key={currentKey} source={source} onClose={() => setInfoOpen(false)} />
-      ) : null}
+      <SideDrawer
+        open={infoOpen}
+        side="right"
+        mode="overlay"
+        width={Math.min(width, 480)}
+        onClose={() => setInfoOpen(false)}
+        panel={<MediaViewerInfo key={currentKey} source={source} onClose={() => setInfoOpen(false)} />}
+      />
     </Root>
   );
 }
 
-export function MediaViewer({
-  items,
-  index,
-  onClose,
-  onIndexChange,
-  onTitleChange,
-  presentation = 'screen',
-}: MediaViewerProps) {
+export function MediaViewer({ items, index, onClose, onIndexChange, presentation = 'screen' }: MediaViewerProps) {
   const activeIndex = index !== null && index >= 0 && index < items.length ? index : null;
   if (activeIndex === null) return null;
 
@@ -712,14 +904,13 @@ export function MediaViewer({
       index={activeIndex}
       onIndexChange={onIndexChange}
       onClose={onClose}
-      onTitleChange={onTitleChange}
       presentation={presentation}
     />
   );
 
   return presentation === 'modal' ? (
     <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
-      {content}
+      <GestureHandlerRootView style={{ flex: 1 }}>{content}</GestureHandlerRootView>
     </Modal>
   ) : (
     content

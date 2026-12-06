@@ -1,10 +1,6 @@
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
-import {
-  getViewerFileKind,
-  type FileInfoResponse,
-  type MediaFileInfoResponse,
-} from '@repo/shared/common';
+import { getViewerFileKind, type FileInfoResponse, type MediaFileInfoResponse } from '@repo/shared/common';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -12,36 +8,11 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { type MediaViewerSource } from './MediaViewer.types';
 
-const Overlay = styled.View`
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 30;
-  align-items: center;
-  justify-content: center;
-  padding: ${theme.spacing[400]};
-  background-color: ${theme.colors.overlay};
-`;
-
-const Backdrop = styled.Pressable`
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-`;
-
 const Panel = styled.View`
+  flex: 1;
   width: 100%;
-  max-width: 512px;
-  max-height: 90%;
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
-  border-radius: ${theme.radius[200]};
-  border-width: ${theme.borderWeight[25]};
-  border-color: ${theme.colors.border.default};
   background-color: ${theme.colors.surface.default};
 `;
 
@@ -55,9 +26,9 @@ const Files = styled.View`
   gap: ${theme.spacing[200]};
 `;
 
-const FileOption = styled.Pressable<{ $selected: boolean }>`
-  flex-direction: row;
-  align-items: center;
+const FileOption = styled(Button)<{ $selected: boolean }>`
+  width: 100%;
+  justify-content: flex-start;
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
   border-radius: ${theme.radius[150]};
@@ -67,7 +38,7 @@ const FileOption = styled.Pressable<{ $selected: boolean }>`
 `;
 
 const DetailsScroll = styled.ScrollView`
-  flex-shrink: 1;
+  flex: 1;
 `;
 
 const Details = styled.View`
@@ -108,7 +79,12 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
   const server = allServers.find((item) => item.id === source.serverId);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const fileQuery = useQuery({
-    queryKey: ['file-info', source.serverId, source.kind === 'file' ? source.groupId : '', source.kind === 'file' ? source.fileUri : ''],
+    queryKey: [
+      'file-info',
+      source.serverId,
+      source.kind === 'file' ? source.groupId : '',
+      source.kind === 'file' ? source.fileUri : '',
+    ],
     queryFn: () =>
       server!.client.files.info({
         groupId: source.kind === 'file' ? source.groupId : '',
@@ -239,27 +215,29 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
   }
 
   return (
-    <Overlay>
-      <Backdrop onPress={onClose} accessibilityRole="button" accessibilityLabel={t('viewer.close')} />
-      <Panel>
-        <PanelHeader>
-          <Text.H3>{source.kind === 'file' ? t('files.infoModal.title') : t('gallery.info.title')}</Text.H3>
-          <Button variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('viewer.close')}>
-            <Icon.X size={18} color={colors.text.default} aria-hidden />
-          </Button>
-        </PanelHeader>
+    <Panel>
+      <PanelHeader>
+        <Text.H3>{source.kind === 'file' ? t('files.infoModal.title') : t('gallery.info.title')}</Text.H3>
+        <Button variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('viewer.close')}>
+          <Icon.X size={18} color={colors.text.default} aria-hidden />
+        </Button>
+      </PanelHeader>
 
-        {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loadingDetails')}</Text>}
-        {(isError || !server) && <Text color={theme.colors.text.danger}>{t('viewer.detailsUnavailable')}</Text>}
+      {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loadingDetails')}</Text>}
+      {(isError || !server) && <Text color={theme.colors.text.danger}>{t('viewer.detailsUnavailable')}</Text>}
 
-        {source.kind === 'media' && mediaFiles.length > 1 && (
-          <Files>
-            <Text.S color={theme.colors.text.secondary}>{t('gallery.info.files')}</Text.S>
-            {mediaFiles.map((file) => (
+      {source.kind === 'media' && mediaFiles.length > 1 && (
+        <Files>
+          <Text.S color={theme.colors.text.secondary}>{t('gallery.info.files')}</Text.S>
+          {mediaFiles.map((file) => {
+            const selected = file.id === selectedFile?.id;
+            return (
               <FileOption
                 key={file.id}
+                variant={selected ? 'secondary' : 'tertiary'}
                 onPress={() => setSelectedFileId(file.id)}
-                $selected={file.id === selectedFile?.id}
+                accessibilityState={{ selected }}
+                $selected={selected}
               >
                 <Text style={{ flex: 1 }} numberOfLines={1}>
                   {file.originalName}
@@ -269,20 +247,20 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
                 ) : null}
                 <Text.Caption color={theme.colors.text.secondary}>{fileSize(file.size)}</Text.Caption>
               </FileOption>
-            ))}
-          </Files>
-        )}
+            );
+          })}
+        </Files>
+      )}
 
-        {rows.length > 0 && (
-          <DetailsScroll>
-            <Details>
-              {rows.map((row) => (
-                <DetailRow key={row.label} label={row.label} value={row.value} />
-              ))}
-            </Details>
-          </DetailsScroll>
-        )}
-      </Panel>
-    </Overlay>
+      {rows.length > 0 && (
+        <DetailsScroll>
+          <Details>
+            {rows.map((row) => (
+              <DetailRow key={row.label} label={row.label} value={row.value} />
+            ))}
+          </Details>
+        </DetailsScroll>
+      )}
+    </Panel>
   );
 }
