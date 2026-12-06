@@ -12,7 +12,13 @@ export type ServerConnection = {
   type: ServerType;
   baseUrl: string;
   label: string;
-  disabled: boolean;
+  hidden: boolean;
+};
+
+type StoredServerConnection = Omit<ServerConnection, 'hidden'> & {
+  hidden?: boolean;
+  disabled?: boolean;
+  refreshToken?: string;
 };
 
 export type ServerConnectionWithClient = ServerConnection & {
@@ -37,16 +43,19 @@ type ServerContextType = {
   isLoading: boolean;
   restoreError?: Error;
   servers: ServerConnectionWithClient[];
+  filteredServers: ServerConnectionWithClient[];
   allServers: ServerConnectionWithClient[];
+  defaultServer?: ServerConnectionWithClient;
   loginAndSaveServer: (input: LoginAndSaveServerInput) => Promise<ServerConnectionWithClient>;
   loginAndSaveHomeServer: (email: string, password: string, baseUrl: string) => Promise<ServerConnectionWithClient>;
   adoptHomeAuthResponse: (response: AuthResponse, baseUrl: string) => Promise<ServerConnectionWithClient>;
   retryRestore: () => Promise<void>;
   removeServer: (serverId: string) => Promise<boolean>;
-  setServerEnabled: (serverId: string, enabled: boolean) => Promise<void>;
+  setServerVisible: (serverId: string, visible: boolean) => Promise<void>;
 };
 
 const SERVER_LIST_KEY = 'servers';
+const DEFAULT_SERVER_ID_KEY = 'defaultServerId';
 const refreshTokenStorageKey = (serverId: string) => `spacesilo-server-${serverId}-refresh-token`;
 
 export const ServerContext = createContext<ServerContextType | undefined>(undefined);
@@ -55,6 +64,9 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [restoreError, setRestoreError] = useState<Error>();
   const [allServers, setServers] = useState<ServerConnectionWithClient[]>([]);
+  const [storedDefaultServerId, setStoredDefaultServerId] = useState<string | null>(
+    () => storage.getSync(DEFAULT_SERVER_ID_KEY) || null
+  );
   const queryClient = useQueryClient();
   const storageWrites = useRef<Promise<void>>(Promise.resolve());
   const activeClients = useRef(new Map<string, CoreApiClient>());
@@ -68,12 +80,17 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     let changed = false;
     const tokenWrites: Promise<void>[] = [];
     const servers = parsed.map((item) => {
-      const server = { ...(item as ServerConnection & { refreshToken?: string }) };
-      if ('refreshToken' in server) {
-        if (server.refreshToken) tokenWrites.push(storage.set(refreshTokenStorageKey(server.id), server.refreshToken));
+      const stored = item as StoredServerConnection;
+      const { disabled, refreshToken, ...connection } = stored;
+      const server: ServerConnection = {
+        ...connection,
+        hidden: connection.hidden ?? Boolean(disabled),
+      };
+      if ('refreshToken' in stored) {
+        if (refreshToken) tokenWrites.push(storage.set(refreshTokenStorageKey(server.id), refreshToken));
         changed = true;
-        delete server.refreshToken;
       }
+      if ('disabled' in stored || stored.hidden === undefined) changed = true;
       return server;
     });
     if (tokenWrites.length) await Promise.all(tokenWrites);
@@ -165,7 +182,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
               type,
               label: label || existing?.label || canonicalBaseUrl,
               baseUrl: canonicalBaseUrl,
-              disabled: false,
+              hidden: false,
             };
             newServers.push(saved);
           }
@@ -333,14 +350,34 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     return true;
   };
 
-  const setServerEnabled = async (serverId: string, enabled: boolean) => {
+  const setServerVisible = async (serverId: string, visible: boolean) => {
     await updateServersInStorage((currentServers) =>
-      currentServers.map((item) => (item.id === serverId ? { ...item, disabled: !enabled } : item))
+      currentServers.map((item) => (item.id === serverId ? { ...item, hidden: !visible } : item))
     );
-    setServers((prev) => prev.map((item) => (item.id === serverId ? { ...item, disabled: !enabled } : item)));
+    setServers((prev) => prev.map((item) => (item.id === serverId ? { ...item, hidden: !visible } : item)));
   };
 
-  const servers = allServers.filter((s) => !s.disabled && s.client.status === 'logged_in');
+  const servers = allServers.filter((server) => server.client.status === ClientStatus.LOGGED_IN);
+  const defaultServer = servers.find((server) => server.id === storedDefaultServerId) ?? servers[0];
+  const defaultServerId = defaultServer?.id;
+  const storedDefaultServerExists = allServers.some((server) => server.id === storedDefaultServerId);
+  const filteredServers = servers.filter((server) => !server.hidden);
+
+  useEffect(() => {
+    if (
+      isLoading ||
+      !defaultServerId ||
+      defaultServerId === storedDefaultServerId ||
+      (storedDefaultServerId && storedDefaultServerExists)
+    ) {
+      return;
+    }
+
+    storage
+      .set(DEFAULT_SERVER_ID_KEY, defaultServerId)
+      .then(() => setStoredDefaultServerId(defaultServerId))
+      .catch((error) => console.error('Failed to save default server', error));
+  }, [defaultServerId, isLoading, storedDefaultServerExists, storedDefaultServerId]);
 
   return (
     <ServerContext.Provider
@@ -348,13 +385,15 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
         isLoading,
         restoreError,
         servers,
+        filteredServers,
         allServers,
+        defaultServer,
         loginAndSaveServer,
         loginAndSaveHomeServer,
         adoptHomeAuthResponse,
         retryRestore,
         removeServer,
-        setServerEnabled,
+        setServerVisible,
       }}
     >
       {children}

@@ -29,7 +29,7 @@ const compareNotes = (left: NoteListItem, right: NoteListItem) => {
 };
 
 export const useNoteList = () => {
-  const { servers } = useServerContext();
+  const { filteredServers } = useServerContext();
 
   const {
     data,
@@ -37,7 +37,7 @@ export const useNoteList = () => {
     errors: noteErrors,
   } = useServerQueries({
     resource: 'notes',
-    servers,
+    servers: filteredServers,
     queryFn: (server) => server.client.notes.findAll(),
   });
 

@@ -13,8 +13,10 @@ import { Checkbox, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/s
 import { type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { ServerErrors } from './ServerErrors';
+import { ServerBadge } from './ServerBadge';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
+import { useServerContext } from '@/providers/ServerProvider';
 
 const Toolbar = styled.View`
   flex-direction: row;
@@ -128,12 +130,12 @@ const SelectionToggle = ({ checked, onPress, label }: SelectionToggleProps) => (
 export const FileList = () => {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const { servers } = useServerContext();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const {
     comparator,
     currentPath,
     groups,
-    includedGroups,
     items,
     handleClearSelection,
     handleItemClick,
@@ -174,7 +176,7 @@ export const FileList = () => {
         />
         <FileSortDropdown handleSort={handleSort} comparator={comparator} />
         <FileFilterDropdown />
-        <FileAddDropdown currentPath={currentPath} disabled={!includedGroups.some(canEditGroup)} />
+        <FileAddDropdown currentPath={currentPath} disabled={servers.length === 0} />
       </Toolbar>
       <List keyboardShouldPersistTaps="handled">
         <ListContent>
@@ -182,10 +184,11 @@ export const FileList = () => {
           {items.length === 0 && !isLoading && <EmptyState bordered={false} description={t('files.empty')} />}
           {items.map((item) => {
             const itemKey = `${item.serverId}:${item.groupId}:${item.uri}`;
-            const isSelected = selectedItems.find((i) => i.uri === item.uri);
-            const itemGroup = groups.find(
-              (group) => group.serverId === item.serverId && group.id === item.groupId
+            const isSelected = selectedItems.some(
+              (selected) =>
+                selected.serverId === item.serverId && selected.groupId === item.groupId && selected.uri === item.uri
             );
+            const itemGroup = groups.find((group) => group.serverId === item.serverId && group.id === item.groupId);
             return (
               <FileEntry key={itemKey} $selected={!!isSelected} $menuOpen={openMenu === itemKey}>
                 <FileTarget onPress={() => handleItemClick(item)} onLongPress={() => handleSelectItem(item)}>
@@ -205,6 +208,7 @@ export const FileList = () => {
                     <Metadata>
                       {!item.isDirectory && <Text.S color={theme.colors.text.secondary}>{fileSize(item.size)},</Text.S>}
                       <Text.S color={theme.colors.text.secondary}>{getItemTime(item.modificationTime)}</Text.S>
+                      <ServerBadge serverId={item.serverId} />
                     </Metadata>
                   </FileDetails>
                 </FileTarget>

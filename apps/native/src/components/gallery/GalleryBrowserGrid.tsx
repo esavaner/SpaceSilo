@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { AppState, Platform, View, type ScrollView } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
+import { ServerBadge } from '@/components/ServerBadge';
 
 const TileCell = styled.View`
   padding: ${theme.spacing[100]};
@@ -13,6 +14,15 @@ const TileCell = styled.View`
 
 const TileFrame = styled.View`
   position: relative;
+`;
+
+const ServerBadgeOverlay = styled.View`
+  position: absolute;
+  top: ${theme.spacing[1200]};
+  left: ${theme.spacing[200]};
+  right: ${theme.spacing[200]};
+  z-index: ${theme.zIndex.base};
+  align-items: center;
 `;
 
 const Tile = styled.Pressable<{ $album: boolean; $selected: boolean }>`
@@ -396,6 +406,10 @@ const GalleryTile = memo(function GalleryTile({
                 )}
               </EmptyTile>
             )}
+
+            <ServerBadgeOverlay pointerEvents="none">
+              <ServerBadge serverId={item.serverId} label={item.label} />
+            </ServerBadgeOverlay>
 
             {item.type === 'photo' && (item.sidecarCount ?? 0) > 0 ? (
               <AttachmentBadge>

@@ -13,6 +13,7 @@ import { Search } from '@/components/search';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
 import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { canEditGroup } from '@/hooks/useGroupList';
+import { ServerBadge } from '@/components/ServerBadge';
 
 const HeadingRow = styled.View`
   flex-direction: row;
@@ -69,8 +70,15 @@ export default function FilesPage() {
   const { width } = useWindowDimensions();
   const { clearSearch, query, results, searchFiles } = useFileSearch();
 
-  const { currentPath, groups, handlePathClick, handleClearSelection, hasSelectedItems, selectedItems, setInitialPath } =
-    useFilesContext();
+  const {
+    currentPath,
+    groups,
+    handlePathClick,
+    handleClearSelection,
+    hasSelectedItems,
+    selectedItems,
+    setInitialPath,
+  } = useFilesContext();
   const canEditSelection =
     selectedItems.length > 0 &&
     selectedItems.every((item) => {
@@ -108,6 +116,7 @@ export default function FilesPage() {
         <Text.S color={theme.colors.text.secondary} numberOfLines={1}>
           /{file.uri}
         </Text.S>
+        <ServerBadge serverId={file.serverId} />
       </SearchResultDetails>
     </SearchResult>
   ));

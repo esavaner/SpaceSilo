@@ -25,7 +25,9 @@ export default function LoginScreen() {
       router.replace('/');
     },
     onError: (error) =>
-      toast.error(error instanceof ApiError ? tApiErr(t, error, 'onboarding.errors.generic') : t('onboarding.errors.generic')),
+      toast.error(
+        error instanceof ApiError ? tApiErr(t, error, 'onboarding.errors.generic') : t('onboarding.errors.generic')
+      ),
   });
 
   if (home === undefined) return null;
@@ -34,7 +36,7 @@ export default function LoginScreen() {
     (server) => server.type === ServerType.CORE && isSameOrigin(server.baseUrl, home.baseUrl)
   );
   const connectionFailed =
-    Boolean(restoreError) || allServers.some((server) => !server.disabled && server.client.status === ClientStatus.ERROR);
+    Boolean(restoreError) || allServers.some((server) => !server.hidden && server.client.status === ClientStatus.ERROR);
   if (connectionFailed) {
     const retry = async () => {
       setIsRetrying(true);

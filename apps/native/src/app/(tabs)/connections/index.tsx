@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import { Controller, useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
-import { Button, EmptyState, Input, Switch, Text, theme } from '@repo/shared/native';
+import { Button, EmptyState, Input, Text, theme } from '@repo/shared/native';
 import * as yup from 'yup';
 
 const providerMeta = {
@@ -161,7 +161,7 @@ const ServerActions = styled.View`
 export default function ConnectionsPage() {
   const { t } = useTranslation();
   const validators = useValidators();
-  const { allServers, loginAndSaveServer, removeServer, setServerEnabled } = useServerContext();
+  const { allServers, loginAndSaveServer, removeServer } = useServerContext();
   const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null);
   const [isSavingCoreNas, setIsSavingCoreNas] = useState(false);
   const [busyServerId, setBusyServerId] = useState<string | null>(null);
@@ -220,15 +220,6 @@ export default function ConnectionsPage() {
       if (await removeServer(serverId)) toast.info(t('connections.messages.removed'));
     } catch {
       toast.error(t('connections.messages.removeFailed'));
-    } finally {
-      setBusyServerId(null);
-    }
-  };
-
-  const onToggleCoreServer = async (serverId: string, enabled: boolean) => {
-    setBusyServerId(serverId);
-    try {
-      await setServerEnabled(serverId, enabled);
     } finally {
       setBusyServerId(null);
     }
@@ -399,12 +390,6 @@ export default function ConnectionsPage() {
                   >
                     {t(signedOut ? 'connections.actions.relogin' : 'common.actions.details')}
                   </Button>
-                  <Switch
-                    label={server.disabled ? t('connections.status.disabled') : t('connections.status.enabled')}
-                    checked={!server.disabled}
-                    disabled={busyServerId === server.id}
-                    onValueChange={(enabled) => void onToggleCoreServer(server.id, enabled)}
-                  />
                   <Button
                     variant="destructive"
                     onPress={() => onRemoveCoreServer(server.id)}

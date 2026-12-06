@@ -34,9 +34,11 @@ export const compareGalleryItems = (
  * A failed server is dropped from the watermark so it never blocks the others.
  */
 export const useGalleryFeed = ({
+  enabled = true,
   servers,
   getRequest,
 }: {
+  enabled?: boolean;
   servers: ServerConnectionWithClient[];
   getRequest: (server: ServerConnectionWithClient) => GalleryFeedRequest;
 }) => {
@@ -55,6 +57,7 @@ export const useGalleryFeed = ({
       queryKey: ['gallery', server.id, request, page],
       queryFn: () =>
         server.client.gallery.findAll({ ...request, skip: page * GALLERY_PAGE_SIZE, take: GALLERY_PAGE_SIZE }),
+      enabled,
     })),
   });
 
@@ -112,7 +115,7 @@ export const useGalleryFeed = ({
   const isFetching = feeds.some((feed) => feed.isFetching);
   const needsMore = hasMore && items.length < state.targetCount;
   const nextServerId =
-    needsMore && !isFetching && !isBlockedByPending
+    enabled && needsMore && !isFetching && !isBlockedByPending
       ? blockers.find((feed) => feed.items[feed.items.length - 1] === watermark)?.server.id
       : undefined;
 

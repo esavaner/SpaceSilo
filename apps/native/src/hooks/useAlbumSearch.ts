@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { type AlbumSearchResponse } from '@repo/shared/common';
-import { useServerContext } from '@/providers/ServerProvider';
+import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
 import { useServerQueries } from './useServerQueries';
 
 export type AlbumSearchItem = AlbumSearchResponse & {
@@ -8,8 +8,14 @@ export type AlbumSearchItem = AlbumSearchResponse & {
   label: string;
 };
 
-export const useAlbumSearch = () => {
-  const { servers } = useServerContext();
+export const useAlbumSearch = ({
+  enabled = true,
+  serverScope,
+}: {
+  enabled?: boolean;
+  serverScope?: ServerConnectionWithClient[];
+} = {}) => {
+  const { filteredServers } = useServerContext();
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const normalizedInput = input.trim();
@@ -26,11 +32,11 @@ export const useAlbumSearch = () => {
 
   const { data } = useServerQueries({
     resource: 'album-search',
-    servers,
+    servers: serverScope ?? filteredServers,
     params: () => [query],
     queryFn: async (server) =>
       (await server.client.album.search(query)).map((album) => ({ ...album, label: server.label })),
-    enabled: Boolean(query),
+    enabled: enabled && Boolean(query),
   });
 
   return {

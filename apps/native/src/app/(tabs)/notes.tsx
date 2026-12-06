@@ -7,21 +7,12 @@ import { NoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
 import { ServerErrors } from '@/components/ServerErrors';
+import { ItemBadge, ServerBadge } from '@/components/ServerBadge';
 import { canAdminGroup, canEditGroup, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useTranslation } from 'react-i18next';
-import {
-  Button,
-  EmptyState,
-  Icon,
-  Input,
-  Skeleton,
-  Text,
-  theme,
-  useModal,
-  useThemeColors,
-} from '@repo/shared/native';
+import { Button, EmptyState, Icon, Input, Skeleton, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 
 const FiltersPanel = styled.View`
   gap: ${theme.spacing[300]};
@@ -75,13 +66,6 @@ const TitleRow = styled.View`
   gap: ${theme.spacing[200]};
 `;
 
-const NoteTag = styled.View`
-  padding: ${theme.spacing[100]} ${theme.spacing[200]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
-  border-radius: ${theme.radius.full};
-  background-color: ${theme.colors.surface.weak};
-`;
-
 const NoteActions = styled.View`
   gap: ${theme.spacing[200]};
 `;
@@ -133,7 +117,6 @@ export default function NotesPage() {
   const { allServers, servers } = useServerContext();
   const { notes, isNotesLoading, noteErrors } = useNoteList();
   const { groups, groupErrors, includedGroups, isGroupsLoading, handleToggleIncludedGroup } = useGroupList();
-  const writableGroups = groups.filter(canEditGroup);
   const serverErrors = [
     ...groupErrors,
     ...noteErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
@@ -174,12 +157,7 @@ export default function NotesPage() {
   });
 
   const openCreateModal = () => {
-    openModal(
-      <NoteEditorModal
-        groups={groups}
-        serverLabels={Object.fromEntries(allServers.map((server) => [server.id, server.label]))}
-      />
-    );
+    openModal(<NoteEditorModal groups={groups} />);
   };
 
   const openDetailsModal = (note: NoteListItem) => {
@@ -218,7 +196,7 @@ export default function NotesPage() {
                 : `${visibleNotes.length} ${t('common.nouns.notes')} ${t('common.labels.inView')}`}
             </Text.S>
           </BaseLayoutHeading>
-          <Button onPress={openCreateModal} disabled={writableGroups.length === 0}>
+          <Button onPress={openCreateModal} disabled={servers.length === 0}>
             <Icon.Plus size={18} color={colors.text.inverted} />
             <Text.S color={colors.text.inverted}>{t('notes.actions.create')}</Text.S>
           </Button>
@@ -273,11 +251,7 @@ export default function NotesPage() {
           description={query.trim() ? t('notes.empty.noMatchesDescription') : t('notes.empty.noneDescription')}
           action={
             !query.trim() ? (
-              <Button
-                onPress={openCreateModal}
-                disabled={writableGroups.length === 0}
-                style={{ alignSelf: 'flex-start' }}
-              >
+              <Button onPress={openCreateModal} disabled={servers.length === 0} style={{ alignSelf: 'flex-start' }}>
                 <Icon.Plus size={18} color={colors.text.inverted} />
                 <Text.S color={colors.text.inverted}>{t('notes.actions.createFirst')}</Text.S>
               </Button>
@@ -288,7 +262,6 @@ export default function NotesPage() {
         <NotesGrid>
           {visibleNotes.map((note) => {
             const group = groupLookup.get(getGroupLookupKey(note));
-            const serverLabel = serverLookup.get(note.serverId)?.label ?? t('common.messages.connectedServer');
             const canEdit = Boolean(group && canEditGroup(group));
             const canDelete = Boolean(group && canAdminGroup(group));
 
@@ -303,19 +276,9 @@ export default function NotesPage() {
                     <NoteDetails>
                       <TitleRow>
                         <Text.L weight={700}>{getNoteTitle(note, t('notes.details.untitled'))}</Text.L>
-                        <NoteTag>
-                          <Text.Caption color={colors.text.secondary}>
-                            {group?.name ?? t('common.messages.unknownGroup')}
-                          </Text.Caption>
-                        </NoteTag>
-                        <NoteTag>
-                          <Text.Caption color={colors.text.secondary}>{serverLabel}</Text.Caption>
-                        </NoteTag>
-                        {note.pinned ? (
-                          <NoteTag>
-                            <Text.Caption color={colors.text.brand}>{t('notes.badges.pinned')}</Text.Caption>
-                          </NoteTag>
-                        ) : null}
+                        <ItemBadge label={group?.name ?? t('common.messages.unknownGroup')} />
+                        <ServerBadge serverId={note.serverId} />
+                        {note.pinned ? <ItemBadge label={t('notes.badges.pinned')} brand /> : null}
                       </TitleRow>
 
                       <Text.S color={colors.text.secondary} numberOfLines={3}>

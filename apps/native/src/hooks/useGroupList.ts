@@ -1,4 +1,4 @@
-import { useServerContext } from '@/providers/ServerProvider';
+import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
 import { GroupAccessLevel, type GroupResponse, type UserResponse } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useServerQueries } from './useServerQueries';
@@ -23,9 +23,23 @@ export const canEditGroup = (group: Pick<GroupListItem, 'access'>) => group.acce
 export const canAdminGroup = (group: Pick<GroupListItem, 'access'>) =>
   group.access === GroupAccessLevel.admin || group.access === 'owner';
 
-export const useGroupList = () => {
-  const { servers } = useServerContext();
+type UseGroupListOptions = {
+  enabled?: boolean;
+  serverId?: string;
+  serverScope?: ServerConnectionWithClient[];
+  includeAllServers?: boolean;
+};
+
+export const useGroupList = ({
+  enabled = true,
+  serverId,
+  serverScope,
+  includeAllServers = false,
+}: UseGroupListOptions = {}) => {
+  const { servers, filteredServers } = useServerContext();
   const [excludedGroupKeys, setExcludedGroupKeys] = useState<string[]>([]);
+  const availableServers = serverScope ?? (includeAllServers ? servers : filteredServers);
+  const queryServers = serverId ? availableServers.filter((server) => server.id === serverId) : availableServers;
 
   const {
     data: groupList,
@@ -33,7 +47,8 @@ export const useGroupList = () => {
     errors: groupErrors,
   } = useServerQueries({
     resource: 'groups',
-    servers,
+    servers: queryServers,
+    enabled,
     queryFn: async (server) => {
       const account = server.client.account;
       const groups =

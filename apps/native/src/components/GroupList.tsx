@@ -6,6 +6,7 @@ import { GroupOptionsDropdown } from './dropdowns/GroupOptions.dropdown';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
+import { ItemBadge, ServerBadge } from './ServerBadge';
 
 type Props = {
   groups?: GroupListItem[];
@@ -69,14 +70,6 @@ const Badges = styled.View`
   gap: ${theme.spacing[200]};
 `;
 
-const Badge = styled.View<{ $accent?: boolean }>`
-  padding: ${theme.spacing[100]} ${theme.spacing[200]};
-  border: ${theme.borderWeight[25]} solid
-    ${({ $accent }) => ($accent ? theme.colors.border.primary.default : theme.colors.border.default)};
-  border-radius: ${theme.radius.full};
-  background-color: ${({ $accent }) => ($accent ? theme.colors.surface.stronger : theme.colors.surface.weak)};
-`;
-
 const CardFooter = styled.View`
   flex-direction: row;
   justify-content: space-between;
@@ -90,12 +83,6 @@ const ColorSwatch = styled.View<{ $color?: string }>`
   border-radius: ${theme.radius.full};
   background-color: ${({ $color }) => $color ?? 'transparent'};
 `;
-
-const GroupBadge = ({ label, accent = false }: { label: string; accent?: boolean }) => (
-  <Badge $accent={accent}>
-    <Text.Caption color={accent ? theme.colors.text.brand : theme.colors.text.secondary}>{label}</Text.Caption>
-  </Badge>
-);
 
 export const GroupList = ({ groups, emptyText, scrollable = true, viewerIds = [] }: Props) => {
   const { t } = useTranslation();
@@ -134,13 +121,14 @@ export const GroupList = ({ groups, emptyText, scrollable = true, viewerIds = []
                     <Avatar alt={group.name} color={group.color ?? undefined} />
                     <CardHeading>
                       <Text.L style={{ flexShrink: 1 }}>{group.name}</Text.L>
-                      {isOwnedByViewer && <GroupBadge label={t('groups.badges.owned')} accent />}
+                      {isOwnedByViewer && <ItemBadge label={t('groups.badges.owned')} accent />}
                     </CardHeading>
                   </Row>
                   <Badges>
-                    <GroupBadge label={formatCount(group.members?.length ?? 0, 'member')} />
-                    <GroupBadge label={formatCount(group.albumIds?.length ?? 0, 'album')} />
-                    <GroupBadge label={formatCount(group.photoIds?.length ?? 0, 'photo')} />
+                    <ServerBadge serverId={group.serverId} />
+                    <ItemBadge label={formatCount(group.members?.length ?? 0, 'member')} />
+                    <ItemBadge label={formatCount(group.albumIds?.length ?? 0, 'album')} />
+                    <ItemBadge label={formatCount(group.photoIds?.length ?? 0, 'photo')} />
                   </Badges>
                   <CardFooter>
                     <ColorSwatch $color={group.color ?? undefined} />

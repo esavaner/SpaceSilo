@@ -1,4 +1,4 @@
-import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
+import { canEditGroup, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
 import ColorPicker, { HueSlider, Panel1, Preview } from 'reanimated-color-picker';
@@ -20,6 +20,8 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import styled from 'styled-components/native';
+import { useServerContext } from '@/providers/ServerProvider';
+import { ServerErrors } from '@/components/ServerErrors';
 
 const Field = styled.View`
   gap: ${theme.spacing[200]};
@@ -55,16 +57,28 @@ const PickerRow = styled.View`
 type NoteEditorModalProps = {
   groups: GroupListItem[];
   note?: NoteListItem;
-  serverLabels?: Record<string, string>;
 };
 
-export const NoteEditorModal = ({ groups, note, serverLabels = {} }: NoteEditorModalProps) => {
+const getGroupKey = (group: Pick<GroupListItem, 'id' | 'serverId'>) => `${group.serverId}:${group.id}`;
+
+export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const { servers, defaultServer } = useServerContext();
+  const isEditing = Boolean(note);
+  const {
+    groups: queriedGroups,
+    groupErrors,
+    isGroupsLoading,
+  } = useGroupList({
+    serverId: note?.serverId,
+    includeAllServers: !note,
+  });
+  const editorGroups = note ? groups : queriedGroups;
   const availableGroups = [
     ...(note
-      ? groups.filter((group) => group.serverId === note.serverId && canEditGroup(group))
-      : groups.filter(canEditGroup)),
+      ? editorGroups.filter((group) => group.serverId === note.serverId && canEditGroup(group))
+      : editorGroups.filter(canEditGroup)),
   ].sort((left, right) => {
     const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
 
@@ -74,29 +88,36 @@ export const NoteEditorModal = ({ groups, note, serverLabels = {} }: NoteEditorM
 
     return left.name.localeCompare(right.name);
   });
-  const preferredCreateGroup = availableGroups.find((group) => group.personal) ?? availableGroups[0] ?? null;
-  const initialGroupId = note?.groupId ?? preferredCreateGroup?.id ?? '';
+  const [requestedServerId, setRequestedServerId] = useState(
+    note?.serverId ?? defaultServer?.id ?? servers[0]?.id ?? ''
+  );
+  const selectedServerId = isEditing
+    ? (note?.serverId ?? '')
+    : servers.some((server) => server.id === requestedServerId)
+      ? requestedServerId
+      : (defaultServer?.id ?? servers[0]?.id ?? '');
+  const serverGroups = availableGroups.filter((group) => group.serverId === selectedServerId);
+  const preferredCreateGroup = serverGroups.find((group) => group.personal) ?? serverGroups[0] ?? null;
+  const initialGroupKey = note
+    ? getGroupKey({ id: note.groupId, serverId: note.serverId })
+    : preferredCreateGroup
+      ? getGroupKey(preferredCreateGroup)
+      : '';
   const [title, setTitle] = useState(note?.title ?? '');
   const [content, setContent] = useState(note?.content ?? '');
   const [pinned, setPinned] = useState(note?.pinned ?? false);
   const [color, setColor] = useState(note?.color ?? '');
-  const [selectedGroupId, setSelectedGroupId] = useState(initialGroupId);
+  const [requestedGroupKey, setRequestedGroupKey] = useState(initialGroupKey);
   const { createNote, updateNote, isPending } = useNoteActions();
   const { closeModal } = useModal();
 
-  const selectedGroup = availableGroups.find((group) => group.id === selectedGroupId) ?? null;
-  const isEditing = Boolean(note);
-  const hasMultipleServers = new Set(availableGroups.map((group) => group.serverId)).size > 1;
+  const selectedGroup = serverGroups.find((group) => getGroupKey(group) === requestedGroupKey) ?? preferredCreateGroup;
 
   const getGroupLabel = (group: GroupListItem) => {
     const parts = [group.name];
 
     if (group.personal) {
       parts.push(t('common.labels.personal'));
-    }
-
-    if (hasMultipleServers) {
-      parts.push(serverLabels[group.serverId] ?? group.serverId);
     }
 
     return parts.join(' · ');
@@ -146,6 +167,7 @@ export const NoteEditorModal = ({ groups, note, serverLabels = {} }: NoteEditorM
     >
       <ModalTitle>{isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}</ModalTitle>
       <Description>{isEditing ? t('notes.editor.descriptionEdit') : t('notes.editor.descriptionCreate')}</Description>
+      {!isEditing ? <ServerErrors errors={groupErrors} /> : null}
 
       <Field>
         <Input
@@ -158,18 +180,29 @@ export const NoteEditorModal = ({ groups, note, serverLabels = {} }: NoteEditorM
       </Field>
 
       <Field>
-        {availableGroups.length === 0 ? (
+        {!isEditing && servers.length > 1 ? (
+          <Select
+            label={t('common.labels.server')}
+            closeLabel={t('common.actions.close')}
+            options={servers.map((server) => ({ value: server.id, label: server.label }))}
+            value={selectedServerId}
+            onValueChange={setRequestedServerId}
+          />
+        ) : null}
+        {serverGroups.length === 0 ? (
           <NoGroups>
-            <Description>{t('notes.editor.noAccessibleGroups')}</Description>
+            <Description>
+              {!isEditing && isGroupsLoading ? t('common.status.loading') : t('notes.editor.noAccessibleGroups')}
+            </Description>
           </NoGroups>
         ) : (
           <Select
             label={t('common.labels.belongsTo')}
             placeholder={t('notes.editor.selectGroup')}
             closeLabel={t('common.actions.close')}
-            options={availableGroups.map((group) => ({ value: group.id, label: getGroupLabel(group) }))}
-            value={selectedGroup?.id}
-            onValueChange={setSelectedGroupId}
+            options={serverGroups.map((group) => ({ value: getGroupKey(group), label: getGroupLabel(group) }))}
+            value={selectedGroup ? getGroupKey(selectedGroup) : ''}
+            onValueChange={setRequestedGroupKey}
           />
         )}
       </Field>

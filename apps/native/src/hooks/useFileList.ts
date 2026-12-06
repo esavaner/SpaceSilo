@@ -1,5 +1,5 @@
 import { compareAsc } from 'date-fns';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGroupList } from './useGroupList';
 import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -9,6 +9,7 @@ type Props = {
   onPathChange?: (path: string) => void;
   onFileSelect?: (fileUri: string, groupId: string, serverId: string) => void;
   path?: string;
+  serverId?: string;
 };
 
 export type SortBy = 'name' | 'size' | 'date' | 'type';
@@ -34,8 +35,10 @@ const comparators: Record<SortBy, (a: FileListItem, b: FileListItem) => number> 
   },
 };
 
-export const useFileList = ({ onPathChange, onFileSelect, path = '' }: Props) => {
-  const { servers } = useServerContext();
+export const useFileList = ({ onPathChange, onFileSelect, path = '', serverId }: Props) => {
+  const { servers, filteredServers } = useServerContext();
+  const queryServers = serverId ? servers.filter((server) => server.id === serverId) : filteredServers;
+  const visibleServerIds = queryServers.map((server) => server.id).join('|');
   const {
     groups,
     groupErrors,
@@ -45,10 +48,14 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '' }: Props) =>
     includedGroups,
     isGroupIncluded,
     isGroupsLoading,
-  } = useGroupList();
+  } = useGroupList({ serverId });
   const [currentPath, setCurrentPath] = useState(path);
   const [selectedItems, setSelectedItems] = useState<FileListItem[]>([]);
   const [comparator, setComparator] = useState<Comparator>({ sort: 'name', order: 1 });
+
+  useEffect(() => {
+    setSelectedItems([]);
+  }, [visibleServerIds]);
 
   const getItemKey = (item: Pick<FileListItem, 'uri' | 'groupId' | 'serverId'>) =>
     `${item.serverId}:${item.groupId}:${item.uri}`;
@@ -64,7 +71,7 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '' }: Props) =>
     errors: fileErrors,
   } = useServerQueries({
     resource: 'files',
-    servers,
+    servers: queryServers,
     params: (server) => [currentPath, groupIdsByServer.get(server.id) ?? []],
     queryFn: (server) =>
       server.client.files.findAll({

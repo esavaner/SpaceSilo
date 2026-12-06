@@ -1,8 +1,10 @@
-import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
+import { canEditGroup, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
 import { Button, Modal, ModalButtons, ModalTitle, Select, Text, theme, useModal } from '@repo/shared/native';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
+import { useServerContext } from '@/providers/ServerProvider';
+import { ServerErrors } from '@/components/ServerErrors';
 
 const Description = styled(Text.S)`
   color: ${theme.colors.text.secondary};
@@ -11,34 +13,30 @@ const Description = styled(Text.S)`
 const getGroupKey = (group: Pick<GroupListItem, 'id' | 'serverId'>) => `${group.serverId}:${group.id}`;
 
 type GalleryUploadModalProps = {
-  groups: GroupListItem[];
-  serverLabels: Record<string, string>;
   onSelect: (group: GroupListItem) => void;
 };
 
-export const GalleryUploadModal = ({ groups, serverLabels, onSelect }: GalleryUploadModalProps) => {
+export const GalleryUploadModal = ({ onSelect }: GalleryUploadModalProps) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
+  const { servers, defaultServer } = useServerContext();
+  const { groups, groupErrors, isGroupsLoading } = useGroupList({ includeAllServers: true });
   const writableGroups = [...groups].filter(canEditGroup).sort((left, right) => {
     const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
     return personalDifference || left.name.localeCompare(right.name);
   });
-  const [selectedGroupKey, setSelectedGroupKey] = useState(() =>
-    writableGroups[0] ? getGroupKey(writableGroups[0]) : ''
-  );
-  const selectedGroup = writableGroups.find((group) => getGroupKey(group) === selectedGroupKey);
+  const [requestedServerId, setRequestedServerId] = useState(defaultServer?.id ?? servers[0]?.id ?? '');
+  const selectedServerId = servers.some((server) => server.id === requestedServerId)
+    ? requestedServerId
+    : (defaultServer?.id ?? servers[0]?.id ?? '');
+  const serverGroups = writableGroups.filter((group) => group.serverId === selectedServerId);
+  const [requestedGroupKey, setRequestedGroupKey] = useState('');
+  const preferredGroup = serverGroups.find((group) => group.personal) ?? serverGroups[0] ?? null;
+  const selectedGroup = serverGroups.find((group) => getGroupKey(group) === requestedGroupKey) ?? preferredGroup;
 
-  useEffect(() => {
-    if (!writableGroups.some((group) => getGroupKey(group) === selectedGroupKey)) {
-      setSelectedGroupKey(writableGroups[0] ? getGroupKey(writableGroups[0]) : '');
-    }
-  }, [selectedGroupKey, writableGroups]);
-
-  const hasMultipleServers = new Set(writableGroups.map((group) => group.serverId)).size > 1;
   const getGroupLabel = (group: GroupListItem) => {
     const parts = [group.name];
     if (group.personal) parts.push(t('common.labels.personal'));
-    if (hasMultipleServers) parts.push(serverLabels[group.serverId] ?? group.serverId);
     return parts.join(' · ');
   };
 
@@ -52,21 +50,34 @@ export const GalleryUploadModal = ({ groups, serverLabels, onSelect }: GalleryUp
     <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('gallery.uploadModal.title')}>
       <ModalTitle>{t('gallery.uploadModal.title')}</ModalTitle>
       <Description>{t('gallery.uploadModal.description')}</Description>
+      <ServerErrors errors={groupErrors} />
 
-      {writableGroups.length ? (
+      {servers.length > 1 ? (
+        <Select
+          label={t('common.labels.server')}
+          closeLabel={t('common.actions.close')}
+          options={servers.map((server) => ({ value: server.id, label: server.label }))}
+          value={selectedServerId}
+          onValueChange={setRequestedServerId}
+        />
+      ) : null}
+
+      {serverGroups.length ? (
         <Select
           label={t('common.labels.belongsTo')}
           placeholder={t('gallery.uploadModal.selectGroup')}
           closeLabel={t('common.actions.close')}
-          options={writableGroups.map((group) => ({
+          options={serverGroups.map((group) => ({
             value: getGroupKey(group),
             label: getGroupLabel(group),
           }))}
-          value={selectedGroupKey}
-          onValueChange={setSelectedGroupKey}
+          value={selectedGroup ? getGroupKey(selectedGroup) : ''}
+          onValueChange={setRequestedGroupKey}
         />
       ) : (
-        <Description>{t('gallery.uploadModal.noWritableGroups')}</Description>
+        <Description>
+          {isGroupsLoading ? t('common.status.loading') : t('gallery.uploadModal.noWritableGroups')}
+        </Description>
       )}
 
       <ModalButtons>

@@ -7,11 +7,11 @@ export type PendingGroupInvite = GroupInviteResponse & {
 };
 
 export const useGroupInvites = () => {
-  const { servers } = useServerContext();
+  const { filteredServers } = useServerContext();
 
   return useServerQueries<GroupInviteResponse>({
     resource: 'groupInvites',
-    servers,
+    servers: filteredServers,
     queryFn: (server) => server.client.groups.findInvites(),
   });
 };

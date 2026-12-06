@@ -246,11 +246,11 @@ export default function BackupsPage() {
   const colors = useThemeColors();
   const { width } = useWindowDimensions();
   const queryClient = useQueryClient();
-  const { servers } = useServerContext();
-  const adminServers = servers.filter(
+  const { filteredServers } = useServerContext();
+  const adminServers = filteredServers.filter(
     (server) => server.type === ServerType.CORE && server.client.account?.role === 'admin'
   );
-  const nonAdminServers = servers.filter(
+  const nonAdminServers = filteredServers.filter(
     (server) => server.type === ServerType.CORE && server.client.account?.role !== 'admin'
   );
 

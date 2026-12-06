@@ -16,6 +16,7 @@ import {
 } from '@repo/shared/native';
 import { FileListItem } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
+import { useServerContext } from '@/providers/ServerProvider';
 
 type Props = {
   path?: string;
@@ -41,14 +42,34 @@ const FolderTarget = styled.Pressable`
   }
 `;
 
+const ScopeNotice = styled.View`
+  flex-direction: row;
+  align-items: flex-start;
+  gap: ${theme.spacing[200]};
+  padding: ${theme.spacing[300]};
+  border-radius: ${theme.radius[200]};
+  background-color: ${theme.colors.surface.medium};
+`;
+
 export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const colors = useThemeColors();
-  const { currentPath, groups, handleItemClick, handlePathClick, items } = useFileList({ path });
+  const { allServers } = useServerContext();
+  const selectedServerIds = new Set(selectedItems.map((item) => item.serverId));
+  const sourceServerId = selectedItems[0]?.serverId;
+  const hasSingleSourceServer = selectedServerIds.size === 1;
+  const sourceServer = allServers.find((server) => server.id === sourceServerId);
+  const { currentPath, groups, handleItemClick, handlePathClick, items } = useFileList({
+    path,
+    serverId: sourceServerId,
+  });
   const { copy, move, isPending } = useFileActions();
-  const directoryItems = items.filter((item) => item.isDirectory);
+  const directoryItems = hasSingleSourceServer
+    ? items.filter((item) => item.isDirectory && item.serverId === sourceServerId)
+    : [];
   const canEditSelection =
+    hasSingleSourceServer &&
     selectedItems.length > 0 &&
     selectedItems.every((item) => {
       const group = groups.find((candidate) => candidate.serverId === item.serverId && candidate.id === item.groupId);
@@ -85,23 +106,37 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
   return (
     <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('files.moveCopy.title')}>
       <ModalTitle>{t('files.moveCopy.title')}</ModalTitle>
+      <ScopeNotice>
+        <Icon.Info size={18} color={colors.text.brand} aria-hidden />
+        <Text.S color={colors.text.secondary}>
+          {hasSingleSourceServer
+            ? t('files.moveCopy.serverScope', {
+                server: sourceServer?.label ?? t('common.messages.connectedServer'),
+              })
+            : t('files.moveCopy.singleServerRequired')}
+        </Text.S>
+      </ScopeNotice>
       <Text>
         {selectedItems.length} {t('common.nouns.items')} {t('files.moveCopy.selected')}
       </Text>
-      <Breadcrumb
-        pathItems={currentPath.split(/\/|\\/)}
-        handlePathClick={handlePathClick}
-        homeDirName={t('files.homeDir')}
-      />
-      <Folders>
-        {directoryItems.length === 0 ? <Text>{t('files.moveCopy.empty')}</Text> : null}
-        {directoryItems.map((item) => (
-          <FolderTarget key={item.name} onPress={() => handleItemClick(item)}>
-            <Icon.Folder size={18} color={colors.text.brand} />
-            <Text.L>{item.name}</Text.L>
-          </FolderTarget>
-        ))}
-      </Folders>
+      {hasSingleSourceServer ? (
+        <>
+          <Breadcrumb
+            pathItems={currentPath.split(/\/|\\/)}
+            handlePathClick={handlePathClick}
+            homeDirName={t('files.homeDir')}
+          />
+          <Folders>
+            {directoryItems.length === 0 ? <Text>{t('files.moveCopy.empty')}</Text> : null}
+            {directoryItems.map((item) => (
+              <FolderTarget key={`${item.serverId}:${item.groupId}:${item.uri}`} onPress={() => handleItemClick(item)}>
+                <Icon.Folder size={18} color={colors.text.brand} />
+                <Text.L>{item.name}</Text.L>
+              </FolderTarget>
+            ))}
+          </Folders>
+        </>
+      ) : null}
       <ModalButtons>
         <Button onPress={closeModal} variant="secondary" disabled={isPending}>
           {t('common.actions.cancel')}

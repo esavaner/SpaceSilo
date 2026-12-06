@@ -38,6 +38,7 @@ import { NativeScrollEvent, NativeSyntheticEvent, Platform, ScrollView, useWindo
 import styled from 'styled-components/native';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { type MediaViewerSource } from '@/components/media/MediaViewer.types';
+import { useIsFocused } from 'expo-router';
 
 const AlbumSearchResult = styled.Pressable`
   flex-direction: row;
@@ -162,9 +163,22 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const isTrashMode = mode === 'trash';
   const { i18n, t } = useTranslation();
   const colors = useThemeColors();
-  const { servers } = useServerContext();
+  const { servers, filteredServers } = useServerContext();
+  const isFocused = useIsFocused();
+  // Keep an inactive tab's tree stable so visibility toggles cannot remount and reload its thumbnails.
+  const focusedServersRef = useRef(filteredServers);
+  if (isFocused) focusedServersRef.current = filteredServers;
+  const galleryServers = focusedServersRef.current;
   const { openModal } = useModal();
-  const { clearSearch, query: albumSearchQuery, results: albumSearchResults, searchAlbums } = useAlbumSearch();
+  const {
+    clearSearch,
+    query: albumSearchQuery,
+    results: albumSearchResults,
+    searchAlbums,
+  } = useAlbumSearch({
+    enabled: isFocused,
+    serverScope: galleryServers,
+  });
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
@@ -187,7 +201,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     includedGroups,
     isGroupIncluded,
     handleToggleIncludedGroup: toggleGroup,
-  } = useGroupList();
+  } = useGroupList({ enabled: isFocused, serverScope: galleryServers });
 
   const currentAlbum = isTrashMode || albumPath.length === 0 ? null : albumPath[albumPath.length - 1];
   const appLanguage = resolveAppLanguage(i18n.language);
@@ -320,7 +334,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   };
   const effectiveGroupBy = isTrashMode ? 'day' : groupBy;
   const effectiveViewMode = isTrashMode ? 'photos-only' : viewMode;
-  const scopedServers = currentAlbum ? servers.filter((server) => server.id === currentAlbum.serverId) : servers;
+  const scopedServers = currentAlbum
+    ? galleryServers.filter((server) => server.id === currentAlbum.serverId)
+    : galleryServers;
+  const visibleServerIds = galleryServers.map((server) => server.id).join('|');
   const columnCount = width > 1280 ? 5 : width > 1024 ? 4 : width > 768 ? 3 : 2;
   const serversById = new Map(servers.map((server) => [server.id, server]));
   const groupFilterOptions = groups.map((group) => ({
@@ -346,10 +363,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     errors: trashedAlbumErrors,
   } = useServerQueries({
     resource: 'albums',
-    servers,
+    servers: galleryServers,
     params: () => ['trash'],
     queryFn: (server) => server.client.album.findAll({ trash: true }),
-    enabled: isTrashMode,
+    enabled: isFocused && isTrashMode,
   });
   const visibleTrashedAlbums = trashedAlbums.filter((album) =>
     includedGroupKeySet.has(getGalleryGroupFilterKey(album.serverId, album.groupId))
@@ -372,7 +389,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   useEffect(() => {
     setSelectedItemMap({});
     setSelectedPhotoIndex(null);
-  }, [currentAlbum?.id, effectiveViewMode, isTrashMode, excludedGroupFilterKey]);
+  }, [currentAlbum?.id, effectiveViewMode, excludedGroupFilterKey, isTrashMode, visibleServerIds]);
 
   const {
     items: feedItems,
@@ -382,6 +399,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     isLoadingMore,
     loadMore,
   } = useGalleryFeed({
+    enabled: isFocused,
     servers: scopedServers,
     getRequest: (server) => ({
       viewMode: effectiveViewMode,
@@ -410,7 +428,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const selectedPhotos = selectedItems.filter((item): item is GalleryPhotoItem => item.type === 'photo');
   const selectedAlbums = selectedItems.filter((item): item is GalleryAlbumItem => item.type === 'album');
   const selectedItemKeys = new Set(Object.keys(selectedItemMap));
-  const selectedPhotoGroups = servers
+  const selectedPhotoGroups = galleryServers
     .map((server) => ({
       server,
       photoIds: selectedPhotos.filter((photo) => photo.serverId === server.id).map((photo) => photo.id),
@@ -449,12 +467,12 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const canEditAlbum = Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup));
   const canRemoveFromAlbum = Boolean(
     currentAlbum &&
-      currentAlbumGroup &&
-      canEditGroup(currentAlbumGroup) &&
-      selectedCurrentAlbumPhotos.length > 0 &&
-      selectedCurrentAlbumPhotos.every(
-        (photo) => photo.serverId === currentAlbum.serverId && photo.groupId === currentAlbum.groupId
-      )
+    currentAlbumGroup &&
+    canEditGroup(currentAlbumGroup) &&
+    selectedCurrentAlbumPhotos.length > 0 &&
+    selectedCurrentAlbumPhotos.every(
+      (photo) => photo.serverId === currentAlbum.serverId && photo.groupId === currentAlbum.groupId
+    )
   );
   const isSelectionMode = selectedItems.length > 0;
   const galleryGroups = groupGalleryItems(galleryItems, effectiveGroupBy, groupFormatters);
@@ -463,9 +481,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     serverId: item.serverId,
     mediaId: item.id,
   }));
-  const photoIndexByKey = new Map(
-    photos.map((item, index) => [`${item.serverId}:${item.id}`, index])
-  );
+  const photoIndexByKey = new Map(photos.map((item, index) => [`${item.serverId}:${item.id}`, index]));
 
   const refreshGalleryQueries = () => {
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
@@ -862,7 +878,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     }
 
     const candidateServers =
-      selectedItems.length > 0 && selectedServer ? [selectedServer] : currentAlbum ? scopedServers : servers;
+      selectedItems.length > 0 && selectedServer ? [selectedServer] : currentAlbum ? scopedServers : galleryServers;
 
     if (!candidateServers.length) {
       toast.error(t('gallery.errors.noActiveServers'));
@@ -1019,15 +1035,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       toast.error(t('gallery.toasts.uploadWebOnly'));
       return;
     }
-    if (!writableGroups.length) {
-      toast.error(t('gallery.uploadModal.noWritableGroups'));
+    if (!servers.length) {
+      toast.error(t('gallery.errors.noActiveServers'));
       return;
     }
 
     openModal(
       <GalleryUploadModal
-        groups={writableGroups}
-        serverLabels={Object.fromEntries(servers.map((server) => [server.id, server.label]))}
         onSelect={(group) => {
           uploadTargetRef.current = group;
           uploadInputRef.current?.click();
@@ -1082,14 +1096,14 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       canEditSelection={canEditSelection}
       canAdminSelection={canAdminSelection}
       canTrashSelection={canTrashSelection}
-      canUpload={writableGroups.length > 0}
+      canUpload={servers.length > 0}
       canCreateAlbum={canCreateAlbum}
       canDeleteAlbum={canEditAlbum}
       canEditAlbum={canEditAlbum}
       canRestoreAll={includedWritableGroups.length > 0}
       canDeleteAll={includedAdminGroups.length > 0}
       pendingAction={pendingAction}
-      serverCount={isTrashMode ? scopedServers.length : servers.length}
+      serverCount={isTrashMode ? scopedServers.length : galleryServers.length}
       isUploading={isUploading}
       onCreateAlbum={handleOpenCreateAlbumModal}
       onDeleteAlbum={handleOpenDeleteAlbumModal}

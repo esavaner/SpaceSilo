@@ -1,12 +1,15 @@
 import { router, usePathname } from 'expo-router';
 import { ScrollView } from 'react-native';
 import styled from 'styled-components/native';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, Switch, Text, theme, useThemeColors } from '@repo/shared/native';
 import { routeIcons, routeLabels, routes } from '@/constants/routes';
 import { useServerContext } from '@/providers/ServerProvider';
 import { serverIcons } from '@/constants/server-icons';
 import { useTranslation } from 'react-i18next';
 import { createContext } from 'react';
+import { ClientStatus, getConnectionStatus } from '@/api/_client';
+import { ItemBadge } from '@/components/ServerBadge';
+import { toast } from '@repo/shared/native/toast';
 
 export const NavigationToggleContext = createContext<{ open: boolean; toggle: () => void } | null>(null);
 
@@ -33,6 +36,37 @@ const MenuLabel = styled(Text)`
   margin-bottom: ${theme.spacing[50]};
 `;
 
+const ServerItem = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[200]};
+  margin: 0 ${theme.spacing[200]} ${theme.spacing[200]};
+  padding: ${theme.spacing[200]};
+  border-radius: ${theme.radius[150]};
+`;
+
+const ServerTarget = styled.Pressable`
+  flex: 1;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[300]};
+  border-radius: ${theme.radius[150]};
+  cursor: pointer;
+
+  &:hover {
+    opacity: 0.8;
+  }
+`;
+
+const ServerLabel = styled.View`
+  flex: 1;
+  min-width: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[100]};
+`;
+
 const ConnectionsHeader = styled.View`
   flex-direction: row;
   justify-content: space-between;
@@ -48,7 +82,7 @@ const AddButton = styled(Button)`
 
 export const Navigation = ({ onClose }: { onClose?: () => void }) => {
   const { t } = useTranslation();
-  const { allServers } = useServerContext();
+  const { allServers, defaultServer, setServerVisible } = useServerContext();
   const colors = useThemeColors();
   const pathname = usePathname();
 
@@ -96,19 +130,48 @@ export const Navigation = ({ onClose }: { onClose?: () => void }) => {
             <Icon.Plus color={colors.text.default} size={18} />
           </AddButton>
         </ConnectionsHeader>
-        {allServers.map((server) => (
-          <MenuItem
-            key={server.id}
-            accessibilityRole="button"
-            onPress={() => {
-              router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } });
-              onClose?.();
-            }}
-          >
-            {serverIcons[server.type]}
-            <MenuLabel>{server.label}</MenuLabel>
-          </MenuItem>
-        ))}
+        {allServers.map((server) => {
+          const loggedIn = server.client.status === ClientStatus.LOGGED_IN;
+          const isDefault = defaultServer?.id === server.id;
+          const status = getConnectionStatus(server.client.status);
+
+          return (
+            <ServerItem key={server.id}>
+              <ServerTarget
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isDefault ? t('navigation.defaultServerNamed', { server: server.label }) : server.label
+                }
+                onPress={() => {
+                  router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } });
+                  onClose?.();
+                }}
+              >
+                {serverIcons[server.type]}
+                <ServerLabel>
+                  <MenuLabel style={{ flexShrink: 1 }} numberOfLines={1}>
+                    {server.label}
+                  </MenuLabel>
+                  {isDefault ? <Icon.Star size={15} color={colors.text.brand} aria-hidden /> : null}
+                </ServerLabel>
+              </ServerTarget>
+              {loggedIn ? (
+                <Switch
+                  hideLabel
+                  label={t('navigation.serverVisibility', { server: server.label })}
+                  checked={!server.hidden}
+                  onValueChange={(visible) => {
+                    void setServerVisible(server.id, visible).catch(() =>
+                      toast.error(t('navigation.serverVisibilitySaveFailed'))
+                    );
+                  }}
+                />
+              ) : (
+                <ItemBadge label={t(`connections.status.${status}`)} />
+              )}
+            </ServerItem>
+          );
+        })}
       </ScrollView>
     </>
   );

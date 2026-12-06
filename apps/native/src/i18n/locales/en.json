@@ -39,6 +39,7 @@
       "password": "Password",
       "personal": "Personal",
       "search": "Search",
+      "server": "Server",
       "sourceServer": "Source server",
       "destinationServer": "Destination server",
       "title": "Title"
@@ -101,6 +102,9 @@
     "gallery": "Gallery",
     "groups": "Groups",
     "notes": "Notes",
+    "defaultServerNamed": "{{server}}, default server",
+    "serverVisibility": "Show {{server}} in app",
+    "serverVisibilitySaveFailed": "Could not save server visibility",
     "settings": "Settings",
     "toggle": "Toggle navigation",
     "trash": "Trash"
@@ -409,7 +413,9 @@
       "selected": "selected",
       "empty": "No folders",
       "copyHere": "Copy here",
-      "moveHere": "Move here"
+      "moveHere": "Move here",
+      "singleServerRequired": "Move and copy are not available across servers. Select items from one server.",
+      "serverScope": "Moving or copying to another server is not available yet. Destinations stay on {{server}}."
     },
     "renameRequired": "New file name is required",
     "actions": {
@@ -426,6 +432,9 @@
     },
     "createFolder": {
       "defaultName": "New folder",
+      "description": "Choose the server and group where this folder will be created.",
+      "selectGroup": "Select a group",
+      "noWritableGroups": "No writable group is available on this server.",
       "submit": "Create",
       "title": "Create folder",
       "validation": {

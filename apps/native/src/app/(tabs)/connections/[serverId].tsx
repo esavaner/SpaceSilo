@@ -148,7 +148,7 @@ export default function ConnectionDetailsPage() {
 
   const server = allServers.find((item) => item.id === serverId);
   const connectionStatus = server ? getConnectionStatus(server.client.status) : ConnectionStatus.OFFLINE;
-  const canQuery = !!server && !server.disabled && server.client.status === ClientStatus.LOGGED_IN;
+  const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN;
   const canManageGallery = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const authErrorMessage = (error: unknown, fallback: string) =>
@@ -463,10 +463,7 @@ export default function ConnectionDetailsPage() {
             <ServerDetails>
               <Text.H1>{server.label}</Text.H1>
               <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
-              <Text.S>
-                {t(`connections.status.${connectionStatus}`)}
-                {server.disabled ? ` · ${t('connections.status.disabled')}` : ''}
-              </Text.S>
+              <Text.S>{t(`connections.status.${connectionStatus}`)}</Text.S>
               {server.client.account?.email && (
                 <Text.S color={theme.colors.text.secondary}>{server.client.account.email}</Text.S>
               )}

@@ -8,7 +8,7 @@ export type FileSearchItem = FileSearchResponse & {
 };
 
 export const useFileSearch = () => {
-  const { servers } = useServerContext();
+  const { filteredServers } = useServerContext();
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
   const normalizedInput = input.trim();
@@ -25,7 +25,7 @@ export const useFileSearch = () => {
 
   const { data, isLoading } = useServerQueries({
     resource: 'file-search',
-    servers,
+    servers: filteredServers,
     params: () => [query],
     queryFn: (server) => server.client.files.search({ query }),
     enabled: Boolean(query),
