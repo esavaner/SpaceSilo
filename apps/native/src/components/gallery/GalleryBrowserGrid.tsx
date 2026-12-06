@@ -18,9 +18,8 @@ const TileFrame = styled.View`
 
 const ServerBadgeOverlay = styled.View`
   position: absolute;
-  top: ${theme.spacing[1200]};
-  left: ${theme.spacing[200]};
-  right: ${theme.spacing[200]};
+  top: ${theme.spacing[100]};
+  left: ${theme.spacing[100]};
   z-index: ${theme.zIndex.base};
   align-items: center;
 `;
