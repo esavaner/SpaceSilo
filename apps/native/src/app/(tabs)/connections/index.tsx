@@ -1,6 +1,6 @@
 import { BaseLayout, BaseLayoutHeading } from '@/components/base-layout';
 import { ServerLogo } from '@/components/general/server-logo';
-import { ServerType } from '@/api/_client';
+import { ConnectionStatus, getConnectionStatus, ServerType } from '@/api/_client';
 import { useValidators } from '@/hooks/useValidators';
 import { useServerContext } from '@/providers/ServerProvider';
 import { toast } from '@repo/shared/native/toast';
@@ -120,6 +120,38 @@ const ServerCard = styled.View`
   border-radius: ${theme.radius[200]};
 `;
 
+const ServerHeading = styled.View`
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: ${theme.spacing[200]};
+`;
+
+const ServerTitle = styled(Text.H3)`
+  flex: 1;
+`;
+
+const StatusBadge = styled.View<{ $status: ConnectionStatus }>`
+  padding: ${theme.spacing[50]} ${theme.spacing[300]};
+  border-radius: ${theme.radius.full};
+  background-color: ${({ $status }) =>
+    $status === ConnectionStatus.ONLINE
+      ? theme.colors.success.default
+      : $status === ConnectionStatus.SIGNED_OUT
+        ? theme.colors.warning.default
+        : theme.colors.error.default};
+`;
+
+const StatusLabel = styled(Text.Caption)<{ $status: ConnectionStatus }>`
+  color: ${({ $status }) =>
+    $status === ConnectionStatus.ONLINE
+      ? theme.colors.text.successDarker
+      : $status === ConnectionStatus.SIGNED_OUT
+        ? theme.colors.text.warningDarker
+        : theme.colors.text.dangerDarker};
+`;
+
 const ServerActions = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
@@ -185,8 +217,9 @@ export default function ConnectionsPage() {
   const onRemoveCoreServer = async (serverId: string) => {
     setBusyServerId(serverId);
     try {
-      await removeServer(serverId);
-      toast.info(t('connections.messages.removed'));
+      if (await removeServer(serverId)) toast.info(t('connections.messages.removed'));
+    } catch {
+      toast.error(t('connections.messages.removeFailed'));
     } finally {
       setBusyServerId(null);
     }
@@ -345,33 +378,44 @@ export default function ConnectionsPage() {
         />
       ) : (
         <ExistingGrid>
-          {allServers.map((server) => (
-            <ServerCard key={server.id}>
-              <Text.H3>{server.label}</Text.H3>
-              <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
-              <ServerActions>
-                <Button
-                  variant="secondary"
-                  onPress={() => router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })}
-                >
-                  {t('common.actions.details')}
-                </Button>
-                <Switch
-                  label={server.disabled ? t('connections.status.disabled') : t('connections.status.enabled')}
-                  checked={!server.disabled}
-                  disabled={busyServerId === server.id}
-                  onValueChange={(enabled) => void onToggleCoreServer(server.id, enabled)}
-                />
-                <Button
-                  variant="destructive"
-                  onPress={() => onRemoveCoreServer(server.id)}
-                  loading={busyServerId === server.id}
-                >
-                  {t('connections.actions.remove')}
-                </Button>
-              </ServerActions>
-            </ServerCard>
-          ))}
+          {allServers.map((server) => {
+            const connectionStatus = getConnectionStatus(server.client.status);
+            const signedOut = connectionStatus === ConnectionStatus.SIGNED_OUT;
+            return (
+              <ServerCard key={server.id}>
+                <ServerHeading>
+                  <ServerTitle>{server.label}</ServerTitle>
+                  <StatusBadge $status={connectionStatus}>
+                    <StatusLabel $status={connectionStatus}>{t(`connections.status.${connectionStatus}`)}</StatusLabel>
+                  </StatusBadge>
+                </ServerHeading>
+                <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
+                <ServerActions>
+                  <Button
+                    variant={signedOut ? undefined : 'secondary'}
+                    onPress={() =>
+                      router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })
+                    }
+                  >
+                    {t(signedOut ? 'connections.actions.relogin' : 'common.actions.details')}
+                  </Button>
+                  <Switch
+                    label={server.disabled ? t('connections.status.disabled') : t('connections.status.enabled')}
+                    checked={!server.disabled}
+                    disabled={busyServerId === server.id}
+                    onValueChange={(enabled) => void onToggleCoreServer(server.id, enabled)}
+                  />
+                  <Button
+                    variant="destructive"
+                    onPress={() => onRemoveCoreServer(server.id)}
+                    loading={busyServerId === server.id}
+                  >
+                    {t('connections.actions.remove')}
+                  </Button>
+                </ServerActions>
+              </ServerCard>
+            );
+          })}
         </ExistingGrid>
       )}
     </BaseLayout>

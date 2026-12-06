@@ -1,14 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import * as yup from 'yup';
-
-const normalizeServerUrl = (value?: string) => {
-  const trimmed = value?.trim();
-  if (!trimmed) {
-    return trimmed;
-  }
-
-  return /^[a-z][a-z0-9+.-]*:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
-};
+import { normalizeServerUrl } from '@/lib/server-url';
 
 const isValidServerUrl = (value?: string) => {
   const normalized = normalizeServerUrl(value);

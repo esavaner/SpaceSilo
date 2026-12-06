@@ -1,4 +1,5 @@
 import { BaseLayout, BaseLayoutHeading } from '@/components/base-layout';
+import { getConnectionStatus } from '@/api/_client';
 import { serverIcons } from '@/constants/server-icons';
 import { AVAILABLE_LANGUAGES, resolveAppLanguage, setAppLanguage } from '@/i18n';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -43,12 +44,10 @@ export default function SettingsPage() {
   const { mode, setMode } = useThemeMode();
   const { allServers } = useServerContext();
 
-  const serverStatus = (server: (typeof allServers)[number]) =>
-    server.disabled
-      ? t('connections.details.state.disabled')
-      : server.client.status === 'logged_in'
-        ? t('connections.details.state.connected')
-        : t('connections.details.state.disconnected');
+  const serverStatus = (server: (typeof allServers)[number]) => {
+    const status = t(`connections.status.${getConnectionStatus(server.client.status)}`);
+    return server.disabled ? `${status} · ${t('connections.status.disabled')}` : status;
+  };
 
   return (
     <BaseLayout

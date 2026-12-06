@@ -1,5 +1,6 @@
 import { API_PREFIX_PATH } from '@repo/shared/common';
 import { type ApiErrorResponse } from '@repo/shared/common';
+import { normalizeServerUrl } from '../lib/server-url';
 
 export const ServerType = { CORE: 'core', DROPBOX: 'dropbox', GOOGLE_DRIVE: 'googleDrive' } as const;
 
@@ -14,6 +15,20 @@ export const ClientStatus = {
 
 export type ServerType = (typeof ServerType)[keyof typeof ServerType];
 export type ClientStatus = (typeof ClientStatus)[keyof typeof ClientStatus];
+
+export const ConnectionStatus = {
+  ONLINE: 'online',
+  OFFLINE: 'offline',
+  SIGNED_OUT: 'signedOut',
+} as const;
+
+export type ConnectionStatus = (typeof ConnectionStatus)[keyof typeof ConnectionStatus];
+
+export const getConnectionStatus = (status: ClientStatus): ConnectionStatus => {
+  if (status === ClientStatus.LOGGED_IN) return ConnectionStatus.ONLINE;
+  if (status === ClientStatus.LOGGED_OUT) return ConnectionStatus.SIGNED_OUT;
+  return ConnectionStatus.OFFLINE;
+};
 
 const parseApiErrorResponse = (body: string): ApiErrorResponse | undefined => {
   if (!body) {
@@ -77,7 +92,7 @@ export class ApiClient<TAccount = unknown> {
 
   constructor({ baseUrl, saveRefreshToken, refreshToken, onStatusChange }: ApiClientOptions) {
     this.status = ClientStatus.INITIALIZING;
-    this.baseUrl = baseUrl.trim().replace(/\/+$/, '');
+    this.baseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
     this.apiBaseUrl = `${this.baseUrl}${API_PREFIX_PATH}`;
     this.saveRefreshToken = saveRefreshToken;
     this.refreshToken = refreshToken;

@@ -4,7 +4,7 @@ import { ClientStatus, ServerType } from '../api/_client';
 import { CoreApiClient, withSessionLock } from '../api/core.client';
 import { storage } from '../utils/storage';
 import { createId } from '../utils/common';
-import { isSameOrigin } from '../lib/home';
+import { normalizeServerUrl } from '../lib/server-url';
 import { type AuthResponse } from '@repo/shared/common';
 
 export type ServerConnection = {
@@ -13,7 +13,6 @@ export type ServerConnection = {
   baseUrl: string;
   label: string;
   disabled: boolean;
-  refreshToken?: string;
 };
 
 export type ServerConnectionWithClient = ServerConnection & {
@@ -48,6 +47,7 @@ type ServerContextType = {
 };
 
 const SERVER_LIST_KEY = 'servers';
+const refreshTokenStorageKey = (serverId: string) => `spacesilo-server-${serverId}-refresh-token`;
 
 export const ServerContext = createContext<ServerContextType | undefined>(undefined);
 
@@ -65,7 +65,20 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) throw new Error('Stored server connections are invalid');
-    return parsed as ServerConnection[];
+    let changed = false;
+    const tokenWrites: Promise<void>[] = [];
+    const servers = parsed.map((item) => {
+      const server = { ...(item as ServerConnection & { refreshToken?: string }) };
+      if ('refreshToken' in server) {
+        if (server.refreshToken) tokenWrites.push(storage.set(refreshTokenStorageKey(server.id), server.refreshToken));
+        changed = true;
+        delete server.refreshToken;
+      }
+      return server;
+    });
+    if (tokenWrites.length) await Promise.all(tokenWrites);
+    if (changed) await writeServersToStorage(servers);
+    return servers;
   };
 
   const writeServersToStorage = async (servers: ServerConnection[]) => {
@@ -100,26 +113,19 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
   const onClientStatusChange = (serverId: string, client: CoreApiClient, status: ClientStatus) => {
     if (activeClients.current.get(serverId) !== client) return;
     if (status === ClientStatus.LOGGED_OUT) clearServerQueries(serverId);
-    setServers((current) =>
-      current.map((server) =>
-        server.id === serverId
-          ? { ...server, ...(status === ClientStatus.LOGGED_OUT ? { refreshToken: undefined } : {}) }
-          : server
-      )
-    );
+    setServers((current) => current.map((server) => (server.id === serverId ? { ...server } : server)));
   };
 
   const updateRefreshTokenInStorage = async (serverId: string, client: CoreApiClient, token: string | undefined) => {
-    await updateServersInStorage((currentServers) => {
-      if (activeClients.current.get(serverId) !== client) return currentServers;
-      return currentServers.map((server) => (server.id === serverId ? { ...server, refreshToken: token } : server));
-    });
+    if (activeClients.current.get(serverId) !== client) return;
+    if (token) await storage.set(refreshTokenStorageKey(serverId), token);
+    else await storage.delete(refreshTokenStorageKey(serverId));
   };
 
   const loadRefreshTokenFromStorage = async (serverId: string, client: CoreApiClient) => {
     if (activeClients.current.get(serverId) !== client) return undefined;
-    const server = (await readServersFromStorage()).find((item) => item.id === serverId);
-    return activeClients.current.get(serverId) === client ? server?.refreshToken : undefined;
+    const token = await storage.get(refreshTokenStorageKey(serverId));
+    return activeClients.current.get(serverId) === client ? token || undefined : undefined;
   };
 
   const persistAuthenticatedClient = async ({
@@ -128,47 +134,48 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     baseUrl,
     client,
     refreshToken,
-    home,
   }: {
     type: ServerType;
     label?: string;
     baseUrl: string;
     client: CoreApiClient;
     refreshToken: string;
-    home: boolean;
   }) => {
+    const canonicalBaseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
     const matchesConnection = (server: ServerConnection) =>
-      server.type === type &&
-      (home && type === ServerType.CORE
-        ? isSameOrigin(server.baseUrl, baseUrl)
-        : server.baseUrl === baseUrl && server.label === label);
+      server.type === type && (normalizeServerUrl(server.baseUrl) || server.baseUrl.trim()) === canonicalBaseUrl;
     const existing = (await readServersFromStorage()).find(matchesConnection);
     let saved: ServerConnection | undefined;
     let replacedClient: CoreApiClient | undefined;
     try {
-      await withSessionLock(existing?.id, () =>
-        updateServersInStorage((currentServers) => {
+      await withSessionLock(existing?.id, async () => {
+        await updateServersInStorage((currentServers) => {
           const existingIndex = currentServers.findIndex(matchesConnection);
           const newServers = [...currentServers];
           if (existingIndex >= 0) {
-            saved = { ...newServers[existingIndex], ...(home ? { baseUrl } : {}), refreshToken };
+            saved = {
+              ...newServers[existingIndex],
+              baseUrl: canonicalBaseUrl,
+              ...(label ? { label } : {}),
+            };
             newServers[existingIndex] = saved;
           } else {
             saved = {
               id: createId(),
               type,
-              label: label || existing?.label || baseUrl,
-              baseUrl,
+              label: label || existing?.label || canonicalBaseUrl,
+              baseUrl: canonicalBaseUrl,
               disabled: false,
-              refreshToken,
             };
             newServers.push(saved);
           }
           replacedClient = activeClients.current.get(saved.id);
           activeClients.current.set(saved.id, client);
           return newServers;
-        })
-      );
+        });
+        if (!saved) throw new Error('Unable to save server connection');
+        await updateRefreshTokenInStorage(saved.id, client, refreshToken);
+      });
     } catch (error) {
       if (saved && activeClients.current.get(saved.id) === client) {
         if (replacedClient) activeClients.current.set(saved.id, replacedClient);
@@ -193,11 +200,12 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     return newServer;
   };
 
-  const connectAndSave = async (input: LoginAndSaveServerInput, home = false) => {
+  const connectAndSave = async (input: LoginAndSaveServerInput) => {
+    const baseUrl = normalizeServerUrl(input.baseUrl) || input.baseUrl.trim();
     const connectionState: { saved?: ServerConnection } = {};
     let refreshToken: string | undefined;
     const client: CoreApiClient = new CoreApiClient({
-      baseUrl: input.baseUrl,
+      baseUrl,
       email: input.email,
       password: input.password,
       saveRefreshToken: (token) => {
@@ -219,9 +227,9 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     await client.users.findOne(client.account.id);
     const connection = await persistAuthenticatedClient({
       ...input,
+      baseUrl,
       client,
       refreshToken,
-      home,
     });
     connectionState.saved = connection;
     return connection;
@@ -230,13 +238,14 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
   const loginAndSaveServer = (input: LoginAndSaveServerInput) => connectAndSave(input);
 
   const loginAndSaveHomeServer = (email: string, password: string, baseUrl: string) =>
-    connectAndSave({ type: ServerType.CORE, baseUrl, email, password }, true);
+    connectAndSave({ type: ServerType.CORE, baseUrl, email, password });
 
   const adoptHomeAuthResponse = async (response: AuthResponse, baseUrl: string) => {
+    const canonicalBaseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
     const connectionState: { saved?: ServerConnection } = {};
     let refreshToken: string | undefined;
     const client: CoreApiClient = new CoreApiClient({
-      baseUrl,
+      baseUrl: canonicalBaseUrl,
       saveRefreshToken: (token) => {
         if (connectionState.saved) return updateRefreshTokenInStorage(connectionState.saved.id, client, token);
         refreshToken = token;
@@ -253,10 +262,9 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     if (!refreshToken) throw new Error('Setup response did not include a refresh token');
     const connection = await persistAuthenticatedClient({
       type: ServerType.CORE,
-      baseUrl,
+      baseUrl: canonicalBaseUrl,
       client,
       refreshToken,
-      home: true,
     });
     connectionState.saved = connection;
     return connection;
@@ -304,13 +312,22 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
 
   const removeServer = async (serverId: string) => {
     let removed = false;
-    await updateServersInStorage((currentServers) => {
-      removed = currentServers.some((s) => s.id === serverId);
-      return currentServers.filter((s) => s.id !== serverId);
+    await withSessionLock(serverId, async () => {
+      const removedClient = activeClients.current.get(serverId);
+      activeClients.current.delete(serverId);
+      try {
+        await storage.delete(refreshTokenStorageKey(serverId));
+        await updateServersInStorage((currentServers) => {
+          removed = currentServers.some((s) => s.id === serverId);
+          return currentServers.filter((s) => s.id !== serverId);
+        });
+      } catch (error) {
+        if (removedClient) activeClients.current.set(serverId, removedClient);
+        throw error;
+      }
     });
 
     if (!removed) return false;
-    activeClients.current.delete(serverId);
     clearServerQueries(serverId);
     setServers((prev) => prev.filter((s) => s.id !== serverId));
     return true;

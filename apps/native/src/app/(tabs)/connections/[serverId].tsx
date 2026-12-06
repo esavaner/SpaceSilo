@@ -1,6 +1,6 @@
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
 import { Button, Input, Select, Text, theme } from '@repo/shared/native';
-import { ApiError } from '@/api/_client';
+import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
@@ -147,7 +147,8 @@ export default function ConnectionDetailsPage() {
   const selectedScanRequest = scanRequestByOption[selectedScanOption];
 
   const server = allServers.find((item) => item.id === serverId);
-  const canQuery = !!server && !server.disabled && server.client.status === 'logged_in';
+  const connectionStatus = server ? getConnectionStatus(server.client.status) : ConnectionStatus.OFFLINE;
+  const canQuery = !!server && !server.disabled && server.client.status === ClientStatus.LOGGED_IN;
   const canManageGallery = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const authErrorMessage = (error: unknown, fallback: string) =>
@@ -222,8 +223,7 @@ export default function ConnectionDetailsPage() {
           )
         );
 
-        const skippedCount =
-          result.reservedRoots.length + result.unknownRoots.length || result.skippedFiles || 0;
+        const skippedCount = result.reservedRoots.length + result.unknownRoots.length || result.skippedFiles || 0;
         const failedCount = result.failures.length;
 
         if (skippedCount) {
@@ -391,6 +391,68 @@ export default function ConnectionDetailsPage() {
     [t('connections.details.scanStatus.reservedRoots'), reservedRoots.length],
     [t('connections.details.scanStatus.unknownRoots'), unknownRoots.length],
   ];
+  const accountPanel = (
+    <ActionsPanel>
+      <Text.H3>{t('connections.details.session.title')}</Text.H3>
+      {server.client.status === ClientStatus.LOGGED_IN ? (
+        <ActionButtons>
+          <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
+            {t('connections.details.session.logout')}
+          </Button>
+        </ActionButtons>
+      ) : connectionStatus === ConnectionStatus.SIGNED_OUT ? (
+        <>
+          <Text.S color={theme.colors.text.secondary}>{t('connections.details.session.signedOutDescription')}</Text.S>
+          <Controller
+            control={control}
+            name="email"
+            render={({ field }) => (
+              <Input
+                label={t('inputs.email')}
+                placeholder={t('placeholders.email')}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                value={field.value}
+                onBlur={field.onBlur}
+                onChangeText={field.onChange}
+                error={errors.email?.message}
+              />
+            )}
+          />
+          <Controller
+            control={control}
+            name="password"
+            render={({ field }) => (
+              <Input
+                label={t('inputs.password')}
+                placeholder={t('placeholders.password')}
+                secureTextEntry
+                value={field.value}
+                onBlur={field.onBlur}
+                onChangeText={field.onChange}
+                error={errors.password?.message}
+              />
+            )}
+          />
+          <ActionButtons>
+            <Button onPress={handleSubmit((values) => login(values))} loading={isLoggingIn}>
+              {t('connections.actions.relogin')}
+            </Button>
+          </ActionButtons>
+        </>
+      ) : (
+        <>
+          <Text.S color={theme.colors.text.secondary}>{t('connections.details.session.offlineDescription')}</Text.S>
+          <ActionButtons>
+            <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
+              {t('connections.details.session.retry')}
+            </Button>
+          </ActionButtons>
+        </>
+      )}
+    </ActionsPanel>
+  );
 
   return (
     <BaseLayout
@@ -402,11 +464,8 @@ export default function ConnectionDetailsPage() {
               <Text.H1>{server.label}</Text.H1>
               <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
               <Text.S>
-                {server.disabled
-                  ? t('connections.details.state.disabled')
-                  : server.client.status === 'logged_in'
-                    ? t('connections.details.state.connected')
-                    : t('connections.details.state.disconnected')}
+                {t(`connections.status.${connectionStatus}`)}
+                {server.disabled ? ` · ${t('connections.status.disabled')}` : ''}
               </Text.S>
               {server.client.account?.email && (
                 <Text.S color={theme.colors.text.secondary}>{server.client.account.email}</Text.S>
@@ -416,26 +475,29 @@ export default function ConnectionDetailsPage() {
         </Header>
       }
     >
+      {!canQuery && accountPanel}
       {!canQuery && <UnavailableMessage>{t('connections.details.messages.statsUnavailable')}</UnavailableMessage>}
 
-      <StatsGrid>
-        <StatCard
-          label={t('connections.details.stats.storedFiles')}
-          value={isPending ? '...' : String(statValues.totalFiles)}
-        />
-        <StatCard
-          label={t('connections.details.stats.imageFiles')}
-          value={isPending ? '...' : String(statValues.totalImages)}
-        />
-        <StatCard
-          label={t('connections.details.stats.indexedImages')}
-          value={isPending ? '...' : String(statValues.indexedImages)}
-        />
-        <StatCard
-          label={t('connections.details.stats.storageSize')}
-          value={isPending ? '...' : fileSize(statValues.storageSize)}
-        />
-      </StatsGrid>
+      {canQuery && (
+        <StatsGrid>
+          <StatCard
+            label={t('connections.details.stats.storedFiles')}
+            value={isPending ? '...' : String(statValues.totalFiles)}
+          />
+          <StatCard
+            label={t('connections.details.stats.imageFiles')}
+            value={isPending ? '...' : String(statValues.totalImages)}
+          />
+          <StatCard
+            label={t('connections.details.stats.indexedImages')}
+            value={isPending ? '...' : String(statValues.indexedImages)}
+          />
+          <StatCard
+            label={t('connections.details.stats.storageSize')}
+            value={isPending ? '...' : fileSize(statValues.storageSize)}
+          />
+        </StatsGrid>
+      )}
 
       {canManageUsers && (
         <ActionsPanel>
@@ -531,104 +593,48 @@ export default function ConnectionDetailsPage() {
         </ScanStatusPanel>
       )}
 
-      <ActionsPanel>
-        <Text.H3>{t('common.labels.actions')}</Text.H3>
-        <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
-        <Select
-          label={t('connections.details.scanMode.label')}
-          options={[
-            { label: t('connections.details.scanMode.index'), value: 'index' },
-            {
-              label: t('connections.details.scanMode.indexAndOrganize'),
-              value: 'index-and-organize',
-            },
-            { label: t('connections.details.scanMode.resetIndex'), value: 'reset-index' },
-            {
-              label: t('connections.details.scanMode.resetIndexAndOrganize'),
-              value: 'reset-index-and-organize',
-            },
-          ]}
-          value={selectedScanOption}
-          onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
-          closeLabel={t('common.actions.close')}
-        />
-        <ActionButtons>
-          <Button
-            onPress={confirmSelectedScan}
-            loading={isScanning}
-            disabled={!canManageGallery || isScanRunning}
-            variant={
-              selectedScanRequest.reset || selectedScanRequest.mode === 'index-and-organize' ? 'destructive' : undefined
-            }
-          >
-            {t('common.actions.scan')}
-          </Button>
-        </ActionButtons>
-      </ActionsPanel>
-
-      <ActionsPanel>
-        <Text.H3>{t('connections.details.session.title')}</Text.H3>
-        {server.client.status === 'logged_in' ? (
+      {canQuery && (
+        <ActionsPanel>
+          <Text.H3>{t('common.labels.actions')}</Text.H3>
+          <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
+          <Select
+            label={t('connections.details.scanMode.label')}
+            options={[
+              { label: t('connections.details.scanMode.index'), value: 'index' },
+              {
+                label: t('connections.details.scanMode.indexAndOrganize'),
+                value: 'index-and-organize',
+              },
+              { label: t('connections.details.scanMode.resetIndex'), value: 'reset-index' },
+              {
+                label: t('connections.details.scanMode.resetIndexAndOrganize'),
+                value: 'reset-index-and-organize',
+              },
+            ]}
+            value={selectedScanOption}
+            onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
+            closeLabel={t('common.actions.close')}
+          />
           <ActionButtons>
-            <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
-              {t('connections.details.session.logout')}
+            <Button
+              onPress={confirmSelectedScan}
+              loading={isScanning}
+              disabled={!canManageGallery || isScanRunning}
+              variant={
+                selectedScanRequest.reset || selectedScanRequest.mode === 'index-and-organize'
+                  ? 'destructive'
+                  : undefined
+              }
+            >
+              {t('common.actions.scan')}
             </Button>
           </ActionButtons>
-        ) : (
-          <>
-            <Text.S color={theme.colors.text.secondary}>{t('connections.details.session.signInDescription')}</Text.S>
-            {server.client.status === 'error' && (
-              <ActionButtons>
-                <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
-                  {t('connections.details.session.retry')}
-                </Button>
-                <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
-                  {t('connections.details.session.logout')}
-                </Button>
-              </ActionButtons>
-            )}
-            <Controller
-              control={control}
-              name="email"
-              render={({ field }) => (
-                <Input
-                  label={t('inputs.email')}
-                  placeholder={t('placeholders.email')}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  value={field.value}
-                  onBlur={field.onBlur}
-                  onChangeText={field.onChange}
-                  error={errors.email?.message}
-                />
-              )}
-            />
-            <Controller
-              control={control}
-              name="password"
-              render={({ field }) => (
-                <Input
-                  label={t('inputs.password')}
-                  placeholder={t('placeholders.password')}
-                  secureTextEntry
-                  value={field.value}
-                  onBlur={field.onBlur}
-                  onChangeText={field.onChange}
-                  error={errors.password?.message}
-                />
-              )}
-            />
-            <ActionButtons>
-              <Button onPress={handleSubmit((values) => login(values))} loading={isLoggingIn}>
-                {t('connections.details.session.signIn')}
-              </Button>
-            </ActionButtons>
-          </>
-        )}
-      </ActionsPanel>
+        </ActionsPanel>
+      )}
 
-      {server.client.status === 'logged_in' && (
+      {canQuery && accountPanel}
+
+      {canQuery && (
         <>
           <ServerProfile server={server} />
           <ServerSessions server={server} />

@@ -133,16 +133,21 @@
       "connectWith": "Connect with {{provider}}",
       "disable": "Disable",
       "enable": "Enable",
+      "relogin": "Re-login",
       "remove": "Remove"
     },
     "status": {
       "disabled": "Disabled",
-      "enabled": "Enabled"
+      "enabled": "Enabled",
+      "offline": "Offline",
+      "online": "Online",
+      "signedOut": "Signed out"
     },
     "messages": {
       "connected": "{{provider}} connection \"{{name}}\" added",
       "failed": "Could not connect right now",
       "none": "No connections added yet",
+      "removeFailed": "Could not remove this connection",
       "removed": "Connection removed"
     },
     "details": {
@@ -226,8 +231,8 @@
         "logout": "Log out",
         "loggedOut": "Logged out of this connection",
         "logoutFailed": "Could not log out of this connection",
-        "signIn": "Sign in",
-        "signInDescription": "Sign in to use this connection again.",
+        "signedOutDescription": "Your session ended. Re-login to reconnect this server.",
+        "offlineDescription": "The server cannot be reached right now. Retry when it is available.",
         "loginFailed": "Could not sign in to this connection",
         "retry": "Retry connection",
         "reconnected": "Connection restored",
@@ -325,11 +330,6 @@
           "removeDataHelp": "The user's personal files, gallery items, albums, and notes will be permanently removed.",
           "action": "Delete user"
         }
-      },
-      "state": {
-        "connected": "Connected",
-        "disabled": "Disabled",
-        "disconnected": "Disconnected"
       }
     }
   },
