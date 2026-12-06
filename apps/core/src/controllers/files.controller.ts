@@ -1,4 +1,17 @@
-import { Body, Controller, Delete, Get, Headers, Patch, Post, Query, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Headers,
+  Patch,
+  Post,
+  Query,
+  Res,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import {
   CopyFileRequest,
   CreateFileRequest,
@@ -65,6 +78,7 @@ export class FilesController {
 
   @Get('/download')
   @Auth(AuthType.Bearer, AuthType.Viewer)
+  @Header('Cache-Control', 'private, max-age=300')
   download(
     @Query() dto: ViewerDownloadFileRequest,
     @User() user: TokenPayload,

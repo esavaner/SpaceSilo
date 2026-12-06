@@ -648,6 +648,7 @@ describe('backend permissions', () => {
     expect(full.headers.get('accept-ranges')).toBe('bytes');
     expect(full.headers.get('content-length')).toBe('10');
     expect(full.headers.get('content-disposition')).toContain('viewer-sample.txt');
+    expect(full.headers.get('cache-control')).toBe('private, max-age=300');
 
     const viewerTokenResponse = await request('/files/viewer-token', reader.accessToken, 'POST', {
       groupId,

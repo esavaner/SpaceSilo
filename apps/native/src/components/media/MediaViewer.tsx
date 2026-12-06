@@ -10,7 +10,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import * as Sharing from 'expo-sharing';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityIndicator, Modal, Platform, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -28,6 +28,7 @@ import { MediaViewerInfo } from './MediaViewerInfo';
 import { mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
 
 const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024;
+const VIEWER_QUERY_STALE_TIME = 5 * 60 * 1000;
 
 type ResolvedMedia = {
   key: string;
@@ -274,6 +275,7 @@ const useResolvedMedia = (source: MediaViewerSource) => {
       };
     },
     enabled: Boolean(server),
+    staleTime: VIEWER_QUERY_STALE_TIME,
   });
 
   return { ...query, server };
@@ -416,6 +418,15 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
   const colors = useThemeColors();
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
+  const authorization =
+    Platform.OS === 'web' ? undefined : media.getHeaders().Authorization;
+  const source = useMemo(
+    () => ({
+      uri: media.previewUri ?? media.uri,
+      ...(authorization ? { headers: { Authorization: authorization } } : {}),
+    }),
+    [authorization, media.previewUri, media.uri]
+  );
 
   useEffect(() => {
     setFailed(false);
@@ -433,7 +444,7 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
   return (
     <ImageTarget>
       <Image
-        source={{ uri: media.previewUri ?? media.uri, headers: media.getHeaders() }}
+        source={source}
         cachePolicy="memory-disk"
         contentFit="contain"
         onLoadStart={() => setLoading(true)}
@@ -636,83 +647,78 @@ function ViewerPager({
   imageActive: boolean;
 }) {
   const { width } = useWindowDimensions();
-  const [displayedIndex, setDisplayedIndex] = useState(index);
-  const displayedIndexRef = useRef(index);
-  const offset = useSharedValue(0);
+  const position = useSharedValue(index);
+  const gestureStart = useSharedValue(index);
+  const targetIndexRef = useRef(index);
   const onIndexChangeRef = useRef(onIndexChange);
   onIndexChangeRef.current = onIndexChange;
 
-  const commitIndex = useCallback((nextIndex: number, notifyParent: boolean) => {
-    displayedIndexRef.current = nextIndex;
-    setDisplayedIndex(nextIndex);
-    if (notifyParent) onIndexChangeRef.current(nextIndex);
+  const commitIndex = useCallback((nextIndex: number) => {
+    targetIndexRef.current = nextIndex;
+    onIndexChangeRef.current(nextIndex);
   }, []);
 
-  useLayoutEffect(() => {
-    offset.value = 0;
-  }, [displayedIndex, offset]);
-
   useEffect(() => {
-    if (index === displayedIndexRef.current) return;
-
     const targetIndex = Math.max(0, Math.min(index, items.length - 1));
-    const currentIndex = displayedIndexRef.current;
-    const step = targetIndex - currentIndex;
+    if (targetIndex === targetIndexRef.current) return;
+
+    const previousIndex = targetIndexRef.current;
+    targetIndexRef.current = targetIndex;
+    const step = targetIndex - previousIndex;
+    cancelAnimation(position);
     if (!animated || Math.abs(step) !== 1 || width <= 0) {
-      cancelAnimation(offset);
-      commitIndex(targetIndex, false);
+      position.value = targetIndex;
       return;
     }
 
-    cancelAnimation(offset);
-    offset.value = withTiming(-step * width, { duration: 220, easing: Easing.out(Easing.cubic) }, (finished) => {
-      if (finished) scheduleOnRN(commitIndex, targetIndex, false);
-    });
-  }, [animated, commitIndex, index, items.length, offset, width]);
+    position.value = withTiming(targetIndex, { duration: 220, easing: Easing.out(Easing.cubic) });
+  }, [animated, index, items.length, position, width]);
 
   const trackStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: -width + offset.value }],
+    transform: [{ translateX: -position.value * width }],
   }));
-  const hasPrevious = displayedIndex > 0;
-  const hasNext = displayedIndex < items.length - 1;
+  const hasPrevious = index > 0;
+  const hasNext = index < items.length - 1;
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(interactive && items.length > 1)
+        .enabled(interactive && items.length > 1 && width > 0)
         .maxPointers(1)
         .activeOffsetX([-12, 12])
         .failOffsetY([-24, 24])
+        .onStart(() => {
+          gestureStart.value = position.value;
+        })
         .onUpdate((event) => {
           let nextOffset = event.translationX;
           if (!hasPrevious && nextOffset > 0) nextOffset = Math.min(nextOffset * 0.2, width * 0.12);
           if (!hasNext && nextOffset < 0) nextOffset = Math.max(nextOffset * 0.2, -width * 0.12);
-          offset.value = nextOffset;
+          position.value = gestureStart.value - nextOffset / width;
         })
         .onEnd((event) => {
           const threshold = width * 0.2;
-          let nextIndex = displayedIndex;
+          let nextIndex = index;
           if (hasPrevious && (event.translationX > threshold || event.velocityX > 650)) {
-            nextIndex = displayedIndex - 1;
+            nextIndex = index - 1;
           } else if (hasNext && (event.translationX < -threshold || event.velocityX < -650)) {
-            nextIndex = displayedIndex + 1;
+            nextIndex = index + 1;
           }
 
-          if (nextIndex === displayedIndex) {
-            offset.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) });
+          if (nextIndex === index) {
+            position.value = withTiming(index, { duration: 180, easing: Easing.out(Easing.cubic) });
             return;
           }
 
-          const targetOffset = nextIndex > displayedIndex ? -width : width;
-          offset.value = withTiming(targetOffset, { duration: 180, easing: Easing.out(Easing.cubic) }, (finished) => {
-            if (finished) scheduleOnRN(commitIndex, nextIndex, true);
+          position.value = withTiming(nextIndex, { duration: 180, easing: Easing.out(Easing.cubic) }, (finished) => {
+            if (finished) scheduleOnRN(commitIndex, nextIndex);
           });
         })
         .onFinalize((_, success) => {
           if (!success) {
-            offset.value = withTiming(0, { duration: 180, easing: Easing.out(Easing.cubic) });
+            position.value = withTiming(index, { duration: 180, easing: Easing.out(Easing.cubic) });
           }
         }),
-    [commitIndex, displayedIndex, hasNext, hasPrevious, interactive, items.length, offset, width]
+    [commitIndex, gestureStart, hasNext, hasPrevious, index, interactive, items.length, position, width]
   );
   const tapGesture = useMemo(
     () => Gesture.Tap().enabled(imageActive).maxDistance(10).runOnJS(true).onEnd(onImagePress),
@@ -721,13 +727,13 @@ function ViewerPager({
   const gesture = useMemo(() => Gesture.Race(panGesture, tapGesture), [panGesture, tapGesture]);
 
   const track = (
-    <Animated.View style={[{ width: width * 3, height: '100%' }, trackStyle]}>
+    <Animated.View style={[{ width: '100%', height: '100%', overflow: 'visible' }, trackStyle]}>
       {[-1, 0, 1].map((relativeIndex) => {
-        const itemIndex = displayedIndex + relativeIndex;
+        const itemIndex = index + relativeIndex;
         const item = items[itemIndex];
         if (!item) return null;
         return (
-          <PagerPage key={mediaViewerSourceKey(item)} style={{ left: (relativeIndex + 1) * width, width }}>
+          <PagerPage key={mediaViewerSourceKey(item)} style={{ left: itemIndex * width, width }}>
             <ViewerPage source={item} />
           </PagerPage>
         );
