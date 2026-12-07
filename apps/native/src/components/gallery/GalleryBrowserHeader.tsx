@@ -1,7 +1,7 @@
 import { Breadcrumb, type BreadcrumbItem } from '@/components/breadcrumb';
 import { IncludedGroupsDropdown, type IncludedGroupOption } from '@/components/dropdowns/IncludedGroups.dropdown';
 import { Search } from '@/components/search';
-import { Button, Dropdown, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Dropdown, Icon, Switch, Text, theme, useThemeColors } from '@repo/shared/native';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useWindowDimensions } from 'react-native';
@@ -90,6 +90,10 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   pendingAction: PendingAction | null;
   serverCount: number;
   isUploading: boolean;
+  showDeviceMediaToggle?: boolean;
+  showDeviceMedia?: boolean;
+  deviceMediaLabel?: string;
+  onShowDeviceMediaChange?: (show: boolean) => void;
   onCreateAlbum: () => void;
   onRenameAlbum: () => void;
   onMoveAlbum: () => void;
@@ -165,6 +169,10 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   pendingAction,
   serverCount,
   isUploading,
+  showDeviceMediaToggle = false,
+  showDeviceMedia = false,
+  deviceMediaLabel,
+  onShowDeviceMediaChange,
   onCreateAlbum,
   onRenameAlbum,
   onMoveAlbum,
@@ -232,6 +240,10 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
             </>
           ) : (
             <>
+              {showDeviceMediaToggle ? (
+                <Switch label={deviceMediaLabel} checked={showDeviceMedia} onValueChange={onShowDeviceMediaChange} />
+              ) : null}
+
               <OptionMenu
                 label={t('gallery.viewModes.label')}
                 options={viewModeOptions}

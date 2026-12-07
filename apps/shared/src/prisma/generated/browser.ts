@@ -48,6 +48,16 @@ export type Media = Prisma.MediaModel
  */
 export type MediaFile = Prisma.MediaFileModel
 /**
+ * Model DeviceMediaReceipt
+ * 
+ */
+export type DeviceMediaReceipt = Prisma.DeviceMediaReceiptModel
+/**
+ * Model DeviceMediaDeletionMarker
+ * 
+ */
+export type DeviceMediaDeletionMarker = Prisma.DeviceMediaDeletionMarkerModel
+/**
  * Model Album
  * 
  */

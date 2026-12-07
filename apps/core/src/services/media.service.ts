@@ -51,6 +51,7 @@ import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './
 import { resolveStorageGroupPath } from '@/common/group-path';
 import { JwtService } from '@nestjs/jwt';
 import { signViewerToken } from '@/common/viewer-token';
+import { DeviceMediaService } from './device-media.service';
 
 const MEDIA_SUMMARY_SELECT = {
   id: true,
@@ -82,6 +83,7 @@ type AttachFileInput = {
   size?: number;
   modifiedAt?: Date;
   capturedAt?: Date | null;
+  role?: string;
 };
 
 type AttachFileResult = { duplicate: boolean; media: MediaSummary; fileId: string };
@@ -94,6 +96,7 @@ type IndexScannedFileInput = Required<
 > & {
   existingFileId?: string;
   mediaId?: string;
+  role?: string;
 };
 
 type BulkAction = MediaBulkActionResponse['action'];
@@ -102,6 +105,13 @@ type AssetMetadata = { mediaType: 'image' } | VideoAssetMetadata;
 
 const asStoredMetadata = (metadata: unknown) =>
   metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : {};
+
+const storedComponentRole = (originalName: string, main: boolean) =>
+  main
+    ? 'main'
+    : isSupportedVideo(originalName)
+      ? 'paired-video'
+      : `sidecar:${path.extname(originalName).slice(1).toLowerCase() || 'unknown'}`;
 
 const asFiniteNumber = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -151,7 +161,8 @@ export class MediaService {
     private readonly prisma: PrismaService,
     private readonly albumService: AlbumService,
     private readonly jwtService: JwtService,
-    private readonly groupAccess: GroupAccessService
+    private readonly groupAccess: GroupAccessService,
+    private readonly deviceMedia: DeviceMediaService
   ) {}
 
   private async ensureCapturedAt(photo: {
@@ -347,10 +358,47 @@ export class MediaService {
     const where: Prisma.MediaWhereInput = {
       AND: [accessScope, groupScope, state, ...(ids ? [{ id: { in: photoIds } }] : [])],
     };
-    const { count } =
-      action === 'delete-permanently'
-        ? await this.prisma.media.deleteMany({ where })
-        : await this.prisma.media.updateMany({ where, data: { deletedAt: action === 'trash' ? new Date() : null } });
+    let count = 0;
+    if (action === 'delete-permanently') {
+      const purgeTargets = await this.prisma.media.findMany({
+        where,
+        select: {
+          id: true,
+          groupId: true,
+          files: { select: { path: true } },
+        },
+      });
+      await this.deviceMedia.markPurged(purgeTargets.map((target) => target.id));
+      const paths = new Map<string, { groupId: string; storedPath: string }>();
+      for (const target of purgeTargets) {
+        for (const file of target.files) {
+          paths.set(`${target.groupId}\0${file.path}`, { groupId: target.groupId, storedPath: file.path });
+        }
+      }
+      await Promise.all(
+        [...paths.values()].map(({ groupId, storedPath }) =>
+          fs.promises.rm(resolveStoredMediaPath(groupId, storedPath), { force: true })
+        )
+      );
+      count = (await this.prisma.media.deleteMany({ where: { ...where, id: { in: photoIds } } })).count;
+    } else {
+      count = (
+        await this.prisma.$transaction(async (tx) => {
+          const updated = await tx.media.updateMany({
+            where,
+            data: { deletedAt: action === 'trash' ? new Date() : null },
+          });
+          if (updated.count > 0) {
+            if (action === 'trash') {
+              await this.deviceMedia.markTrashed(photoIds, tx);
+            } else {
+              await this.deviceMedia.markRestored(photoIds, tx);
+            }
+          }
+          return updated;
+        })
+      ).count;
+    }
 
     await this.albumService.refreshAlbums(albumIds);
 
@@ -568,6 +616,8 @@ export class MediaService {
         modifiedAt,
         available: true,
         displayable: assets !== null,
+        role:
+          input.role ?? storedComponentRole(originalName, !existing || (assets !== null && !existing.thumbnailPath)),
       };
 
       if (existing) {
@@ -690,7 +740,10 @@ export class MediaService {
           }
         : {};
       const [file, media] = await this.prisma.$transaction([
-        this.prisma.mediaFile.update({ where: { id: input.existingFileId }, data: fileData }),
+        this.prisma.mediaFile.update({
+          where: { id: input.existingFileId },
+          data: { ...fileData, role: input.role ?? storedComponentRole(input.originalName, isMain) },
+        }),
         ...(isMain
           ? [this.prisma.media.update({ where: { id: existing.media.id }, data: mediaData })]
           : [this.prisma.media.findUniqueOrThrow({ where: { id: existing.media.id } })]),
@@ -718,7 +771,13 @@ export class MediaService {
       const { assets, fileData } = await prepareFile(resolveCapturedAt(target));
       const promote = target.hash === input.hash || !target.thumbnailPath;
       const [file, media] = await this.prisma.$transaction([
-        this.prisma.mediaFile.create({ data: { ...fileData, mediaId: target.id } }),
+        this.prisma.mediaFile.create({
+          data: {
+            ...fileData,
+            role: input.role ?? storedComponentRole(input.originalName, promote),
+            mediaId: target.id,
+          },
+        }),
         this.prisma.media.update({
           where: { id: target.id },
           data: promote
@@ -761,19 +820,21 @@ export class MediaService {
         files: {
           where: { available: true },
           orderBy: [{ displayable: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],
-          select: { path: true, hash: true, displayable: true },
+          select: { id: true, path: true, hash: true, originalName: true, displayable: true },
         },
       },
     });
 
     await this.prisma.$transaction(
-      media.map((item) => {
+      media.flatMap((item) => {
         const main = item.files.find((file) => file.path === item.path) ?? item.files[0];
         if (!main) {
-          return this.prisma.media.update({
-            where: { id: item.id },
-            data: { thumbnailPath: null },
-          });
+          return [
+            this.prisma.media.update({
+              where: { id: item.id },
+              data: { thumbnailPath: null },
+            }),
+          ];
         }
 
         const expectedThumbnailPath = main.displayable
@@ -785,15 +846,23 @@ export class MediaService {
             : item.path === main.path && item.hash === main.hash
               ? item.thumbnailPath
               : null;
-        return this.prisma.media.update({
-          where: { id: item.id },
-          data: {
-            path: main.path,
-            hash: main.hash,
-            stemKey: getStemKeyForStoredPath(main.path, groupId),
-            thumbnailPath: main.displayable ? thumbnailPath : null,
-          },
-        });
+        return [
+          ...item.files.map((file) =>
+            this.prisma.mediaFile.update({
+              where: { id: file.id },
+              data: { role: storedComponentRole(file.originalName, file.path === main.path) },
+            })
+          ),
+          this.prisma.media.update({
+            where: { id: item.id },
+            data: {
+              path: main.path,
+              hash: main.hash,
+              stemKey: getStemKeyForStoredPath(main.path, groupId),
+              thumbnailPath: main.displayable ? thumbnailPath : null,
+            },
+          }),
+        ];
       })
     );
   }

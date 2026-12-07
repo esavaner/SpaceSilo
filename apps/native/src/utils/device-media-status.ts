@@ -1,0 +1,37 @@
+import type { DeviceMediaResolvedStatus, DeviceMediaStatus } from '@repo/shared/common';
+
+export type DeviceMediaPermissionInput = {
+  granted: boolean;
+  canAskAgain: boolean;
+  limited: boolean;
+};
+
+export type DeviceMediaPermissionMode = 'ready' | 'limited' | 'request' | 'settings';
+export type DeviceMediaCapability = 'available' | 'expo-go' | 'unsupported';
+
+export const resolveDeviceMediaCapability = (platform: string, appOwnership: string | null): DeviceMediaCapability => {
+  if (platform !== 'ios' && platform !== 'android') {
+    return 'unsupported';
+  }
+  return appOwnership === 'expo' ? 'expo-go' : 'available';
+};
+
+export const getDeviceMediaPermissionMode = (permission: DeviceMediaPermissionInput): DeviceMediaPermissionMode => {
+  if (permission.granted) {
+    return permission.limited ? 'limited' : 'ready';
+  }
+  return permission.canAskAgain ? 'request' : 'settings';
+};
+
+export const getInitialDeviceMediaStatus = (complete: boolean): DeviceMediaStatus =>
+  complete ? 'unchecked' : 'unknown';
+
+export const shouldCheckDeviceMedia = (complete: boolean) => complete;
+
+export const resolveDeviceMediaCheckStatus = (
+  status: DeviceMediaResolvedStatus | undefined,
+  complete = true
+): DeviceMediaStatus => {
+  if (!complete || !status) return 'unknown';
+  return status;
+};

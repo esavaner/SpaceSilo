@@ -1,4 +1,4 @@
-import { type GalleryImageResponse } from '@repo/shared/common';
+import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
 import { Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
@@ -6,7 +6,8 @@ import { useTranslation } from 'react-i18next';
 import { AppState, Platform, View, type ScrollView } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
-import { ServerBadge } from '@/components/ServerBadge';
+import { ItemBadge, ServerBadge } from '@/components/ServerBadge';
+import { type DeviceMediaItem } from '@/lib/device-media-library';
 
 const TileCell = styled.View`
   padding: ${theme.spacing[100]};
@@ -22,6 +23,15 @@ const ServerBadgeOverlay = styled.View`
   left: ${theme.spacing[100]};
   z-index: ${theme.zIndex.base};
   align-items: center;
+`;
+
+const DeviceBadgeOverlay = styled.View`
+  position: absolute;
+  top: ${theme.spacing[100]};
+  left: ${theme.spacing[100]};
+  right: ${theme.spacing[100]};
+  z-index: ${theme.zIndex.base};
+  align-items: flex-start;
 `;
 
 const Tile = styled.Pressable<{ $album: boolean; $selected: boolean }>`
@@ -160,12 +170,29 @@ export type GalleryPhotoItem = HydratedGalleryBase & {
   thumbnailPath: string;
 };
 
+export type GalleryDevicePhotoItem = {
+  type: 'device-photo';
+  id: string;
+  serverId: 'device';
+  label: string;
+  localUri: string | null;
+  filename: string;
+  mimeType: string;
+  size: number | null;
+  capturedAt: Date | null;
+  createdAt: Date;
+  modifiedAt: Date | null;
+  status: DeviceMediaStatus;
+  displayable: boolean;
+  deviceItem: DeviceMediaItem;
+};
+
 export type GalleryAlbumItem = HydratedGalleryBase & {
   type: 'album';
   name: string;
 };
 
-export type GalleryItem = GalleryPhotoItem | GalleryAlbumItem;
+export type GalleryItem = GalleryPhotoItem | GalleryDevicePhotoItem | GalleryAlbumItem;
 
 export type GalleryGroup = {
   key: string;
@@ -273,11 +300,17 @@ const GalleryTile = memo(function GalleryTile({
   onSelectionDragMove: (itemKey: string, point: DragPoint) => void;
   onSelectionDragEnd: (itemKey: string) => void;
 }) {
-  const imageUri = item.thumbnailPath && item.displayable !== false ? `${item.baseUrl}${item.thumbnailPath}` : null;
+  const isDevicePhoto = item.type === 'device-photo';
+  const isSelectable = !isDevicePhoto;
+  const imageUri = isDevicePhoto
+    ? item.localUri
+    : item.thumbnailPath && item.displayable !== false
+      ? `${item.baseUrl}${item.thumbnailPath}`
+      : null;
   const supportsHoverSelection = useSupportsHoverSelection();
   const [hovered, setHovered] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
-  const isEmptyBox = item.type === 'photo' && (!imageUri || imageFailed);
+  const isEmptyBox = item.type !== 'album' && (!imageUri || imageFailed);
 
   useEffect(() => {
     setImageFailed(false);
@@ -288,7 +321,7 @@ const GalleryTile = memo(function GalleryTile({
   const tileCellRef = useRef<View>(null);
   const itemRef = useRef(item);
   const suppressPressRef = useRef(false);
-  const authorization = item.headers?.Authorization;
+  const authorization = item.type === 'device-photo' ? undefined : item.headers?.Authorization;
   const imageSource = useMemo(
     () =>
       imageUri
@@ -327,6 +360,7 @@ const GalleryTile = memo(function GalleryTile({
   const selectionGesture = useMemo(
     () =>
       Gesture.Pan()
+        .enabled(isSelectable)
         .runOnJS(true)
         .maxPointers(1)
         .activateAfterLongPress(LONG_PRESS_DELAY_MS)
@@ -340,7 +374,7 @@ const GalleryTile = memo(function GalleryTile({
         .onFinalize(() => {
           onSelectionDragEnd(itemKey);
         }),
-    [itemKey, onSelectionDragEnd, onSelectionDragMove, onSelectionDragStart]
+    [isSelectable, itemKey, onSelectionDragEnd, onSelectionDragMove, onSelectionDragStart]
   );
 
   const handlePress = () => {
@@ -349,7 +383,11 @@ const GalleryTile = memo(function GalleryTile({
       return;
     }
 
-    if (isSelectionMode) {
+    if (isDevicePhoto) {
+      if (photoIndex !== null) {
+        onSelectPhoto(photoIndex);
+      }
+    } else if (isSelectionMode) {
       onToggleItemSelection(item);
     } else if (item.type === 'album') {
       onOpenAlbum(item);
@@ -406,9 +444,19 @@ const GalleryTile = memo(function GalleryTile({
               </EmptyTile>
             )}
 
-            <ServerBadgeOverlay pointerEvents="none">
-              <ServerBadge serverId={item.serverId} label={item.label} />
-            </ServerBadgeOverlay>
+            {isDevicePhoto ? (
+              <DeviceBadgeOverlay pointerEvents="none">
+                <ItemBadge
+                  label={`${t('deviceMedia.origin')} · ${t(`deviceMedia.statuses.${item.status}`)}`}
+                  accent={item.status === 'on-server'}
+                  brand={item.status === 'on-server'}
+                />
+              </DeviceBadgeOverlay>
+            ) : (
+              <ServerBadgeOverlay pointerEvents="none">
+                <ServerBadge serverId={item.serverId} label={item.label} />
+              </ServerBadgeOverlay>
+            )}
 
             {item.type === 'photo' && (item.sidecarCount ?? 0) > 0 ? (
               <AttachmentBadge>
@@ -448,7 +496,7 @@ const GalleryTile = memo(function GalleryTile({
             ) : null}
           </Tile>
 
-          {isSelected || isSelectionMode || supportsHoverSelection ? (
+          {isSelectable && (isSelected || isSelectionMode || supportsHoverSelection) ? (
             <SelectionButton
               $selected={isSelected}
               $visible={isSelected || isSelectionMode || !supportsHoverSelection || hovered}
@@ -820,7 +868,11 @@ export const GalleryGrid = memo(function GalleryGrid({
                   columnCount={columnCount}
                   isSelected={selectedItemKeys.has(itemKey)}
                   isSelectionMode={isSelectionMode}
-                  photoIndex={item.type === 'photo' ? (photoIndexByKey.get(itemKey) ?? null) : null}
+                  photoIndex={
+                    item.type === 'photo' || item.type === 'device-photo'
+                      ? (photoIndexByKey.get(itemKey) ?? null)
+                      : null
+                  }
                   rootRef={groupsRef}
                   onOpenAlbum={onOpenAlbum}
                   onSelectPhoto={onSelectPhoto}

@@ -42,6 +42,7 @@ type ResolvedMedia = {
   getHeaders: () => Record<string, string>;
   download: () => Promise<Blob>;
   readText: () => Promise<string>;
+  local: boolean;
 };
 
 type MediaViewerProps = {
@@ -220,15 +221,39 @@ const safeFileName = (name: string) => {
 
 const useResolvedMedia = (source: MediaViewerSource) => {
   const { servers } = useServerContext();
-  const server = servers.find((item) => item.id === source.serverId);
+  const server = source.kind === 'device-media' ? undefined : servers.find((item) => item.id === source.serverId);
   const key = mediaViewerSourceKey(source);
 
   const query = useQuery({
     queryKey:
-      source.kind === 'file'
-        ? ['viewer-file', source.serverId, source.groupId, source.fileUri]
-        : ['viewer-media', source.serverId, source.mediaId],
+      source.kind === 'device-media'
+        ? ['viewer-device', source.id, source.uri]
+        : source.kind === 'file'
+          ? ['viewer-file', source.serverId, source.groupId, source.fileUri]
+          : ['viewer-media', source.serverId, source.mediaId],
     queryFn: async (): Promise<ResolvedMedia> => {
+      if (source.kind === 'device-media') {
+        return {
+          key,
+          kind: getViewerFileKind(source.name, source.mimeType),
+          name: source.name,
+          serverId: 'device',
+          size: source.size,
+          mimeType: source.mimeType,
+          uri: source.uri,
+          getHeaders: () => ({}),
+          download: async () => {
+            const response = await fetch(source.uri);
+            return response.blob();
+          },
+          readText: async () => {
+            const response = await fetch(source.uri);
+            return response.text();
+          },
+          local: true,
+        };
+      }
+
       if (!server) throw new Error(`Server connection ${source.serverId} not found`);
 
       if (source.kind === 'file') {
@@ -247,6 +272,7 @@ const useResolvedMedia = (source: MediaViewerSource) => {
           getHeaders: () => server.client.getAuthHeaders(),
           download: () => server.client.files.download(file),
           readText: () => server.client.files.downloadText(file),
+          local: false,
         };
       }
 
@@ -272,9 +298,10 @@ const useResolvedMedia = (source: MediaViewerSource) => {
         getHeaders: () => server.client.getAuthHeaders(),
         download: () => server.client.photo.download(source.mediaId),
         readText: () => server.client.photo.downloadText(source.mediaId),
+        local: false,
       };
     },
-    enabled: Boolean(server),
+    enabled: source.kind === 'device-media' || Boolean(server),
     staleTime: VIEWER_QUERY_STALE_TIME,
   });
 
@@ -321,6 +348,9 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
   };
 
   const downloadNative = async (cache: boolean) => {
+    if (media.local) {
+      return new File(media.uri);
+    }
     const directory = new Directory(cache ? Paths.cache : Paths.document, cache ? 'viewer' : 'downloads');
     directory.create({ idempotent: true, intermediates: true });
     return File.downloadFileAsync(media.uri, new File(directory, safeFileName(media.name)), {
@@ -398,10 +428,12 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
         </DetailRow>
       </Details>
       <Actions>
-        <Button onPress={runDownload} loading={pending === 'download'} disabled={Boolean(pending)}>
-          <Icon.Download size={18} color={colors.text.inverted} aria-hidden />
-          {t('viewer.download')}
-        </Button>
+        {!media.local ? (
+          <Button onPress={runDownload} loading={pending === 'download'} disabled={Boolean(pending)}>
+            <Icon.Download size={18} color={colors.text.inverted} aria-hidden />
+            {t('viewer.download')}
+          </Button>
+        ) : null}
         {Platform.OS !== 'web' ? (
           <Button variant="secondary" onPress={shareNative} loading={pending === 'share'} disabled={Boolean(pending)}>
             <Icon.Share size={18} color={colors.text.default} aria-hidden />
@@ -418,8 +450,7 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
   const colors = useThemeColors();
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
-  const authorization =
-    Platform.OS === 'web' ? undefined : media.getHeaders().Authorization;
+  const authorization = Platform.OS === 'web' ? undefined : media.getHeaders().Authorization;
   const source = useMemo(
     () => ({
       uri: media.previewUri ?? media.uri,
@@ -776,7 +807,12 @@ function MediaViewerShell({
   const mobile = Platform.OS !== 'web' || width < theme.breakpointNumbers.sm;
   const showSideNavigation = items.length > 1 && (!mobile || presentation === 'screen');
   const title =
-    media?.name ?? (source.kind === 'file' ? source.fileUri.split('/').pop() || source.fileUri : t('viewer.title'));
+    media?.name ??
+    (source.kind === 'device-media'
+      ? source.name
+      : source.kind === 'file'
+        ? source.fileUri.split('/').pop() || source.fileUri
+        : t('viewer.title'));
   const toggleControls = () => setControlsVisible((visible) => !visible);
 
   useEffect(() => {

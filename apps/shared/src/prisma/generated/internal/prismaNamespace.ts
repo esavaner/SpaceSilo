@@ -390,6 +390,8 @@ export const ModelName = {
   Backup: 'Backup',
   Media: 'Media',
   MediaFile: 'MediaFile',
+  DeviceMediaReceipt: 'DeviceMediaReceipt',
+  DeviceMediaDeletionMarker: 'DeviceMediaDeletionMarker',
   Album: 'Album',
   Group: 'Group',
   Note: 'Note',
@@ -410,7 +412,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "instanceSettings" | "user" | "session" | "backup" | "media" | "mediaFile" | "album" | "group" | "note" | "groupMember" | "groupInvite"
+    modelProps: "instanceSettings" | "user" | "session" | "backup" | "media" | "mediaFile" | "deviceMediaReceipt" | "deviceMediaDeletionMarker" | "album" | "group" | "note" | "groupMember" | "groupInvite"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -855,6 +857,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         count: {
           args: Prisma.MediaFileCountArgs<ExtArgs>
           result: runtime.Types.Utils.Optional<Prisma.MediaFileCountAggregateOutputType> | number
+        }
+      }
+    }
+    DeviceMediaReceipt: {
+      payload: Prisma.$DeviceMediaReceiptPayload<ExtArgs>
+      fields: Prisma.DeviceMediaReceiptFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.DeviceMediaReceiptFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.DeviceMediaReceiptFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload>
+        }
+        findFirst: {
+          args: Prisma.DeviceMediaReceiptFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.DeviceMediaReceiptFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload>
+        }
+        findMany: {
+          args: Prisma.DeviceMediaReceiptFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload>[]
+        }
+        create: {
+          args: Prisma.DeviceMediaReceiptCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload>
+        }
+        createMany: {
+          args: Prisma.DeviceMediaReceiptCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.DeviceMediaReceiptCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload>[]
+        }
+        delete: {
+          args: Prisma.DeviceMediaReceiptDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload>
+        }
+        update: {
+          args: Prisma.DeviceMediaReceiptUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload>
+        }
+        deleteMany: {
+          args: Prisma.DeviceMediaReceiptDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.DeviceMediaReceiptUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.DeviceMediaReceiptUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload>[]
+        }
+        upsert: {
+          args: Prisma.DeviceMediaReceiptUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaReceiptPayload>
+        }
+        aggregate: {
+          args: Prisma.DeviceMediaReceiptAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateDeviceMediaReceipt>
+        }
+        groupBy: {
+          args: Prisma.DeviceMediaReceiptGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DeviceMediaReceiptGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.DeviceMediaReceiptCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DeviceMediaReceiptCountAggregateOutputType> | number
+        }
+      }
+    }
+    DeviceMediaDeletionMarker: {
+      payload: Prisma.$DeviceMediaDeletionMarkerPayload<ExtArgs>
+      fields: Prisma.DeviceMediaDeletionMarkerFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.DeviceMediaDeletionMarkerFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.DeviceMediaDeletionMarkerFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload>
+        }
+        findFirst: {
+          args: Prisma.DeviceMediaDeletionMarkerFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.DeviceMediaDeletionMarkerFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload>
+        }
+        findMany: {
+          args: Prisma.DeviceMediaDeletionMarkerFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload>[]
+        }
+        create: {
+          args: Prisma.DeviceMediaDeletionMarkerCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload>
+        }
+        createMany: {
+          args: Prisma.DeviceMediaDeletionMarkerCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.DeviceMediaDeletionMarkerCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload>[]
+        }
+        delete: {
+          args: Prisma.DeviceMediaDeletionMarkerDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload>
+        }
+        update: {
+          args: Prisma.DeviceMediaDeletionMarkerUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload>
+        }
+        deleteMany: {
+          args: Prisma.DeviceMediaDeletionMarkerDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.DeviceMediaDeletionMarkerUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.DeviceMediaDeletionMarkerUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload>[]
+        }
+        upsert: {
+          args: Prisma.DeviceMediaDeletionMarkerUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaDeletionMarkerPayload>
+        }
+        aggregate: {
+          args: Prisma.DeviceMediaDeletionMarkerAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateDeviceMediaDeletionMarker>
+        }
+        groupBy: {
+          args: Prisma.DeviceMediaDeletionMarkerGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DeviceMediaDeletionMarkerGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.DeviceMediaDeletionMarkerCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DeviceMediaDeletionMarkerCountAggregateOutputType> | number
         }
       }
     }
@@ -1373,11 +1523,41 @@ export const MediaFileScalarFieldEnum = {
   modifiedAt: 'modifiedAt',
   available: 'available',
   displayable: 'displayable',
+  role: 'role',
   createdAt: 'createdAt',
   mediaId: 'mediaId'
 } as const
 
 export type MediaFileScalarFieldEnum = (typeof MediaFileScalarFieldEnum)[keyof typeof MediaFileScalarFieldEnum]
+
+
+export const DeviceMediaReceiptScalarFieldEnum = {
+  id: 'id',
+  installationId: 'installationId',
+  sourceId: 'sourceId',
+  assetId: 'assetId',
+  manifestKey: 'manifestKey',
+  manifest: 'manifest',
+  mediaId: 'mediaId',
+  state: 'state',
+  lifecycleAt: 'lifecycleAt',
+  lastVerifiedAt: 'lastVerifiedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  userId: 'userId'
+} as const
+
+export type DeviceMediaReceiptScalarFieldEnum = (typeof DeviceMediaReceiptScalarFieldEnum)[keyof typeof DeviceMediaReceiptScalarFieldEnum]
+
+
+export const DeviceMediaDeletionMarkerScalarFieldEnum = {
+  userId: 'userId',
+  manifestKey: 'manifestKey',
+  manifest: 'manifest',
+  purgedAt: 'purgedAt'
+} as const
+
+export type DeviceMediaDeletionMarkerScalarFieldEnum = (typeof DeviceMediaDeletionMarkerScalarFieldEnum)[keyof typeof DeviceMediaDeletionMarkerScalarFieldEnum]
 
 
 export const AlbumScalarFieldEnum = {
@@ -1466,6 +1646,13 @@ export const NullableJsonNullValueInput = {
 export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
 
 
+export const JsonNullValueInput = {
+  JsonNull: JsonNull
+} as const
+
+export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
+
+
 export const NullsOrder = {
   first: 'first',
   last: 'last'
@@ -1515,35 +1702,35 @@ export type ListIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel,
  * Reference to a field of type 'InstanceSetupState'
  */
 export type EnumInstanceSetupStateFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'InstanceSetupState'>
-
+    
 
 
 /**
  * Reference to a field of type 'InstanceSetupState[]'
  */
 export type ListEnumInstanceSetupStateFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'InstanceSetupState[]'>
-
+    
 
 
 /**
  * Reference to a field of type 'Boolean'
  */
 export type BooleanFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'Boolean'>
-
+    
 
 
 /**
  * Reference to a field of type 'BigInt'
  */
 export type BigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt'>
-
+    
 
 
 /**
  * Reference to a field of type 'BigInt[]'
  */
 export type ListBigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt[]'>
-
+    
 
 
 /**
@@ -1613,6 +1800,20 @@ export type EnumBackupDirectionFieldRefInput<$PrismaModel> = FieldRefInputType<$
  * Reference to a field of type 'BackupDirection[]'
  */
 export type ListEnumBackupDirectionFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BackupDirection[]'>
+    
+
+
+/**
+ * Reference to a field of type 'DeviceMediaReceiptState'
+ */
+export type EnumDeviceMediaReceiptStateFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DeviceMediaReceiptState'>
+    
+
+
+/**
+ * Reference to a field of type 'DeviceMediaReceiptState[]'
+ */
+export type ListEnumDeviceMediaReceiptStateFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'DeviceMediaReceiptState[]'>
     
 
 
@@ -1758,6 +1959,8 @@ export type GlobalOmitConfig = {
   backup?: Prisma.BackupOmit
   media?: Prisma.MediaOmit
   mediaFile?: Prisma.MediaFileOmit
+  deviceMediaReceipt?: Prisma.DeviceMediaReceiptOmit
+  deviceMediaDeletionMarker?: Prisma.DeviceMediaDeletionMarkerOmit
   album?: Prisma.AlbumOmit
   group?: Prisma.GroupOmit
   note?: Prisma.NoteOmit
