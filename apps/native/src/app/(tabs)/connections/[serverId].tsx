@@ -1,5 +1,5 @@
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
-import { Button, Input, Select, Text, theme } from '@repo/shared/native';
+import { Button, Icon, Input, Select, Tabs, Text, theme, useThemeColors } from '@repo/shared/native';
 import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { ServerProfile } from '@/components/server-profile';
@@ -12,14 +12,15 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Controller, useForm } from 'react-hook-form';
-import { Alert, Platform } from 'react-native';
+import { Alert, Animated, Easing, Platform } from 'react-native';
 import styled from 'styled-components/native';
 import { tApiErr } from '@/i18n/translate';
 import * as yup from 'yup';
+import { ServerUsers } from './[serverId]/users';
 
 type LoginForm = { email: string; password: string };
 type GalleryScanOption = 'index' | 'index-and-organize' | 'reset-index' | 'reset-index-and-organize';
@@ -49,6 +50,15 @@ const scanPhaseKeys: Record<GalleryScanResponse['phase'], string> = {
   failed: 'phaseFailed',
 };
 
+const serverPageQueryRoots = new Set([
+  'profile',
+  'server-gallery-scan-status',
+  'server-gallery-stats',
+  'server-settings',
+  'sessions',
+  'users',
+]);
+
 const Header = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
@@ -71,7 +81,10 @@ const ServerIcon = styled.View`
 
 const ServerDetails = styled.View`
   flex: 1;
-  gap: ${theme.spacing[100]};
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[400]};
+  flex-wrap: wrap;
 `;
 
 const NotFoundMessage = styled(Text.S)`
@@ -139,22 +152,46 @@ const ScanFailureItem = styled.View`
 
 export default function ConnectionDetailsPage() {
   const { t } = useTranslation();
+  const colors = useThemeColors();
   const validators = useValidators();
   const queryClient = useQueryClient();
   const isFocused = useIsFocused();
   const { serverId } = useLocalSearchParams<{ serverId: string }>();
   const { allServers, loginAndSaveServer } = useServerContext();
   const [selectedScanOption, setSelectedScanOption] = useState<GalleryScanOption>('index');
+  const [activeTab, setActiveTab] = useState('overview');
+  const [isRefreshing, setIsRefreshing] = useState(false);
+  const refreshRotation = useRef(new Animated.Value(0)).current;
   const selectedScanRequest = scanRequestByOption[selectedScanOption];
 
   const server = allServers.find((item) => item.id === serverId);
   const connectionStatus = server ? getConnectionStatus(server.client.status) : ConnectionStatus.OFFLINE;
   const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN;
-  const canManageGallery = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
+  const canManageScan = canQuery && server?.client.account?.role === 'owner';
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const canManageServerSettings = canQuery && server?.client.account?.role === 'owner';
   const authErrorMessage = (error: unknown, fallback: string) =>
     error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
+
+  useEffect(() => {
+    if (!isRefreshing) {
+      refreshRotation.stopAnimation();
+      refreshRotation.setValue(0);
+      return;
+    }
+
+    const animation = Animated.loop(
+      Animated.timing(refreshRotation, {
+        toValue: 1,
+        duration: 800,
+        easing: Easing.linear,
+        useNativeDriver: true,
+      })
+    );
+    animation.start();
+
+    return () => animation.stop();
+  }, [isRefreshing, refreshRotation]);
 
   const {
     control,
@@ -166,7 +203,11 @@ export default function ConnectionDetailsPage() {
     defaultValues: { email: server?.client.account?.email ?? '', password: '' },
   });
 
-  const { data: stats, isPending } = useQuery({
+  const {
+    data: stats,
+    isPending: isStatsPending,
+    isError: isStatsError,
+  } = useQuery({
     queryKey: ['server-gallery-stats', serverId],
     queryFn: () => server!.client.gallery.getStats(),
     enabled: canQuery,
@@ -175,7 +216,7 @@ export default function ConnectionDetailsPage() {
   const { data: scanStatus } = useQuery({
     queryKey: ['server-gallery-scan-status', serverId],
     queryFn: () => server!.client.gallery.getScanStatus(),
-    enabled: canManageGallery && isFocused,
+    enabled: canManageScan && isFocused,
     refetchInterval: (query) => (isFocused && query.state.data?.status === 'running' ? 2000 : false),
   });
 
@@ -325,6 +366,23 @@ export default function ConnectionDetailsPage() {
     ]);
   };
 
+  const refreshPage = async () => {
+    if (!server || isRefreshing) return;
+
+    setIsRefreshing(true);
+    try {
+      await queryClient.refetchQueries({
+        type: 'all',
+        predicate: (query) => {
+          const [root] = query.queryKey;
+          return typeof root === 'string' && serverPageQueryRoots.has(root) && query.queryKey.includes(server.id);
+        },
+      });
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
+
   if (!server) {
     return (
       <BaseLayout header={<Text.H1>{t('navigation.connection')}</Text.H1>}>
@@ -455,6 +513,17 @@ export default function ConnectionDetailsPage() {
       )}
     </ActionsPanel>
   );
+  const tabItems = [
+    { label: t('connections.details.tabs.overview'), value: 'overview' },
+    ...(canManageUsers ? [{ label: t('connections.details.tabs.users'), value: 'users' }] : []),
+    { label: t('connections.details.tabs.account'), value: 'account' },
+    ...(canManageServerSettings ? [{ label: t('connections.details.tabs.settings'), value: 'settings' }] : []),
+  ];
+  const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
+  const refreshRotationDegrees = refreshRotation.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '360deg'],
+  });
 
   return (
     <BaseLayout
@@ -466,181 +535,191 @@ export default function ConnectionDetailsPage() {
               <Text.H1>{server.label}</Text.H1>
               <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
               <Text.S>{t(`connections.status.${connectionStatus}`)}</Text.S>
-              {server.client.account?.email && (
-                <Text.S color={theme.colors.text.secondary}>{server.client.account.email}</Text.S>
-              )}
             </ServerDetails>
           </ServerInfo>
+          <Button
+            variant="tertiary"
+            size="small"
+            accessibilityLabel={t('connections.details.refresh')}
+            accessibilityState={{ busy: isRefreshing }}
+            disabled={isRefreshing}
+            onPress={() => void refreshPage()}
+          >
+            <Animated.View style={{ transform: [{ rotate: refreshRotationDegrees }] }}>
+              <Icon.RefreshCw size={18} color={isRefreshing ? colors.text.disabled : colors.text.brand} aria-hidden />
+            </Animated.View>
+          </Button>
         </Header>
       }
     >
-      {!canQuery && accountPanel}
-      {!canQuery && <UnavailableMessage>{t('connections.details.messages.statsUnavailable')}</UnavailableMessage>}
+      <Tabs
+        accessibilityLabel={t('connections.details.tabs.label')}
+        items={tabItems}
+        value={selectedTab}
+        onValueChange={setActiveTab}
+      />
 
-      {canQuery && (
-        <StatsGrid>
-          <StatCard
-            label={t('connections.details.stats.storedFiles')}
-            value={isPending ? '...' : String(statValues.totalFiles)}
-          />
-          <StatCard
-            label={t('connections.details.stats.imageFiles')}
-            value={isPending ? '...' : String(statValues.totalImages)}
-          />
-          <StatCard
-            label={t('connections.details.stats.indexedImages')}
-            value={isPending ? '...' : String(statValues.indexedImages)}
-          />
-          <StatCard
-            label={t('connections.details.stats.storageSize')}
-            value={isPending ? '...' : fileSize(statValues.storageSize)}
-          />
-        </StatsGrid>
-      )}
+      {selectedTab === 'overview' && (
+        <>
+          {!canQuery && <UnavailableMessage>{t('connections.details.messages.statsUnavailable')}</UnavailableMessage>}
 
-      {canManageUsers && (
-        <ActionsPanel>
-          <Text.H3>{t('connections.details.users.title')}</Text.H3>
-          <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.description')}</Text.S>
-          <ActionButtons>
-            <Button
-              variant="secondary"
-              onPress={() =>
-                router.push({ pathname: '/connections/[serverId]/users', params: { serverId: server.id } })
-              }
-            >
-              {t('connections.details.users.manage')}
-            </Button>
-          </ActionButtons>
-        </ActionsPanel>
-      )}
-
-      {canManageGallery && scanStatus && (
-        <ScanStatusPanel>
-          <Text.H3>{t('connections.details.scanStatus.title')}</Text.H3>
-          <Text.S>{t(`connections.details.scanStatus.${scanStatusKind}`)}</Text.S>
-          <Text.S>
-            {t('connections.details.scanStatus.operation')}: {t(scanOperationKeyByOption[currentScanOption])}
-          </Text.S>
-
-          {scanStatusKind === 'running' ? (
-            <>
-              <Text.S>
-                {t('connections.details.scanStatus.phase')}: {t(`connections.details.scanStatus.${scanPhaseKey}`)}
-              </Text.S>
-              <Text.S>
-                {t('connections.details.scanStatus.progress')}: {scanProgress}%
-              </Text.S>
-              <Text.S>
-                {t('connections.details.scanStatus.processedProgress', {
-                  processed: processedFiles,
-                  total: totalFiles,
-                })}
-              </Text.S>
-            </>
-          ) : scanStatusKind === 'idle' ? null : (
-            <>
-              {scanStatusKind === 'failed' && (
-                <Text.S color={theme.colors.text.secondary}>
-                  {scanStatus.errorKey
-                    ? t(scanStatus.errorKey, {
-                        defaultValue: t('connections.details.scanStatus.errorFallback'),
-                      })
-                    : t('connections.details.scanStatus.errorFallback')}
-                </Text.S>
-              )}
-              <Text.S>
-                {t('connections.details.scanStatus.phase')}: {t(`connections.details.scanStatus.${scanPhaseKey}`)}
-              </Text.S>
-              <Text.S>
-                {t('connections.details.scanStatus.progress')}: {scanProgress}%
-              </Text.S>
-              <Text.H3>{t('connections.details.scanStatus.finalCounters')}</Text.H3>
+          {canQuery &&
+            (isStatsError ? (
+              <UnavailableMessage>{t('connections.details.messages.statsLoadFailed')}</UnavailableMessage>
+            ) : (
               <StatsGrid>
-                {finalCounters.map(([label, value]) => (
-                  <StatCard key={String(label)} label={String(label)} value={String(value)} />
-                ))}
+                <StatCard
+                  label={t('connections.details.stats.storedFiles')}
+                  value={isStatsPending ? '...' : String(statValues.totalFiles)}
+                />
+                <StatCard
+                  label={t('connections.details.stats.imageFiles')}
+                  value={isStatsPending ? '...' : String(statValues.totalImages)}
+                />
+                <StatCard
+                  label={t('connections.details.stats.indexedImages')}
+                  value={isStatsPending ? '...' : String(statValues.indexedImages)}
+                />
+                <StatCard
+                  label={t('connections.details.stats.storageSize')}
+                  value={isStatsPending ? '...' : fileSize(statValues.storageSize)}
+                />
               </StatsGrid>
-              {reservedRoots.length > 0 && (
-                <Text.S color={theme.colors.text.secondary}>
-                  {t('connections.details.scanStatus.reservedRoots')}: {reservedRoots.join(', ')}
-                </Text.S>
-              )}
-              {unknownRoots.length > 0 && (
-                <Text.S color={theme.colors.text.secondary}>
-                  {t('connections.details.scanStatus.unknownRoots')}: {unknownRoots.join(', ')}
-                </Text.S>
-              )}
-            </>
-          )}
+            ))}
 
-          {scanFailures.length > 0 && (
-            <ScanFailureList>
-              <Text.H3>{t('connections.details.scanStatus.failures')}</Text.H3>
-              {scanFailures.map((failure, index) => (
-                <ScanFailureItem key={`${failure.path}-${index}`}>
-                  <Text.S>{failure.path}</Text.S>
-                  <Text.S color={theme.colors.text.secondary}>
-                    {t(failure.messageKey, {
-                      defaultValue: t('connections.details.scanStatus.fileFailure'),
+          {canManageScan && scanStatus && (
+            <ScanStatusPanel>
+              <Text.H3>{t('connections.details.scanStatus.title')}</Text.H3>
+              <Text.S>{t(`connections.details.scanStatus.${scanStatusKind}`)}</Text.S>
+              <Text.S>
+                {t('connections.details.scanStatus.operation')}: {t(scanOperationKeyByOption[currentScanOption])}
+              </Text.S>
+
+              {scanStatusKind === 'running' ? (
+                <>
+                  <Text.S>
+                    {t('connections.details.scanStatus.phase')}: {t(`connections.details.scanStatus.${scanPhaseKey}`)}
+                  </Text.S>
+                  <Text.S>
+                    {t('connections.details.scanStatus.progress')}: {scanProgress}%
+                  </Text.S>
+                  <Text.S>
+                    {t('connections.details.scanStatus.processedProgress', {
+                      processed: processedFiles,
+                      total: totalFiles,
                     })}
                   </Text.S>
-                </ScanFailureItem>
-              ))}
-            </ScanFailureList>
+                </>
+              ) : scanStatusKind === 'idle' ? null : (
+                <>
+                  {scanStatusKind === 'failed' && (
+                    <Text.S color={theme.colors.text.secondary}>
+                      {scanStatus.errorKey
+                        ? t(scanStatus.errorKey, {
+                            defaultValue: t('connections.details.scanStatus.errorFallback'),
+                          })
+                        : t('connections.details.scanStatus.errorFallback')}
+                    </Text.S>
+                  )}
+                  <Text.S>
+                    {t('connections.details.scanStatus.phase')}: {t(`connections.details.scanStatus.${scanPhaseKey}`)}
+                  </Text.S>
+                  <Text.S>
+                    {t('connections.details.scanStatus.progress')}: {scanProgress}%
+                  </Text.S>
+                  <Text.H3>{t('connections.details.scanStatus.finalCounters')}</Text.H3>
+                  <StatsGrid>
+                    {finalCounters.map(([label, value]) => (
+                      <StatCard key={String(label)} label={String(label)} value={String(value)} />
+                    ))}
+                  </StatsGrid>
+                  {reservedRoots.length > 0 && (
+                    <Text.S color={theme.colors.text.secondary}>
+                      {t('connections.details.scanStatus.reservedRoots')}: {reservedRoots.join(', ')}
+                    </Text.S>
+                  )}
+                  {unknownRoots.length > 0 && (
+                    <Text.S color={theme.colors.text.secondary}>
+                      {t('connections.details.scanStatus.unknownRoots')}: {unknownRoots.join(', ')}
+                    </Text.S>
+                  )}
+                </>
+              )}
+
+              {scanFailures.length > 0 && (
+                <ScanFailureList>
+                  <Text.H3>{t('connections.details.scanStatus.failures')}</Text.H3>
+                  {scanFailures.map((failure, index) => (
+                    <ScanFailureItem key={`${failure.path}-${index}`}>
+                      <Text.S>{failure.path}</Text.S>
+                      <Text.S color={theme.colors.text.secondary}>
+                        {t(failure.messageKey, {
+                          defaultValue: t('connections.details.scanStatus.fileFailure'),
+                        })}
+                      </Text.S>
+                    </ScanFailureItem>
+                  ))}
+                </ScanFailureList>
+              )}
+            </ScanStatusPanel>
           )}
-        </ScanStatusPanel>
-      )}
 
-      {canQuery && (
-        <ActionsPanel>
-          <Text.H3>{t('common.labels.actions')}</Text.H3>
-          <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
-          <Select
-            label={t('connections.details.scanMode.label')}
-            options={[
-              { label: t('connections.details.scanMode.index'), value: 'index' },
-              {
-                label: t('connections.details.scanMode.indexAndOrganize'),
-                value: 'index-and-organize',
-              },
-              { label: t('connections.details.scanMode.resetIndex'), value: 'reset-index' },
-              {
-                label: t('connections.details.scanMode.resetIndexAndOrganize'),
-                value: 'reset-index-and-organize',
-              },
-            ]}
-            value={selectedScanOption}
-            onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
-            closeLabel={t('common.actions.close')}
-          />
-          <ActionButtons>
-            <Button
-              onPress={confirmSelectedScan}
-              loading={isScanning}
-              disabled={!canManageGallery || isScanRunning}
-              variant={
-                selectedScanRequest.reset || selectedScanRequest.mode === 'index-and-organize'
-                  ? 'destructive'
-                  : undefined
-              }
-            >
-              {t('common.actions.scan')}
-            </Button>
-          </ActionButtons>
-        </ActionsPanel>
-      )}
-
-      {canQuery && accountPanel}
-
-      {canManageServerSettings && server ? <ServerSettings server={server} /> : null}
-
-      {canQuery && (
-        <>
-          <ServerProfile server={server} />
-          <ServerSessions server={server} />
+          {canManageScan && (
+            <ActionsPanel>
+              <Text.H3>{t('common.labels.actions')}</Text.H3>
+              <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
+              <Select
+                label={t('connections.details.scanMode.label')}
+                options={[
+                  { label: t('connections.details.scanMode.index'), value: 'index' },
+                  {
+                    label: t('connections.details.scanMode.indexAndOrganize'),
+                    value: 'index-and-organize',
+                  },
+                  { label: t('connections.details.scanMode.resetIndex'), value: 'reset-index' },
+                  {
+                    label: t('connections.details.scanMode.resetIndexAndOrganize'),
+                    value: 'reset-index-and-organize',
+                  },
+                ]}
+                value={selectedScanOption}
+                onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
+                closeLabel={t('common.actions.close')}
+              />
+              <ActionButtons>
+                <Button
+                  onPress={confirmSelectedScan}
+                  loading={isScanning}
+                  disabled={isScanRunning}
+                  variant={
+                    selectedScanRequest.reset || selectedScanRequest.mode === 'index-and-organize'
+                      ? 'destructive'
+                      : undefined
+                  }
+                >
+                  {t('common.actions.scan')}
+                </Button>
+              </ActionButtons>
+            </ActionsPanel>
+          )}
         </>
       )}
+
+      {selectedTab === 'users' && canManageUsers && <ServerUsers server={server} />}
+
+      {selectedTab === 'account' && (
+        <>
+          {accountPanel}
+          {canQuery && (
+            <>
+              <ServerProfile server={server} />
+              <ServerSessions server={server} />
+            </>
+          )}
+        </>
+      )}
+
+      {selectedTab === 'settings' && canManageServerSettings && <ServerSettings server={server} />}
     </BaseLayout>
   );
 }

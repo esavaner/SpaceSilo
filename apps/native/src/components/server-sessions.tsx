@@ -38,7 +38,6 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
     isPending,
     isError,
     error,
-    refetch,
   } = useQuery({
     queryKey: ['sessions', server.id],
     queryFn: () => server.client.auth.listSessions(),
@@ -81,14 +80,7 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
       {isPending ? (
         <Text.S>{t('common.status.loading')}</Text.S>
       ) : isError ? (
-        <>
-          <Text.S>{errorMessage(error, 'connections.details.sessions.loadFailed')}</Text.S>
-          <SessionActions>
-            <Button variant="secondary" onPress={() => void refetch()}>
-              {t('connections.details.sessions.retry')}
-            </Button>
-          </SessionActions>
-        </>
+        <Text.S>{errorMessage(error, 'connections.details.sessions.loadFailed')}</Text.S>
       ) : sessions.length === 0 ? (
         <Text.S>{t('connections.details.sessions.empty')}</Text.S>
       ) : (

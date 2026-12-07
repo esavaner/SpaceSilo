@@ -285,30 +285,26 @@ const DeleteUserModal = ({
   );
 };
 
-export default function ServerUsersPage() {
+export function ServerUsers({ server }: { server: ServerConnectionWithClient }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const queryClient = useQueryClient();
   const { openModal } = useModal();
-  const { allServers } = useServerContext();
-  const { serverId } = useLocalSearchParams<{ serverId: string }>();
-  const server = allServers.find((item) => item.id === serverId);
-  const accountRole = server?.client.account?.role;
-  const canManage = server?.client.status === 'logged_in' && (accountRole === 'owner' || accountRole === 'admin');
-  const usersQueryKey = ['users', serverId];
+  const accountRole = server.client.account?.role;
+  const canManage = server.client.status === 'logged_in' && (accountRole === 'owner' || accountRole === 'admin');
+  const usersQueryKey = ['users', server.id];
   const {
     data: users = [],
     isPending,
     isError,
-    refetch,
   } = useQuery({
     queryKey: usersQueryKey,
-    queryFn: () => server!.client.users.findAll(),
+    queryFn: () => server.client.users.findAll(),
     enabled: canManage,
   });
   const { mutate: updateUser, isPending: isUpdating } = useMutation({
     mutationFn: ({ id, dto }: { id: string; dto: UpdateUserRequest; successKey: string }) =>
-      server!.client.users.update(id, dto),
+      server.client.users.update(id, dto),
     onSuccess: (updated, variables) => {
       queryClient.setQueryData<UserResponse[]>(usersQueryKey, (current) =>
         current?.map((user) => (user.id === updated.id ? updated : user))
@@ -319,37 +315,8 @@ export default function ServerUsersPage() {
   });
   const refreshUsers = () => void queryClient.invalidateQueries({ queryKey: usersQueryKey });
 
-  const backToConnection = () =>
-    router.replace({ pathname: '/connections/[serverId]', params: { serverId: String(serverId) } });
-
-  const pageHeader = (title: string, subtitle?: string) => (
-    <Header>
-      <Button variant="tertiary" size="small" onPress={backToConnection}>
-        {t('connections.details.users.back')}
-      </Button>
-      <BaseLayoutHeadingRow>
-        <BaseLayoutHeading>
-          <Text.H1>{title}</Text.H1>
-          {subtitle && <Text.M color={theme.colors.text.secondary}>{subtitle}</Text.M>}
-        </BaseLayoutHeading>
-      </BaseLayoutHeadingRow>
-    </Header>
-  );
-
-  if (!server) {
-    return (
-      <BaseLayout header={pageHeader(t('connections.details.messages.Err.NotFound'))}>
-        <Text.S color={theme.colors.text.secondary}>{t('connections.details.messages.Err.NotFound')}</Text.S>
-      </BaseLayout>
-    );
-  }
-
   if (!canManage) {
-    return (
-      <BaseLayout header={pageHeader(t('connections.details.users.title'))}>
-        <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.accessDenied')}</Text.S>
-      </BaseLayout>
-    );
+    return <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.accessDenied')}</Text.S>;
   }
 
   const isOwner = accountRole === 'owner';
@@ -359,12 +326,8 @@ export default function ServerUsersPage() {
   ];
 
   return (
-    <BaseLayout
-      header={pageHeader(
-        t('connections.details.users.title'),
-        t('connections.details.users.serverDescription', { server: server.label })
-      )}
-    >
+    <>
+      <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.description')}</Text.S>
       <HeaderActions>
         <Button onPress={() => openModal(<CreateUserModal server={server} onCreated={refreshUsers} />)}>
           {t('connections.details.users.create.action')}
@@ -374,12 +337,7 @@ export default function ServerUsersPage() {
       {isPending ? (
         <Text.S color={theme.colors.text.secondary}>{t('common.status.loading')}</Text.S>
       ) : isError ? (
-        <>
-          <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.loadFailed')}</Text.S>
-          <Button variant="secondary" onPress={() => void refetch()}>
-            {t('common.actions.retry')}
-          </Button>
-        </>
+        <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.loadFailed')}</Text.S>
       ) : users.length === 0 ? (
         <EmptyState
           description={
@@ -469,6 +427,47 @@ export default function ServerUsersPage() {
           })}
         </Users>
       )}
+    </>
+  );
+}
+
+export default function ServerUsersPage() {
+  const { t } = useTranslation();
+  const { allServers } = useServerContext();
+  const { serverId } = useLocalSearchParams<{ serverId: string }>();
+  const server = allServers.find((item) => item.id === serverId);
+  const backToConnection = () =>
+    router.replace({ pathname: '/connections/[serverId]', params: { serverId: String(serverId) } });
+  const pageHeader = (title: string, subtitle?: string) => (
+    <Header>
+      <Button variant="tertiary" size="small" onPress={backToConnection}>
+        {t('connections.details.users.back')}
+      </Button>
+      <BaseLayoutHeadingRow>
+        <BaseLayoutHeading>
+          <Text.H1>{title}</Text.H1>
+          {subtitle && <Text.M color={theme.colors.text.secondary}>{subtitle}</Text.M>}
+        </BaseLayoutHeading>
+      </BaseLayoutHeadingRow>
+    </Header>
+  );
+
+  if (!server) {
+    return (
+      <BaseLayout header={pageHeader(t('connections.details.messages.Err.NotFound'))}>
+        <Text.S color={theme.colors.text.secondary}>{t('connections.details.messages.Err.NotFound')}</Text.S>
+      </BaseLayout>
+    );
+  }
+
+  return (
+    <BaseLayout
+      header={pageHeader(
+        t('connections.details.users.title'),
+        t('connections.details.users.serverDescription', { server: server.label })
+      )}
+    >
+      <ServerUsers server={server} />
     </BaseLayout>
   );
 }

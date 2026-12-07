@@ -156,6 +156,14 @@
     },
     "details": {
       "actionDescription": "Choose a gallery scan operation.",
+      "refresh": "Refresh server information",
+      "tabs": {
+        "label": "Server sections",
+        "overview": "Overview",
+        "users": "Users",
+        "account": "Account",
+        "settings": "Settings"
+      },
       "serverSettings": {
         "title": "Server settings",
         "description": "These limits are stored on this server and apply to every user.",
@@ -185,7 +193,8 @@
         "scanItemsFailed": "Scan could not index {{pathCount}} paths",
         "scanSkipped": "Scan skipped {{pathCount}} reserved or unknown storage roots",
         "scanSuccess": "Scanned {{scanned}} images, added {{added}} new",
-        "statsUnavailable": "This server must be enabled and logged in before stats and scanning are available."
+        "statsUnavailable": "This server must be enabled and logged in before stats and scanning are available.",
+        "statsLoadFailed": "Could not load server stats."
       },
       "stats": {
         "imageFiles": "Image files",

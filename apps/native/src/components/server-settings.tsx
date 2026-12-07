@@ -32,7 +32,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const queryKey = ['server-settings', server.id] as const;
-  const { data, isPending, isError, refetch } = useQuery({
+  const { data, isPending, isError } = useQuery({
     queryKey,
     queryFn: () => server.client.settings.get(),
   });
@@ -83,14 +83,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
         {t('connections.details.serverSettings.description')}
       </Text.S>
       {isError ? (
-        <>
-          <Text.S color={theme.colors.text.danger}>{t('connections.details.serverSettings.loadFailed')}</Text.S>
-          <Actions>
-            <Button variant="secondary" onPress={() => void refetch()}>
-              {t('common.actions.retry')}
-            </Button>
-          </Actions>
-        </>
+        <Text.S color={theme.colors.text.danger}>{t('connections.details.serverSettings.loadFailed')}</Text.S>
       ) : (
         <>
           <Controller

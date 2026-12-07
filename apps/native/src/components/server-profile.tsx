@@ -74,7 +74,6 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
     isPending,
     isError,
     error,
-    refetch,
   } = useQuery({
     queryKey,
     queryFn: () => server.client.users.getMe(),
@@ -125,14 +124,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
       {!userId || isPending ? (
         <Text.S>{t('common.status.loading')}</Text.S>
       ) : isError ? (
-        <>
-          <Text.S>{tApiErr(t, error, 'connections.details.profile.loadFailed')}</Text.S>
-          <Actions>
-            <Button variant="secondary" onPress={() => void refetch()}>
-              {t('connections.details.profile.retry')}
-            </Button>
-          </Actions>
-        </>
+        <Text.S>{tApiErr(t, error, 'connections.details.profile.loadFailed')}</Text.S>
       ) : profile ? (
         <>
           <Section>
