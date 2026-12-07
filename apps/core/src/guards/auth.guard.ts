@@ -41,12 +41,15 @@ export class AuthGuard implements CanActivate {
           }
           const session = await this.prisma.session.findFirst({
             where: { id: payload.sid, userId: payload.sub, expiresAt: { gt: new Date() } },
-            select: { id: true },
+            select: {
+              id: true,
+              user: { select: { role: true } },
+            },
           });
           if (!session) {
             throw new UnauthorizedException();
           }
-          request.user = payload;
+          request.user = { ...payload, role: session.user.role };
           return true;
         },
       },
@@ -93,7 +96,10 @@ export class AuthGuard implements CanActivate {
 
           const session = await this.prisma.session.findFirst({
             where: { id: payload.sid, userId: payload.sub, expiresAt: { gt: new Date() } },
-            select: { id: true },
+            select: {
+              id: true,
+              user: { select: { role: true } },
+            },
           });
           if (!session) {
             throw new UnauthorizedException();
@@ -102,7 +108,7 @@ export class AuthGuard implements CanActivate {
           request.user = {
             sub: payload.sub,
             email: payload.email,
-            role: payload.role,
+            role: session.user.role,
             sid: payload.sid,
             typ: 'access',
           };

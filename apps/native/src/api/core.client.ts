@@ -57,6 +57,7 @@ import {
   type RemovePhotosFromAlbumRequest,
   type SearchFilesRequest,
   type SettingsResponse,
+  type ServerStateResponse,
   type SessionResponse,
   type CreateNoteRequest,
   type UpdateAlbumRequest,
@@ -71,6 +72,7 @@ import {
   type UserResponse,
   type UserSearchResponse,
   type UpdateSettingsRequest,
+  type UpdateServerStateRequest,
   type FileSearchResponse,
   type ViewerTokenResponse,
 } from '@repo/shared/common';
@@ -92,6 +94,7 @@ export const endpoints = {
   album: '/gallery/album',
   photo: '/gallery/photo',
   settings: '/settings',
+  serverState: '/server/state',
 };
 
 export type Options = ApiClientOptions & {
@@ -147,9 +150,12 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   private async login(email: string, password: string) {
     const response = await this.rawJsonPost(endpoints.login, { email, password });
     if (!response.ok) {
-      throw await createApiError(response);
+      const error = await createApiError(response);
+      this.markServerDisabledError(error);
+      throw error;
     }
     await this.applyAuthResponse((await response.json()) as AuthResponse);
+    if (this.account?.role === 'owner') await this.serverState.get();
   }
 
   private async applyAuthResponse(result: AuthResponse) {
@@ -167,6 +173,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     this.accessToken = result.accessToken;
     this.refreshToken = result.refreshToken;
     this.account = result.user;
+    if (result.user.role !== 'owner') this.setServerDisabled(false);
     await this.saveRefreshToken(result.refreshToken);
   }
 
@@ -184,6 +191,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
             return false;
           }
           await this.refreshTokens();
+          if (this.account?.role === 'owner') await this.serverState.get();
           this.status = ClientStatus.LOGGED_IN;
           this.loginError = undefined;
           this.notifyStatusChange();
@@ -212,7 +220,9 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     }
     const response = await this.rawJsonPost(endpoints.refresh, { refreshToken });
     if (!response.ok) {
-      throw await createApiError(response);
+      const error = await createApiError(response);
+      this.markServerDisabledError(error);
+      throw error;
     }
     const refreshed = (await response.json()) as RefreshResponse | null;
     if (
@@ -232,6 +242,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     this.accessToken = refreshed.accessToken;
     this.refreshToken = refreshed.refreshToken;
     this.account = refreshed.user;
+    if (refreshed.user.role !== 'owner') this.setServerDisabled(false);
     this.unsavedRefreshToken = true;
     await this.saveRefreshToken(refreshed.refreshToken);
     this.unsavedRefreshToken = false;
@@ -285,6 +296,25 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     listSessions: () => this.get<SessionResponse[]>(endpoints.sessions),
     revokeSession: (id: string) => this.delete<undefined, void>(`${endpoints.sessions}/${encodeURIComponent(id)}`),
   };
+
+  public readonly serverState = {
+    get: async () => {
+      const state = await this.rawRequest<ServerStateResponse>(endpoints.serverState, { method: 'GET' });
+      return this.applyServerState(state);
+    },
+    update: async (dto: UpdateServerStateRequest) => {
+      const state = await this.patch<UpdateServerStateRequest, ServerStateResponse>(endpoints.serverState, dto);
+      return this.applyServerState(state);
+    },
+  };
+
+  private applyServerState(state: ServerStateResponse) {
+    if (!state || typeof state.disabled !== 'boolean') {
+      throw new Error('Invalid server state response');
+    }
+    this.setServerDisabled(state.disabled);
+    return state;
+  }
 
   public readonly settings = {
     get: () => this.get<SettingsResponse>(endpoints.settings),

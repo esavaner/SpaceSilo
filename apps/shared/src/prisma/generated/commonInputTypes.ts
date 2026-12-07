@@ -32,6 +32,11 @@ export type EnumInstanceSetupStateFilter<$PrismaModel = never> = {
   not?: Prisma.NestedEnumInstanceSetupStateFilter<$PrismaModel> | $Enums.InstanceSetupState
 }
 
+export type BoolFilter<$PrismaModel = never> = {
+  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedBoolFilter<$PrismaModel> | boolean
+}
+
 export type BigIntFilter<$PrismaModel = never> = {
   equals?: bigint | number | Prisma.BigIntFieldRefInput<$PrismaModel>
   in?: bigint[] | number[] | Prisma.ListBigIntFieldRefInput<$PrismaModel>
@@ -94,6 +99,14 @@ export type EnumInstanceSetupStateWithAggregatesFilter<$PrismaModel = never> = {
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumInstanceSetupStateFilter<$PrismaModel>
   _max?: Prisma.NestedEnumInstanceSetupStateFilter<$PrismaModel>
+}
+
+export type BoolWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedBoolWithAggregatesFilter<$PrismaModel> | boolean
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedBoolFilter<$PrismaModel>
+  _max?: Prisma.NestedBoolFilter<$PrismaModel>
 }
 
 export type BigIntWithAggregatesFilter<$PrismaModel = never> = {
@@ -281,11 +294,6 @@ export type EnumBackupDirectionFilter<$PrismaModel = never> = {
   not?: Prisma.NestedEnumBackupDirectionFilter<$PrismaModel> | $Enums.BackupDirection
 }
 
-export type BoolFilter<$PrismaModel = never> = {
-  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedBoolFilter<$PrismaModel> | boolean
-}
-
 export type EnumBackupDirectionWithAggregatesFilter<$PrismaModel = never> = {
   equals?: $Enums.BackupDirection | Prisma.EnumBackupDirectionFieldRefInput<$PrismaModel>
   in?: $Enums.BackupDirection[] | Prisma.ListEnumBackupDirectionFieldRefInput<$PrismaModel>
@@ -294,14 +302,6 @@ export type EnumBackupDirectionWithAggregatesFilter<$PrismaModel = never> = {
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumBackupDirectionFilter<$PrismaModel>
   _max?: Prisma.NestedEnumBackupDirectionFilter<$PrismaModel>
-}
-
-export type BoolWithAggregatesFilter<$PrismaModel = never> = {
-  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedBoolWithAggregatesFilter<$PrismaModel> | boolean
-  _count?: Prisma.NestedIntFilter<$PrismaModel>
-  _min?: Prisma.NestedBoolFilter<$PrismaModel>
-  _max?: Prisma.NestedBoolFilter<$PrismaModel>
 }
 
 export type BoolNullableFilter<$PrismaModel = never> = {
@@ -367,6 +367,11 @@ export type NestedEnumInstanceSetupStateFilter<$PrismaModel = never> = {
   in?: $Enums.InstanceSetupState[] | Prisma.ListEnumInstanceSetupStateFieldRefInput<$PrismaModel>
   notIn?: $Enums.InstanceSetupState[] | Prisma.ListEnumInstanceSetupStateFieldRefInput<$PrismaModel>
   not?: Prisma.NestedEnumInstanceSetupStateFilter<$PrismaModel> | $Enums.InstanceSetupState
+}
+
+export type NestedBoolFilter<$PrismaModel = never> = {
+  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedBoolFilter<$PrismaModel> | boolean
 }
 
 export type NestedBigIntFilter<$PrismaModel = never> = {
@@ -437,6 +442,14 @@ export type NestedEnumInstanceSetupStateWithAggregatesFilter<$PrismaModel = neve
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumInstanceSetupStateFilter<$PrismaModel>
   _max?: Prisma.NestedEnumInstanceSetupStateFilter<$PrismaModel>
+}
+
+export type NestedBoolWithAggregatesFilter<$PrismaModel = never> = {
+  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel>
+  not?: Prisma.NestedBoolWithAggregatesFilter<$PrismaModel> | boolean
+  _count?: Prisma.NestedIntFilter<$PrismaModel>
+  _min?: Prisma.NestedBoolFilter<$PrismaModel>
+  _max?: Prisma.NestedBoolFilter<$PrismaModel>
 }
 
 export type NestedBigIntWithAggregatesFilter<$PrismaModel = never> = {
@@ -604,11 +617,6 @@ export type NestedEnumBackupDirectionFilter<$PrismaModel = never> = {
   not?: Prisma.NestedEnumBackupDirectionFilter<$PrismaModel> | $Enums.BackupDirection
 }
 
-export type NestedBoolFilter<$PrismaModel = never> = {
-  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedBoolFilter<$PrismaModel> | boolean
-}
-
 export type NestedEnumBackupDirectionWithAggregatesFilter<$PrismaModel = never> = {
   equals?: $Enums.BackupDirection | Prisma.EnumBackupDirectionFieldRefInput<$PrismaModel>
   in?: $Enums.BackupDirection[] | Prisma.ListEnumBackupDirectionFieldRefInput<$PrismaModel>
@@ -617,14 +625,6 @@ export type NestedEnumBackupDirectionWithAggregatesFilter<$PrismaModel = never> 
   _count?: Prisma.NestedIntFilter<$PrismaModel>
   _min?: Prisma.NestedEnumBackupDirectionFilter<$PrismaModel>
   _max?: Prisma.NestedEnumBackupDirectionFilter<$PrismaModel>
-}
-
-export type NestedBoolWithAggregatesFilter<$PrismaModel = never> = {
-  equals?: boolean | Prisma.BooleanFieldRefInput<$PrismaModel>
-  not?: Prisma.NestedBoolWithAggregatesFilter<$PrismaModel> | boolean
-  _count?: Prisma.NestedIntFilter<$PrismaModel>
-  _min?: Prisma.NestedBoolFilter<$PrismaModel>
-  _max?: Prisma.NestedBoolFilter<$PrismaModel>
 }
 
 export type NestedBoolNullableFilter<$PrismaModel = never> = {

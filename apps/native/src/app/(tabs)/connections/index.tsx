@@ -370,7 +370,7 @@ export default function ConnectionsPage() {
       ) : (
         <ExistingGrid>
           {allServers.map((server) => {
-            const connectionStatus = getConnectionStatus(server.client.status);
+            const connectionStatus = getConnectionStatus(server.client.status, server.client.serverDisabled);
             const signedOut = connectionStatus === ConnectionStatus.SIGNED_OUT;
             return (
               <ServerCard key={server.id}>

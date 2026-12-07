@@ -1,5 +1,4 @@
-import { API_PREFIX_PATH } from '@repo/shared/common';
-import { type ApiErrorResponse } from '@repo/shared/common';
+import { API_PREFIX_PATH, SERVER_DISABLED_MESSAGE, type ApiErrorResponse } from '@repo/shared/common';
 import { normalizeServerUrl } from '../lib/server-url';
 
 export const ServerType = { CORE: 'core', DROPBOX: 'dropbox', GOOGLE_DRIVE: 'googleDrive' } as const;
@@ -25,11 +24,13 @@ export const ConnectionStatus = {
   ONLINE: 'online',
   OFFLINE: 'offline',
   SIGNED_OUT: 'signedOut',
+  DISABLED: 'disabled',
 } as const;
 
 export type ConnectionStatus = (typeof ConnectionStatus)[keyof typeof ConnectionStatus];
 
-export const getConnectionStatus = (status: ClientStatus): ConnectionStatus => {
+export const getConnectionStatus = (status: ClientStatus, serverDisabled = false): ConnectionStatus => {
+  if (serverDisabled) return ConnectionStatus.DISABLED;
   if (status === ClientStatus.LOGGED_IN) return ConnectionStatus.ONLINE;
   if (status === ClientStatus.LOGGED_OUT) return ConnectionStatus.SIGNED_OUT;
   return ConnectionStatus.OFFLINE;
@@ -67,6 +68,11 @@ export class ApiError extends Error {
   }
 }
 
+export const isServerDisabledError = (error: unknown) =>
+  error instanceof ApiError &&
+  error.status === 503 &&
+  error.responseBody?.message === SERVER_DISABLED_MESSAGE;
+
 export const createApiErrorFromText = (status: number, statusText: string, body: string) =>
   new ApiError(status, statusText, body, parseApiErrorResponse(body));
 
@@ -91,12 +97,14 @@ export type ApiClientOptions = {
   refreshToken?: string;
   saveRefreshToken: (token: string | undefined) => void | Promise<void>;
   onStatusChange?: (status: ClientStatus) => void;
+  onServerDisabledChange?: (disabled: boolean) => void;
 };
 
 export class ApiClient<TAccount = unknown> {
   public readonly baseUrl: string;
   public status: ClientStatus = ClientStatus.LOGGED_OUT;
   public enabled = true;
+  public serverDisabled = false;
   public account?: TAccount;
   public loginError?: Error;
 
@@ -105,21 +113,41 @@ export class ApiClient<TAccount = unknown> {
   protected saveRefreshToken: ApiClientOptions['saveRefreshToken'];
   protected readonly apiBaseUrl: string;
   private readonly onStatusChange?: ApiClientOptions['onStatusChange'];
+  private readonly onServerDisabledChange?: ApiClientOptions['onServerDisabledChange'];
 
   private readonly defaultConfig: RequestInit = {};
   private initializationPromise?: Promise<boolean>;
 
-  constructor({ baseUrl, saveRefreshToken, refreshToken, onStatusChange }: ApiClientOptions) {
+  constructor({
+    baseUrl,
+    saveRefreshToken,
+    refreshToken,
+    onStatusChange,
+    onServerDisabledChange,
+  }: ApiClientOptions) {
     this.status = ClientStatus.INITIALIZING;
     this.baseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
     this.apiBaseUrl = `${this.baseUrl}${API_PREFIX_PATH}`;
     this.saveRefreshToken = saveRefreshToken;
     this.refreshToken = refreshToken;
     this.onStatusChange = onStatusChange;
+    this.onServerDisabledChange = onServerDisabledChange;
   }
 
   protected notifyStatusChange() {
     this.onStatusChange?.(this.status);
+  }
+
+  public setServerDisabled(disabled: boolean) {
+    if (this.serverDisabled === disabled) return;
+    this.serverDisabled = disabled;
+    this.onServerDisabledChange?.(disabled);
+  }
+
+  protected markServerDisabledError(error: unknown) {
+    if (isServerDisabledError(error)) {
+      this.setServerDisabled(true);
+    }
   }
 
   protected buildApiUrl(path: string) {
@@ -221,7 +249,9 @@ export class ApiClient<TAccount = unknown> {
     try {
       const response = await doFetch();
       if (!response.ok) {
-        throw await createApiError(response);
+        const error = await createApiError(response);
+        this.markServerDisabledError(error);
+        throw error;
       }
       if (unparsed) return response as Res;
       if (response.status === 204) return undefined as Res;
@@ -287,6 +317,7 @@ export class ApiClient<TAccount = unknown> {
     try {
       return await requestAction();
     } catch (error) {
+      this.markServerDisabledError(error);
       if (!(error instanceof ApiError) || error.status !== 401) {
         throw error;
       }

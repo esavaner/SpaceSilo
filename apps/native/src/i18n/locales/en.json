@@ -78,6 +78,7 @@
       "noActiveServers": "No active server connections",
       "selectServerFirst": "Select a server first",
       "serverLoadFailed": "Couldn't load data from {{server}}",
+      "serverDisabled": "{{server}} is temporarily disabled",
       "serverConnectionErr.NotFound": "Server connection {{serverId}} not found",
       "unknownGroup": "Unknown group"
     },
@@ -157,6 +158,21 @@
     "details": {
       "actionDescription": "Choose a gallery scan operation.",
       "refresh": "Refresh server information",
+      "availability": {
+        "title": "Server availability",
+        "description": "Temporarily stop non-owner access for maintenance or recovery.",
+        "currentDisabled": "This server is currently disabled.",
+        "currentEnabled": "This server is currently enabled.",
+        "disable": "Disable server",
+        "enable": "Enable server",
+        "confirmDisableTitle": "Disable this server?",
+        "confirmDisableDescription": "Non-owner users will lose access immediately. Your data and owner recovery access will remain available.",
+        "confirmEnableTitle": "Enable this server?",
+        "confirmEnableDescription": "Non-owner users will be able to sign in and use the server again.",
+        "disabled": "Server disabled",
+        "enabled": "Server enabled",
+        "updateFailed": "Could not update server availability"
+      },
       "tabs": {
         "label": "Server sections",
         "overview": "Overview",
@@ -181,6 +197,7 @@
       },
       "messages": {
         "Err.NotFound": "Server connection not found.",
+        "serverDisabledDescription": "This server is disabled. Only the server owner can enable it.",
         "organizeScanDescription": "Index and organize will physically move original media and sidecar files into the gallery storage layout. Continue?",
         "organizeScanTitle": "Index and organize files?",
         "resetAndScanDescription": "This will permanently replace every gallery index record and album, then rebuild the index from server storage. Original files are not deleted. Continue?",
@@ -1069,7 +1086,9 @@
     },
     "connectionError": {
       "title": "Could not reconnect",
-      "description": "Your saved session could not be restored. Check the server connection and retry."
+      "description": "Your saved session could not be restored. Check the server connection and retry.",
+      "disabledTitle": "Server disabled",
+      "disabledDescription": "This server is temporarily disabled. Only the server owner can sign in and enable it."
     },
     "errors": {
       "generic": "Something went wrong",
@@ -1092,6 +1111,9 @@
     "share": "Share"
   },
   "api": {
+    "server": {
+      "disabled": "This server is temporarily disabled"
+    },
     "albums": {
       "cycle": "Album nesting would create a cycle",
       "groupMismatch": "Album and media groups must match",

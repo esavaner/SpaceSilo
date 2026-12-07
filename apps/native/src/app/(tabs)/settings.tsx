@@ -45,7 +45,7 @@ export default function SettingsPage() {
   const { allServers } = useServerContext();
 
   const serverStatus = (server: (typeof allServers)[number]) => {
-    return t(`connections.status.${getConnectionStatus(server.client.status)}`);
+    return t(`connections.status.${getConnectionStatus(server.client.status, server.client.serverDisabled)}`);
   };
 
   return (

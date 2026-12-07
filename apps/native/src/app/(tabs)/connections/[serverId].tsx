@@ -1,9 +1,16 @@
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
 import { Button, Icon, Input, Select, Tabs, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
-import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
+import {
+  ApiError,
+  ClientStatus,
+  ConnectionStatus,
+  getConnectionStatus,
+  isServerDisabledError,
+} from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { ServerProfile } from '@/components/server-profile';
+import { ItemBadge } from '@/components/ServerBadge';
 import { ServerSessions } from '@/components/server-sessions';
 import { ServerSettings } from '@/components/server-settings';
 import { serverIcons } from '@/constants/server-icons';
@@ -53,6 +60,7 @@ const scanPhaseKeys: Record<GalleryScanResponse['phase'], string> = {
 
 const serverPageQueryRoots = new Set([
   'profile',
+  'server-state',
   'server-gallery-scan-status',
   'server-gallery-stats',
   'server-settings',
@@ -167,8 +175,13 @@ export default function ConnectionDetailsPage() {
   const selectedScanRequest = scanRequestByOption[selectedScanOption];
 
   const server = allServers.find((item) => item.id === serverId);
-  const connectionStatus = server ? getConnectionStatus(server.client.status) : ConnectionStatus.OFFLINE;
-  const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN;
+  const connectionStatus = server
+    ? getConnectionStatus(server.client.status, server.client.serverDisabled)
+    : ConnectionStatus.OFFLINE;
+  const isOwner = server?.client.account?.role === 'owner';
+  const isServerDisabled = !!server?.client.serverDisabled;
+  const canQuery =
+    !!server && server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner);
   const canManageScan = canQuery && server?.client.account?.role === 'owner';
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const canManageServerSettings = canQuery && server?.client.account?.role === 'owner';
@@ -213,6 +226,29 @@ export default function ConnectionDetailsPage() {
     queryKey: ['server-gallery-stats', serverId],
     queryFn: () => server!.client.gallery.getStats(),
     enabled: canQuery,
+  });
+
+  const {
+    data: serverState,
+    isPending: isServerStatePending,
+  } = useQuery({
+    queryKey: ['server-state', serverId],
+    queryFn: () => server!.client.serverState.get(),
+    enabled: !!server,
+  });
+
+  const availabilityDisabled = serverState?.disabled ?? server?.client.serverDisabled ?? false;
+
+  const { mutate: updateServerState, isPending: isUpdatingServerState } = useMutation({
+    mutationFn: (disabled: boolean) => server!.client.serverState.update({ disabled }),
+    onSuccess: (state) => {
+      queryClient.setQueryData(['server-state', serverId], state);
+      toast.success(
+        t(state.disabled ? 'connections.details.availability.disabled' : 'connections.details.availability.enabled')
+      );
+    },
+    onError: (error) =>
+      toast.error(tApiErr(t, error, 'connections.details.availability.updateFailed')),
   });
 
   const { data: scanStatus } = useQuery({
@@ -325,7 +361,10 @@ export default function ConnectionDetailsPage() {
       reset({ email: values.email, password: '' });
       toast.success(t('connections.details.session.reconnected'));
     },
-    onError: (error) => toast.error(authErrorMessage(error, 'connections.details.session.loginFailed')),
+    onError: (error) => {
+      if (isServerDisabledError(error) && server) server.client.setServerDisabled(true);
+      toast.error(authErrorMessage(error, 'connections.details.session.loginFailed'));
+    },
   });
 
   const confirmSelectedScan = () => {
@@ -358,6 +397,31 @@ export default function ConnectionDetailsPage() {
         confirmLabel={t('common.actions.continue')}
         destructive
         onConfirm={() => triggerScan({ mode, reset })}
+      />
+    );
+  };
+
+  const confirmAvailabilityChange = () => {
+    const disabled = !availabilityDisabled;
+    openModal(
+      <ConfirmModal
+        title={t(
+          disabled
+            ? 'connections.details.availability.confirmDisableTitle'
+            : 'connections.details.availability.confirmEnableTitle'
+        )}
+        message={t(
+          disabled
+            ? 'connections.details.availability.confirmDisableDescription'
+            : 'connections.details.availability.confirmEnableDescription'
+        )}
+        confirmLabel={t(
+          disabled
+            ? 'connections.details.availability.disable'
+            : 'connections.details.availability.enable'
+        )}
+        destructive={disabled}
+        onConfirm={() => updateServerState(disabled)}
       />
     );
   };
@@ -447,55 +511,75 @@ export default function ConnectionDetailsPage() {
     [t('connections.details.scanStatus.reservedRoots'), reservedRoots.length],
     [t('connections.details.scanStatus.unknownRoots'), unknownRoots.length],
   ];
+  const loginForm = (
+    <>
+      <Controller
+        control={control}
+        name="email"
+        render={({ field }) => (
+          <Input
+            label={t('inputs.email')}
+            placeholder={t('placeholders.email')}
+            autoCapitalize="none"
+            autoCorrect={false}
+            keyboardType="email-address"
+            value={field.value}
+            onBlur={field.onBlur}
+            onChangeText={field.onChange}
+            error={errors.email?.message}
+          />
+        )}
+      />
+      <Controller
+        control={control}
+        name="password"
+        render={({ field }) => (
+          <Input
+            label={t('inputs.password')}
+            placeholder={t('placeholders.password')}
+            secureTextEntry
+            value={field.value}
+            onBlur={field.onBlur}
+            onChangeText={field.onChange}
+            error={errors.password?.message}
+          />
+        )}
+      />
+      <ActionButtons>
+        <Button onPress={handleSubmit((values) => login(values))} loading={isLoggingIn}>
+          {t('connections.actions.relogin')}
+        </Button>
+      </ActionButtons>
+    </>
+  );
   const accountPanel = (
     <ActionsPanel>
       <Text.H3>{t('connections.details.session.title')}</Text.H3>
-      {server.client.status === ClientStatus.LOGGED_IN ? (
+      {server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner) ? (
         <ActionButtons>
           <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
             {t('connections.details.session.logout')}
           </Button>
         </ActionButtons>
+      ) : isServerDisabled ? (
+        <>
+          <Text.S color={theme.colors.text.secondary}>
+            {t('connections.details.messages.serverDisabledDescription')}
+          </Text.S>
+          {isOwner ? (
+            <ActionButtons>
+              <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
+                {t('connections.details.session.retry')}
+              </Button>
+            </ActionButtons>
+          ) : (
+            loginForm
+          )}
+        </>
       ) : connectionStatus === ConnectionStatus.SIGNED_OUT ? (
         <>
           <Text.S color={theme.colors.text.secondary}>{t('connections.details.session.signedOutDescription')}</Text.S>
-          <Controller
-            control={control}
-            name="email"
-            render={({ field }) => (
-              <Input
-                label={t('inputs.email')}
-                placeholder={t('placeholders.email')}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                value={field.value}
-                onBlur={field.onBlur}
-                onChangeText={field.onChange}
-                error={errors.email?.message}
-              />
-            )}
-          />
-          <Controller
-            control={control}
-            name="password"
-            render={({ field }) => (
-              <Input
-                label={t('inputs.password')}
-                placeholder={t('placeholders.password')}
-                secureTextEntry
-                value={field.value}
-                onBlur={field.onBlur}
-                onChangeText={field.onChange}
-                error={errors.password?.message}
-              />
-            )}
-          />
-          <ActionButtons>
-            <Button onPress={handleSubmit((values) => login(values))} loading={isLoggingIn}>
-              {t('connections.actions.relogin')}
-            </Button>
-          </ActionButtons>
+          {loginForm}
         </>
       ) : (
         <>
@@ -530,7 +614,7 @@ export default function ConnectionDetailsPage() {
             <ServerDetails>
               <Text.H1>{server.label}</Text.H1>
               <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
-              <Text.S>{t(`connections.status.${connectionStatus}`)}</Text.S>
+              <ItemBadge label={t(`connections.status.${connectionStatus}`)} />
             </ServerDetails>
           </ServerInfo>
           <Button
@@ -557,7 +641,15 @@ export default function ConnectionDetailsPage() {
 
       {selectedTab === 'overview' && (
         <>
-          {!canQuery && <UnavailableMessage>{t('connections.details.messages.statsUnavailable')}</UnavailableMessage>}
+          {!canQuery && (
+            <UnavailableMessage>
+              {t(
+                isServerDisabled
+                  ? 'connections.details.messages.serverDisabledDescription'
+                  : 'connections.details.messages.statsUnavailable'
+              )}
+            </UnavailableMessage>
+          )}
 
           {canQuery &&
             (isStatsError ? (
@@ -715,7 +807,38 @@ export default function ConnectionDetailsPage() {
         </>
       )}
 
-      {selectedTab === 'settings' && canManageServerSettings && <ServerSettings server={server} />}
+      {selectedTab === 'settings' && canManageServerSettings && (
+        <>
+          <ActionsPanel>
+            <Text.H3>{t('connections.details.availability.title')}</Text.H3>
+            <Text.S color={theme.colors.text.secondary}>
+              {t('connections.details.availability.description')}
+            </Text.S>
+            <Text.S>
+              {t(
+                availabilityDisabled
+                  ? 'connections.details.availability.currentDisabled'
+                  : 'connections.details.availability.currentEnabled'
+              )}
+            </Text.S>
+            <ActionButtons>
+              <Button
+                variant={availabilityDisabled ? undefined : 'destructive'}
+                onPress={confirmAvailabilityChange}
+                loading={isUpdatingServerState}
+                disabled={isServerStatePending || isUpdatingServerState}
+              >
+                {t(
+                  availabilityDisabled
+                    ? 'connections.details.availability.enable'
+                    : 'connections.details.availability.disable'
+                )}
+              </Button>
+            </ActionButtons>
+          </ActionsPanel>
+          <ServerSettings server={server} />
+        </>
+      )}
     </BaseLayout>
   );
 }

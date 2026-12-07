@@ -16,6 +16,7 @@ import { compare } from 'bcrypt';
 import { createHash, randomUUID } from 'node:crypto';
 import { Err } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
+import { SettingsService } from '@/services/settings.service';
 
 const REFRESH_LIFETIME_SECONDS = 30 * 24 * 60 * 60;
 
@@ -26,7 +27,8 @@ export class AuthService {
   constructor(
     private readonly usersService: UsersService,
     private readonly jwtService: JwtService,
-    private readonly prisma: PrismaService
+    private readonly prisma: PrismaService,
+    private readonly settingsService: SettingsService
   ) {}
 
   private signTokens({ email, sub, role }: TokenClaims, sid: string, now: Date) {
@@ -71,6 +73,7 @@ export class AuthService {
     if (!user || user.disabledAt || user.deletedAt || !(await compare(loginDto.password, user.password))) {
       throw Err.Unauthorized('api.auth.invalidCredentials');
     }
+    this.settingsService.assertServerAvailable(user.role);
 
     return this.createSession(user, deviceLabel);
   }
@@ -110,6 +113,7 @@ export class AuthService {
     if (session.expiresAt <= now || payload.exp <= Math.floor(now.getTime() / 1000)) {
       throw Err.Unauthorized('api.auth.invalidRefreshToken');
     }
+    this.settingsService.assertServerAvailable(session.user.role);
 
     const { password: _password, ...user } = session.user;
     const tokens = this.signTokens({ email: user.email, sub: user.id, role: user.role }, session.id, now);

@@ -2,6 +2,7 @@ import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { type ServerQueryError } from '@/hooks/useServerQueries';
+import { isServerDisabledError } from '@/api/_client';
 
 const Banner = styled.View`
   flex-direction: row;
@@ -22,13 +23,21 @@ export const ServerErrors = ({ errors }: { errors: ServerQueryError[] }) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
 
-  return errors.map(({ serverId, label, refetch }) => (
-    <Banner key={serverId} accessibilityRole="alert">
-      <Icon.TriangleExclamationPoint size={18} color={colors.text.danger} aria-hidden />
-      <Message>{t('common.messages.serverLoadFailed', { server: label })}</Message>
-      <Button variant="tertiary" size="small" onPress={refetch}>
-        {t('common.actions.retry')}
-      </Button>
-    </Banner>
-  ));
+  return errors.map(({ serverId, label, error, refetch }) => {
+    const serverDisabled = isServerDisabledError(error);
+    return (
+      <Banner key={serverId} accessibilityRole="alert">
+        <Icon.TriangleExclamationPoint size={18} color={colors.text.danger} aria-hidden />
+        <Message>
+          {t(
+            serverDisabled ? 'common.messages.serverDisabled' : 'common.messages.serverLoadFailed',
+            { server: label }
+          )}
+        </Message>
+        <Button variant="tertiary" size="small" onPress={refetch}>
+          {t('common.actions.retry')}
+        </Button>
+      </Banner>
+    );
+  });
 };

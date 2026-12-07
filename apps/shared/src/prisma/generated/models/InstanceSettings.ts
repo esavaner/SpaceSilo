@@ -39,6 +39,7 @@ export type InstanceSettingsSumAggregateOutputType = {
 export type InstanceSettingsMinAggregateOutputType = {
   id: number | null
   state: $Enums.InstanceSetupState | null
+  disabled: boolean | null
   maxUploadSize: bigint | null
   setupCompletedAt: Date | null
   createdAt: Date | null
@@ -48,6 +49,7 @@ export type InstanceSettingsMinAggregateOutputType = {
 export type InstanceSettingsMaxAggregateOutputType = {
   id: number | null
   state: $Enums.InstanceSetupState | null
+  disabled: boolean | null
   maxUploadSize: bigint | null
   setupCompletedAt: Date | null
   createdAt: Date | null
@@ -57,6 +59,7 @@ export type InstanceSettingsMaxAggregateOutputType = {
 export type InstanceSettingsCountAggregateOutputType = {
   id: number
   state: number
+  disabled: number
   maxUploadSize: number
   setupCompletedAt: number
   createdAt: number
@@ -78,6 +81,7 @@ export type InstanceSettingsSumAggregateInputType = {
 export type InstanceSettingsMinAggregateInputType = {
   id?: true
   state?: true
+  disabled?: true
   maxUploadSize?: true
   setupCompletedAt?: true
   createdAt?: true
@@ -87,6 +91,7 @@ export type InstanceSettingsMinAggregateInputType = {
 export type InstanceSettingsMaxAggregateInputType = {
   id?: true
   state?: true
+  disabled?: true
   maxUploadSize?: true
   setupCompletedAt?: true
   createdAt?: true
@@ -96,6 +101,7 @@ export type InstanceSettingsMaxAggregateInputType = {
 export type InstanceSettingsCountAggregateInputType = {
   id?: true
   state?: true
+  disabled?: true
   maxUploadSize?: true
   setupCompletedAt?: true
   createdAt?: true
@@ -192,6 +198,7 @@ export type InstanceSettingsGroupByArgs<ExtArgs extends runtime.Types.Extensions
 export type InstanceSettingsGroupByOutputType = {
   id: number
   state: $Enums.InstanceSetupState
+  disabled: boolean
   maxUploadSize: bigint
   setupCompletedAt: Date | null
   createdAt: Date
@@ -224,6 +231,7 @@ export type InstanceSettingsWhereInput = {
   NOT?: Prisma.InstanceSettingsWhereInput | Prisma.InstanceSettingsWhereInput[]
   id?: Prisma.IntFilter<"InstanceSettings"> | number
   state?: Prisma.EnumInstanceSetupStateFilter<"InstanceSettings"> | $Enums.InstanceSetupState
+  disabled?: Prisma.BoolFilter<"InstanceSettings"> | boolean
   maxUploadSize?: Prisma.BigIntFilter<"InstanceSettings"> | bigint | number
   setupCompletedAt?: Prisma.DateTimeNullableFilter<"InstanceSettings"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"InstanceSettings"> | Date | string
@@ -233,6 +241,7 @@ export type InstanceSettingsWhereInput = {
 export type InstanceSettingsOrderByWithRelationInput = {
   id?: Prisma.SortOrder
   state?: Prisma.SortOrder
+  disabled?: Prisma.SortOrder
   maxUploadSize?: Prisma.SortOrder
   setupCompletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -245,6 +254,7 @@ export type InstanceSettingsWhereUniqueInput = Prisma.AtLeast<{
   OR?: Prisma.InstanceSettingsWhereInput[]
   NOT?: Prisma.InstanceSettingsWhereInput | Prisma.InstanceSettingsWhereInput[]
   state?: Prisma.EnumInstanceSetupStateFilter<"InstanceSettings"> | $Enums.InstanceSetupState
+  disabled?: Prisma.BoolFilter<"InstanceSettings"> | boolean
   maxUploadSize?: Prisma.BigIntFilter<"InstanceSettings"> | bigint | number
   setupCompletedAt?: Prisma.DateTimeNullableFilter<"InstanceSettings"> | Date | string | null
   createdAt?: Prisma.DateTimeFilter<"InstanceSettings"> | Date | string
@@ -254,6 +264,7 @@ export type InstanceSettingsWhereUniqueInput = Prisma.AtLeast<{
 export type InstanceSettingsOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
   state?: Prisma.SortOrder
+  disabled?: Prisma.SortOrder
   maxUploadSize?: Prisma.SortOrder
   setupCompletedAt?: Prisma.SortOrderInput | Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -271,6 +282,7 @@ export type InstanceSettingsScalarWhereWithAggregatesInput = {
   NOT?: Prisma.InstanceSettingsScalarWhereWithAggregatesInput | Prisma.InstanceSettingsScalarWhereWithAggregatesInput[]
   id?: Prisma.IntWithAggregatesFilter<"InstanceSettings"> | number
   state?: Prisma.EnumInstanceSetupStateWithAggregatesFilter<"InstanceSettings"> | $Enums.InstanceSetupState
+  disabled?: Prisma.BoolWithAggregatesFilter<"InstanceSettings"> | boolean
   maxUploadSize?: Prisma.BigIntWithAggregatesFilter<"InstanceSettings"> | bigint | number
   setupCompletedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"InstanceSettings"> | Date | string | null
   createdAt?: Prisma.DateTimeWithAggregatesFilter<"InstanceSettings"> | Date | string
@@ -280,6 +292,7 @@ export type InstanceSettingsScalarWhereWithAggregatesInput = {
 export type InstanceSettingsCreateInput = {
   id?: number
   state?: $Enums.InstanceSetupState
+  disabled?: boolean
   maxUploadSize?: bigint | number
   setupCompletedAt?: Date | string | null
   createdAt?: Date | string
@@ -289,6 +302,7 @@ export type InstanceSettingsCreateInput = {
 export type InstanceSettingsUncheckedCreateInput = {
   id?: number
   state?: $Enums.InstanceSetupState
+  disabled?: boolean
   maxUploadSize?: bigint | number
   setupCompletedAt?: Date | string | null
   createdAt?: Date | string
@@ -298,6 +312,7 @@ export type InstanceSettingsUncheckedCreateInput = {
 export type InstanceSettingsUpdateInput = {
   id?: Prisma.IntFieldUpdateOperationsInput | number
   state?: Prisma.EnumInstanceSetupStateFieldUpdateOperationsInput | $Enums.InstanceSetupState
+  disabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   maxUploadSize?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   setupCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -307,6 +322,7 @@ export type InstanceSettingsUpdateInput = {
 export type InstanceSettingsUncheckedUpdateInput = {
   id?: Prisma.IntFieldUpdateOperationsInput | number
   state?: Prisma.EnumInstanceSetupStateFieldUpdateOperationsInput | $Enums.InstanceSetupState
+  disabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   maxUploadSize?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   setupCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -316,6 +332,7 @@ export type InstanceSettingsUncheckedUpdateInput = {
 export type InstanceSettingsCreateManyInput = {
   id?: number
   state?: $Enums.InstanceSetupState
+  disabled?: boolean
   maxUploadSize?: bigint | number
   setupCompletedAt?: Date | string | null
   createdAt?: Date | string
@@ -325,6 +342,7 @@ export type InstanceSettingsCreateManyInput = {
 export type InstanceSettingsUpdateManyMutationInput = {
   id?: Prisma.IntFieldUpdateOperationsInput | number
   state?: Prisma.EnumInstanceSetupStateFieldUpdateOperationsInput | $Enums.InstanceSetupState
+  disabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   maxUploadSize?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   setupCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -334,6 +352,7 @@ export type InstanceSettingsUpdateManyMutationInput = {
 export type InstanceSettingsUncheckedUpdateManyInput = {
   id?: Prisma.IntFieldUpdateOperationsInput | number
   state?: Prisma.EnumInstanceSetupStateFieldUpdateOperationsInput | $Enums.InstanceSetupState
+  disabled?: Prisma.BoolFieldUpdateOperationsInput | boolean
   maxUploadSize?: Prisma.BigIntFieldUpdateOperationsInput | bigint | number
   setupCompletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
@@ -343,6 +362,7 @@ export type InstanceSettingsUncheckedUpdateManyInput = {
 export type InstanceSettingsCountOrderByAggregateInput = {
   id?: Prisma.SortOrder
   state?: Prisma.SortOrder
+  disabled?: Prisma.SortOrder
   maxUploadSize?: Prisma.SortOrder
   setupCompletedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -357,6 +377,7 @@ export type InstanceSettingsAvgOrderByAggregateInput = {
 export type InstanceSettingsMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   state?: Prisma.SortOrder
+  disabled?: Prisma.SortOrder
   maxUploadSize?: Prisma.SortOrder
   setupCompletedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -366,6 +387,7 @@ export type InstanceSettingsMaxOrderByAggregateInput = {
 export type InstanceSettingsMinOrderByAggregateInput = {
   id?: Prisma.SortOrder
   state?: Prisma.SortOrder
+  disabled?: Prisma.SortOrder
   maxUploadSize?: Prisma.SortOrder
   setupCompletedAt?: Prisma.SortOrder
   createdAt?: Prisma.SortOrder
@@ -389,6 +411,10 @@ export type EnumInstanceSetupStateFieldUpdateOperationsInput = {
   set?: $Enums.InstanceSetupState
 }
 
+export type BoolFieldUpdateOperationsInput = {
+  set?: boolean
+}
+
 export type BigIntFieldUpdateOperationsInput = {
   set?: bigint | number
   increment?: bigint | number
@@ -410,6 +436,7 @@ export type DateTimeFieldUpdateOperationsInput = {
 export type InstanceSettingsSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   state?: boolean
+  disabled?: boolean
   maxUploadSize?: boolean
   setupCompletedAt?: boolean
   createdAt?: boolean
@@ -419,6 +446,7 @@ export type InstanceSettingsSelect<ExtArgs extends runtime.Types.Extensions.Inte
 export type InstanceSettingsSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   state?: boolean
+  disabled?: boolean
   maxUploadSize?: boolean
   setupCompletedAt?: boolean
   createdAt?: boolean
@@ -428,6 +456,7 @@ export type InstanceSettingsSelectCreateManyAndReturn<ExtArgs extends runtime.Ty
 export type InstanceSettingsSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetSelect<{
   id?: boolean
   state?: boolean
+  disabled?: boolean
   maxUploadSize?: boolean
   setupCompletedAt?: boolean
   createdAt?: boolean
@@ -437,13 +466,14 @@ export type InstanceSettingsSelectUpdateManyAndReturn<ExtArgs extends runtime.Ty
 export type InstanceSettingsSelectScalar = {
   id?: boolean
   state?: boolean
+  disabled?: boolean
   maxUploadSize?: boolean
   setupCompletedAt?: boolean
   createdAt?: boolean
   updatedAt?: boolean
 }
 
-export type InstanceSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "state" | "maxUploadSize" | "setupCompletedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["instanceSettings"]>
+export type InstanceSettingsOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "state" | "disabled" | "maxUploadSize" | "setupCompletedAt" | "createdAt" | "updatedAt", ExtArgs["result"]["instanceSettings"]>
 
 export type $InstanceSettingsPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   name: "InstanceSettings"
@@ -451,6 +481,7 @@ export type $InstanceSettingsPayload<ExtArgs extends runtime.Types.Extensions.In
   scalars: runtime.Types.Extensions.GetPayloadResult<{
     id: number
     state: $Enums.InstanceSetupState
+    disabled: boolean
     maxUploadSize: bigint
     setupCompletedAt: Date | null
     createdAt: Date
@@ -880,6 +911,7 @@ export interface Prisma__InstanceSettingsClient<T, Null = never, ExtArgs extends
 export interface InstanceSettingsFieldRefs {
   readonly id: Prisma.FieldRef<"InstanceSettings", 'Int'>
   readonly state: Prisma.FieldRef<"InstanceSettings", 'InstanceSetupState'>
+  readonly disabled: Prisma.FieldRef<"InstanceSettings", 'Boolean'>
   readonly maxUploadSize: Prisma.FieldRef<"InstanceSettings", 'BigInt'>
   readonly setupCompletedAt: Prisma.FieldRef<"InstanceSettings", 'DateTime'>
   readonly createdAt: Prisma.FieldRef<"InstanceSettings", 'DateTime'>

@@ -8,9 +8,8 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { OnboardingAuthForm } from '@/components/onboarding/auth-form';
 import { FullScreenPage, FullScreenPageContent } from '@/components/full-screen-page';
 import { Button, Text } from '@repo/shared/native';
-import { ClientStatus, ServerType } from '@/api/_client';
+import { ApiError, ClientStatus, isServerDisabledError, ServerType } from '@/api/_client';
 import { useState } from 'react';
-import { ApiError } from '@/api/_client';
 
 export default function LoginScreen() {
   const { t } = useTranslation();
@@ -18,25 +17,35 @@ export default function LoginScreen() {
   const home = useBundledHome();
   const { loginAndSaveHomeServer, allServers, restoreError, retryRestore } = useServerContext();
   const [isRetrying, setIsRetrying] = useState(false);
+  const homeServer =
+    home && allServers.find(
+      (server) => server.type === ServerType.CORE && isSameOrigin(server.baseUrl, home.baseUrl)
+    );
+  const isServerDisabled = Boolean(homeServer?.client.serverDisabled);
   const { mutateAsync, isPending } = useMutation({
     mutationFn: async (values: { email: string; password: string }) => {
       if (!home) throw new Error(t('onboarding.errors.notBundled'));
       await loginAndSaveHomeServer(values.email, values.password, home.baseUrl);
       router.replace('/');
     },
-    onError: (error) =>
+    onError: (error) => {
+      if (isServerDisabledError(error) && homeServer) homeServer.client.setServerDisabled(true);
       toast.error(
         error instanceof ApiError ? tApiErr(t, error, 'onboarding.errors.generic') : t('onboarding.errors.generic')
-      ),
+      );
+    },
   });
 
   if (home === undefined) return null;
   if (home === null) return <Redirect href="/" />;
-  const homeServer = allServers.find(
-    (server) => server.type === ServerType.CORE && isSameOrigin(server.baseUrl, home.baseUrl)
-  );
   const connectionFailed =
-    Boolean(restoreError) || allServers.some((server) => !server.hidden && server.client.status === ClientStatus.ERROR);
+    Boolean(restoreError) ||
+    Boolean(
+      homeServer &&
+      !homeServer.hidden &&
+      !homeServer.client.serverDisabled &&
+      homeServer.client.status === ClientStatus.ERROR
+    );
   if (connectionFailed) {
     const retry = async () => {
       setIsRetrying(true);
@@ -63,12 +72,15 @@ export default function LoginScreen() {
 
   return (
     <FullScreenPage>
-      <OnboardingAuthForm
-        title={t('onboarding.login.title')}
-        submitLabel={t('onboarding.login.submit')}
-        submitting={isPending}
-        onSubmit={mutateAsync}
-      />
+      <FullScreenPageContent>
+        {isServerDisabled && <Text.M>{t('onboarding.connectionError.disabledDescription')}</Text.M>}
+        <OnboardingAuthForm
+          title={t(isServerDisabled ? 'onboarding.connectionError.disabledTitle' : 'onboarding.login.title')}
+          submitLabel={t('onboarding.login.submit')}
+          submitting={isPending}
+          onSubmit={mutateAsync}
+        />
+      </FullScreenPageContent>
     </FullScreenPage>
   );
 }

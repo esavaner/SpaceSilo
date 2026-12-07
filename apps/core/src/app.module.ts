@@ -6,6 +6,7 @@ import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
 import { RolesGuard } from './guards/roles.guard';
+import { ServerAvailabilityGuard } from './guards/server-availability.guard';
 import { AlbumController } from './controllers/album.controller';
 import { GalleryController } from './controllers/gallery.controller';
 import { GroupsController } from './controllers/groups.controller';
@@ -17,6 +18,7 @@ import { BackupsController } from './controllers/backups.controller';
 import { FilesController } from './controllers/files.controller';
 import { UsersController } from './controllers/users.controller';
 import { SettingsController } from './controllers/settings.controller';
+import { ServerController } from './controllers/server.controller';
 import { AuthService } from './services/auth.service';
 import { AlbumService } from './services/album.service';
 import { BackupsService } from './services/backups.service';
@@ -63,6 +65,10 @@ import { FilesUploadInterceptor } from './common/files-upload.interceptor';
       provide: APP_GUARD,
       useClass: RolesGuard,
     },
+    {
+      provide: APP_GUARD,
+      useClass: ServerAvailabilityGuard,
+    },
     MediaService,
     AlbumService,
     AuthService,
@@ -87,6 +93,7 @@ import { FilesUploadInterceptor } from './common/files-upload.interceptor';
     NotesController,
     MediaController,
     SetupController,
+    ServerController,
     SettingsController,
     UsersController,
   ],

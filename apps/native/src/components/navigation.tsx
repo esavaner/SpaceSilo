@@ -7,7 +7,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { serverIcons } from '@/constants/server-icons';
 import { useTranslation } from 'react-i18next';
 import { createContext } from 'react';
-import { ClientStatus, getConnectionStatus } from '@/api/_client';
+import { ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { ItemBadge } from '@/components/ServerBadge';
 import { toast } from '@repo/shared/native/toast';
 
@@ -133,7 +133,7 @@ export const Navigation = ({ onClose }: { onClose?: () => void }) => {
         {allServers.map((server) => {
           const loggedIn = server.client.status === ClientStatus.LOGGED_IN;
           const isDefault = defaultServer?.id === server.id;
-          const status = getConnectionStatus(server.client.status);
+          const status = getConnectionStatus(server.client.status, server.client.serverDisabled);
 
           return (
             <ServerItem key={server.id}>
@@ -156,16 +156,21 @@ export const Navigation = ({ onClose }: { onClose?: () => void }) => {
                 </ServerLabel>
               </ServerTarget>
               {loggedIn ? (
-                <Switch
-                  hideLabel
-                  label={t('navigation.serverVisibility', { server: server.label })}
-                  checked={!server.hidden}
-                  onValueChange={(visible) => {
-                    void setServerVisible(server.id, visible).catch(() =>
-                      toast.error(t('navigation.serverVisibilitySaveFailed'))
-                    );
-                  }}
-                />
+                <>
+                  {status === ConnectionStatus.DISABLED ? (
+                    <ItemBadge label={t(`connections.status.${status}`)} />
+                  ) : null}
+                  <Switch
+                    hideLabel
+                    label={t('navigation.serverVisibility', { server: server.label })}
+                    checked={!server.hidden}
+                    onValueChange={(visible) => {
+                      void setServerVisible(server.id, visible).catch(() =>
+                        toast.error(t('navigation.serverVisibilitySaveFailed'))
+                      );
+                    }}
+                  />
+                </>
               ) : (
                 <ItemBadge label={t(`connections.status.${status}`)} />
               )}

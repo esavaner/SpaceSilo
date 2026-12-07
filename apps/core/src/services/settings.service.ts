@@ -1,12 +1,21 @@
 import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
-import { type SettingsResponse, type UpdateSettingsRequest } from '@repo/shared/server';
+import {
+  SERVER_DISABLED_MESSAGE,
+  type Role,
+  type ServerStateResponse,
+  type SettingsResponse,
+  type UpdateServerStateRequest,
+  type UpdateSettingsRequest,
+} from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
+import { Err } from '@/common/api-message';
 
 export const DEFAULT_MAX_UPLOAD_SIZE = 10737418240;
 
 @Injectable()
 export class SettingsService implements OnModuleInit {
   private maxUploadSize = DEFAULT_MAX_UPLOAD_SIZE;
+  private serverDisabled = false;
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -22,6 +31,26 @@ export class SettingsService implements OnModuleInit {
     this.maxUploadSize = this.assertSafeMaxUploadSize(value);
   }
 
+  getServerState(): ServerStateResponse {
+    return { disabled: this.serverDisabled };
+  }
+
+  assertServerAvailable(role: Role): void {
+    if (this.serverDisabled && role !== 'owner') {
+      throw Err.ServiceUnavailable(SERVER_DISABLED_MESSAGE);
+    }
+  }
+
+  async updateServerState(dto: UpdateServerStateRequest): Promise<ServerStateResponse> {
+    const settings = await this.prisma.instanceSettings.update({
+      where: { id: 1 },
+      data: { disabled: dto.disabled },
+      select: { disabled: true },
+    });
+    this.serverDisabled = settings.disabled;
+    return this.getServerState();
+  }
+
   async getSettings(): Promise<SettingsResponse> {
     const settings = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
     if (!settings) {
@@ -29,6 +58,7 @@ export class SettingsService implements OnModuleInit {
     }
     const maxUploadSize = this.fromPrismaMaxUploadSize(settings.maxUploadSize);
     this.updateMaxUploadSize(maxUploadSize);
+    this.serverDisabled = settings.disabled;
     return { maxUploadSize };
   }
 
@@ -40,6 +70,7 @@ export class SettingsService implements OnModuleInit {
     });
     const updated = this.fromPrismaMaxUploadSize(settings.maxUploadSize);
     this.updateMaxUploadSize(updated);
+    this.serverDisabled = settings.disabled;
     return { maxUploadSize: updated };
   }
 

@@ -44,6 +44,7 @@ enum InstanceSetupState {
 model InstanceSettings {
   id               Int                @id @default(1)
   state            InstanceSetupState @default(unconfigured)
+  disabled         Boolean            @default(false)
   maxUploadSize    BigInt             @default(10737418240)
   setupCompletedAt DateTime?
   createdAt        DateTime           @default(now())

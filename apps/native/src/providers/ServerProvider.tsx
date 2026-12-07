@@ -134,6 +134,12 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     setServers((current) => current.map((server) => (server.id === serverId ? { ...server } : server)));
   };
 
+  const onClientServerDisabledChange = (serverId: string, client: CoreApiClient, disabled: boolean) => {
+    if (activeClients.current.get(serverId) !== client) return;
+    if (disabled && client.account?.role !== 'owner') clearServerQueries(serverId);
+    setServers((current) => current.map((server) => (server.id === serverId ? { ...server } : server)));
+  };
+
   const updateRefreshTokenInStorage = async (serverId: string, client: CoreApiClient, token: string | undefined) => {
     if (activeClients.current.get(serverId) !== client) return;
     if (token) await storage.set(refreshTokenStorageKey(serverId), token);
@@ -241,6 +247,9 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       onStatusChange: (status) => {
         if (connectionState.saved) onClientStatusChange(connectionState.saved.id, client, status);
       },
+      onServerDisabledChange: (disabled) => {
+        if (connectionState.saved) onClientServerDisabledChange(connectionState.saved.id, client, disabled);
+      },
     });
 
     await client.waitForLogin();
@@ -279,6 +288,9 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       onStatusChange: (status) => {
         if (connectionState.saved) onClientStatusChange(connectionState.saved.id, client, status);
       },
+      onServerDisabledChange: (disabled) => {
+        if (connectionState.saved) onClientServerDisabledChange(connectionState.saved.id, client, disabled);
+      },
     });
     await client.adoptAuthResponse(response);
     await client.waitForLogin();
@@ -304,6 +316,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
         loadRefreshToken: () => loadRefreshTokenFromStorage(server.id, client),
         getRefreshLockKey: () => server.id,
         onStatusChange: (status) => onClientStatusChange(server.id, client, status),
+        onServerDisabledChange: (disabled) => onClientServerDisabledChange(server.id, client, disabled),
       });
       return { ...server, client };
     });
@@ -364,7 +377,11 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     setServers((prev) => prev.map((item) => (item.id === serverId ? { ...item, hidden: !visible } : item)));
   };
 
-  const servers = allServers.filter((server) => server.client.status === ClientStatus.LOGGED_IN);
+  const servers = allServers.filter(
+    (server) =>
+      server.client.status === ClientStatus.LOGGED_IN &&
+      !(server.client.serverDisabled && server.client.account?.role !== 'owner')
+  );
   const defaultServer = servers.find((server) => server.id === storedDefaultServerId) ?? servers[0];
   const defaultServerId = defaultServer?.id;
   const storedDefaultServerExists = allServers.some((server) => server.id === storedDefaultServerId);

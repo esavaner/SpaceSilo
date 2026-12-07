@@ -929,10 +929,6 @@ export type EnumBackupDirectionFieldUpdateOperationsInput = {
   set?: $Enums.BackupDirection
 }
 
-export type BoolFieldUpdateOperationsInput = {
-  set?: boolean
-}
-
 export type BackupCreateWithoutCreatedByInput = {
   id?: string
   pairId: string

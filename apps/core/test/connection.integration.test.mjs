@@ -4,7 +4,12 @@ import {
   QueryClient,
   QueryClientProvider,
 } from '../../native/node_modules/@tanstack/react-query/build/modern/index.js';
-import { ClientStatus, ServerType } from '../../native/src/api/_client';
+import {
+  ClientStatus,
+  ConnectionStatus,
+  getConnectionStatus,
+  ServerType,
+} from '../../native/src/api/_client';
 import { CoreApiClient } from '../../native/src/api/core.client';
 import { ServerProvider, useServerContext } from '../../native/src/providers/ServerProvider';
 import { isSameOrigin, readHomeSetupState } from '../../native/src/lib/home';
@@ -79,6 +84,166 @@ describe('server connections', () => {
     expect(isSameOrigin('https://example.test/path', 'https://example.test/other')).toBe(true);
   });
 
+  it('gives server-disabled precedence over every connection status', () => {
+    expect(getConnectionStatus(ClientStatus.LOGGED_IN, true)).toBe(ConnectionStatus.DISABLED);
+    expect(getConnectionStatus(ClientStatus.LOGGED_OUT, true)).toBe(ConnectionStatus.DISABLED);
+    expect(getConnectionStatus(ClientStatus.ERROR, true)).toBe(ConnectionStatus.DISABLED);
+    expect(getConnectionStatus(ClientStatus.INITIALIZING, true)).toBe(ConnectionStatus.DISABLED);
+    expect(getConnectionStatus(ClientStatus.LOGGED_IN)).toBe(ConnectionStatus.ONLINE);
+    expect(getConnectionStatus(ClientStatus.LOGGED_OUT)).toBe(ConnectionStatus.SIGNED_OUT);
+  });
+
+  it('marks a stable login error and does not persist disabled availability', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json(
+          { statusCode: 503, message: 'api.server.disabled' },
+          { status: 503 }
+        )
+      )
+    );
+    const client = new CoreApiClient({
+      baseUrl: input.baseUrl,
+      email: input.email,
+      password: input.password,
+      saveRefreshToken: vi.fn(),
+    });
+
+    await expect(client.waitForLogin()).rejects.toMatchObject({
+      status: 503,
+      responseBody: { message: 'api.server.disabled' },
+    });
+    expect(client.serverDisabled).toBe(true);
+    expect(client.status).toBe(ClientStatus.ERROR);
+    expect(getConnectionStatus(client.status, client.serverDisabled)).toBe(ConnectionStatus.DISABLED);
+  });
+
+  it('marks stable refresh errors and clears them after a successful non-owner refresh', async () => {
+    let available = false;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url) => {
+        if (!url.endsWith('/auth/refresh')) throw new Error(`Unexpected request: ${url}`);
+        if (!available) {
+          return Response.json(
+            { statusCode: 503, message: 'api.server.disabled' },
+            { status: 503 }
+          );
+        }
+        return Response.json({
+          user: { id: 'member-id', email: input.email, role: 'user' },
+          accessToken: 'new-access',
+          refreshToken: 'new-refresh',
+        });
+      })
+    );
+    const client = new CoreApiClient({
+      baseUrl: input.baseUrl,
+      refreshToken: 'old-refresh',
+      saveRefreshToken: vi.fn(),
+    });
+
+    expect(await client.reconnect()).toBe(false);
+    expect(client.serverDisabled).toBe(true);
+    expect(client.status).toBe(ClientStatus.ERROR);
+
+    available = true;
+    expect(await client.reconnect()).toBe(true);
+    expect(client.serverDisabled).toBe(false);
+    expect(client.status).toBe(ClientStatus.LOGGED_IN);
+  });
+
+  it('marks stable API errors and clears on an authoritative enabled state', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, options) => {
+        if (url.endsWith('/auth/login')) {
+          return Response.json({
+            user: { id: 'member-id', email: input.email, role: 'user' },
+            accessToken: 'member-access',
+            refreshToken: 'member-refresh',
+          });
+        }
+        if (url.endsWith('/groups')) {
+          return Response.json(
+            { statusCode: 503, message: 'api.server.disabled' },
+            { status: 503 }
+          );
+        }
+        if (url.endsWith('/server/state')) return Response.json({ disabled: false });
+        return Response.json({ id: 'owner-id' });
+      })
+    );
+    const client = new CoreApiClient({
+      baseUrl: input.baseUrl,
+      email: input.email,
+      password: input.password,
+      saveRefreshToken: vi.fn(),
+    });
+
+    await client.waitForLogin();
+    await expect(client.groups.findUserGroups()).rejects.toMatchObject({
+      status: 503,
+      responseBody: { message: 'api.server.disabled' },
+    });
+    expect(client.serverDisabled).toBe(true);
+    expect(getConnectionStatus(client.status, client.serverDisabled)).toBe(ConnectionStatus.DISABLED);
+
+    await expect(client.serverState.get()).resolves.toEqual({ disabled: false });
+    expect(client.serverDisabled).toBe(false);
+    expect(getConnectionStatus(client.status, client.serverDisabled)).toBe(ConnectionStatus.ONLINE);
+  });
+
+  it('reads and updates authoritative owner state without saving it', async () => {
+    let state = { disabled: true };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url, options) => {
+        if (url.endsWith('/auth/login')) {
+          return Response.json({
+            user: { id: 'owner-id', email: 'owner@example.test', role: 'owner' },
+            accessToken: 'owner-access',
+            refreshToken: 'owner-refresh',
+          });
+        }
+        if (url.endsWith('/server/state') && options?.method === 'PATCH') {
+          state = { disabled: JSON.parse(options.body).disabled };
+          return Response.json(state);
+        }
+        if (url.endsWith('/server/state')) return Response.json(state);
+        return Response.json({ id: 'owner-id' });
+      })
+    );
+    const client = new CoreApiClient({
+      baseUrl: input.baseUrl,
+      email: 'owner@example.test',
+      password: input.password,
+      saveRefreshToken: vi.fn(),
+    });
+    await client.waitForLogin();
+
+    expect(client.serverDisabled).toBe(true);
+    await expect(client.serverState.get()).resolves.toEqual({ disabled: true });
+    await expect(client.serverState.update({ disabled: false })).resolves.toEqual({ disabled: false });
+    expect(client.serverDisabled).toBe(false);
+    await expect(client.serverState.update({ disabled: true })).resolves.toEqual({ disabled: true });
+    expect(client.serverDisabled).toBe(true);
+    await expect(client.serverState.update({ disabled: false })).resolves.toEqual({ disabled: false });
+    expect(client.serverDisabled).toBe(false);
+  });
+
+  it('rejects malformed authoritative server state responses', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ enabled: false })));
+    const client = new CoreApiClient({
+      baseUrl: input.baseUrl,
+      saveRefreshToken: vi.fn(),
+    });
+
+    await expect(client.serverState.get()).rejects.toThrow('Invalid server state response');
+    expect(client.serverDisabled).toBe(false);
+  });
+
   it('adopts a setup auth response without logging in again', async () => {
     const response = {
       user: { id: 'owner-id', email: 'owner@example.test', role: 'owner' },
@@ -126,6 +291,37 @@ describe('server connections', () => {
     expect(savedRefreshToken(existing.id)).toBe(response.refreshToken);
   });
 
+  it('migrates legacy stored disabled to local hidden without setting backend availability', async () => {
+    const existing = {
+      id: 'legacy-id',
+      type: input.type,
+      baseUrl: input.baseUrl,
+      label: input.label,
+      disabled: true,
+      refreshToken: 'legacy-refresh',
+    };
+    stored.set('servers', JSON.stringify([existing]));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({}, { status: 500 })));
+
+    const connection = await serverContext().adoptHomeAuthResponse(
+      {
+        user: { id: 'owner-id', email: 'owner@example.test', role: 'owner' },
+        accessToken: 'setup-access',
+        refreshToken: 'setup-refresh',
+      },
+      input.baseUrl
+    );
+
+    expect(savedServers()).toEqual([
+      expect.objectContaining({
+        id: existing.id,
+        hidden: true,
+      }),
+    ]);
+    expect(savedServers()[0]).not.toHaveProperty('disabled');
+    expect(connection.client.serverDisabled).toBe(false);
+  });
+
   it.each(['user', 'admin', 'owner'])('connects a %s without listing all users', async (role) => {
     const user = { id: 'member-id', email: input.email, role };
     const fetchMock = vi.fn(async (url, options) => {
@@ -140,6 +336,9 @@ describe('server connections', () => {
       if (url === `${input.baseUrl}/api/auth/refresh`) {
         return Response.json({ user, accessToken: 'new-access-token', refreshToken: 'new-refresh-token' });
       }
+      if (url === `${input.baseUrl}/api/server/state`) {
+        return Response.json({ disabled: false });
+      }
       return Response.json({ statusCode: 403, message: 'Forbidden' }, { status: 403 });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -148,10 +347,15 @@ describe('server connections', () => {
 
     expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
     expect(connection.client.account).toMatchObject(user);
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      `${input.baseUrl}/api/auth/login`,
-      `${input.baseUrl}/api/users/${user.id}`,
-    ]);
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(
+      role === 'owner'
+        ? [
+            `${input.baseUrl}/api/auth/login`,
+            `${input.baseUrl}/api/server/state`,
+            `${input.baseUrl}/api/users/${user.id}`,
+          ]
+        : [`${input.baseUrl}/api/auth/login`, `${input.baseUrl}/api/users/${user.id}`]
+    );
     const saved = JSON.parse(stored.get('servers') ?? '[]');
     expect(saved).toEqual([expect.objectContaining({ id: connection.id, baseUrl: input.baseUrl })]);
     expect(saved[0]).not.toHaveProperty('password');

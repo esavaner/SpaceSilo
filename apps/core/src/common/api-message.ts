@@ -4,12 +4,14 @@ import {
   ForbiddenException,
   HttpStatus,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
 
 export const Err = {
   BadRequest: (message: string) => new BadRequestException(message),
   Unauthorized: (message: string) => new UnauthorizedException(message),
+  ServiceUnavailable: (message: string) => new ServiceUnavailableException(message),
   Forbidden: (message: string) => new ForbiddenException(message),
   NotFound: (message: string) => new NotFoundException(message),
   Conflict: (message: string) => new ConflictException(message),

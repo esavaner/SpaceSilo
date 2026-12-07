@@ -694,6 +694,110 @@ describe('backend permissions', () => {
     await rm(join(tempDir, 'storage', groupId, 'linked-media.jpg'), { force: true });
   });
 
+  it('lets only the owner control availability while preserving owner recovery access', async () => {
+    if (!prisma || !authService || !tempDir) throw new Error('Test services were not initialized');
+    const groupId = 'shared-group';
+    const fileUri = 'availability-sample.txt';
+    await writeFile(join(tempDir, 'files', groupId, fileUri), 'available content');
+
+    const viewerTokenResponse = await request('/files/viewer-token', reader.accessToken, 'POST', {
+      groupId,
+      fileUri,
+    });
+    expect(viewerTokenResponse.status).toBe(201);
+    const { token: viewerToken } = (await viewerTokenResponse.json()) as { token: string };
+    const viewerQuery = new URLSearchParams({ groupId, fileUri, viewerToken });
+
+    const initial = await request('/server/state');
+    expect(initial.status).toBe(200);
+    expect(await initial.json()).toEqual({ disabled: false });
+
+    const countsBefore = {
+      users: await prisma.user.count(),
+      sessions: await prisma.session.count(),
+      groups: await prisma.group.count(),
+    };
+    const settingsBefore = await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } });
+
+    for (const account of [serverAdmin, reader]) {
+      const denied = await request('/server/state', account.accessToken, 'PATCH', { disabled: true });
+      expect(denied.status).toBe(403);
+      expect(await denied.json()).toMatchObject({ message: 'api.common.forbidden' });
+    }
+
+    const disabling = await request('/server/state', serverOwner.accessToken, 'PATCH', { disabled: true });
+    expect(disabling.status).toBe(200);
+    expect(await disabling.json()).toEqual({ disabled: true });
+
+    try {
+      const publicState = await request('/server/state');
+      expect(publicState.status).toBe(200);
+      const stateBody = (await publicState.json()) as Record<string, unknown>;
+      expect(stateBody).toEqual({ disabled: true });
+      expect(Object.keys(stateBody)).toEqual(['disabled']);
+
+      for (const account of [serverAdmin, reader]) {
+        const blocked = await request('/users/me', account.accessToken);
+        expect(blocked.status).toBe(503);
+        expect(await blocked.json()).toMatchObject({ message: 'api.server.disabled' });
+        const blockedSessions = await request('/auth/sessions', account.accessToken);
+        expect(blockedSessions.status).toBe(503);
+        expect(await blockedSessions.json()).toMatchObject({ message: 'api.server.disabled' });
+      }
+      expect((await request('/users/me', serverOwner.accessToken)).status).toBe(200);
+      expect((await request('/auth/sessions', serverOwner.accessToken)).status).toBe(200);
+
+      for (const account of [serverAdmin, reader]) {
+        const denied = await request('/server/state', account.accessToken, 'PATCH', { disabled: false });
+        expect(denied.status).toBe(403);
+        expect(await denied.json()).toMatchObject({ message: 'api.common.forbidden' });
+      }
+
+      expect(await prisma.user.count()).toBe(countsBefore.users);
+      expect(await prisma.session.count()).toBe(countsBefore.sessions);
+      expect(await prisma.group.count()).toBe(countsBefore.groups);
+      expect((await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).maxUploadSize).toBe(
+        settingsBefore.maxUploadSize
+      );
+      expect(await readFile(join(tempDir, 'files', groupId, fileUri), 'utf8')).toBe('available content');
+
+      for (const account of [serverAdmin, reader]) {
+        await expect(
+          authService.login({ email: account.user.email, password: 'test-password' })
+        ).rejects.toMatchObject({ status: 503, response: { message: 'api.server.disabled' } });
+        await expect(authService.refresh({ refreshToken: account.refreshToken })).rejects.toMatchObject({
+          status: 503,
+          response: { message: 'api.server.disabled' },
+        });
+      }
+
+      await expect(
+        authService.login({ email: serverOwner.user.email, password: 'test-password' })
+      ).resolves.toMatchObject({ user: { id: serverOwner.user.id, role: 'owner' } });
+      await expect(authService.refresh({ refreshToken: serverOwner.refreshToken })).resolves.toMatchObject({
+        user: { id: serverOwner.user.id, role: 'owner' },
+      });
+
+      const viewer = await request(`/files/download?${viewerQuery}`);
+      expect(viewer.status).toBe(503);
+      expect(await viewer.json()).toMatchObject({ message: 'api.server.disabled' });
+    } finally {
+      const restored = await request('/server/state', serverOwner.accessToken, 'PATCH', { disabled: false });
+      expect(restored.status).toBe(200);
+      expect(await restored.json()).toEqual({ disabled: false });
+    }
+
+    for (const account of [serverAdmin, reader]) {
+      await expect(authService.refresh({ refreshToken: account.refreshToken })).resolves.toMatchObject({
+        user: { id: account.user.id, role: account.user.role },
+      });
+    }
+    const viewer = await request(`/files/download?${viewerQuery}`);
+    expect(viewer.status).toBe(200);
+    expect(await viewer.text()).toBe('available content');
+    await rm(join(tempDir, 'files', groupId, fileUri), { force: true });
+  });
+
   it('lets editors create notes but rejects readers and outsiders', async () => {
     const body = { groupId: 'shared-group', content: 'Editor note' };
     expect((await request('/notes', editor.accessToken, 'POST', body)).status).toBe(201);
