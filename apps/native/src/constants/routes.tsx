@@ -9,6 +9,7 @@ export const routes = {
   groups: 'groups',
   backups: 'backups',
   settings: 'settings',
+  connections: 'connections',
 } as const;
 
 export const routeLabels: Record<keyof typeof routes, string> = {
@@ -20,6 +21,7 @@ export const routeLabels: Record<keyof typeof routes, string> = {
   [routes.groups]: 'navigation.groups',
   [routes.backups]: 'navigation.backups',
   [routes.settings]: 'navigation.settings',
+  [routes.connections]: 'navigation.connections',
 };
 
 export const routeIcons: Record<keyof typeof routes, LucideIcon> = {
@@ -31,4 +33,5 @@ export const routeIcons: Record<keyof typeof routes, LucideIcon> = {
   [routes.groups]: Icon.Users,
   [routes.backups]: Icon.DatabaseBackup,
   [routes.settings]: Icon.Settings,
+  [routes.connections]: Icon.Orbit,
 };

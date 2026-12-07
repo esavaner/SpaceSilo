@@ -1,7 +1,7 @@
 import { router, usePathname } from 'expo-router';
 import { ScrollView } from 'react-native';
 import styled from 'styled-components/native';
-import { Button, Icon, Switch, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Icon, Switch, Text, theme, useThemeColors } from '@repo/shared/native';
 import { routeIcons, routeLabels, routes } from '@/constants/routes';
 import { useServerContext } from '@/providers/ServerProvider';
 import { serverIcons } from '@/constants/server-icons';
@@ -36,6 +36,10 @@ const MenuLabel = styled(Text)`
   margin-bottom: ${theme.spacing[50]};
 `;
 
+const ConnectionsMenuItem = styled(MenuItem)`
+  margin-top: ${theme.spacing[600]};
+`;
+
 const ServerItem = styled.View`
   flex-direction: row;
   align-items: center;
@@ -67,19 +71,6 @@ const ServerLabel = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
-const ConnectionsHeader = styled.View`
-  flex-direction: row;
-  justify-content: space-between;
-  align-items: center;
-  margin: ${theme.spacing[600]} ${theme.spacing[300]} ${theme.spacing[200]};
-`;
-
-const AddButton = styled(Button)`
-  width: 40px;
-  height: 40px;
-  padding: 0;
-`;
-
 export const Navigation = ({ onClose }: { onClose?: () => void }) => {
   const { t } = useTranslation();
   const { allServers, defaultServer, setServerVisible } = useServerContext();
@@ -99,37 +90,24 @@ export const Navigation = ({ onClose }: { onClose?: () => void }) => {
         {Object.values(routes).map((key) => {
           const RouteIcon = routeIcons[key];
           const href = key === routes.index ? '/' : (`/${key}` as const);
+          const active = pathname === href || (key === routes.connections && pathname.startsWith(`${href}/`));
+          const Item = key === routes.connections ? ConnectionsMenuItem : MenuItem;
           return (
-            <MenuItem
+            <Item
               key={key}
               onPress={() => {
                 router.navigate(href);
                 onClose?.();
               }}
-              $active={pathname === href}
+              $active={active}
               accessibilityRole="button"
-              accessibilityState={{ selected: pathname === href }}
+              accessibilityState={{ selected: active }}
             >
               <RouteIcon color={colors.text.secondary} size={18} />
               <MenuLabel>{t(routeLabels[key])}</MenuLabel>
-            </MenuItem>
+            </Item>
           );
         })}
-        <ConnectionsHeader>
-          <Text.S>{t('navigation.connections')}</Text.S>
-          <AddButton
-            variant="tertiary"
-            size="small"
-            center
-            accessibilityLabel={t('navigation.connections')}
-            onPress={() => {
-              router.push('/connections');
-              onClose?.();
-            }}
-          >
-            <Icon.Plus color={colors.text.default} size={18} />
-          </AddButton>
-        </ConnectionsHeader>
         {allServers.map((server) => {
           const loggedIn = server.client.status === ClientStatus.LOGGED_IN;
           const isDefault = defaultServer?.id === server.id;

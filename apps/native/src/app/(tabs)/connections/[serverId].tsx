@@ -234,7 +234,7 @@ export default function ConnectionDetailsPage() {
   } = useQuery({
     queryKey: ['server-state', serverId],
     queryFn: () => server!.client.serverState.get(),
-    enabled: !!server,
+    enabled: canManageServerSettings,
   });
 
   const availabilityDisabled = serverState?.disabled ?? server?.client.serverDisabled ?? false;
@@ -344,7 +344,10 @@ export default function ConnectionDetailsPage() {
         throw server!.client.loginError ?? new Error(t('connections.details.session.reconnectFailed'));
       }
     },
-    onSuccess: () => toast.success(t('connections.details.session.reconnected')),
+    onSuccess: () => {
+      setIsRefreshing(false);
+      toast.success(t('connections.details.session.reconnected'));
+    },
     onError: (error) => toast.error(authErrorMessage(error, 'connections.details.session.reconnectFailed')),
   });
 
@@ -358,6 +361,7 @@ export default function ConnectionDetailsPage() {
         password: values.password,
       }),
     onSuccess: (_, values) => {
+      setIsRefreshing(false);
       reset({ email: values.email, password: '' });
       toast.success(t('connections.details.session.reconnected'));
     },
@@ -427,7 +431,7 @@ export default function ConnectionDetailsPage() {
   };
 
   const refreshPage = async () => {
-    if (!server || isRefreshing) return;
+    if (!canQuery || !server || isRefreshing) return;
 
     setIsRefreshing(true);
     try {
@@ -604,34 +608,39 @@ export default function ConnectionDetailsPage() {
     inputRange: [0, 1],
     outputRange: ['0deg', '360deg'],
   });
+  const header = (
+    <Header>
+      <ServerInfo>
+        <ServerIcon>{serverIcons[server.type]}</ServerIcon>
+        <ServerDetails>
+          <Text.H1>{server.label}</Text.H1>
+          <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
+          <ItemBadge label={t(`connections.status.${connectionStatus}`)} />
+        </ServerDetails>
+      </ServerInfo>
+      {canQuery && (
+        <Button
+          variant="tertiary"
+          size="small"
+          accessibilityLabel={t('connections.details.refresh')}
+          accessibilityState={{ busy: isRefreshing }}
+          disabled={isRefreshing}
+          onPress={() => void refreshPage()}
+        >
+          <Animated.View style={{ transform: [{ rotate: refreshRotationDegrees }] }}>
+            <Icon.RefreshCw size={18} color={isRefreshing ? colors.text.disabled : colors.text.brand} aria-hidden />
+          </Animated.View>
+        </Button>
+      )}
+    </Header>
+  );
+
+  if (!canQuery) {
+    return <BaseLayout header={header}>{accountPanel}</BaseLayout>;
+  }
 
   return (
-    <BaseLayout
-      header={
-        <Header>
-          <ServerInfo>
-            <ServerIcon>{serverIcons[server.type]}</ServerIcon>
-            <ServerDetails>
-              <Text.H1>{server.label}</Text.H1>
-              <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
-              <ItemBadge label={t(`connections.status.${connectionStatus}`)} />
-            </ServerDetails>
-          </ServerInfo>
-          <Button
-            variant="tertiary"
-            size="small"
-            accessibilityLabel={t('connections.details.refresh')}
-            accessibilityState={{ busy: isRefreshing }}
-            disabled={isRefreshing}
-            onPress={() => void refreshPage()}
-          >
-            <Animated.View style={{ transform: [{ rotate: refreshRotationDegrees }] }}>
-              <Icon.RefreshCw size={18} color={isRefreshing ? colors.text.disabled : colors.text.brand} aria-hidden />
-            </Animated.View>
-          </Button>
-        </Header>
-      }
-    >
+    <BaseLayout header={header}>
       <Tabs
         accessibilityLabel={t('connections.details.tabs.label')}
         items={tabItems}
@@ -641,39 +650,28 @@ export default function ConnectionDetailsPage() {
 
       {selectedTab === 'overview' && (
         <>
-          {!canQuery && (
-            <UnavailableMessage>
-              {t(
-                isServerDisabled
-                  ? 'connections.details.messages.serverDisabledDescription'
-                  : 'connections.details.messages.statsUnavailable'
-              )}
-            </UnavailableMessage>
+          {isStatsError ? (
+            <UnavailableMessage>{t('connections.details.messages.statsLoadFailed')}</UnavailableMessage>
+          ) : (
+            <StatsGrid>
+              <StatCard
+                label={t('connections.details.stats.storedFiles')}
+                value={isStatsPending ? '...' : String(statValues.totalFiles)}
+              />
+              <StatCard
+                label={t('connections.details.stats.imageFiles')}
+                value={isStatsPending ? '...' : String(statValues.totalImages)}
+              />
+              <StatCard
+                label={t('connections.details.stats.indexedImages')}
+                value={isStatsPending ? '...' : String(statValues.indexedImages)}
+              />
+              <StatCard
+                label={t('connections.details.stats.storageSize')}
+                value={isStatsPending ? '...' : fileSize(statValues.storageSize)}
+              />
+            </StatsGrid>
           )}
-
-          {canQuery &&
-            (isStatsError ? (
-              <UnavailableMessage>{t('connections.details.messages.statsLoadFailed')}</UnavailableMessage>
-            ) : (
-              <StatsGrid>
-                <StatCard
-                  label={t('connections.details.stats.storedFiles')}
-                  value={isStatsPending ? '...' : String(statValues.totalFiles)}
-                />
-                <StatCard
-                  label={t('connections.details.stats.imageFiles')}
-                  value={isStatsPending ? '...' : String(statValues.totalImages)}
-                />
-                <StatCard
-                  label={t('connections.details.stats.indexedImages')}
-                  value={isStatsPending ? '...' : String(statValues.indexedImages)}
-                />
-                <StatCard
-                  label={t('connections.details.stats.storageSize')}
-                  value={isStatsPending ? '...' : fileSize(statValues.storageSize)}
-                />
-              </StatsGrid>
-            ))}
 
           {canManageScan && scanStatus && (
             <ScanStatusPanel>
@@ -798,12 +796,8 @@ export default function ConnectionDetailsPage() {
       {selectedTab === 'account' && (
         <>
           {accountPanel}
-          {canQuery && (
-            <>
-              <ServerProfile server={server} />
-              <ServerSessions server={server} />
-            </>
-          )}
+          <ServerProfile server={server} />
+          <ServerSessions server={server} />
         </>
       )}
 
