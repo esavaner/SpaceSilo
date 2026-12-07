@@ -76,12 +76,13 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
   const { t, i18n } = useTranslation();
   const colors = useThemeColors();
   const { allServers } = useServerContext();
-  const server = allServers.find((item) => item.id === source.serverId);
+  const local = source.kind === 'device-media';
+  const server = local ? undefined : allServers.find((item) => item.id === source.serverId);
   const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
   const fileQuery = useQuery({
     queryKey: [
       'file-info',
-      source.serverId,
+      local ? '' : source.serverId,
       source.kind === 'file' ? source.groupId : '',
       source.kind === 'file' ? source.fileUri : '',
     ],
@@ -93,12 +94,12 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
     enabled: Boolean(server) && source.kind === 'file',
   });
   const mediaQuery = useQuery({
-    queryKey: ['media-info', source.serverId, source.kind === 'media' ? source.mediaId : ''],
+    queryKey: ['media-info', local ? '' : source.serverId, source.kind === 'media' ? source.mediaId : ''],
     queryFn: () => server!.client.photo.info(source.kind === 'media' ? source.mediaId : ''),
     enabled: Boolean(server) && source.kind === 'media',
   });
-  const isLoading = source.kind === 'file' ? fileQuery.isLoading : mediaQuery.isLoading;
-  const isError = source.kind === 'file' ? fileQuery.isError : mediaQuery.isError;
+  const isLoading = local ? false : source.kind === 'file' ? fileQuery.isLoading : mediaQuery.isLoading;
+  const isError = local ? false : source.kind === 'file' ? fileQuery.isError : mediaQuery.isError;
   const formatDate = (value: Date | string) => new Date(value).toLocaleString(i18n.language);
   const fileRows = (fileInfo: FileInfoResponse): DetailRowProps[] => {
     const rows = [
@@ -144,6 +145,16 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
 
   if (source.kind === 'file' && fileQuery.data) {
     rows.push(...fileRows(fileQuery.data));
+  } else if (source.kind === 'device-media') {
+    rows.push(
+      { label: t('gallery.info.labels.name'), value: source.name },
+      { label: t('gallery.info.labels.type'), value: source.mimeType },
+      { label: t('gallery.info.labels.size'), value: fileSize(source.size) },
+      { label: t('gallery.info.labels.added'), value: formatDate(source.createdAt) }
+    );
+    if (source.modifiedAt) {
+      rows.push({ label: t('files.infoModal.labels.modified'), value: formatDate(source.modifiedAt) });
+    }
   } else if (mediaInfo && selectedFile) {
     rows.push(
       { label: t('gallery.info.labels.group'), value: mediaInfo.groupName },
@@ -224,7 +235,9 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
       </PanelHeader>
 
       {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loadingDetails')}</Text>}
-      {(isError || !server) && <Text color={theme.colors.text.danger}>{t('viewer.detailsUnavailable')}</Text>}
+      {(isError || (!local && !server)) && (
+        <Text color={theme.colors.text.danger}>{t('viewer.detailsUnavailable')}</Text>
+      )}
 
       {source.kind === 'media' && mediaFiles.length > 1 && (
         <Files>

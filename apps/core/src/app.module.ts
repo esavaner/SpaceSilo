@@ -9,6 +9,7 @@ import { RolesGuard } from './guards/roles.guard';
 import { ServerAvailabilityGuard } from './guards/server-availability.guard';
 import { AlbumController } from './controllers/album.controller';
 import { GalleryController } from './controllers/gallery.controller';
+import { DeviceMediaController } from './controllers/device-media.controller';
 import { GroupsController } from './controllers/groups.controller';
 import { NotesController } from './controllers/notes.controller';
 import { MediaController } from './controllers/media.controller';
@@ -24,6 +25,7 @@ import { AlbumService } from './services/album.service';
 import { BackupsService } from './services/backups.service';
 import { FilesService } from './services/files.service';
 import { GalleryService } from './services/gallery.service';
+import { DeviceMediaService } from './services/device-media.service';
 import { GroupAccessService } from './services/group-access.service';
 import { GroupsService } from './services/groups.service';
 import { NotesService } from './services/notes.service';
@@ -76,6 +78,7 @@ import { FilesUploadInterceptor } from './common/files-upload.interceptor';
     FilesService,
     FilesUploadInterceptor,
     GalleryService,
+    DeviceMediaService,
     GroupAccessService,
     GroupsService,
     NotesService,
@@ -89,6 +92,7 @@ import { FilesUploadInterceptor } from './common/files-upload.interceptor';
     BackupsController,
     FilesController,
     GalleryController,
+    DeviceMediaController,
     GroupsController,
     NotesController,
     MediaController,

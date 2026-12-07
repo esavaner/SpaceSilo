@@ -13,6 +13,9 @@ CREATE TYPE "BackupDirection" AS ENUM ('outgoing', 'incoming');
 -- CreateEnum
 CREATE TYPE "InstanceSetupState" AS ENUM ('unconfigured', 'configured');
 
+-- CreateEnum
+CREATE TYPE "DeviceMediaReceiptState" AS ENUM ('active', 'trashed', 'purged');
+
 -- CreateTable
 CREATE TABLE "InstanceSettings" (
     "id" INTEGER NOT NULL DEFAULT 1,
@@ -86,10 +89,40 @@ CREATE TABLE "MediaFile" (
     "modifiedAt" TIMESTAMP(3),
     "available" BOOLEAN NOT NULL DEFAULT true,
     "displayable" BOOLEAN NOT NULL,
+    "role" TEXT NOT NULL DEFAULT 'main',
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "mediaId" TEXT NOT NULL,
 
     CONSTRAINT "MediaFile_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "DeviceMediaReceipt" (
+    "id" TEXT NOT NULL,
+    "installationId" TEXT NOT NULL,
+    "sourceId" TEXT NOT NULL,
+    "assetId" TEXT NOT NULL,
+    "manifestKey" TEXT NOT NULL,
+    "manifest" JSONB NOT NULL,
+    "mediaId" TEXT,
+    "state" "DeviceMediaReceiptState" NOT NULL DEFAULT 'active',
+    "lifecycleAt" TIMESTAMP(3),
+    "lastVerifiedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "userId" TEXT NOT NULL,
+
+    CONSTRAINT "DeviceMediaReceipt_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "DeviceMediaDeletionMarker" (
+    "userId" TEXT NOT NULL,
+    "manifestKey" TEXT NOT NULL,
+    "manifest" JSONB NOT NULL,
+    "purgedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+
+    CONSTRAINT "DeviceMediaDeletionMarker_pkey" PRIMARY KEY ("userId", "manifestKey")
 );
 
 -- CreateTable
@@ -227,6 +260,15 @@ CREATE INDEX "MediaFile_mediaId_idx" ON "MediaFile"("mediaId");
 CREATE INDEX "MediaFile_hash_idx" ON "MediaFile"("hash");
 
 -- CreateIndex
+CREATE INDEX "DeviceMediaReceipt_userId_installationId_sourceId_assetId_idx" ON "DeviceMediaReceipt"("userId", "installationId", "sourceId", "assetId");
+
+-- CreateIndex
+CREATE INDEX "DeviceMediaReceipt_userId_manifestKey_idx" ON "DeviceMediaReceipt"("userId", "manifestKey");
+
+-- CreateIndex
+CREATE INDEX "DeviceMediaReceipt_mediaId_idx" ON "DeviceMediaReceipt"("mediaId");
+
+-- CreateIndex
 CREATE INDEX "Album_groupId_capturedAt_createdAt_idx" ON "Album"("groupId", "capturedAt", "createdAt");
 
 -- CreateIndex
@@ -270,6 +312,12 @@ ALTER TABLE "Media" ADD CONSTRAINT "Media_groupId_fkey" FOREIGN KEY ("groupId") 
 
 -- AddForeignKey
 ALTER TABLE "MediaFile" ADD CONSTRAINT "MediaFile_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "DeviceMediaReceipt" ADD CONSTRAINT "DeviceMediaReceipt_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "DeviceMediaDeletionMarker" ADD CONSTRAINT "DeviceMediaDeletionMarker_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Album" ADD CONSTRAINT "Album_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

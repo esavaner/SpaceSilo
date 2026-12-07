@@ -968,6 +968,47 @@
       "loadDestinationsFailure": "Failed to load album destinations"
     }
   },
+  "deviceMedia": {
+    "toggle": "Show phone photos",
+    "origin": "Phone",
+    "unsupported": "This platform cannot expose the photo library to SpaceSilo.",
+    "expoGo": {
+      "title": "Photo access needs a development build",
+      "description": "Expo Go cannot provide full photo-library access on current Android versions. Create an Expo development build to show and verify phone photos here."
+    },
+    "permission": {
+      "title": "Show your local photos",
+      "description": "SpaceSilo reads photo and video originals to calculate private SHA-256 checksums. Nothing is uploaded in this view.",
+      "allow": "Allow photo access",
+      "limited": "Only selected photos are visible. You can change that selection without uploading anything.",
+      "manage": "Manage selected photos",
+      "denied": "Photo access is off. Open device settings to allow it."
+    },
+    "server": "Backup destination",
+    "openSettings": "Open settings",
+    "check": "Check backup status",
+    "checkAgain": "Check again",
+    "refresh": "Refresh library",
+    "loading": "Loading device media...",
+    "noAssets": "No photos or videos are available in the current permission selection.",
+    "noServer": "Connect and sign in to a server before checking backup status.",
+    "checking": "Checking {{current}} of {{total}}",
+    "errors": {
+      "load": "Could not load the local photo library",
+      "check": "Could not verify backup status",
+      "permission": "Could not update photo access"
+    },
+    "statuses": {
+      "unchecked": "Unchecked",
+      "checking": "Checking",
+      "local-only": "Local only",
+      "partially-backed-up": "Partially backed up",
+      "on-server": "On server",
+      "in-server-trash": "In server Trash",
+      "deleted-on-server": "Deleted on server",
+      "unknown": "Unknown"
+    }
+  },
   "backups": {
     "title": "Backups",
     "subtitle": "Manage scheduled server-to-server backups. Outgoing records execute on the source server; incoming records store their own destination metadata.",
@@ -1187,6 +1228,11 @@
       "scanGroupFailed": "This group could not be scanned",
       "scanInProgress": "A gallery scan is already running",
       "scanOrganizeFailed": "This media item could not be organized"
+    },
+    "deviceMedia": {
+      "backUpAgainRequired": "This content was intentionally deleted or trashed on the server. Confirm Back up again first",
+      "invalidManifest": "The device media manifest is invalid",
+      "purgedRestore": "Permanently deleted media must be explicitly backed up again"
     },
     "groups": {
       "accessDenied": "You are not allowed to access this group",

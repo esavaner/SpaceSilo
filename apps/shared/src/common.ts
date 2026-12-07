@@ -1,6 +1,7 @@
 export * from './prisma/generated/enums';
 export type * from './prisma/generated/browser';
 export * from './constants/api';
+export * from './constants/device-media';
 export * from './constants/gallery';
 export * from './constants/markdown';
 export * from './constants/mime';
@@ -15,6 +16,7 @@ export type * from './dto/files.dto';
 export type * from './dto/auth.dto';
 export type * from './dto/notes.dto';
 export type * from './dto/backup.dto';
+export type * from './dto/device-media.dto';
 export type * from './dto/settings.dto';
 export type * from './dto/server.dto';
 export type * from './types/auth';

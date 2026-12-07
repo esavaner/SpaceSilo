@@ -57,6 +57,8 @@ export const ModelName = {
   Backup: 'Backup',
   Media: 'Media',
   MediaFile: 'MediaFile',
+  DeviceMediaReceipt: 'DeviceMediaReceipt',
+  DeviceMediaDeletionMarker: 'DeviceMediaDeletionMarker',
   Album: 'Album',
   Group: 'Group',
   Note: 'Note',
@@ -186,11 +188,41 @@ export const MediaFileScalarFieldEnum = {
   modifiedAt: 'modifiedAt',
   available: 'available',
   displayable: 'displayable',
+  role: 'role',
   createdAt: 'createdAt',
   mediaId: 'mediaId'
 } as const
 
 export type MediaFileScalarFieldEnum = (typeof MediaFileScalarFieldEnum)[keyof typeof MediaFileScalarFieldEnum]
+
+
+export const DeviceMediaReceiptScalarFieldEnum = {
+  id: 'id',
+  installationId: 'installationId',
+  sourceId: 'sourceId',
+  assetId: 'assetId',
+  manifestKey: 'manifestKey',
+  manifest: 'manifest',
+  mediaId: 'mediaId',
+  state: 'state',
+  lifecycleAt: 'lifecycleAt',
+  lastVerifiedAt: 'lastVerifiedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  userId: 'userId'
+} as const
+
+export type DeviceMediaReceiptScalarFieldEnum = (typeof DeviceMediaReceiptScalarFieldEnum)[keyof typeof DeviceMediaReceiptScalarFieldEnum]
+
+
+export const DeviceMediaDeletionMarkerScalarFieldEnum = {
+  userId: 'userId',
+  manifestKey: 'manifestKey',
+  manifest: 'manifest',
+  purgedAt: 'purgedAt'
+} as const
+
+export type DeviceMediaDeletionMarkerScalarFieldEnum = (typeof DeviceMediaDeletionMarkerScalarFieldEnum)[keyof typeof DeviceMediaDeletionMarkerScalarFieldEnum]
 
 
 export const AlbumScalarFieldEnum = {
@@ -277,6 +309,13 @@ export const NullableJsonNullValueInput = {
 } as const
 
 export type NullableJsonNullValueInput = (typeof NullableJsonNullValueInput)[keyof typeof NullableJsonNullValueInput]
+
+
+export const JsonNullValueInput = {
+  JsonNull: JsonNull
+} as const
+
+export type JsonNullValueInput = (typeof JsonNullValueInput)[keyof typeof JsonNullValueInput]
 
 
 export const NullsOrder = {

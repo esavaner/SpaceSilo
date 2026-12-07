@@ -67,6 +67,8 @@ import {
   type UpdateNoteRequest,
   type UpdateProfileRequest,
   type DeleteUserRequest,
+  type DeviceMediaHashCheckRequest,
+  type DeviceMediaHashCheckResponse,
   type UpdateUserRequest,
   type TransferGroupOwnershipRequest,
   type UserResponse,
@@ -318,7 +320,8 @@ export class CoreApiClient extends ApiClient<UserResponse> {
 
   public readonly settings = {
     get: () => this.get<SettingsResponse>(endpoints.settings),
-    update: (dto: UpdateSettingsRequest) => this.patch<UpdateSettingsRequest, SettingsResponse>(endpoints.settings, dto),
+    update: (dto: UpdateSettingsRequest) =>
+      this.patch<UpdateSettingsRequest, SettingsResponse>(endpoints.settings, dto),
   };
 
   private async uploadFileNative(
@@ -395,8 +398,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     viewerToken: (dto: DownloadFileRequest) =>
       this.post<DownloadFileRequest, ViewerTokenResponse>(`${endpoints.files}/viewer-token`, dto),
     download: (dto: DownloadFileRequest) => this.getBlob(buildQuery(`${endpoints.files}/download`, { ...dto })),
-    downloadText: (dto: DownloadFileRequest) =>
-      this.getText(buildQuery(`${endpoints.files}/download`, { ...dto })),
+    downloadText: (dto: DownloadFileRequest) => this.getText(buildQuery(`${endpoints.files}/download`, { ...dto })),
   };
 
   public readonly groups = {
@@ -413,15 +415,10 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       this.patch<UpdateGroupMemberRequest, GroupResponse>(`${endpoints.groups}/${id}/update_member`, dto),
     findInvites: () => this.get<GroupInviteResponse[]>(`${endpoints.groups}/invites`),
     acceptInvite: (inviteId: string) =>
-      this.post<undefined, GroupInviteResponse>(
-        `${endpoints.groups}/invites/${encodeURIComponent(inviteId)}/accept`
-      ),
+      this.post<undefined, GroupInviteResponse>(`${endpoints.groups}/invites/${encodeURIComponent(inviteId)}/accept`),
     declineInvite: (inviteId: string) =>
-      this.post<undefined, GroupInviteResponse>(
-        `${endpoints.groups}/invites/${encodeURIComponent(inviteId)}/decline`
-      ),
-    leave: (id: string) =>
-      this.post<undefined, GroupResponse>(`${endpoints.groups}/${encodeURIComponent(id)}/leave`),
+      this.post<undefined, GroupInviteResponse>(`${endpoints.groups}/invites/${encodeURIComponent(inviteId)}/decline`),
+    leave: (id: string) => this.post<undefined, GroupResponse>(`${endpoints.groups}/${encodeURIComponent(id)}/leave`),
     transferOwnership: (id: string, dto: TransferGroupOwnershipRequest) =>
       this.post<TransferGroupOwnershipRequest, GroupResponse>(
         `${endpoints.groups}/${encodeURIComponent(id)}/transfer_ownership`,
@@ -477,6 +474,11 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     scan: (dto?: GalleryScanRequest) =>
       this.post<GalleryScanRequest, GalleryScanResponse>(`${endpoints.gallery}/scan`, dto),
     getScanStatus: () => this.get<GalleryScanResponse>(`${endpoints.gallery}/scan/status`),
+    checkDeviceMedia: (dto: DeviceMediaHashCheckRequest) =>
+      this.post<DeviceMediaHashCheckRequest, DeviceMediaHashCheckResponse>(
+        `${endpoints.gallery}/device-media/check`,
+        dto
+      ),
   };
 
   public readonly album = {
@@ -505,17 +507,11 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     findOne: (id: string) => this.get<GalleryImageResponse>(`${endpoints.photo}/${id}`),
     info: (id: string) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`),
     fileUrl: (id: string, viewerToken?: string) =>
-      this.buildApiUrl(
-        buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/file`, { viewerToken })
-      ),
+      this.buildApiUrl(buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/file`, { viewerToken })),
     previewUrl: (id: string, viewerToken?: string) =>
-      this.buildApiUrl(
-        buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/preview`, { viewerToken })
-      ),
+      this.buildApiUrl(buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/preview`, { viewerToken })),
     viewerToken: (id: string) =>
-      this.post<undefined, ViewerTokenResponse>(
-        `${endpoints.photo}/${encodeURIComponent(id)}/viewer-token`
-      ),
+      this.post<undefined, ViewerTokenResponse>(`${endpoints.photo}/${encodeURIComponent(id)}/viewer-token`),
     download: (id: string) => this.getBlob(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
     downloadText: (id: string) => this.getText(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
     uploadFile: (groupId: string, file: Blob, fileName: string) => {

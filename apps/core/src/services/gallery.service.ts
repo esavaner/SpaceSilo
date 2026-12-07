@@ -38,6 +38,7 @@ import { compareNewest, uniqueIds } from '@/common/utils';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { resolveStorageGroupPathAsync } from '@/common/group-path';
 import { Err } from '@/common/api-message';
+import { DeviceMediaService } from './device-media.service';
 
 const DEFAULT_GALLERY_PAGE_SIZE = 50;
 const MAX_GALLERY_PAGE_SIZE = 200;
@@ -123,7 +124,8 @@ export class GalleryService {
     private readonly prisma: PrismaService,
     private readonly mediaService: MediaService,
     private readonly albumService: AlbumService,
-    private readonly groupAccess: GroupAccessService
+    private readonly groupAccess: GroupAccessService,
+    private readonly deviceMedia: DeviceMediaService
   ) {}
 
   private async accessScope(
@@ -880,6 +882,9 @@ export class GalleryService {
             await this.organizeGroupFiles(group.id, failedPaths);
           }
         }
+      }
+      if (this.scanStatus.reset) {
+        await this.deviceMedia.reconcileAfterIndexReset();
       }
       this.updateScanStatus({ phase: 'reconciling', progress: 99 });
       this.updateScanStatus({

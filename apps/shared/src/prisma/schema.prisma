@@ -41,6 +41,12 @@ enum InstanceSetupState {
   configured
 }
 
+enum DeviceMediaReceiptState {
+  active
+  trashed
+  purged
+}
+
 model InstanceSettings {
   id               Int                @id @default(1)
   state            InstanceSetupState @default(unconfigured)
@@ -69,6 +75,8 @@ model User {
   notes     Note[]
   backups   Backup[]
   sessions  Session[]
+  deviceMediaReceipts        DeviceMediaReceipt[]
+  deviceMediaDeletionMarkers DeviceMediaDeletionMarker[]
   ownerOf   Group[]
   memberOf  GroupMember[]
   sentGroupInvites     GroupInvite[] @relation("GroupInviter")
@@ -164,6 +172,7 @@ model MediaFile {
   modifiedAt   DateTime?
   available    Boolean  @default(true)
   displayable  Boolean
+  role         String   @default("main")
   createdAt    DateTime @default(now())
 
   mediaId      String
@@ -171,6 +180,39 @@ model MediaFile {
 
   @@index([mediaId])
   @@index([hash])
+}
+
+model DeviceMediaReceipt {
+  id             String                  @id @default(cuid())
+  installationId String
+  sourceId       String
+  assetId        String
+  manifestKey    String
+  manifest       Json
+  mediaId        String?
+  state          DeviceMediaReceiptState @default(active)
+  lifecycleAt    DateTime?
+  lastVerifiedAt DateTime?
+  createdAt      DateTime                @default(now())
+  updatedAt      DateTime                @updatedAt
+
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, installationId, sourceId, assetId])
+  @@index([userId, manifestKey])
+  @@index([mediaId])
+}
+
+model DeviceMediaDeletionMarker {
+  userId      String
+  manifestKey String
+  manifest    Json
+  purgedAt    DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, manifestKey])
 }
 
 model Album {

@@ -43,6 +43,15 @@ export const InstanceSetupState = {
 export type InstanceSetupState = (typeof InstanceSetupState)[keyof typeof InstanceSetupState]
 
 
+export const DeviceMediaReceiptState = {
+  active: 'active',
+  trashed: 'trashed',
+  purged: 'purged'
+} as const
+
+export type DeviceMediaReceiptState = (typeof DeviceMediaReceiptState)[keyof typeof DeviceMediaReceiptState]
+
+
 export const GroupAccessLevel = {
   admin: 'admin',
   edit: 'edit',

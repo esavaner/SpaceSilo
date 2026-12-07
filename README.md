@@ -99,6 +99,8 @@ pnpm.cmd --filter @repo/native dev
 
 Expo Web usually serves on `http://localhost:8081`.
 
+For real-device photo-library testing, do not use Expo Go: current Android Expo Go builds cannot grant SpaceSilo full library access. Build and install the local Expo development client using the commands in [apps/native/README.md](apps/native/README.md#native-photo-library-testing).
+
 When connecting the app to a server, you can now enter either:
 
 - `http://192.168.1.100`
