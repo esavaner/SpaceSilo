@@ -1,4 +1,12 @@
-import { ApiClient, ApiError, ClientStatus, createApiError, type ApiClientOptions } from './_client';
+import {
+  ApiClient,
+  ApiError,
+  ClientStatus,
+  createApiError,
+  parseApiResponse,
+  type ApiClientOptions,
+  type UploadRequestOptions,
+} from './_client';
 import { buildQuery } from '../utils/requests';
 import {
   type AddGroupMemberRequest,
@@ -13,15 +21,18 @@ import {
   type CopyFileRequest,
   type CreateAlbumRequest,
   type CreateBackupRequest,
+  type CreateFileRequest,
   type CreateUserRequest,
   type DeleteAlbumRequest,
   type DeleteAllTrashedAlbumsRequest,
-  type CreateFileRequest,
+  type UploadFileRequest,
   type CreateGroupRequest,
   type CreateFolderRequest,
   type DownloadFileRequest,
   type FileActionResponse,
   type FileInfoResponse,
+  type FileUploadCheckResponse,
+  type FileUploadResponse,
   type FileResponse,
   type FindAlbumsRequest,
   type FindAllFilesRequest,
@@ -45,6 +56,7 @@ import {
   type RemoveFileRequest,
   type RemovePhotosFromAlbumRequest,
   type SearchFilesRequest,
+  type SettingsResponse,
   type SessionResponse,
   type CreateNoteRequest,
   type UpdateAlbumRequest,
@@ -58,9 +70,12 @@ import {
   type TransferGroupOwnershipRequest,
   type UserResponse,
   type UserSearchResponse,
+  type UpdateSettingsRequest,
   type FileSearchResponse,
   type ViewerTokenResponse,
 } from '@repo/shared/common';
+import { File as ExpoFile, UploadType } from 'expo-file-system';
+import { Platform } from 'react-native';
 
 export const endpoints = {
   auth: '/auth',
@@ -76,6 +91,7 @@ export const endpoints = {
   gallery: '/gallery',
   album: '/gallery/album',
   photo: '/gallery/photo',
+  settings: '/settings',
 };
 
 export type Options = ApiClientOptions & {
@@ -84,6 +100,8 @@ export type Options = ApiClientOptions & {
   loadRefreshToken?: () => Promise<string | undefined>;
   getRefreshLockKey?: () => string | undefined;
 };
+
+export type FileUploadSource = globalThis.File | ExpoFile;
 
 export function withSessionLock<T>(key: string | undefined, action: () => Promise<T>): Promise<T> {
   if (key && typeof navigator !== 'undefined' && navigator.locks) {
@@ -268,20 +286,74 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     revokeSession: (id: string) => this.delete<undefined, void>(`${endpoints.sessions}/${encodeURIComponent(id)}`),
   };
 
+  public readonly settings = {
+    get: () => this.get<SettingsResponse>(endpoints.settings),
+    update: (dto: UpdateSettingsRequest) => this.patch<UpdateSettingsRequest, SettingsResponse>(endpoints.settings, dto),
+  };
+
+  private async uploadFileNative(
+    dto: UploadFileRequest,
+    file: ExpoFile,
+    options: UploadRequestOptions
+  ): Promise<FileUploadResponse> {
+    const task = file.createUploadTask(this.buildApiUrl(endpoints.files), {
+      uploadType: UploadType.MULTIPART,
+      fieldName: 'file',
+      headers: this.getAuthHeaders(),
+      mimeType: file.type || 'application/octet-stream',
+      parameters: {
+        newPath: dto.newPath,
+        name: dto.name,
+        groupId: dto.groupId,
+        ...(dto.conflict ? { conflict: dto.conflict } : {}),
+      },
+      onProgress: ({ bytesSent, totalBytes }) => options.onProgress?.({ loaded: bytesSent, total: totalBytes }),
+      signal: options.signal,
+      sessionType: 'background',
+    });
+
+    try {
+      const result = await task.uploadAsync();
+      return parseApiResponse<FileUploadResponse>(result.status, '', result.body);
+    } finally {
+      task.release();
+    }
+  }
+
   public readonly files = {
     find: (dto: FindFileRequest) => this.get<FileResponse>(buildQuery(endpoints.files, { ...dto })),
     info: (dto: FindFileRequest) => this.get<FileInfoResponse>(buildQuery(`${endpoints.files}/info`, { ...dto })),
     findAll: (dto: FindAllFilesRequest) =>
       this.post<FindAllFilesRequest, FileResponse[]>(`${endpoints.files}/all`, dto),
+    checkUpload: (dto: CreateFileRequest, config?: RequestInit) =>
+      this.post<CreateFileRequest, FileUploadCheckResponse>(`${endpoints.files}/upload-check`, dto, config),
     search: (dto: SearchFilesRequest) =>
       this.get<FileSearchResponse[]>(buildQuery(`${endpoints.files}/search`, { ...dto })),
-    createFile: async (dto: CreateFileRequest, file: Blob, fileName: string) => {
-      const formData = new FormData();
-      formData.append('newPath', dto.newPath);
-      formData.append('name', dto.name);
-      formData.append('groupId', dto.groupId);
-      formData.append('file', file, fileName);
-      return this.postFormData<FileActionResponse>(endpoints.files, formData);
+    createFile: async (
+      dto: UploadFileRequest,
+      file: FileUploadSource,
+      fileName: string,
+      options: UploadRequestOptions = {}
+    ) => {
+      if (Platform.OS !== 'web' && file instanceof ExpoFile) {
+        return this.authenticatedRequest(() => this.uploadFileNative(dto, file, options));
+      }
+      if (!(file instanceof Blob)) {
+        throw new Error('Unsupported upload file');
+      }
+      return this.postFormDataWithProgress<FileUploadResponse>(
+        endpoints.files,
+        () => {
+          const formData = new FormData();
+          formData.append('newPath', dto.newPath);
+          formData.append('name', dto.name);
+          formData.append('groupId', dto.groupId);
+          if (dto.conflict) formData.append('conflict', dto.conflict);
+          formData.append('file', file, fileName);
+          return formData;
+        },
+        options
+      );
     },
     createFolder: (dto: CreateFolderRequest) =>
       this.post<CreateFolderRequest, FileActionResponse>(`${endpoints.files}/folder`, dto),

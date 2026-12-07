@@ -15,6 +15,11 @@ export const ClientStatus = {
 
 export type ServerType = (typeof ServerType)[keyof typeof ServerType];
 export type ClientStatus = (typeof ClientStatus)[keyof typeof ClientStatus];
+export type UploadProgress = { loaded: number; total: number };
+export type UploadRequestOptions = {
+  signal?: AbortSignal;
+  onProgress?: (progress: UploadProgress) => void;
+};
 
 export const ConnectionStatus = {
   ONLINE: 'online',
@@ -62,9 +67,23 @@ export class ApiError extends Error {
   }
 }
 
-export const createApiError = async (response: Response) => {
-  const errorText = await response.text();
-  return new ApiError(response.status, response.statusText, errorText, parseApiErrorResponse(errorText));
+export const createApiErrorFromText = (status: number, statusText: string, body: string) =>
+  new ApiError(status, statusText, body, parseApiErrorResponse(body));
+
+export const createApiError = async (response: Response) =>
+  createApiErrorFromText(response.status, response.statusText, await response.text());
+
+export const parseApiResponse = <Res>(status: number, statusText: string, body: string): Res => {
+  if (status < 200 || status >= 300) {
+    throw createApiErrorFromText(status, statusText, body);
+  }
+  if (status === 204 || !body) return undefined as Res;
+
+  try {
+    return JSON.parse(body) as Res;
+  } catch {
+    throw new Error('Invalid API response');
+  }
 };
 
 export type ApiClientOptions = {
@@ -212,25 +231,79 @@ export class ApiClient<TAccount = unknown> {
     }
   }
 
-  private async request<Res>(path: string, config: RequestInit = {}, unparsed = false) {
+  private rawFormDataRequest<Res>(
+    path: string,
+    createBody: () => FormData,
+    { signal, onProgress }: UploadRequestOptions
+  ) {
+    return new Promise<Res>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const body = createBody();
+      const abort = () => xhr.abort();
+      const cleanup = () => signal?.removeEventListener('abort', abort);
+      const abortError = () => {
+        const error = new Error('Upload canceled');
+        error.name = 'AbortError';
+        return error;
+      };
+
+      xhr.open('POST', this.buildApiUrl(path));
+      Object.entries(this.buildHeaders({ method: 'POST', body })).forEach(([name, value]) =>
+        xhr.setRequestHeader(name, value)
+      );
+      xhr.upload.onprogress = (event) => {
+        onProgress?.({ loaded: event.loaded, total: event.lengthComputable ? event.total : 0 });
+      };
+      xhr.onerror = () => {
+        cleanup();
+        reject(new Error('Upload failed'));
+      };
+      xhr.onabort = () => {
+        cleanup();
+        reject(abortError());
+      };
+      xhr.onload = () => {
+        cleanup();
+        try {
+          resolve(parseApiResponse<Res>(xhr.status, xhr.statusText, xhr.responseText));
+        } catch (error) {
+          reject(error);
+        }
+      };
+
+      if (signal?.aborted) {
+        cleanup();
+        reject(abortError());
+        return;
+      }
+      signal?.addEventListener('abort', abort, { once: true });
+      xhr.send(body);
+    });
+  }
+
+  protected async authenticatedRequest<Res>(requestAction: () => Promise<Res>) {
     if (this.initializationPromise) await this.initializationPromise;
     const requestToken = this.accessToken;
     try {
-      return await this.rawRequest<Res>(path, config, unparsed);
+      return await requestAction();
     } catch (error) {
       if (!(error instanceof ApiError) || error.status !== 401) {
         throw error;
       }
       if (this.accessToken && this.accessToken !== requestToken) {
-        return this.rawRequest<Res>(path, config, unparsed);
+        return requestAction();
       }
       const refreshed = await this.reconnect();
       if (!refreshed) {
         if (this.status !== ClientStatus.LOGGED_OUT && !this.refreshToken) await this.logout();
         throw this.loginError ?? error;
       }
-      return this.rawRequest<Res>(path, config, unparsed);
+      return requestAction();
     }
+  }
+
+  private request<Res>(path: string, config: RequestInit = {}, unparsed = false) {
+    return this.authenticatedRequest(() => this.rawRequest<Res>(path, config, unparsed));
   }
 
   public get<Res>(path: string, config?: RequestInit) {
@@ -265,6 +338,14 @@ export class ApiClient<TAccount = unknown> {
       method: 'POST',
       body,
     });
+  }
+
+  protected postFormDataWithProgress<Res>(
+    path: string,
+    createBody: () => FormData,
+    options: UploadRequestOptions = {}
+  ) {
+    return this.authenticatedRequest(() => this.rawFormDataRequest<Res>(path, createBody, options));
   }
 
   public put<Req, Res>(path: string, body?: Req, config?: RequestInit) {

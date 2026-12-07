@@ -15,5 +15,6 @@ export type * from './dto/files.dto';
 export type * from './dto/auth.dto';
 export type * from './dto/notes.dto';
 export type * from './dto/backup.dto';
+export type * from './dto/settings.dto';
 export type * from './types/auth';
 export type * from './types/common';

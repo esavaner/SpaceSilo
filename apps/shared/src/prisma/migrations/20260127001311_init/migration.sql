@@ -17,6 +17,7 @@ CREATE TYPE "InstanceSetupState" AS ENUM ('unconfigured', 'configured');
 CREATE TABLE "InstanceSettings" (
     "id" INTEGER NOT NULL DEFAULT 1,
     "state" "InstanceSetupState" NOT NULL DEFAULT 'unconfigured',
+    "maxUploadSize" BIGINT NOT NULL DEFAULT 10737418240,
     "setupCompletedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,

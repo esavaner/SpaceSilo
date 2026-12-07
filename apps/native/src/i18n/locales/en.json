@@ -156,6 +156,21 @@
     },
     "details": {
       "actionDescription": "Choose a gallery scan operation.",
+      "serverSettings": {
+        "title": "Server settings",
+        "description": "These limits are stored on this server and apply to every user.",
+        "maxUploadSize": "Maximum upload size (MB)",
+        "maxUploadSizeInfo": "Uploads larger than this limit are rejected. 1 GB equals 1024 MB.",
+        "saved": "Server settings saved",
+        "saveFailed": "Could not save the server settings",
+        "loadFailed": "Could not load the server settings",
+        "validation": {
+          "required": "Maximum upload size is required",
+          "integer": "Enter a whole number of megabytes",
+          "positive": "Maximum upload size must be at least 1 MB",
+          "tooLarge": "Maximum upload size is too large"
+        }
+      },
       "messages": {
         "Err.NotFound": "Server connection not found.",
         "organizeScanDescription": "Index and organize will physically move original media and sidecar files into the gallery storage layout. Continue?",
@@ -439,6 +454,66 @@
       "title": "Create folder",
       "validation": {
         "folderRequired": "Folder name is required"
+      }
+    },
+    "upload": {
+      "title": "Upload files",
+      "description": "Choose the destination and add one or more files. Uploads continue after this window closes.",
+      "chooseFiles": "Choose files",
+      "dropFiles": "Drop files here",
+      "addMore": "Add more files",
+      "multipleHint": "Select several files at once.",
+      "selectedFiles": "Selected files",
+      "removeFile": "Remove {{name}} from the selection",
+      "selectGroup": "Select a group",
+      "noWritableGroups": "No writable group is available on this server.",
+      "destination": "Destination folder",
+      "uploadCount_one": "Upload {{count}} file",
+      "uploadCount_other": "Upload {{count}} files",
+      "conflict": {
+        "title": "A file already exists",
+        "description": "\"{{name}}\" already exists in this folder. Choose what to do with the new file.",
+        "keepName": "Keep both will use",
+        "keepBoth": "Keep both",
+        "replace": "Replace existing file",
+        "skip": "Skip this file",
+        "cancel": "Cancel this upload"
+      },
+      "summary": {
+        "label": "Upload progress",
+        "progress": "{{uploaded}} of {{total}} uploaded",
+        "details": "View details"
+      },
+      "details": {
+        "title": "Upload progress",
+        "cancelRemaining": "Cancel remaining uploads"
+      },
+      "queue": {
+        "label": "Upload queue",
+        "progress": "Upload progress for {{name}}",
+        "cancel": "Cancel uploading {{name}}",
+        "retry": "Retry uploading {{name}}",
+        "status": {
+          "queued": "Waiting",
+          "checking": "Checking destination",
+          "collision": "Choose what to do",
+          "uploading": "Uploading",
+          "uploaded": "Uploaded",
+          "skipped": "Skipped",
+          "failed": "Failed",
+          "canceled": "Canceled"
+        }
+      },
+      "toasts": {
+        "started_one": "Upload in progress for {{count}} file.",
+        "started_other": "Upload in progress for {{count}} files.",
+        "summary": "Upload finished: {{uploaded}} uploaded, {{skipped}} skipped, {{failed}} failed, {{canceled}} canceled.",
+        "canceled": "Uploads canceled. Files already uploaded were kept."
+      },
+      "errors": {
+        "pick": "Could not open the file picker.",
+        "target": "The upload destination is no longer available.",
+        "single": "Could not upload this file."
       }
     },
     "toasts": {
@@ -1061,11 +1136,19 @@
       "copySuccess": "File copied",
       "createFileSuccess": "File created successfully",
       "createFolderSuccess": "Folder created successfully",
+      "fileRequired": "Choose a file to upload",
       "fileErr.NotFound": "File not found",
       "groupErr.NotFound": "Group not found",
       "invalidPath": "Invalid or unsafe file path or group ID",
       "moveSuccess": "File moved",
-      "removeSuccess": "File removed"
+      "removeSuccess": "File removed",
+      "uploadCollision": "A file with this name already exists",
+      "uploadCannotReplaceFolder": "The upload cannot replace a folder",
+      "uploadSkipped": "The file was skipped because that name already exists",
+      "uploadTooLarge": "The file exceeds the server upload size limit"
+    },
+    "settings": {
+      "maxUploadSizeInvalid": "Maximum upload size must be a positive whole number"
     },
     "gallery": {
       "scanFailed": "Gallery scan could not finish",

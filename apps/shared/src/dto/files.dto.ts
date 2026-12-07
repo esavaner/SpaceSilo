@@ -3,7 +3,9 @@ import {
   IsArray,
   IsBoolean,
   IsDate,
+  IsDefined,
   IsInt,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
@@ -13,6 +15,8 @@ import {
 } from 'class-validator';
 
 /* ------------------------- Requests -------------------------- */
+
+export type UploadConflict = 'rename' | 'replace' | 'skip';
 
 export class CreateFileRequest {
   @IsString()
@@ -25,6 +29,12 @@ export class CreateFileRequest {
   @IsString()
   @IsNotEmpty()
   groupId!: string;
+}
+
+export class UploadFileRequest extends CreateFileRequest {
+  @IsOptional()
+  @IsIn(['rename', 'replace', 'skip'])
+  conflict?: UploadConflict;
 }
 
 export class CreateFolderRequest extends CreateFileRequest {}
@@ -199,6 +209,35 @@ export class FileActionResponse {
   @IsOptional()
   @IsString()
   folderDir?: string;
+}
+
+export class FileUploadResponse {
+  @IsString()
+  message!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  filePath!: string;
+
+  @IsDefined()
+  @ValidateNested()
+  @Type(() => FileResponse)
+  file!: FileResponse;
+
+  @IsBoolean()
+  skipped!: boolean;
+}
+
+export class FileUploadCheckResponse {
+  @IsBoolean()
+  collision!: boolean;
+
+  @IsString()
+  @IsNotEmpty()
+  suggestedName!: string;
+
+  @IsBoolean()
+  canReplace!: boolean;
 }
 
 export class ViewerTokenResponse {

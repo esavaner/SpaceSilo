@@ -83,6 +83,7 @@ export type TransactionIsolationLevel = (typeof TransactionIsolationLevel)[keyof
 export const InstanceSettingsScalarFieldEnum = {
   id: 'id',
   state: 'state',
+  maxUploadSize: 'maxUploadSize',
   setupCompletedAt: 'setupCompletedAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'

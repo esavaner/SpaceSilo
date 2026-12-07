@@ -1270,6 +1270,7 @@ export type TransactionIsolationLevel = (typeof TransactionIsolationLevel)[keyof
 export const InstanceSettingsScalarFieldEnum = {
   id: 'id',
   state: 'state',
+  maxUploadSize: 'maxUploadSize',
   setupCompletedAt: 'setupCompletedAt',
   createdAt: 'createdAt',
   updatedAt: 'updatedAt'
@@ -1520,7 +1521,21 @@ export type EnumInstanceSetupStateFieldRefInput<$PrismaModel> = FieldRefInputTyp
  * Reference to a field of type 'InstanceSetupState[]'
  */
 export type ListEnumInstanceSetupStateFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'InstanceSetupState[]'>
-    
+
+
+
+/**
+ * Reference to a field of type 'BigInt'
+ */
+export type BigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt'>
+
+
+
+/**
+ * Reference to a field of type 'BigInt[]'
+ */
+export type ListBigIntFieldRefInput<$PrismaModel> = FieldRefInputType<$PrismaModel, 'BigInt[]'>
+
 
 
 /**

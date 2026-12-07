@@ -19,6 +19,8 @@ import {
   DownloadFileRequest,
   FileActionResponse,
   FileInfoResponse,
+  FileUploadCheckResponse,
+  FileUploadResponse,
   FileResponse,
   FindAllFilesRequest,
   FindFileRequest,
@@ -26,28 +28,37 @@ import {
   RemoveFileRequest,
   FileSearchResponse,
   SearchFilesRequest,
+  UploadFileRequest,
   ViewerDownloadFileRequest,
 } from '@repo/shared/server';
-import { FileInterceptor } from '@nestjs/platform-express';
 import { FilesService } from '@/services/files.service';
 import { type TokenPayload } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
 import type { Response } from 'express';
 import { Auth, AuthType } from '@/decorators/auth.decorator';
+import { FilesUploadInterceptor } from '@/common/files-upload.interceptor';
 
 @Controller('files')
 export class FilesController {
   constructor(private readonly filesService: FilesService) {}
 
   @Post()
-  @UseInterceptors(FileInterceptor('file'))
+  @UseInterceptors(FilesUploadInterceptor)
   async uploadFile(
-    @UploadedFile() file: Express.Multer.File,
-    @Body() dto: CreateFileRequest,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body() dto: UploadFileRequest,
     @User() user: TokenPayload
-  ): Promise<FileActionResponse> {
+  ): Promise<FileUploadResponse> {
     const result = await this.filesService.createFile(dto, file, user);
     return result;
+  }
+
+  @Post('/upload-check')
+  checkUpload(
+    @Body() dto: CreateFileRequest,
+    @User() user: TokenPayload
+  ): Promise<FileUploadCheckResponse> {
+    return this.filesService.checkUpload(dto, user);
   }
 
   @Post('/folder')

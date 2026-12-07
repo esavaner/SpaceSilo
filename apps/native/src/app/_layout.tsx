@@ -17,6 +17,8 @@ import { ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from
 import { Toaster } from '@repo/shared/native/toast';
 import { storage } from '@/utils/storage';
 import { useBundledHome } from '@/lib/home';
+import { FileUploadProvider } from '@/providers/FileUploadProvider';
+import { FileUploadCollisionHost, FileUploadStatusBanner } from '@/components/FileUploadOverlays';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -63,23 +65,27 @@ function AppLayout() {
               <ServerProvider>
                 <BundledHomeGate>
                   <FilesProvider>
-                    <ModalProvider>
-                      <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
-                        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                        <Stack.Screen name="setup" options={{ headerShown: false }} />
-                        <Stack.Screen name="login" options={{ headerShown: false }} />
-                        <Stack.Screen
-                          name="view/index"
-                          options={{
-                            headerTintColor: colors.text.default,
-                            headerStyle: { backgroundColor },
-                            navigationBarHidden: true,
-                          }}
-                        />
-                        <Stack.Screen name="+not-found" options={{ headerShown: false }} />
-                      </Stack>
-                      <Toaster />
-                    </ModalProvider>
+                    <FileUploadProvider>
+                      <ModalProvider>
+                        <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
+                          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                          <Stack.Screen name="setup" options={{ headerShown: false }} />
+                          <Stack.Screen name="login" options={{ headerShown: false }} />
+                          <Stack.Screen
+                            name="view/index"
+                            options={{
+                              headerTintColor: colors.text.default,
+                              headerStyle: { backgroundColor },
+                              navigationBarHidden: true,
+                            }}
+                          />
+                          <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+                        </Stack>
+                        <FileUploadStatusBanner />
+                        <FileUploadCollisionHost />
+                        <Toaster />
+                      </ModalProvider>
+                    </FileUploadProvider>
                   </FilesProvider>
                 </BundledHomeGate>
               </ServerProvider>

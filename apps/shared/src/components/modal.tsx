@@ -123,6 +123,7 @@ export type ModalProps = ViewProps & {
   closeOverride?: () => void;
   /** With closeOverride: start the exit animation from outside; closeOverride runs when it ends. */
   closing?: boolean;
+  onRequestClose?: () => void;
   /** Pass a translated label, e.g. t('common.actions.close'). */
   closeLabel?: string;
   disableClickOutside?: boolean;
@@ -133,6 +134,7 @@ export const Modal = ({
   style,
   closeOverride,
   closing,
+  onRequestClose,
   closeLabel = 'Close modal',
   disableClickOutside,
   accessibilityLabel,
@@ -188,6 +190,7 @@ export const Modal = ({
 
   const handleClose = () => {
     if (isClosing) return;
+    onRequestClose?.();
     if (closeOverride) setLocallyClosing(true);
     else context?.closeModal();
   };

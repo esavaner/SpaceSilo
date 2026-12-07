@@ -16,6 +16,7 @@ import { SetupController } from './controllers/setup.controller';
 import { BackupsController } from './controllers/backups.controller';
 import { FilesController } from './controllers/files.controller';
 import { UsersController } from './controllers/users.controller';
+import { SettingsController } from './controllers/settings.controller';
 import { AuthService } from './services/auth.service';
 import { AlbumService } from './services/album.service';
 import { BackupsService } from './services/backups.service';
@@ -27,8 +28,10 @@ import { NotesService } from './services/notes.service';
 import { MediaService } from './services/media.service';
 import { UsersService } from './services/users.service';
 import { SetupService } from './services/setup.service';
+import { SettingsService } from './services/settings.service';
 import { CommonModule } from './common/common.module';
 import { validateEnvironment } from './common/env.validation';
+import { FilesUploadInterceptor } from './common/files-upload.interceptor';
 
 @Module({
   imports: [
@@ -65,11 +68,13 @@ import { validateEnvironment } from './common/env.validation';
     AuthService,
     BackupsService,
     FilesService,
+    FilesUploadInterceptor,
     GalleryService,
     GroupAccessService,
     GroupsService,
     NotesService,
     SetupService,
+    SettingsService,
     UsersService,
   ],
   controllers: [
@@ -82,6 +87,7 @@ import { validateEnvironment } from './common/env.validation';
     NotesController,
     MediaController,
     SetupController,
+    SettingsController,
     UsersController,
   ],
 })

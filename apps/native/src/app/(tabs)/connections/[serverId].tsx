@@ -4,6 +4,7 @@ import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus } from '@
 import { BaseLayout } from '@/components/base-layout';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
+import { ServerSettings } from '@/components/server-settings';
 import { serverIcons } from '@/constants/server-icons';
 import { useValidators } from '@/hooks/useValidators';
 import { toast } from '@repo/shared/native/toast';
@@ -151,6 +152,7 @@ export default function ConnectionDetailsPage() {
   const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN;
   const canManageGallery = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
+  const canManageServerSettings = canQuery && server?.client.account?.role === 'owner';
   const authErrorMessage = (error: unknown, fallback: string) =>
     error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
 
@@ -630,6 +632,8 @@ export default function ConnectionDetailsPage() {
       )}
 
       {canQuery && accountPanel}
+
+      {canManageServerSettings && server ? <ServerSettings server={server} /> : null}
 
       {canQuery && (
         <>

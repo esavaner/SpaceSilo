@@ -6,7 +6,7 @@ import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testconta
 import { compare } from 'bcrypt';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
@@ -508,6 +508,11 @@ describe('backend permissions', () => {
         name: 'reader-folder',
       }),
       uploadFile(reader.accessToken, { groupId, newPath: '', name: 'reader-upload' }, 'reader.txt', 'reader data'),
+      request('/files/upload-check', reader.accessToken, 'POST', {
+        groupId,
+        newPath: '',
+        name: 'reader-check.txt',
+      }),
       request('/files', reader.accessToken, 'PATCH', {
         groupId,
         fileUri: sourceUri,
@@ -548,19 +553,19 @@ describe('backend permissions', () => {
     ).toBe(201);
     const upload = await uploadFile(
       editor.accessToken,
-      { groupId, newPath: 'editor-folder', name: 'upload' },
+      { groupId, newPath: 'editor-folder', name: 'source.txt', conflict: 'rename' },
       'source.txt',
       'editor data'
     );
     expect(upload.status).toBe(201);
     expect((await upload.json()) as { filePath: string }).toMatchObject({
-      filePath: 'editor-folder/upload/source.txt',
+      filePath: 'editor-folder/source.txt',
     });
     expect(
       (
         await request('/files', editor.accessToken, 'PATCH', {
           groupId,
-          fileUri: 'editor-folder/upload/source.txt',
+          fileUri: 'editor-folder/source.txt',
           newPath: 'editor-folder',
           name: 'moved.txt',
         })
@@ -2309,6 +2314,152 @@ describe('backend permissions', () => {
     }
   );
 
+  it('validates uploads and handles rename, replace, and skip collisions without leaking paths', async () => {
+    if (!tempDir) throw new Error('Temporary storage was not initialized');
+    const groupId = 'shared-group';
+    const pathPrefix = 'safe-uploads';
+
+    const first = await uploadFile(
+      owner.accessToken,
+      { groupId, newPath: pathPrefix, name: 'report.txt', conflict: 'rename' },
+      'report.txt',
+      'first'
+    );
+    expect(first.status).toBe(201);
+    const firstBody = (await first.json()) as {
+      filePath: string;
+      skipped: boolean;
+      file: { uri: string; groupId: string };
+    };
+    expect(firstBody).toMatchObject({
+      filePath: 'safe-uploads/report.txt',
+      skipped: false,
+      file: { uri: 'safe-uploads/report.txt', groupId },
+    });
+    expect(JSON.stringify(firstBody)).not.toContain(tempDir.replace(/\\/g, '\\\\'));
+
+    const availableCheck = await request('/files/upload-check', owner.accessToken, 'POST', {
+      groupId,
+      newPath: pathPrefix,
+      name: 'available.txt',
+    });
+    expect(availableCheck.status).toBe(201);
+    expect(await availableCheck.json()).toMatchObject({
+      collision: false,
+      suggestedName: 'available.txt',
+      canReplace: true,
+    });
+
+    const unresolvedCollision = await uploadFile(
+      owner.accessToken,
+      { groupId, newPath: pathPrefix, name: 'report.txt' },
+      'report.txt',
+      'collision'
+    );
+    expect(unresolvedCollision.status).toBe(409);
+    expect(await unresolvedCollision.json()).toMatchObject({ message: 'api.files.uploadCollision' });
+
+    const collisionCheck = await request('/files/upload-check', owner.accessToken, 'POST', {
+      groupId,
+      newPath: pathPrefix,
+      name: 'report.txt',
+    });
+    expect(collisionCheck.status).toBe(201);
+    expect(await collisionCheck.json()).toMatchObject({
+      collision: true,
+      suggestedName: 'report (1).txt',
+      canReplace: true,
+    });
+
+    await mkdir(join(tempDir, 'files', groupId, pathPrefix, 'folder-name'), { recursive: true });
+    const folderCheck = await request('/files/upload-check', owner.accessToken, 'POST', {
+      groupId,
+      newPath: pathPrefix,
+      name: 'folder-name',
+    });
+    expect(folderCheck.status).toBe(201);
+    expect(await folderCheck.json()).toMatchObject({
+      collision: true,
+      suggestedName: 'folder-name (1)',
+      canReplace: false,
+    });
+
+    const keepBoth = await uploadFile(
+      owner.accessToken,
+      { groupId, newPath: pathPrefix, name: 'report.txt', conflict: 'rename' },
+      'report.txt',
+      'second'
+    );
+    expect(keepBoth.status).toBe(201);
+    expect(await keepBoth.json()).toMatchObject({
+      filePath: 'safe-uploads/report (1).txt',
+      skipped: false,
+      file: { uri: 'safe-uploads/report (1).txt' },
+    });
+    expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report (1).txt'), 'utf8')).toBe('second');
+
+    const replace = await uploadFile(
+      owner.accessToken,
+      { groupId, newPath: pathPrefix, name: 'report.txt', conflict: 'replace' },
+      'report.txt',
+      'replacement'
+    );
+    expect(replace.status).toBe(201);
+    expect(await replace.json()).toMatchObject({
+      filePath: 'safe-uploads/report.txt',
+      skipped: false,
+    });
+    expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report.txt'), 'utf8')).toBe('replacement');
+
+    const skip = await uploadFile(
+      owner.accessToken,
+      { groupId, newPath: pathPrefix, name: 'report.txt', conflict: 'skip' },
+      'report.txt',
+      'ignored'
+    );
+    expect(skip.status).toBe(201);
+    expect(await skip.json()).toMatchObject({
+      message: 'api.files.uploadSkipped',
+      filePath: 'safe-uploads/report.txt',
+      skipped: true,
+    });
+    expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report.txt'), 'utf8')).toBe('replacement');
+
+    const missing = new FormData();
+    missing.append('groupId', groupId);
+    missing.append('newPath', pathPrefix);
+    missing.append('name', 'missing.txt');
+    const missingResponse = await fetch(`${baseUrl}/api/files`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${owner.accessToken}` },
+      body: missing,
+    });
+    expect(missingResponse.status).toBe(400);
+    expect(await missingResponse.json()).toMatchObject({ message: 'api.files.fileRequired' });
+
+    const updateLimit = await request('/settings', serverOwner.accessToken, 'PATCH', { maxUploadSize: 128 });
+    expect(updateLimit.status).toBe(200);
+    try {
+      const tooLarge = await uploadFile(
+        owner.accessToken,
+        { groupId, newPath: pathPrefix, name: 'too-large.txt' },
+        'too-large.txt',
+        'x'.repeat(129)
+      );
+      expect(tooLarge.status).toBe(413);
+      expect(await tooLarge.json()).toMatchObject({ message: 'api.files.uploadTooLarge' });
+      expect(await readdir(join(tempDir, 'files', '_uploads'))).toEqual([]);
+    } finally {
+      expect(
+        (
+          await request('/settings', serverOwner.accessToken, 'PATCH', {
+            maxUploadSize: 10737418240,
+          })
+        ).status
+      ).toBe(200);
+    }
+  });
+
   it('round-trips relative paths through folder, upload, list, search, info, download, move, copy, and remove', async () => {
     if (!tempDir || !app) throw new Error('Test app or temporary storage was not initialized');
     const groupId = 'shared-group';
@@ -2323,7 +2474,7 @@ describe('backend permissions', () => {
     const upload = new FormData();
     upload.append('groupId', groupId);
     upload.append('newPath', 'work');
-    upload.append('name', 'uploaded');
+    upload.append('name', 'safe.txt');
     upload.append('file', new Blob(['uploaded data']), '..\\safe.txt');
     const uploaded = await fetch(`${baseUrl}/api/files`, {
       method: 'POST',
@@ -2331,24 +2482,26 @@ describe('backend permissions', () => {
       body: upload,
     });
     expect(uploaded.status).toBe(201);
-    expect(await uploaded.json()).toMatchObject({ filePath: 'work/uploaded/safe.txt' });
+    expect(await uploaded.json()).toMatchObject({ filePath: 'work/safe.txt' });
 
     const { FilesService }: typeof import('../src/services/files.service') = await import(
       join(buildDir, 'services/files.service.js')
     );
+    const directSource = join(tempDir, 'direct-upload.txt');
+    await writeFile(directSource, 'direct');
     const directUpload = await app.get(FilesService).createFile(
-      { groupId, newPath: 'work', name: 'direct' },
+      { groupId, newPath: 'work', name: 'direct.txt' },
       {
         fieldname: 'file',
         originalname: 'C:\\elsewhere\\direct.txt',
         encoding: '7bit',
         mimetype: 'text/plain',
         size: 6,
-        buffer: Buffer.from('direct'),
+        buffer: Buffer.alloc(0),
         stream: Readable.from([]),
-        destination: '',
-        filename: '',
-        path: '',
+        destination: dirname(directSource),
+        filename: 'direct-upload.txt',
+        path: directSource,
       },
       {
         sub: owner.user.id,
@@ -2358,32 +2511,35 @@ describe('backend permissions', () => {
         sid: jwtService!.verify<{ sid: string }>(owner.accessToken).sid,
       }
     );
-    expect(directUpload.filePath).toBe('work/direct/direct.txt');
+    expect(directUpload.filePath).toBe('work/direct.txt');
 
     const listing = await request('/files/all', owner.accessToken, 'POST', {
-      items: [{ groupId, path: 'work/uploaded' }],
+      items: [{ groupId, path: 'work' }],
     });
 
     expect(listing.status).toBe(201);
-    expect(await listing.json()).toEqual([
-      expect.objectContaining({ name: 'safe.txt', uri: 'work/uploaded/safe.txt' }),
-    ]);
-    const query = new URLSearchParams({ groupId, fileUri: 'work/uploaded/safe.txt' });
+    expect(await listing.json()).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'safe.txt', uri: 'work/safe.txt' }),
+        expect.objectContaining({ name: 'direct.txt', uri: 'work/direct.txt' }),
+      ])
+    );
+    const query = new URLSearchParams({ groupId, fileUri: 'work/safe.txt' });
     const info = await request(`/files/info?${query}`, owner.accessToken);
     expect(info.status).toBe(200);
-    expect(await info.json()).toMatchObject({ uri: 'work/uploaded/safe.txt' });
+    expect(await info.json()).toMatchObject({ uri: 'work/safe.txt' });
     const download = await request(`/files/download?${query}`, owner.accessToken);
     expect(download.status).toBe(200);
     expect(await download.text()).toBe('uploaded data');
     const search = await request('/files/search?query=safe.txt', owner.accessToken);
     expect(search.status).toBe(200);
-    expect(await search.json()).toContainEqual(expect.objectContaining({ groupId, uri: 'work/uploaded/safe.txt' }));
+    expect(await search.json()).toContainEqual(expect.objectContaining({ groupId, uri: 'work/safe.txt' }));
 
     expect(
       (
         await request('/files', owner.accessToken, 'PATCH', {
           groupId,
-          fileUri: 'work/uploaded/safe.txt',
+          fileUri: 'work/safe.txt',
           newPath: 'work',
           name: 'moved.txt',
         })

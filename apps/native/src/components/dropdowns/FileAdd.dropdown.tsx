@@ -1,4 +1,5 @@
 import { FileCreateFolderModal } from '../modals/FileCreateFolder.modal';
+import { FileUploadModal } from '../modals/FileUpload.modal';
 import styled from 'styled-components/native';
 import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
 import { useRef } from 'react';
@@ -55,7 +56,13 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
             <Icon.Folder size={18} color={colors.text.default} />
             <Text.S>{t('files.actions.folder')}</Text.S>
           </DropdownOption>
-          <DropdownOption role="menuitem" onPress={close}>
+          <DropdownOption
+            role="menuitem"
+            onPress={() => {
+              pendingAction.current = () => openModal(<FileUploadModal currentPath={currentPath} />);
+              close();
+            }}
+          >
             <Icon.FileText size={18} color={colors.text.default} />
             <Text.S>{t('files.actions.file')}</Text.S>
           </DropdownOption>

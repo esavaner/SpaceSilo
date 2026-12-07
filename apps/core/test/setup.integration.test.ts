@@ -17,6 +17,7 @@ let app: INestApplication | undefined;
 let prisma: import('../src/common/prisma.service').PrismaService | undefined;
 let tempDir: string | undefined;
 let baseUrl: string;
+let ownerEmail: string;
 
 const request = (path: string, options: RequestInit = {}) =>
   fetch(`${baseUrl}${path}`, {
@@ -166,6 +167,8 @@ describe('first-run setup', () => {
     expect(responses.map((response) => response.status).sort()).toEqual([201, 409]);
     const success = responses.find((response) => response.status === 201);
     if (!success) throw new Error('No setup request succeeded');
+    ownerEmail =
+      responses[0]?.status === 201 ? 'owner@example.test' : 'racer@example.test';
     const auth = (await success.json()) as {
       accessToken: string;
       refreshToken: string;
@@ -182,6 +185,108 @@ describe('first-run setup', () => {
     expect(await prisma.group.count()).toBe(1);
     expect(await prisma.session.count()).toBe(1);
     expect(await readdir(join(tempDir, 'files'))).toHaveLength(1);
+  });
+
+  it('allows the owner to read and update the maximum upload size while rejecting admins and users', async () => {
+    if (!prisma) throw new Error('Test services were not initialized');
+
+    const ownerLogin = await request('/api/auth/login', {
+      method: 'POST',
+      headers: jsonHeaders,
+      body: JSON.stringify({ email: ownerEmail, password: 'test-password' }),
+    });
+    expect(ownerLogin.status).toBe(200);
+    const owner = (await ownerLogin.json()) as { accessToken: string };
+
+    const createUser = async (email: string, role: 'admin' | 'user') => {
+      const response = await request('/api/users', {
+        method: 'POST',
+        headers: {
+          ...jsonHeaders,
+          Authorization: `Bearer ${owner.accessToken}`,
+        },
+        body: JSON.stringify({ email, password: 'test-password', role }),
+      });
+      expect(response.status).toBe(201);
+      const login = await request('/api/auth/login', {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ email, password: 'test-password' }),
+      });
+      expect(login.status).toBe(200);
+      return (await login.json()) as { accessToken: string };
+    };
+
+    const admin = await createUser('admin@example.test', 'admin');
+    const user = await createUser('user@example.test', 'user');
+
+    const initial = await request('/api/settings', {
+      headers: { Authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(initial.status).toBe(200);
+    expect(await initial.json()).toEqual({ maxUploadSize: 10737418240 });
+
+    const updated = await request('/api/settings', {
+      method: 'PATCH',
+      headers: {
+        ...jsonHeaders,
+        Authorization: `Bearer ${owner.accessToken}`,
+      },
+      body: JSON.stringify({ maxUploadSize: 1048576 }),
+    });
+    expect(updated.status).toBe(200);
+    expect(await updated.json()).toEqual({ maxUploadSize: 1048576 });
+    expect((await prisma.instanceSettings.findUnique({ where: { id: 1 } }))?.maxUploadSize).toBe(1048576n);
+
+    const ownerRead = await request('/api/settings', {
+      headers: { Authorization: `Bearer ${owner.accessToken}` },
+    });
+    expect(ownerRead.status).toBe(200);
+    expect(await ownerRead.json()).toEqual({ maxUploadSize: 1048576 });
+
+    for (const rejected of [admin, user]) {
+      expect(
+        (
+          await request('/api/settings', {
+            headers: { Authorization: `Bearer ${rejected.accessToken}` },
+          })
+        ).status
+      ).toBe(403);
+      expect(
+        (
+          await request('/api/settings', {
+            method: 'PATCH',
+            headers: {
+              ...jsonHeaders,
+              Authorization: `Bearer ${rejected.accessToken}`,
+            },
+            body: JSON.stringify({ maxUploadSize: 2097152 }),
+          })
+        ).status
+      ).toBe(403);
+    }
+
+    for (const maxUploadSize of [0, 9007199254740992]) {
+      const invalid = await request('/api/settings', {
+        method: 'PATCH',
+        headers: {
+          ...jsonHeaders,
+          Authorization: `Bearer ${owner.accessToken}`,
+        },
+        body: JSON.stringify({ maxUploadSize }),
+      });
+      expect(invalid.status).toBe(400);
+    }
+
+    const restored = await request('/api/settings', {
+      method: 'PATCH',
+      headers: {
+        ...jsonHeaders,
+        Authorization: `Bearer ${owner.accessToken}`,
+      },
+      body: JSON.stringify({ maxUploadSize: 10737418240 }),
+    });
+    expect(restored.status).toBe(200);
   });
 
   it('rejects later setup and serves configured pages and assets safely', async () => {
