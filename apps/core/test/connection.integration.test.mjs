@@ -14,6 +14,7 @@ const storageControl = vi.hoisted(() => ({ failNextWrite: false }));
 
 vi.mock('../../native/src/utils/storage', () => ({
   storage: {
+    getSync: (key) => stored.get(key) ?? null,
     get: async (key) => stored.get(key) ?? null,
     set: async (key, value) => {
       if (storageControl.failNextWrite) {
@@ -22,8 +23,15 @@ vi.mock('../../native/src/utils/storage', () => ({
       }
       stored.set(key, value);
     },
+    delete: async (key) => {
+      stored.delete(key);
+    },
   },
 }));
+
+const savedServers = () => JSON.parse(stored.get('servers') ?? '[]');
+const refreshTokenStorageKey = (serverId) => `spacesilo-server-${serverId}-refresh-token`;
+const savedRefreshToken = (serverId) => stored.get(refreshTokenStorageKey(serverId));
 
 const nativeRequire = createRequire(new URL('../../native/package.json', import.meta.url));
 const { createElement } = nativeRequire('react');
@@ -85,9 +93,9 @@ describe('server connections', () => {
     expect(fetchMock).not.toHaveBeenCalled();
     expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
     expect(connection.client.account).toEqual(response.user);
-    expect(JSON.parse(stored.get('servers') ?? '[]')).toEqual([
-      expect.objectContaining({ baseUrl: input.baseUrl, refreshToken: response.refreshToken }),
-    ]);
+    expect(savedServers()).toEqual([expect.objectContaining({ baseUrl: input.baseUrl })]);
+    expect(savedServers()[0]).not.toHaveProperty('refreshToken');
+    expect(savedRefreshToken(connection.id)).toBe(response.refreshToken);
   });
 
   it('updates the existing home-origin connection without appending a duplicate', async () => {
@@ -109,12 +117,13 @@ describe('server connections', () => {
     const connection = await serverContext().adoptHomeAuthResponse(response, 'http://spacesilo.test');
 
     expect(connection.id).toBe(existing.id);
-    expect(JSON.parse(stored.get('servers') ?? '[]')).toHaveLength(1);
-    expect(JSON.parse(stored.get('servers') ?? '[]')[0]).toMatchObject({
+    expect(savedServers()).toHaveLength(1);
+    expect(savedServers()[0]).toMatchObject({
       id: existing.id,
       baseUrl: 'http://spacesilo.test',
-      refreshToken: response.refreshToken,
     });
+    expect(savedServers()[0]).not.toHaveProperty('refreshToken');
+    expect(savedRefreshToken(existing.id)).toBe(response.refreshToken);
   });
 
   it.each(['user', 'admin', 'owner'])('connects a %s without listing all users', async (role) => {
@@ -144,15 +153,14 @@ describe('server connections', () => {
       `${input.baseUrl}/api/users/${user.id}`,
     ]);
     const saved = JSON.parse(stored.get('servers') ?? '[]');
-    expect(saved).toEqual([
-      expect.objectContaining({ id: connection.id, refreshToken: 'refresh-token', baseUrl: input.baseUrl }),
-    ]);
+    expect(saved).toEqual([expect.objectContaining({ id: connection.id, baseUrl: input.baseUrl })]);
     expect(saved[0]).not.toHaveProperty('password');
     expect(saved[0]).not.toHaveProperty('accessToken');
+    expect(saved[0]).not.toHaveProperty('refreshToken');
+    expect(savedRefreshToken(connection.id)).toBe('refresh-token');
 
     expect(await connection.client.reconnect()).toBe(true);
-    const refreshed = JSON.parse(stored.get('servers') ?? '[]');
-    expect(refreshed[0]?.refreshToken).toBe('new-refresh-token');
+    expect(savedRefreshToken(connection.id)).toBe('new-refresh-token');
   });
 
   it('does not save a connection when credentials are invalid', async () => {
@@ -241,7 +249,7 @@ describe('server connections', () => {
     ).resolves.toEqual([[{ id: 'group' }], [{ id: 'group' }]]);
     expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(1);
     expect(connection.client.account).toEqual(user);
-    expect(JSON.parse(stored.get('servers'))[0].refreshToken).toBe('new-refresh-token');
+    expect(savedRefreshToken(connection.id)).toBe('new-refresh-token');
   });
 
   it('preserves refresh tokens when multiple connections rotate at once', async () => {
@@ -264,10 +272,10 @@ describe('server connections', () => {
     ]);
 
     await expect(Promise.all([first.client.reconnect(), second.client.reconnect()])).resolves.toEqual([true, true]);
-    const saved = JSON.parse(stored.get('servers'));
+    const saved = savedServers();
     expect(saved).toHaveLength(2);
-    expect(saved.find((server) => server.id === first.id).refreshToken).toBe('first-new');
-    expect(saved.find((server) => server.id === second.id).refreshToken).toBe('second-new');
+    expect(savedRefreshToken(first.id)).toBe('first-new');
+    expect(savedRefreshToken(second.id)).toBe('second-new');
   });
 
   it('does not let an old client overwrite a newly signed-in connection', async () => {
@@ -304,7 +312,7 @@ describe('server connections', () => {
     await pendingRefresh;
 
     expect(replacement.id).toBe(first.id);
-    expect(JSON.parse(stored.get('servers'))[0].refreshToken).toBe('login-2');
+    expect(savedRefreshToken(first.id)).toBe('login-2');
     const refreshCalls = fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh')).length;
     expect(await first.client.reconnect()).toBe(false);
     expect(fetchMock.mock.calls.filter(([url]) => url.endsWith('/auth/refresh'))).toHaveLength(refreshCalls);
@@ -369,7 +377,7 @@ describe('server connections', () => {
     const [, replacement] = await Promise.all([pendingRefresh, pendingReplacement]);
 
     expect(replacement.id).toBe(first.id);
-    expect(JSON.parse(stored.get('servers'))[0].refreshToken).toBe('login-2');
+    expect(savedRefreshToken(first.id)).toBe('login-2');
   });
 
   it('keeps the existing client active when saving a replacement fails', async () => {
@@ -394,7 +402,7 @@ describe('server connections', () => {
 
     await expect(context.loginAndSaveServer(input)).rejects.toThrow('Storage unavailable');
     expect(await first.client.reconnect()).toBe(true);
-    expect(JSON.parse(stored.get('servers'))[0].refreshToken).toBe('refreshed-token');
+    expect(savedRefreshToken(first.id)).toBe('refreshed-token');
   });
 
   it('keeps a refresh token after a temporary server failure and can retry', async () => {
@@ -419,11 +427,11 @@ describe('server connections', () => {
 
     await expect(connection.client.groups.findUserGroups()).rejects.toMatchObject({ status: 503 });
     expect(connection.client.status).toBe(ClientStatus.ERROR);
-    expect(JSON.parse(stored.get('servers'))[0].refreshToken).toBe('refresh-token');
+    expect(savedRefreshToken(connection.id)).toBe('refresh-token');
     available = true;
     expect(await connection.client.reconnect()).toBe(true);
     expect(connection.client.account).toEqual(user);
-    expect(JSON.parse(stored.get('servers'))[0].refreshToken).toBe('new-refresh');
+    expect(savedRefreshToken(connection.id)).toBe('new-refresh');
   });
 
   it('clears only a revoked connection and allows signing in again', async () => {
@@ -448,16 +456,13 @@ describe('server connections', () => {
 
     await expect(first.client.groups.findUserGroups()).rejects.toMatchObject({ status: 401 });
     expect(first.client.status).toBe(ClientStatus.LOGGED_OUT);
-    const afterRevocation = JSON.parse(stored.get('servers'));
-    expect(afterRevocation.find((server) => server.id === first.id).refreshToken).toBeUndefined();
-    expect(afterRevocation.find((server) => server.id === second.id).refreshToken).toBe('second-refresh');
+    expect(savedRefreshToken(first.id)).toBeUndefined();
+    expect(savedRefreshToken(second.id)).toBe('second-refresh');
 
     const restored = await context.loginAndSaveServer(firstInput);
     expect(restored.id).toBe(first.id);
-    expect(JSON.parse(stored.get('servers'))).toHaveLength(2);
-    expect(JSON.parse(stored.get('servers')).find((server) => server.id === first.id).refreshToken).toBe(
-      'first-refresh'
-    );
+    expect(savedServers()).toHaveLength(2);
+    expect(savedRefreshToken(first.id)).toBe('first-refresh');
   });
 
   it('refreshes an expired access token before logging out', async () => {
@@ -488,7 +493,7 @@ describe('server connections', () => {
     await connection.client.logout();
     expect(logoutAttempts).toBe(2);
     expect(connection.client.status).toBe(ClientStatus.LOGGED_OUT);
-    expect(JSON.parse(stored.get('servers'))[0].refreshToken).toBeUndefined();
+    expect(savedRefreshToken(connection.id)).toBeUndefined();
   });
 
   it('rejects malformed refresh responses instead of marking the connection active', async () => {
@@ -603,16 +608,13 @@ describe('server connections', () => {
     const second = await context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test', label: 'Second' });
 
     await expect(first.client.logout()).rejects.toMatchObject({ status: 503 });
-    expect(JSON.parse(stored.get('servers')).find((server) => server.id === first.id).refreshToken).toBe(
-      'first-refresh'
-    );
+    expect(savedRefreshToken(first.id)).toBe('first-refresh');
     logoutStatus = 204;
     await first.client.logout();
     expect(first.client.status).toBe(ClientStatus.LOGGED_OUT);
     expect(first.client.account).toBeUndefined();
-    const saved = JSON.parse(stored.get('servers'));
-    expect(saved.find((server) => server.id === first.id).refreshToken).toBeUndefined();
-    expect(saved.find((server) => server.id === second.id).refreshToken).toBe('second-refresh');
+    expect(savedRefreshToken(first.id)).toBeUndefined();
+    expect(savedRefreshToken(second.id)).toBe('second-refresh');
     await expect(second.client.auth.listSessions()).resolves.toEqual([{ id: 'session-id', isCurrent: false }]);
     await expect(second.client.auth.revokeSession('session-id')).resolves.toBeUndefined();
   });

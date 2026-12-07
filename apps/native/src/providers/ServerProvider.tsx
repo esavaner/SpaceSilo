@@ -4,6 +4,7 @@ import { ClientStatus, ServerType } from '../api/_client';
 import { CoreApiClient, withSessionLock } from '../api/core.client';
 import { storage } from '../utils/storage';
 import { createId } from '../utils/common';
+import { isSameOrigin } from '../lib/home';
 import { normalizeServerUrl } from '../lib/server-url';
 import { type AuthResponse } from '@repo/shared/common';
 
@@ -151,16 +152,21 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     baseUrl,
     client,
     refreshToken,
+    matchByOrigin = false,
   }: {
     type: ServerType;
     label?: string;
     baseUrl: string;
     client: CoreApiClient;
     refreshToken: string;
+    matchByOrigin?: boolean;
   }) => {
     const canonicalBaseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
     const matchesConnection = (server: ServerConnection) =>
-      server.type === type && (normalizeServerUrl(server.baseUrl) || server.baseUrl.trim()) === canonicalBaseUrl;
+      server.type === type &&
+      (matchByOrigin
+        ? isSameOrigin(server.baseUrl, canonicalBaseUrl)
+        : (normalizeServerUrl(server.baseUrl) || server.baseUrl.trim()) === canonicalBaseUrl);
     const existing = (await readServersFromStorage()).find(matchesConnection);
     let saved: ServerConnection | undefined;
     let replacedClient: CoreApiClient | undefined;
@@ -282,6 +288,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       baseUrl: canonicalBaseUrl,
       client,
       refreshToken,
+      matchByOrigin: true,
     });
     connectionState.saved = connection;
     return connection;

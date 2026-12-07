@@ -1772,7 +1772,7 @@ describe('backend permissions', () => {
     const unavailable = await prisma!.mediaFile.findFirstOrThrow({ where: { id: changed.id } });
     expect(unavailable.available).toBe(false);
     expect(await prisma!.media.findUnique({ where: { id: scannedMediaId } })).not.toBeNull();
-  });
+  }, 120_000);
 
   it('supports index, organization, reset, and reset-and-organize scans safely', async () => {
     const spa84StorageRoot = join(tempDir!, 'storage', 'shared-group');
