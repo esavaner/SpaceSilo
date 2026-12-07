@@ -1241,7 +1241,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       canDeleteAll={includedAdminGroups.length > 0}
       showDeviceMediaToggle={Platform.OS !== 'web' && !isTrashMode && !currentAlbum}
       showDeviceMedia={showDeviceMedia}
-      deviceMediaLabel={t('deviceMedia.toggle')}
       onShowDeviceMediaChange={(show) => {
         setShowDeviceMedia(show);
         setSelectedPhotoIndex(null);

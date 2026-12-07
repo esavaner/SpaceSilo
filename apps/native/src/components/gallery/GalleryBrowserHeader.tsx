@@ -92,7 +92,6 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   isUploading: boolean;
   showDeviceMediaToggle?: boolean;
   showDeviceMedia?: boolean;
-  deviceMediaLabel?: string;
   onShowDeviceMediaChange?: (show: boolean) => void;
   onCreateAlbum: () => void;
   onRenameAlbum: () => void;
@@ -171,7 +170,6 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   isUploading,
   showDeviceMediaToggle = false,
   showDeviceMedia = false,
-  deviceMediaLabel,
   onShowDeviceMediaChange,
   onCreateAlbum,
   onRenameAlbum,
@@ -241,7 +239,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
           ) : (
             <>
               {showDeviceMediaToggle ? (
-                <Switch label={deviceMediaLabel} checked={showDeviceMedia} onValueChange={onShowDeviceMediaChange} />
+                <Switch checked={showDeviceMedia} onValueChange={onShowDeviceMediaChange} />
               ) : null}
 
               <OptionMenu
