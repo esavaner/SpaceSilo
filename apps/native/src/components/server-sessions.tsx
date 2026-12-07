@@ -1,12 +1,12 @@
 import { ApiError } from '@/api/_client';
+import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type SessionResponse } from '@repo/shared/common';
-import { Button, Text, theme } from '@repo/shared/native';
+import { Button, Text, theme, useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Alert, Platform } from 'react-native';
 import styled from 'styled-components/native';
 
 const Panel = styled.View`
@@ -30,6 +30,7 @@ const SessionActions = styled.View`
 
 export function ServerSessions({ server }: { server: ServerConnectionWithClient }) {
   const { t, i18n } = useTranslation();
+  const { openModal } = useModal();
   const queryClient = useQueryClient();
   const errorMessage = (error: unknown, fallback: string) =>
     error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
@@ -61,14 +62,15 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
     const message = t(
       session.isCurrent ? 'connections.details.sessions.confirmCurrent' : 'connections.details.sessions.confirmOther'
     );
-    if (Platform.OS === 'web') {
-      if (typeof window !== 'undefined' && window.confirm(message)) revoke(session);
-      return;
-    }
-    Alert.alert(title, message, [
-      { text: t('common.actions.cancel'), style: 'cancel' },
-      { text: t('connections.details.sessions.revoke'), style: 'destructive', onPress: () => revoke(session) },
-    ]);
+    openModal(
+      <ConfirmModal
+        title={title}
+        message={message}
+        confirmLabel={t('connections.details.sessions.revoke')}
+        destructive
+        onConfirm={() => revoke(session)}
+      />
+    );
   };
 
   const formatDate = (date: string | Date) => new Date(date).toLocaleString(i18n.language);

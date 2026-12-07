@@ -1,7 +1,8 @@
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
-import { Button, Icon, Input, Select, Tabs, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, Input, Select, Tabs, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
+import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
 import { ServerSettings } from '@/components/server-settings';
@@ -16,7 +17,7 @@ import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Controller, useForm } from 'react-hook-form';
-import { Alert, Animated, Easing, Platform } from 'react-native';
+import { Animated, Easing } from 'react-native';
 import styled from 'styled-components/native';
 import { tApiErr } from '@/i18n/translate';
 import * as yup from 'yup';
@@ -152,6 +153,7 @@ const ScanFailureItem = styled.View`
 
 export default function ConnectionDetailsPage() {
   const { t } = useTranslation();
+  const { openModal } = useModal();
   const colors = useThemeColors();
   const validators = useValidators();
   const queryClient = useQueryClient();
@@ -349,21 +351,15 @@ export default function ConnectionDetailsPage() {
         : 'connections.details.messages.organizeScanDescription'
     );
 
-    if (Platform.OS === 'web') {
-      if (typeof window === 'undefined' || window.confirm(message)) {
-        triggerScan({ mode, reset });
-      }
-      return;
-    }
-
-    Alert.alert(title, message, [
-      { text: t('common.actions.cancel'), style: 'cancel' },
-      {
-        text: t('common.actions.continue'),
-        style: 'destructive',
-        onPress: () => triggerScan({ mode, reset }),
-      },
-    ]);
+    openModal(
+      <ConfirmModal
+        title={title}
+        message={message}
+        confirmLabel={t('common.actions.continue')}
+        destructive
+        onConfirm={() => triggerScan({ mode, reset })}
+      />
+    );
   };
 
   const refreshPage = async () => {
