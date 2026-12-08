@@ -42,7 +42,7 @@ import { Button, Icon, Select, Text, outlineOffset, theme, useModal, useThemeCol
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
-import { lazy, Suspense, type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BackHandler,
@@ -56,10 +56,7 @@ import {
 import styled from 'styled-components/native';
 import { type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { useIsFocused } from 'expo-router';
-
-const MediaViewer = lazy(() =>
-  import('@/components/media/MediaViewer').then((module) => ({ default: module.MediaViewer }))
-);
+import { MediaViewer } from '@/components/media/MediaViewer';
 
 const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   flex-direction: row;
@@ -1615,15 +1612,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       ) : null}
 
       {selectedPhotoIndex !== null ? (
-        <Suspense fallback={null}>
-          <MediaViewer
-            presentation="modal"
-            items={viewerItems}
-            index={selectedPhotoIndex}
-            onClose={() => setSelectedPhotoIndex(null)}
-            onIndexChange={setSelectedPhotoIndex}
-          />
-        </Suspense>
+        <MediaViewer
+          presentation="modal"
+          items={viewerItems}
+          index={selectedPhotoIndex}
+          onClose={() => setSelectedPhotoIndex(null)}
+          onIndexChange={setSelectedPhotoIndex}
+        />
       ) : null}
     </BaseLayout>
   );

@@ -1,25 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigation, NavigationToggleContext } from '@/components/navigation';
-import { BackHandler, Platform, TVFocusGuideView, useWindowDimensions } from 'react-native';
+import { BackHandler, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions } from 'react-native';
 import { Redirect, Tabs, usePathname, useRouter } from 'expo-router';
 import { SideDrawer, theme } from '@repo/shared/native';
-import styled from 'styled-components/native';
 import { useServerContext } from '@/providers/ServerProvider';
 import { isTvRoute, routeHref, routes } from '@/constants/routes';
-
-const TvFrame = styled.View`
-  flex: 1;
-  flex-direction: row;
-  background-color: ${theme.colors.surface.default};
-`;
-
-const TvRail = styled.View`
-  width: 272px;
-  flex-shrink: 0;
-  border-right-width: ${theme.borderWeight[25]};
-  border-right-color: ${theme.colors.border.default};
-  background-color: ${theme.colors.surface.weak};
-`;
 
 function RegularTabLayout() {
   const { width } = useWindowDimensions();
@@ -48,14 +33,27 @@ function RegularTabLayout() {
 function TvTabLayout() {
   const pathname = usePathname();
   const router = useRouter();
-  const { servers } = useServerContext();
+  const { allServers, servers } = useServerContext();
+  const [navigationOpen, setNavigationOpen] = useState(true);
   const galleryHref = routeHref(routes.gallery);
   const connectionsHref = routeHref(routes.connections);
-  const needsConnection = servers.length === 0 && !pathname.startsWith(connectionsHref);
-  const destination = needsConnection ? connectionsHref : !isTvRoute(pathname) ? galleryHref : undefined;
+  const needsConnection = allServers.length > 0 && servers.length === 0 && !pathname.startsWith(connectionsHref);
+  const destination =
+    allServers.length === 0
+      ? '/login'
+      : needsConnection
+        ? connectionsHref
+        : !isTvRoute(pathname)
+          ? galleryHref
+          : undefined;
+  const closeNavigation = useCallback(() => setNavigationOpen(false), []);
 
   useEffect(() => {
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (navigationOpen) {
+        closeNavigation();
+        return true;
+      }
       if (router.canGoBack()) {
         router.back();
         return true;
@@ -68,26 +66,41 @@ function TvTabLayout() {
     });
 
     return () => subscription.remove();
-  }, [galleryHref, pathname, router, servers.length]);
+  }, [closeNavigation, galleryHref, navigationOpen, pathname, router, servers.length]);
+
+  useTVEventHandler((event) => {
+    if (navigationOpen && event.eventType === 'right' && event.eventKeyAction !== 1) {
+      closeNavigation();
+    }
+  });
 
   if (destination) return <Redirect href={destination} />;
 
   return (
-    <TvFrame>
-      <TvRail>
-        <TVFocusGuideView style={{ flex: 1 }}>
-          <Navigation tv />
+    <SideDrawer
+      open={navigationOpen}
+      mode="overlay"
+      width={320}
+      onClose={closeNavigation}
+      panel={
+        <TVFocusGuideView autoFocus style={{ flex: 1 }}>
+          <Navigation tv onClose={closeNavigation} />
         </TVFocusGuideView>
-      </TvRail>
-      <TVFocusGuideView autoFocus style={{ flex: 1 }}>
-        <Tabs
-          initialRouteName={routes.gallery}
-          backBehavior="firstRoute"
-          screenOptions={{ headerShown: false }}
-          tabBar={() => null}
-        />
-      </TVFocusGuideView>
-    </TvFrame>
+      }
+    >
+      <NavigationToggleContext.Provider
+        value={{ open: navigationOpen, toggle: () => setNavigationOpen(!navigationOpen) }}
+      >
+        <TVFocusGuideView autoFocus style={{ flex: 1 }}>
+          <Tabs
+            initialRouteName={routes.gallery}
+            backBehavior="firstRoute"
+            screenOptions={{ headerShown: false }}
+            tabBar={() => null}
+          />
+        </TVFocusGuideView>
+      </NavigationToggleContext.Provider>
+    </SideDrawer>
   );
 }
 

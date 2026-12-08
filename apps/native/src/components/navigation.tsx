@@ -110,7 +110,7 @@ const NavigationRoute = ({
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
       focusable
-      hasTVPreferredFocus={tv && route === routes.gallery}
+      hasTVPreferredFocus={tv && active}
     >
       <RouteIcon color={active || focused ? colors.text.brand : colors.text.secondary} size={tv ? 22 : 18} />
       <MenuLabel>{t(routeLabels[route])}</MenuLabel>
@@ -123,12 +123,21 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
   const { allServers, defaultServer, setServerVisible } = useServerContext();
   const colors = useThemeColors();
   const pathname = usePathname();
+  const [closeFocused, setCloseFocused] = useState(false);
 
   return (
     <>
       <AppTitle>{t('navigation.app')}</AppTitle>
       {onClose && (
-        <MenuItem onPress={onClose} accessibilityRole="button">
+        <MenuItem
+          onPress={onClose}
+          onFocus={() => setCloseFocused(true)}
+          onBlur={() => setCloseFocused(false)}
+          $focused={closeFocused}
+          $tv={tv}
+          accessibilityRole="button"
+          focusable
+        >
           <Icon.X color={colors.text.secondary} size={18} aria-hidden />
           <MenuLabel>{t('common.actions.close')}</MenuLabel>
         </MenuItem>
