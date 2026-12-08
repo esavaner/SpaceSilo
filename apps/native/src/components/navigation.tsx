@@ -1,7 +1,7 @@
 import { router, usePathname } from 'expo-router';
 import { ScrollView } from 'react-native';
 import styled from 'styled-components/native';
-import { Icon, Switch, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Icon, Switch, Text, outlineOffset, theme, useThemeColors } from '@repo/shared/native';
 import { routeHref, routeIcons, routeLabels, routes, visibleRoutes, type AppRoute } from '@/constants/routes';
 import { useServerContext } from '@/providers/ServerProvider';
 import { serverIcons } from '@/constants/server-icons';
@@ -34,7 +34,7 @@ const MenuItem = styled.Pressable<{ $active?: boolean; $focused?: boolean; $tv?:
   }
   &:focus-visible {
     outline: 2px solid ${theme.colors.border.input.active};
-    outline-offset: 2px;
+    ${outlineOffset('2px')}
   }
 `;
 

@@ -22,7 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
 import { ModalContext } from '../context/modal-provider';
-import { theme, useThemeColors } from '../config/theme';
+import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
 import { modalBackdropStyle, useNativeInteraction, useWebScrollLock } from './component-utils';
 
@@ -88,7 +88,7 @@ const CloseButtonVisual = styled.Pressable<{ $right: number; $isActive: boolean 
   &:focus-visible:not([aria-disabled='true']) {
     opacity: 1;
     outline: 2px solid ${theme.colors.border.input.active};
-    outline-offset: 2px;
+    ${outlineOffset('2px')}
   }
   ${({ $isActive }) =>
     $isActive &&

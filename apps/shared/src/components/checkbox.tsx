@@ -2,7 +2,7 @@ import { forwardRef, useId, useState, type ReactNode } from 'react';
 import { View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
-import { theme, useThemeColors } from '../config/theme';
+import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { getFieldA11y, InputInfo } from './input';
 import { useNativeInteraction, webSpaceActivation } from './component-utils';
 
@@ -52,7 +52,7 @@ const Label = styled.Pressable<{ $disabled?: boolean }>`
 
     &:focus-visible ${CheckboxVisual} {
       outline: 2px solid ${theme.colors.text.brand};
-      outline-offset: 2px;
+      ${outlineOffset('2px')}
     }
   `}
 `;

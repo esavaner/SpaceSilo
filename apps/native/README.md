@@ -26,6 +26,11 @@ On Windows with Android Studio / Android SDK configured:
 pnpm.cmd --filter @repo/native android
 ```
 
+Windows build requirements:
+
+- Set `JAVA_HOME` to JDK 17 or 21. Newer JDKs, including Android Studio's bundled JDK 25, fail native CMake configuration with `A restricted method in java.lang.System has been called`.
+- The SDK's CMake 3.22.1 bundles ninja 1.10, which cannot read the long pnpm paths in this repository and fails with `manifest 'build.ninja' still dirty after 100 tries`. Replace `%LOCALAPPDATA%\Android\Sdk\cmake\3.22.1\bin\ninja.exe` with ninja 1.12 or newer, for example from the SDK's CMake 3.31.6 package, then delete the failed module's `android\.cxx` folder.
+
 This creates the local native project if needed, builds and installs the development client, and starts the app. Keep the terminal open; after the build is installed, restart the bundler with:
 
 ```powershell
@@ -72,7 +77,7 @@ To keep a TV Metro process running separately:
 
 ```powershell
 $env:EXPO_TV='1'
-pnpm.cmd --filter @repo/native start:tv
+pnpm.cmd --filter @repo/native tv
 ```
 
 The TV prebuild replaces the generated Android project. Switching back to phone or web is not a hot edit: clear the variable and regenerate the phone project before a phone run.
@@ -105,4 +110,4 @@ Install and launch it:
 & "$env:ANDROID_HOME\platform-tools\adb.exe" shell am start -n com.anonymous.expo54/.MainActivity
 ```
 
-The debug APK needs Metro running for JavaScript changes. Start it in another PowerShell terminal with `EXPO_TV=1` and `pnpm.cmd --filter @repo/native start:tv`. The APK is a development build, not a store-signed or standalone release APK.
+The debug APK needs Metro running for JavaScript changes. Start it in another PowerShell terminal with `EXPO_TV=1` and `pnpm.cmd --filter @repo/native tv`. The APK is a development build, not a store-signed or standalone release APK.

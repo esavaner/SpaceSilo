@@ -38,7 +38,7 @@ import {
   type GalleryImageResponse,
   type GalleryViewMode,
 } from '@repo/shared/common';
-import { Button, Icon, Select, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, Select, Text, outlineOffset, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
@@ -75,7 +75,7 @@ const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   }
   &:focus-visible {
     outline: 2px solid ${theme.colors.border.input.active};
-    outline-offset: -2px;
+    ${outlineOffset('-2px')}
   }
 `;
 

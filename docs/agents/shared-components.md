@@ -43,6 +43,7 @@ Run an Expo Android export only after dependency, package-export, or Metro/Babel
 - `style={({ pressed }) => ...}` on styled-components/native Pressables is dropped on web. Put persistent state in transient props and reserve the callback for native pressed feedback.
 - For simple shared pressed feedback, styled `:active` works on native and web.
 - Complex selectors such as `& > svg` and `*` are ignored on native. Pass properties directly when possible.
+- Write focus offsets as `${outlineOffset('2px')}`, never raw `outline-offset`. styled-components passes it to native as a string, and `:focus-visible` maps to native focus, which crashes Android TV on its first focused view.
 - A native percentage line height can resolve against the inherited font size. Use explicit rem values when a typography preset needs a precise line height.
 
 ### Inputs and interactions

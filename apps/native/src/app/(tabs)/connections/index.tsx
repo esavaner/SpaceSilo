@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import { Controller, useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
-import { Button, EmptyState, Input, Text, theme } from '@repo/shared/native';
+import { Button, EmptyState, Input, Text, outlineOffset, theme } from '@repo/shared/native';
 import { Platform } from 'react-native';
 import * as yup from 'yup';
 
@@ -74,7 +74,7 @@ const ProviderCard = styled.Pressable<{ $focused: boolean }>`
   }
   &:focus-visible {
     outline: 2px solid ${theme.colors.border.input.active};
-    outline-offset: 2px;
+    ${outlineOffset('2px')}
   }
 `;
 

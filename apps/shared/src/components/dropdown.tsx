@@ -1,7 +1,7 @@
 import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Dimensions, Platform, View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { theme } from '../config/theme';
+import { outlineOffset, theme } from '../config/theme';
 import { Text } from './text';
 import { Modal, ModalTitle } from './modal';
 import { useNativeInteraction, webSpaceActivation } from './component-utils';
@@ -43,7 +43,7 @@ const TriggerVisual = styled.Pressable<{ $disabled?: boolean; $isActive: boolean
   border-radius: ${theme.radius[200]};
   &:focus-visible:not([aria-disabled='true']) {
     outline: 2px solid ${theme.colors.border.input.active};
-    outline-offset: 2px;
+    ${outlineOffset('2px')}
   }
   ${({ $isActive, $disabled }) =>
     $isActive &&

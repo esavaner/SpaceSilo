@@ -1,7 +1,7 @@
 import type { KeyboardEvent } from 'react';
 import { Platform, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { theme } from '../config/theme';
+import { outlineOffset, theme } from '../config/theme';
 import { useNativeInteraction } from './component-utils';
 import { Text } from './text';
 
@@ -46,7 +46,7 @@ const TabButton = styled.Pressable<StyledProps>`
 
   &:focus-visible {
     outline: 2px solid ${theme.colors.border.input.active};
-    outline-offset: 1px;
+    ${outlineOffset('1px')}
   }
 
   ${({ $active, $disabled, $selected }) =>
