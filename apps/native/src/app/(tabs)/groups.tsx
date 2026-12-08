@@ -14,8 +14,8 @@ import { type GroupListItem } from '@/hooks/useGroupList';
 import { PendingGroupInvites } from '@/components/PendingGroupInvites';
 
 const SearchField = styled.View`
-  width: 320px;
-  max-width: 100%;
+  flex: 1;
+  min-width: 200px;
 `;
 
 export default function GroupsPage() {
