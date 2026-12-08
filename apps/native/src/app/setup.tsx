@@ -12,7 +12,7 @@ export default function SetupScreen() {
   const { t } = useTranslation();
   const home = useBundledHome();
   const { adoptHomeAuthResponse } = useServerContext();
-  const { mutateAsync, isPending } = useMutation({
+  const { mutate, isPending } = useMutation({
     mutationFn: async (values: OnboardingFormValues) => {
       if (!home) throw new Error(t('onboarding.errors.notBundled'));
       try {
@@ -41,7 +41,7 @@ export default function SetupScreen() {
         title={t('onboarding.setup.title')}
         submitLabel={t('onboarding.setup.submit')}
         submitting={isPending}
-        onSubmit={mutateAsync}
+        onSubmit={mutate}
       />
     </FullScreenPage>
   );

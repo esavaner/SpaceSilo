@@ -33,7 +33,7 @@ export function OnboardingAuthForm({
   title: string;
   submitLabel: string;
   submitting: boolean;
-  onSubmit: (values: OnboardingFormValues) => Promise<void>;
+  onSubmit: (values: OnboardingFormValues) => void | Promise<void>;
 }) {
   const { t } = useTranslation();
   const validators = useValidators();

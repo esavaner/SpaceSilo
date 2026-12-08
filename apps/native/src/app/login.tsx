@@ -21,7 +21,7 @@ export default function LoginScreen() {
   const homeServer =
     home && allServers.find((server) => server.type === ServerType.CORE && isSameOrigin(server.baseUrl, home.baseUrl));
   const isServerDisabled = Boolean(homeServer?.client.serverDisabled);
-  const { mutateAsync, isPending } = useMutation({
+  const { mutate, isPending } = useMutation({
     mutationFn: async (values: OnboardingFormValues) => {
       if (home === null) {
         const serverUrl = normalizeServerUrl(values.serverUrl);
@@ -89,7 +89,7 @@ export default function LoginScreen() {
           title={t(isServerDisabled ? 'onboarding.connectionError.disabledTitle' : 'onboarding.login.title')}
           submitLabel={t('onboarding.login.submit')}
           submitting={isPending}
-          onSubmit={mutateAsync}
+          onSubmit={mutate}
         />
       </FullScreenPageContent>
     </FullScreenPage>
