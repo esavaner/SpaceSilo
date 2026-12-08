@@ -153,6 +153,8 @@
       "connected": "{{provider}} connection \"{{name}}\" added",
       "failed": "Could not connect right now",
       "none": "No connections added yet",
+      "removeConfirmTitle": "Remove this connection?",
+      "removeConfirmDescription": "Remove \"{{name}}\" from this device? Server data will not be deleted, and you can reconnect later.",
       "removeFailed": "Could not remove this connection",
       "removed": "Connection removed"
     },

@@ -1,5 +1,6 @@
 import { BaseLayout } from '@/components/base-layout';
 import { ServerLogo } from '@/components/general/server-logo';
+import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { ConnectionStatus, getConnectionStatus, ServerType } from '@/api/_client';
 import { useValidators } from '@/hooks/useValidators';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -11,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import { Controller, useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
-import { Button, EmptyState, Input, Text, outlineOffset, theme } from '@repo/shared/native';
+import { Button, EmptyState, Input, Text, outlineOffset, theme, useModal } from '@repo/shared/native';
 import { Platform } from 'react-native';
 import * as yup from 'yup';
 
@@ -162,6 +163,7 @@ const ServerActions = styled.View`
 
 export default function ConnectionsPage() {
   const { t } = useTranslation();
+  const { openModal } = useModal();
   const validators = useValidators();
   const { allServers, loginAndSaveServer, removeServer } = useServerContext();
   const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null);
@@ -226,6 +228,18 @@ export default function ConnectionsPage() {
     } finally {
       setBusyServerId(null);
     }
+  };
+
+  const confirmRemoveCoreServer = (serverId: string, serverLabel: string) => {
+    openModal(
+      <ConfirmModal
+        title={t('connections.messages.removeConfirmTitle')}
+        message={t('connections.messages.removeConfirmDescription', { name: serverLabel })}
+        confirmLabel={t('connections.actions.remove')}
+        destructive
+        onConfirm={() => onRemoveCoreServer(serverId)}
+      />
+    );
   };
 
   const providerConfig = selectedProvider ? (
@@ -382,7 +396,7 @@ export default function ConnectionsPage() {
                   ) : null}
                   <Button
                     variant="destructive"
-                    onPress={() => onRemoveCoreServer(server.id)}
+                    onPress={() => confirmRemoveCoreServer(server.id, server.label)}
                     loading={busyServerId === server.id}
                   >
                     {t('connections.actions.remove')}
