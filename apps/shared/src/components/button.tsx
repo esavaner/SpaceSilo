@@ -191,17 +191,20 @@ const StyledButton = styled.Pressable<StyledProps>`
   ${({ $size }) =>
     $size === 'large'
       ? css`
-          padding: ${theme.spacing[300]} ${theme.spacing[600]};
+          padding: 0 ${theme.spacing[400]};
           border-radius: ${theme.radius[300]};
+          min-height: 46px;
         `
       : $size === 'small'
         ? css`
-            padding: ${theme.spacing[150]} ${theme.spacing[300]};
+            min-height: 30px;
+            padding: 0 ${theme.spacing[200]};
             border-radius: ${theme.radius[200]};
             ${smallTextStyles}
           `
         : css`
-            padding: ${theme.spacing[200]} ${theme.spacing[400]};
+            min-height: 40px;
+            padding: 0 ${theme.spacing[300]};
             border-radius: ${theme.radius[300]};
           `}
 

@@ -1,24 +1,21 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { Button, Icon, Input, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, Input, useModal, useThemeColors } from '@repo/shared/native';
 import { GroupCreateModal } from '@/components/modals/GroupCreate.modal';
 import { GroupList } from '@/components/GroupList';
 import { ServerErrors } from '@/components/ServerErrors';
 import { useGroupList } from '@/hooks/useGroupList';
-import { GroupFilterDropdown, type GroupFilter } from '@/components/dropdowns/GroupFilter.dropdown';
-import { BaseLayout, BaseLayoutHeading, BaseLayoutHeadingRow } from '@/components/base-layout';
+import { GroupFilterOptions, type GroupFilter } from '@/components/dropdowns/GroupFilter.dropdown';
+import { PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
+import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { PendingGroupInvites } from '@/components/PendingGroupInvites';
 
-const Filters = styled.View`
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
-  border-radius: ${theme.radius[300]};
-  background-color: ${theme.colors.surface.medium};
-  z-index: ${theme.zIndex.raised};
+const SearchField = styled.View`
+  width: 320px;
+  max-width: 100%;
 `;
 
 export default function GroupsPage() {
@@ -26,7 +23,7 @@ export default function GroupsPage() {
   const colors = useThemeColors();
   const { openModal } = useModal();
   const { servers } = useServerContext();
-  const { groups, groupErrors, isGroupsLoading } = useGroupList();
+  const { groups, groupErrors } = useGroupList();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<GroupFilter>('all');
 
@@ -65,41 +62,34 @@ export default function GroupsPage() {
   const visibleGroups = [...(groups ?? [])]
     .filter(matchesFilters)
     .sort((left, right) => Number(Boolean(right.personal)) - Number(Boolean(left.personal)));
-  const visibleGroupCount = visibleGroups.length;
 
   return (
     <BaseLayout
       header={
-        <BaseLayoutHeadingRow>
-          <BaseLayoutHeading>
-            <Text.H1>{t('navigation.groups')}</Text.H1>
-            <Text color={theme.colors.text.secondary}>
-              {isGroupsLoading
-                ? t('groups.loading')
-                : `${visibleGroupCount} ${t('common.nouns.groups')} ${t('common.labels.inView')}`}
-            </Text>
-          </BaseLayoutHeading>
-          <Button onPress={() => openModal(<GroupCreateModal />)}>
-            <Icon.Plus color={colors.text.inverted} size={18} aria-hidden />
-            {t('groups.actions.create')}
-          </Button>
-        </BaseLayoutHeadingRow>
+        <>
+          <SearchField>
+            <Input
+              value={query}
+              onChangeText={setQuery}
+              label={t('groups.searchPlaceholder')}
+              hideLabel
+              placeholder={t('groups.searchPlaceholder')}
+              leftIcon={<Icon.Search color={colors.text.secondary} size={16} aria-hidden />}
+            />
+          </SearchField>
+          <BaseLayoutHeaderActions>
+            <Button onPress={() => openModal(<GroupCreateModal />)}>
+              <Icon.Plus color={colors.text.inverted} size={18} aria-hidden />
+              {t('groups.actions.create')}
+            </Button>
+            <PageOptionsDropdown>
+              {({ close }) => <GroupFilterOptions value={filter} onChange={setFilter} close={close} />}
+            </PageOptionsDropdown>
+          </BaseLayoutHeaderActions>
+        </>
       }
     >
       <PendingGroupInvites />
-
-      <Filters>
-        <Input
-          value={query}
-          onChangeText={setQuery}
-          label={t('groups.searchPlaceholder')}
-          hideLabel
-          placeholder={t('groups.searchPlaceholder')}
-          leftIcon={<Icon.Search color={colors.text.secondary} size={16} aria-hidden />}
-        />
-
-        <GroupFilterDropdown value={filter} onChange={setFilter} />
-      </Filters>
 
       <ServerErrors errors={groupErrors} />
 

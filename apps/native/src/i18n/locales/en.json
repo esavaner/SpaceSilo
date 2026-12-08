@@ -35,6 +35,7 @@
       "home": "Home",
       "inView": "in view",
       "name": "Name",
+      "options": "Options",
       "parentAlbum": "Parent album",
       "password": "Password",
       "personal": "Personal",
@@ -468,8 +469,7 @@
       "empty": "No groups available",
       "groups": "Groups",
       "included": "Included groups",
-      "personal": "Personal",
-      "title": "Groups"
+      "personal": "Personal"
     },
     "createFolder": {
       "defaultName": "New folder",
@@ -719,8 +719,7 @@
     "searchPlaceholder": "Search notes, content, groups, or servers",
     "groupFilter": {
       "empty": "No groups available",
-      "include": "Included groups",
-      "title": "Groups"
+      "include": "Included groups"
     },
     "empty": {
       "noServersTitle": "No active servers",
@@ -781,6 +780,9 @@
     "selectionCount": "{{itemCount}} selected",
     "selectionCountMixed": "{{photoCount}} and {{albumCount}}",
     "selected": "Selected",
+    "menu": {
+      "albumActions": "Album actions"
+    },
     "singleServerRequired": "Album actions require items from a single server.",
     "singleGroupRequired": "Select writable items from a single group to use album actions.",
     "title": "Gallery",
@@ -820,8 +822,7 @@
     },
     "groupFilter": {
       "empty": "No groups available",
-      "include": "Included groups",
-      "title": "Groups"
+      "include": "Included groups"
     },
     "viewModes": {
       "label": "View",

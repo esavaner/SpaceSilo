@@ -10,9 +10,8 @@ import { DropdownMenu, DropdownOption } from './dropdown';
 import { useNativeInteraction, webSpaceActivation } from './component-utils';
 
 const Trigger = styled.Pressable<{ $active: boolean }>`
-  min-height: 44px;
+  min-height: 38px;
   justify-content: center;
-  padding: ${theme.spacing[200]} 0;
   border-radius: ${theme.radius[200]};
   ${({ $active }) =>
     $active &&
@@ -35,11 +34,10 @@ const SelectedValueChip = styled.View`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[100]} ${theme.spacing[200]};
+  padding: ${theme.spacing[50]} ${theme.spacing[100]};
   border-radius: ${theme.radius[200]};
   border: 1px solid ${theme.colors.border.default};
   background-color: ${theme.colors.surface.stronger};
-  min-height: 32px;
 `;
 const ChipRemoveVisual = styled.Pressable<{ $active: boolean }>`
   padding: ${theme.spacing[50]};

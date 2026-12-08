@@ -18,11 +18,18 @@ export type DropdownItem =
 
 const Menu = styled.View`
   min-width: 150px;
-  padding: ${theme.spacing[300]};
+  padding: ${theme.spacing[200]};
   border: 1px solid ${theme.colors.border.default};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.weak};
   box-shadow: 0 4px 24px ${theme.colors.shadow.base};
+  ${
+    Platform.OS === 'web' &&
+    css`
+      max-height: min(560px, calc(100vh - 120px));
+      overflow-y: auto;
+    `
+  }
 `;
 
 const TriggerVisual = styled.Pressable<{ $disabled?: boolean; $isActive: boolean }>`
@@ -55,8 +62,7 @@ const DropdownOptionVisual = styled.Pressable<{
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[400]};
-  min-height: 44px;
-  padding: ${theme.spacing[300]} ${theme.spacing[200]};
+  padding: ${theme.spacing[200]} ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
   background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
   opacity: ${({ $disabled }) => ($disabled ? 0.5 : 1)};
@@ -111,7 +117,7 @@ const ItemIcon = styled.View<{ $color?: string }>`
   color: ${({ $color }) => $color ?? theme.colors.text.default};
 `;
 
-type MenuState = {
+export type DropdownMenuState = {
   isOpen: boolean;
   isMobile: boolean;
   toggle: () => void;
@@ -129,8 +135,8 @@ export const DropdownMenu = ({
   style,
   matchTriggerWidth,
 }: {
-  trigger: (state: MenuState) => ReactNode;
-  children: (state: MenuState) => ReactNode;
+  trigger: (state: DropdownMenuState) => ReactNode;
+  children: (state: DropdownMenuState) => ReactNode;
   label?: string;
   closeLabel?: string;
   onClose?: () => void;
@@ -299,7 +305,9 @@ const DropdownTrigger = ({
 };
 
 export type DropdownProps = {
-  items: DropdownItem[];
+  items?: DropdownItem[];
+  children?: ReactNode | ((state: DropdownMenuState) => ReactNode);
+  onClose?: () => void;
   onSelect?: (data: ReactNode) => void;
   trigger?: ReactNode | ((props: DropdownTriggerProps) => ReactNode);
   label?: string;
@@ -308,10 +316,21 @@ export type DropdownProps = {
   style?: ViewProps['style'];
 };
 
-export const Dropdown = ({ items, onSelect, trigger, label, closeLabel, disabled, style }: DropdownProps) => (
+export const Dropdown = ({
+  items,
+  children,
+  onClose,
+  onSelect,
+  trigger,
+  label,
+  closeLabel,
+  disabled,
+  style,
+}: DropdownProps) => (
   <DropdownMenu
     label={label}
     closeLabel={closeLabel}
+    onClose={onClose}
     style={[{ alignSelf: 'flex-start' }, style]}
     trigger={({ isOpen, toggle, menuId }) => {
       const triggerProps: DropdownTriggerProps = {
@@ -334,28 +353,32 @@ export const Dropdown = ({ items, onSelect, trigger, label, closeLabel, disabled
       );
     }}
   >
-    {({ close, menuId }) => (
-      <View nativeID={menuId} role="menu" accessibilityLabel={label}>
-        {items.map(
-          (item, index) =>
-            item && (
-              <DropdownOption
-                key={index}
-                role="menuitem"
-                disabled={item.disabled}
-                $disabled={item.disabled}
-                accessibilityState={{ disabled: item.disabled }}
-                onPress={() => {
-                  close();
-                  item.onClick();
-                  onSelect?.(item.label);
-                }}
-              >
-                {item.icon && <ItemIcon $color={item.color}>{item.icon}</ItemIcon>}
-                <Text.S color={item.color ?? theme.colors.text.default}>{item.label}</Text.S>
-              </DropdownOption>
-            )
-        )}
+    {(state) => (
+      <View nativeID={state.menuId} role="menu" accessibilityLabel={label}>
+        {children !== undefined
+          ? typeof children === 'function'
+            ? children(state)
+            : children
+          : items?.map(
+              (item, index) =>
+                item && (
+                  <DropdownOption
+                    key={index}
+                    role="menuitem"
+                    disabled={item.disabled}
+                    $disabled={item.disabled}
+                    accessibilityState={{ disabled: item.disabled }}
+                    onPress={() => {
+                      state.close();
+                      item.onClick();
+                      onSelect?.(item.label);
+                    }}
+                  >
+                    {item.icon && <ItemIcon $color={item.color}>{item.icon}</ItemIcon>}
+                    <Text.S color={item.color ?? theme.colors.text.default}>{item.label}</Text.S>
+                  </DropdownOption>
+                )
+            )}
       </View>
     )}
   </DropdownMenu>

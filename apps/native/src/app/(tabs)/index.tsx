@@ -383,6 +383,9 @@ export default function IndexPage() {
             )}
             items={[{ label: 'Use green', onClick: () => setLastAction('green') }]}
           />
+          <Dropdown label="Custom content actions" closeLabel="Close custom content">
+            <Text.M>Any JSX can live here.</Text.M>
+          </Dropdown>
           <Dropdown
             label="Disabled actions"
             disabled
@@ -473,6 +476,7 @@ export default function IndexPage() {
             checked={notificationsEnabled}
             onValueChange={setNotificationsEnabled}
           />
+          <Switch label="Right-aligned toggle" reverse />
           <Switch label="Disabled switch" disabled checked />
           <Switch label="Invalid switch" error="Choose another value." />
         </Section>

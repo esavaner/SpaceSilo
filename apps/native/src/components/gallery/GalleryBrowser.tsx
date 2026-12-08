@@ -1220,7 +1220,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       groupFilter={{
         options: groupFilterOptions,
         includedKeys: includedGroupKeys,
-        title: t('gallery.groupFilter.title'),
         includeLabel: t('gallery.groupFilter.include'),
         emptyLabel: t('gallery.groupFilter.empty'),
         onToggleIncluded: handleToggleIncludedGroup,

@@ -104,8 +104,8 @@ export const theme = {
     `,
     L: css`
       font-family: ${family.body};
-      font-size: ${fontSize.md};
-      line-height: ${lineHeight(fontSize.md, 1.6)};
+      font-size: ${fontSize.lg};
+      line-height: ${lineHeight(fontSize.lg, 1.6)};
     `,
     M: css`
       font-family: ${family.body};

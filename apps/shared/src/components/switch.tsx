@@ -16,8 +16,8 @@ const Wrapper = styled.View`
   flex-direction: column;
 `;
 
-const Control = styled.Pressable<{ $disabled?: boolean }>`
-  flex-direction: row;
+const Control = styled.Pressable<{ $disabled?: boolean; $reverse?: boolean }>`
+  flex-direction: ${({ $reverse }) => ($reverse ? 'row-reverse' : 'row')};
   align-items: center;
   gap: ${theme.spacing[300]};
 
@@ -88,6 +88,7 @@ type Props = Omit<PressableProps, 'children' | 'disabled' | 'onPress' | 'style'>
   label?: string;
   onPress?: PressableProps['onPress'];
   onValueChange?: (checked: boolean) => void;
+  reverse?: boolean;
   required?: boolean;
   style?: ViewProps['style'];
 };
@@ -113,6 +114,7 @@ export const Switch = forwardRef<View, Props>(
       onPressIn,
       onPressOut,
       onValueChange,
+      reverse,
       required,
       style,
       ...rest
@@ -139,6 +141,7 @@ export const Switch = forwardRef<View, Props>(
           ref={ref}
           nativeID={inputId}
           $disabled={disabled}
+          $reverse={reverse}
           disabled={disabled}
           focusable={!disabled}
           accessibilityRole="switch"

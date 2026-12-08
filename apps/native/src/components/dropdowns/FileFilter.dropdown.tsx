@@ -1,69 +1,43 @@
-import { useFilesContext } from '@/providers/FilesProvider';
-import { useServerContext } from '@/providers/ServerProvider';
-import { Button, Checkbox, DropdownMenu, Icon, OverflowFade, Text, theme, useThemeColors } from '@repo/shared/native';
+import { type Comparator, type SortBy } from '@/hooks/useFileList';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
+import { DropdownOption, Icon, Text, useThemeColors } from '@repo/shared/native';
+import { PageOptionsLabel, PageOptionsSection } from './PageOptions.dropdown';
 
-const FilterContent = styled.View`
-  gap: ${theme.spacing[300]};
-  min-width: 200px;
-`;
+type Props = {
+  handleSort: (sortBy: SortBy) => void;
+  comparator: Comparator;
+  close: () => void;
+};
 
-const ServerGroup = styled.View`
-  gap: ${theme.spacing[300]};
-`;
-
-export const FileFilterDropdown = () => {
+export const FileFilterOptions = ({ handleSort, comparator, close }: Props) => {
   const { t } = useTranslation();
-  const { servers } = useServerContext();
-  const { groups, handleToggleIncludedGroup, isGroupIncluded } = useFilesContext();
   const colors = useThemeColors();
-  const serverIds = [...new Set(groups.map((group) => group.serverId))];
+  const sortOptions: SortBy[] = ['name', 'size', 'date', 'type'];
 
   return (
-    <DropdownMenu
-      label={t('files.filter.title')}
-      closeLabel={t('common.actions.close')}
-      trigger={({ isOpen, toggle, menuId }) => (
-        <Button
-          variant="tertiary"
-          size="small"
-          onPress={toggle}
-          aria-haspopup="menu"
-          aria-expanded={isOpen}
-          aria-controls={isOpen ? menuId : undefined}
+    <PageOptionsSection>
+      <PageOptionsLabel>{t('files.sort')}</PageOptionsLabel>
+      {sortOptions.map((sort) => (
+        <DropdownOption
+          key={sort}
+          role="menuitem"
+          $selected={sort === comparator.sort}
+          accessibilityState={{ selected: sort === comparator.sort }}
+          onPress={() => {
+            handleSort(sort);
+            close();
+          }}
         >
-          <Icon.Funnel size={18} color={colors.text.brand} />
-          {t('files.filter.title')}
-        </Button>
-      )}
-    >
-      {({ isMobile, menuId }) => {
-        const content = (
-          <FilterContent nativeID={menuId}>
-            <Text.Label>{t('files.filter.included')}</Text.Label>
-            {serverIds.length === 0 && <Text.S color={theme.colors.text.secondary}>{t('files.filter.empty')}</Text.S>}
-            {serverIds.map((serverId) => (
-              <ServerGroup key={serverId}>
-                <Text.S color={theme.colors.text.secondary}>
-                  {servers.find((server) => server.id === serverId)?.label ?? t('common.messages.connectedServer')}
-                </Text.S>
-                {groups
-                  .filter((group) => group.serverId === serverId)
-                  .map((group) => (
-                    <Checkbox
-                      key={`${group.serverId}:${group.id}`}
-                      label={group.name}
-                      checked={isGroupIncluded(group)}
-                      onValueChange={() => handleToggleIncludedGroup(group)}
-                    />
-                  ))}
-              </ServerGroup>
-            ))}
-          </FilterContent>
-        );
-        return isMobile ? content : <OverflowFade maxHeight={300}>{content}</OverflowFade>;
-      }}
-    </DropdownMenu>
+          <Text.S style={{ flex: 1 }}>{t(`sort.${sort}`)}</Text.S>
+          {sort === comparator.sort ? (
+            comparator.order === 1 ? (
+              <Icon.ChevronUp size={18} color={colors.text.default} aria-hidden />
+            ) : (
+              <Icon.ChevronDown size={18} color={colors.text.default} aria-hidden />
+            )
+          ) : null}
+        </DropdownOption>
+      ))}
+    </PageOptionsSection>
   );
 };

@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { BaseLayout, BaseLayoutHeading, BaseLayoutHeadingRow } from '@/components/base-layout';
-import { IncludedGroupsDropdown, type IncludedGroupOption } from '@/components/dropdowns/IncludedGroups.dropdown';
+import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
+import { PageOptionsDropdown, type PageOptionsGroupOption } from '@/components/dropdowns/PageOptions.dropdown';
 import { NoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
@@ -14,19 +14,8 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { useTranslation } from 'react-i18next';
 import { Button, EmptyState, Icon, Input, Skeleton, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 
-const FiltersPanel = styled.View`
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
-  border-radius: ${theme.radius[300]};
-  background-color: ${theme.colors.surface.medium};
-`;
-
-const FilterRow = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[200]};
+const SearchField = styled.View`
+  flex: 1;
 `;
 
 const NotesGrid = styled.View`
@@ -125,7 +114,7 @@ export default function NotesPage() {
 
   const groupLookup = new Map(groups.map((group) => [getGroupLookupKey(group), group]));
   const serverLookup = new Map(allServers.map((server) => [server.id, server]));
-  const groupFilterOptions: IncludedGroupOption[] = groups.map((group) => ({
+  const groupFilterOptions: PageOptionsGroupOption[] = groups.map((group) => ({
     key: getGroupLookupKey(group),
     label: group.name,
     serverId: group.serverId,
@@ -187,48 +176,40 @@ export default function NotesPage() {
   return (
     <BaseLayout
       header={
-        <BaseLayoutHeadingRow>
-          <BaseLayoutHeading>
-            <Text.H1>{t('navigation.notes')}</Text.H1>
-            <Text.S color={colors.text.secondary}>
-              {isNotesLoading || isGroupsLoading
-                ? t('notes.loading')
-                : `${visibleNotes.length} ${t('common.nouns.notes')} ${t('common.labels.inView')}`}
-            </Text.S>
-          </BaseLayoutHeading>
-          <Button onPress={openCreateModal} disabled={servers.length === 0}>
-            <Icon.Plus size={18} color={colors.text.inverted} />
-            <Text.S color={colors.text.inverted}>{t('notes.actions.create')}</Text.S>
-          </Button>
-        </BaseLayoutHeadingRow>
+        <>
+          <SearchField>
+            <Input
+              value={query}
+              onChangeText={setQuery}
+              placeholder={t('notes.searchPlaceholder')}
+              leftIcon={<Icon.Search size={16} color={colors.text.secondary} />}
+              hideLabel
+            />
+          </SearchField>
+          <BaseLayoutHeaderActions>
+            <Button onPress={openCreateModal} disabled={servers.length === 0}>
+              <Icon.Plus size={18} color={colors.text.inverted} />
+              <Text.S color={colors.text.inverted}>{t('notes.actions.create')}</Text.S>
+            </Button>
+            <PageOptionsDropdown
+              groupFilter={{
+                options: groupFilterOptions,
+                includedKeys: includedGroupKeys,
+                includeLabel: t('notes.groupFilter.include'),
+                emptyLabel: t('notes.groupFilter.empty'),
+                onToggleIncluded: (key) => {
+                  const group = groups.find((item) => getGroupLookupKey(item) === key);
+
+                  if (group) {
+                    handleToggleIncludedGroup(group);
+                  }
+                },
+              }}
+            />
+          </BaseLayoutHeaderActions>
+        </>
       }
     >
-      <FiltersPanel>
-        <Input
-          value={query}
-          onChangeText={setQuery}
-          placeholder={t('notes.searchPlaceholder')}
-          leftIcon={<Icon.Search size={16} color={colors.text.secondary} />}
-        />
-
-        <FilterRow>
-          <IncludedGroupsDropdown
-            options={groupFilterOptions}
-            includedKeys={includedGroupKeys}
-            title={t('notes.groupFilter.title')}
-            includeLabel={t('notes.groupFilter.include')}
-            emptyLabel={t('notes.groupFilter.empty')}
-            onToggleIncluded={(key) => {
-              const group = groups.find((item) => getGroupLookupKey(item) === key);
-
-              if (group) {
-                handleToggleIncludedGroup(group);
-              }
-            }}
-          />
-        </FilterRow>
-      </FiltersPanel>
-
       <ServerErrors errors={serverErrors} />
 
       {servers.length === 0 ? (

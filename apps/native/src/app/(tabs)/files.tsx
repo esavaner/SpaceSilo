@@ -4,27 +4,30 @@ import { useFilesContext } from '@/providers/FilesProvider';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { BaseLayout } from '@/components/base-layout';
+import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { FileMoveCopyModal } from '@/components/modals/FileMoveCopy.modal';
 import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
 import { Search } from '@/components/search';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
-import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Button, Checkbox, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { ServerBadge } from '@/components/ServerBadge';
+import { useServerContext } from '@/providers/ServerProvider';
+import { FileAddDropdown } from '@/components/dropdowns/FileAdd.dropdown';
+import { PageOptionsDropdown, type PageOptionsGroupOption } from '@/components/dropdowns/PageOptions.dropdown';
+import { FileFilterOptions } from '@/components/dropdowns/FileFilter.dropdown';
 
-const HeadingRow = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[400]};
-  z-index: ${theme.zIndex.raised};
+const SearchField = styled.View`
+  flex: 1;
+  min-width: 200px;
 `;
 
-const SearchField = styled.View<{ $wide: boolean }>`
-  width: ${({ $wide }) => ($wide ? '320px' : '100%')};
+const Controls = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[200]};
+  padding-left: ${theme.spacing[400]};
 `;
 
 const SearchResult = styled.Pressable`
@@ -44,22 +47,10 @@ const SearchResultDetails = styled.View`
   gap: ${theme.spacing[50]};
 `;
 
-const SelectionBar = styled.View<{ $active: boolean }>`
+const SelectionSummary = styled.View`
   flex-direction: row;
-  min-height: ${theme.spacing[1200]};
   align-items: center;
-  background-color: ${({ $active }) => ($active ? theme.colors.surface.medium : theme.colors.surface.default)};
-`;
-
-const SelectionActions = styled.View`
-  flex-direction: row;
-  width: 100%;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
-const SelectionCount = styled(Text)`
-  flex: 1;
+  gap: ${theme.spacing[100]};
 `;
 
 export default function FilesPage() {
@@ -67,15 +58,22 @@ export default function FilesPage() {
   const { path } = useLocalSearchParams<{ path?: string }>();
   const { openModal } = useModal();
   const colors = useThemeColors();
-  const { width } = useWindowDimensions();
   const { clearSearch, query, results, searchFiles } = useFileSearch();
+  const { servers } = useServerContext();
 
   const {
+    comparator,
     currentPath,
     groups,
+    handleToggleIncludedGroup,
+    handleSort,
     handlePathClick,
     handleClearSelection,
+    handleSelectAll,
+    hasSelectedAll,
     hasSelectedItems,
+    isGroupIncluded,
+    items,
     selectedItems,
     setInitialPath,
   } = useFilesContext();
@@ -85,6 +83,15 @@ export default function FilesPage() {
       const group = groups.find((candidate) => candidate.serverId === item.serverId && candidate.id === item.groupId);
       return Boolean(group && canEditGroup(group));
     });
+  const groupFilterOptions: PageOptionsGroupOption[] = groups.map((group) => ({
+    key: `${group.serverId}:${group.id}`,
+    label: group.name,
+    serverId: group.serverId,
+    serverLabel: servers.find((server) => server.id === group.serverId)?.label ?? t('common.messages.connectedServer'),
+  }));
+  const includedGroupKeys = groups
+    .filter((group) => isGroupIncluded(group))
+    .map((group) => `${group.serverId}:${group.id}`);
 
   useEffect(() => {
     if (path) {
@@ -121,33 +128,53 @@ export default function FilesPage() {
     </SearchResult>
   ));
 
-  const header = (
-    <>
-      <HeadingRow>
-        <Text.H1>{t('navigation.files')}</Text.H1>
-        <SearchField $wide={width >= theme.breakpointNumbers.md}>
-          <Search
-            options={searchOptions}
-            value={query}
-            onChangeText={searchFiles}
-            placeholder={t('files.searchPlaceholder')}
-          />
-        </SearchField>
-      </HeadingRow>
-      <SelectionBar $active={hasSelectedItems}>
-        {hasSelectedItems ? (
-          <SelectionActions>
-            <Button
-              variant="tertiary"
-              size="small"
-              onPress={handleClearSelection}
-              accessibilityLabel={t('files.clearSelection')}
+  return (
+    <BaseLayout
+      scrollable={false}
+      header={
+        <>
+          <SearchField>
+            <Search
+              options={searchOptions}
+              value={query}
+              onChangeText={searchFiles}
+              placeholder={t('files.searchPlaceholder')}
+            />
+          </SearchField>
+          <BaseLayoutHeaderActions>
+            <FileAddDropdown currentPath={currentPath} disabled={servers.length === 0 || hasSelectedItems} />
+            <PageOptionsDropdown
+              groupFilter={{
+                options: groupFilterOptions,
+                includedKeys: includedGroupKeys,
+                includeLabel: t('files.filter.included'),
+                emptyLabel: t('files.filter.empty'),
+                onToggleIncluded: (key) => {
+                  const group = groups.find((candidate) => `${candidate.serverId}:${candidate.id}` === key);
+                  if (group) handleToggleIncludedGroup(group);
+                },
+              }}
             >
-              <Icon.X size={18} color={colors.text.brand} />
-            </Button>
-            <SelectionCount>
+              {({ close }) => <FileFilterOptions handleSort={handleSort} comparator={comparator} close={close} />}
+            </PageOptionsDropdown>
+          </BaseLayoutHeaderActions>
+        </>
+      }
+    >
+      <Controls>
+        <Checkbox
+          hitSlop={10}
+          label={t('files.selectAll')}
+          hideLabel
+          checked={hasSelectedAll}
+          disabled={items.length === 0}
+          onValueChange={(checked) => (checked ? handleSelectAll() : handleClearSelection())}
+        />
+        {hasSelectedItems ? (
+          <SelectionSummary>
+            <Text.S color={theme.colors.text.secondary}>
               {selectedItems.length} {t('common.nouns.items')}
-            </SelectionCount>
+            </Text.S>
             <Button
               onPress={() => openModal(<FileMoveCopyModal path={currentPath} selectedItems={selectedItems} />)}
               variant="tertiary"
@@ -166,7 +193,7 @@ export default function FilesPage() {
             >
               <Icon.Trash size={18} color={colors.text.danger} />
             </Button>
-          </SelectionActions>
+          </SelectionSummary>
         ) : (
           <Breadcrumb
             pathItems={currentPath.split(/\/|\\/)}
@@ -174,12 +201,7 @@ export default function FilesPage() {
             homeDirName={t('files.homeDir')}
           />
         )}
-      </SelectionBar>
-    </>
-  );
-
-  return (
-    <BaseLayout header={header} scrollable={false}>
+      </Controls>
       <FileList />
     </BaseLayout>
   );

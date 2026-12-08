@@ -1,6 +1,5 @@
 import { FileCreateFolderModal } from '../modals/FileCreateFolder.modal';
 import { FileUploadModal } from '../modals/FileUpload.modal';
-import styled from 'styled-components/native';
 import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,10 +10,6 @@ type FileAddDropdownProps = {
   disabled: boolean;
 };
 
-const AddMenu = styled(DropdownMenu)`
-  margin-left: auto;
-`;
-
 export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps) => {
   const { t } = useTranslation();
   const { openModal } = useModal();
@@ -22,7 +17,7 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
   const pendingAction = useRef<(() => void) | null>(null);
 
   return (
-    <AddMenu
+    <DropdownMenu
       label={t('files.actions.add')}
       closeLabel={t('common.actions.close')}
       onClose={() => {
@@ -32,7 +27,6 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
       }}
       trigger={({ isOpen, toggle, menuId }) => (
         <Button
-          size="small"
           disabled={disabled}
           onPress={toggle}
           aria-haspopup="menu"
@@ -68,6 +62,6 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
           </DropdownOption>
         </View>
       )}
-    </AddMenu>
+    </DropdownMenu>
   );
 };

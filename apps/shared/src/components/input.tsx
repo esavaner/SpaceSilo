@@ -73,7 +73,7 @@ const IconSlot = styled.View.attrs({ pointerEvents: 'none' })<{ $left?: boolean 
 const commonInputStyles = css<InputInfoProps>`
   ${theme.text.formPlaceholder}
   width: 100%;
-  padding: ${theme.spacing[300]} ${theme.spacing[400]};
+  padding: 7px ${theme.spacing[400]};
   padding-right: ${({ $hasIcon }) => ($hasIcon ? `${theme.spacing[1200]}` : `${theme.spacing[400]}`)};
   padding-left: ${({ $hasIconLeft }) => ($hasIconLeft ? `${theme.spacing[1200]}` : `${theme.spacing[400]}`)};
   border-radius: ${theme.radius[300]};

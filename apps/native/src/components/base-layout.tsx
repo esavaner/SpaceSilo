@@ -11,12 +11,12 @@ const Layout = styled.View`
   background-color: ${theme.colors.surface.default};
 `;
 
-const Content = styled.View<{ $fill?: boolean }>`
+const Content = styled.View<{ $fill?: boolean; $header?: boolean }>`
   align-self: center;
   max-width: 1280px;
   width: 100%;
-  padding: ${theme.spacing[400]};
-  gap: ${theme.spacing[400]};
+  padding: ${theme.spacing[400]} ${theme.spacing[300]};
+  gap: ${theme.spacing[200]};
   flex: ${({ $fill }) => ($fill ? '1' : '0 0 auto')};
 `;
 
@@ -25,32 +25,21 @@ const Header = styled.View`
   border-bottom-width: ${theme.borderWeight[25]};
   border-bottom-color: ${theme.colors.border.default};
   background-color: ${theme.colors.surface.default};
-`;
-
-const HeaderRow = styled.View`
   flex-direction: row;
-  align-items: flex-start;
-  gap: ${theme.spacing[300]};
-`;
-
-const HeaderContent = styled.View`
-  flex: 1;
+  align-items: center;
+  flex-wrap: wrap;
   min-width: 0;
-  gap: ${theme.spacing[400]};
+  gap: ${theme.spacing[200]};
+  padding: ${theme.spacing[300]};
 `;
 
-export const BaseLayoutHeadingRow = styled.View`
+export const BaseLayoutHeaderActions = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: ${theme.spacing[300]};
-`;
-
-export const BaseLayoutHeading = styled.View`
-  flex: 1;
-  min-width: 120px;
-  gap: ${theme.spacing[100]};
+  gap: ${theme.spacing[200]};
+  max-width: 100%;
+  margin-left: auto;
 `;
 
 const Scroller = styled.ScrollView`
@@ -81,22 +70,17 @@ export const BaseLayout = ({ children, header, scrollable = true, scrollerRef, .
     <Layout>
       {header || navigation ? (
         <Header>
-          <Content>
-            <HeaderRow>
-              {navigation ? (
-                <Button
-                  variant="tertiary"
-                  size="small"
-                  accessibilityLabel={t('navigation.toggle')}
-                  accessibilityState={{ expanded: navigation.open }}
-                  onPress={navigation.toggle}
-                >
-                  <Icon.Menu color={colors.text.default} aria-hidden />
-                </Button>
-              ) : null}
-              {header ? <HeaderContent>{header}</HeaderContent> : null}
-            </HeaderRow>
-          </Content>
+          {navigation ? (
+            <Button
+              variant="tertiary"
+              accessibilityLabel={t('navigation.toggle')}
+              accessibilityState={{ expanded: navigation.open }}
+              onPress={navigation.toggle}
+            >
+              <Icon.Menu color={colors.text.default} aria-hidden />
+            </Button>
+          ) : null}
+          {header}
         </Header>
       ) : null}
 
