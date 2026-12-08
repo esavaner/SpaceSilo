@@ -2,6 +2,7 @@ import { Button, Input, Text, theme } from '@repo/shared/native';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
+import { useValidators } from '@/hooks/useValidators';
 
 const Form = styled.View`
   width: 100%;
@@ -11,35 +12,69 @@ const Form = styled.View`
 
 export type OnboardingFormValues = {
   name?: string;
+  serverUrl?: string;
   email: string;
   password: string;
 };
 
 export function OnboardingAuthForm({
   includeName,
+  includeServerUrl,
   title,
   submitLabel,
   submitting,
   onSubmit,
 }: {
   includeName?: boolean;
+  includeServerUrl?: boolean;
   title: string;
   submitLabel: string;
   submitting: boolean;
   onSubmit: (values: OnboardingFormValues) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const validators = useValidators();
   const {
     control,
     handleSubmit,
     formState: { errors },
   } = useForm<OnboardingFormValues>({
-    defaultValues: { name: '', email: '', password: '' },
+    defaultValues: { name: '', serverUrl: '', email: '', password: '' },
   });
 
   return (
     <Form>
       <Text.H1>{title}</Text.H1>
+      {includeServerUrl && (
+        <Controller
+          control={control}
+          name="serverUrl"
+          rules={{
+            validate: async (value) => {
+              try {
+                await validators.serverUrl.validate(value);
+                return true;
+              } catch (error) {
+                return error instanceof Error ? error.message : t('errors.serverUrlInvalid');
+              }
+            },
+          }}
+          render={({ field }) => (
+            <Input
+              label={t('inputs.serverUrl')}
+              placeholder={t('placeholders.serverUrl')}
+              keyboardType="url"
+              autoCapitalize="none"
+              autoCorrect={false}
+              autoFocus
+              value={field.value}
+              onBlur={field.onBlur}
+              onChangeText={field.onChange}
+              error={errors.serverUrl?.message}
+            />
+          )}
+        />
+      )}
       {includeName && (
         <Controller
           control={control}

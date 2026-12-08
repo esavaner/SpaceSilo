@@ -19,6 +19,7 @@ import { storage } from '@/utils/storage';
 import { useBundledHome } from '@/lib/home';
 import { FileUploadProvider } from '@/providers/FileUploadProvider';
 import { FileUploadCollisionHost, FileUploadStatusBanner } from '@/components/FileUploadOverlays';
+import { Platform } from 'react-native';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -31,11 +32,13 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const segments = useSegments();
   const home = useBundledHome();
-  const { isLoading, restoreError, servers } = useServerContext();
+  const { isLoading, restoreError, servers, allServers } = useServerContext();
   const route = `/${segments.join('/')}`;
   let destination: '/setup' | '/login' | undefined;
 
-  if (home && !isLoading) {
+  if (Platform.isTV && home === null && allServers.length === 0 && !isLoading) {
+    destination = '/login';
+  } else if (home && !isLoading) {
     if (home.state === 'unconfigured') destination = '/setup';
     else if (restoreError) destination = '/login';
     else if (servers.length === 0) {
@@ -48,7 +51,7 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
   }, [destination, route, router]);
 
   if (home === undefined || isLoading) return null;
-  if (home === null || route === destination || !destination) return children;
+  if (route === destination || !destination) return children;
   return null;
 }
 

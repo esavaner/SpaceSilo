@@ -229,6 +229,7 @@ export const Select = forwardRef<View, SelectProps>(
                 aria-describedby={describedBy}
                 disabled={disabled}
                 focusable={!disabled}
+                hasTVPreferredFocus={Platform.isTV && !isOpen}
                 {...triggerInteractionHandlers}
                 {...webSpaceActivation}
                 onPress={(event) => {
@@ -289,7 +290,7 @@ export const Select = forwardRef<View, SelectProps>(
           const optionList = (
             <View {...listProps}>
               {filteredOptions.length === 0 && <Text.FormMessage>{noOptionsLabel}</Text.FormMessage>}
-              {filteredOptions.map((option) => {
+              {filteredOptions.map((option, index) => {
                 const isSelected = selectedValues.includes(option.value);
                 return (
                   <DropdownOption
@@ -298,6 +299,7 @@ export const Select = forwardRef<View, SelectProps>(
                     accessibilityState={{ selected: isSelected }}
                     aria-selected={isSelected}
                     $selected={isSelected}
+                    hasTVPreferredFocus={Platform.isTV && index === 0}
                     onPress={() => {
                       selectOption(option);
                       if (!multiple) close();

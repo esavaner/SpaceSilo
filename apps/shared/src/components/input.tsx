@@ -9,7 +9,7 @@ import {
   type PressableProps,
   type View,
 } from 'react-native';
-import { theme, useThemeColors } from '../config/theme';
+import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
 import { Icon } from '../assets/icons';
 import { forwardRef, type JSX, type ReactNode, useId, useRef } from 'react';
@@ -129,7 +129,7 @@ const CustomInputWrapper = styled.View<InputInfoProps>`
               &:focus-within {
                 border: 1px solid ${theme.colors.border.input.active};
                 outline: 1px solid ${theme.colors.border.input.active};
-                outline-offset: -1px;
+                ${outlineOffset('-1px')}
               }
             `
           }

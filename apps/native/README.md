@@ -26,6 +26,11 @@ On Windows with Android Studio / Android SDK configured:
 pnpm.cmd --filter @repo/native android
 ```
 
+Windows build requirements:
+
+- Set `JAVA_HOME` to JDK 17 or 21. Newer JDKs, including Android Studio's bundled JDK 25, fail native CMake configuration with `A restricted method in java.lang.System has been called`.
+- The SDK's CMake 3.22.1 bundles ninja 1.10, which cannot read the long pnpm paths in this repository and fails with `manifest 'build.ninja' still dirty after 100 tries`. Replace `%LOCALAPPDATA%\Android\Sdk\cmake\3.22.1\bin\ninja.exe` with ninja 1.12 or newer, for example from the SDK's CMake 3.31.6 package, then delete the failed module's `android\.cxx` folder.
+
 This creates the local native project if needed, builds and installs the development client, and starts the app. Keep the terminal open; after the build is installed, restart the bundler with:
 
 ```powershell
@@ -40,3 +45,20 @@ pnpm.cmd --filter @repo/native dev-client
 ```
 
 Rebuild the development client whenever a native dependency or Expo config plugin changes. Starting `expo start --clear` inside Expo Go is not sufficient.
+
+## Android TV / Google TV
+
+Android TV support uses `react-native-tvos` and the Expo TV config plugin. The TV fork also supports Android phones, and the TV plugin is inactive by default; set `EXPO_TV=1` only for TV prebuilds and runs.
+
+```powershell
+$env:EXPO_TV='1'
+pnpm.cmd --filter @repo/native tv
+```
+
+The TV prebuild replaces the generated Android project. Switching back to phone or web is not a hot edit: clear the variable and regenerate the phone project before a phone run.
+
+```powershell
+Remove-Item Env:EXPO_TV
+pnpm.cmd --filter @repo/native exec expo prebuild --clean --platform android
+pnpm.cmd --filter @repo/native android
+```

@@ -14,6 +14,9 @@
     "dev-client": "expo start --dev-client --clear",
     "test": "vitest run",
     "android": "expo run:android",
+    "tv": "expo start --android",
+    "android:tv": "expo run:android",
+    "prebuild:android:tv": "expo prebuild --clean --platform android",
     "ios": "expo run:ios",
     "web": "expo start --web",
     "export:web": "expo export --platform web --output-dir dist",
@@ -50,7 +53,7 @@
     "react-dom": "19.2.3",
     "react-hook-form": "^7.91.0",
     "react-i18next": "^17.1.11",
-    "react-native": "0.86.3",
+    "react-native": "npm:react-native-tvos@0.86-stable",
     "react-native-enriched-markdown": "1.2.0",
     "react-native-gesture-handler": "~2.32.0",
     "react-native-reanimated": "~4.5.1",
@@ -64,6 +67,7 @@
     "yup": "^1.7.1"
   },
   "devDependencies": {
+    "@react-native-tvos/config-tv": "0.1.7",
     "@types/react": "~19.2.9",
     "typescript": "^6.0.3",
     "vitest": "5.1.1"

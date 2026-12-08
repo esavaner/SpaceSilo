@@ -25,6 +25,7 @@ type LabelledOption<T extends string> = {
 
 type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, PendingAction extends string> = {
   isTrashMode: boolean;
+  readOnly?: boolean;
   title: string;
   breadcrumbItems: BreadcrumbItem[];
   albumSearch?: {
@@ -134,6 +135,7 @@ function ActionOption({
 
 export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends string, PendingAction extends string>({
   isTrashMode,
+  readOnly = false,
   breadcrumbItems,
   albumSearch,
   viewModeOptions,
@@ -182,7 +184,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
         </SearchField>
       ) : null}
       <BaseLayoutHeaderActions>
-        {isTrashMode ? (
+        {isTrashMode && !readOnly ? (
           <>
             <Button
               variant="secondary"
@@ -211,7 +213,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
               {t('gallery.actions.deleteAll')}
             </Button>
           </>
-        ) : (
+        ) : !readOnly ? (
           <>
             <Button variant="secondary" onPress={onCreateAlbum} disabled={noServers || !canCreateAlbum}>
               <Icon.Folder
@@ -226,7 +228,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
               {t('gallery.actions.upload')}
             </Button>
           </>
-        )}
+        ) : null}
 
         {!isTrashMode ? (
           <PageOptionsDropdown groupFilter={groupFilter}>
@@ -247,7 +249,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   onChange={onGroupByChange}
                   close={close}
                 />
-                {showDeviceMediaToggle ? (
+                {showDeviceMediaToggle && !readOnly ? (
                   <>
                     <PageOptionsSeparator />
                     <PageOptionsSection>
@@ -260,7 +262,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   </>
                 ) : null}
 
-                {breadcrumbItems.length > 0 ? (
+                {breadcrumbItems.length > 0 && !readOnly ? (
                   <>
                     <PageOptionsSeparator />
                     <PageOptionsSection>

@@ -3,7 +3,7 @@ import { Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, View, type ScrollView } from 'react-native';
+import { AppState, Platform, TVFocusGuideView, View, type ScrollView } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ItemBadge, ServerBadge } from '@/components/ServerBadge';
@@ -34,15 +34,15 @@ const DeviceBadgeOverlay = styled.View`
   align-items: flex-start;
 `;
 
-const Tile = styled.Pressable<{ $album: boolean; $selected: boolean }>`
+const Tile = styled.Pressable<{ $album: boolean; $selected: boolean; $focused: boolean }>`
   overflow: hidden;
   aspect-ratio: 1;
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.medium};
-  border-width: ${({ $album, $selected }) =>
-    $selected ? theme.borderWeight[50] : $album ? theme.borderWeight[25] : '0px'};
-  border-color: ${({ $album, $selected }) =>
-    $selected
+  border-width: ${({ $album, $selected, $focused }) =>
+    $selected || $focused ? theme.borderWeight[50] : $album ? theme.borderWeight[25] : '0px'};
+  border-color: ${({ $album, $selected, $focused }) =>
+    $selected || $focused
       ? theme.colors.border.primary.default
       : $album
         ? theme.colors.border.default
@@ -283,6 +283,8 @@ const GalleryTile = memo(function GalleryTile({
   onSelectionDragStart,
   onSelectionDragMove,
   onSelectionDragEnd,
+  onItemFocus,
+  preferred,
 }: {
   item: GalleryItem;
   itemKey: string;
@@ -299,9 +301,11 @@ const GalleryTile = memo(function GalleryTile({
   onSelectionDragStart: (item: GalleryItem, itemKey: string, point: DragPoint) => void;
   onSelectionDragMove: (itemKey: string, point: DragPoint) => void;
   onSelectionDragEnd: (itemKey: string) => void;
+  onItemFocus: (itemKey: string) => void;
+  preferred: boolean;
 }) {
   const isDevicePhoto = item.type === 'device-photo';
-  const isSelectable = !isDevicePhoto;
+  const isSelectable = !Platform.isTV && !isDevicePhoto;
   const imageUri = isDevicePhoto
     ? item.localUri
     : item.thumbnailPath && item.displayable !== false
@@ -309,6 +313,7 @@ const GalleryTile = memo(function GalleryTile({
       : null;
   const supportsHoverSelection = useSupportsHoverSelection();
   const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const isEmptyBox = item.type !== 'album' && (!imageUri || imageFailed);
 
@@ -416,8 +421,16 @@ const GalleryTile = memo(function GalleryTile({
           <Tile
             $album={item.type === 'album'}
             $selected={isSelected}
+            $focused={focused}
             accessibilityRole="button"
             accessibilityState={{ selected: isSelected }}
+            focusable
+            hasTVPreferredFocus={Platform.isTV && preferred}
+            onFocus={() => {
+              setFocused(true);
+              onItemFocus(itemKey);
+            }}
+            onBlur={() => setFocused(false)}
             onHoverIn={() => setHovered(true)}
             onHoverOut={() => setHovered(false)}
             onPressIn={() => {
@@ -536,6 +549,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   onSelectPhoto,
   onToggleItemSelection,
   onScrollToOffset,
+  onItemFocus,
+  preferredItemKey,
 }: {
   galleryGroups: GalleryGroup[];
   columnCount: number;
@@ -548,6 +563,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   onSelectPhoto: (index: number | null) => void;
   onToggleItemSelection: (item: GalleryItem) => void;
   onScrollToOffset: (offsetY: number) => void;
+  onItemFocus: (itemKey: string) => void;
+  preferredItemKey: string | null;
 }) {
   const groupsRef = useRef<View>(null);
   const tileRegistryRef = useRef(new Map<string, TileRegistration>());
@@ -847,7 +864,11 @@ export const GalleryGrid = memo(function GalleryGrid({
     }
   }, [columnCount, galleryGroups, isSelectionMode, measureSelectionDrag]);
 
-  return (
+  const itemKeys = galleryGroups.flatMap((group) => group.items.map((item) => `${item.serverId}:${item.id}`));
+  const effectivePreferredItemKey =
+    preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
+
+  const content = (
     <Groups ref={groupsRef} collapsable={false}>
       {galleryGroups.map((group) => (
         <View key={group.key}>
@@ -882,6 +903,8 @@ export const GalleryGrid = memo(function GalleryGrid({
                   onSelectionDragStart={startSelectionDrag}
                   onSelectionDragMove={moveSelectionDrag}
                   onSelectionDragEnd={endSelectionDrag}
+                  onItemFocus={onItemFocus}
+                  preferred={itemKey === effectivePreferredItemKey}
                 />
               );
             })}
@@ -890,4 +913,6 @@ export const GalleryGrid = memo(function GalleryGrid({
       ))}
     </Groups>
   );
+
+  return Platform.isTV ? <TVFocusGuideView autoFocus>{content}</TVFocusGuideView> : content;
 });

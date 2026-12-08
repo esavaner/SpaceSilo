@@ -1,7 +1,7 @@
 import { forwardRef } from 'react';
 import { Image, Platform, type PressableProps, type View } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { theme } from '../config/theme';
+import { outlineOffset, theme } from '../config/theme';
 import { Text } from './text';
 import { useNativeInteraction } from './component-utils';
 
@@ -30,7 +30,7 @@ const Container = styled.Pressable<{ $size: keyof typeof dimensions; $color?: st
     `}
   &:focus-visible {
     outline: 2px solid ${theme.colors.border.input.active};
-    outline-offset: 2px;
+    ${outlineOffset('2px')}
   }
 `;
 

@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import { Platform } from 'react-native';
 import { createTheme, css } from 'styled-components/native';
 import { baseColors, lightColors, type ThemeColors } from './colors';
 
@@ -175,6 +176,9 @@ export const theme = {
   breakpointNumbers,
   breakpoints,
 } as const;
+
+// styled-components passes outline-offset to native views as a string, which crashes focused Android (TV) views.
+export const outlineOffset = (value: string) => (Platform.OS === 'web' ? `outline-offset: ${value};` : '');
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 

@@ -1,7 +1,7 @@
 import { forwardRef, useId, useState, type ReactNode } from 'react';
 import { View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { theme } from '../config/theme';
+import { outlineOffset, theme } from '../config/theme';
 import { getFieldA11y, InputInfo } from './input';
 import { useNativeInteraction, webSpaceActivation } from './component-utils';
 
@@ -30,7 +30,7 @@ const Control = styled.Pressable<{ $disabled?: boolean; $reverse?: boolean }>`
 
   &:focus-visible:not([aria-disabled='true']) {
     outline: 2px solid ${theme.colors.border.input.active};
-    outline-offset: 2px;
+    ${outlineOffset('2px')}
   }
 `;
 

@@ -5,28 +5,41 @@ import { toast } from '@repo/shared/native/toast';
 import { tApiErr } from '@/i18n/translate';
 import { isSameOrigin, useBundledHome } from '@/lib/home';
 import { useServerContext } from '@/providers/ServerProvider';
-import { OnboardingAuthForm } from '@/components/onboarding/auth-form';
+import { OnboardingAuthForm, type OnboardingFormValues } from '@/components/onboarding/auth-form';
 import { FullScreenPage, FullScreenPageContent } from '@/components/full-screen-page';
 import { Button, Text } from '@repo/shared/native';
 import { ApiError, ClientStatus, isServerDisabledError, ServerType } from '@/api/_client';
 import { useState } from 'react';
+import { Platform } from 'react-native';
+import { normalizeServerUrl } from '@/lib/server-url';
 
 export default function LoginScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const home = useBundledHome();
-  const { loginAndSaveHomeServer, allServers, restoreError, retryRestore } = useServerContext();
+  const isTv = Platform.isTV;
+  const { loginAndSaveHomeServer, loginAndSaveServer, allServers, restoreError, retryRestore } = useServerContext();
   const [isRetrying, setIsRetrying] = useState(false);
   const homeServer =
-    home && allServers.find(
-      (server) => server.type === ServerType.CORE && isSameOrigin(server.baseUrl, home.baseUrl)
-    );
+    home && allServers.find((server) => server.type === ServerType.CORE && isSameOrigin(server.baseUrl, home.baseUrl));
   const isServerDisabled = Boolean(homeServer?.client.serverDisabled);
   const { mutateAsync, isPending } = useMutation({
-    mutationFn: async (values: { email: string; password: string }) => {
-      if (!home) throw new Error(t('onboarding.errors.notBundled'));
-      await loginAndSaveHomeServer(values.email, values.password, home.baseUrl);
-      router.replace('/');
+    mutationFn: async (values: OnboardingFormValues) => {
+      if (isTv) {
+        const serverUrl = normalizeServerUrl(values.serverUrl);
+        if (!serverUrl) throw new Error(t('errors.serverUrlRequired'));
+        await loginAndSaveServer({
+          type: ServerType.CORE,
+          baseUrl: serverUrl,
+          email: values.email,
+          password: values.password,
+        });
+        router.replace('/gallery');
+      } else {
+        if (!home) throw new Error(t('onboarding.errors.notBundled'));
+        await loginAndSaveHomeServer(values.email, values.password, home.baseUrl);
+        router.replace('/');
+      }
     },
     onError: (error) => {
       if (isServerDisabledError(error) && homeServer) homeServer.client.setServerDisabled(true);
@@ -37,7 +50,7 @@ export default function LoginScreen() {
   });
 
   if (home === undefined) return null;
-  if (home === null) return <Redirect href="/" />;
+  if (home === null && !isTv) return <Redirect href="/" />;
   const connectionFailed =
     Boolean(restoreError) ||
     Boolean(
@@ -46,7 +59,7 @@ export default function LoginScreen() {
       !homeServer.client.serverDisabled &&
       homeServer.client.status === ClientStatus.ERROR
     );
-  if (connectionFailed) {
+  if (!isTv && connectionFailed) {
     const retry = async () => {
       setIsRetrying(true);
       try {
@@ -75,6 +88,7 @@ export default function LoginScreen() {
       <FullScreenPageContent>
         {isServerDisabled && <Text.M>{t('onboarding.connectionError.disabledDescription')}</Text.M>}
         <OnboardingAuthForm
+          includeServerUrl={isTv}
           title={t(isServerDisabled ? 'onboarding.connectionError.disabledTitle' : 'onboarding.login.title')}
           submitLabel={t('onboarding.login.submit')}
           submitting={isPending}

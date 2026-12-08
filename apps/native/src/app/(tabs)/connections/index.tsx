@@ -11,7 +11,8 @@ import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import { Controller, useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
-import { Button, EmptyState, Input, Text, theme } from '@repo/shared/native';
+import { Button, EmptyState, Input, Text, outlineOffset, theme } from '@repo/shared/native';
+import { Platform } from 'react-native';
 import * as yup from 'yup';
 
 const providerMeta = {
@@ -57,17 +58,23 @@ const ProvidersGrid = styled.View`
   margin-top: ${theme.spacing[400]};
 `;
 
-const ProviderCard = styled.Pressable`
+const ProviderCard = styled.Pressable<{ $focused: boolean }>`
   flex: 1;
   min-width: 240px;
   flex-direction: row;
   gap: ${theme.spacing[400]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid
+    ${({ $focused }) => ($focused ? theme.colors.border.primary.default : theme.colors.border.default)};
   border-radius: ${theme.radius[300]};
+  background-color: ${({ $focused }) => ($focused ? theme.colors.surface.medium : 'transparent')};
   cursor: pointer;
   &:hover {
     background-color: ${theme.colors.surface.medium};
+  }
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.border.input.active};
+    ${outlineOffset('2px')}
   }
 `;
 
@@ -161,6 +168,9 @@ export default function ConnectionsPage() {
   const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null);
   const [isSavingCoreNas, setIsSavingCoreNas] = useState(false);
   const [busyServerId, setBusyServerId] = useState<string | null>(null);
+  const [focusedProvider, setFocusedProvider] = useState<Provider | null>(null);
+  const isTv = Platform.isTV;
+  const providerEntries: Provider[] = isTv ? ['coreNas'] : ['coreNas', 'googleDrive', 'dropbox'];
 
   const {
     control,
@@ -203,6 +213,7 @@ export default function ConnectionsPage() {
       );
       reset();
       setSelectedProvider(null);
+      if (isTv) router.replace('/gallery');
     } catch (error) {
       toast.error(tApiErr(t, error, 'connections.messages.failed'));
     } finally {
@@ -231,6 +242,7 @@ export default function ConnectionsPage() {
             <Input
               label={t('inputs.displayName')}
               placeholder={t('placeholders.displayName')}
+              autoFocus={isTv}
               value={field.value}
               onBlur={field.onBlur}
               onChangeText={field.onChange}
@@ -328,16 +340,21 @@ export default function ConnectionsPage() {
 
         {!selectedProvider ? (
           <ProvidersGrid>
-            {Object.entries(providerMeta).map(([provider, meta]) => (
+            {providerEntries.map((provider) => (
               <ProviderCard
                 key={provider}
-                onPress={() => setSelectedProvider(provider as Provider)}
+                onPress={() => setSelectedProvider(provider)}
+                onFocus={() => setFocusedProvider(provider)}
+                onBlur={() => setFocusedProvider(null)}
+                $focused={focusedProvider === provider}
                 accessibilityRole="button"
+                focusable
+                hasTVPreferredFocus={isTv && provider === 'coreNas'}
               >
-                <ProviderIcon>{meta.icon}</ProviderIcon>
+                <ProviderIcon>{providerMeta[provider].icon}</ProviderIcon>
                 <ProviderDetails>
-                  <Text.H3>{t(meta.titleKey)}</Text.H3>
-                  <Text.S color={theme.colors.text.secondary}>{t(meta.descriptionKey)}</Text.S>
+                  <Text.H3>{t(providerMeta[provider].titleKey)}</Text.H3>
+                  <Text.S color={theme.colors.text.secondary}>{t(providerMeta[provider].descriptionKey)}</Text.S>
                 </ProviderDetails>
               </ProviderCard>
             ))}
@@ -371,14 +388,16 @@ export default function ConnectionsPage() {
                 </ServerHeading>
                 <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
                 <ServerActions>
-                  <Button
-                    variant={signedOut ? undefined : 'secondary'}
-                    onPress={() =>
-                      router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })
-                    }
-                  >
-                    {t(signedOut ? 'connections.actions.relogin' : 'common.actions.details')}
-                  </Button>
+                  {!isTv || connectionStatus !== ConnectionStatus.ONLINE ? (
+                    <Button
+                      variant={signedOut ? undefined : 'secondary'}
+                      onPress={() =>
+                        router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })
+                      }
+                    >
+                      {t(signedOut ? 'connections.actions.relogin' : 'common.actions.details')}
+                    </Button>
+                  ) : null}
                   <Button
                     variant="destructive"
                     onPress={() => onRemoveCoreServer(server.id)}

@@ -8,7 +8,6 @@ import { useQuery } from '@tanstack/react-query';
 import { useEvent } from 'expo';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
-import * as Sharing from 'expo-sharing';
 import { VideoView, useVideoPlayer } from 'expo-video';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -379,6 +378,7 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
   const shareNative = async () => {
     setPending('share');
     try {
+      const Sharing = await import('expo-sharing');
       const available = await Sharing.isAvailableAsync();
       if (!available) {
         toast.error(t('viewer.openUnavailable'));
@@ -428,13 +428,13 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
         </DetailRow>
       </Details>
       <Actions>
-        {!media.local ? (
+        {!media.local && !Platform.isTV ? (
           <Button onPress={runDownload} loading={pending === 'download'} disabled={Boolean(pending)}>
             <Icon.Download size={18} color={colors.text.inverted} aria-hidden />
             {t('viewer.download')}
           </Button>
         ) : null}
-        {Platform.OS !== 'web' ? (
+        {Platform.OS !== 'web' && !Platform.isTV ? (
           <Button variant="secondary" onPress={shareNative} loading={pending === 'share'} disabled={Boolean(pending)}>
             <Icon.Share size={18} color={colors.text.default} aria-hidden />
             {t('viewer.openWithAction')}
@@ -805,7 +805,7 @@ function MediaViewerShell({
   const hasPrevious = index > 0;
   const hasNext = index < items.length - 1;
   const mobile = Platform.OS !== 'web' || width < theme.breakpointNumbers.sm;
-  const showSideNavigation = items.length > 1 && (!mobile || presentation === 'screen');
+  const showSideNavigation = items.length > 1 && (Platform.isTV || !mobile || presentation === 'screen');
   const title =
     media?.name ??
     (source.kind === 'device-media'
@@ -874,7 +874,13 @@ function MediaViewerShell({
               <Icon.Info size={18} color={colors.text.inverted} aria-hidden />
             </Button>
             {onClose ? (
-              <Button variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('viewer.close')}>
+              <Button
+                variant="tertiary"
+                size="small"
+                onPress={onClose}
+                accessibilityLabel={t('viewer.close')}
+                hasTVPreferredFocus={Platform.isTV}
+              >
                 <Icon.X size={18} color={colors.text.inverted} aria-hidden />
               </Button>
             ) : null}
@@ -888,7 +894,7 @@ function MediaViewerShell({
           index={index}
           onIndexChange={onIndexChange}
           onImagePress={toggleControls}
-          interactive={mobile && !infoOpen}
+          interactive={mobile && !Platform.isTV && !infoOpen}
           animated
           imageActive={media?.kind === 'image' && !infoOpen}
         />

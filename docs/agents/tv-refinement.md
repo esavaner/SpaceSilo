@@ -12,7 +12,7 @@
 > - [SPA-33 - Video playback with range streaming](https://linear.app/space-silo/issue/SPA-33/video-playback-with-range-streaming-and-video-thumbnails)
 > - [SPA-69 - Focus states and keyboard / D-pad navigation](https://linear.app/space-silo/issue/SPA-69/focus-states-and-keyboard-d-pad-navigation-for-all-interactive-components)
 > - [Server Connections project](https://linear.app/space-silo/project/server-connections-7d0c83aafeae)
-> - Current native package and configuration: [apps/native/package.json](../../apps/native/package.json), [apps/native/app.json](../../apps/native/app.json), and [apps/native/README.md](../../apps/native/README.md)
+> - Current native package and configuration: [apps/native/package.json](../../apps/native/package.json), [apps/native/app.config.js](../../apps/native/app.config.js), and [apps/native/README.md](../../apps/native/README.md)
 
 ## Product decision summary
 
