@@ -1,17 +1,36 @@
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
+import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slideshow';
+import { getSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
 import { Button, Icon, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useQuery } from '@tanstack/react-query';
-import { useEvent } from 'expo';
+import { useEvent, useEventListener } from 'expo';
 import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { ActivityIndicator, Modal, Platform, useWindowDimensions } from 'react-native';
+import {
+  ActivityIndicator,
+  BackHandler,
+  Modal,
+  Platform,
+  TVFocusGuideView,
+  useTVEventHandler,
+  useWindowDimensions,
+} from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -93,17 +112,23 @@ const ControlButtons = styled.View`
   gap: ${theme.spacing[200]};
 `;
 
-const SideControl = styled.View<{ $right?: boolean }>`
+const BottomControls = styled.View`
   position: absolute;
-  ${
-    Platform.OS === 'web'
-      ? `top: 50%; height: ${theme.spacing[1200]}; margin-top: -${theme.spacing[600]};`
-      : 'top: 0; bottom: 0;'
-  }
-  ${({ $right }) => ($right ? 'right: 0;' : 'left: 0;')}
+  right: 0;
+  bottom: 0;
   z-index: ${theme.zIndex.raised};
-  justify-content: center;
-  padding: 0 ${theme.spacing[400]};
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[200]};
+  padding: ${theme.spacing[400]};
+`;
+
+const TvContentFocusTarget = styled.View`
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
 `;
 
 const Centered = styled.View`
@@ -496,7 +521,17 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
   );
 }
 
-function PlaybackRenderer({ media, audio }: { media: ResolvedMedia; audio: boolean }) {
+function PlaybackRenderer({
+  media,
+  audio,
+  slideshowActive,
+  onPlaybackEnd,
+}: {
+  media: ResolvedMedia;
+  audio: boolean;
+  slideshowActive: boolean;
+  onPlaybackEnd: () => void;
+}) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const headers = media.getHeaders();
@@ -511,6 +546,15 @@ function PlaybackRenderer({ media, audio }: { media: ResolvedMedia; audio: boole
     }
   );
   const playback = useEvent(player, 'statusChange', { status: player.status });
+
+  useEventListener(player, 'playToEnd', () => {
+    if (slideshowActive) onPlaybackEnd();
+  });
+
+  useEffect(() => {
+    if (slideshowActive) player.play();
+    else player.pause();
+  }, [player, slideshowActive]);
 
   if (playback.status === 'error') {
     return (
@@ -602,7 +646,15 @@ function PdfRenderer({ media }: { media: ResolvedMedia }) {
 
 type ResolvedMediaResult = ReturnType<typeof useResolvedMedia>;
 
-function ViewerContent({ resolved }: { resolved: ResolvedMediaResult }) {
+function ViewerContent({
+  resolved,
+  slideshowActive,
+  onPlaybackEnd,
+}: {
+  resolved: ResolvedMediaResult;
+  slideshowActive: boolean;
+  onPlaybackEnd: () => void;
+}) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { data: media, isLoading, isError, refetch, server } = resolved;
@@ -637,9 +689,18 @@ function ViewerContent({ resolved }: { resolved: ResolvedMediaResult }) {
     case 'image':
       return <ImageRenderer media={media} />;
     case 'video':
-      return <PlaybackRenderer media={media} audio={false} />;
+      return (
+        <PlaybackRenderer
+          media={media}
+          audio={false}
+          slideshowActive={slideshowActive}
+          onPlaybackEnd={onPlaybackEnd}
+        />
+      );
     case 'audio':
-      return <PlaybackRenderer media={media} audio />;
+      return (
+        <PlaybackRenderer media={media} audio slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />
+      );
     case 'pdf':
       return <PdfRenderer media={media} />;
     case 'markdown':
@@ -655,9 +716,19 @@ function ViewerContent({ resolved }: { resolved: ResolvedMediaResult }) {
   }
 }
 
-function ViewerPage({ source }: { source: MediaViewerSource }) {
+function ViewerPage({
+  source,
+  slideshowActive,
+  onPlaybackEnd,
+}: {
+  source: MediaViewerSource;
+  slideshowActive: boolean;
+  onPlaybackEnd: () => void;
+}) {
   const resolved = useResolvedMedia(source);
-  return <ViewerContent resolved={resolved} />;
+  return (
+    <ViewerContent resolved={resolved} slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />
+  );
 }
 
 function ViewerPager({
@@ -668,6 +739,8 @@ function ViewerPager({
   interactive,
   animated,
   imageActive,
+  slideshowActive,
+  onPlaybackEnd,
 }: {
   items: MediaViewerSource[];
   index: number;
@@ -676,6 +749,8 @@ function ViewerPager({
   interactive: boolean;
   animated: boolean;
   imageActive: boolean;
+  slideshowActive: boolean;
+  onPlaybackEnd: () => void;
 }) {
   const { width } = useWindowDimensions();
   const position = useSharedValue(index);
@@ -765,7 +840,11 @@ function ViewerPager({
         if (!item) return null;
         return (
           <PagerPage key={mediaViewerSourceKey(item)} style={{ left: itemIndex * width, width }}>
-            <ViewerPage source={item} />
+            <ViewerPage
+              source={item}
+              slideshowActive={slideshowActive && itemIndex === index}
+              onPlaybackEnd={onPlaybackEnd}
+            />
           </PagerPage>
         );
       })}
@@ -781,17 +860,28 @@ function ViewerPager({
   );
 }
 
-function MediaViewerShell({
-  items,
-  index,
-  onIndexChange,
-  onClose,
-  presentation,
-}: Omit<MediaViewerProps, 'items' | 'index'> & {
-  items: MediaViewerSource[];
-  index: number;
-  presentation: 'screen' | 'modal';
-}) {
+type MediaViewerShellHandle = {
+  requestClose: () => void;
+};
+
+type TvRemoteEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
+
+function TvEventBridge({ onEvent }: { onEvent: (event: TvRemoteEvent) => void }) {
+  useTVEventHandler(onEvent);
+  return null;
+}
+
+const MediaViewerShell = forwardRef<
+  MediaViewerShellHandle,
+  Omit<MediaViewerProps, 'items' | 'index'> & {
+    items: MediaViewerSource[];
+    index: number;
+    presentation: 'screen' | 'modal';
+  }
+>(function MediaViewerShell(
+  { items, index, onIndexChange, onClose, presentation },
+  ref
+) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -801,11 +891,17 @@ function MediaViewerShell({
   const resolved = useResolvedMedia(source);
   const media = resolved.data;
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [controlsFocused, setControlsFocused] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
+  const [slideshowActive, setSlideshowActive] = useState(false);
+  const [slideshowDuration] = useState(getSlideshowDurationSeconds);
   const hasPrevious = index > 0;
   const hasNext = index < items.length - 1;
   const mobile = Platform.OS !== 'web' || width < theme.breakpointNumbers.sm;
-  const showSideNavigation = items.length > 1 && (Platform.isTV || !mobile || presentation === 'screen');
+  const slideshowAvailable = presentation === 'modal' && (Platform.isTV || (Platform.OS === 'web' && !mobile));
+  const navigationVisible = items.length > 1;
+  const canPrevious = hasPrevious || (slideshowActive && navigationVisible);
+  const canNext = hasNext || (slideshowActive && navigationVisible);
   const title =
     media?.name ??
     (source.kind === 'device-media'
@@ -813,12 +909,130 @@ function MediaViewerShell({
       : source.kind === 'file'
         ? source.fileUri.split('/').pop() || source.fileUri
         : t('viewer.title'));
-  const toggleControls = () => setControlsVisible((visible) => !visible);
+
+  const exitFullscreen = useCallback(() => {
+    if (Platform.OS !== 'web' || !document.fullscreenElement) return;
+    void document.exitFullscreen().catch((error) => console.error('Failed to exit viewer fullscreen', error));
+  }, []);
+
+  const stopSlideshow = useCallback(() => {
+    setSlideshowActive(false);
+    exitFullscreen();
+  }, [exitFullscreen]);
+
+  const startSlideshow = useCallback(() => {
+    if (!slideshowAvailable) return;
+    setSlideshowActive(true);
+    setControlsVisible(false);
+    setControlsFocused(false);
+    if (Platform.OS === 'web' && !document.fullscreenElement) {
+      void document.documentElement
+        .requestFullscreen()
+        .catch((error) => console.error('Failed to enter viewer fullscreen', error));
+    }
+  }, [slideshowAvailable]);
+
+  const closeViewer = useCallback(() => {
+    stopSlideshow();
+    onClose?.();
+  }, [onClose, stopSlideshow]);
+
+  const navigate = useCallback(
+    (direction: -1 | 1) => {
+      let nextIndex = index + direction;
+      if (slideshowActive && items.length > 1) {
+        nextIndex = (nextIndex + items.length) % items.length;
+      }
+      if (nextIndex < 0 || nextIndex >= items.length || nextIndex === index) return;
+      onIndexChange(nextIndex);
+    },
+    [index, items.length, onIndexChange, slideshowActive]
+  );
+
+  const advanceSlideshow = useCallback(() => {
+    if (!slideshowActive) return;
+    onIndexChange(getSlideshowAdvanceIndex(index, items.length));
+  }, [index, items.length, onIndexChange, slideshowActive]);
+
+  const handleEscapeOrBack = useCallback(() => {
+    if (infoOpen) {
+      setInfoOpen(false);
+      return true;
+    }
+    if ((Platform.OS === 'web' || Platform.isTV) && (!controlsVisible || slideshowActive)) {
+      setControlsVisible(true);
+      setControlsFocused(false);
+      stopSlideshow();
+      return true;
+    }
+    if (onClose) {
+      closeViewer();
+      return true;
+    }
+    return false;
+  }, [closeViewer, controlsVisible, infoOpen, onClose, slideshowActive, stopSlideshow]);
+
+  const toggleControls = useCallback(() => setControlsVisible((visible) => !visible), []);
+
+  const handleTvEvent = useCallback(
+    (event: TvRemoteEvent) => {
+      if (event.eventKeyAction === 1 || event.eventType === 'back') return;
+      if (!controlsVisible) setControlsVisible(true);
+
+      const action = getTvViewerAction(event.eventType, controlsFocused);
+      if (action === 'focus-controls') {
+        setControlsFocused(true);
+      } else if (action === 'focus-content') {
+        setControlsFocused(false);
+      } else if (action === 'previous') {
+        setControlsFocused(false);
+        if (canPrevious) navigate(-1);
+      } else if (action === 'next') {
+        setControlsFocused(false);
+        if (canNext) navigate(1);
+      }
+    },
+    [canNext, canPrevious, controlsFocused, controlsVisible, navigate]
+  );
+
+  useImperativeHandle(ref, () => ({
+    requestClose: () => {
+      handleEscapeOrBack();
+    },
+  }));
 
   useEffect(() => {
-    setControlsVisible(true);
     setInfoOpen(false);
   }, [currentKey]);
+
+  useEffect(() => {
+    if (!slideshowActive || !media || media.kind === 'video' || media.kind === 'audio') return;
+    const timer = setTimeout(advanceSlideshow, slideshowDuration * 1000);
+    return () => clearTimeout(timer);
+  }, [advanceSlideshow, currentKey, media, slideshowActive, slideshowDuration]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web' || !slideshowActive) return;
+    void activateKeepAwakeAsync('SpaceSiloSlideshow').catch((error) =>
+      console.error('Failed to keep the screen awake during slideshow', error)
+    );
+    return () => {
+      void deactivateKeepAwake('SpaceSiloSlideshow').catch((error) =>
+        console.error('Failed to release the slideshow keep-awake lock', error)
+      );
+    };
+  }, [slideshowActive]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const handleFullscreenChange = () => {
+      if (document.fullscreenElement) return;
+      setSlideshowActive(false);
+      setControlsVisible(true);
+    };
+    document.addEventListener('fullscreenchange', handleFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', handleFullscreenChange);
+  }, []);
 
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -826,29 +1040,91 @@ function MediaViewerShell({
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (infoOpen) {
-          setInfoOpen(false);
-        } else {
-          onClose?.();
-        }
+        handleEscapeOrBack();
         return;
       }
+      if (!controlsVisible) setControlsVisible(true);
       if (infoOpen) return;
-      if (event.key === 'ArrowLeft' && hasPrevious) {
+      if (event.key === 'ArrowLeft' && canPrevious) {
         event.preventDefault();
-        onIndexChange(index - 1);
-      } else if (event.key === 'ArrowRight' && hasNext) {
+        navigate(-1);
+      } else if (event.key === 'ArrowRight' && canNext) {
         event.preventDefault();
-        onIndexChange(index + 1);
+        navigate(1);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [hasNext, hasPrevious, index, infoOpen, onClose, onIndexChange]);
+  }, [canNext, canPrevious, controlsVisible, handleEscapeOrBack, infoOpen, navigate]);
 
-  return (
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', handleEscapeOrBack);
+    return () => subscription.remove();
+  }, [handleEscapeOrBack]);
+
+  const bottomControls =
+    controlsVisible && (navigationVisible || slideshowAvailable) ? (
+      <BottomControls
+        key={controlsFocused ? 'controls-focused' : 'controls-display'}
+        pointerEvents="box-none"
+        style={{
+          paddingBottom: insets.bottom + Number.parseFloat(theme.spacing[400]),
+          paddingRight: insets.right + Number.parseFloat(theme.spacing[400]),
+        }}
+      >
+        {navigationVisible ? (
+          <Button
+            variant="tertiary"
+            size="small"
+            style={[!canPrevious && { opacity: 0.5 }]}
+            disabled={!canPrevious}
+            focusable={Platform.isTV ? controlsFocused : undefined}
+            onPress={() => navigate(-1)}
+            accessibilityLabel={t('viewer.previous')}
+            hasTVPreferredFocus={Platform.isTV && controlsFocused && canPrevious}
+          >
+            <Icon.ChevronLeft size={24} color={colors.text.inverted} aria-hidden />
+          </Button>
+        ) : null}
+        {navigationVisible ? (
+          <Button
+            variant="tertiary"
+            size="small"
+            style={[!canNext && { opacity: 0.5 }]}
+            disabled={!canNext}
+            focusable={Platform.isTV ? controlsFocused : undefined}
+            onPress={() => navigate(1)}
+            accessibilityLabel={t('viewer.next')}
+            hasTVPreferredFocus={Platform.isTV && controlsFocused && !canPrevious && canNext}
+          >
+            <Icon.ChevronRight size={24} color={colors.text.inverted} aria-hidden />
+          </Button>
+        ) : null}
+        {slideshowAvailable ? (
+          <Button
+            variant="tertiary"
+            size="small"
+            focusable={Platform.isTV ? controlsFocused : undefined}
+            onPress={slideshowActive ? stopSlideshow : startSlideshow}
+            accessibilityLabel={t(slideshowActive ? 'viewer.pauseSlideshow' : 'viewer.playSlideshow')}
+            accessibilityState={{ selected: slideshowActive }}
+            hasTVPreferredFocus={Platform.isTV && controlsFocused && !canPrevious && !canNext}
+          >
+            {slideshowActive ? (
+              <Icon.Pause size={22} color={colors.text.inverted} aria-hidden />
+            ) : (
+              <Icon.Play size={22} color={colors.text.inverted} aria-hidden />
+            )}
+          </Button>
+        ) : null}
+      </BottomControls>
+    ) : null;
+
+  const content = (
     <Root>
+      {Platform.isTV ? <TvEventBridge onEvent={handleTvEvent} /> : null}
       {controlsVisible ? (
         <TopControls
           style={
@@ -863,28 +1139,32 @@ function MediaViewerShell({
               {index + 1} / {items.length}
             </Text.Caption>
           </NavigationLabel>
-          <ControlButtons>
-            <Button
-              variant="tertiary"
-              size="small"
-              onPress={() => setInfoOpen(true)}
-              accessibilityLabel={t('viewer.info')}
-              accessibilityState={{ expanded: infoOpen }}
-            >
-              <Icon.Info size={18} color={colors.text.inverted} aria-hidden />
-            </Button>
-            {onClose ? (
+          {!Platform.isTV ? (
+            <ControlButtons>
               <Button
                 variant="tertiary"
                 size="small"
-                onPress={onClose}
-                accessibilityLabel={t('viewer.close')}
-                hasTVPreferredFocus={Platform.isTV}
+                onPress={() => {
+                  stopSlideshow();
+                  setInfoOpen(true);
+                }}
+                accessibilityLabel={t('viewer.info')}
+                accessibilityState={{ expanded: infoOpen }}
               >
-                <Icon.X size={18} color={colors.text.inverted} aria-hidden />
+                <Icon.Info size={18} color={colors.text.inverted} aria-hidden />
               </Button>
-            ) : null}
-          </ControlButtons>
+              {onClose ? (
+                <Button
+                  variant="tertiary"
+                  size="small"
+                  onPress={closeViewer}
+                  accessibilityLabel={t('viewer.close')}
+                >
+                  <Icon.X size={18} color={colors.text.inverted} aria-hidden />
+                </Button>
+              ) : null}
+            </ControlButtons>
+          ) : null}
         </TopControls>
       ) : null}
 
@@ -897,38 +1177,36 @@ function MediaViewerShell({
           interactive={mobile && !Platform.isTV && !infoOpen}
           animated
           imageActive={media?.kind === 'image' && !infoOpen}
+          slideshowActive={slideshowActive}
+          onPlaybackEnd={advanceSlideshow}
         />
       </ViewerStage>
 
-      {controlsVisible && showSideNavigation ? (
-        <>
-          <SideControl pointerEvents="box-none">
-            <Button
-              variant="tertiary"
-              size="small"
-              style={[!hasPrevious && { opacity: 0.5 }]}
-              disabled={!hasPrevious}
-              onPress={() => onIndexChange(index - 1)}
-              accessibilityLabel={t('viewer.previous')}
-            >
-              <Icon.ChevronLeft size={24} color={colors.text.inverted} aria-hidden />
-            </Button>
-          </SideControl>
-
-          <SideControl $right pointerEvents="box-none">
-            <Button
-              variant="tertiary"
-              size="small"
-              style={[!hasNext && { opacity: 0.5 }]}
-              disabled={!hasNext}
-              onPress={() => onIndexChange(index + 1)}
-              accessibilityLabel={t('viewer.next')}
-            >
-              <Icon.ChevronRight size={24} color={colors.text.inverted} aria-hidden />
-            </Button>
-          </SideControl>
-        </>
-      ) : null}
+      {Platform.isTV ? (
+        <TVFocusGuideView
+          key={controlsFocused ? 'tv-controls' : 'tv-content'}
+          autoFocus
+          trapFocusUp
+          trapFocusDown
+          trapFocusLeft
+          trapFocusRight
+          pointerEvents="box-none"
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
+        >
+          {!controlsFocused ? (
+            <TvContentFocusTarget
+              focusable
+              hasTVPreferredFocus
+              accessible={false}
+              pointerEvents="none"
+              aria-hidden
+            />
+          ) : null}
+          {bottomControls}
+        </TVFocusGuideView>
+      ) : (
+        bottomControls
+      )}
 
       <SideDrawer
         open={infoOpen}
@@ -940,14 +1218,18 @@ function MediaViewerShell({
       />
     </Root>
   );
-}
+
+  return content;
+});
 
 export function MediaViewer({ items, index, onClose, onIndexChange, presentation = 'screen' }: MediaViewerProps) {
+  const shellRef = useRef<MediaViewerShellHandle>(null);
   const activeIndex = index !== null && index >= 0 && index < items.length ? index : null;
   if (activeIndex === null) return null;
 
   const content = (
     <MediaViewerShell
+      ref={shellRef}
       items={items}
       index={activeIndex}
       onIndexChange={onIndexChange}
@@ -957,7 +1239,13 @@ export function MediaViewer({ items, index, onClose, onIndexChange, presentation
   );
 
   return presentation === 'modal' ? (
-    <Modal visible transparent animationType="fade" statusBarTranslucent onRequestClose={onClose}>
+    <Modal
+      visible
+      transparent
+      animationType="fade"
+      statusBarTranslucent
+      onRequestClose={() => shellRef.current?.requestClose()}
+    >
       <GestureHandlerRootView style={{ flex: 1 }}>{content}</GestureHandlerRootView>
     </Modal>
   ) : (
