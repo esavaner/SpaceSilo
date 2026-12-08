@@ -122,15 +122,6 @@ const Controls = styled.View`
   padding-left: ${theme.spacing[400]};
 `;
 
-const SelectionSummary = styled.View`
-  flex: 1;
-  min-width: 0;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[100]};
-`;
-
 export type GalleryBrowserMode = 'gallery' | 'trash';
 
 type GroupBy = 'day' | 'week' | 'month' | 'year' | 'none';
@@ -1293,99 +1284,96 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
       {isSelectionMode ? (
         <Controls>
-          <SelectionSummary>
-            <Button
-              variant="tertiary"
-              size="small"
-              onPress={handleClearSelection}
-              accessibilityLabel={t('gallery.actions.clearSelection')}
-            >
-              <Icon.X size={18} color={colors.text.default} aria-hidden />
-            </Button>
-            <Text.S color={theme.colors.text.secondary}>
-              {t('gallery.selectionCount', { itemCount: selectionCount })}
-            </Text.S>
+          <Button
+            variant="tertiary"
+            size="small"
+            onPress={handleClearSelection}
+            accessibilityLabel={t('gallery.actions.clearSelection')}
+          >
+            <Icon.X size={18} color={colors.text.default} aria-hidden />
+          </Button>
+          <Text.S color={theme.colors.text.secondary}>
+            {t('gallery.selectionCount', { itemCount: selectionCount })}
+          </Text.S>
 
-            {isTrashMode ? (
-              <>
+          {isTrashMode ? (
+            <>
+              <Button
+                variant="secondary"
+                size="small"
+                onPress={() => void handleSelectedPhotoAction('restore')}
+                loading={pendingAction === 'restore'}
+                disabled={!canEditSelection || actionPending}
+              >
+                <Icon.Check
+                  size={18}
+                  color={!canEditSelection || actionPending ? colors.text.disabled : colors.text.default}
+                  aria-hidden
+                />
+                {t('gallery.actions.restoreSelected')}
+              </Button>
+              <Button
+                variant="destructive"
+                size="small"
+                onPress={() => void handleSelectedPhotoAction('delete-permanently')}
+                loading={pendingAction === 'delete-permanently'}
+                disabled={!canAdminSelection || actionPending}
+              >
+                <Icon.Trash
+                  size={18}
+                  color={!canAdminSelection || actionPending ? colors.text.disabled : colors.text.inverted}
+                  aria-hidden
+                />
+                {t('gallery.actions.deletePermanently')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                variant="secondary"
+                size="small"
+                onPress={handleOpenAddToAlbumModal}
+                disabled={!selectedGroup || !canEditSelection || actionPending}
+              >
+                <Icon.Folder
+                  size={18}
+                  color={
+                    !selectedGroup || !canEditSelection || actionPending ? colors.text.disabled : colors.text.default
+                  }
+                  aria-hidden
+                />
+                {t('gallery.actions.addToAlbum')}
+              </Button>
+              {currentAlbum && selectedPhotos.length > 0 ? (
                 <Button
                   variant="secondary"
                   size="small"
-                  onPress={() => void handleSelectedPhotoAction('restore')}
-                  loading={pendingAction === 'restore'}
-                  disabled={!canEditSelection || actionPending}
+                  onPress={() => void handleSelectedPhotoAction('remove-from-album')}
+                  disabled={!canRemoveFromAlbum || actionPending}
                 >
-                  <Icon.Check
+                  <Icon.FolderInput
                     size={18}
-                    color={!canEditSelection || actionPending ? colors.text.disabled : colors.text.default}
+                    color={!canRemoveFromAlbum || actionPending ? colors.text.disabled : colors.text.default}
                     aria-hidden
                   />
-                  {t('gallery.actions.restoreSelected')}
+                  {t('gallery.actions.removeFromAlbum')}
                 </Button>
-                <Button
-                  variant="destructive"
-                  size="small"
-                  onPress={() => void handleSelectedPhotoAction('delete-permanently')}
-                  loading={pendingAction === 'delete-permanently'}
-                  disabled={!canAdminSelection || actionPending}
-                >
-                  <Icon.Trash
-                    size={18}
-                    color={!canAdminSelection || actionPending ? colors.text.disabled : colors.text.inverted}
-                    aria-hidden
-                  />
-                  {t('gallery.actions.deletePermanently')}
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  onPress={handleOpenAddToAlbumModal}
-                  disabled={!selectedGroup || !canEditSelection || actionPending}
-                >
-                  <Icon.Folder
-                    size={18}
-                    color={
-                      !selectedGroup || !canEditSelection || actionPending ? colors.text.disabled : colors.text.default
-                    }
-                    aria-hidden
-                  />
-                  {t('gallery.actions.addToAlbum')}
-                </Button>
-                {currentAlbum && selectedPhotos.length > 0 ? (
-                  <Button
-                    variant="secondary"
-                    size="small"
-                    onPress={() => void handleSelectedPhotoAction('remove-from-album')}
-                    disabled={!canRemoveFromAlbum || actionPending}
-                  >
-                    <Icon.FolderInput
-                      size={18}
-                      color={!canRemoveFromAlbum || actionPending ? colors.text.disabled : colors.text.default}
-                      aria-hidden
-                    />
-                    {t('gallery.actions.removeFromAlbum')}
-                  </Button>
-                ) : null}
-                <Button
-                  variant="destructive"
-                  size="small"
-                  onPress={handleTrashSelected}
-                  disabled={!canTrashSelection || actionPending}
-                >
-                  <Icon.Trash
-                    size={18}
-                    color={!canTrashSelection || actionPending ? colors.text.disabled : colors.text.inverted}
-                    aria-hidden
-                  />
-                  {t('gallery.actions.trash')}
-                </Button>
-              </>
-            )}
-          </SelectionSummary>
-
+              ) : null}
+              <Button
+                variant="destructive"
+                size="small"
+                onPress={handleTrashSelected}
+                disabled={!canTrashSelection || actionPending}
+              >
+                <Icon.Trash
+                  size={18}
+                  color={!canTrashSelection || actionPending ? colors.text.disabled : colors.text.inverted}
+                  aria-hidden
+                />
+                {t('gallery.actions.trash')}
+              </Button>
+            </>
+          )}
           {!isTrashMode && (!selectedGroup || !canEditSelection) ? (
             <Text.S color={theme.colors.text.secondary}>{t('gallery.singleGroupRequired')}</Text.S>
           ) : null}

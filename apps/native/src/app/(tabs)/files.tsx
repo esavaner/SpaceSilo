@@ -47,12 +47,6 @@ const SearchResultDetails = styled.View`
   gap: ${theme.spacing[50]};
 `;
 
-const SelectionSummary = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[100]};
-`;
-
 export default function FilesPage() {
   const { t } = useTranslation();
   const { path } = useLocalSearchParams<{ path?: string }>();
@@ -171,7 +165,7 @@ export default function FilesPage() {
           onValueChange={(checked) => (checked ? handleSelectAll() : handleClearSelection())}
         />
         {hasSelectedItems ? (
-          <SelectionSummary>
+          <>
             <Text.S color={theme.colors.text.secondary}>
               {selectedItems.length} {t('common.nouns.items')}
             </Text.S>
@@ -193,7 +187,7 @@ export default function FilesPage() {
             >
               <Icon.Trash size={18} color={colors.text.danger} />
             </Button>
-          </SelectionSummary>
+          </>
         ) : (
           <Breadcrumb
             pathItems={currentPath.split(/\/|\\/)}

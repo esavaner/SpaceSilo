@@ -62,7 +62,7 @@ const DropdownOptionVisual = styled.Pressable<{
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[400]};
-  padding: ${theme.spacing[200]} ${theme.spacing[300]};
+  padding: ${theme.spacing[200]} ${theme.spacing[400]};
   border-radius: ${theme.radius[200]};
   background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
   opacity: ${({ $disabled }) => ($disabled ? 0.5 : 1)};
