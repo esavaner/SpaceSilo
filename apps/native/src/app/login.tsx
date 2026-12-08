@@ -1,4 +1,4 @@
-import { Redirect, useRouter } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@repo/shared/native/toast';
@@ -10,14 +10,12 @@ import { FullScreenPage, FullScreenPageContent } from '@/components/full-screen-
 import { Button, Text } from '@repo/shared/native';
 import { ApiError, ClientStatus, isServerDisabledError, ServerType } from '@/api/_client';
 import { useState } from 'react';
-import { Platform } from 'react-native';
 import { normalizeServerUrl } from '@/lib/server-url';
 
 export default function LoginScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const home = useBundledHome();
-  const isTv = Platform.isTV;
   const { loginAndSaveHomeServer, loginAndSaveServer, allServers, restoreError, retryRestore } = useServerContext();
   const [isRetrying, setIsRetrying] = useState(false);
   const homeServer =
@@ -25,7 +23,7 @@ export default function LoginScreen() {
   const isServerDisabled = Boolean(homeServer?.client.serverDisabled);
   const { mutateAsync, isPending } = useMutation({
     mutationFn: async (values: OnboardingFormValues) => {
-      if (isTv) {
+      if (home === null) {
         const serverUrl = normalizeServerUrl(values.serverUrl);
         if (!serverUrl) throw new Error(t('errors.serverUrlRequired'));
         await loginAndSaveServer({
@@ -50,7 +48,6 @@ export default function LoginScreen() {
   });
 
   if (home === undefined) return null;
-  if (home === null && !isTv) return <Redirect href="/" />;
   const connectionFailed =
     Boolean(restoreError) ||
     Boolean(
@@ -59,7 +56,7 @@ export default function LoginScreen() {
       !homeServer.client.serverDisabled &&
       homeServer.client.status === ClientStatus.ERROR
     );
-  if (!isTv && connectionFailed) {
+  if (home !== null && connectionFailed) {
     const retry = async () => {
       setIsRetrying(true);
       try {
@@ -88,7 +85,7 @@ export default function LoginScreen() {
       <FullScreenPageContent>
         {isServerDisabled && <Text.M>{t('onboarding.connectionError.disabledDescription')}</Text.M>}
         <OnboardingAuthForm
-          includeServerUrl={isTv}
+          includeServerUrl={home === null}
           title={t(isServerDisabled ? 'onboarding.connectionError.disabledTitle' : 'onboarding.login.title')}
           submitLabel={t('onboarding.login.submit')}
           submitting={isPending}
