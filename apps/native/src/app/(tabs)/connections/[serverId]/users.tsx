@@ -1,7 +1,6 @@
 import { tApiErr } from '@/i18n/translate';
 import { useValidators } from '@/hooks/useValidators';
-import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { BaseLayout, BaseLayoutHeading, BaseLayoutHeadingRow } from '@/components/base-layout';
+import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { yupResolver } from '@hookform/resolvers/yup';
 import {
   Avatar,
@@ -22,7 +21,6 @@ import {
 import { toast } from '@repo/shared/native/toast';
 import { type PersonalGroupDeleteAction, type UpdateUserRequest, type UserResponse } from '@repo/shared/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -36,10 +34,6 @@ type CreateUserForm = {
   password: string;
   role: ManagedRole;
 };
-
-const Header = styled.View`
-  gap: ${theme.spacing[200]};
-`;
 
 const Users = styled.View`
   gap: ${theme.spacing[300]};
@@ -428,46 +422,5 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
         </Users>
       )}
     </>
-  );
-}
-
-export default function ServerUsersPage() {
-  const { t } = useTranslation();
-  const { allServers } = useServerContext();
-  const { serverId } = useLocalSearchParams<{ serverId: string }>();
-  const server = allServers.find((item) => item.id === serverId);
-  const backToConnection = () =>
-    router.replace({ pathname: '/connections/[serverId]', params: { serverId: String(serverId) } });
-  const pageHeader = (title: string, subtitle?: string) => (
-    <Header>
-      <Button variant="tertiary" size="small" onPress={backToConnection}>
-        {t('connections.details.users.back')}
-      </Button>
-      <BaseLayoutHeadingRow>
-        <BaseLayoutHeading>
-          <Text.H1>{title}</Text.H1>
-          {subtitle && <Text.M color={theme.colors.text.secondary}>{subtitle}</Text.M>}
-        </BaseLayoutHeading>
-      </BaseLayoutHeadingRow>
-    </Header>
-  );
-
-  if (!server) {
-    return (
-      <BaseLayout header={pageHeader(t('connections.details.messages.Err.NotFound'))}>
-        <Text.S color={theme.colors.text.secondary}>{t('connections.details.messages.Err.NotFound')}</Text.S>
-      </BaseLayout>
-    );
-  }
-
-  return (
-    <BaseLayout
-      header={pageHeader(
-        t('connections.details.users.title'),
-        t('connections.details.users.serverDescription', { server: server.label })
-      )}
-    >
-      <ServerUsers server={server} />
-    </BaseLayout>
   );
 }
