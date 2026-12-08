@@ -159,6 +159,9 @@ importers:
       expo-image:
         specifier: ~57.0.5
         version: 57.0.5(expo@57.0.34)(react-native-tvos@0.86.3-0)(react-native-web@0.21.4(react-dom@19.2.3(react@19.2.3))(react@19.2.3))(react@19.2.3)
+      expo-keep-awake:
+        specifier: ~57.0.2
+        version: 57.0.2(expo@57.0.34)(react@19.2.3)
       expo-linking:
         specifier: ~57.0.13
         version: 57.0.14(expo@57.0.34)(react-native-tvos@0.86.3-0)(react@19.2.3)

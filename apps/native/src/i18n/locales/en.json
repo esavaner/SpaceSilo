@@ -400,6 +400,13 @@
         "pl": "Polski"
       }
     },
+    "viewer": {
+      "title": "Viewer",
+      "description": "These viewer preferences are saved on this device only.",
+      "duration": "Slideshow duration",
+      "seconds": "seconds",
+      "saveFailed": "Could not save the slideshow duration."
+    },
     "servers": {
       "title": "Server settings",
       "description": "Profile, account and sessions for each server.",
@@ -417,6 +424,8 @@
     "info": "Show details",
     "next": "Next file",
     "previous": "Previous file",
+    "playSlideshow": "Start slideshow",
+    "pauseSlideshow": "Stop slideshow",
     "loadingDetails": "Loading details...",
     "detailsUnavailable": "Details are unavailable.",
     "unavailable": "Viewer unavailable",
