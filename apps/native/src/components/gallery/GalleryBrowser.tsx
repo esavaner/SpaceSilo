@@ -119,7 +119,6 @@ const Controls = styled.View`
   flex-wrap: wrap;
   align-items: center;
   gap: ${theme.spacing[200]};
-  padding-left: ${theme.spacing[400]};
 `;
 
 export type GalleryBrowserMode = 'gallery' | 'trash';
