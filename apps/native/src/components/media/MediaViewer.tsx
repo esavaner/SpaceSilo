@@ -1,7 +1,7 @@
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
-import { getSlideshowAdvanceIndex } from '@/utils/viewer-slideshow';
+import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
 import { Button, Icon, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
@@ -27,6 +27,7 @@ import {
   BackHandler,
   Modal,
   Platform,
+  TVFocusGuideView,
   useTVEventHandler,
   useWindowDimensions,
 } from 'react-native';
@@ -120,6 +121,14 @@ const BottomControls = styled.View`
   align-items: center;
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[400]};
+`;
+
+const TvContentFocusTarget = styled.View`
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
 `;
 
 const Centered = styled.View`
@@ -538,10 +547,13 @@ function PlaybackRenderer({
   );
   const playback = useEvent(player, 'statusChange', { status: player.status });
 
-  useEventListener(player, 'playToEnd', onPlaybackEnd);
+  useEventListener(player, 'playToEnd', () => {
+    if (slideshowActive) onPlaybackEnd();
+  });
 
   useEffect(() => {
     if (slideshowActive) player.play();
+    else player.pause();
   }, [player, slideshowActive]);
 
   if (playback.status === 'error') {
@@ -852,6 +864,13 @@ type MediaViewerShellHandle = {
   requestClose: () => void;
 };
 
+type TvRemoteEvent = Parameters<Parameters<typeof useTVEventHandler>[0]>[0];
+
+function TvEventBridge({ onEvent }: { onEvent: (event: TvRemoteEvent) => void }) {
+  useTVEventHandler(onEvent);
+  return null;
+}
+
 const MediaViewerShell = forwardRef<
   MediaViewerShellHandle,
   Omit<MediaViewerProps, 'items' | 'index'> & {
@@ -872,6 +891,7 @@ const MediaViewerShell = forwardRef<
   const resolved = useResolvedMedia(source);
   const media = resolved.data;
   const [controlsVisible, setControlsVisible] = useState(true);
+  const [controlsFocused, setControlsFocused] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [slideshowActive, setSlideshowActive] = useState(false);
   const [slideshowDuration] = useState(getSlideshowDurationSeconds);
@@ -904,6 +924,7 @@ const MediaViewerShell = forwardRef<
     if (!slideshowAvailable) return;
     setSlideshowActive(true);
     setControlsVisible(false);
+    setControlsFocused(false);
     if (Platform.OS === 'web' && !document.fullscreenElement) {
       void document.documentElement
         .requestFullscreen()
@@ -940,6 +961,7 @@ const MediaViewerShell = forwardRef<
     }
     if ((Platform.OS === 'web' || Platform.isTV) && (!controlsVisible || slideshowActive)) {
       setControlsVisible(true);
+      setControlsFocused(false);
       stopSlideshow();
       return true;
     }
@@ -951,6 +973,27 @@ const MediaViewerShell = forwardRef<
   }, [closeViewer, controlsVisible, infoOpen, onClose, slideshowActive, stopSlideshow]);
 
   const toggleControls = useCallback(() => setControlsVisible((visible) => !visible), []);
+
+  const handleTvEvent = useCallback(
+    (event: TvRemoteEvent) => {
+      if (event.eventKeyAction === 1 || event.eventType === 'back') return;
+      if (!controlsVisible) setControlsVisible(true);
+
+      const action = getTvViewerAction(event.eventType, controlsFocused);
+      if (action === 'focus-controls') {
+        setControlsFocused(true);
+      } else if (action === 'focus-content') {
+        setControlsFocused(false);
+      } else if (action === 'previous') {
+        setControlsFocused(false);
+        if (canPrevious) navigate(-1);
+      } else if (action === 'next') {
+        setControlsFocused(false);
+        if (canNext) navigate(1);
+      }
+    },
+    [canNext, canPrevious, controlsFocused, controlsVisible, navigate]
+  );
 
   useImperativeHandle(ref, () => ({
     requestClose: () => {
@@ -1021,24 +1064,67 @@ const MediaViewerShell = forwardRef<
     return () => subscription.remove();
   }, [handleEscapeOrBack]);
 
-  useTVEventHandler((event) => {
-    if (!Platform.isTV || event.eventKeyAction === 1) return;
-    if (event.eventType === 'back') {
-      handleEscapeOrBack();
-      return;
-    }
-    if (!controlsVisible) setControlsVisible(true);
-    if (event.eventType === 'left' && canPrevious) {
-      navigate(-1);
-    } else if (event.eventType === 'right' && canNext) {
-      navigate(1);
-    } else if (controlsVisible && (event.eventType === 'up' || event.eventType === 'down')) {
-      setControlsVisible(false);
-    }
-  });
+  const bottomControls =
+    controlsVisible && (navigationVisible || slideshowAvailable) ? (
+      <BottomControls
+        key={controlsFocused ? 'controls-focused' : 'controls-display'}
+        pointerEvents="box-none"
+        style={{
+          paddingBottom: insets.bottom + Number.parseFloat(theme.spacing[400]),
+          paddingRight: insets.right + Number.parseFloat(theme.spacing[400]),
+        }}
+      >
+        {navigationVisible ? (
+          <Button
+            variant="tertiary"
+            size="small"
+            style={[!canPrevious && { opacity: 0.5 }]}
+            disabled={!canPrevious}
+            focusable={Platform.isTV ? controlsFocused : undefined}
+            onPress={() => navigate(-1)}
+            accessibilityLabel={t('viewer.previous')}
+            hasTVPreferredFocus={Platform.isTV && controlsFocused && canPrevious}
+          >
+            <Icon.ChevronLeft size={24} color={colors.text.inverted} aria-hidden />
+          </Button>
+        ) : null}
+        {navigationVisible ? (
+          <Button
+            variant="tertiary"
+            size="small"
+            style={[!canNext && { opacity: 0.5 }]}
+            disabled={!canNext}
+            focusable={Platform.isTV ? controlsFocused : undefined}
+            onPress={() => navigate(1)}
+            accessibilityLabel={t('viewer.next')}
+            hasTVPreferredFocus={Platform.isTV && controlsFocused && !canPrevious && canNext}
+          >
+            <Icon.ChevronRight size={24} color={colors.text.inverted} aria-hidden />
+          </Button>
+        ) : null}
+        {slideshowAvailable ? (
+          <Button
+            variant="tertiary"
+            size="small"
+            focusable={Platform.isTV ? controlsFocused : undefined}
+            onPress={slideshowActive ? stopSlideshow : startSlideshow}
+            accessibilityLabel={t(slideshowActive ? 'viewer.pauseSlideshow' : 'viewer.playSlideshow')}
+            accessibilityState={{ selected: slideshowActive }}
+            hasTVPreferredFocus={Platform.isTV && controlsFocused && !canPrevious && !canNext}
+          >
+            {slideshowActive ? (
+              <Icon.Pause size={22} color={colors.text.inverted} aria-hidden />
+            ) : (
+              <Icon.Play size={22} color={colors.text.inverted} aria-hidden />
+            )}
+          </Button>
+        ) : null}
+      </BottomControls>
+    ) : null;
 
-  return (
+  const content = (
     <Root>
+      {Platform.isTV ? <TvEventBridge onEvent={handleTvEvent} /> : null}
       {controlsVisible ? (
         <TopControls
           style={
@@ -1096,57 +1182,31 @@ const MediaViewerShell = forwardRef<
         />
       </ViewerStage>
 
-      {controlsVisible && (navigationVisible || slideshowAvailable) ? (
-        <BottomControls
+      {Platform.isTV ? (
+        <TVFocusGuideView
+          key={controlsFocused ? 'tv-controls' : 'tv-content'}
+          autoFocus
+          trapFocusUp
+          trapFocusDown
+          trapFocusLeft
+          trapFocusRight
           pointerEvents="box-none"
-          style={{
-            paddingBottom: insets.bottom + Number.parseFloat(theme.spacing[400]),
-            paddingRight: insets.right + Number.parseFloat(theme.spacing[400]),
-          }}
+          style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
         >
-          {navigationVisible ? (
-            <Button
-              variant="tertiary"
-              size="small"
-              style={[!canPrevious && { opacity: 0.5 }]}
-              disabled={!canPrevious}
-              onPress={() => navigate(-1)}
-              accessibilityLabel={t('viewer.previous')}
-              hasTVPreferredFocus={Platform.isTV && !slideshowAvailable}
-            >
-              <Icon.ChevronLeft size={24} color={colors.text.inverted} aria-hidden />
-            </Button>
+          {!controlsFocused ? (
+            <TvContentFocusTarget
+              focusable
+              hasTVPreferredFocus
+              accessible={false}
+              pointerEvents="none"
+              aria-hidden
+            />
           ) : null}
-          {navigationVisible ? (
-            <Button
-              variant="tertiary"
-              size="small"
-              style={[!canNext && { opacity: 0.5 }]}
-              disabled={!canNext}
-              onPress={() => navigate(1)}
-              accessibilityLabel={t('viewer.next')}
-            >
-              <Icon.ChevronRight size={24} color={colors.text.inverted} aria-hidden />
-            </Button>
-          ) : null}
-          {slideshowAvailable ? (
-            <Button
-              variant="tertiary"
-              size="small"
-              onPress={slideshowActive ? stopSlideshow : startSlideshow}
-              accessibilityLabel={t(slideshowActive ? 'viewer.pauseSlideshow' : 'viewer.playSlideshow')}
-              accessibilityState={{ selected: slideshowActive }}
-              hasTVPreferredFocus={Platform.isTV}
-            >
-              {slideshowActive ? (
-                <Icon.Pause size={22} color={colors.text.inverted} aria-hidden />
-              ) : (
-                <Icon.Play size={22} color={colors.text.inverted} aria-hidden />
-              )}
-            </Button>
-          ) : null}
-        </BottomControls>
-      ) : null}
+          {bottomControls}
+        </TVFocusGuideView>
+      ) : (
+        bottomControls
+      )}
 
       <SideDrawer
         open={infoOpen}
@@ -1158,6 +1218,8 @@ const MediaViewerShell = forwardRef<
       />
     </Root>
   );
+
+  return content;
 });
 
 export function MediaViewer({ items, index, onClose, onIndexChange, presentation = 'screen' }: MediaViewerProps) {

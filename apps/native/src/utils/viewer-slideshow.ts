@@ -12,3 +12,13 @@ export const getSlideshowAdvanceIndex = (index: number, itemCount: number) => {
   if (itemCount <= 0) return 0;
   return (index + 1) % itemCount;
 };
+
+export const getTvViewerAction = (eventType: string, controlsFocused: boolean) => {
+  if (eventType === 'up' || eventType === 'down') {
+    return controlsFocused ? 'focus-content' : 'focus-controls';
+  }
+  if (controlsFocused) return null;
+  if (eventType === 'left') return 'previous';
+  if (eventType === 'right') return 'next';
+  return 'focus-controls';
+};
