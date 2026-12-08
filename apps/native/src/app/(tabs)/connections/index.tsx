@@ -35,7 +35,6 @@ const providerMeta = {
 
 type Provider = keyof typeof providerMeta;
 type CoreNasForm = {
-  displayName: string;
   serverUrl: string;
   email: string;
   password: string;
@@ -180,14 +179,12 @@ export default function ConnectionsPage() {
   } = useForm<CoreNasForm>({
     resolver: yupResolver(
       yup.object({
-        displayName: validators.displayName,
         serverUrl: validators.serverUrl,
         email: validators.email,
         password: validators.password,
       })
     ),
     defaultValues: {
-      displayName: '',
       serverUrl: '',
       email: '',
       password: '',
@@ -202,7 +199,6 @@ export default function ConnectionsPage() {
         baseUrl: values.serverUrl,
         email: values.email,
         password: values.password,
-        label: values.displayName,
       });
 
       toast.success(
@@ -237,26 +233,12 @@ export default function ConnectionsPage() {
       <ProviderConfig>
         <Controller
           control={control}
-          name="displayName"
-          render={({ field }) => (
-            <Input
-              label={t('inputs.displayName')}
-              placeholder={t('placeholders.displayName')}
-              autoFocus={isTv}
-              value={field.value}
-              onBlur={field.onBlur}
-              onChangeText={field.onChange}
-              error={errors.displayName?.message}
-            />
-          )}
-        />
-        <Controller
-          control={control}
           name="serverUrl"
           render={({ field }) => (
             <Input
               label={t('inputs.serverUrl')}
               placeholder={t('placeholders.serverUrl')}
+              autoFocus={isTv}
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"

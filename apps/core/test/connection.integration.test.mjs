@@ -37,6 +37,14 @@ vi.mock('../../native/src/utils/storage', () => ({
 const savedServers = () => JSON.parse(stored.get('servers') ?? '[]');
 const refreshTokenStorageKey = (serverId) => `spacesilo-server-${serverId}-refresh-token`;
 const savedRefreshToken = (serverId) => stored.get(refreshTokenStorageKey(serverId));
+const serverNameForUrl = (url) => {
+  const hostname = new URL(url).hostname;
+  if (hostname.startsWith('first')) return 'First SpaceSilo';
+  if (hostname.startsWith('second')) return 'Second SpaceSilo';
+  return 'Home';
+};
+const serverStateResponse = (url, disabled = false) =>
+  Response.json({ disabled, serverName: serverNameForUrl(url) });
 
 const nativeRequire = createRequire(new URL('../../native/package.json', import.meta.url));
 const { createElement } = nativeRequire('react');
@@ -62,7 +70,6 @@ function serverContext() {
 const input = {
   type: ServerType.CORE,
   baseUrl: 'http://spacesilo.test',
-  label: 'Home',
   email: 'member@example.test',
   password: 'test-password',
 };
@@ -124,6 +131,7 @@ describe('server connections', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url) => {
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         if (!url.endsWith('/auth/refresh')) throw new Error(`Unexpected request: ${url}`);
         if (!available) {
           return Response.json(
@@ -171,7 +179,7 @@ describe('server connections', () => {
             { status: 503 }
           );
         }
-        if (url.endsWith('/server/state')) return Response.json({ disabled: false });
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         return Response.json({ id: 'owner-id' });
       })
     );
@@ -190,13 +198,13 @@ describe('server connections', () => {
     expect(client.serverDisabled).toBe(true);
     expect(getConnectionStatus(client.status, client.serverDisabled)).toBe(ConnectionStatus.DISABLED);
 
-    await expect(client.serverState.get()).resolves.toEqual({ disabled: false });
+    await expect(client.serverState.get()).resolves.toEqual({ disabled: false, serverName: 'Home' });
     expect(client.serverDisabled).toBe(false);
     expect(getConnectionStatus(client.status, client.serverDisabled)).toBe(ConnectionStatus.ONLINE);
   });
 
   it('reads and updates authoritative owner state without saving it', async () => {
-    let state = { disabled: true };
+    let state = { disabled: true, serverName: 'Home' };
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url, options) => {
@@ -208,7 +216,7 @@ describe('server connections', () => {
           });
         }
         if (url.endsWith('/server/state') && options?.method === 'PATCH') {
-          state = { disabled: JSON.parse(options.body).disabled };
+          state = { ...state, disabled: JSON.parse(options.body).disabled };
           return Response.json(state);
         }
         if (url.endsWith('/server/state')) return Response.json(state);
@@ -224,12 +232,21 @@ describe('server connections', () => {
     await client.waitForLogin();
 
     expect(client.serverDisabled).toBe(true);
-    await expect(client.serverState.get()).resolves.toEqual({ disabled: true });
-    await expect(client.serverState.update({ disabled: false })).resolves.toEqual({ disabled: false });
+    await expect(client.serverState.get()).resolves.toEqual({ disabled: true, serverName: 'Home' });
+    await expect(client.serverState.update({ disabled: false })).resolves.toEqual({
+      disabled: false,
+      serverName: 'Home',
+    });
     expect(client.serverDisabled).toBe(false);
-    await expect(client.serverState.update({ disabled: true })).resolves.toEqual({ disabled: true });
+    await expect(client.serverState.update({ disabled: true })).resolves.toEqual({
+      disabled: true,
+      serverName: 'Home',
+    });
     expect(client.serverDisabled).toBe(true);
-    await expect(client.serverState.update({ disabled: false })).resolves.toEqual({ disabled: false });
+    await expect(client.serverState.update({ disabled: false })).resolves.toEqual({
+      disabled: false,
+      serverName: 'Home',
+    });
     expect(client.serverDisabled).toBe(false);
   });
 
@@ -250,15 +267,16 @@ describe('server connections', () => {
       accessToken: 'setup-access',
       refreshToken: 'setup-refresh',
     };
-    const fetchMock = vi.fn(async () => Response.json({}, { status: 500 }));
+    const fetchMock = vi.fn(async (url) => serverStateResponse(url));
     vi.stubGlobal('fetch', fetchMock);
 
     const connection = await serverContext().adoptHomeAuthResponse(response, input.baseUrl);
 
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe(`${input.baseUrl}/api/server/state`);
     expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
     expect(connection.client.account).toEqual(response.user);
-    expect(savedServers()).toEqual([expect.objectContaining({ baseUrl: input.baseUrl })]);
+    expect(savedServers()).toEqual([expect.objectContaining({ baseUrl: input.baseUrl, label: 'Home' })]);
     expect(savedServers()[0]).not.toHaveProperty('refreshToken');
     expect(savedRefreshToken(connection.id)).toBe(response.refreshToken);
   });
@@ -278,6 +296,7 @@ describe('server connections', () => {
       accessToken: 'setup-access',
       refreshToken: 'setup-refresh',
     };
+    vi.stubGlobal('fetch', vi.fn(async (url) => serverStateResponse(url)));
 
     const connection = await serverContext().adoptHomeAuthResponse(response, 'http://spacesilo.test');
 
@@ -286,6 +305,7 @@ describe('server connections', () => {
     expect(savedServers()[0]).toMatchObject({
       id: existing.id,
       baseUrl: 'http://spacesilo.test',
+      label: 'Home',
     });
     expect(savedServers()[0]).not.toHaveProperty('refreshToken');
     expect(savedRefreshToken(existing.id)).toBe(response.refreshToken);
@@ -296,12 +316,12 @@ describe('server connections', () => {
       id: 'legacy-id',
       type: input.type,
       baseUrl: input.baseUrl,
-      label: input.label,
+      label: 'Home',
       disabled: true,
       refreshToken: 'legacy-refresh',
     };
     stored.set('servers', JSON.stringify([existing]));
-    vi.stubGlobal('fetch', vi.fn(async () => Response.json({}, { status: 500 })));
+    vi.stubGlobal('fetch', vi.fn(async (url) => serverStateResponse(url)));
 
     const connection = await serverContext().adoptHomeAuthResponse(
       {
@@ -316,6 +336,7 @@ describe('server connections', () => {
       expect.objectContaining({
         id: existing.id,
         hidden: true,
+        label: 'Home',
       }),
     ]);
     expect(savedServers()[0]).not.toHaveProperty('disabled');
@@ -324,6 +345,7 @@ describe('server connections', () => {
 
   it.each(['user', 'admin', 'owner'])('connects a %s without listing all users', async (role) => {
     const user = { id: 'member-id', email: input.email, role };
+    let serverName = 'Home';
     const fetchMock = vi.fn(async (url, options) => {
       if (url === `${input.baseUrl}/api/auth/login`) {
         return Response.json({ user, accessToken: 'access-token', refreshToken: 'refresh-token' });
@@ -337,33 +359,33 @@ describe('server connections', () => {
         return Response.json({ user, accessToken: 'new-access-token', refreshToken: 'new-refresh-token' });
       }
       if (url === `${input.baseUrl}/api/server/state`) {
-        return Response.json({ disabled: false });
+        return Response.json({ disabled: false, serverName });
       }
       return Response.json({ statusCode: 403, message: 'Forbidden' }, { status: 403 });
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const connection = await serverContext().loginAndSaveServer(input);
+    const connection = await serverContext().loginAndSaveServer({ ...input, label: 'Local alias' });
 
     expect(connection.client.status).toBe(ClientStatus.LOGGED_IN);
     expect(connection.client.account).toMatchObject(user);
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(
-      role === 'owner'
-        ? [
-            `${input.baseUrl}/api/auth/login`,
-            `${input.baseUrl}/api/server/state`,
-            `${input.baseUrl}/api/users/${user.id}`,
-          ]
-        : [`${input.baseUrl}/api/auth/login`, `${input.baseUrl}/api/users/${user.id}`]
-    );
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+      `${input.baseUrl}/api/auth/login`,
+      `${input.baseUrl}/api/server/state`,
+      `${input.baseUrl}/api/users/${user.id}`,
+    ]);
     const saved = JSON.parse(stored.get('servers') ?? '[]');
-    expect(saved).toEqual([expect.objectContaining({ id: connection.id, baseUrl: input.baseUrl })]);
+    expect(saved).toEqual([
+      expect.objectContaining({ id: connection.id, baseUrl: input.baseUrl, label: 'Home' }),
+    ]);
     expect(saved[0]).not.toHaveProperty('password');
     expect(saved[0]).not.toHaveProperty('accessToken');
     expect(saved[0]).not.toHaveProperty('refreshToken');
     expect(savedRefreshToken(connection.id)).toBe('refresh-token');
 
+    serverName = 'Renamed Home';
     expect(await connection.client.reconnect()).toBe(true);
+    expect(savedServers()[0].label).toBe('Renamed Home');
     expect(savedRefreshToken(connection.id)).toBe('new-refresh-token');
   });
 
@@ -396,7 +418,7 @@ describe('server connections', () => {
       id: 'existing-id',
       type: input.type,
       baseUrl: input.baseUrl,
-      label: input.label,
+      label: 'Home',
       disabled: false,
       refreshToken: 'previous-token',
     };
@@ -411,6 +433,7 @@ describe('server connections', () => {
             refreshToken: 'replacement-token',
           });
         }
+        if (url === `${input.baseUrl}/api/server/state`) return serverStateResponse(url);
         return Response.json({ statusCode: 503, message: 'Unavailable' }, { status: 503 });
       })
     );
@@ -430,6 +453,7 @@ describe('server connections', () => {
       if (url.endsWith('/auth/login')) {
         return Response.json({ user, accessToken: 'access-token', refreshToken: 'refresh-token' });
       }
+      if (url.endsWith('/server/state')) return serverStateResponse(url);
       if (url.endsWith(`/users/${user.id}`)) return Response.json(user);
       if (url.endsWith('/auth/refresh')) {
         await bothRequestsStarted;
@@ -466,13 +490,14 @@ describe('server connections', () => {
       if (url.endsWith('/auth/refresh')) {
         return Response.json({ user, accessToken: `${name}-new-access`, refreshToken: `${name}-new` });
       }
+      if (url.endsWith('/server/state')) return serverStateResponse(url);
       return Response.json(user);
     });
     vi.stubGlobal('fetch', fetchMock);
     const context = serverContext();
     const [first, second] = await Promise.all([
-      context.loginAndSaveServer({ ...input, baseUrl: 'http://first.test', label: 'First' }),
-      context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test', label: 'Second' }),
+      context.loginAndSaveServer({ ...input, baseUrl: 'http://first.test' }),
+      context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test' }),
     ]);
 
     await expect(Promise.all([first.client.reconnect(), second.client.reconnect()])).resolves.toEqual([true, true]);
@@ -504,6 +529,7 @@ describe('server connections', () => {
         await refreshReleased;
         return Response.json({ user, accessToken: 'old-refreshed-access', refreshToken: 'old-refreshed-token' });
       }
+      if (url.endsWith('/server/state')) return serverStateResponse(url);
       return Response.json(user);
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -568,6 +594,7 @@ describe('server connections', () => {
           await refreshReleased;
           return Response.json({ user, accessToken: 'refreshed-access', refreshToken: 'refreshed-token' });
         }
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         return Response.json(user);
       })
     );
@@ -597,6 +624,7 @@ describe('server connections', () => {
         if (url.endsWith('/auth/refresh')) {
           return Response.json({ user, accessToken: 'refreshed-access', refreshToken: 'refreshed-token' });
         }
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         return Response.json(user);
       })
     );
@@ -618,6 +646,7 @@ describe('server connections', () => {
         if (url.endsWith('/auth/login')) {
           return Response.json({ user, accessToken: 'access-token', refreshToken: 'refresh-token' });
         }
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         if (url.endsWith(`/users/${user.id}`)) return Response.json(user);
         if (url.endsWith('/auth/refresh')) {
           return available
@@ -650,13 +679,14 @@ describe('server connections', () => {
         if (url.endsWith('/auth/refresh') || url.endsWith('/groups')) {
           return Response.json({ statusCode: 401, message: 'api.auth.invalidRefreshToken' }, { status: 401 });
         }
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         return Response.json(user);
       })
     );
     const context = serverContext();
-    const firstInput = { ...input, baseUrl: 'http://first.test', label: 'First' };
+    const firstInput = { ...input, baseUrl: 'http://first.test' };
     const first = await context.loginAndSaveServer(firstInput);
-    const second = await context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test', label: 'Second' });
+    const second = await context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test' });
 
     await expect(first.client.groups.findUserGroups()).rejects.toMatchObject({ status: 401 });
     expect(first.client.status).toBe(ClientStatus.LOGGED_OUT);
@@ -689,6 +719,7 @@ describe('server connections', () => {
           expect(options.headers.Authorization).toBe('Bearer new-access');
           return new Response(null, { status: 204 });
         }
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         return Response.json(user);
       })
     );
@@ -724,7 +755,8 @@ describe('server connections', () => {
     const received = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (_url, options) => {
+      vi.fn(async (url, options) => {
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         const token = JSON.parse(options.body).refreshToken;
         received.push(token);
         if (token !== serverToken) {
@@ -796,6 +828,7 @@ describe('server connections', () => {
         if (url.endsWith('/auth/login')) {
           return Response.json({ user, accessToken: `${name}-access`, refreshToken: `${name}-refresh` });
         }
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         if (url.endsWith('/auth/logout')) {
           expect(options.headers.Authorization).toBe('Bearer first-access');
           return logoutStatus === 204
@@ -808,8 +841,8 @@ describe('server connections', () => {
       })
     );
     const context = serverContext();
-    const first = await context.loginAndSaveServer({ ...input, baseUrl: 'http://first.test', label: 'First' });
-    const second = await context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test', label: 'Second' });
+    const first = await context.loginAndSaveServer({ ...input, baseUrl: 'http://first.test' });
+    const second = await context.loginAndSaveServer({ ...input, baseUrl: 'http://second.test' });
 
     await expect(first.client.logout()).rejects.toMatchObject({ status: 503 });
     expect(savedRefreshToken(first.id)).toBe('first-refresh');
@@ -847,7 +880,8 @@ describe('server connections', () => {
     const user = { id: 'member-id', email: input.email, role: 'user' };
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (_url, options) => {
+      vi.fn(async (url, options) => {
+        if (url.endsWith('/server/state')) return serverStateResponse(url);
         const token = JSON.parse(options.body).refreshToken;
         received.push(token);
         if (token !== serverToken) {

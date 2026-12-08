@@ -202,6 +202,7 @@ beforeAll(async () => {
     email: 'server-owner@example.test',
     password: 'test-password',
     name: 'Server owner',
+    serverName: 'Test SpaceSilo',
   });
   expect(setupResponse.status).toBe(201);
   serverOwner = (await setupResponse.json()) as Account;
@@ -710,7 +711,7 @@ describe('backend permissions', () => {
 
     const initial = await request('/server/state');
     expect(initial.status).toBe(200);
-    expect(await initial.json()).toEqual({ disabled: false });
+    expect(await initial.json()).toEqual({ disabled: false, serverName: 'Test SpaceSilo' });
 
     const countsBefore = {
       users: await prisma.user.count(),
@@ -727,14 +728,14 @@ describe('backend permissions', () => {
 
     const disabling = await request('/server/state', serverOwner.accessToken, 'PATCH', { disabled: true });
     expect(disabling.status).toBe(200);
-    expect(await disabling.json()).toEqual({ disabled: true });
+    expect(await disabling.json()).toEqual({ disabled: true, serverName: 'Test SpaceSilo' });
 
     try {
       const publicState = await request('/server/state');
       expect(publicState.status).toBe(200);
       const stateBody = (await publicState.json()) as Record<string, unknown>;
-      expect(stateBody).toEqual({ disabled: true });
-      expect(Object.keys(stateBody)).toEqual(['disabled']);
+      expect(stateBody).toEqual({ disabled: true, serverName: 'Test SpaceSilo' });
+      expect(Object.keys(stateBody)).toEqual(['disabled', 'serverName']);
 
       for (const account of [serverAdmin, reader]) {
         const blocked = await request('/users/me', account.accessToken);
@@ -784,7 +785,7 @@ describe('backend permissions', () => {
     } finally {
       const restored = await request('/server/state', serverOwner.accessToken, 'PATCH', { disabled: false });
       expect(restored.status).toBe(200);
-      expect(await restored.json()).toEqual({ disabled: false });
+      expect(await restored.json()).toEqual({ disabled: false, serverName: 'Test SpaceSilo' });
     }
 
     for (const account of [serverAdmin, reader]) {

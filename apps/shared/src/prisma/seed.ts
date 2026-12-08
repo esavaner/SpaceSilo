@@ -55,8 +55,8 @@ async function main() {
 
   await prisma.instanceSettings.upsert({
     where: { id: 1 },
-    update: { state: 'configured', setupCompletedAt: new Date() },
-    create: { id: 1, state: 'configured', setupCompletedAt: new Date() },
+    update: { state: 'configured', serverName: 'SpaceSilo', setupCompletedAt: new Date() },
+    create: { id: 1, state: 'configured', serverName: 'SpaceSilo', setupCompletedAt: new Date() },
   });
 
   console.log(`Seeded dev user ${DEV_USER.email} with personal group ${DEV_USER.groupId}.`);

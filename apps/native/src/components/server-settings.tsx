@@ -25,6 +25,7 @@ const Actions = styled.View`
 `;
 
 type SettingsForm = {
+  serverName: string;
   maxUploadSizeMb: string;
 };
 
@@ -37,6 +38,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
     queryFn: () => server.client.settings.get(),
   });
   const schema = yup.object({
+    serverName: yup.string().trim().required(t('errors.serverNameRequired')),
     maxUploadSizeMb: yup
       .string()
       .required(t('connections.details.serverSettings.validation.required'))
@@ -59,16 +61,24 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
     formState: { errors },
   } = useForm<SettingsForm>({
     resolver: yupResolver(schema),
-    defaultValues: { maxUploadSizeMb: '' },
+    defaultValues: { serverName: '', maxUploadSizeMb: '' },
   });
 
   useEffect(() => {
-    if (data) reset({ maxUploadSizeMb: String(Math.max(1, Math.ceil(data.maxUploadSize / MEBIBYTE))) });
+    if (data) {
+      reset({
+        serverName: data.serverName.trim(),
+        maxUploadSizeMb: String(Math.max(1, Math.ceil(data.maxUploadSize / MEBIBYTE))),
+      });
+    }
   }, [data, reset]);
 
   const { mutate, isPending: isSaving } = useMutation({
     mutationFn: (values: SettingsForm) =>
-      server.client.settings.update({ maxUploadSize: Number(values.maxUploadSizeMb) * MEBIBYTE }),
+      server.client.settings.update({
+        maxUploadSize: Number(values.maxUploadSizeMb) * MEBIBYTE,
+        serverName: values.serverName.trim(),
+      }),
     onSuccess: (settings) => {
       queryClient.setQueryData(queryKey, settings);
       toast.success(t('connections.details.serverSettings.saved'));
@@ -86,6 +96,22 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
         <Text.S color={theme.colors.text.danger}>{t('connections.details.serverSettings.loadFailed')}</Text.S>
       ) : (
         <>
+          <Controller
+            control={control}
+            name="serverName"
+            render={({ field }) => (
+              <Input
+                label={t('inputs.serverName')}
+                placeholder={t('placeholders.serverName')}
+                value={field.value}
+                onChangeText={field.onChange}
+                onBlur={field.onBlur}
+                disabled={isPending || isSaving}
+                error={errors.serverName?.message}
+                onSubmitEditing={handleSubmit((values) => mutate(values))}
+              />
+            )}
+          />
           <Controller
             control={control}
             name="maxUploadSizeMb"

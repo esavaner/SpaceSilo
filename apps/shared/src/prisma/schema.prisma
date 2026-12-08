@@ -50,6 +50,7 @@ enum DeviceMediaReceiptState {
 model InstanceSettings {
   id               Int                @id @default(1)
   state            InstanceSetupState @default(unconfigured)
+  serverName       String             @default("SpaceSilo")
   disabled         Boolean            @default(false)
   maxUploadSize    BigInt             @default(10737418240)
   setupCompletedAt DateTime?
