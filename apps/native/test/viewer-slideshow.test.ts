@@ -20,11 +20,38 @@ describe('viewer slideshow', () => {
   });
 
   it('separates TV photo navigation from control focus navigation', () => {
-    expect(getTvViewerAction('left', false)).toBe('previous');
-    expect(getTvViewerAction('right', false)).toBe('next');
-    expect(getTvViewerAction('up', false)).toBe('focus-controls');
-    expect(getTvViewerAction('down', true)).toBe('focus-content');
-    expect(getTvViewerAction('left', true)).toBeNull();
-    expect(getTvViewerAction('select', false)).toBe('focus-controls');
+    expect(getTvViewerAction({ eventType: 'left' }, false, 'android')).toBe('previous');
+    expect(getTvViewerAction({ eventType: 'right' }, false, 'android')).toBe('next');
+    expect(getTvViewerAction({ eventType: 'up' }, false, 'android')).toBe('focus-controls');
+    expect(getTvViewerAction({ eventType: 'down' }, true, 'android')).toBe('focus-content');
+    expect(getTvViewerAction({ eventType: 'left' }, true, 'android')).toBeNull();
+    expect(getTvViewerAction({ eventType: 'select' }, false, 'android')).toBe('focus-controls');
+  });
+
+  it.each([
+    ['android', 1, 0],
+    ['ios', 0, 1],
+  ] as const)('handles each remote press once on %s', (platform, acceptedPhase, ignoredPhase) => {
+    for (const [eventType, action] of [
+      ['left', 'previous'],
+      ['right', 'next'],
+      ['up', 'focus-controls'],
+      ['down', 'focus-controls'],
+      ['select', 'focus-controls'],
+    ]) {
+      expect(getTvViewerAction({ eventType, eventKeyAction: acceptedPhase }, false, platform)).toBe(action);
+      expect(getTvViewerAction({ eventType, eventKeyAction: ignoredPhase }, false, platform)).toBeNull();
+    }
+    expect(
+      getTvViewerAction({ eventType: 'down', eventKeyAction: acceptedPhase }, true, platform)
+    ).toBe('focus-content');
+    expect(
+      getTvViewerAction({ eventType: 'right', eventKeyAction: acceptedPhase }, true, platform)
+    ).toBeNull();
+  });
+
+  it.each(['focus', 'blur', 'back', 'menu'])('does not change focus mode for %s notifications', (eventType) => {
+    expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, false, 'android')).toBeNull();
+    expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, true, 'android')).toBeNull();
   });
 });

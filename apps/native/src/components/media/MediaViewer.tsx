@@ -976,10 +976,10 @@ const MediaViewerShell = forwardRef<
 
   const handleTvEvent = useCallback(
     (event: TvRemoteEvent) => {
-      if (event.eventKeyAction === 1 || event.eventType === 'back') return;
+      const action = getTvViewerAction(event, controlsFocused, Platform.OS);
+      if (!action) return;
       if (!controlsVisible) setControlsVisible(true);
 
-      const action = getTvViewerAction(event.eventType, controlsFocused);
       if (action === 'focus-controls') {
         setControlsFocused(true);
       } else if (action === 'focus-content') {

@@ -13,12 +13,18 @@ export const getSlideshowAdvanceIndex = (index: number, itemCount: number) => {
   return (index + 1) % itemCount;
 };
 
-export const getTvViewerAction = (eventType: string, controlsFocused: boolean) => {
+export const getTvViewerAction = (
+  { eventType, eventKeyAction }: { eventType: string; eventKeyAction?: number },
+  controlsFocused: boolean,
+  platform: string
+) => {
+  // Android TV modals emit key-up events by default, unlike tvOS.
+  if (eventKeyAction === (platform === 'android' ? 0 : 1)) return null;
   if (eventType === 'up' || eventType === 'down') {
     return controlsFocused ? 'focus-content' : 'focus-controls';
   }
   if (controlsFocused) return null;
   if (eventType === 'left') return 'previous';
   if (eventType === 'right') return 'next';
-  return 'focus-controls';
+  return eventType === 'select' ? 'focus-controls' : null;
 };
