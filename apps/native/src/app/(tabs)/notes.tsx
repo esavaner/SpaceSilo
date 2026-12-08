@@ -16,6 +16,7 @@ import { Button, EmptyState, Icon, Input, Skeleton, Text, theme, useModal, useTh
 
 const SearchField = styled.View`
   flex: 1;
+  min-width: 200px;
 `;
 
 const NotesGrid = styled.View`

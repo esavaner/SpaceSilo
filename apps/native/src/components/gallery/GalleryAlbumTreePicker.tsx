@@ -207,7 +207,29 @@ const AlbumButton = styled(Button)`
 
 const AlbumDetails = styled.View`
   flex: 1;
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[200]};
   min-width: 0;
+`;
+
+const AlbumName = styled(Text.M)`
+  flex: 1;
+  min-width: 0;
+`;
+
+const AlbumCounts = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[100]};
+  margin-left: auto;
+  flex-shrink: 0;
+`;
+
+const AlbumCount = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[100]};
 `;
 
 const StateText = styled(Text.S)`
@@ -232,11 +254,6 @@ export const GalleryAlbumTreePicker = ({
   const selectionMode = value !== undefined;
   const disabledIds = getAlbumAndDescendantIds(albums, disabledAlbumIds);
   const albumRows = buildAlbumRows(albums, excludedAlbumIds);
-  const nameCounts = new Map<string, number>();
-
-  for (const { album } of albumRows) {
-    nameCounts.set(album.name, (nameCounts.get(album.name) ?? 0) + 1);
-  }
 
   const formatCount = (count: number, label: 'album' | 'photo') => {
     const nounKey = label === 'album' ? 'albums' : 'photos';
@@ -244,8 +261,8 @@ export const GalleryAlbumTreePicker = ({
   };
 
   const describeAlbum = (album: AlbumResponse) => {
-    const subalbumCount = album.subalbumCount ?? album.subalbumIds?.length;
-    const photoCount = album.photoCount ?? album.photoIds?.length;
+    const subalbumCount = album.subalbumCount ?? album.subalbumIds?.length ?? 0;
+    const photoCount = album.photoCount ?? album.photoIds?.length ?? 0;
     const description = [
       subalbumCount && formatCount(subalbumCount, 'album'),
       photoCount && formatCount(photoCount, 'photo'),
@@ -253,7 +270,7 @@ export const GalleryAlbumTreePicker = ({
       .filter(Boolean)
       .join(' / ');
 
-    return description || t('gallery.albumModal.emptyAlbum');
+    return { description: description || '', subalbumCount, photoCount };
   };
 
   const listMaxHeight = Math.max(0, maxHeight);
@@ -348,17 +365,13 @@ export const GalleryAlbumTreePicker = ({
                   ? colors.text.disabled
                   : colors.text.default;
             const fullPath = [...ancestors, album].map((ancestor) => ancestor.name).join(' / ');
-            const duplicateName = (nameCounts.get(album.name) ?? 0) > 1;
-            const needsAncestorPath = duplicateName || depth >= MAX_VISIBLE_DEPTH;
-            const ancestorPath = ancestors.map((ancestor) => ancestor.name).join(' / ');
-            const locationDescription = needsAncestorPath
-              ? [ancestorPath || album.groupName, duplicateName ? `#${album.id.slice(0, 8)}` : null]
-                  .filter(Boolean)
-                  .join(' · ')
-              : null;
-            const description = locationDescription
-              ? `${locationDescription} · ${describeAlbum(album)}`
-              : describeAlbum(album);
+            const { description, subalbumCount, photoCount } = describeAlbum(album);
+            const descriptionColor =
+              selected && !unavailable
+                ? colors.text.inverted
+                : unavailable
+                  ? colors.text.disabled
+                  : colors.text.secondary;
             const accessibilityLabel = [accessibilityContext, fullPath, description].filter(Boolean).join('. ');
             const visibleDepth = Math.min(depth, MAX_VISIBLE_DEPTH);
 
@@ -405,7 +418,7 @@ export const GalleryAlbumTreePicker = ({
                 >
                   <Icon.Folder color={iconColor} size={18} />
                   <AlbumDetails>
-                    <Text.M
+                    <AlbumName
                       color={
                         selected && !unavailable
                           ? colors.text.inverted
@@ -416,19 +429,24 @@ export const GalleryAlbumTreePicker = ({
                       numberOfLines={1}
                     >
                       {album.name}
-                    </Text.M>
-                    <Text.Caption
-                      color={
-                        selected && !unavailable
-                          ? colors.text.inverted
-                          : unavailable
-                            ? colors.text.disabled
-                            : colors.text.secondary
-                      }
-                      numberOfLines={2}
-                    >
-                      {description}
-                    </Text.Caption>
+                    </AlbumName>
+                    {subalbumCount > 0 || photoCount > 0 ? (
+                      <AlbumCounts>
+                        {subalbumCount > 0 && (
+                          <AlbumCount>
+                            <Icon.Folder color={descriptionColor} size={14} aria-hidden />
+                            <Text.Caption color={descriptionColor}>{subalbumCount}</Text.Caption>
+                          </AlbumCount>
+                        )}
+                        {subalbumCount > 0 && photoCount > 0 && <Text.Caption color={descriptionColor}>/</Text.Caption>}
+                        {photoCount > 0 && (
+                          <AlbumCount>
+                            <Icon.FileText color={descriptionColor} size={14} aria-hidden />
+                            <Text.Caption color={descriptionColor}>{photoCount}</Text.Caption>
+                          </AlbumCount>
+                        )}
+                      </AlbumCounts>
+                    ) : null}
                   </AlbumDetails>
                   {selected ? <Icon.Check color={iconColor} size={18} /> : null}
                 </AlbumButton>
