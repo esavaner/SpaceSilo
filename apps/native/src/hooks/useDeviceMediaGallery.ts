@@ -99,7 +99,7 @@ export type DeviceMediaGalleryState = {
 };
 
 export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
-  const capability = resolveDeviceMediaCapability(Platform.OS, Constants.appOwnership);
+  const capability = resolveDeviceMediaCapability(Platform.OS, Constants.appOwnership, Platform.isTV);
   const [permission, setPermission] = useState<DeviceMediaPermissionState | null>(null);
   const [items, setItems] = useState<DeviceMediaItem[]>([]);
   const [statuses, setStatuses] = useState<Record<string, DeviceMediaStatus>>({});

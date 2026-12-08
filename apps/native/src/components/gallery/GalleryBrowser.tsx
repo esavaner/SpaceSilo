@@ -42,9 +42,10 @@ import { Button, Icon, Select, Text, theme, useModal, useThemeColors } from '@re
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
-import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, type ChangeEvent, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  BackHandler,
   Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
@@ -53,18 +54,28 @@ import {
   useWindowDimensions,
 } from 'react-native';
 import styled from 'styled-components/native';
-import { MediaViewer } from '@/components/media/MediaViewer';
 import { type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { useIsFocused } from 'expo-router';
 
-const AlbumSearchResult = styled.Pressable`
+const MediaViewer = lazy(() =>
+  import('@/components/media/MediaViewer').then((module) => ({ default: module.MediaViewer }))
+);
+
+const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
+  border-width: ${theme.borderWeight[25]};
+  border-color: ${({ $focused }) => ($focused ? theme.colors.border.primary.default : 'transparent')};
+  background-color: ${({ $focused }) => ($focused ? theme.colors.surface.stronger : 'transparent')};
   &:hover,
   &:active {
     background-color: ${theme.colors.surface.stronger};
+  }
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.border.input.active};
+    outline-offset: -2px;
   }
 `;
 
@@ -263,9 +274,12 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const [albumPath, setAlbumPath] = useState<AlbumPathEntry[]>([]);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null);
   const [selectedItemMap, setSelectedItemMap] = useState<Record<string, GalleryItem>>({});
+  const [lastFocusedItemKey, setLastFocusedItemKey] = useState<string | null>(null);
+  const [focusedAlbumSearchKey, setFocusedAlbumSearchKey] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [showDeviceMedia, setShowDeviceMedia] = useState(false);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState(defaultServer?.id ?? filteredServers[0]?.id ?? '');
+  const isTv = Platform.isTV;
   const {
     groups,
     groupErrors,
@@ -279,6 +293,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const deviceMedia = useDeviceMediaGallery({
     enabled:
       isFocused &&
+      !isTv &&
       Platform.OS !== 'web' &&
       !isTrashMode &&
       !currentAlbum &&
@@ -286,6 +301,17 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       viewMode !== 'albums-only',
     server: deviceMediaServer,
   });
+
+  useEffect(() => {
+    if (!isTv) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selectedPhotoIndex !== null || albumPath.length === 0) return false;
+      setAlbumPath((current) => current.slice(0, -1));
+      return true;
+    });
+    return () => subscription.remove();
+  }, [albumPath.length, isTv, selectedPhotoIndex]);
+
   const appLanguage = resolveAppLanguage(i18n.language);
   const dateLocale = appLanguage === 'pl' ? pl : enUS;
   const formatPhotoCount = (count: number) => t('common.counts.photo', { count });
@@ -510,7 +536,12 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     return server ? hydrateGalleryItem(item, server, server.client.getAuthHeaders()) : [];
   });
   const showDeviceItems =
-    showDeviceMedia && !isTrashMode && !currentAlbum && effectiveViewMode !== 'albums-only' && Platform.OS !== 'web';
+    !isTv &&
+    showDeviceMedia &&
+    !isTrashMode &&
+    !currentAlbum &&
+    effectiveViewMode !== 'albums-only' &&
+    Platform.OS !== 'web';
   const deviceGalleryItems = showDeviceItems
     ? deviceMedia.items.map((item) =>
         hydrateDeviceGalleryItem(
@@ -642,7 +673,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   });
 
   const handleToggleItemSelection = (item: GalleryItem) => {
-    if (item.type === 'device-photo') return;
+    if (isTv || item.type === 'device-photo') return;
     const key = `${item.serverId}:${item.id}`;
     setSelectedItemMap((current) => {
       if (current[key]) {
@@ -799,17 +830,27 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       const group = groups.find((candidate) => candidate.serverId === album.serverId && candidate.id === album.groupId);
       return !group || isGroupIncluded(group);
     })
-    .map((album) => (
-      <AlbumSearchResult key={`${album.serverId}:${album.id}`} onPress={() => handleSearchAlbumSelect(album)}>
-        <Icon.Folder color={colors.text.brand} size={18} aria-hidden />
-        <AlbumSearchDetails>
-          <Text numberOfLines={1}>{album.name}</Text>
-          <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
-            {album.path.map((pathItem) => pathItem.name).join(' / ')}
-          </Text.Caption>
-        </AlbumSearchDetails>
-      </AlbumSearchResult>
-    ));
+    .map((album) => {
+      const key = `${album.serverId}:${album.id}`;
+      return (
+        <AlbumSearchResult
+          key={key}
+          $focused={focusedAlbumSearchKey === key}
+          onPress={() => handleSearchAlbumSelect(album)}
+          onFocus={() => setFocusedAlbumSearchKey(key)}
+          onBlur={() => setFocusedAlbumSearchKey(null)}
+          focusable
+        >
+          <Icon.Folder color={colors.text.brand} size={18} aria-hidden />
+          <AlbumSearchDetails>
+            <Text numberOfLines={1}>{album.name}</Text>
+            <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
+              {album.path.map((pathItem) => pathItem.name).join(' / ')}
+            </Text.Caption>
+          </AlbumSearchDetails>
+        </AlbumSearchResult>
+      );
+    });
 
   const runServerTasks = async ({
     action,
@@ -1203,6 +1244,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const header = (
     <GalleryBrowserHeader
       isTrashMode={isTrashMode}
+      readOnly={isTv}
       title={isTrashMode ? t('navigation.trash') : currentAlbum ? currentAlbum.name : t('navigation.gallery')}
       breadcrumbItems={albumBreadcrumbItems}
       albumSearch={
@@ -1233,14 +1275,14 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         emptyLabel: t('gallery.groupFilter.empty'),
         onToggleIncluded: handleToggleIncludedGroup,
       }}
-      canUpload={servers.length > 0}
-      canCreateAlbum={canCreateAlbum && (!isSelectionMode || (Boolean(selectedGroup) && canEditSelection))}
-      canDeleteAlbum={canEditAlbum}
-      canEditAlbum={canEditAlbum}
-      canRestoreAll={includedWritableGroups.length > 0}
-      canDeleteAll={includedAdminGroups.length > 0}
+      canUpload={!isTv && servers.length > 0}
+      canCreateAlbum={!isTv && canCreateAlbum && (!isSelectionMode || (Boolean(selectedGroup) && canEditSelection))}
+      canDeleteAlbum={!isTv && canEditAlbum}
+      canEditAlbum={!isTv && canEditAlbum}
+      canRestoreAll={!isTv && includedWritableGroups.length > 0}
+      canDeleteAll={!isTv && includedAdminGroups.length > 0}
       showAllTrashActions={!isSelectionMode}
-      showDeviceMediaToggle={Platform.OS !== 'web' && !isTrashMode && !currentAlbum}
+      showDeviceMediaToggle={!isTv && Platform.OS !== 'web' && !isTrashMode && !currentAlbum}
       showDeviceMedia={showDeviceMedia}
       onShowDeviceMediaChange={(show) => {
         setShowDeviceMedia(show);
@@ -1557,6 +1599,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         onSelectPhoto={setSelectedPhotoIndex}
         onToggleItemSelection={handleToggleItemSelection}
         onScrollToOffset={handleScrollToOffset}
+        onItemFocus={setLastFocusedItemKey}
+        preferredItemKey={selectedPhotoIndex === null ? lastFocusedItemKey : null}
       />
 
       {!isPending && hasMorePhotos && !isLoadingMore ? (
@@ -1570,13 +1614,17 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         </Text>
       ) : null}
 
-      <MediaViewer
-        presentation="modal"
-        items={viewerItems}
-        index={selectedPhotoIndex}
-        onClose={() => setSelectedPhotoIndex(null)}
-        onIndexChange={setSelectedPhotoIndex}
-      />
+      {selectedPhotoIndex !== null ? (
+        <Suspense fallback={null}>
+          <MediaViewer
+            presentation="modal"
+            items={viewerItems}
+            index={selectedPhotoIndex}
+            onClose={() => setSelectedPhotoIndex(null)}
+            onIndexChange={setSelectedPhotoIndex}
+          />
+        </Suspense>
+      ) : null}
     </BaseLayout>
   );
 }

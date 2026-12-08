@@ -9,8 +9,12 @@ export type DeviceMediaPermissionInput = {
 export type DeviceMediaPermissionMode = 'ready' | 'limited' | 'request' | 'settings';
 export type DeviceMediaCapability = 'available' | 'expo-go' | 'unsupported';
 
-export const resolveDeviceMediaCapability = (platform: string, appOwnership: string | null): DeviceMediaCapability => {
-  if (platform !== 'ios' && platform !== 'android') {
+export const resolveDeviceMediaCapability = (
+  platform: string,
+  appOwnership: string | null,
+  isTv = false
+): DeviceMediaCapability => {
+  if (isTv || (platform !== 'ios' && platform !== 'android')) {
     return 'unsupported';
   }
   return appOwnership === 'expo' ? 'expo-go' : 'available';

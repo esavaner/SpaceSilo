@@ -12,6 +12,20 @@ export const routes = {
   connections: 'connections',
 } as const;
 
+export const tvRoutes = [routes.gallery, routes.connections, routes.settings] as const;
+
+export type AppRoute = (typeof routes)[keyof typeof routes];
+
+export const routeHref = (route: AppRoute) => (route === routes.index ? '/' : (`/${route}` as const));
+
+export const visibleRoutes = (tv: boolean): readonly AppRoute[] => (tv ? tvRoutes : Object.values(routes));
+
+export const isTvRoute = (pathname: string) =>
+  tvRoutes.some((route) => {
+    const href = routeHref(route);
+    return pathname === href || pathname.startsWith(`${href}/`);
+  });
+
 export const routeLabels: Record<keyof typeof routes, string> = {
   [routes.index]: 'navigation.dashboard',
   [routes.gallery]: 'navigation.gallery',

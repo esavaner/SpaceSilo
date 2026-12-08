@@ -1,15 +1,4 @@
-import {
-  MediaType,
-  SortBy,
-  addListener,
-  getAssetInfoAsync,
-  getAssetsAsync,
-  getPermissionsAsync,
-  presentPermissionsPickerAsync,
-  requestPermissionsAsync,
-  type Asset as LibraryAsset,
-  type PermissionResponse,
-} from 'expo-media-library/legacy';
+import type { Asset as LibraryAsset, PermissionResponse } from 'expo-media-library/legacy';
 import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -19,6 +8,11 @@ export const DEVICE_MEDIA_HASH_CHUNK_SIZE = 1024 * 1024;
 
 const HASH_CACHE_DIRECTORY = 'SpaceSilo';
 const HASH_CACHE_FILENAME = 'device-media-hash-cache-v1.json';
+type DeviceMediaLibrary = typeof import('expo-media-library/legacy');
+
+let deviceMediaLibraryPromise: Promise<DeviceMediaLibrary> | undefined;
+
+const loadDeviceMediaLibrary = () => (deviceMediaLibraryPromise ??= import('expo-media-library/legacy'));
 
 export type DeviceMediaPermissionStatus = 'granted' | 'limited' | 'denied' | 'undetermined';
 
@@ -146,7 +140,7 @@ const emptyHashCache = (): DeviceMediaHashCache => ({
 });
 
 function isSupportedDevicePlatform(): boolean {
-  return Platform.OS === 'ios' || Platform.OS === 'android';
+  return !Platform.isTV && (Platform.OS === 'ios' || Platform.OS === 'android');
 }
 
 function getDevicePlatform(): DeviceMediaPlatform {
@@ -194,6 +188,7 @@ export async function readDeviceMediaPermission(): Promise<DeviceMediaPermission
     return deniedPermission();
   }
 
+  const { getPermissionsAsync } = await loadDeviceMediaLibrary();
   const permission = await getPermissionsAsync(false, ['photo', 'video']);
   return normalizePermission(permission);
 }
@@ -203,6 +198,7 @@ export async function requestDeviceMediaPermission(): Promise<DeviceMediaPermiss
     return deniedPermission();
   }
 
+  const { requestPermissionsAsync } = await loadDeviceMediaLibrary();
   const permission = await requestPermissionsAsync(false, ['photo', 'video']);
   return normalizePermission(permission);
 }
@@ -218,6 +214,7 @@ export async function openLimitedDeviceMediaPicker(): Promise<DeviceMediaPermiss
   }
 
   try {
+    const { presentPermissionsPickerAsync } = await loadDeviceMediaLibrary();
     await presentPermissionsPickerAsync(['photo', 'video']);
   } catch {
     return readDeviceMediaPermission();
@@ -231,17 +228,28 @@ export function subscribeDeviceMediaLibrary(listener: (signal: DeviceMediaLibrar
     return () => {};
   }
 
-  const subscription = addListener((event) => {
-    listener({
-      hasIncrementalChanges: event.hasIncrementalChanges,
-      requiresPermissionRefresh: !event.hasIncrementalChanges,
-      insertedAssetIds: (event.insertedAssets ?? []).map((asset) => asset.id),
-      deletedAssetIds: (event.deletedAssets ?? []).map((asset) => asset.id),
-      updatedAssetIds: (event.updatedAssets ?? []).map((asset) => asset.id),
-    });
-  });
+  let canceled = false;
+  let remove: (() => void) | undefined;
+  void loadDeviceMediaLibrary()
+    .then(({ addListener }) => {
+      if (canceled) return;
+      const subscription = addListener((event) => {
+        listener({
+          hasIncrementalChanges: event.hasIncrementalChanges,
+          requiresPermissionRefresh: !event.hasIncrementalChanges,
+          insertedAssetIds: (event.insertedAssets ?? []).map((asset) => asset.id),
+          deletedAssetIds: (event.deletedAssets ?? []).map((asset) => asset.id),
+          updatedAssetIds: (event.updatedAssets ?? []).map((asset) => asset.id),
+        });
+      });
+      remove = () => subscription.remove();
+    })
+    .catch((error) => console.error('Failed to initialize device media change listener', error));
 
-  return () => subscription.remove();
+  return () => {
+    canceled = true;
+    remove?.();
+  };
 }
 
 export function getDeviceMediaFilenameStem(filename: string): string {
@@ -735,7 +743,8 @@ function inspectLocalFile(
 }
 
 async function normalizeDeviceMediaAsset(asset: LibraryAsset): Promise<DeviceMediaAsset> {
-  let info: Awaited<ReturnType<typeof getAssetInfoAsync>> | null = null;
+  const { getAssetInfoAsync } = await loadDeviceMediaLibrary();
+  let info: Awaited<ReturnType<DeviceMediaLibrary['getAssetInfoAsync']>> | null = null;
   try {
     info = await getAssetInfoAsync(asset.id, { shouldDownloadFromNetwork: false });
   } catch {
@@ -786,7 +795,7 @@ async function normalizeDeviceMediaAsset(asset: LibraryAsset): Promise<DeviceMed
     return normalized;
   }
 
-  let pairedInfo: Awaited<ReturnType<typeof getAssetInfoAsync>> | null = null;
+  let pairedInfo: Awaited<ReturnType<DeviceMediaLibrary['getAssetInfoAsync']>> | null = null;
   if (pairedVideoAsset) {
     try {
       pairedInfo = await getAssetInfoAsync(pairedVideoAsset.id, { shouldDownloadFromNetwork: false });
@@ -862,6 +871,7 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
   }
 
   try {
+    const { getAssetsAsync, MediaType, SortBy } = await loadDeviceMediaLibrary();
     const page = await getAssetsAsync({
       first: limit,
       ...(cursor ? { after: cursor } : {}),

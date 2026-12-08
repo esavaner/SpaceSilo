@@ -226,6 +226,7 @@ export const Modal = ({
         accessibilityLabel={closeLabel}
         onPress={handleClose}
         disabled={isClosing}
+        hasTVPreferredFocus={Platform.isTV}
         $right={12 + (drawer ? insets.right : 0)}
         style={({ pressed }) => (pressed ? { opacity: 1 } : null)}
       >

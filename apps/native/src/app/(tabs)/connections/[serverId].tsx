@@ -14,11 +14,11 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useIsFocused, useLocalSearchParams } from 'expo-router';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Controller, useForm } from 'react-hook-form';
-import { Animated, Easing } from 'react-native';
+import { Animated, Easing, Platform } from 'react-native';
 import styled from 'styled-components/native';
 import { tApiErr } from '@/i18n/translate';
 import * as yup from 'yup';
@@ -320,6 +320,7 @@ export default function ConnectionDetailsPage() {
     onSuccess: () => {
       setIsRefreshing(false);
       toast.success(t('connections.details.session.reconnected'));
+      if (Platform.isTV) router.replace('/gallery');
     },
     onError: (error) => toast.error(authErrorMessage(error, 'connections.details.session.reconnectFailed')),
   });
@@ -337,6 +338,7 @@ export default function ConnectionDetailsPage() {
       setIsRefreshing(false);
       reset({ email: values.email, password: '' });
       toast.success(t('connections.details.session.reconnected'));
+      if (Platform.isTV) router.replace('/gallery');
     },
     onError: (error) => {
       if (isServerDisabledError(error) && server) server.client.setServerDisabled(true);

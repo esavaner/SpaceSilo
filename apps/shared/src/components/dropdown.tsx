@@ -343,6 +343,7 @@ export const Dropdown = ({
         'aria-controls': isOpen ? menuId : undefined,
         disabled,
         onPress: toggle,
+        hasTVPreferredFocus: Platform.isTV && !isOpen,
       };
       return typeof trigger === 'function' ? (
         trigger(triggerProps)
@@ -368,6 +369,9 @@ export const Dropdown = ({
                     disabled={item.disabled}
                     $disabled={item.disabled}
                     accessibilityState={{ disabled: item.disabled }}
+                    hasTVPreferredFocus={
+                      Platform.isTV && index === items?.findIndex((candidate) => candidate && !candidate.disabled)
+                    }
                     onPress={() => {
                       state.close();
                       item.onClick();

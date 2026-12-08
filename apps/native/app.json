@@ -1,8 +1,8 @@
 {
   "expo": {
-    "name": "expo54",
-    "slug": "expo54",
-    "version": "1.0.0",
+    "name": "SpaceSilo",
+    "slug": "spacesilo",
+    "version": "0.0.1",
     "orientation": "portrait",
     "icon": "./src/assets/images/icon.png",
     "scheme": "expo54",
@@ -60,7 +60,8 @@
         }
       ],
       "expo-video",
-      "expo-sharing"
+      "expo-sharing",
+      "@react-native-tvos/config-tv"
     ],
     "experiments": {
       "typedRoutes": true,

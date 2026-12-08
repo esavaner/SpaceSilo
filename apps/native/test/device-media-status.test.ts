@@ -12,6 +12,8 @@ describe('device media status', () => {
     expect(resolveDeviceMediaCapability('android', 'expo')).toBe('expo-go');
     expect(resolveDeviceMediaCapability('ios', 'expo')).toBe('expo-go');
     expect(resolveDeviceMediaCapability('android', null)).toBe('available');
+    expect(resolveDeviceMediaCapability('android', null, true)).toBe('unsupported');
+    expect(resolveDeviceMediaCapability('android', 'expo', true)).toBe('unsupported');
     expect(resolveDeviceMediaCapability('web', null)).toBe('unsupported');
   });
 
