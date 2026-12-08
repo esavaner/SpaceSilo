@@ -104,6 +104,7 @@ export type Options = ApiClientOptions & {
   password?: string;
   loadRefreshToken?: () => Promise<string | undefined>;
   getRefreshLockKey?: () => string | undefined;
+  onServerNameChange?: (serverName: string) => void | Promise<void>;
 };
 
 export type FileUploadSource = globalThis.File | ExpoFile;
@@ -118,13 +119,16 @@ export function withSessionLock<T>(key: string | undefined, action: () => Promis
 export class CoreApiClient extends ApiClient<UserResponse> {
   private readonly loadRefreshToken?: Options['loadRefreshToken'];
   private readonly getRefreshLockKey?: Options['getRefreshLockKey'];
+  private readonly onServerNameChange?: Options['onServerNameChange'];
   private reconnectPromise?: Promise<boolean>;
   private unsavedRefreshToken = false;
+  public serverName = '';
 
   constructor(options: Options) {
     super(options);
     this.loadRefreshToken = options.loadRefreshToken;
     this.getRefreshLockKey = options.getRefreshLockKey;
+    this.onServerNameChange = options.onServerNameChange;
     if (options.email && options.password) {
       void this.startLogin(() => this.login(options.email!, options.password!));
     }
@@ -157,7 +161,6 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       throw error;
     }
     await this.applyAuthResponse((await response.json()) as AuthResponse);
-    if (this.account?.role === 'owner') await this.serverState.get();
   }
 
   private async applyAuthResponse(result: AuthResponse) {
@@ -177,6 +180,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     this.account = result.user;
     if (result.user.role !== 'owner') this.setServerDisabled(false);
     await this.saveRefreshToken(result.refreshToken);
+    await this.serverState.get();
   }
 
   public adoptAuthResponse(result: AuthResponse) {
@@ -193,7 +197,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
             return false;
           }
           await this.refreshTokens();
-          if (this.account?.role === 'owner') await this.serverState.get();
+          await this.serverState.get();
           this.status = ClientStatus.LOGGED_IN;
           this.loginError = undefined;
           this.notifyStatusChange();
@@ -310,19 +314,42 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     },
   };
 
-  private applyServerState(state: ServerStateResponse) {
-    if (!state || typeof state.disabled !== 'boolean') {
+  private async applyServerState(state: ServerStateResponse) {
+    if (
+      !state ||
+      typeof state.disabled !== 'boolean' ||
+      typeof state.serverName !== 'string' ||
+      !state.serverName.trim()
+    ) {
       throw new Error('Invalid server state response');
     }
+    const serverName = await this.applyServerName(state.serverName);
     this.setServerDisabled(state.disabled);
-    return state;
+    return { ...state, serverName };
   }
 
   public readonly settings = {
-    get: () => this.get<SettingsResponse>(endpoints.settings),
-    update: (dto: UpdateSettingsRequest) =>
-      this.patch<UpdateSettingsRequest, SettingsResponse>(endpoints.settings, dto),
+    get: async () => this.applySettings(await this.get<SettingsResponse>(endpoints.settings)),
+    update: async (dto: UpdateSettingsRequest) =>
+      this.applySettings(await this.patch<UpdateSettingsRequest, SettingsResponse>(endpoints.settings, dto)),
   };
+
+  private async applySettings(settings: SettingsResponse) {
+    if (!settings || typeof settings.serverName !== 'string' || !settings.serverName.trim()) {
+      throw new Error('Invalid settings response');
+    }
+    const serverName = await this.applyServerName(settings.serverName);
+    return { ...settings, serverName };
+  }
+
+  private async applyServerName(serverName: string) {
+    const normalized = serverName.trim();
+    if (!normalized) throw new Error('Invalid server name response');
+    if (this.serverName === normalized) return normalized;
+    await this.onServerNameChange?.(normalized);
+    this.serverName = normalized;
+    return normalized;
+  }
 
   private async uploadFileNative(
     dto: UploadFileRequest,

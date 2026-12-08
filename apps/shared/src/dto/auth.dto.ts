@@ -1,4 +1,4 @@
-import { IsBoolean, IsDate, IsEmail, IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsBoolean, IsDate, IsEmail, IsNotEmpty, IsOptional, IsString, Matches, ValidateNested } from 'class-validator';
 import { Type } from 'class-transformer';
 
 import { UserResponse } from './user.dto';
@@ -17,6 +17,11 @@ export class LoginRequest {
 export class SetupRequest {
   @IsEmail()
   email!: string;
+
+  @IsString()
+  @IsNotEmpty()
+  @Matches(/\S/)
+  serverName!: string;
 
   @IsString()
   @IsNotEmpty()

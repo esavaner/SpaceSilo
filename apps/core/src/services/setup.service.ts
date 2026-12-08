@@ -6,6 +6,7 @@ import { Err } from '@/common/api-message';
 import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
 import { PrismaService } from '@/common/prisma.service';
 import { AuthService } from './auth.service';
+import { SettingsService } from './settings.service';
 import { UsersService } from './users.service';
 
 @Injectable()
@@ -15,7 +16,8 @@ export class SetupService implements OnModuleInit {
   constructor(
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
-    private readonly authService: AuthService
+    private readonly authService: AuthService,
+    private readonly settingsService: SettingsService
   ) {}
 
   async onModuleInit() {
@@ -46,6 +48,7 @@ export class SetupService implements OnModuleInit {
     const groupId = `personal-${randomUUID()}`;
     const groupPath = resolveGroupPath(groupId);
     const storageGroupPath = resolveStorageGroupPath(groupId);
+    const serverName = this.normalizeServerName(dto.serverName);
     const password = await this.usersService.hashPassword(dto.password);
     await Promise.all([mkdir(groupPath, { recursive: true }), mkdir(storageGroupPath, { recursive: true })]);
 
@@ -53,7 +56,11 @@ export class SetupService implements OnModuleInit {
       const result = await this.prisma.$transaction(async (tx) => {
         const claim = await tx.instanceSettings.updateMany({
           where: { id: 1, state: 'unconfigured' },
-          data: { state: 'configured', setupCompletedAt: new Date() },
+          data: {
+            state: 'configured',
+            serverName,
+            setupCompletedAt: new Date(),
+          },
         });
         if (claim.count !== 1) {
           throw Err.Conflict('setup.alreadyConfigured');
@@ -78,6 +85,7 @@ export class SetupService implements OnModuleInit {
         return this.authService.createSession(user, deviceLabel, tx);
       });
       this.state = 'configured';
+      this.settingsService.setServerName(serverName);
       return result;
     } catch (error) {
       await Promise.all([
@@ -101,5 +109,11 @@ export class SetupService implements OnModuleInit {
       // Invalid Origin values are rejected below.
     }
     throw Err.Forbidden('setup.originNotAllowed');
+  }
+
+  private normalizeServerName(value: string): string {
+    const serverName = value.trim();
+    if (!serverName) throw Err.BadRequest('api.setup.serverNameRequired');
+    return serverName;
   }
 }

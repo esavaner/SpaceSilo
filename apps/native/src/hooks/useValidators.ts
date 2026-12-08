@@ -18,7 +18,6 @@ export const useValidators = () => {
   const { t } = useTranslation();
 
   return {
-    displayName: yup.string().required(t('errors.displayNameRequired')),
     serverUrl: yup
       .string()
       .transform((value) => normalizeServerUrl(value))

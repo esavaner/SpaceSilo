@@ -12,6 +12,7 @@ const Form = styled.View`
 
 export type OnboardingFormValues = {
   name?: string;
+  serverName: string;
   serverUrl?: string;
   email: string;
   password: string;
@@ -19,6 +20,7 @@ export type OnboardingFormValues = {
 
 export function OnboardingAuthForm({
   includeName,
+  includeServerName,
   includeServerUrl,
   title,
   submitLabel,
@@ -26,6 +28,7 @@ export function OnboardingAuthForm({
   onSubmit,
 }: {
   includeName?: boolean;
+  includeServerName?: boolean;
   includeServerUrl?: boolean;
   title: string;
   submitLabel: string;
@@ -39,7 +42,7 @@ export function OnboardingAuthForm({
     handleSubmit,
     formState: { errors },
   } = useForm<OnboardingFormValues>({
-    defaultValues: { name: '', serverUrl: '', email: '', password: '' },
+    defaultValues: { name: '', serverName: '', serverUrl: '', email: '', password: '' },
   });
 
   return (
@@ -71,6 +74,27 @@ export function OnboardingAuthForm({
               onBlur={field.onBlur}
               onChangeText={field.onChange}
               error={errors.serverUrl?.message}
+            />
+          )}
+        />
+      )}
+      {includeServerName && (
+        <Controller
+          control={control}
+          name="serverName"
+          rules={{
+            required: t('errors.serverNameRequired'),
+            validate: (value) => value.trim().length > 0 || t('errors.serverNameRequired'),
+          }}
+          render={({ field }) => (
+            <Input
+              label={t('inputs.serverName')}
+              placeholder={t('placeholders.serverName')}
+              autoFocus
+              value={field.value}
+              onBlur={field.onBlur}
+              onChangeText={field.onChange}
+              error={errors.serverName?.message}
             />
           )}
         />

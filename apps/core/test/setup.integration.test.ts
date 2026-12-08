@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { type INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { validate } from 'class-validator';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -87,6 +88,18 @@ afterAll(async () => {
 }, 60_000);
 
 describe('first-run setup', () => {
+  it('requires a nonblank server name in the setup contract', async () => {
+    const { SetupRequest } = await import('@repo/shared/server');
+    const dto = Object.assign(new SetupRequest(), {
+      email: 'owner@example.test',
+      password: 'test-password',
+      serverName: '   ',
+    });
+
+    const errors = await validate(dto);
+    expect(errors).toEqual(expect.arrayContaining([expect.objectContaining({ property: 'serverName' })]));
+  });
+
   it('redirects page requests and injects the unconfigured marker without a status endpoint', async () => {
     const home = await request('/', { headers: htmlHeaders });
     expect(home.status).toBe(302);
@@ -123,7 +136,11 @@ describe('first-run setup', () => {
     const crossSite = await request('/api/setup', {
       method: 'POST',
       headers: { ...jsonHeaders, Origin: 'https://evil.example' },
-      body: JSON.stringify({ email: 'owner@example.test', password: 'test-password' }),
+      body: JSON.stringify({
+        email: 'owner@example.test',
+        password: 'test-password',
+        serverName: 'Family SpaceSilo',
+      }),
     });
     expect(crossSite.status).toBe(403);
     expect(await crossSite.json()).toMatchObject({ message: 'setup.originNotAllowed' });
@@ -142,7 +159,11 @@ describe('first-run setup', () => {
     const failed = await request('/api/setup', {
       method: 'POST',
       headers: { ...jsonHeaders, Origin: baseUrl },
-      body: JSON.stringify({ email: 'duplicate@example.test', password: 'test-password' }),
+      body: JSON.stringify({
+        email: 'duplicate@example.test',
+        password: 'test-password',
+        serverName: 'Family SpaceSilo',
+      }),
     });
     expect(failed.status).toBe(409);
     expect(await failed.json()).toMatchObject({ message: 'api.auth.userAlreadyExists' });
@@ -158,7 +179,12 @@ describe('first-run setup', () => {
     const setupBody = (email: string) => ({
       method: 'POST',
       headers: { ...jsonHeaders, Origin: baseUrl },
-      body: JSON.stringify({ email, password: 'test-password', name: 'Owner' }),
+      body: JSON.stringify({
+        email,
+        password: 'test-password',
+        name: 'Owner',
+        serverName: '  Family SpaceSilo  ',
+      }),
     });
     const responses = await Promise.all([
       request('/api/setup', setupBody('owner@example.test')),
@@ -184,10 +210,15 @@ describe('first-run setup', () => {
     expect(await prisma.user.count({ where: { role: 'owner' } })).toBe(1);
     expect(await prisma.group.count()).toBe(1);
     expect(await prisma.session.count()).toBe(1);
+    expect((await prisma.instanceSettings.findUnique({ where: { id: 1 } }))?.serverName).toBe('Family SpaceSilo');
     expect(await readdir(join(tempDir, 'files'))).toHaveLength(1);
+
+    const serverState = await request('/api/server/state');
+    expect(serverState.status).toBe(200);
+    expect(await serverState.json()).toEqual({ disabled: false, serverName: 'Family SpaceSilo' });
   });
 
-  it('allows the owner to read and update the maximum upload size while rejecting admins and users', async () => {
+  it('allows the owner to read and update server settings while rejecting admins and users', async () => {
     if (!prisma) throw new Error('Test services were not initialized');
 
     const ownerLogin = await request('/api/auth/login', {
@@ -224,7 +255,10 @@ describe('first-run setup', () => {
       headers: { Authorization: `Bearer ${owner.accessToken}` },
     });
     expect(initial.status).toBe(200);
-    expect(await initial.json()).toEqual({ maxUploadSize: 10737418240 });
+    expect(await initial.json()).toEqual({
+      maxUploadSize: 10737418240,
+      serverName: 'Family SpaceSilo',
+    });
 
     const updated = await request('/api/settings', {
       method: 'PATCH',
@@ -232,17 +266,19 @@ describe('first-run setup', () => {
         ...jsonHeaders,
         Authorization: `Bearer ${owner.accessToken}`,
       },
-      body: JSON.stringify({ maxUploadSize: 1048576 }),
+      body: JSON.stringify({ maxUploadSize: 1048576, serverName: '  Shared Silo  ' }),
     });
     expect(updated.status).toBe(200);
-    expect(await updated.json()).toEqual({ maxUploadSize: 1048576 });
-    expect((await prisma.instanceSettings.findUnique({ where: { id: 1 } }))?.maxUploadSize).toBe(1048576n);
+    expect(await updated.json()).toEqual({ maxUploadSize: 1048576, serverName: 'Shared Silo' });
+    const persisted = await prisma.instanceSettings.findUnique({ where: { id: 1 } });
+    expect(persisted?.maxUploadSize).toBe(1048576n);
+    expect(persisted?.serverName).toBe('Shared Silo');
 
     const ownerRead = await request('/api/settings', {
       headers: { Authorization: `Bearer ${owner.accessToken}` },
     });
     expect(ownerRead.status).toBe(200);
-    expect(await ownerRead.json()).toEqual({ maxUploadSize: 1048576 });
+    expect(await ownerRead.json()).toEqual({ maxUploadSize: 1048576, serverName: 'Shared Silo' });
 
     for (const rejected of [admin, user]) {
       expect(
@@ -260,7 +296,7 @@ describe('first-run setup', () => {
               ...jsonHeaders,
               Authorization: `Bearer ${rejected.accessToken}`,
             },
-            body: JSON.stringify({ maxUploadSize: 2097152 }),
+            body: JSON.stringify({ maxUploadSize: 2097152, serverName: 'Unauthorized rename' }),
           })
         ).status
       ).toBe(403);
@@ -278,6 +314,16 @@ describe('first-run setup', () => {
       expect(invalid.status).toBe(400);
     }
 
+    const blankName = await request('/api/settings', {
+      method: 'PATCH',
+      headers: {
+        ...jsonHeaders,
+        Authorization: `Bearer ${owner.accessToken}`,
+      },
+      body: JSON.stringify({ maxUploadSize: 1048576, serverName: '   ' }),
+    });
+    expect(blankName.status).toBe(400);
+
     const restored = await request('/api/settings', {
       method: 'PATCH',
       headers: {
@@ -293,7 +339,11 @@ describe('first-run setup', () => {
     const second = await request('/api/setup', {
       method: 'POST',
       headers: { ...jsonHeaders, Origin: baseUrl },
-      body: JSON.stringify({ email: 'later@example.test', password: 'test-password' }),
+      body: JSON.stringify({
+        email: 'later@example.test',
+        password: 'test-password',
+        serverName: 'Another SpaceSilo',
+      }),
     });
     expect(second.status).toBe(409);
     expect(await second.json()).toMatchObject({ message: 'setup.alreadyConfigured' });
@@ -324,7 +374,11 @@ describe('first-run setup', () => {
       request('/api/setup', {
         method: 'POST',
         headers: { ...jsonHeaders, Origin: baseUrl },
-        body: JSON.stringify({ email: 'limited@example.test', password: 'test-password' }),
+        body: JSON.stringify({
+          email: 'limited@example.test',
+          password: 'test-password',
+          serverName: 'Limited SpaceSilo',
+        }),
       });
 
     for (let index = 0; index < 5; index += 1) expect((await attempt()).status).toBe(409);

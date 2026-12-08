@@ -31,7 +31,6 @@ export type LoginAndSaveServerInput = {
   baseUrl: string;
   email: string;
   password: string;
-  label?: string;
 };
 
 export type ReconnectServerInput = {
@@ -146,6 +145,17 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     else await storage.delete(refreshTokenStorageKey(serverId));
   };
 
+  const onClientServerNameChange = async (serverId: string, client: CoreApiClient, serverName: string) => {
+    if (activeClients.current.get(serverId) !== client) return;
+    await updateServersInStorage((currentServers) =>
+      currentServers.map((server) => (server.id === serverId ? { ...server, label: serverName } : server))
+    );
+    if (activeClients.current.get(serverId) !== client) return;
+    setServers((current) =>
+      current.map((server) => (server.id === serverId ? { ...server, label: serverName } : server))
+    );
+  };
+
   const loadRefreshTokenFromStorage = async (serverId: string, client: CoreApiClient) => {
     if (activeClients.current.get(serverId) !== client) return undefined;
     const token = await storage.get(refreshTokenStorageKey(serverId));
@@ -154,19 +164,19 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
 
   const persistAuthenticatedClient = async ({
     type,
-    label,
     baseUrl,
     client,
     refreshToken,
     matchByOrigin = false,
   }: {
     type: ServerType;
-    label?: string;
     baseUrl: string;
     client: CoreApiClient;
     refreshToken: string;
     matchByOrigin?: boolean;
   }) => {
+    const canonicalLabel = client.serverName.trim();
+    if (!canonicalLabel) throw new Error('Server response did not include a server name');
     const canonicalBaseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
     const matchesConnection = (server: ServerConnection) =>
       server.type === type &&
@@ -185,14 +195,14 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
             saved = {
               ...newServers[existingIndex],
               baseUrl: canonicalBaseUrl,
-              ...(label ? { label } : {}),
+              label: canonicalLabel,
             };
             newServers[existingIndex] = saved;
           } else {
             saved = {
               id: createId(),
               type,
-              label: label || existing?.label || canonicalBaseUrl,
+              label: canonicalLabel,
               baseUrl: canonicalBaseUrl,
               hidden: false,
             };
@@ -250,6 +260,11 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       onServerDisabledChange: (disabled) => {
         if (connectionState.saved) onClientServerDisabledChange(connectionState.saved.id, client, disabled);
       },
+      onServerNameChange: (serverName) => {
+        if (connectionState.saved) {
+          return onClientServerNameChange(connectionState.saved.id, client, serverName);
+        }
+      },
     });
 
     await client.waitForLogin();
@@ -258,7 +273,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     }
     await client.users.findOne(client.account.id);
     const connection = await persistAuthenticatedClient({
-      ...input,
+      type: input.type,
       baseUrl,
       client,
       refreshToken,
@@ -291,6 +306,11 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       onServerDisabledChange: (disabled) => {
         if (connectionState.saved) onClientServerDisabledChange(connectionState.saved.id, client, disabled);
       },
+      onServerNameChange: (serverName) => {
+        if (connectionState.saved) {
+          return onClientServerNameChange(connectionState.saved.id, client, serverName);
+        }
+      },
     });
     await client.adoptAuthResponse(response);
     await client.waitForLogin();
@@ -317,12 +337,18 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
         getRefreshLockKey: () => server.id,
         onStatusChange: (status) => onClientStatusChange(server.id, client, status),
         onServerDisabledChange: (disabled) => onClientServerDisabledChange(server.id, client, disabled),
+        onServerNameChange: (serverName) => onClientServerNameChange(server.id, client, serverName),
       });
       return { ...server, client };
     });
     activeClients.current = new Map(newServers.map((server) => [server.id, server.client]));
     await Promise.all(newServers.map(async (server) => await server.client.reconnect()));
-    setServers(newServers);
+    setServers(
+      newServers.map((server) => ({
+        ...server,
+        label: server.client.serverName || server.label,
+      }))
+    );
   };
 
   const retryRestore = async () => {

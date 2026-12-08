@@ -5,7 +5,7 @@ import { toast } from '@repo/shared/native/toast';
 import { getApiErrorDetails } from '@/i18n/translate';
 import { requestHomeSetup, useBundledHome } from '@/lib/home';
 import { useServerContext } from '@/providers/ServerProvider';
-import { OnboardingAuthForm } from '@/components/onboarding/auth-form';
+import { OnboardingAuthForm, type OnboardingFormValues } from '@/components/onboarding/auth-form';
 import { FullScreenPage } from '@/components/full-screen-page';
 
 export default function SetupScreen() {
@@ -13,7 +13,7 @@ export default function SetupScreen() {
   const home = useBundledHome();
   const { adoptHomeAuthResponse } = useServerContext();
   const { mutateAsync, isPending } = useMutation({
-    mutationFn: async (values: { name?: string; email: string; password: string }) => {
+    mutationFn: async (values: OnboardingFormValues) => {
       if (!home) throw new Error(t('onboarding.errors.notBundled'));
       try {
         const response = await requestHomeSetup(home.baseUrl, values);
@@ -37,6 +37,7 @@ export default function SetupScreen() {
     <FullScreenPage>
       <OnboardingAuthForm
         includeName
+        includeServerName
         title={t('onboarding.setup.title')}
         submitLabel={t('onboarding.setup.submit')}
         submitting={isPending}

@@ -36,11 +36,14 @@ export function isSameOrigin(first: string, second: string) {
   }
 }
 
-export async function requestHomeSetup(baseUrl: string, body: { email: string; password: string; name?: string }) {
+export async function requestHomeSetup(
+  baseUrl: string,
+  body: { email: string; password: string; name?: string; serverName: string }
+) {
   const response = await fetch(`${baseUrl}${API_PREFIX_PATH}/setup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, serverName: body.serverName.trim() }),
   });
   if (!response.ok) throw await createApiError(response);
   return (await response.json()) as AuthResponse;

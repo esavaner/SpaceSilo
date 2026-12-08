@@ -329,7 +329,6 @@ export default function ConnectionDetailsPage() {
       loginAndSaveServer({
         type: server!.type,
         baseUrl: server!.baseUrl,
-        label: server!.label,
         email: values.email,
         password: values.password,
       }),

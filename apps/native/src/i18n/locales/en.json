@@ -183,7 +183,7 @@
       },
       "serverSettings": {
         "title": "Server settings",
-        "description": "These limits are stored on this server and apply to every user.",
+        "description": "The server name and limits are stored here and apply to every user.",
         "maxUploadSize": "Maximum upload size (MB)",
         "maxUploadSizeInfo": "Uploads larger than this limit are rejected. 1 GB equals 1024 MB.",
         "saved": "Server settings saved",
@@ -1100,19 +1100,20 @@
     "displayName": "Display Name",
     "email": "Email",
     "password": "Password",
+    "serverName": "Server Name",
     "serverUrl": "Server URL"
   },
   "placeholders": {
-    "displayName": "My Core NAS",
     "email": "you@example.com",
     "password": "••••••••",
+    "serverName": "My SpaceSilo",
     "serverUrl": "https://nas.example.com"
   },
   "errors": {
-    "displayNameRequired": "Display name is required",
     "emailInvalid": "Enter a valid email",
     "emailRequired": "Email is required",
     "passwordRequired": "Password is required",
+    "serverNameRequired": "Server name is required",
     "serverUrlInvalid": "Enter a valid URL",
     "serverUrlRequired": "Server URL is required"
   },
@@ -1174,7 +1175,8 @@
     "setup": {
       "alreadyConfigured": "This SpaceSilo installation is already set up",
       "originNotAllowed": "Cross-site setup requests are not allowed",
-      "required": "Open this server's web URL and finish first-time setup there"
+      "required": "Open this server's web URL and finish first-time setup there",
+      "serverNameRequired": "Server name is required"
     },
     "backups": {
       "alreadyRunning": "Backup is already running",
@@ -1221,7 +1223,8 @@
       "uploadTooLarge": "The file exceeds the server upload size limit"
     },
     "settings": {
-      "maxUploadSizeInvalid": "Maximum upload size must be a positive whole number"
+      "maxUploadSizeInvalid": "Maximum upload size must be a positive whole number",
+      "serverNameRequired": "Server name is required"
     },
     "gallery": {
       "scanFailed": "Gallery scan could not finish",
