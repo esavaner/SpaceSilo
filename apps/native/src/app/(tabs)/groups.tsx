@@ -98,6 +98,14 @@ export default function GroupsPage() {
         viewerIds={viewerIds}
         scrollable={false}
         emptyText={t('groups.emptyFiltered')}
+        emptyAction={
+          !normalizedQuery && filter === 'all' && groups.length === 0 ? (
+            <Button onPress={() => openModal(<GroupCreateModal />)} style={{ alignSelf: 'flex-start' }}>
+              <Icon.Plus color={colors.text.inverted} size={18} aria-hidden />
+              {t('groups.actions.create')}
+            </Button>
+          ) : undefined
+        }
       />
     </BaseLayout>
   );

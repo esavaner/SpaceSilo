@@ -6,13 +6,14 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { getCalendars } from 'expo-localization';
 import { FileOptionsDropdown } from './dropdowns/FileOptions.dropdown';
 import { useFilesContext } from '@/providers/FilesProvider';
-import { Checkbox, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Checkbox, EmptyState, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { ServerErrors } from './ServerErrors';
 import { ServerBadge } from './ServerBadge';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
+import { FileUploadModal } from './modals/FileUpload.modal';
 
 const List = styled.ScrollView`
   flex: 1;
@@ -110,9 +111,14 @@ const SelectionToggle = ({ checked, onPress, label }: SelectionToggleProps) => (
   </SelectionPadding>
 );
 
-export const FileList = () => {
+type Props = {
+  currentPath?: string;
+};
+
+export const FileList = ({ currentPath = '' }: Props) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const { openModal } = useModal();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const { groups, items, handleItemClick, handleSelectItem, hasSelectedItems, isLoading, selectedItems, serverErrors } =
     useFilesContext();
@@ -138,7 +144,20 @@ export const FileList = () => {
     <List keyboardShouldPersistTaps="handled">
       <ListContent>
         <ServerErrors errors={serverErrors} />
-        {items.length === 0 && !isLoading && <EmptyState bordered={false} description={t('files.empty')} />}
+        {items.length === 0 && !isLoading && (
+          <EmptyState
+            description={t('files.empty')}
+            action={
+              <Button
+                onPress={() => openModal(<FileUploadModal currentPath={currentPath} />)}
+                style={{ alignSelf: 'flex-start' }}
+              >
+                <Icon.Plus size={18} color={colors.text.inverted} />
+                <Text.S color={colors.text.inverted}>{t('files.upload.title')}</Text.S>
+              </Button>
+            }
+          />
+        )}
         {items.map((item) => {
           const itemKey = `${item.serverId}:${item.groupId}:${item.uri}`;
           const isSelected = selectedItems.some(

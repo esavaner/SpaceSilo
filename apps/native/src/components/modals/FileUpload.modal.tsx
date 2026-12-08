@@ -1,5 +1,6 @@
 import {
   Button,
+  EmptyState,
   Icon,
   Modal,
   ModalButtons,
@@ -212,8 +213,10 @@ export const FileUploadModal = ({ currentPath }: FileUploadModalProps) => {
           value={targetGroup ? getGroupKey(targetGroup) : ''}
           onValueChange={setRequestedGroupKey}
         />
+      ) : isGroupsLoading ? (
+        <Description>{t('common.status.loading')}</Description>
       ) : (
-        <Description>{isGroupsLoading ? t('common.status.loading') : t('files.upload.noWritableGroups')}</Description>
+        <EmptyState description={t('files.upload.noWritableGroups')} />
       )}
 
       <Destination>

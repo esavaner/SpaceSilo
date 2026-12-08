@@ -157,7 +157,6 @@
     "messages": {
       "connected": "Dodano połączenie {{provider}} \"{{name}}\"",
       "failed": "Nie udało się teraz połączyć",
-      "none": "Nie dodano jeszcze żadnych połączeń",
       "removed": "Usunięto połączenie"
     },
     "details": {
@@ -317,8 +316,6 @@
     "filterByServer": "Filtruj według serwera",
     "allActiveServers": "Wszystkie aktywne serwery",
     "empty": {
-      "noServersTitle": "Brak aktywnych serwerów",
-      "noServersDescription": "Połącz serwer przed tworzeniem lub synchronizacją notatek.",
       "noneTitle": "Brak notatek",
       "noneDescription": "Utwórz notatkę w swojej prywatnej grupie lub udostępnij ją grupie.",
       "noMatchesTitle": "Brak pasujących notatek",

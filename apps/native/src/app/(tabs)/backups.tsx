@@ -587,131 +587,131 @@ export default function BackupsPage() {
         </>
       }
     >
-      <Panel>
-        <FormHeader>
-          <FormHeaderText>
-            <Text.H3>{formHeading}</Text.H3>
-            <SmallText>{formDescription}</SmallText>
-          </FormHeaderText>
+      {adminServers.length < 2 && !currentEditingBackup ? (
+        <EmptyState
+          title={t('backups.form.needTwoServersTitle')}
+          description={t('backups.form.needTwoServersDescription')}
+        />
+      ) : (
+        <>
+          <FormHeader>
+            <FormHeaderText>
+              <Text.H3>{formHeading}</Text.H3>
+              <SmallText>{formDescription}</SmallText>
+            </FormHeaderText>
 
-          {currentEditingBackup ? (
-            <Button variant="tertiary" onPress={resetForm} disabled={busyAction !== null}>
-              <Icon.X size={18} color={colors.text.brand} />
-              {t('common.actions.cancel')}
+            {currentEditingBackup ? (
+              <Button variant="tertiary" onPress={resetForm} disabled={busyAction !== null}>
+                <Icon.X size={18} color={colors.text.brand} />
+                {t('common.actions.cancel')}
+              </Button>
+            ) : null}
+          </FormHeader>
+
+          <FormSection>
+            <SmallText>{t('backups.form.sourceServer')}</SmallText>
+            {currentEditingBackup ? (
+              <ServerSummary>
+                <Text>{selectedSourceServer?.label ?? currentEditingBackup.sourceServerLabel}</Text>
+                <CaptionText>{selectedSourceServer?.baseUrl ?? currentEditingBackup.sourceServerBaseUrl}</CaptionText>
+              </ServerSummary>
+            ) : (
+              <Select
+                label={t('backups.form.sourceServer')}
+                hideLabel
+                placeholder={t('backups.form.sourceServer')}
+                options={sourceOptions}
+                value={selectedSourceId}
+                onValueChange={setSelectedSourceId}
+                disabled={adminServers.length < 2}
+                containerStyle={{ width: '100%' }}
+              />
+            )}
+          </FormSection>
+
+          <FormSection>
+            <SmallText>{t('backups.form.destinationServer')}</SmallText>
+            {currentEditingBackup ? (
+              <ServerSummary>
+                <Text>{selectedDestinationServer?.label ?? currentEditingBackup.destinationServerLabel}</Text>
+                <CaptionText>
+                  {selectedDestinationServer?.baseUrl ?? currentEditingBackup.destinationServerBaseUrl}
+                </CaptionText>
+              </ServerSummary>
+            ) : (
+              <Select
+                label={t('backups.form.destinationServer')}
+                hideLabel
+                placeholder={t('backups.form.destinationServer')}
+                options={destinationOptions}
+                value={selectedDestinationId}
+                onValueChange={setSelectedDestinationId}
+                disabled={adminServers.length < 2}
+                containerStyle={{ width: '100%' }}
+              />
+            )}
+          </FormSection>
+
+          <FormSection>
+            <SmallText>{t('backups.media.title')}</SmallText>
+            <MediaOptions>
+              {mediaOptions.map((option) => (
+                <MediaOption key={option.key} onPress={option.toggle} $selected={option.selected}>
+                  <OptionTitle>{option.title}</OptionTitle>
+                  <CaptionText>{option.description}</CaptionText>
+                </MediaOption>
+              ))}
+            </MediaOptions>
+          </FormSection>
+
+          <FormSection>
+            <SmallText>{t('backups.form.schedule')}</SmallText>
+            <Input value={schedule} onChangeText={setSchedule} placeholder="0 2 * * *" autoCapitalize="none" />
+          </FormSection>
+
+          <FormActions>
+            {currentEditingBackup ? (
+              <Button variant="secondary" onPress={resetForm} disabled={busyAction !== null}>
+                {t('backups.form.reset')}
+              </Button>
+            ) : null}
+            <Button
+              onPress={saveBackup}
+              loading={busyAction === 'save'}
+              disabled={
+                !schedule.trim() ||
+                !hasMediaSelection ||
+                (!currentEditingBackup &&
+                  (!selectedSourceServer || !selectedDestinationServer || selectedSourceId === selectedDestinationId))
+              }
+            >
+              <Icon.Check size={18} color={colors.text.inverted} />
+              {currentEditingBackup ? t('backups.form.saveChanges') : t('backups.form.createTitle')}
             </Button>
-          ) : null}
-        </FormHeader>
-
-        {adminServers.length < 2 && !currentEditingBackup ? (
-          <EmptyState
-            center={false}
-            title={<OptionTitle>{t('backups.form.needTwoServersTitle')}</OptionTitle>}
-            description={<SmallText>{t('backups.form.needTwoServersDescription')}</SmallText>}
-          />
-        ) : null}
-
-        <FormSection>
-          <SmallText>{t('backups.form.sourceServer')}</SmallText>
-          {currentEditingBackup ? (
-            <ServerSummary>
-              <Text>{selectedSourceServer?.label ?? currentEditingBackup.sourceServerLabel}</Text>
-              <CaptionText>{selectedSourceServer?.baseUrl ?? currentEditingBackup.sourceServerBaseUrl}</CaptionText>
-            </ServerSummary>
-          ) : (
-            <Select
-              label={t('backups.form.sourceServer')}
-              hideLabel
-              placeholder={t('backups.form.sourceServer')}
-              options={sourceOptions}
-              value={selectedSourceId}
-              onValueChange={setSelectedSourceId}
-              disabled={adminServers.length < 2}
-              containerStyle={{ width: '100%' }}
-            />
-          )}
-        </FormSection>
-
-        <FormSection>
-          <SmallText>{t('backups.form.destinationServer')}</SmallText>
-          {currentEditingBackup ? (
-            <ServerSummary>
-              <Text>{selectedDestinationServer?.label ?? currentEditingBackup.destinationServerLabel}</Text>
-              <CaptionText>
-                {selectedDestinationServer?.baseUrl ?? currentEditingBackup.destinationServerBaseUrl}
-              </CaptionText>
-            </ServerSummary>
-          ) : (
-            <Select
-              label={t('backups.form.destinationServer')}
-              hideLabel
-              placeholder={t('backups.form.destinationServer')}
-              options={destinationOptions}
-              value={selectedDestinationId}
-              onValueChange={setSelectedDestinationId}
-              disabled={adminServers.length < 2}
-              containerStyle={{ width: '100%' }}
-            />
-          )}
-        </FormSection>
-
-        <FormSection>
-          <SmallText>{t('backups.media.title')}</SmallText>
-          <MediaOptions>
-            {mediaOptions.map((option) => (
-              <MediaOption key={option.key} onPress={option.toggle} $selected={option.selected}>
-                <OptionTitle>{option.title}</OptionTitle>
-                <CaptionText>{option.description}</CaptionText>
-              </MediaOption>
-            ))}
-          </MediaOptions>
-        </FormSection>
-
-        <FormSection>
-          <SmallText>{t('backups.form.schedule')}</SmallText>
-          <Input value={schedule} onChangeText={setSchedule} placeholder="0 2 * * *" autoCapitalize="none" />
-        </FormSection>
-
-        <FormActions>
-          {currentEditingBackup ? (
-            <Button variant="secondary" onPress={resetForm} disabled={busyAction !== null}>
-              {t('backups.form.reset')}
-            </Button>
-          ) : null}
-          <Button
-            onPress={saveBackup}
-            loading={busyAction === 'save'}
-            disabled={
-              !schedule.trim() ||
-              !hasMediaSelection ||
-              (!currentEditingBackup &&
-                (!selectedSourceServer || !selectedDestinationServer || selectedSourceId === selectedDestinationId))
-            }
-          >
-            <Icon.Check size={18} color={colors.text.inverted} />
-            {currentEditingBackup ? t('backups.form.saveChanges') : t('backups.form.createTitle')}
-          </Button>
-        </FormActions>
-      </Panel>
+          </FormActions>
+        </>
+      )}
 
       <ListSection>
         <Text.H3>{t('backups.list.title')}</Text.H3>
         <SmallText>{t('backups.list.description')}</SmallText>
         <ServerErrors errors={backupErrors} />
         {adminServers.length === 0 ? (
-          <EmptyState
-            center={false}
-            title={t('backups.list.noServersTitle')}
-            description={<MutedText>{t('backups.list.noServersDescription')}</MutedText>}
-          />
+          <EmptyState title={t('backups.list.noServersTitle')} description={t('backups.list.noServersDescription')} />
         ) : isLoading ? (
           <Panel>
             <MutedText>{t('backups.list.loading')}</MutedText>
           </Panel>
         ) : outgoingBackups.length === 0 ? (
           <EmptyState
-            center={false}
             title={t('backups.list.emptyTitle')}
-            description={<MutedText>{t('backups.list.emptyDescription')}</MutedText>}
+            description={t('backups.list.emptyDescription')}
+            action={
+              <Button onPress={resetForm} style={{ alignSelf: 'flex-start' }}>
+                <Icon.Plus size={18} color={colors.text.inverted} />
+                {t('backups.form.createTitle')}
+              </Button>
+            }
           />
         ) : (
           <BackupList>

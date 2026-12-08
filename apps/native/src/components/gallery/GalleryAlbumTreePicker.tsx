@@ -258,7 +258,6 @@ export const GalleryAlbumTreePicker = ({
   disabled = false,
   disabledAlbumIds = [],
   excludedAlbumIds = [],
-  emptyLabel,
   maxHeight = 320,
   accessibilityContext,
 }: GalleryAlbumTreePickerProps) => {
@@ -419,12 +418,7 @@ export const GalleryAlbumTreePicker = ({
               </AlbumRow>
             );
           })}
-
           {loading ? <StateText>{t('gallery.albumModal.loadingAlbums')}</StateText> : null}
-
-          {!loading && albumRows.length === 0 ? (
-            <StateText>{emptyLabel ?? t('gallery.albumModal.emptyState')}</StateText>
-          ) : null}
         </AlbumRows>
       </AlbumList>
     </Container>

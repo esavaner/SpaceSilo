@@ -1,5 +1,15 @@
 import { canEditGroup, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
-import { Button, Modal, ModalButtons, ModalTitle, Select, Text, theme, useModal } from '@repo/shared/native';
+import {
+  Button,
+  EmptyState,
+  Modal,
+  ModalButtons,
+  ModalTitle,
+  Select,
+  Text,
+  theme,
+  useModal,
+} from '@repo/shared/native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -74,10 +84,10 @@ export const GalleryUploadModal = ({ onSelect }: GalleryUploadModalProps) => {
           value={selectedGroup ? getGroupKey(selectedGroup) : ''}
           onValueChange={setRequestedGroupKey}
         />
+      ) : isGroupsLoading ? (
+        <Description>{t('common.status.loading')}</Description>
       ) : (
-        <Description>
-          {isGroupsLoading ? t('common.status.loading') : t('gallery.uploadModal.noWritableGroups')}
-        </Description>
+        <EmptyState description={t('gallery.uploadModal.noWritableGroups')} />
       )}
 
       <ModalButtons>

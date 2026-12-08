@@ -3,7 +3,7 @@ import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type SessionResponse } from '@repo/shared/common';
-import { Button, Text, theme, useModal } from '@repo/shared/native';
+import { Button, EmptyState, Text, theme, useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -84,7 +84,9 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
       ) : isError ? (
         <Text.S>{errorMessage(error, 'connections.details.sessions.loadFailed')}</Text.S>
       ) : sessions.length === 0 ? (
-        <Text.S>{t('connections.details.sessions.empty')}</Text.S>
+        <EmptyState
+          description={t('connections.details.sessions.empty')}
+        />
       ) : (
         sessions.map((session) => (
           <SessionCard key={session.id}>

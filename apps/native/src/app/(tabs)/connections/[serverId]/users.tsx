@@ -334,11 +334,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
         <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.loadFailed')}</Text.S>
       ) : users.length === 0 ? (
         <EmptyState
-          description={
-            <Text.S center color={theme.colors.text.secondary}>
-              {t('connections.details.users.empty')}
-            </Text.S>
-          }
+          description={t('connections.details.users.empty')}
         />
       ) : (
         <Users>

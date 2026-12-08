@@ -5,6 +5,7 @@ import { useFileActions } from '@/hooks/useFileActions';
 import { Breadcrumb } from '../breadcrumb';
 import {
   Button,
+  EmptyState,
   Icon,
   Modal,
   ModalButtons,
@@ -127,7 +128,9 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
             homeDirName={t('files.homeDir')}
           />
           <Folders>
-            {directoryItems.length === 0 ? <Text>{t('files.moveCopy.empty')}</Text> : null}
+            {directoryItems.length === 0 ? (
+              <EmptyState description={t('files.moveCopy.empty')} />
+            ) : null}
             {directoryItems.map((item) => (
               <FolderTarget key={`${item.serverId}:${item.groupId}:${item.uri}`} onPress={() => handleItemClick(item)}>
                 <Icon.Folder size={18} color={colors.text.brand} />

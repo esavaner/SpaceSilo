@@ -342,7 +342,20 @@ export default function SingleGroupPage() {
         </MembersHeader>
 
         {group.members.length === 0 ? (
-          <EmptyState description={t('groups.details.emptyMembers')} />
+          <EmptyState
+            description={t('groups.details.emptyMembers')}
+            action={
+              canAdminGroup && !group.personal ? (
+                <Button
+                  onPress={() => openModal(<GroupAddMembersModal group={group} />)}
+                  style={{ alignSelf: 'flex-start' }}
+                >
+                  <Icon.Plus size={18} color={colors.text.inverted} />
+                  {t('groups.membersModal.title')}
+                </Button>
+              ) : undefined
+            }
+          />
         ) : (
           <Members>
             {group.members.map((member, index) => {

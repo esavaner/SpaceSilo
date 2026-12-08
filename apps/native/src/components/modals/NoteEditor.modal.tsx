@@ -7,6 +7,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
+  EmptyState,
   Input,
   Modal,
   ModalButtons,
@@ -191,9 +192,13 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
         ) : null}
         {serverGroups.length === 0 ? (
           <NoGroups>
-            <Description>
-              {!isEditing && isGroupsLoading ? t('common.status.loading') : t('notes.editor.noAccessibleGroups')}
-            </Description>
+            {!isEditing && isGroupsLoading ? (
+              <Description>{t('common.status.loading')}</Description>
+            ) : (
+              <EmptyState
+                description={t('notes.editor.noAccessibleGroups')}
+              />
+            )}
           </NoGroups>
         ) : (
           <Select

@@ -5,7 +5,6 @@ import { AVAILABLE_LANGUAGES, resolveAppLanguage, setAppLanguage } from '@/i18n'
 import { useServerContext } from '@/providers/ServerProvider';
 import {
   Button,
-  EmptyState,
   Icon,
   ListRow,
   Select,
@@ -75,29 +74,19 @@ export default function SettingsPage() {
           <Text.H2>{t('settings.servers.title')}</Text.H2>
           <Text.S color={theme.colors.text.secondary}>{t('settings.servers.description')}</Text.S>
         </SectionHeader>
-        {allServers.length === 0 ? (
-          <EmptyState
-            description={
-              <Text.S center color={theme.colors.text.secondary}>
-                {t('connections.messages.none')}
-              </Text.S>
-            }
-          />
-        ) : (
-          <ServerList>
-            {allServers.map((server) => (
-              <ListRow
-                key={server.id}
-                accessibilityRole="link"
-                leading={serverIcons[server.type]}
-                title={server.label}
-                description={`${server.baseUrl} · ${serverStatus(server)}`}
-                trailing={<Icon.ChevronRight color={colors.text.secondary} size={18} aria-hidden />}
-                onPress={() => router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })}
-              />
-            ))}
-          </ServerList>
-        )}
+        <ServerList>
+          {allServers.map((server) => (
+            <ListRow
+              key={server.id}
+              accessibilityRole="link"
+              leading={serverIcons[server.type]}
+              title={server.label}
+              description={`${server.baseUrl} · ${serverStatus(server)}`}
+              trailing={<Icon.ChevronRight color={colors.text.secondary} size={18} aria-hidden />}
+              onPress={() => router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })}
+            />
+          ))}
+        </ServerList>
         <SectionActions>
           <Button variant="secondary" onPress={() => router.push('/connections')}>
             {t('settings.servers.manage')}

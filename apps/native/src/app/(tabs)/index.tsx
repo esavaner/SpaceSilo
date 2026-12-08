@@ -483,7 +483,6 @@ export default function IndexPage() {
         <Section>
           <SectionHeader>Empty state</SectionHeader>
           <EmptyState
-            icon={<Icon.Folder size={32} color={colors.text.secondary} aria-hidden />}
             title="No projects yet"
             description="Create the first project to start organizing your files."
             action={<Button variant="secondary">Create project</Button>}

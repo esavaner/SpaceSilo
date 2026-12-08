@@ -152,7 +152,6 @@
     "messages": {
       "connected": "{{provider}} connection \"{{name}}\" added",
       "failed": "Could not connect right now",
-      "none": "No connections added yet",
       "removeConfirmTitle": "Remove this connection?",
       "removeConfirmDescription": "Remove \"{{name}}\" from this device? Server data will not be deleted, and you can reconnect later.",
       "removeFailed": "Could not remove this connection",
@@ -724,8 +723,6 @@
       "include": "Included groups"
     },
     "empty": {
-      "noServersTitle": "No active servers",
-      "noServersDescription": "Connect a server before creating or syncing notes.",
       "noneTitle": "No notes yet",
       "noneDescription": "Create a note in your personal group or share one with a group.",
       "noMatchesTitle": "No matching notes",

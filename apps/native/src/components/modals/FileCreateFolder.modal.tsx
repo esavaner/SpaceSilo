@@ -3,7 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
 import { useFileActions } from '@/hooks/useFileActions';
-import { Button, Input, Modal, ModalButtons, ModalTitle, Select, Text, theme, useModal } from '@repo/shared/native';
+import {
+  Button,
+  EmptyState,
+  Input,
+  Modal,
+  ModalButtons,
+  ModalTitle,
+  Select,
+  Text,
+  theme,
+  useModal,
+} from '@repo/shared/native';
 import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useState } from 'react';
@@ -96,10 +107,10 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
           value={targetGroup ? getGroupKey(targetGroup) : ''}
           onValueChange={setRequestedGroupKey}
         />
+      ) : isGroupsLoading ? (
+        <Text.S color={theme.colors.text.secondary}>{t('common.status.loading')}</Text.S>
       ) : (
-        <Text.S color={theme.colors.text.secondary}>
-          {isGroupsLoading ? t('common.status.loading') : t('files.createFolder.noWritableGroups')}
-        </Text.S>
+        <EmptyState description={t('files.createFolder.noWritableGroups')} />
       )}
       <Controller
         control={control}

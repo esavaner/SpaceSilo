@@ -5,11 +5,12 @@ import { Avatar, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/sha
 import { GroupOptionsDropdown } from './dropdowns/GroupOptions.dropdown';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ItemBadge, ServerBadge } from './ServerBadge';
 
 type Props = {
   groups?: GroupListItem[];
+  emptyAction?: ReactNode;
   emptyText?: string;
   scrollable?: boolean;
   viewerIds?: string[];
@@ -84,7 +85,7 @@ const ColorSwatch = styled.View<{ $color?: string }>`
   background-color: ${({ $color }) => $color ?? 'transparent'};
 `;
 
-export const GroupList = ({ groups, emptyText, scrollable = true, viewerIds = [] }: Props) => {
+export const GroupList = ({ groups, emptyAction, emptyText, scrollable = true, viewerIds = [] }: Props) => {
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
   const colors = useThemeColors();
@@ -145,11 +146,8 @@ export const GroupList = ({ groups, emptyText, scrollable = true, viewerIds = []
       </Grid>
     ) : (
       <EmptyState
-        description={
-          <Text center color={theme.colors.text.secondary}>
-            {emptyText ?? t('groups.emptyFiltered')}
-          </Text>
-        }
+        action={emptyAction}
+        description={emptyText ?? t('groups.emptyFiltered')}
         style={{ width: '100%' }}
       />
     );

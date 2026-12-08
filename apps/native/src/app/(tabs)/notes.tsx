@@ -104,7 +104,7 @@ export default function NotesPage() {
   const colors = useThemeColors();
   const { width } = useWindowDimensions();
   const { openModal } = useModal();
-  const { allServers, servers } = useServerContext();
+  const { allServers } = useServerContext();
   const { notes, isNotesLoading, noteErrors } = useNoteList();
   const { groups, groupErrors, includedGroups, isGroupsLoading, handleToggleIncludedGroup } = useGroupList();
   const serverErrors = [
@@ -188,7 +188,7 @@ export default function NotesPage() {
             />
           </SearchField>
           <BaseLayoutHeaderActions>
-            <Button onPress={openCreateModal} disabled={servers.length === 0}>
+            <Button onPress={openCreateModal}>
               <Icon.Plus size={18} color={colors.text.inverted} />
               <Text.S color={colors.text.inverted}>{t('notes.actions.create')}</Text.S>
             </Button>
@@ -213,13 +213,7 @@ export default function NotesPage() {
     >
       <ServerErrors errors={serverErrors} />
 
-      {servers.length === 0 ? (
-        <EmptyState
-          center={false}
-          title={t('notes.empty.noServersTitle')}
-          description={t('notes.empty.noServersDescription')}
-        />
-      ) : isNotesLoading || isGroupsLoading ? (
+      {isNotesLoading || isGroupsLoading ? (
         <LoadingState>
           <Text.M color={colors.text.secondary}>{t('notes.loadingAll')}</Text.M>
           <Skeleton height={20} width="72%" />
@@ -228,12 +222,11 @@ export default function NotesPage() {
         </LoadingState>
       ) : visibleNotes.length === 0 ? (
         <EmptyState
-          center={false}
           title={query.trim() ? t('notes.empty.noMatchesTitle') : t('notes.empty.noneTitle')}
           description={query.trim() ? t('notes.empty.noMatchesDescription') : t('notes.empty.noneDescription')}
           action={
             !query.trim() ? (
-              <Button onPress={openCreateModal} disabled={servers.length === 0} style={{ alignSelf: 'flex-start' }}>
+              <Button onPress={openCreateModal} style={{ alignSelf: 'flex-start' }}>
                 <Icon.Plus size={18} color={colors.text.inverted} />
                 <Text.S color={colors.text.inverted}>{t('notes.actions.createFirst')}</Text.S>
               </Button>

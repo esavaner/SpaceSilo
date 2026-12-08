@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
+  EmptyState,
   Modal,
   ModalButtons,
   ModalTitle,
@@ -64,7 +65,9 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
         {t('groups.transferModal.description', { name: group.name })}
       </Text.S>
       {candidates.length === 0 ? (
-        <Text.S color={theme.colors.text.secondary}>{t('groups.transferModal.noMembers')}</Text.S>
+        <EmptyState
+          description={t('groups.transferModal.noMembers')}
+        />
       ) : (
         <Select
           label={t('groups.transferModal.member')}

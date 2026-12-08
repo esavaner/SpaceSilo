@@ -38,7 +38,17 @@ import {
   type GalleryImageResponse,
   type GalleryViewMode,
 } from '@repo/shared/common';
-import { Button, Icon, Select, Text, outlineOffset, theme, useModal, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  EmptyState,
+  Icon,
+  Select,
+  Text,
+  outlineOffset,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
@@ -1509,7 +1519,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               </DeviceMediaRow>
 
               {!deviceMedia.items.length && !deviceMedia.loading ? (
-                <DeviceMediaMessage>{t('deviceMedia.noAssets')}</DeviceMediaMessage>
+                <EmptyState description={t('deviceMedia.noAssets')} />
               ) : null}
               {deviceMedia.error ? (
                 <Text.S color={theme.colors.text.danger}>
@@ -1536,13 +1546,33 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       !(isTrashMode && isLoadingTrashedAlbums) &&
       galleryItems.length === 0 &&
       (!isTrashMode || visibleTrashedAlbums.length === 0) ? (
-        <Text color={theme.colors.text.secondary}>
-          {isTrashMode
-            ? t('gallery.empty.trash')
-            : currentAlbum
-              ? t('gallery.empty.album')
-              : t('gallery.empty.library')}
-        </Text>
+        <EmptyState
+          description={
+            isTrashMode
+              ? t('gallery.empty.trash')
+              : currentAlbum
+                ? t('gallery.empty.album')
+                : t('gallery.empty.library')
+          }
+          action={
+            !isTrashMode ? (
+              <Button
+                onPress={currentAlbum || Platform.OS !== 'web' ? handleOpenCreateAlbumModal : handleUploadButtonPress}
+                disabled={galleryServers.length === 0}
+                style={{ alignSelf: 'flex-start' }}
+              >
+                <Icon.Plus size={18} color={colors.text.inverted} />
+                <Text.S color={colors.text.inverted}>
+                  {currentAlbum
+                    ? t('gallery.actions.newSubalbum')
+                    : Platform.OS === 'web'
+                      ? t('gallery.actions.upload')
+                      : t('gallery.actions.newAlbum')}
+                </Text.S>
+              </Button>
+            ) : undefined
+          }
+        />
       ) : null}
 
       {isTrashMode && visibleTrashedAlbums.length > 0 ? (

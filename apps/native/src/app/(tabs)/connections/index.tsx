@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import { Controller, useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
-import { Button, EmptyState, Input, Text, outlineOffset, theme, useModal } from '@repo/shared/native';
+import { Button, Input, Text, outlineOffset, theme, useModal } from '@repo/shared/native';
 import { Platform } from 'react-native';
 import * as yup from 'yup';
 
@@ -108,10 +108,6 @@ const ExistingGrid = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
   gap: ${theme.spacing[300]};
-`;
-
-const NoConnections = styled(EmptyState)`
-  margin-top: ${theme.spacing[800]};
 `;
 
 const ServerCard = styled.View`
@@ -360,53 +356,42 @@ export default function ConnectionsPage() {
         )}
       </AddPanel>
       <ExistingHeading>{t('connections.existing')}</ExistingHeading>
-      {allServers.length === 0 ? (
-        <NoConnections
-          bordered={false}
-          description={
-            <Text.S center color={theme.colors.text.secondary}>
-              {t('connections.messages.none')}
-            </Text.S>
-          }
-        />
-      ) : (
-        <ExistingGrid>
-          {allServers.map((server) => {
-            const connectionStatus = getConnectionStatus(server.client.status, server.client.serverDisabled);
-            const signedOut = connectionStatus === ConnectionStatus.SIGNED_OUT;
-            return (
-              <ServerCard key={server.id}>
-                <ServerHeading>
-                  <ServerTitle>{server.label}</ServerTitle>
-                  <StatusBadge $status={connectionStatus}>
-                    <StatusLabel $status={connectionStatus}>{t(`connections.status.${connectionStatus}`)}</StatusLabel>
-                  </StatusBadge>
-                </ServerHeading>
-                <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
-                <ServerActions>
-                  {!isTv || connectionStatus !== ConnectionStatus.ONLINE ? (
-                    <Button
-                      variant={signedOut ? undefined : 'secondary'}
-                      onPress={() =>
-                        router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })
-                      }
-                    >
-                      {t(signedOut ? 'connections.actions.relogin' : 'common.actions.details')}
-                    </Button>
-                  ) : null}
+      <ExistingGrid>
+        {allServers.map((server) => {
+          const connectionStatus = getConnectionStatus(server.client.status, server.client.serverDisabled);
+          const signedOut = connectionStatus === ConnectionStatus.SIGNED_OUT;
+          return (
+            <ServerCard key={server.id}>
+              <ServerHeading>
+                <ServerTitle>{server.label}</ServerTitle>
+                <StatusBadge $status={connectionStatus}>
+                  <StatusLabel $status={connectionStatus}>{t(`connections.status.${connectionStatus}`)}</StatusLabel>
+                </StatusBadge>
+              </ServerHeading>
+              <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
+              <ServerActions>
+                {!isTv || connectionStatus !== ConnectionStatus.ONLINE ? (
                   <Button
-                    variant="destructive"
-                    onPress={() => confirmRemoveCoreServer(server.id, server.label)}
-                    loading={busyServerId === server.id}
+                    variant={signedOut ? undefined : 'secondary'}
+                    onPress={() =>
+                      router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })
+                    }
                   >
-                    {t('connections.actions.remove')}
+                    {t(signedOut ? 'connections.actions.relogin' : 'common.actions.details')}
                   </Button>
-                </ServerActions>
-              </ServerCard>
-            );
-          })}
-        </ExistingGrid>
-      )}
+                ) : null}
+                <Button
+                  variant="destructive"
+                  onPress={() => confirmRemoveCoreServer(server.id, server.label)}
+                  loading={busyServerId === server.id}
+                >
+                  {t('connections.actions.remove')}
+                </Button>
+              </ServerActions>
+            </ServerCard>
+          );
+        })}
+      </ExistingGrid>
     </BaseLayout>
   );
 }

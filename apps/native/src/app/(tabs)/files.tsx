@@ -196,7 +196,7 @@ export default function FilesPage() {
           />
         )}
       </Controls>
-      <FileList />
+      <FileList currentPath={currentPath} />
     </BaseLayout>
   );
 }
