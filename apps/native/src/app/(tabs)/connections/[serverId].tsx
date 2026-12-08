@@ -1,13 +1,7 @@
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
 import { Button, Icon, Input, Select, Tabs, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
-import {
-  ApiError,
-  ClientStatus,
-  ConnectionStatus,
-  getConnectionStatus,
-  isServerDisabledError,
-} from '@/api/_client';
-import { BaseLayout } from '@/components/base-layout';
+import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
+import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { ServerProfile } from '@/components/server-profile';
 import { ItemBadge } from '@/components/ServerBadge';
@@ -67,22 +61,6 @@ const serverPageQueryRoots = new Set([
   'sessions',
   'users',
 ]);
-
-const Header = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: ${theme.spacing[400]};
-`;
-
-const ServerInfo = styled.View`
-  flex: 1;
-  min-width: 160px;
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[400]};
-`;
 
 const ServerIcon = styled.View`
   margin-top: ${theme.spacing[100]};
@@ -180,8 +158,7 @@ export default function ConnectionDetailsPage() {
     : ConnectionStatus.OFFLINE;
   const isOwner = server?.client.account?.role === 'owner';
   const isServerDisabled = !!server?.client.serverDisabled;
-  const canQuery =
-    !!server && server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner);
+  const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner);
   const canManageScan = canQuery && server?.client.account?.role === 'owner';
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const canManageServerSettings = canQuery && server?.client.account?.role === 'owner';
@@ -228,10 +205,7 @@ export default function ConnectionDetailsPage() {
     enabled: canQuery,
   });
 
-  const {
-    data: serverState,
-    isPending: isServerStatePending,
-  } = useQuery({
+  const { data: serverState, isPending: isServerStatePending } = useQuery({
     queryKey: ['server-state', serverId],
     queryFn: () => server!.client.serverState.get(),
     enabled: canManageServerSettings,
@@ -247,8 +221,7 @@ export default function ConnectionDetailsPage() {
         t(state.disabled ? 'connections.details.availability.disabled' : 'connections.details.availability.enabled')
       );
     },
-    onError: (error) =>
-      toast.error(tApiErr(t, error, 'connections.details.availability.updateFailed')),
+    onError: (error) => toast.error(tApiErr(t, error, 'connections.details.availability.updateFailed')),
   });
 
   const { data: scanStatus } = useQuery({
@@ -420,9 +393,7 @@ export default function ConnectionDetailsPage() {
             : 'connections.details.availability.confirmEnableDescription'
         )}
         confirmLabel={t(
-          disabled
-            ? 'connections.details.availability.disable'
-            : 'connections.details.availability.enable'
+          disabled ? 'connections.details.availability.disable' : 'connections.details.availability.enable'
         )}
         destructive={disabled}
         onConfirm={() => updateServerState(disabled)}
@@ -609,30 +580,29 @@ export default function ConnectionDetailsPage() {
     outputRange: ['0deg', '360deg'],
   });
   const header = (
-    <Header>
-      <ServerInfo>
-        <ServerIcon>{serverIcons[server.type]}</ServerIcon>
-        <ServerDetails>
-          <Text.H1>{server.label}</Text.H1>
-          <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
-          <ItemBadge label={t(`connections.status.${connectionStatus}`)} />
-        </ServerDetails>
-      </ServerInfo>
+    <>
+      <ServerIcon>{serverIcons[server.type]}</ServerIcon>
+      <ServerDetails>
+        <Text.H1>{server.label}</Text.H1>
+        <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
+        <ItemBadge label={t(`connections.status.${connectionStatus}`)} />
+      </ServerDetails>
       {canQuery && (
-        <Button
-          variant="tertiary"
-          size="small"
-          accessibilityLabel={t('connections.details.refresh')}
-          accessibilityState={{ busy: isRefreshing }}
-          disabled={isRefreshing}
-          onPress={() => void refreshPage()}
-        >
-          <Animated.View style={{ transform: [{ rotate: refreshRotationDegrees }] }}>
-            <Icon.RefreshCw size={18} color={isRefreshing ? colors.text.disabled : colors.text.brand} aria-hidden />
-          </Animated.View>
-        </Button>
+        <BaseLayoutHeaderActions>
+          <Button
+            variant="tertiary"
+            accessibilityLabel={t('connections.details.refresh')}
+            accessibilityState={{ busy: isRefreshing }}
+            disabled={isRefreshing}
+            onPress={() => void refreshPage()}
+          >
+            <Animated.View style={{ transform: [{ rotate: refreshRotationDegrees }] }}>
+              <Icon.RefreshCw size={18} color={isRefreshing ? colors.text.disabled : colors.text.brand} aria-hidden />
+            </Animated.View>
+          </Button>
+        </BaseLayoutHeaderActions>
       )}
-    </Header>
+    </>
   );
 
   if (!canQuery) {
@@ -805,9 +775,7 @@ export default function ConnectionDetailsPage() {
         <>
           <ActionsPanel>
             <Text.H3>{t('connections.details.availability.title')}</Text.H3>
-            <Text.S color={theme.colors.text.secondary}>
-              {t('connections.details.availability.description')}
-            </Text.S>
+            <Text.S color={theme.colors.text.secondary}>{t('connections.details.availability.description')}</Text.S>
             <Text.S>
               {t(
                 availabilityDisabled

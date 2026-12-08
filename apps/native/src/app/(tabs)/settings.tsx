@@ -1,4 +1,4 @@
-import { BaseLayout, BaseLayoutHeading } from '@/components/base-layout';
+import { BaseLayout } from '@/components/base-layout';
 import { getConnectionStatus } from '@/api/_client';
 import { serverIcons } from '@/constants/server-icons';
 import { AVAILABLE_LANGUAGES, resolveAppLanguage, setAppLanguage } from '@/i18n';
@@ -49,14 +49,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <BaseLayout
-      header={
-        <BaseLayoutHeading>
-          <Text.H1>{t('settings.title')}</Text.H1>
-          <Text.M color={theme.colors.text.secondary}>{t('settings.subtitle')}</Text.M>
-        </BaseLayoutHeading>
-      }
-    >
+    <BaseLayout header={<Text.H1>{t('settings.title')}</Text.H1>}>
       <Section>
         <Text.H2>{t('settings.appearance.title')}</Text.H2>
         <Select

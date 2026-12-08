@@ -1,4 +1,4 @@
-import { BaseLayout, BaseLayoutHeading } from '@/components/base-layout';
+import { BaseLayout } from '@/components/base-layout';
 import { ServerLogo } from '@/components/general/server-logo';
 import { ConnectionStatus, getConnectionStatus, ServerType } from '@/api/_client';
 import { useValidators } from '@/hooks/useValidators';
@@ -39,10 +39,6 @@ type CoreNasForm = {
   email: string;
   password: string;
 };
-
-const Subtitle = styled(Text.M)`
-  color: ${theme.colors.text.secondary};
-`;
 
 const AddPanel = styled.View`
   padding: ${theme.spacing[400]};
@@ -317,14 +313,7 @@ export default function ConnectionsPage() {
   ) : null;
 
   return (
-    <BaseLayout
-      header={
-        <BaseLayoutHeading>
-          <Text.H1>{t('connections.title')}</Text.H1>
-          <Subtitle>{t('connections.subtitle')}</Subtitle>
-        </BaseLayoutHeading>
-      }
-    >
+    <BaseLayout header={<Text.H1>{t('connections.title')}</Text.H1>}>
       <AddPanel>
         <PanelContent>
           <Text.H2>{t('connections.add')}</Text.H2>

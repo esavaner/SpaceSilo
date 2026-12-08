@@ -6,7 +6,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
 import { ServerType } from '@/api/_client';
 import { tApiErr } from '@/i18n/translate';
-import { BaseLayout, BaseLayoutHeading } from '@/components/base-layout';
+import { BaseLayout } from '@/components/base-layout';
 import { ServerErrors } from '@/components/ServerErrors';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { toast } from '@repo/shared/native/toast';
@@ -25,13 +25,6 @@ const CaptionText = styled(Text.Caption)`
 `;
 const Panel = styled.View`
   gap: ${theme.spacing[400]};
-  padding: ${theme.spacing[400]};
-  border: 1px solid ${theme.colors.border.default};
-  border-radius: ${theme.radius[400]};
-  background-color: ${theme.colors.surface.medium};
-`;
-const Notice = styled.View`
-  gap: ${theme.spacing[100]};
   padding: ${theme.spacing[400]};
   border: 1px solid ${theme.colors.border.default};
   border-radius: ${theme.radius[400]};
@@ -249,9 +242,6 @@ export default function BackupsPage() {
   const { filteredServers } = useServerContext();
   const adminServers = filteredServers.filter(
     (server) => server.type === ServerType.CORE && server.client.account?.role === 'admin'
-  );
-  const nonAdminServers = filteredServers.filter(
-    (server) => server.type === ServerType.CORE && server.client.account?.role !== 'admin'
   );
 
   const [editingBackupId, setEditingBackupId] = useState<string | null>(null);
@@ -591,21 +581,12 @@ export default function BackupsPage() {
   return (
     <BaseLayout
       header={
-        <BaseLayoutHeading>
+        <>
           <Text.H1>{t('navigation.backups')}</Text.H1>
           <MutedText>{t('backups.subtitle')}</MutedText>
-        </BaseLayoutHeading>
+        </>
       }
     >
-      {nonAdminServers.length > 0 ? (
-        <Notice>
-          <OptionTitle>{t('backups.adminAccessRequired')}</OptionTitle>
-          <SmallText>
-            {t('backups.adminIgnored', { serverCount: `${nonAdminServers.length} ${t('common.nouns.servers')}` })}
-          </SmallText>
-        </Notice>
-      ) : null}
-
       <Panel>
         <FormHeader>
           <FormHeaderText>
