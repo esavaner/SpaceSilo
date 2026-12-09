@@ -1,7 +1,6 @@
 import { Icon, type LucideIcon } from '@repo/shared/native';
 
 export const routes = {
-  index: 'index',
   gallery: 'gallery',
   trash: 'trash',
   files: 'files',
@@ -9,6 +8,7 @@ export const routes = {
   groups: 'groups',
   backups: 'backups',
   settings: 'settings',
+  components: 'components',
   connections: 'connections',
 } as const;
 
@@ -16,9 +16,10 @@ export const tvRoutes = [routes.gallery, routes.connections, routes.settings] as
 
 export type AppRoute = (typeof routes)[keyof typeof routes];
 
-export const routeHref = (route: AppRoute) => (route === routes.index ? '/' : (`/${route}` as const));
+export const routeHref = (route: AppRoute) => `/${route}` as const;
 
-export const visibleRoutes = (tv: boolean): readonly AppRoute[] => (tv ? tvRoutes : Object.values(routes));
+export const visibleRoutes = (tv: boolean): readonly AppRoute[] =>
+  tv ? tvRoutes : Object.values(routes).filter((route) => route !== routes.components || __DEV__);
 
 export const isTvRoute = (pathname: string) =>
   tvRoutes.some((route) => {
@@ -27,7 +28,7 @@ export const isTvRoute = (pathname: string) =>
   });
 
 export const routeLabels: Record<keyof typeof routes, string> = {
-  [routes.index]: 'navigation.dashboard',
+  [routes.components]: 'navigation.components',
   [routes.gallery]: 'navigation.gallery',
   [routes.trash]: 'navigation.trash',
   [routes.files]: 'navigation.files',
@@ -39,7 +40,7 @@ export const routeLabels: Record<keyof typeof routes, string> = {
 };
 
 export const routeIcons: Record<keyof typeof routes, LucideIcon> = {
-  [routes.index]: Icon.LayoutDashboard,
+  [routes.components]: Icon.Code,
   [routes.gallery]: Icon.Image,
   [routes.trash]: Icon.Trash,
   [routes.files]: Icon.Folder,

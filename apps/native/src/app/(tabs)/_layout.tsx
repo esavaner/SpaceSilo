@@ -24,7 +24,12 @@ function RegularTabLayout() {
       panel={<Navigation onClose={wide ? undefined : closeNarrowDrawer} />}
     >
       <NavigationToggleContext.Provider value={{ open, toggle: () => setOpen(!open) }}>
-        <Tabs backBehavior="firstRoute" screenOptions={{ headerShown: false }} tabBar={() => null} />
+        <Tabs
+          initialRouteName={routes.gallery}
+          backBehavior="firstRoute"
+          screenOptions={{ headerShown: false }}
+          tabBar={() => null}
+        />
       </NavigationToggleContext.Provider>
     </SideDrawer>
   );
