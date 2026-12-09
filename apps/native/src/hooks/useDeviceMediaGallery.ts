@@ -28,7 +28,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
 const INSTALLATION_ID_KEY = 'device-media-installation-id';
-const LIBRARY_PAGE_SIZE = 100;
+const LIBRARY_PAGE_SIZE = 40;
 
 const extensionFor = (filename: string) => {
   const dot = filename.lastIndexOf('.');

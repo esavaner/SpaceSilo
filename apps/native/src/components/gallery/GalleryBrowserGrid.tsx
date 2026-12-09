@@ -1,13 +1,24 @@
 import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
 import { Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+  type RefObject,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState, Platform, TVFocusGuideView, View, type ScrollView } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
+import { getGalleryRowWindow } from '@/utils/gallery-window';
 
 const TileCell = styled.View`
   padding: 1px;
@@ -195,6 +206,10 @@ export type GalleryScrollMetrics = {
   contentHeight: number;
   offsetY: number;
   viewportHeight: number;
+};
+
+export type GalleryGridHandle = {
+  updateViewport: () => void;
 };
 
 type TileBounds = {
@@ -433,8 +448,9 @@ const GalleryTile = memo(function GalleryTile({
               <Image
                 source={imageSource}
                 onError={() => setImageFailed(true)}
-                cachePolicy="memory-disk"
+                cachePolicy={isDevicePhoto ? 'memory' : 'memory-disk'}
                 allowDownscaling
+                enforceEarlyResizing={isDevicePhoto}
                 recyclingKey={item.id}
                 contentFit="cover"
                 transition={0}
@@ -523,6 +539,8 @@ const GalleryTile = memo(function GalleryTile({
 });
 
 export const GalleryGrid = memo(function GalleryGrid({
+  ref,
+  virtualize = false,
   galleryGroups,
   columnCount,
   isSelectionMode,
@@ -537,6 +555,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   onItemFocus,
   preferredItemKey,
 }: {
+  ref?: Ref<GalleryGridHandle>;
+  virtualize?: boolean;
   galleryGroups: GalleryGroup[];
   columnCount: number;
   isSelectionMode: boolean;
@@ -552,6 +572,43 @@ export const GalleryGrid = memo(function GalleryGrid({
   preferredItemKey: string | null;
 }) {
   const groupsRef = useRef<View>(null);
+  const [originY, setOriginY] = useState(0);
+  const [groupLayouts, setGroupLayouts] = useState<Record<string, { y: number; gridY: number; width: number }>>({});
+  const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
+  const windowed = virtualize && !isSelectionMode && Platform.OS !== 'web' && !Platform.isTV;
+  const viewportStep = (groupLayouts[galleryGroups[0]?.key ?? '']?.width ?? 0) / columnCount || 1;
+
+  useEffect(() => {
+    if (windowed) setViewport({ ...scrollMetricsRef.current });
+  }, [scrollMetricsRef, windowed]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      updateViewport() {
+        if (!windowed) return;
+        const next = scrollMetricsRef.current;
+        setViewport((current) =>
+          current.viewportHeight === next.viewportHeight &&
+          Math.floor(current.offsetY / viewportStep) === Math.floor(next.offsetY / viewportStep)
+            ? current
+            : { ...next }
+        );
+      },
+    }),
+    [scrollMetricsRef, viewportStep, windowed]
+  );
+
+  const updateGroupLayout = (key: string, update: Partial<{ y: number; gridY: number; width: number }>) => {
+    if (!virtualize || Platform.OS === 'web' || Platform.isTV) return;
+    setGroupLayouts((current) => {
+      const previous = current[key] ?? { y: 0, gridY: 0, width: 0 };
+      const next = { ...previous, ...update };
+      return previous.y === next.y && previous.gridY === next.gridY && previous.width === next.width
+        ? current
+        : { ...current, [key]: next };
+    });
+  };
   const tileRegistryRef = useRef(new Map<string, TileRegistration>());
   const selectedItemKeysRef = useRef(selectedItemKeys);
   const toggleItemSelectionRef = useRef(onToggleItemSelection);
@@ -854,48 +911,86 @@ export const GalleryGrid = memo(function GalleryGrid({
     preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
 
   const content = (
-    <Groups ref={groupsRef} collapsable={false}>
-      {galleryGroups.map((group) => (
-        <View key={group.key}>
-          {group.label ? (
-            <GroupHeading>
-              <Text.H3>{group.label}</Text.H3>
-              <GroupDivider />
-            </GroupHeading>
-          ) : null}
-          <Grid>
-            {group.items.map((item) => {
-              const itemKey = `${item.serverId}:${item.id}`;
-              return (
-                <GalleryTile
-                  key={itemKey}
-                  item={item}
-                  itemKey={itemKey}
-                  columnCount={columnCount}
-                  isSelected={selectedItemKeys.has(itemKey)}
-                  isSelectionMode={isSelectionMode}
-                  photoIndex={
-                    item.type === 'photo' || item.type === 'device-photo'
-                      ? (photoIndexByKey.get(itemKey) ?? null)
-                      : null
-                  }
-                  rootRef={groupsRef}
-                  onOpenAlbum={onOpenAlbum}
-                  onSelectPhoto={onSelectPhoto}
-                  onToggleItemSelection={onToggleItemSelection}
-                  onRegisterTile={registerTile}
-                  onUnregisterTile={unregisterTile}
-                  onSelectionDragStart={startSelectionDrag}
-                  onSelectionDragMove={moveSelectionDrag}
-                  onSelectionDragEnd={endSelectionDrag}
-                  onItemFocus={onItemFocus}
-                  preferred={itemKey === effectivePreferredItemKey}
-                />
-              );
-            })}
-          </Grid>
-        </View>
-      ))}
+    <Groups
+      ref={groupsRef}
+      collapsable={false}
+      onLayout={virtualize ? (event) => setOriginY(event.nativeEvent.layout.y) : undefined}
+    >
+      {galleryGroups.map((group) => {
+        const layout = groupLayouts[group.key];
+        const rowHeight = layout ? layout.width / columnCount : 0;
+        const window = windowed
+          ? getGalleryRowWindow(
+              group.items.length,
+              columnCount,
+              rowHeight,
+              originY + (layout?.y ?? 0) + (layout?.gridY ?? 0),
+              viewport.offsetY,
+              viewport.viewportHeight
+            )
+          : null;
+        const visibleItems = window
+          ? group.items.slice(window.start * columnCount, window.end * columnCount)
+          : group.items;
+        return (
+          <View
+            key={group.key}
+            onLayout={
+              virtualize ? (event) => updateGroupLayout(group.key, { y: event.nativeEvent.layout.y }) : undefined
+            }
+          >
+            {group.label ? (
+              <GroupHeading>
+                <Text.H3>{group.label}</Text.H3>
+                <GroupDivider />
+              </GroupHeading>
+            ) : null}
+            <Grid
+              onLayout={
+                virtualize
+                  ? (event) =>
+                      updateGroupLayout(group.key, {
+                        gridY: event.nativeEvent.layout.y,
+                        width: event.nativeEvent.layout.width,
+                      })
+                  : undefined
+              }
+              style={window ? { height: window.height, alignContent: 'flex-start' } : undefined}
+            >
+              {window && window.start > 0 ? <View style={{ width: '100%', height: window.start * rowHeight }} /> : null}
+              {visibleItems.map((item) => {
+                const itemKey = `${item.serverId}:${item.id}`;
+                return (
+                  <GalleryTile
+                    key={itemKey}
+                    item={item}
+                    itemKey={itemKey}
+                    columnCount={columnCount}
+                    isSelected={selectedItemKeys.has(itemKey)}
+                    isSelectionMode={isSelectionMode}
+                    photoIndex={
+                      item.type === 'photo' || item.type === 'device-photo'
+                        ? (photoIndexByKey.get(itemKey) ?? null)
+                        : null
+                    }
+                    rootRef={groupsRef}
+                    onOpenAlbum={onOpenAlbum}
+                    onSelectPhoto={onSelectPhoto}
+                    onToggleItemSelection={onToggleItemSelection}
+                    onRegisterTile={registerTile}
+                    onUnregisterTile={unregisterTile}
+                    onSelectionDragStart={startSelectionDrag}
+                    onSelectionDragMove={moveSelectionDrag}
+                    onSelectionDragEnd={endSelectionDrag}
+                    onItemFocus={onItemFocus}
+                    preferred={itemKey === effectivePreferredItemKey}
+                  />
+                );
+              })}
+            </Grid>
+          </View>
+        );
+      })}
     </Groups>
   );
 

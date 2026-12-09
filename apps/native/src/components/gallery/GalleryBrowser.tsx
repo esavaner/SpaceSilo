@@ -6,6 +6,7 @@ import {
   type GalleryAlbumItem,
   type GalleryDevicePhotoItem,
   type GalleryGroup,
+  type GalleryGridHandle,
   type GalleryItem,
   type GalleryPhotoItem,
   type GalleryScrollMetrics,
@@ -272,6 +273,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const uploadInputRef = useRef<HTMLInputElement | null>(null);
   const uploadTargetRef = useRef<GroupListItem | null>(null);
   const galleryScrollViewRef = useRef<ScrollView>(null);
+  const galleryGridRef = useRef<GalleryGridHandle>(null);
   const galleryScrollMetricsRef = useRef<GalleryScrollMetrics>({
     contentHeight: 0,
     offsetY: 0,
@@ -1157,6 +1159,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       offsetY: contentOffset.y,
       viewportHeight: layoutMeasurement.height,
     };
+    galleryGridRef.current?.updateViewport();
     if (hasMorePhotos) {
       const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
       if (distanceFromBottom <= LOAD_MORE_THRESHOLD_PX) {
@@ -1173,6 +1176,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const handleScrollLayout = (event: NativeSyntheticEvent<{ layout: { height: number } }>) => {
     galleryScrollMetricsRef.current.viewportHeight = event.nativeEvent.layout.height;
+    galleryGridRef.current?.updateViewport();
   };
 
   const handleScrollContentSizeChange = (_contentWidth: number, contentHeight: number) => {
@@ -1621,6 +1625,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       ) : null}
 
       <GalleryGrid
+        ref={galleryGridRef}
+        virtualize={showDeviceItems}
         galleryGroups={galleryGroups}
         columnCount={columnCount}
         isSelectionMode={isSelectionMode}
