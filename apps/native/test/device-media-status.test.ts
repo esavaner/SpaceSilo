@@ -24,6 +24,10 @@ describe('device media status', () => {
     expect(getDeviceMediaPermissionMode({ granted: false, canAskAgain: false, limited: false })).toBe('settings');
   });
 
+  it('keeps permission access actionable when the initial permission read fails', () => {
+    expect(getDeviceMediaPermissionMode(null)).toBe('request');
+  });
+
   it('does not create status checks for unavailable required originals', () => {
     expect(getInitialDeviceMediaStatus(false)).toBe('unknown');
     expect(shouldCheckDeviceMedia(false)).toBe(false);

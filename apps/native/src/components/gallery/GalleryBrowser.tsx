@@ -27,6 +27,7 @@ import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { useGalleryFeed } from '@/hooks/useGalleryFeed';
 import { useDeviceMediaGallery } from '@/hooks/useDeviceMediaGallery';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
+import { getDeviceMediaPermissionMode } from '@/utils/device-media-status';
 import { canAdminGroup, canEditGroup, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr } from '@/i18n/translate';
@@ -308,6 +309,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       viewMode !== 'albums-only',
     server: deviceMediaServer,
   });
+  const deviceMediaPermissionMode = getDeviceMediaPermissionMode(
+    deviceMedia.permission && {
+      granted: deviceMedia.permission.granted,
+      canAskAgain: deviceMedia.permission.canAskAgain,
+      limited: deviceMedia.permission.status === 'limited',
+    }
+  );
 
   useEffect(() => {
     if (!isTv) return;
@@ -1437,15 +1445,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
             </>
           ) : deviceMedia.capability === 'unsupported' ? (
             <DeviceMediaMessage>{t('deviceMedia.unsupported')}</DeviceMediaMessage>
-          ) : !deviceMedia.permission ? (
-            <DeviceMediaMessage>
-              {deviceMedia.loading ? t('deviceMedia.loading') : t('deviceMedia.permission.description')}
-            </DeviceMediaMessage>
-          ) : !deviceMedia.permission.granted ? (
+          ) : !deviceMedia.permission && deviceMedia.loading ? (
+            <DeviceMediaMessage>{t('deviceMedia.loading')}</DeviceMediaMessage>
+          ) : deviceMediaPermissionMode === 'request' || deviceMediaPermissionMode === 'settings' ? (
             <>
               <Text.H3>{t('deviceMedia.permission.title')}</Text.H3>
               <DeviceMediaMessage>
-                {deviceMedia.permission.canAskAgain
+                {deviceMediaPermissionMode === 'request'
                   ? t('deviceMedia.permission.description')
                   : t('deviceMedia.permission.denied')}
               </DeviceMediaMessage>
@@ -1453,17 +1459,17 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
                 {!deviceMediaServer ? <DeviceMediaMessage>{t('deviceMedia.noServer')}</DeviceMediaMessage> : null}
                 <Button
                   onPress={
-                    deviceMedia.permission.canAskAgain
+                    deviceMediaPermissionMode === 'request'
                       ? () => void deviceMedia.requestPermission()
                       : () => void Linking.openSettings()
                   }
                   loading={deviceMedia.loading}
                 >
-                  {deviceMedia.permission.canAskAgain
+                  {deviceMediaPermissionMode === 'request'
                     ? t('deviceMedia.permission.allow')
                     : t('deviceMedia.openSettings')}
                 </Button>
-                {!deviceMedia.permission.canAskAgain ? (
+                {deviceMediaPermissionMode === 'settings' ? (
                   <Button variant="secondary" onPress={() => void deviceMedia.refresh()} loading={deviceMedia.loading}>
                     {t('deviceMedia.refresh')}
                   </Button>
@@ -1472,7 +1478,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
             </>
           ) : (
             <>
-              {deviceMedia.permission.status === 'limited' ? (
+              {deviceMediaPermissionMode === 'limited' ? (
                 <DeviceMediaRow>
                   <DeviceMediaMessage>{t('deviceMedia.permission.limited')}</DeviceMediaMessage>
                   <Button
@@ -1518,22 +1524,22 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
                 ) : null}
               </DeviceMediaRow>
 
-              {!deviceMedia.items.length && !deviceMedia.loading ? (
+              {!deviceMedia.items.length && !deviceMedia.loading && !deviceMedia.error ? (
                 <EmptyState description={t('deviceMedia.noAssets')} />
-              ) : null}
-              {deviceMedia.error ? (
-                <Text.S color={theme.colors.text.danger}>
-                  {t(
-                    deviceMedia.error === 'check'
-                      ? 'deviceMedia.errors.check'
-                      : deviceMedia.error === 'load'
-                        ? 'deviceMedia.errors.load'
-                        : 'deviceMedia.errors.permission'
-                  )}
-                </Text.S>
               ) : null}
             </>
           )}
+          {deviceMedia.error ? (
+            <Text.S color={theme.colors.text.danger}>
+              {t(
+                deviceMedia.error === 'check'
+                  ? 'deviceMedia.errors.check'
+                  : deviceMedia.error === 'load'
+                    ? 'deviceMedia.errors.load'
+                    : 'deviceMedia.errors.permission'
+              )}
+            </Text.S>
+          ) : null}
         </DeviceMediaControls>
       ) : null}
 

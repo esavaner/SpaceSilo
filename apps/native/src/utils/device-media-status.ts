@@ -20,7 +20,10 @@ export const resolveDeviceMediaCapability = (
   return appOwnership === 'expo' ? 'expo-go' : 'available';
 };
 
-export const getDeviceMediaPermissionMode = (permission: DeviceMediaPermissionInput): DeviceMediaPermissionMode => {
+export const getDeviceMediaPermissionMode = (
+  permission: DeviceMediaPermissionInput | null
+): DeviceMediaPermissionMode => {
+  if (!permission) return 'request';
   if (permission.granted) {
     return permission.limited ? 'limited' : 'ready';
   }

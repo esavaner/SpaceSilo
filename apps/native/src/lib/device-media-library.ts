@@ -10,9 +10,11 @@ const HASH_CACHE_DIRECTORY = 'SpaceSilo';
 const HASH_CACHE_FILENAME = 'device-media-hash-cache-v1.json';
 type DeviceMediaLibrary = typeof import('expo-media-library/legacy');
 
-let deviceMediaLibraryPromise: Promise<DeviceMediaLibrary> | undefined;
-
-const loadDeviceMediaLibrary = () => (deviceMediaLibraryPromise ??= import('expo-media-library/legacy'));
+const loadDeviceMediaLibrary = async (): Promise<DeviceMediaLibrary> => {
+  // Stay lazy for TV/web without invoking Metro's async development-bundle loader.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-media-library/legacy') as DeviceMediaLibrary;
+};
 
 export type DeviceMediaPermissionStatus = 'granted' | 'limited' | 'denied' | 'undetermined';
 
@@ -876,7 +878,7 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
       first: limit,
       ...(cursor ? { after: cursor } : {}),
       ...(options.albumId?.trim() ? { album: options.albumId.trim() } : {}),
-      mediaType: [MediaType.photo, MediaType.video, MediaType.unknown, 'pairedVideo'],
+      mediaType: [MediaType.photo, MediaType.video, MediaType.unknown],
       sortBy: [[SortBy.modificationTime, false]],
     });
     const normalizedAssets = await Promise.all(page.assets.map((asset) => normalizeDeviceMediaAsset(asset)));
@@ -890,7 +892,8 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
       nextCursor: page.hasNextPage ? page.endCursor : null,
       permission,
     };
-  } catch {
+  } catch (error) {
+    console.error('Failed to enumerate device media', error);
     return {
       items: [],
       cursor,

@@ -154,8 +154,9 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         setStatuses((current) =>
           reset ? { ...initialStatuses(page.items) } : { ...current, ...initialStatuses(page.items) }
         );
-      } catch {
+      } catch (error) {
         if (operation === operationRef.current) {
+          console.error('Failed to read device media permissions', error);
           setError('permission');
         }
       } finally {
@@ -209,7 +210,8 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       if (nextPermission.granted) {
         await loadPage(true);
       }
-    } catch {
+    } catch (error) {
+      console.error('Failed to request device media permissions', error);
       setError('permission');
     } finally {
       setLoading(false);
