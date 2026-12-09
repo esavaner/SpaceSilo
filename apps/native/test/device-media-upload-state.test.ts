@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   cancelDeviceMediaUploadItem,
-  getDeviceMediaUploadProgress,
   isDeviceMediaUploadTerminal,
   restoreDeviceMediaUploadQueue,
 } from '../src/utils/device-media-upload-state';
@@ -37,15 +36,5 @@ describe('device media upload queue state', () => {
     expect(canceled).toMatchObject({ status: 'canceled', error: undefined });
     expect(isDeviceMediaUploadTerminal(canceled.status)).toBe(true);
     expect(isDeviceMediaUploadTerminal('failed')).toBe(false);
-  });
-
-  it('reports completed items and byte progress for shipped manual progress', () => {
-    expect(
-      getDeviceMediaUploadProgress([
-        { status: 'uploaded', progress: 100 },
-        { status: 'uploading', progress: 50 },
-        { status: 'skipped', progress: 100 },
-      ])
-    ).toEqual({ completed: 2, progress: 83 });
   });
 });

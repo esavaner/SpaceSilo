@@ -43,7 +43,6 @@ type FileUploadContextType = {
   items: FileUploadItem[];
   collision: FileUploadCollision | null;
   hasActiveUploads: boolean;
-  uploadedCount: number;
   startUploads: (files: FileUploadSource[], target: FileUploadTarget) => void;
   cancelItem: (id: string) => void;
   cancelRemaining: () => void;
@@ -376,7 +375,6 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
   );
 
   const hasActiveUploads = items.some((item) => !isTerminal(item.status));
-  const uploadedCount = items.filter((item) => item.status === 'uploaded').length;
 
   return (
     <FileUploadContext.Provider
@@ -384,7 +382,6 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
         items,
         collision,
         hasActiveUploads,
-        uploadedCount,
         startUploads,
         cancelItem,
         cancelRemaining,

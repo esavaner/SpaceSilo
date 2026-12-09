@@ -17,12 +17,14 @@ import {
   OverflowFade,
   Button,
   Pagination,
+  ProgressBar,
   Modal,
   ModalButtons,
   ModalError,
   ModalTitle,
   Select,
   Dropdown,
+  Dropzone,
   EmptyState,
   ListRow,
   SideDrawer,
@@ -439,6 +441,22 @@ export default function ComponentsPage() {
           <SectionHeader>Loader</SectionHeader>
           <Loader block />
           <Button onPress={() => setShowFullPageLoader(true)}>Show full page loader</Button>
+        </Section>
+        <Section>
+          <SectionHeader>Progress and dropzone</SectionHeader>
+          <ProgressBar label="Example upload progress" value={35} />
+          <Dropzone
+            accessibilityLabel="Choose example files"
+            accessibilityRole="button"
+            onPress={() => setLastAction('choose files')}
+            onFilesDrop={(files) => setLastAction(`${files.length} dropped`)}
+          >
+            <Icon.FileText size={28} color={colors.text.brand} aria-hidden />
+            <Text.L>Drop files here or choose files</Text.L>
+          </Dropzone>
+          <Dropzone disabled accessibilityLabel="Disabled file drop">
+            <Text.S color={colors.text.secondary}>Drop unavailable</Text.S>
+          </Dropzone>
         </Section>
         <Section>
           <SectionHeader>Toast</SectionHeader>

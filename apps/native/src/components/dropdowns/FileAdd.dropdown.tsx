@@ -1,5 +1,5 @@
 import { FileCreateFolderModal } from '../modals/FileCreateFolder.modal';
-import { FileUploadModal } from '../modals/FileUpload.modal';
+import { UploadPickerModal } from '../modals/UploadPicker.modal';
 import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -53,7 +53,7 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
           <DropdownOption
             role="menuitem"
             onPress={() => {
-              pendingAction.current = () => openModal(<FileUploadModal currentPath={currentPath} />);
+              pendingAction.current = () => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />);
               close();
             }}
           >

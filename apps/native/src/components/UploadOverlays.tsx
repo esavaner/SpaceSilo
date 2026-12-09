@@ -1,11 +1,15 @@
 import { useEffect, useRef } from 'react';
-import { Button, Text, theme, useModal } from '@repo/shared/native';
+import { Button, ProgressBar, Text, theme, useModal } from '@repo/shared/native';
+import type { UploadConflict } from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { FileUploadCollisionModal } from '@/components/modals/FileUploadCollision.modal';
+import { UploadCollisionModal } from '@/components/modals/UploadCollision.modal';
 import { useFileUpload } from '@/providers/FileUploadProvider';
+import type { FileUploadCollision } from '@/providers/FileUploadProvider';
 import { UploadDetailsModal } from '@/components/modals/UploadDetails.modal';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
+import type { DeviceMediaUploadCollision } from '@/providers/DeviceMediaUploadProvider';
+import { getUploadSummary } from '@/utils/upload-summary';
 
 const Banner = styled.View`
   position: absolute;
@@ -29,19 +33,6 @@ const BannerDetails = styled.View`
   gap: ${theme.spacing[50]};
 `;
 
-const ProgressTrack = styled.View`
-  height: ${theme.spacing[100]};
-  overflow: hidden;
-  border-radius: ${theme.radius.full};
-  background-color: ${theme.colors.surface.medium};
-`;
-
-const ProgressFill = styled.View<{ $progress: number }>`
-  width: ${({ $progress }) => `${$progress}%`};
-  height: 100%;
-  background-color: ${theme.colors.primary.default};
-`;
-
 export const UploadStatusBanner = () => {
   const { t } = useTranslation();
   const { openModal } = useModal();
@@ -51,22 +42,13 @@ export const UploadStatusBanner = () => {
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
   const hasFailures = items.some((item) => item.status === 'failed');
   if ((!hasActiveUploads && !hasFailures) || items.length === 0) return null;
-  const completed =
-    files.items.filter((item) => item.status === 'uploaded' || item.status === 'skipped').length +
-    device.completedCount;
-  const progress = Math.round(items.reduce((sum, item) => sum + item.progress, 0) / items.length);
+  const { completed, progress, total } = getUploadSummary(items);
 
   return (
     <Banner accessibilityLiveRegion="polite">
       <BannerDetails>
-        <Text.M weight={600}>{t('uploads.summary.progress', { completed, total: items.length, progress })}</Text.M>
-        <ProgressTrack
-          accessibilityRole="progressbar"
-          accessibilityLabel={t('uploads.summary.label')}
-          accessibilityValue={{ min: 0, max: 100, now: progress }}
-        >
-          <ProgressFill $progress={progress} />
-        </ProgressTrack>
+        <Text.M weight={600}>{t('uploads.summary.progress', { completed, total, progress })}</Text.M>
+        <ProgressBar label={t('uploads.summary.label')} value={progress} />
       </BannerDetails>
       <Button size="small" variant="secondary" onPress={() => openModal(<UploadDetailsModal />)}>
         {t('uploads.summary.details')}
@@ -75,9 +57,13 @@ export const UploadStatusBanner = () => {
   );
 };
 
-export const FileUploadCollisionHost = () => {
+type UploadCollision = FileUploadCollision | DeviceMediaUploadCollision;
+
+const useUploadCollisionHost = (
+  collision: UploadCollision | null,
+  resolveCollision: (id: string, action: UploadConflict | 'cancel') => void
+) => {
   const { openModal, closeModal } = useModal();
-  const { collision, resolveCollision } = useFileUpload();
   const openedCollision = useRef<string | null>(null);
 
   useEffect(() => {
@@ -88,7 +74,7 @@ export const FileUploadCollisionHost = () => {
     if (openedCollision.current === collision.id) return;
     openedCollision.current = collision.id;
     openModal(
-      <FileUploadCollisionModal
+      <UploadCollisionModal
         collision={collision}
         onResolve={(action) => {
           resolveCollision(collision.id, action);
@@ -98,5 +84,13 @@ export const FileUploadCollisionHost = () => {
     );
   }, [closeModal, collision, openModal, resolveCollision]);
 
+  return null;
+};
+
+export const UploadCollisionHost = () => {
+  const files = useFileUpload();
+  const device = useDeviceMediaUpload();
+  useUploadCollisionHost(files.collision, files.resolveCollision);
+  useUploadCollisionHost(device.collision, device.resolveCollision);
   return null;
 };

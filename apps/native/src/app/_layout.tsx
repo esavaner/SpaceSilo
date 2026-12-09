@@ -18,9 +18,8 @@ import { Toaster } from '@repo/shared/native/toast';
 import { storage } from '@/utils/storage';
 import { useBundledHome } from '@/lib/home';
 import { FileUploadProvider } from '@/providers/FileUploadProvider';
-import { FileUploadCollisionHost, UploadStatusBanner } from '@/components/FileUploadOverlays';
+import { UploadCollisionHost, UploadStatusBanner } from '@/components/UploadOverlays';
 import { DeviceMediaUploadProvider } from '@/providers/DeviceMediaUploadProvider';
-import { DeviceMediaUploadCollisionHost } from '@/components/DeviceMediaUploadOverlays';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -83,8 +82,7 @@ function AppLayout() {
                             <Stack.Screen name="+not-found" options={{ headerShown: false }} />
                           </Stack>
                           <UploadStatusBanner />
-                          <FileUploadCollisionHost />
-                          <DeviceMediaUploadCollisionHost />
+                          <UploadCollisionHost />
                           <Toaster />
                         </ModalProvider>
                       </DeviceMediaUploadProvider>

@@ -38,13 +38,3 @@ export const cancelDeviceMediaUploadItem = <T extends { status: DeviceMediaUploa
   status: 'canceled',
   error: undefined,
 });
-
-export const getDeviceMediaUploadProgress = (items: Array<{ status: DeviceMediaUploadStatus; progress: number }>) => {
-  const completed = items.filter((item) => item.status === 'uploaded' || item.status === 'skipped').length;
-  return {
-    completed,
-    progress: items.length
-      ? Math.round(items.reduce((sum, item) => sum + Math.max(0, Math.min(100, item.progress)), 0) / items.length)
-      : 0,
-  };
-};

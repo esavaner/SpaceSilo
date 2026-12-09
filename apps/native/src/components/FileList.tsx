@@ -13,7 +13,7 @@ import { ServerErrors } from './ServerErrors';
 import { ServerBadge } from './ServerBadge';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
-import { FileUploadModal } from './modals/FileUpload.modal';
+import { UploadPickerModal } from './modals/UploadPicker.modal';
 
 const List = styled.ScrollView`
   flex: 1;
@@ -149,7 +149,7 @@ export const FileList = ({ currentPath = '' }: Props) => {
             description={t('files.empty')}
             action={
               <Button
-                onPress={() => openModal(<FileUploadModal currentPath={currentPath} />)}
+                onPress={() => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />)}
                 style={{ alignSelf: 'flex-start' }}
               >
                 <Icon.Plus size={18} color={colors.text.inverted} />

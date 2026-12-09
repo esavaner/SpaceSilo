@@ -1,0 +1,167 @@
+import { Button, Icon, ProgressBar, Text, theme, useThemeColors } from '@repo/shared/native';
+import { useTranslation } from 'react-i18next';
+import styled from 'styled-components/native';
+import type { DeviceMediaUploadItem } from '@/providers/DeviceMediaUploadProvider';
+import type { FileUploadItem } from '@/providers/FileUploadProvider';
+import { fileSize } from '@/utils/common';
+
+type UploadQueueProps =
+  | {
+      items: FileUploadItem[];
+      kind: 'file';
+      onCancel: (id: string) => void;
+      onRetry: (id: string) => void;
+      uploading: boolean;
+    }
+  | {
+      items: DeviceMediaUploadItem[];
+      kind: 'device';
+      onCancel: (id: string) => void;
+      onRetry: (id: string) => void;
+      uploading: boolean;
+    };
+
+type QueueItem = {
+  canCancel: boolean;
+  canRetry: boolean;
+  error?: string;
+  id: string;
+  kind: 'file' | 'device';
+  name: string;
+  note?: string;
+  progress: number;
+  size?: number;
+  status: string;
+};
+
+const Queue = styled.View`
+  gap: ${theme.spacing[200]};
+`;
+
+const QueueItemContainer = styled.View`
+  gap: ${theme.spacing[200]};
+  padding: ${theme.spacing[300]};
+  border-radius: ${theme.radius[200]};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  background-color: ${theme.colors.surface.weak};
+`;
+
+const ItemHeader = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[200]};
+`;
+
+const ItemDetails = styled.View`
+  flex: 1;
+  min-width: 0;
+  gap: ${theme.spacing[50]};
+`;
+
+const ItemActions = styled.View`
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  gap: ${theme.spacing[200]};
+`;
+
+export const UploadQueue = (props: UploadQueueProps) => {
+  const { t } = useTranslation();
+  const colors = useThemeColors();
+  if (props.items.length === 0) return null;
+
+  const items: QueueItem[] =
+    props.kind === 'file'
+      ? props.items.map((item) => ({
+          id: item.id,
+          kind: 'file',
+          name: item.name,
+          size: item.size,
+          progress: item.progress,
+          status: item.status,
+          error: item.error,
+          note: item.warning,
+          canCancel: ['queued', 'checking', 'collision', 'uploading'].includes(item.status),
+          canRetry: item.status === 'failed' || item.status === 'canceled',
+        }))
+      : props.items.map((item) => ({
+          id: item.id,
+          kind: 'device',
+          name: item.name,
+          size: item.size,
+          progress: item.progress,
+          status: item.status,
+          error: item.error,
+          note: item.placement === 'not-in-target-album' ? t('deviceMedia.upload.queue.notInTargetAlbum') : undefined,
+          canCancel: ['queued', 'hashing', 'checking', 'collision', 'uploading', 'suspended'].includes(item.status),
+          canRetry: item.status === 'failed',
+        }));
+
+  const statusColor = (status: string) => {
+    if (status === 'uploaded') return colors.text.success;
+    if (status === 'failed') return colors.text.danger;
+    return colors.text.secondary;
+  };
+
+  return (
+    <Queue accessibilityLabel={t('uploads.queue.label')}>
+      {items.map((item) => {
+        const progress = Math.max(0, Math.min(100, item.progress));
+        const color = statusColor(item.status);
+        return (
+          <QueueItemContainer key={item.id}>
+            <ItemHeader>
+              {item.status === 'uploaded' ? (
+                <Icon.CircleCheck size={18} color={color} aria-hidden />
+              ) : item.status === 'failed' ? (
+                <Icon.TriangleExclamationPoint size={18} color={color} aria-hidden />
+              ) : item.status === 'skipped' ? (
+                <Icon.Info size={18} color={color} aria-hidden />
+              ) : item.kind === 'device' ? (
+                <Icon.Image size={18} color={color} aria-hidden />
+              ) : (
+                <Icon.FileText size={18} color={color} aria-hidden />
+              )}
+              <ItemDetails>
+                <Text.M numberOfLines={1}>{item.name}</Text.M>
+                <Text.Caption color={color}>
+                  {typeof item.size === 'number' ? `${fileSize(item.size)} · ` : ''}
+                  {t(`uploads.queue.status.${item.status}`)}
+                  {item.status === 'uploading' ? ` · ${progress}%` : ''}
+                </Text.Caption>
+              </ItemDetails>
+            </ItemHeader>
+            <ProgressBar label={t('uploads.queue.progress', { name: item.name })} value={progress} />
+            {item.error ? <Text.Caption color={colors.text.danger}>{item.error}</Text.Caption> : null}
+            {item.note ? <Text.Caption color={colors.text.secondary}>{item.note}</Text.Caption> : null}
+            {(item.canCancel || item.canRetry) && (
+              <ItemActions>
+                {item.canCancel && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    accessibilityLabel={t('uploads.queue.cancel', { name: item.name })}
+                    onPress={() => props.onCancel(item.id)}
+                  >
+                    {t('common.actions.cancel')}
+                  </Button>
+                )}
+                {item.canRetry && (
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    disabled={props.uploading}
+                    accessibilityLabel={t('uploads.queue.retry', { name: item.name })}
+                    onPress={() => props.onRetry(item.id)}
+                  >
+                    {t('common.actions.retry')}
+                  </Button>
+                )}
+              </ItemActions>
+            )}
+          </QueueItemContainer>
+        );
+      })}
+    </Queue>
+  );
+};

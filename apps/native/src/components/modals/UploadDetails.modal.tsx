@@ -1,26 +1,16 @@
 import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { DeviceMediaUploadQueue } from '@/components/DeviceMediaUploadQueue';
-import { FileUploadQueue } from '@/components/FileUploadQueue';
+import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useFileUpload } from '@/providers/FileUploadProvider';
+import { getUploadSummary } from '@/utils/upload-summary';
 
 export const UploadDetailsModal = () => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const files = useFileUpload();
   const device = useDeviceMediaUpload();
-  const total = files.items.length + device.items.length;
-  const completed =
-    files.items.filter((item) => item.status === 'uploaded' || item.status === 'skipped').length +
-    device.completedCount;
-  const progress = total
-    ? Math.round(
-        (files.items.reduce((sum, item) => sum + item.progress, 0) +
-          device.items.reduce((sum, item) => sum + item.progress, 0)) /
-          total
-      )
-    : 0;
+  const { completed, progress, total } = getUploadSummary([...files.items, ...device.items]);
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
 
   return (
@@ -32,7 +22,8 @@ export const UploadDetailsModal = () => {
       {files.items.length > 0 ? (
         <>
           <Text.Label>{t('uploads.details.filesAndPhotos')}</Text.Label>
-          <FileUploadQueue
+          <UploadQueue
+            kind="file"
             items={files.items}
             uploading={files.hasActiveUploads}
             onCancel={files.cancelItem}
@@ -43,7 +34,8 @@ export const UploadDetailsModal = () => {
       {device.items.length > 0 ? (
         <>
           <Text.Label>{t('uploads.details.phonePhotos')}</Text.Label>
-          <DeviceMediaUploadQueue
+          <UploadQueue
+            kind="device"
             items={device.items}
             uploading={device.hasActiveUploads}
             onCancel={device.cancelItem}

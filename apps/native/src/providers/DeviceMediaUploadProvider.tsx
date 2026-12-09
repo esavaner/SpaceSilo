@@ -25,7 +25,6 @@ import { tApiErr } from '@/i18n/translate';
 import {
   canRunDeviceMediaUpload,
   cancelDeviceMediaUploadItem,
-  getDeviceMediaUploadProgress,
   isDeviceMediaUploadTerminal,
   restoreDeviceMediaUploadQueue,
   type DeviceMediaUploadStatus,
@@ -73,8 +72,6 @@ type DeviceMediaUploadContextType = {
   items: DeviceMediaUploadItem[];
   collision: DeviceMediaUploadCollision | null;
   hasActiveUploads: boolean;
-  completedCount: number;
-  totalProgress: number;
   startUploads: (items: DeviceMediaItem[], target: DeviceMediaUploadTarget) => void;
   cancelItem: (id: string) => void;
   cancelRemaining: () => void;
@@ -532,7 +529,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   );
 
   const hasActiveUploads = items.some((item) => !isDeviceMediaUploadTerminal(item.status) && item.status !== 'failed');
-  const { completed: completedCount, progress: totalProgress } = getDeviceMediaUploadProgress(items);
 
   return (
     <DeviceMediaUploadContext.Provider
@@ -540,8 +536,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         items,
         collision,
         hasActiveUploads,
-        completedCount,
-        totalProgress,
         startUploads,
         cancelItem,
         cancelRemaining,

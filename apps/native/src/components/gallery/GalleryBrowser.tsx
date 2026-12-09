@@ -20,7 +20,7 @@ import {
   GalleryTrashSelectionModal,
   type GallerySelectionActionResult,
 } from '@/components/modals/GalleryAlbum.modal';
-import { GalleryUploadModal } from '@/components/modals/GalleryUpload.modal';
+import { UploadPickerModal } from '@/components/modals/UploadPicker.modal';
 import { DeviceMediaUploadDestinationModal } from '@/components/modals/DeviceMediaUploadDestination.modal';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { toast } from '@repo/shared/native/toast';
@@ -1230,7 +1230,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     }
 
     openModal(
-      <GalleryUploadModal
+      <UploadPickerModal
+        kind="gallery"
         initialServerId={currentAlbum?.serverId}
         initialGroupId={currentAlbum?.groupId}
         initialAlbumId={currentAlbum?.id}
