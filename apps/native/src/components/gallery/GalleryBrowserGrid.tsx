@@ -311,7 +311,7 @@ const GalleryTile = memo(function GalleryTile({
   preferred: boolean;
 }) {
   const isDevicePhoto = item.type === 'device-photo';
-  const isSelectable = !Platform.isTV && !isDevicePhoto;
+  const isSelectable = !Platform.isTV;
   const imageUri = isDevicePhoto
     ? item.localUri
     : item.thumbnailPath && item.displayable !== false
@@ -394,12 +394,12 @@ const GalleryTile = memo(function GalleryTile({
       return;
     }
 
-    if (isDevicePhoto) {
+    if (isSelectionMode) {
+      onToggleItemSelection(item);
+    } else if (isDevicePhoto) {
       if (photoIndex !== null) {
         onSelectPhoto(photoIndex);
       }
-    } else if (isSelectionMode) {
-      onToggleItemSelection(item);
     } else if (item.type === 'album') {
       onOpenAlbum(item);
     } else if (photoIndex !== null) {

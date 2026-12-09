@@ -3,8 +3,9 @@ import { Button, Text, theme, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { FileUploadCollisionModal } from '@/components/modals/FileUploadCollision.modal';
-import { FileUploadDetailsModal } from '@/components/modals/FileUploadDetails.modal';
 import { useFileUpload } from '@/providers/FileUploadProvider';
+import { UploadDetailsModal } from '@/components/modals/UploadDetails.modal';
+import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 
 const Banner = styled.View`
   position: absolute;
@@ -41,30 +42,34 @@ const ProgressFill = styled.View<{ $progress: number }>`
   background-color: ${theme.colors.primary.default};
 `;
 
-export const FileUploadStatusBanner = () => {
+export const UploadStatusBanner = () => {
   const { t } = useTranslation();
   const { openModal } = useModal();
-  const { items, hasActiveUploads, uploadedCount } = useFileUpload();
+  const files = useFileUpload();
+  const device = useDeviceMediaUpload();
+  const items = [...files.items, ...device.items];
+  const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
   const hasFailures = items.some((item) => item.status === 'failed');
   if ((!hasActiveUploads && !hasFailures) || items.length === 0) return null;
-  const progress = Math.round((uploadedCount / items.length) * 100);
+  const completed =
+    files.items.filter((item) => item.status === 'uploaded' || item.status === 'skipped').length +
+    device.completedCount;
+  const progress = Math.round(items.reduce((sum, item) => sum + item.progress, 0) / items.length);
 
   return (
     <Banner accessibilityLiveRegion="polite">
       <BannerDetails>
-        <Text.M weight={600}>
-          {t('files.upload.summary.progress', { uploaded: uploadedCount, total: items.length })}
-        </Text.M>
+        <Text.M weight={600}>{t('uploads.summary.progress', { completed, total: items.length, progress })}</Text.M>
         <ProgressTrack
           accessibilityRole="progressbar"
-          accessibilityLabel={t('files.upload.summary.label')}
-          accessibilityValue={{ min: 0, max: items.length, now: uploadedCount }}
+          accessibilityLabel={t('uploads.summary.label')}
+          accessibilityValue={{ min: 0, max: 100, now: progress }}
         >
           <ProgressFill $progress={progress} />
         </ProgressTrack>
       </BannerDetails>
-      <Button size="small" variant="secondary" onPress={() => openModal(<FileUploadDetailsModal />)}>
-        {t('files.upload.summary.details')}
+      <Button size="small" variant="secondary" onPress={() => openModal(<UploadDetailsModal />)}>
+        {t('uploads.summary.details')}
       </Button>
     </Banner>
   );

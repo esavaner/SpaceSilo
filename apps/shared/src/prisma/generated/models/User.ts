@@ -233,6 +233,7 @@ export type UserWhereInput = {
   sessions?: Prisma.SessionListRelationFilter
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptListRelationFilter
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerListRelationFilter
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionListRelationFilter
   ownerOf?: Prisma.GroupListRelationFilter
   memberOf?: Prisma.GroupMemberListRelationFilter
   sentGroupInvites?: Prisma.GroupInviteListRelationFilter
@@ -258,6 +259,7 @@ export type UserOrderByWithRelationInput = {
   sessions?: Prisma.SessionOrderByRelationAggregateInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptOrderByRelationAggregateInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerOrderByRelationAggregateInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionOrderByRelationAggregateInput
   ownerOf?: Prisma.GroupOrderByRelationAggregateInput
   memberOf?: Prisma.GroupMemberOrderByRelationAggregateInput
   sentGroupInvites?: Prisma.GroupInviteOrderByRelationAggregateInput
@@ -286,6 +288,7 @@ export type UserWhereUniqueInput = Prisma.AtLeast<{
   sessions?: Prisma.SessionListRelationFilter
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptListRelationFilter
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerListRelationFilter
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionListRelationFilter
   ownerOf?: Prisma.GroupListRelationFilter
   memberOf?: Prisma.GroupMemberListRelationFilter
   sentGroupInvites?: Prisma.GroupInviteListRelationFilter
@@ -345,6 +348,7 @@ export type UserCreateInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
@@ -370,6 +374,7 @@ export type UserUncheckedCreateInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
@@ -395,6 +400,7 @@ export type UserUpdateInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
@@ -420,6 +426,7 @@ export type UserUncheckedUpdateInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
@@ -591,6 +598,20 @@ export type UserUpdateOneRequiredWithoutDeviceMediaDeletionMarkersNestedInput = 
   update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutDeviceMediaDeletionMarkersInput, Prisma.UserUpdateWithoutDeviceMediaDeletionMarkersInput>, Prisma.UserUncheckedUpdateWithoutDeviceMediaDeletionMarkersInput>
 }
 
+export type UserCreateNestedOneWithoutDeviceMediaUploadSessionsInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutDeviceMediaUploadSessionsInput, Prisma.UserUncheckedCreateWithoutDeviceMediaUploadSessionsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutDeviceMediaUploadSessionsInput
+  connect?: Prisma.UserWhereUniqueInput
+}
+
+export type UserUpdateOneRequiredWithoutDeviceMediaUploadSessionsNestedInput = {
+  create?: Prisma.XOR<Prisma.UserCreateWithoutDeviceMediaUploadSessionsInput, Prisma.UserUncheckedCreateWithoutDeviceMediaUploadSessionsInput>
+  connectOrCreate?: Prisma.UserCreateOrConnectWithoutDeviceMediaUploadSessionsInput
+  upsert?: Prisma.UserUpsertWithoutDeviceMediaUploadSessionsInput
+  connect?: Prisma.UserWhereUniqueInput
+  update?: Prisma.XOR<Prisma.XOR<Prisma.UserUpdateToOneWithWhereWithoutDeviceMediaUploadSessionsInput, Prisma.UserUpdateWithoutDeviceMediaUploadSessionsInput>, Prisma.UserUncheckedUpdateWithoutDeviceMediaUploadSessionsInput>
+}
+
 export type UserCreateNestedOneWithoutAlbumsInput = {
   create?: Prisma.XOR<Prisma.UserCreateWithoutAlbumsInput, Prisma.UserUncheckedCreateWithoutAlbumsInput>
   connectOrCreate?: Prisma.UserCreateOrConnectWithoutAlbumsInput
@@ -693,6 +714,7 @@ export type UserCreateWithoutSessionsInput = {
   backups?: Prisma.BackupCreateNestedManyWithoutCreatedByInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
@@ -717,6 +739,7 @@ export type UserUncheckedCreateWithoutSessionsInput = {
   backups?: Prisma.BackupUncheckedCreateNestedManyWithoutCreatedByInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
@@ -757,6 +780,7 @@ export type UserUpdateWithoutSessionsInput = {
   backups?: Prisma.BackupUpdateManyWithoutCreatedByNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
@@ -781,6 +805,7 @@ export type UserUncheckedUpdateWithoutSessionsInput = {
   backups?: Prisma.BackupUncheckedUpdateManyWithoutCreatedByNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
@@ -805,6 +830,7 @@ export type UserCreateWithoutBackupsInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
@@ -829,6 +855,7 @@ export type UserUncheckedCreateWithoutBackupsInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
@@ -869,6 +896,7 @@ export type UserUpdateWithoutBackupsInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
@@ -893,6 +921,7 @@ export type UserUncheckedUpdateWithoutBackupsInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
@@ -917,6 +946,7 @@ export type UserCreateWithoutMediaInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
@@ -941,6 +971,7 @@ export type UserUncheckedCreateWithoutMediaInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
@@ -981,6 +1012,7 @@ export type UserUpdateWithoutMediaInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
@@ -1005,6 +1037,7 @@ export type UserUncheckedUpdateWithoutMediaInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
@@ -1029,6 +1062,7 @@ export type UserCreateWithoutDeviceMediaReceiptsInput = {
   backups?: Prisma.BackupCreateNestedManyWithoutCreatedByInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
@@ -1053,6 +1087,7 @@ export type UserUncheckedCreateWithoutDeviceMediaReceiptsInput = {
   backups?: Prisma.BackupUncheckedCreateNestedManyWithoutCreatedByInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
@@ -1093,6 +1128,7 @@ export type UserUpdateWithoutDeviceMediaReceiptsInput = {
   backups?: Prisma.BackupUpdateManyWithoutCreatedByNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
@@ -1117,6 +1153,7 @@ export type UserUncheckedUpdateWithoutDeviceMediaReceiptsInput = {
   backups?: Prisma.BackupUncheckedUpdateManyWithoutCreatedByNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
@@ -1141,6 +1178,7 @@ export type UserCreateWithoutDeviceMediaDeletionMarkersInput = {
   backups?: Prisma.BackupCreateNestedManyWithoutCreatedByInput
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
@@ -1165,6 +1203,7 @@ export type UserUncheckedCreateWithoutDeviceMediaDeletionMarkersInput = {
   backups?: Prisma.BackupUncheckedCreateNestedManyWithoutCreatedByInput
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
@@ -1205,6 +1244,7 @@ export type UserUpdateWithoutDeviceMediaDeletionMarkersInput = {
   backups?: Prisma.BackupUpdateManyWithoutCreatedByNestedInput
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
@@ -1229,6 +1269,123 @@ export type UserUncheckedUpdateWithoutDeviceMediaDeletionMarkersInput = {
   backups?: Prisma.BackupUncheckedUpdateManyWithoutCreatedByNestedInput
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
+  ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
+  memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
+}
+
+export type UserCreateWithoutDeviceMediaUploadSessionsInput = {
+  id?: string
+  email: string
+  password: string
+  name?: string | null
+  color?: string | null
+  role?: $Enums.Role
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  disabledAt?: Date | string | null
+  deletedAt?: Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaCreateNestedManyWithoutOwnerInput
+  albums?: Prisma.AlbumCreateNestedManyWithoutOwnerInput
+  notes?: Prisma.NoteCreateNestedManyWithoutOwnerInput
+  backups?: Prisma.BackupCreateNestedManyWithoutCreatedByInput
+  sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
+  deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
+  deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
+  memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
+}
+
+export type UserUncheckedCreateWithoutDeviceMediaUploadSessionsInput = {
+  id?: string
+  email: string
+  password: string
+  name?: string | null
+  color?: string | null
+  role?: $Enums.Role
+  createdAt?: Date | string
+  updatedAt?: Date | string
+  disabledAt?: Date | string | null
+  deletedAt?: Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaUncheckedCreateNestedManyWithoutOwnerInput
+  albums?: Prisma.AlbumUncheckedCreateNestedManyWithoutOwnerInput
+  notes?: Prisma.NoteUncheckedCreateNestedManyWithoutOwnerInput
+  backups?: Prisma.BackupUncheckedCreateNestedManyWithoutCreatedByInput
+  sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
+  memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
+  sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
+  receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
+}
+
+export type UserCreateOrConnectWithoutDeviceMediaUploadSessionsInput = {
+  where: Prisma.UserWhereUniqueInput
+  create: Prisma.XOR<Prisma.UserCreateWithoutDeviceMediaUploadSessionsInput, Prisma.UserUncheckedCreateWithoutDeviceMediaUploadSessionsInput>
+}
+
+export type UserUpsertWithoutDeviceMediaUploadSessionsInput = {
+  update: Prisma.XOR<Prisma.UserUpdateWithoutDeviceMediaUploadSessionsInput, Prisma.UserUncheckedUpdateWithoutDeviceMediaUploadSessionsInput>
+  create: Prisma.XOR<Prisma.UserCreateWithoutDeviceMediaUploadSessionsInput, Prisma.UserUncheckedCreateWithoutDeviceMediaUploadSessionsInput>
+  where?: Prisma.UserWhereInput
+}
+
+export type UserUpdateToOneWithWhereWithoutDeviceMediaUploadSessionsInput = {
+  where?: Prisma.UserWhereInput
+  data: Prisma.XOR<Prisma.UserUpdateWithoutDeviceMediaUploadSessionsInput, Prisma.UserUncheckedUpdateWithoutDeviceMediaUploadSessionsInput>
+}
+
+export type UserUpdateWithoutDeviceMediaUploadSessionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  password?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaUpdateManyWithoutOwnerNestedInput
+  albums?: Prisma.AlbumUpdateManyWithoutOwnerNestedInput
+  notes?: Prisma.NoteUpdateManyWithoutOwnerNestedInput
+  backups?: Prisma.BackupUpdateManyWithoutCreatedByNestedInput
+  sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
+  deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
+  deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
+  memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
+  sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
+  receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
+}
+
+export type UserUncheckedUpdateWithoutDeviceMediaUploadSessionsInput = {
+  id?: Prisma.StringFieldUpdateOperationsInput | string
+  email?: Prisma.StringFieldUpdateOperationsInput | string
+  password?: Prisma.StringFieldUpdateOperationsInput | string
+  name?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  color?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  role?: Prisma.EnumRoleFieldUpdateOperationsInput | $Enums.Role
+  createdAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  updatedAt?: Prisma.DateTimeFieldUpdateOperationsInput | Date | string
+  disabledAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  deletedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  settings?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
+  media?: Prisma.MediaUncheckedUpdateManyWithoutOwnerNestedInput
+  albums?: Prisma.AlbumUncheckedUpdateManyWithoutOwnerNestedInput
+  notes?: Prisma.NoteUncheckedUpdateManyWithoutOwnerNestedInput
+  backups?: Prisma.BackupUncheckedUpdateManyWithoutCreatedByNestedInput
+  sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
@@ -1253,6 +1410,7 @@ export type UserCreateWithoutAlbumsInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
@@ -1277,6 +1435,7 @@ export type UserUncheckedCreateWithoutAlbumsInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
@@ -1317,6 +1476,7 @@ export type UserUpdateWithoutAlbumsInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
@@ -1341,6 +1501,7 @@ export type UserUncheckedUpdateWithoutAlbumsInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
@@ -1366,6 +1527,7 @@ export type UserCreateWithoutOwnerOfInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
   receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
@@ -1390,6 +1552,7 @@ export type UserUncheckedCreateWithoutOwnerOfInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
   receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
@@ -1430,6 +1593,7 @@ export type UserUpdateWithoutOwnerOfInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
   receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
@@ -1454,6 +1618,7 @@ export type UserUncheckedUpdateWithoutOwnerOfInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
   receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
@@ -1477,6 +1642,7 @@ export type UserCreateWithoutNotesInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
@@ -1501,6 +1667,7 @@ export type UserUncheckedCreateWithoutNotesInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
@@ -1541,6 +1708,7 @@ export type UserUpdateWithoutNotesInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
@@ -1565,6 +1733,7 @@ export type UserUncheckedUpdateWithoutNotesInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
@@ -1590,6 +1759,7 @@ export type UserCreateWithoutMemberOfInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
   receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
@@ -1614,6 +1784,7 @@ export type UserUncheckedCreateWithoutMemberOfInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
   receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
@@ -1654,6 +1825,7 @@ export type UserUpdateWithoutMemberOfInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
   receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
@@ -1678,6 +1850,7 @@ export type UserUncheckedUpdateWithoutMemberOfInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
   receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
@@ -1702,6 +1875,7 @@ export type UserCreateWithoutReceivedGroupInvitesInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviterInput
@@ -1726,6 +1900,7 @@ export type UserUncheckedCreateWithoutReceivedGroupInvitesInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviterInput
@@ -1755,6 +1930,7 @@ export type UserCreateWithoutSentGroupInvitesInput = {
   sessions?: Prisma.SessionCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberCreateNestedManyWithoutUserInput
   receivedGroupInvites?: Prisma.GroupInviteCreateNestedManyWithoutInviteeInput
@@ -1779,6 +1955,7 @@ export type UserUncheckedCreateWithoutSentGroupInvitesInput = {
   sessions?: Prisma.SessionUncheckedCreateNestedManyWithoutUserInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedCreateNestedManyWithoutUserInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedCreateNestedManyWithoutUserInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedCreateNestedManyWithoutUserInput
   ownerOf?: Prisma.GroupUncheckedCreateNestedManyWithoutOwnerInput
   memberOf?: Prisma.GroupMemberUncheckedCreateNestedManyWithoutUserInput
   receivedGroupInvites?: Prisma.GroupInviteUncheckedCreateNestedManyWithoutInviteeInput
@@ -1819,6 +1996,7 @@ export type UserUpdateWithoutReceivedGroupInvitesInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviterNestedInput
@@ -1843,6 +2021,7 @@ export type UserUncheckedUpdateWithoutReceivedGroupInvitesInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   sentGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviterNestedInput
@@ -1878,6 +2057,7 @@ export type UserUpdateWithoutSentGroupInvitesInput = {
   sessions?: Prisma.SessionUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUpdateManyWithoutUserNestedInput
   receivedGroupInvites?: Prisma.GroupInviteUpdateManyWithoutInviteeNestedInput
@@ -1902,6 +2082,7 @@ export type UserUncheckedUpdateWithoutSentGroupInvitesInput = {
   sessions?: Prisma.SessionUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaReceipts?: Prisma.DeviceMediaReceiptUncheckedUpdateManyWithoutUserNestedInput
   deviceMediaDeletionMarkers?: Prisma.DeviceMediaDeletionMarkerUncheckedUpdateManyWithoutUserNestedInput
+  deviceMediaUploadSessions?: Prisma.DeviceMediaUploadSessionUncheckedUpdateManyWithoutUserNestedInput
   ownerOf?: Prisma.GroupUncheckedUpdateManyWithoutOwnerNestedInput
   memberOf?: Prisma.GroupMemberUncheckedUpdateManyWithoutUserNestedInput
   receivedGroupInvites?: Prisma.GroupInviteUncheckedUpdateManyWithoutInviteeNestedInput
@@ -1920,6 +2101,7 @@ export type UserCountOutputType = {
   sessions: number
   deviceMediaReceipts: number
   deviceMediaDeletionMarkers: number
+  deviceMediaUploadSessions: number
   ownerOf: number
   memberOf: number
   sentGroupInvites: number
@@ -1934,6 +2116,7 @@ export type UserCountOutputTypeSelect<ExtArgs extends runtime.Types.Extensions.I
   sessions?: boolean | UserCountOutputTypeCountSessionsArgs
   deviceMediaReceipts?: boolean | UserCountOutputTypeCountDeviceMediaReceiptsArgs
   deviceMediaDeletionMarkers?: boolean | UserCountOutputTypeCountDeviceMediaDeletionMarkersArgs
+  deviceMediaUploadSessions?: boolean | UserCountOutputTypeCountDeviceMediaUploadSessionsArgs
   ownerOf?: boolean | UserCountOutputTypeCountOwnerOfArgs
   memberOf?: boolean | UserCountOutputTypeCountMemberOfArgs
   sentGroupInvites?: boolean | UserCountOutputTypeCountSentGroupInvitesArgs
@@ -2002,6 +2185,13 @@ export type UserCountOutputTypeCountDeviceMediaDeletionMarkersArgs<ExtArgs exten
 /**
  * UserCountOutputType without action
  */
+export type UserCountOutputTypeCountDeviceMediaUploadSessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  where?: Prisma.DeviceMediaUploadSessionWhereInput
+}
+
+/**
+ * UserCountOutputType without action
+ */
 export type UserCountOutputTypeCountOwnerOfArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   where?: Prisma.GroupWhereInput
 }
@@ -2047,6 +2237,7 @@ export type UserSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = r
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   deviceMediaReceipts?: boolean | Prisma.User$deviceMediaReceiptsArgs<ExtArgs>
   deviceMediaDeletionMarkers?: boolean | Prisma.User$deviceMediaDeletionMarkersArgs<ExtArgs>
+  deviceMediaUploadSessions?: boolean | Prisma.User$deviceMediaUploadSessionsArgs<ExtArgs>
   ownerOf?: boolean | Prisma.User$ownerOfArgs<ExtArgs>
   memberOf?: boolean | Prisma.User$memberOfArgs<ExtArgs>
   sentGroupInvites?: boolean | Prisma.User$sentGroupInvitesArgs<ExtArgs>
@@ -2105,6 +2296,7 @@ export type UserInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   sessions?: boolean | Prisma.User$sessionsArgs<ExtArgs>
   deviceMediaReceipts?: boolean | Prisma.User$deviceMediaReceiptsArgs<ExtArgs>
   deviceMediaDeletionMarkers?: boolean | Prisma.User$deviceMediaDeletionMarkersArgs<ExtArgs>
+  deviceMediaUploadSessions?: boolean | Prisma.User$deviceMediaUploadSessionsArgs<ExtArgs>
   ownerOf?: boolean | Prisma.User$ownerOfArgs<ExtArgs>
   memberOf?: boolean | Prisma.User$memberOfArgs<ExtArgs>
   sentGroupInvites?: boolean | Prisma.User$sentGroupInvitesArgs<ExtArgs>
@@ -2124,6 +2316,7 @@ export type $UserPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs =
     sessions: Prisma.$SessionPayload<ExtArgs>[]
     deviceMediaReceipts: Prisma.$DeviceMediaReceiptPayload<ExtArgs>[]
     deviceMediaDeletionMarkers: Prisma.$DeviceMediaDeletionMarkerPayload<ExtArgs>[]
+    deviceMediaUploadSessions: Prisma.$DeviceMediaUploadSessionPayload<ExtArgs>[]
     ownerOf: Prisma.$GroupPayload<ExtArgs>[]
     memberOf: Prisma.$GroupMemberPayload<ExtArgs>[]
     sentGroupInvites: Prisma.$GroupInvitePayload<ExtArgs>[]
@@ -2542,6 +2735,7 @@ export interface Prisma__UserClient<T, Null = never, ExtArgs extends runtime.Typ
   sessions<T extends Prisma.User$sessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$sessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$SessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   deviceMediaReceipts<T extends Prisma.User$deviceMediaReceiptsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$deviceMediaReceiptsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$DeviceMediaReceiptPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   deviceMediaDeletionMarkers<T extends Prisma.User$deviceMediaDeletionMarkersArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$deviceMediaDeletionMarkersArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$DeviceMediaDeletionMarkerPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
+  deviceMediaUploadSessions<T extends Prisma.User$deviceMediaUploadSessionsArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$deviceMediaUploadSessionsArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$DeviceMediaUploadSessionPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   ownerOf<T extends Prisma.User$ownerOfArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$ownerOfArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   memberOf<T extends Prisma.User$memberOfArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$memberOfArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupMemberPayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
   sentGroupInvites<T extends Prisma.User$sentGroupInvitesArgs<ExtArgs> = {}>(args?: Prisma.Subset<T, Prisma.User$sentGroupInvitesArgs<ExtArgs>>): Prisma.PrismaPromise<runtime.Types.Result.GetResult<Prisma.$GroupInvitePayload<ExtArgs>, T, "findMany", GlobalOmitOptions> | Null>
@@ -3139,6 +3333,30 @@ export type User$deviceMediaDeletionMarkersArgs<ExtArgs extends runtime.Types.Ex
   take?: number
   skip?: number
   distinct?: Prisma.DeviceMediaDeletionMarkerScalarFieldEnum | Prisma.DeviceMediaDeletionMarkerScalarFieldEnum[]
+}
+
+/**
+ * User.deviceMediaUploadSessions
+ */
+export type User$deviceMediaUploadSessionsArgs<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
+  /**
+   * Select specific fields to fetch from the DeviceMediaUploadSession
+   */
+  select?: Prisma.DeviceMediaUploadSessionSelect<ExtArgs> | null
+  /**
+   * Omit specific fields from the DeviceMediaUploadSession
+   */
+  omit?: Prisma.DeviceMediaUploadSessionOmit<ExtArgs> | null
+  /**
+   * Choose, which related nodes to fetch as well
+   */
+  include?: Prisma.DeviceMediaUploadSessionInclude<ExtArgs> | null
+  where?: Prisma.DeviceMediaUploadSessionWhereInput
+  orderBy?: Prisma.DeviceMediaUploadSessionOrderByWithRelationInput | Prisma.DeviceMediaUploadSessionOrderByWithRelationInput[]
+  cursor?: Prisma.DeviceMediaUploadSessionWhereUniqueInput
+  take?: number
+  skip?: number
+  distinct?: Prisma.DeviceMediaUploadSessionScalarFieldEnum | Prisma.DeviceMediaUploadSessionScalarFieldEnum[]
 }
 
 /**

@@ -69,6 +69,11 @@ import {
   type DeleteUserRequest,
   type DeviceMediaHashCheckRequest,
   type DeviceMediaHashCheckResponse,
+  type DeviceMediaUploadChunkResponse,
+  type DeviceMediaUploadFinalizeRequest,
+  type DeviceMediaUploadFinalizeResponse,
+  type DeviceMediaUploadStartRequest,
+  type DeviceMediaUploadStartResponse,
   type UpdateUserRequest,
   type TransferGroupOwnershipRequest,
   type UserResponse,
@@ -77,6 +82,7 @@ import {
   type UpdateServerStateRequest,
   type FileSearchResponse,
   type ViewerTokenResponse,
+  type UploadConflict,
 } from '@repo/shared/common';
 import { File as ExpoFile, UploadType } from 'expo-file-system';
 import { Platform } from 'react-native';
@@ -380,6 +386,62 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     }
   }
 
+  private async uploadDeviceMediaChunkNative(
+    sessionId: string,
+    componentId: string,
+    offset: number,
+    file: ExpoFile,
+    options: UploadRequestOptions
+  ): Promise<DeviceMediaUploadChunkResponse> {
+    const task = file.createUploadTask(
+      this.buildApiUrl(
+        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/chunks/${encodeURIComponent(componentId)}`
+      ),
+      {
+        uploadType: UploadType.MULTIPART,
+        fieldName: 'chunk',
+        headers: this.getAuthHeaders(),
+        mimeType: 'application/octet-stream',
+        parameters: { offset: String(offset) },
+        onProgress: ({ bytesSent, totalBytes }) => options.onProgress?.({ loaded: bytesSent, total: totalBytes }),
+        signal: options.signal,
+        sessionType: 'background',
+      }
+    );
+
+    try {
+      const result = await task.uploadAsync();
+      return parseApiResponse<DeviceMediaUploadChunkResponse>(result.status, '', result.body);
+    } finally {
+      task.release();
+    }
+  }
+
+  private async uploadGalleryFileNative(
+    groupId: string,
+    file: ExpoFile,
+    options: UploadRequestOptions,
+    conflict?: UploadConflict
+  ): Promise<GalleryImageResponse> {
+    const task = file.createUploadTask(this.buildApiUrl(endpoints.photo), {
+      uploadType: UploadType.MULTIPART,
+      fieldName: 'file',
+      headers: this.getAuthHeaders(),
+      mimeType: file.type || 'application/octet-stream',
+      parameters: { groupId, ...(conflict ? { conflict } : {}) },
+      onProgress: ({ bytesSent, totalBytes }) => options.onProgress?.({ loaded: bytesSent, total: totalBytes }),
+      signal: options.signal,
+      sessionType: 'background',
+    });
+
+    try {
+      const result = await task.uploadAsync();
+      return parseApiResponse<GalleryImageResponse>(result.status, '', result.body);
+    } finally {
+      task.release();
+    }
+  }
+
   public readonly files = {
     find: (dto: FindFileRequest) => this.get<FileResponse>(buildQuery(endpoints.files, { ...dto })),
     info: (dto: FindFileRequest) => this.get<FileInfoResponse>(buildQuery(`${endpoints.files}/info`, { ...dto })),
@@ -506,6 +568,26 @@ export class CoreApiClient extends ApiClient<UserResponse> {
         `${endpoints.gallery}/device-media/check`,
         dto
       ),
+    startDeviceMediaUpload: (dto: DeviceMediaUploadStartRequest) =>
+      this.post<DeviceMediaUploadStartRequest, DeviceMediaUploadStartResponse>(
+        `${endpoints.gallery}/device-media/upload`,
+        dto
+      ),
+    uploadDeviceMediaChunk: (
+      sessionId: string,
+      componentId: string,
+      offset: number,
+      file: ExpoFile,
+      options: UploadRequestOptions = {}
+    ) =>
+      this.authenticatedRequest(() => this.uploadDeviceMediaChunkNative(sessionId, componentId, offset, file, options)),
+    finalizeDeviceMediaUpload: (sessionId: string, dto: DeviceMediaUploadFinalizeRequest) =>
+      this.post<DeviceMediaUploadFinalizeRequest, DeviceMediaUploadFinalizeResponse>(
+        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/finalize`,
+        dto
+      ),
+    cancelDeviceMediaUpload: (sessionId: string) =>
+      this.delete<undefined, void>(`${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}`),
   };
 
   public readonly album = {
@@ -541,11 +623,30 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       this.post<undefined, ViewerTokenResponse>(`${endpoints.photo}/${encodeURIComponent(id)}/viewer-token`),
     download: (id: string) => this.getBlob(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
     downloadText: (id: string) => this.getText(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
-    uploadFile: (groupId: string, file: Blob, fileName: string) => {
-      const formData = new FormData();
-      formData.append('groupId', groupId);
-      formData.append('file', file, fileName);
-      return this.postFormData<GalleryImageResponse>(endpoints.photo, formData);
+    uploadFile: async (
+      groupId: string,
+      file: FileUploadSource,
+      fileName: string,
+      options: UploadRequestOptions = {},
+      conflict?: UploadConflict
+    ) => {
+      if (Platform.OS !== 'web' && file instanceof ExpoFile) {
+        return this.authenticatedRequest(() => this.uploadGalleryFileNative(groupId, file, options, conflict));
+      }
+      if (!(file instanceof Blob)) {
+        throw new Error('Unsupported upload file');
+      }
+      return this.postFormDataWithProgress<GalleryImageResponse>(
+        endpoints.photo,
+        () => {
+          const formData = new FormData();
+          formData.append('groupId', groupId);
+          if (conflict) formData.append('conflict', conflict);
+          formData.append('file', file, fileName);
+          return formData;
+        },
+        options
+      );
     },
     trashMany: (dto: MediaBulkActionRequest) =>
       this.patch<MediaBulkActionRequest, MediaBulkActionResponse>(`${endpoints.photo}/trash`, dto),

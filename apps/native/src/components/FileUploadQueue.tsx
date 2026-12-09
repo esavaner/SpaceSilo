@@ -70,7 +70,7 @@ export const FileUploadQueue = ({ items, uploading, onCancel, onRetry }: FileUpl
   };
 
   return (
-    <Queue accessibilityLabel={t('files.upload.queue.label')}>
+    <Queue accessibilityLabel={t('uploads.queue.label')}>
       {items.map((item) => {
         const canCancel =
           item.status === 'queued' ||
@@ -78,7 +78,7 @@ export const FileUploadQueue = ({ items, uploading, onCancel, onRetry }: FileUpl
           item.status === 'collision' ||
           item.status === 'uploading';
         const canRetry = item.status === 'failed' || item.status === 'canceled';
-        const status = t(`files.upload.queue.status.${item.status}`);
+        const status = t(`uploads.queue.status.${item.status}`);
         const progress = Math.max(0, Math.min(100, item.progress));
         return (
           <QueueItem key={item.id}>
@@ -103,19 +103,20 @@ export const FileUploadQueue = ({ items, uploading, onCancel, onRetry }: FileUpl
             </ItemHeader>
             <ProgressTrack
               accessibilityRole="progressbar"
-              accessibilityLabel={t('files.upload.queue.progress', { name: item.name })}
+              accessibilityLabel={t('uploads.queue.progress', { name: item.name })}
               accessibilityValue={{ min: 0, max: 100, now: progress }}
             >
               <ProgressFill $progress={progress} />
             </ProgressTrack>
             {item.error ? <Text.Caption color={colors.text.danger}>{item.error}</Text.Caption> : null}
+            {item.warning ? <Text.Caption color={colors.text.secondary}>{item.warning}</Text.Caption> : null}
             {(canCancel || canRetry) && (
               <ItemActions>
                 {canCancel && (
                   <Button
                     variant="secondary"
                     size="small"
-                    accessibilityLabel={t('files.upload.queue.cancel', { name: item.name })}
+                    accessibilityLabel={t('uploads.queue.cancel', { name: item.name })}
                     onPress={() => onCancel(item.id)}
                   >
                     {t('common.actions.cancel')}
@@ -126,7 +127,7 @@ export const FileUploadQueue = ({ items, uploading, onCancel, onRetry }: FileUpl
                     variant="secondary"
                     size="small"
                     disabled={uploading}
-                    accessibilityLabel={t('files.upload.queue.retry', { name: item.name })}
+                    accessibilityLabel={t('uploads.queue.retry', { name: item.name })}
                     onPress={() => onRetry(item.id)}
                   >
                     {t('common.actions.retry')}

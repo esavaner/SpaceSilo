@@ -264,6 +264,7 @@ export type DeviceMediaReceiptOrderByWithRelationInput = {
 
 export type DeviceMediaReceiptWhereUniqueInput = Prisma.AtLeast<{
   id?: string
+  userId_installationId_sourceId_assetId_manifestKey?: Prisma.DeviceMediaReceiptUserIdInstallationIdSourceIdAssetIdManifestKeyCompoundUniqueInput
   AND?: Prisma.DeviceMediaReceiptWhereInput | Prisma.DeviceMediaReceiptWhereInput[]
   OR?: Prisma.DeviceMediaReceiptWhereInput[]
   NOT?: Prisma.DeviceMediaReceiptWhereInput | Prisma.DeviceMediaReceiptWhereInput[]
@@ -280,7 +281,7 @@ export type DeviceMediaReceiptWhereUniqueInput = Prisma.AtLeast<{
   updatedAt?: Prisma.DateTimeFilter<"DeviceMediaReceipt"> | Date | string
   userId?: Prisma.StringFilter<"DeviceMediaReceipt"> | string
   user?: Prisma.XOR<Prisma.UserScalarRelationFilter, Prisma.UserWhereInput>
-}, "id">
+}, "id" | "userId_installationId_sourceId_assetId_manifestKey">
 
 export type DeviceMediaReceiptOrderByWithAggregationInput = {
   id?: Prisma.SortOrder
@@ -439,6 +440,14 @@ export type DeviceMediaReceiptListRelationFilter = {
 
 export type DeviceMediaReceiptOrderByRelationAggregateInput = {
   _count?: Prisma.SortOrder
+}
+
+export type DeviceMediaReceiptUserIdInstallationIdSourceIdAssetIdManifestKeyCompoundUniqueInput = {
+  userId: string
+  installationId: string
+  sourceId: string
+  assetId: string
+  manifestKey: string
 }
 
 export type DeviceMediaReceiptCountOrderByAggregateInput = {

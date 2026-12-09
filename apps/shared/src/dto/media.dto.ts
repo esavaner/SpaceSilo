@@ -8,9 +8,11 @@ import {
   IsNumber,
   IsObject,
   IsOptional,
+  IsIn,
   IsString,
   Min,
 } from 'class-validator';
+import type { UploadConflict } from './files.dto';
 
 /* ------------------------- Requests -------------------------- */
 
@@ -23,6 +25,10 @@ export class UploadMediaRequest {
   @IsOptional()
   @IsDateString()
   capturedAt?: string;
+
+  @IsOptional()
+  @IsIn(['rename', 'replace', 'skip'])
+  conflict?: UploadConflict;
 }
 
 export class CreateMediaRequest {

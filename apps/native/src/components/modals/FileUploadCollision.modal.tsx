@@ -18,32 +18,29 @@ type FileUploadCollisionModalProps = {
 
 export const FileUploadCollisionModal = ({ collision, onResolve }: FileUploadCollisionModalProps) => {
   const { t } = useTranslation();
+  const translationPrefix = collision.kind === 'gallery' ? 'gallery.uploadModal.collision' : 'files.upload.collision';
   return (
     <Modal
-      closeLabel={t('files.upload.collision.cancel')}
-      accessibilityLabel={t('files.upload.collision.title')}
+      closeLabel={t(`${translationPrefix}.cancel`)}
+      accessibilityLabel={t(`${translationPrefix}.title`)}
       disableClickOutside
       onRequestClose={() => onResolve('cancel')}
     >
-      <ModalTitle>{t('files.upload.collision.title')}</ModalTitle>
+      <ModalTitle>{t(`${translationPrefix}.title`)}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>
-        {t('files.upload.collision.description', { name: collision.name })}
+        {t(`${translationPrefix}.description`, { name: collision.name })}
       </Text.S>
       <Details>
-        <Text.Label>{t('files.upload.collision.keepName')}</Text.Label>
+        <Text.Label>{t(`${translationPrefix}.keepName`)}</Text.Label>
         <Text.S>{collision.suggestedName}</Text.S>
       </Details>
       <ModalButtons>
-        <Button onPress={() => onResolve('rename')}>{t('files.upload.collision.keepBoth')}</Button>
-        <Button
-          variant="destructive"
-          disabled={!collision.canReplace}
-          onPress={() => onResolve('replace')}
-        >
-          {t('files.upload.collision.replace')}
+        <Button onPress={() => onResolve('rename')}>{t(`${translationPrefix}.keepBoth`)}</Button>
+        <Button variant="destructive" disabled={!collision.canReplace} onPress={() => onResolve('replace')}>
+          {t(`${translationPrefix}.replace`)}
         </Button>
         <Button variant="secondary" onPress={() => onResolve('skip')}>
-          {t('files.upload.collision.skip')}
+          {t(`${translationPrefix}.skip`)}
         </Button>
       </ModalButtons>
     </Modal>

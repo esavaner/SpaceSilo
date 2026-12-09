@@ -59,6 +59,8 @@ export const ModelName = {
   MediaFile: 'MediaFile',
   DeviceMediaReceipt: 'DeviceMediaReceipt',
   DeviceMediaDeletionMarker: 'DeviceMediaDeletionMarker',
+  DeviceMediaUploadSession: 'DeviceMediaUploadSession',
+  DeviceMediaUploadComponent: 'DeviceMediaUploadComponent',
   Album: 'Album',
   Group: 'Group',
   Note: 'Note',
@@ -224,6 +226,53 @@ export const DeviceMediaDeletionMarkerScalarFieldEnum = {
 } as const
 
 export type DeviceMediaDeletionMarkerScalarFieldEnum = (typeof DeviceMediaDeletionMarkerScalarFieldEnum)[keyof typeof DeviceMediaDeletionMarkerScalarFieldEnum]
+
+
+export const DeviceMediaUploadSessionScalarFieldEnum = {
+  id: 'id',
+  clientUploadId: 'clientUploadId',
+  installationId: 'installationId',
+  sourceId: 'sourceId',
+  assetId: 'assetId',
+  manifestKey: 'manifestKey',
+  manifest: 'manifest',
+  capturedAt: 'capturedAt',
+  albumId: 'albumId',
+  personalGroupId: 'personalGroupId',
+  collisionMediaId: 'collisionMediaId',
+  collisionVersion: 'collisionVersion',
+  collisionAction: 'collisionAction',
+  allowDeletionOverride: 'allowDeletionOverride',
+  status: 'status',
+  mediaId: 'mediaId',
+  receiptId: 'receiptId',
+  placement: 'placement',
+  expiresAt: 'expiresAt',
+  completedAt: 'completedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  userId: 'userId'
+} as const
+
+export type DeviceMediaUploadSessionScalarFieldEnum = (typeof DeviceMediaUploadSessionScalarFieldEnum)[keyof typeof DeviceMediaUploadSessionScalarFieldEnum]
+
+
+export const DeviceMediaUploadComponentScalarFieldEnum = {
+  id: 'id',
+  position: 'position',
+  role: 'role',
+  filename: 'filename',
+  sha256: 'sha256',
+  size: 'size',
+  modifiedAt: 'modifiedAt',
+  bytesReceived: 'bytesReceived',
+  stagingPath: 'stagingPath',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  sessionId: 'sessionId'
+} as const
+
+export type DeviceMediaUploadComponentScalarFieldEnum = (typeof DeviceMediaUploadComponentScalarFieldEnum)[keyof typeof DeviceMediaUploadComponentScalarFieldEnum]
 
 
 export const AlbumScalarFieldEnum = {

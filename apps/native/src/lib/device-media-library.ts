@@ -83,6 +83,24 @@ export type DeviceMediaItem = {
   pairedAsset?: DeviceMediaComponent;
 };
 
+export function getDeviceMediaManifestRole(component: DeviceMediaComponent): string {
+  switch (component.role) {
+    case 'main':
+      return 'main';
+    case 'live-photo-video':
+    case 'paired-video':
+      return 'paired-video';
+    case 'xmp':
+      return 'sidecar:xmp';
+    case 'raw':
+    case 'unknown-companion':
+      return `sidecar:${getFileExtension(component.filename) || 'unknown'}`;
+  }
+}
+
+export const getDeviceMediaSourceId = (item: DeviceMediaItem) =>
+  item.sourceAlbums.find((album) => album.id.trim())?.id.trim() || `${item.platform}:library`;
+
 export type ListDeviceMediaOptions = {
   cursor?: string;
   limit?: number;

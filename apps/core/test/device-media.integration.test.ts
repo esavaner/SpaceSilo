@@ -44,6 +44,110 @@ async function requestCheck(assets: unknown[], installationId = 'device-installa
   });
 }
 
+async function startUpload(input: {
+  id: string;
+  filename: string;
+  content: string;
+  role?: string;
+  sourceId?: string;
+  assetId?: string;
+  albumId?: string;
+  capturedAt?: string;
+  allowDeletionOverride?: boolean;
+  companion?: { filename: string; content: string; role: string };
+}) {
+  const components = [
+    {
+      role: input.role ?? 'main',
+      filename: input.filename,
+      sha256: hash(input.content),
+      size: Buffer.byteLength(input.content),
+    },
+    ...(input.companion
+      ? [
+          {
+            role: input.companion.role,
+            filename: input.companion.filename,
+            sha256: hash(input.companion.content),
+            size: Buffer.byteLength(input.companion.content),
+          },
+        ]
+      : []),
+  ];
+  return fetch(`${baseUrl}/api/gallery/device-media/upload`, {
+    method: 'POST',
+    headers: { ...jsonHeaders, Authorization: `Bearer ${token}` },
+    body: JSON.stringify({
+      clientUploadId: input.id,
+      installationId: `installation-${input.id}`,
+      sourceId: input.sourceId ?? 'camera',
+      assetId: input.assetId ?? input.id,
+      components,
+      capturedAt: input.capturedAt,
+      albumId: input.albumId,
+      allowDeletionOverride: input.allowDeletionOverride,
+    }),
+  });
+}
+
+async function sendUploadChunk(sessionId: string, componentId: string, offset: number, content: string) {
+  const body = new FormData();
+  body.append('offset', String(offset));
+  body.append('chunk', new Blob([content]), 'chunk.bin');
+  return fetch(`${baseUrl}/api/gallery/device-media/upload/${sessionId}/chunks/${componentId}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body,
+  });
+}
+
+async function finalizeUpload(sessionId: string, body: unknown = {}) {
+  return fetch(`${baseUrl}/api/gallery/device-media/upload/${sessionId}/finalize`, {
+    method: 'POST',
+    headers: { ...jsonHeaders, Authorization: `Bearer ${token}` },
+    body: JSON.stringify(body),
+  });
+}
+
+async function uploadGalleryFile(name: string, content: string, conflict?: 'rename') {
+  const body = new FormData();
+  body.append('groupId', personalGroupId);
+  body.append('capturedAt', '2024-07-08T12:00:00.000Z');
+  if (conflict) body.append('conflict', conflict);
+  body.append('file', new Blob([content]), name);
+  return fetch(`${baseUrl}/api/gallery/photo`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
+    body,
+  });
+}
+
+async function finishUpload(started: Response, contents: string[], chunkSize = Number.POSITIVE_INFINITY) {
+  const body = (await started.json()) as {
+    outcome: string;
+    session?: {
+      id: string;
+      components: Array<{ id: string; size: number; bytesReceived: number }>;
+    };
+  };
+  expect(body.outcome).toBe('upload');
+  for (const [index, component] of body.session!.components.entries()) {
+    let offset = component.bytesReceived;
+    while (offset < contents[index].length) {
+      const end = Math.min(contents[index].length, offset + chunkSize);
+      const response = await sendUploadChunk(
+        body.session!.id,
+        component.id,
+        offset,
+        contents[index].slice(offset, end)
+      );
+      expect(response.status).toBe(201);
+      offset = (await response.json()).bytesReceived;
+    }
+  }
+  return { sessionId: body.session!.id, finalized: await finalizeUpload(body.session!.id) };
+}
+
 async function createMedia({
   groupId = personalGroupId,
   ownerId = userId,
@@ -447,5 +551,301 @@ describe('device media backup checks', () => {
       results: [{ status: 'on-server', mediaId: media.id }],
     });
     expect(await readFile(join(tempDir!, 'storage', personalGroupId, `${media.stemKey}.jpg`), 'utf8')).toBe(main);
+  });
+
+  it('resumes acknowledged chunks and deduplicates complete manifests with separate receipts and placement', async () => {
+    const main = 'resumable original';
+    const started = await startUpload({
+      id: 'resumable-first',
+      filename: 'resumable.jpg',
+      content: main,
+      sourceId: 'camera',
+      assetId: 'resumable',
+      capturedAt: '2024-02-03T12:00:00.000Z',
+    });
+    const startedBody = (await started.json()) as {
+      outcome: string;
+      session: { id: string; components: Array<{ id: string }> };
+    };
+    expect(startedBody.outcome).toBe('upload');
+    const firstChunk = main.slice(0, 5);
+    const first = await sendUploadChunk(startedBody.session.id, startedBody.session.components[0].id, 0, firstChunk);
+    expect(await first.json()).toMatchObject({ bytesReceived: firstChunk.length });
+    const retry = await sendUploadChunk(startedBody.session.id, startedBody.session.components[0].id, 0, firstChunk);
+    expect(await retry.json()).toMatchObject({ bytesReceived: firstChunk.length });
+    const second = await sendUploadChunk(
+      startedBody.session.id,
+      startedBody.session.components[0].id,
+      firstChunk.length,
+      main.slice(firstChunk.length)
+    );
+    expect(second.status).toBe(201);
+    const finalized = await finalizeUpload(startedBody.session.id);
+    expect(await finalized.json()).toMatchObject({ outcome: 'committed' });
+
+    const committed = await prisma!.media.findFirstOrThrow({
+      where: { groupId: personalGroupId, files: { some: { hash: hash(main) } } },
+      include: { files: true },
+    });
+    expect(committed.path).toContain(`${personalGroupId}/_media/2024/02/`);
+    expect(await readFile(join(tempDir!, 'storage', ...committed.files[0].path.split('/')), 'utf8')).toBe(main);
+
+    const album = await prisma!.album.create({
+      data: { name: 'Uploads', ownerId: userId, groupId: personalGroupId },
+      select: { id: true },
+    });
+    const duplicate = await startUpload({
+      id: 'resumable-second',
+      filename: 'duplicate-name.jpg',
+      content: main,
+      sourceId: 'downloads',
+      assetId: 'other-location',
+      albumId: album.id,
+      capturedAt: '2024-02-03T12:00:00.000Z',
+    });
+    const duplicateBody = await duplicate.json();
+    expect(duplicateBody).toMatchObject({
+      outcome: 'committed',
+      mediaId: committed.id,
+      placement: 'placed',
+    });
+    expect(
+      await prisma!.deviceMediaReceipt.count({
+        where: { userId, manifestKey: { not: '' } },
+      })
+    ).toBeGreaterThan(1);
+    expect(await prisma!.album.findUnique({ where: { id: album.id }, select: { media: true } })).toMatchObject({
+      media: [{ id: committed.id }],
+    });
+
+    const paired = await finishUpload(
+      await startUpload({
+        id: 'same-main-different-pair',
+        filename: 'same-main-pair.jpg',
+        content: main,
+        sourceId: 'camera',
+        assetId: 'same-main-different-pair',
+        companion: {
+          filename: 'same-main-pair.mov',
+          content: 'different companion',
+          role: 'paired-video',
+        },
+        capturedAt: '2024-02-03T12:00:00.000Z',
+      }),
+      [main, 'different companion']
+    );
+    const pairedResult = await paired.finalized.json();
+    expect(pairedResult).toMatchObject({ outcome: 'committed' });
+    expect(pairedResult.mediaId).not.toBe(committed.id);
+  });
+
+  it('applies filename collision choices to the whole logical asset and rejects stale Replace versions', async () => {
+    const capturedAt = '2024-04-05T12:00:00.000Z';
+    const first = await finishUpload(
+      await startUpload({
+        id: 'collision-original',
+        filename: 'collision.jpg',
+        content: 'collision old',
+        companion: { filename: 'collision.mov', content: 'old motion', role: 'paired-video' },
+        capturedAt,
+      }),
+      ['collision old', 'old motion'],
+      6
+    );
+    expect(await first.finalized.json()).toMatchObject({ outcome: 'committed' });
+
+    const secondStarted = await startUpload({
+      id: 'collision-new',
+      filename: 'collision.jpg',
+      content: 'collision new',
+      companion: { filename: 'collision.mov', content: 'new motion', role: 'paired-video' },
+      capturedAt,
+    });
+    const second = await finishUpload(secondStarted, ['collision new', 'new motion'], 7);
+    const collision = (await second.finalized.json()) as {
+      outcome: string;
+      collision: { version: string; suggestedName: string; mediaId: string };
+    };
+    expect(collision.outcome).toBe('collision');
+    expect(collision.collision.suggestedName).toBe('collision (1).jpg');
+
+    const current = await prisma!.media.findUniqueOrThrow({
+      where: { id: collision.collision.mediaId },
+    });
+    await prisma!.media.update({
+      where: { id: current.id },
+      data: { metadata: { changed: true } },
+    });
+    const stale = await finalizeUpload(second.sessionId, {
+      conflict: 'replace',
+      collisionVersion: collision.collision.version,
+    });
+    expect(await stale.json()).toMatchObject({ outcome: 'collision' });
+
+    const refreshed = (await (await finalizeUpload(second.sessionId)).json()) as {
+      outcome: string;
+      collision: { version: string };
+    };
+    expect(refreshed.outcome).toBe('collision');
+    const replaced = await finalizeUpload(second.sessionId, {
+      conflict: 'replace',
+      collisionVersion: refreshed.collision.version,
+    });
+    expect(await replaced.json()).toMatchObject({ outcome: 'committed' });
+    const replacement = await prisma!.media.findFirstOrThrow({
+      where: {
+        groupId: personalGroupId,
+        files: { some: { hash: hash('collision new') } },
+      },
+      include: { files: true },
+    });
+    expect(replacement.files.map((file) => file.hash).sort()).toEqual(
+      [hash('collision new'), hash('new motion')].sort()
+    );
+  });
+
+  it('requires explicit rebackup after purge and rejects invalid upload identities', async () => {
+    const original = 'purged upload bytes';
+    const first = await finishUpload(
+      await startUpload({
+        id: 'purge-upload-original',
+        filename: 'purged-upload.jpg',
+        content: original,
+        capturedAt: '2024-05-06T12:00:00.000Z',
+      }),
+      [original]
+    );
+    const firstResult = await first.finalized.json();
+    expect(firstResult).toMatchObject({ outcome: 'committed' });
+    await fetch(`${baseUrl}/api/gallery/photo/trash`, {
+      method: 'PATCH',
+      headers: { ...jsonHeaders, Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ photoIds: [firstResult.mediaId] }),
+    });
+    await fetch(`${baseUrl}/api/gallery/photo/permanent`, {
+      method: 'DELETE',
+      headers: { ...jsonHeaders, Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ photoIds: [firstResult.mediaId] }),
+    });
+
+    const blocked = await startUpload({
+      id: 'purge-upload-retry',
+      filename: 'purged-upload.jpg',
+      content: original,
+      sourceId: 'camera-reinstall',
+      assetId: 'purged-upload',
+      capturedAt: '2024-05-06T12:00:00.000Z',
+    });
+    expect(await blocked.json()).toMatchObject({
+      outcome: 'blocked',
+      errorKey: 'api.deviceMedia.backUpAgainRequired',
+    });
+
+    const override = await finishUpload(
+      await startUpload({
+        id: 'purge-upload-retry',
+        filename: 'purged-upload.jpg',
+        content: original,
+        sourceId: 'camera-reinstall',
+        assetId: 'purged-upload',
+        capturedAt: '2024-05-06T12:00:00.000Z',
+        allowDeletionOverride: true,
+      }),
+      [original]
+    );
+    expect(await override.finalized.json()).toMatchObject({ outcome: 'committed' });
+
+    const invalidPath = await startUpload({
+      id: 'invalid-path',
+      filename: '../escape.jpg',
+      content: 'safe bytes',
+    });
+    expect(invalidPath.status).toBe(400);
+
+    const oversized = await fetch(`${baseUrl}/api/gallery/device-media/upload`, {
+      method: 'POST',
+      headers: { ...jsonHeaders, Authorization: `Bearer ${token}` },
+      body: JSON.stringify({
+        clientUploadId: 'oversized',
+        installationId: 'oversized-installation',
+        sourceId: 'camera',
+        assetId: 'oversized',
+        components: [
+          {
+            role: 'main',
+            filename: 'oversized.jpg',
+            sha256: hash('oversized'),
+            size: 10_737_418_241,
+          },
+        ],
+      }),
+    });
+    expect(oversized.status).toBe(400);
+
+    const otherOwner = await prisma!.user.create({
+      data: { email: 'upload-album-owner@example.test', password: 'irrelevant', role: 'user' },
+      select: { id: true },
+    });
+    const otherGroup = await prisma!.group.create({
+      data: { name: 'Other upload album', ownerId: otherOwner.id },
+      select: { id: true },
+    });
+    const inaccessibleAlbum = await prisma!.album.create({
+      data: { name: 'Inaccessible', ownerId: otherOwner.id, groupId: otherGroup.id },
+      select: { id: true },
+    });
+    expect(
+      (
+        await startUpload({
+          id: 'inaccessible-album',
+          filename: 'inaccessible-album.jpg',
+          content: 'album permission',
+          albumId: inaccessibleAlbum.id,
+        })
+      ).status
+    ).toBe(404);
+  });
+
+  it('keeps bytes committed and reports target-album deletion independently', async () => {
+    const album = await prisma!.album.create({
+      data: { name: 'Deleted while queued', ownerId: userId, groupId: personalGroupId },
+      select: { id: true },
+    });
+    const content = 'album deleted during transfer';
+    const started = await startUpload({
+      id: 'album-deleted',
+      filename: 'album-deleted.jpg',
+      content,
+      albumId: album.id,
+      capturedAt: '2024-06-07T12:00:00.000Z',
+    });
+    const startBody = (await started.json()) as {
+      session: { id: string; components: Array<{ id: string }> };
+    };
+    await prisma!.album.update({ where: { id: album.id }, data: { deletedAt: new Date() } });
+    await sendUploadChunk(startBody.session.id, startBody.session.components[0].id, 0, content);
+    const finalized = await finalizeUpload(startBody.session.id);
+    expect(await finalized.json()).toMatchObject({
+      outcome: 'committed',
+      placement: 'not-in-target-album',
+    });
+  });
+
+  it('requires Keep both for changed Gallery files while exact duplicates remain idempotent', async () => {
+    const original = await uploadGalleryFile('gallery-collision.jpg', 'gallery original');
+    expect(original.status).toBe(201);
+    const originalBody = (await original.json()) as { id: string };
+
+    const collision = await uploadGalleryFile('gallery-collision.jpg', 'gallery changed');
+    expect(collision.status).toBe(409);
+
+    const renamed = await uploadGalleryFile('gallery-collision.jpg', 'gallery changed', 'rename');
+    expect(renamed.status).toBe(201);
+    const renamedBody = (await renamed.json()) as { id: string };
+    expect(renamedBody.id).not.toBe(originalBody.id);
+
+    const duplicate = await uploadGalleryFile('gallery-collision.jpg', 'gallery original');
+    expect(duplicate.status).toBe(201);
+    expect(await duplicate.json()).toMatchObject({ id: originalBody.id });
   });
 });

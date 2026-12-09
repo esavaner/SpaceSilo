@@ -21,6 +21,8 @@ import {
   type GallerySelectionActionResult,
 } from '@/components/modals/GalleryAlbum.modal';
 import { GalleryUploadModal } from '@/components/modals/GalleryUpload.modal';
+import { DeviceMediaUploadDestinationModal } from '@/components/modals/DeviceMediaUploadDestination.modal';
+import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { toast } from '@repo/shared/native/toast';
 import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -29,7 +31,7 @@ import { useGalleryFeed } from '@/hooks/useGalleryFeed';
 import { useDeviceMediaGallery } from '@/hooks/useDeviceMediaGallery';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
 import { getDeviceMediaPermissionMode } from '@/utils/device-media-status';
-import { canAdminGroup, canEditGroup, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
+import { canAdminGroup, canEditGroup, useGroupList } from '@/hooks/useGroupList';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr } from '@/i18n/translate';
 import { ServerErrors } from '@/components/ServerErrors';
@@ -54,7 +56,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
-import { type ChangeEvent, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BackHandler,
@@ -69,6 +71,8 @@ import styled from 'styled-components/native';
 import { type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { useIsFocused } from 'expo-router';
 import { MediaViewer } from '@/components/media/MediaViewer';
+import { useFileUpload } from '@/providers/FileUploadProvider';
+import { getGalleryUploadEntry } from '@/utils/gallery-upload';
 
 const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   flex-direction: row;
@@ -259,6 +263,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   if (isFocused) focusedServersRef.current = filteredServers;
   const galleryServers = focusedServersRef.current;
   const { openModal } = useModal();
+  const { startUploads: startDeviceMediaUploads, hasActiveUploads: hasActiveDeviceMediaUploads } =
+    useDeviceMediaUpload();
+  const { hasActiveUploads: hasActiveFileUploads } = useFileUpload();
   const {
     clearSearch,
     query: albumSearchQuery,
@@ -270,8 +277,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   });
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
-  const uploadInputRef = useRef<HTMLInputElement | null>(null);
-  const uploadTargetRef = useRef<GroupListItem | null>(null);
   const galleryScrollViewRef = useRef<ScrollView>(null);
   const galleryGridRef = useRef<GalleryGridHandle>(null);
   const galleryScrollMetricsRef = useRef<GalleryScrollMetrics>({
@@ -588,6 +593,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   );
   const selectedItems = Object.values(selectedItemMap);
   const selectedPhotos = selectedItems.filter((item): item is GalleryPhotoItem => item.type === 'photo');
+  const selectedDevicePhotos = selectedItems.filter(
+    (item): item is GalleryDevicePhotoItem => item.type === 'device-photo'
+  );
   const selectedAlbums = selectedItems.filter((item): item is GalleryAlbumItem => item.type === 'album');
   const selectedItemKeys = new Set(Object.keys(selectedItemMap));
   const selectedPhotoGroups = galleryServers
@@ -619,7 +627,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const canAdminSelection =
     selectedItems.length > 0 && selectedGroups.every((group) => Boolean(group && canAdminGroup(group)));
   const canTrashSelection = canEditSelection && (selectedAlbums.length === 0 || Boolean(selectedGroup));
-  const selectionCount = formatSelectionCount(selectedPhotos.length, selectedAlbums.length);
+  const selectionCount = formatSelectionCount(
+    selectedPhotos.length + selectedDevicePhotos.length,
+    selectedAlbums.length
+  );
   const writableGroups = groups.filter(canEditGroup);
   const includedWritableGroups = includedGroups.filter(canEditGroup);
   const includedAdminGroups = includedGroups.filter(canAdminGroup);
@@ -690,9 +701,17 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   });
 
   const handleToggleItemSelection = (item: GalleryItem) => {
-    if (isTv || item.type === 'device-photo') return;
+    if (isTv) return;
     const key = `${item.serverId}:${item.id}`;
     setSelectedItemMap((current) => {
+      const currentHasDeviceItems = Object.values(current).some((selected) => selected.type === 'device-photo');
+      const currentHasServerItems = Object.values(current).some((selected) => selected.type !== 'device-photo');
+      if (
+        (item.type === 'device-photo' && currentHasServerItems) ||
+        (item.type !== 'device-photo' && currentHasDeviceItems)
+      ) {
+        return { [key]: item };
+      }
       if (current[key]) {
         const next = { ...current };
         delete next[key];
@@ -708,6 +727,19 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const handleClearSelection = () => {
     setSelectedItemMap({});
+  };
+
+  const handleUploadDeviceSelection = () => {
+    if (!selectedDevicePhotos.length) return;
+    const selected = selectedDevicePhotos.map((item) => item.deviceItem);
+    openModal(
+      <DeviceMediaUploadDestinationModal
+        onSelect={(target) => {
+          startDeviceMediaUploads(selected, target);
+          setSelectedItemMap({});
+        }}
+      />
+    );
   };
 
   const handleSelectionActionCompleted = (serverId: string, result: GallerySelectionActionResult) => {
@@ -1187,52 +1219,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     galleryScrollViewRef.current?.scrollTo({ y: offsetY, animated: false });
   };
 
-  const { mutate: uploadFiles, isPending: isUploading } = useMutation({
-    mutationKey: ['gallery-upload'],
-    mutationFn: async ({ files, target }: { files: File[]; target: GroupListItem }) => {
-      const targetServer = servers.find((server) => server.id === target.serverId);
-      if (!targetServer) {
-        throw new Error(t('gallery.errors.noActiveServers'));
-      }
-
-      const orderedFiles = [...files].sort(
-        (left, right) =>
-          Number(/\.(?:xmp|json|aae|mov|mp4)$/i.test(left.name)) -
-          Number(/\.(?:xmp|json|aae|mov|mp4)$/i.test(right.name))
-      );
-      const settled: PromiseSettledResult<unknown>[] = [];
-      for (const file of orderedFiles) {
-        try {
-          settled.push({
-            status: 'fulfilled',
-            value: await targetServer.client.photo.uploadFile(target.id, file, file.name),
-          });
-        } catch (reason) {
-          settled.push({ status: 'rejected', reason });
-        }
-      }
-
-      const successCount = settled.filter((item) => item.status === 'fulfilled').length;
-      const failedCount = settled.length - successCount;
-      return { successCount, failedCount };
-    },
-    onSuccess: ({ successCount, failedCount }) => {
-      if (successCount > 0) {
-        toast.success(t('gallery.toasts.uploadSuccess', { fileCount: `${successCount} ${t('common.nouns.files')}` }));
-      }
-      if (failedCount > 0) {
-        toast.error(t('gallery.toasts.uploadFailedCount', { fileCount: `${failedCount} ${t('common.nouns.files')}` }));
-      }
-      refreshGalleryQueries();
-    },
-    onError: () => {
-      toast.error(t('gallery.toasts.uploadFailed'));
-    },
-  });
-
   const handleUploadButtonPress = () => {
-    if (Platform.OS !== 'web') {
-      toast.error(t('gallery.toasts.uploadWebOnly'));
+    if (getGalleryUploadEntry(Platform.OS, selectedDevicePhotos.length) === 'device-selection') {
+      handleUploadDeviceSelection();
       return;
     }
     if (!servers.length) {
@@ -1242,21 +1231,11 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
     openModal(
       <GalleryUploadModal
-        onSelect={(group) => {
-          uploadTargetRef.current = group;
-          uploadInputRef.current?.click();
-        }}
+        initialServerId={currentAlbum?.serverId}
+        initialGroupId={currentAlbum?.groupId}
+        initialAlbumId={currentAlbum?.id}
       />
     );
-  };
-
-  const handleFileInputChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const selected = event.target.files;
-    const target = uploadTargetRef.current;
-    if (selected?.length && target) {
-      uploadFiles({ files: Array.from(selected), target });
-      event.target.value = '';
-    }
   };
 
   const header = (
@@ -1311,7 +1290,12 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       }}
       pendingAction={pendingAction}
       serverCount={isTrashMode ? scopedServers.length : galleryServers.length}
-      isUploading={isUploading}
+      isUploading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
+      uploadLabel={
+        Platform.OS !== 'web' && selectedDevicePhotos.length > 0
+          ? t('deviceMedia.upload.actions.uploadSelected')
+          : t('gallery.actions.upload')
+      }
       onCreateAlbum={handleOpenCreateAlbumModal}
       onDeleteAlbum={handleOpenDeleteAlbumModal}
       onRenameAlbum={() => handleOpenManageAlbumModal('rename')}
@@ -1332,10 +1316,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       header={header}
       scrollerRef={galleryScrollViewRef}
     >
-      {!isTrashMode && Platform.OS === 'web' ? (
-        <input ref={uploadInputRef} type="file" multiple onChange={handleFileInputChange} style={{ display: 'none' }} />
-      ) : null}
-
       {!isTrashMode && !isSelectionMode && albumBreadcrumbItems.length > 0 ? (
         <Controls>
           <Breadcrumb items={albumBreadcrumbItems} />
@@ -1356,7 +1336,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
             {t('gallery.selectionCount', { itemCount: selectionCount })}
           </Text.S>
 
-          {isTrashMode ? (
+          {selectedDevicePhotos.length > 0 ? null : isTrashMode ? (
             <>
               <Button
                 variant="secondary"
@@ -1434,7 +1414,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               </Button>
             </>
           )}
-          {!isTrashMode && (!selectedGroup || !canEditSelection) ? (
+          {!isTrashMode && selectedDevicePhotos.length === 0 && (!selectedGroup || !canEditSelection) ? (
             <Text.S color={theme.colors.text.secondary}>{t('gallery.singleGroupRequired')}</Text.S>
           ) : null}
         </Controls>

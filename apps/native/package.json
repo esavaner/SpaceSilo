@@ -11,11 +11,11 @@
   "scripts": {
     "dev": "expo start --web",
     "start": "expo start",
-    "dev-client": "expo start --dev-client --clear",
+    "client": "expo start --dev-client --clear",
     "test": "vitest run",
     "android": "expo run:android",
     "tv": "expo start --android",
-    "android:tv": "expo run:android",
+    "device": "expo run:android --device",
     "prebuild:android:tv": "expo prebuild --clean --platform android",
     "ios": "expo run:ios",
     "web": "expo start --web",

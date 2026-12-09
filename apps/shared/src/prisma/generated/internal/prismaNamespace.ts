@@ -392,6 +392,8 @@ export const ModelName = {
   MediaFile: 'MediaFile',
   DeviceMediaReceipt: 'DeviceMediaReceipt',
   DeviceMediaDeletionMarker: 'DeviceMediaDeletionMarker',
+  DeviceMediaUploadSession: 'DeviceMediaUploadSession',
+  DeviceMediaUploadComponent: 'DeviceMediaUploadComponent',
   Album: 'Album',
   Group: 'Group',
   Note: 'Note',
@@ -412,7 +414,7 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
     omit: GlobalOmitOptions
   }
   meta: {
-    modelProps: "instanceSettings" | "user" | "session" | "backup" | "media" | "mediaFile" | "deviceMediaReceipt" | "deviceMediaDeletionMarker" | "album" | "group" | "note" | "groupMember" | "groupInvite"
+    modelProps: "instanceSettings" | "user" | "session" | "backup" | "media" | "mediaFile" | "deviceMediaReceipt" | "deviceMediaDeletionMarker" | "deviceMediaUploadSession" | "deviceMediaUploadComponent" | "album" | "group" | "note" | "groupMember" | "groupInvite"
     txIsolationLevel: TransactionIsolationLevel
   }
   model: {
@@ -1008,6 +1010,154 @@ export type TypeMap<ExtArgs extends runtime.Types.Extensions.InternalArgs = runt
         }
       }
     }
+    DeviceMediaUploadSession: {
+      payload: Prisma.$DeviceMediaUploadSessionPayload<ExtArgs>
+      fields: Prisma.DeviceMediaUploadSessionFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.DeviceMediaUploadSessionFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.DeviceMediaUploadSessionFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload>
+        }
+        findFirst: {
+          args: Prisma.DeviceMediaUploadSessionFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.DeviceMediaUploadSessionFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload>
+        }
+        findMany: {
+          args: Prisma.DeviceMediaUploadSessionFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload>[]
+        }
+        create: {
+          args: Prisma.DeviceMediaUploadSessionCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload>
+        }
+        createMany: {
+          args: Prisma.DeviceMediaUploadSessionCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.DeviceMediaUploadSessionCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload>[]
+        }
+        delete: {
+          args: Prisma.DeviceMediaUploadSessionDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload>
+        }
+        update: {
+          args: Prisma.DeviceMediaUploadSessionUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload>
+        }
+        deleteMany: {
+          args: Prisma.DeviceMediaUploadSessionDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.DeviceMediaUploadSessionUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.DeviceMediaUploadSessionUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload>[]
+        }
+        upsert: {
+          args: Prisma.DeviceMediaUploadSessionUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadSessionPayload>
+        }
+        aggregate: {
+          args: Prisma.DeviceMediaUploadSessionAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateDeviceMediaUploadSession>
+        }
+        groupBy: {
+          args: Prisma.DeviceMediaUploadSessionGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DeviceMediaUploadSessionGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.DeviceMediaUploadSessionCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DeviceMediaUploadSessionCountAggregateOutputType> | number
+        }
+      }
+    }
+    DeviceMediaUploadComponent: {
+      payload: Prisma.$DeviceMediaUploadComponentPayload<ExtArgs>
+      fields: Prisma.DeviceMediaUploadComponentFieldRefs
+      operations: {
+        findUnique: {
+          args: Prisma.DeviceMediaUploadComponentFindUniqueArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload> | null
+        }
+        findUniqueOrThrow: {
+          args: Prisma.DeviceMediaUploadComponentFindUniqueOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload>
+        }
+        findFirst: {
+          args: Prisma.DeviceMediaUploadComponentFindFirstArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload> | null
+        }
+        findFirstOrThrow: {
+          args: Prisma.DeviceMediaUploadComponentFindFirstOrThrowArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload>
+        }
+        findMany: {
+          args: Prisma.DeviceMediaUploadComponentFindManyArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload>[]
+        }
+        create: {
+          args: Prisma.DeviceMediaUploadComponentCreateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload>
+        }
+        createMany: {
+          args: Prisma.DeviceMediaUploadComponentCreateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        createManyAndReturn: {
+          args: Prisma.DeviceMediaUploadComponentCreateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload>[]
+        }
+        delete: {
+          args: Prisma.DeviceMediaUploadComponentDeleteArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload>
+        }
+        update: {
+          args: Prisma.DeviceMediaUploadComponentUpdateArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload>
+        }
+        deleteMany: {
+          args: Prisma.DeviceMediaUploadComponentDeleteManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateMany: {
+          args: Prisma.DeviceMediaUploadComponentUpdateManyArgs<ExtArgs>
+          result: BatchPayload
+        }
+        updateManyAndReturn: {
+          args: Prisma.DeviceMediaUploadComponentUpdateManyAndReturnArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload>[]
+        }
+        upsert: {
+          args: Prisma.DeviceMediaUploadComponentUpsertArgs<ExtArgs>
+          result: runtime.Types.Utils.PayloadToResult<Prisma.$DeviceMediaUploadComponentPayload>
+        }
+        aggregate: {
+          args: Prisma.DeviceMediaUploadComponentAggregateArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.AggregateDeviceMediaUploadComponent>
+        }
+        groupBy: {
+          args: Prisma.DeviceMediaUploadComponentGroupByArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DeviceMediaUploadComponentGroupByOutputType>[]
+        }
+        count: {
+          args: Prisma.DeviceMediaUploadComponentCountArgs<ExtArgs>
+          result: runtime.Types.Utils.Optional<Prisma.DeviceMediaUploadComponentCountAggregateOutputType> | number
+        }
+      }
+    }
     Album: {
       payload: Prisma.$AlbumPayload<ExtArgs>
       fields: Prisma.AlbumFieldRefs
@@ -1561,6 +1711,53 @@ export const DeviceMediaDeletionMarkerScalarFieldEnum = {
 export type DeviceMediaDeletionMarkerScalarFieldEnum = (typeof DeviceMediaDeletionMarkerScalarFieldEnum)[keyof typeof DeviceMediaDeletionMarkerScalarFieldEnum]
 
 
+export const DeviceMediaUploadSessionScalarFieldEnum = {
+  id: 'id',
+  clientUploadId: 'clientUploadId',
+  installationId: 'installationId',
+  sourceId: 'sourceId',
+  assetId: 'assetId',
+  manifestKey: 'manifestKey',
+  manifest: 'manifest',
+  capturedAt: 'capturedAt',
+  albumId: 'albumId',
+  personalGroupId: 'personalGroupId',
+  collisionMediaId: 'collisionMediaId',
+  collisionVersion: 'collisionVersion',
+  collisionAction: 'collisionAction',
+  allowDeletionOverride: 'allowDeletionOverride',
+  status: 'status',
+  mediaId: 'mediaId',
+  receiptId: 'receiptId',
+  placement: 'placement',
+  expiresAt: 'expiresAt',
+  completedAt: 'completedAt',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  userId: 'userId'
+} as const
+
+export type DeviceMediaUploadSessionScalarFieldEnum = (typeof DeviceMediaUploadSessionScalarFieldEnum)[keyof typeof DeviceMediaUploadSessionScalarFieldEnum]
+
+
+export const DeviceMediaUploadComponentScalarFieldEnum = {
+  id: 'id',
+  position: 'position',
+  role: 'role',
+  filename: 'filename',
+  sha256: 'sha256',
+  size: 'size',
+  modifiedAt: 'modifiedAt',
+  bytesReceived: 'bytesReceived',
+  stagingPath: 'stagingPath',
+  createdAt: 'createdAt',
+  updatedAt: 'updatedAt',
+  sessionId: 'sessionId'
+} as const
+
+export type DeviceMediaUploadComponentScalarFieldEnum = (typeof DeviceMediaUploadComponentScalarFieldEnum)[keyof typeof DeviceMediaUploadComponentScalarFieldEnum]
+
+
 export const AlbumScalarFieldEnum = {
   id: 'id',
   name: 'name',
@@ -1962,6 +2159,8 @@ export type GlobalOmitConfig = {
   mediaFile?: Prisma.MediaFileOmit
   deviceMediaReceipt?: Prisma.DeviceMediaReceiptOmit
   deviceMediaDeletionMarker?: Prisma.DeviceMediaDeletionMarkerOmit
+  deviceMediaUploadSession?: Prisma.DeviceMediaUploadSessionOmit
+  deviceMediaUploadComponent?: Prisma.DeviceMediaUploadComponentOmit
   album?: Prisma.AlbumOmit
   group?: Prisma.GroupOmit
   note?: Prisma.NoteOmit

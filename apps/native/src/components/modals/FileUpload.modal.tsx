@@ -57,10 +57,12 @@ const DropZone = styled.Pressable<{ $active: boolean }>`
   border: ${theme.borderWeight[50]} dashed
     ${({ $active }) => ($active ? theme.colors.border.primary.default : theme.colors.border.default)};
   background-color: ${({ $active }) => ($active ? theme.colors.surface.stronger : theme.colors.surface.weak)};
-  ${Platform.OS === 'web' &&
-  css`
-    cursor: pointer;
-  `}
+  ${
+    Platform.OS === 'web' &&
+    css`
+      cursor: pointer;
+    `
+  }
 `;
 
 const SelectionList = styled.View`
@@ -157,6 +159,7 @@ export const FileUploadModal = ({ currentPath }: FileUploadModalProps) => {
       {
         serverId: targetGroup.serverId,
         groupId: targetGroup.id,
+        kind: 'file',
         path: currentPath,
       }
     );

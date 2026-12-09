@@ -127,6 +127,53 @@ CREATE TABLE "DeviceMediaDeletionMarker" (
 );
 
 -- CreateTable
+CREATE TABLE "DeviceMediaUploadSession" (
+    "id" TEXT NOT NULL,
+    "clientUploadId" TEXT NOT NULL,
+    "installationId" TEXT NOT NULL,
+    "sourceId" TEXT NOT NULL,
+    "assetId" TEXT NOT NULL,
+    "manifestKey" TEXT NOT NULL,
+    "manifest" JSONB NOT NULL,
+    "capturedAt" TIMESTAMP(3),
+    "albumId" TEXT,
+    "personalGroupId" TEXT NOT NULL,
+    "collisionMediaId" TEXT,
+    "collisionVersion" TEXT,
+    "collisionAction" TEXT,
+    "allowDeletionOverride" BOOLEAN NOT NULL DEFAULT false,
+    "status" TEXT NOT NULL DEFAULT 'open',
+    "mediaId" TEXT,
+    "receiptId" TEXT,
+    "placement" TEXT,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    "completedAt" TIMESTAMP(3),
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "userId" TEXT NOT NULL,
+
+    CONSTRAINT "DeviceMediaUploadSession_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "DeviceMediaUploadComponent" (
+    "id" TEXT NOT NULL,
+    "position" INTEGER NOT NULL,
+    "role" TEXT NOT NULL,
+    "filename" TEXT NOT NULL,
+    "sha256" TEXT NOT NULL,
+    "size" BIGINT NOT NULL,
+    "modifiedAt" TIMESTAMP(3),
+    "bytesReceived" BIGINT NOT NULL DEFAULT 0,
+    "stagingPath" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMP(3) NOT NULL,
+    "sessionId" TEXT NOT NULL,
+
+    CONSTRAINT "DeviceMediaUploadComponent_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "Album" (
     "id" TEXT NOT NULL,
     "name" TEXT NOT NULL,
@@ -270,6 +317,21 @@ CREATE INDEX "DeviceMediaReceipt_userId_manifestKey_idx" ON "DeviceMediaReceipt"
 CREATE INDEX "DeviceMediaReceipt_mediaId_idx" ON "DeviceMediaReceipt"("mediaId");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "DeviceMediaReceipt_userId_installationId_sourceId_assetId_manifestKey_key" ON "DeviceMediaReceipt"("userId", "installationId", "sourceId", "assetId", "manifestKey");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "DeviceMediaUploadSession_userId_clientUploadId_key" ON "DeviceMediaUploadSession"("userId", "clientUploadId");
+
+-- CreateIndex
+CREATE INDEX "DeviceMediaUploadSession_userId_status_updatedAt_idx" ON "DeviceMediaUploadSession"("userId", "status", "updatedAt");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "DeviceMediaUploadComponent_sessionId_position_key" ON "DeviceMediaUploadComponent"("sessionId", "position");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "DeviceMediaUploadComponent_sessionId_role_sha256_key" ON "DeviceMediaUploadComponent"("sessionId", "role", "sha256");
+
+-- CreateIndex
 CREATE INDEX "Album_groupId_capturedAt_createdAt_idx" ON "Album"("groupId", "capturedAt", "createdAt");
 
 -- CreateIndex
@@ -319,6 +381,12 @@ ALTER TABLE "DeviceMediaReceipt" ADD CONSTRAINT "DeviceMediaReceipt_userId_fkey"
 
 -- AddForeignKey
 ALTER TABLE "DeviceMediaDeletionMarker" ADD CONSTRAINT "DeviceMediaDeletionMarker_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "DeviceMediaUploadSession" ADD CONSTRAINT "DeviceMediaUploadSession_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "DeviceMediaUploadComponent" ADD CONSTRAINT "DeviceMediaUploadComponent_sessionId_fkey" FOREIGN KEY ("sessionId") REFERENCES "DeviceMediaUploadSession"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Album" ADD CONSTRAINT "Album_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

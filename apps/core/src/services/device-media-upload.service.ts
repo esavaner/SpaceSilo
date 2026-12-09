@@ -1,0 +1,802 @@
+import { Injectable, Logger } from '@nestjs/common';
+import {
+  DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
+  DEVICE_MEDIA_UPLOAD_SESSION_HOURS,
+  Prisma,
+  type DeviceMediaUploadFinalizeRequest,
+  type DeviceMediaUploadFinalizeResponse,
+  type DeviceMediaUploadStartRequest,
+  type DeviceMediaUploadStartResponse,
+  type DeviceMediaUploadSessionResponse,
+  type TokenPayload,
+} from '@repo/shared/server';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import { Err } from '@/common/api-message';
+import { environment } from '@/common/env.validation';
+import {
+  getStemKey,
+  getUploadDirectory,
+  hashFile,
+  isSupportedVideo,
+  resolveStoredMediaPath,
+} from '@/common/media-assets';
+import { extractCapturedAt } from '@/common/captured-at';
+import { resolveStorageGroupPath } from '@/common/group-path';
+import { PrismaService } from '@/common/prisma.service';
+import { GroupAccess, GroupAccessService } from './group-access.service';
+import { SettingsService } from './settings.service';
+import { DeviceMediaService, manifestKey, normalizeManifest } from './device-media.service';
+import { AlbumService } from './album.service';
+import { MediaService } from './media.service';
+
+const UPLOAD_STAGING_DIRECTORY = 'device-media-uploads';
+
+type SessionWithComponents = Prisma.DeviceMediaUploadSessionGetPayload<{
+  include: { components: true };
+}>;
+
+type ExistingMatch = {
+  mediaId: string;
+  receiptId: string;
+  placement: 'not-requested' | 'placed' | 'not-in-target-album';
+};
+
+type ExistingMatchResult = ExistingMatch | { blocked: true; errorKey: string } | null;
+
+@Injectable()
+export class DeviceMediaUploadService {
+  private readonly logger = new Logger(DeviceMediaUploadService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly groupAccess: GroupAccessService,
+    private readonly settings: SettingsService,
+    private readonly deviceMedia: DeviceMediaService,
+    private readonly album: AlbumService,
+    private readonly media: MediaService
+  ) {}
+
+  private sessionExpiry() {
+    return new Date(Date.now() + DEVICE_MEDIA_UPLOAD_SESSION_HOURS * 60 * 60 * 1000);
+  }
+
+  private sessionRoot(sessionId: string) {
+    const root = path.resolve(environment.appDataPath, UPLOAD_STAGING_DIRECTORY);
+    const resolved = path.resolve(root, sessionId);
+    const relative = path.relative(root, resolved);
+    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+      throw Err.BadRequest('api.deviceMedia.invalidUploadIdentity');
+    }
+    return { root, resolved };
+  }
+
+  private sessionResponse(session: SessionWithComponents): DeviceMediaUploadSessionResponse {
+    return {
+      id: session.id,
+      status: session.status as DeviceMediaUploadSessionResponse['status'],
+      expiresAt: session.expiresAt,
+      components: session.components
+        .slice()
+        .sort((left, right) => left.position - right.position)
+        .map((component) => ({
+          id: component.id,
+          position: component.position,
+          role: component.role,
+          filename: component.filename,
+          size: Number(component.size),
+          bytesReceived: Number(component.bytesReceived),
+        })),
+    };
+  }
+
+  private terminalResponse(session: SessionWithComponents): DeviceMediaUploadStartResponse {
+    if (session.status === 'committed') {
+      return {
+        outcome: 'committed',
+        mediaId: session.mediaId ?? undefined,
+        receiptId: session.receiptId ?? undefined,
+        placement: (session.placement as ExistingMatch['placement']) ?? undefined,
+      };
+    }
+    if (session.status === 'canceled' || session.status === 'skipped') {
+      return { outcome: 'skipped', session: this.sessionResponse(session) };
+    }
+    return { outcome: 'upload', session: this.sessionResponse(session) };
+  }
+
+  private assertSameSession(session: SessionWithComponents, dto: DeviceMediaUploadStartRequest) {
+    const manifest = normalizeManifest(dto.components);
+    if (
+      session.installationId !== dto.installationId ||
+      session.sourceId !== dto.sourceId ||
+      session.assetId !== dto.assetId ||
+      session.manifestKey !== manifestKey(manifest) ||
+      session.albumId !== (dto.albumId ?? null) ||
+      session.capturedAt?.getTime() !== (dto.capturedAt ? new Date(dto.capturedAt).getTime() : undefined)
+    ) {
+      throw Err.Conflict('api.deviceMedia.uploadIdentityChanged');
+    }
+
+    const components = session.components.slice().sort((left, right) => left.position - right.position);
+    if (
+      components.length !== dto.components.length ||
+      components.some((component, index) => {
+        const requested = dto.components[index];
+        return (
+          component.role !== requested.role ||
+          component.sha256 !== requested.sha256.toLowerCase() ||
+          component.filename !== requested.filename ||
+          Number(component.size) !== requested.size
+        );
+      })
+    ) {
+      throw Err.Conflict('api.deviceMedia.uploadIdentityChanged');
+    }
+  }
+
+  private async placeMedia(
+    mediaId: string,
+    personalGroupId: string,
+    mediaGroupId: string,
+    albumId?: string | null
+  ): Promise<ExistingMatch['placement']> {
+    if (!albumId) return 'not-requested';
+    if (mediaGroupId !== personalGroupId) return 'not-in-target-album';
+
+    const album = await this.prisma.album.findFirst({
+      where: { id: albumId, groupId: personalGroupId, deletedAt: null },
+      select: { id: true },
+    });
+    if (!album) return 'not-in-target-album';
+
+    await this.prisma.album.update({
+      where: { id: album.id },
+      data: { media: { connect: { id: mediaId } } },
+    });
+    await this.album.refreshAlbumCapturedAtCascade(album.id);
+    return 'placed';
+  }
+
+  private async commitExistingMatch(
+    dto: DeviceMediaUploadStartRequest,
+    user: TokenPayload,
+    personalGroupId: string
+  ): Promise<ExistingMatchResult> {
+    const check = await this.deviceMedia.check(
+      {
+        installationId: dto.installationId,
+        assets: [
+          {
+            sourceId: dto.sourceId,
+            assetId: dto.assetId,
+            components: dto.components,
+          },
+        ],
+      },
+      user
+    );
+    const result = check.results[0];
+    if (result?.status === 'unknown') {
+      return { blocked: true, errorKey: 'api.deviceMedia.backupUnverifiable' };
+    }
+    if (
+      (result?.status === 'in-server-trash' || result?.status === 'deleted-on-server') &&
+      !dto.allowDeletionOverride
+    ) {
+      return { blocked: true, errorKey: 'api.deviceMedia.backUpAgainRequired' };
+    }
+    if (result?.status !== 'on-server' || !result.mediaId) return null;
+
+    const candidate = await this.prisma.media.findUnique({
+      where: { id: result.mediaId },
+      select: { id: true, groupId: true },
+    });
+    if (!candidate) return { blocked: true, errorKey: 'api.deviceMedia.backupUnverifiable' };
+    const receipt = await this.deviceMedia.commitReceipt({
+      userId: user.sub,
+      installationId: dto.installationId,
+      sourceId: dto.sourceId,
+      assetId: dto.assetId,
+      manifest: dto.components,
+      mediaId: candidate.id,
+      allowDeletionOverride: dto.allowDeletionOverride,
+    });
+    const placement = await this.placeMedia(candidate.id, personalGroupId, candidate.groupId, dto.albumId);
+    return { mediaId: candidate.id, receiptId: receipt.id, placement };
+  }
+
+  async start(dto: DeviceMediaUploadStartRequest, user: TokenPayload): Promise<DeviceMediaUploadStartResponse> {
+    if (
+      dto.components.filter((component) => component.role === 'main').length !== 1 ||
+      new Set(dto.components.map((component) => component.filename.toLowerCase())).size !== dto.components.length
+    ) {
+      throw Err.BadRequest('api.deviceMedia.invalidManifest');
+    }
+    const totalSize = dto.components.reduce((sum, component) => sum + component.size, 0);
+    if (!Number.isSafeInteger(totalSize) || totalSize > this.settings.getMaxUploadSize()) {
+      throw Err.BadRequest('api.deviceMedia.uploadLimit');
+    }
+    const personalGroupId = await this.groupAccess.resolveGroupId(user, undefined, GroupAccess.edit);
+
+    const manifest = normalizeManifest(dto.components);
+    const key = manifestKey(manifest);
+    let session = await this.prisma.deviceMediaUploadSession.findFirst({
+      where: {
+        userId: user.sub,
+        OR: [
+          { clientUploadId: dto.clientUploadId },
+          {
+            installationId: dto.installationId,
+            sourceId: dto.sourceId,
+            assetId: dto.assetId,
+            manifestKey: key,
+            status: { in: ['open', 'collision', 'expired'] },
+          },
+        ],
+      },
+      include: { components: true },
+    });
+    if (session) {
+      this.assertSameSession(session, dto);
+      if (session.expiresAt <= new Date() && !['committed', 'canceled'].includes(session.status)) {
+        await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+        session = await this.prisma.deviceMediaUploadSession.update({
+          where: { id: session.id },
+          data: {
+            expiresAt: this.sessionExpiry(),
+            status: 'open',
+            collisionMediaId: null,
+            collisionVersion: null,
+            collisionAction: null,
+            allowDeletionOverride: dto.allowDeletionOverride ?? false,
+            components: {
+              updateMany: {
+                where: {},
+                data: { bytesReceived: 0n, stagingPath: null },
+              },
+            },
+          },
+          include: { components: true },
+        });
+      }
+      return this.terminalResponse(session);
+    }
+
+    if (dto.albumId) {
+      const album = await this.prisma.album.findFirst({
+        where: { id: dto.albumId, groupId: personalGroupId, deletedAt: null },
+        select: { id: true },
+      });
+      if (!album) throw Err.NotFound('api.albums.Err.NotFound');
+    }
+
+    const existing = await this.commitExistingMatch(dto, user, personalGroupId);
+    if (existing && 'blocked' in existing) {
+      return { outcome: 'blocked', errorKey: existing.errorKey };
+    }
+    if (existing) {
+      return { outcome: 'committed', ...existing };
+    }
+
+    session = await this.prisma.deviceMediaUploadSession.create({
+      data: {
+        userId: user.sub,
+        clientUploadId: dto.clientUploadId,
+        installationId: dto.installationId,
+        sourceId: dto.sourceId,
+        assetId: dto.assetId,
+        manifestKey: key,
+        manifest,
+        capturedAt: dto.capturedAt,
+        albumId: dto.albumId,
+        personalGroupId,
+        allowDeletionOverride: dto.allowDeletionOverride ?? false,
+        expiresAt: this.sessionExpiry(),
+        components: {
+          create: dto.components.map((component, position) => ({
+            position,
+            role: component.role,
+            filename: component.filename,
+            sha256: component.sha256.toLowerCase(),
+            size: BigInt(component.size),
+            modifiedAt: component.modifiedAt,
+          })),
+        },
+      },
+      include: { components: true },
+    });
+    return { outcome: 'upload', session: this.sessionResponse(session) };
+  }
+
+  private async getOpenSession(sessionId: string, user: TokenPayload) {
+    const session = await this.prisma.deviceMediaUploadSession.findFirst({
+      where: { id: sessionId, userId: user.sub },
+      include: { components: true },
+    });
+    if (!session) throw Err.NotFound('api.deviceMedia.uploadNotFound');
+    if (session.status === 'canceled') throw Err.Conflict('api.deviceMedia.uploadCanceled');
+    if (session.expiresAt <= new Date() && session.status !== 'committed') {
+      await this.prisma.deviceMediaUploadSession.update({
+        where: { id: session.id },
+        data: { status: 'expired' },
+      });
+      throw Err.Conflict('api.deviceMedia.uploadExpired');
+    }
+    return session;
+  }
+
+  async writeChunk(
+    sessionId: string,
+    componentId: string,
+    offset: number,
+    file: { buffer?: Buffer; originalname?: string } | undefined,
+    user: TokenPayload
+  ) {
+    if (!file?.buffer || file.buffer.length === 0) {
+      throw Err.BadRequest('api.deviceMedia.fileRequired');
+    }
+    if (file.buffer.length > DEVICE_MEDIA_UPLOAD_CHUNK_MAX) {
+      throw Err.BadRequest('api.deviceMedia.uploadChunkLimit');
+    }
+    const chunk = file.buffer;
+    const session = await this.getOpenSession(sessionId, user);
+    if (session.status !== 'open') throw Err.Conflict('api.deviceMedia.uploadNotOpen');
+    const component = session.components.find((candidate) => candidate.id === componentId);
+    if (!component) throw Err.NotFound('api.deviceMedia.uploadComponentNotFound');
+    const end = offset + chunk.length;
+    if (end > Number(component.size)) throw Err.BadRequest('api.deviceMedia.uploadChunkRange');
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "DeviceMediaUploadComponent" WHERE "id" = ${componentId} FOR UPDATE`;
+      const current = await tx.deviceMediaUploadComponent.findUniqueOrThrow({ where: { id: componentId } });
+      const received = Number(current.bytesReceived);
+      if (offset < received) {
+        if (end <= received) {
+          return { componentId, bytesReceived: received, chunkSize: chunk.length };
+        }
+        throw Err.Conflict('api.deviceMedia.uploadChunkRange');
+      }
+      if (offset > received) throw Err.Conflict('api.deviceMedia.uploadChunkRange');
+
+      const relativePath = path.posix.join(
+        UPLOAD_STAGING_DIRECTORY,
+        session.id,
+        `${component.position}-${component.id}`
+      );
+      const stagingPath = path.resolve(environment.appDataPath, ...relativePath.split('/'));
+      const stagingRoot = this.sessionRoot(session.id).resolved;
+      if (!stagingPath.startsWith(`${stagingRoot}${path.sep}`)) {
+        throw Err.BadRequest('api.deviceMedia.invalidUploadIdentity');
+      }
+      fs.mkdirSync(stagingRoot, { recursive: true });
+      const handle = await fs.promises.open(stagingPath, 'a+');
+      try {
+        await handle.write(chunk, 0, chunk.length, offset);
+      } finally {
+        await handle.close();
+      }
+      const nextReceived = Math.max(received, end);
+      await tx.deviceMediaUploadComponent.update({
+        where: { id: component.id },
+        data: { bytesReceived: BigInt(nextReceived), stagingPath: relativePath },
+      });
+      return { componentId, bytesReceived: nextReceived, chunkSize: chunk.length };
+    });
+  }
+
+  private async verifyComponents(session: SessionWithComponents) {
+    for (const component of session.components) {
+      const expectedSize = Number(component.size);
+      if (Number(component.bytesReceived) !== expectedSize || !component.stagingPath) {
+        throw Err.Conflict('api.deviceMedia.uploadIncomplete');
+      }
+      const filePath = path.resolve(environment.appDataPath, ...component.stagingPath.split('/'));
+      const relative = path.relative(path.resolve(environment.appDataPath), filePath);
+      if (relative.startsWith('..') || path.isAbsolute(relative)) {
+        throw Err.BadRequest('api.deviceMedia.invalidUploadIdentity');
+      }
+      const stat = await fs.promises.stat(filePath).catch(() => null);
+      if (!stat?.isFile() || stat.size !== expectedSize || (await hashFile(filePath)) !== component.sha256) {
+        throw Err.Conflict('api.deviceMedia.uploadChecksum');
+      }
+    }
+  }
+
+  private renamedFilename(filename: string, stem: string) {
+    return `${stem}${path.extname(filename)}`;
+  }
+
+  private async resolveTarget(
+    session: SessionWithComponents,
+    capturedAt: Date,
+    main: SessionWithComponents['components'][number]
+  ) {
+    const directory = getUploadDirectory(session.personalGroupId, capturedAt);
+    const relativeDirectory = path.relative(resolveStorageGroupPath(session.personalGroupId), directory);
+    const originalStem = path.parse(main.filename).name;
+    const originalStemKey = getStemKey(relativeDirectory, main.filename);
+    const existing = await this.prisma.media.findFirst({
+      where: { groupId: session.personalGroupId, stemKey: originalStemKey, deletedAt: null },
+      select: { id: true, updatedAt: true, files: { select: { path: true } } },
+    });
+
+    const blockedStemKeys = await this.prisma.media.findMany({
+      where: {
+        groupId: session.personalGroupId,
+        stemKey: { startsWith: getStemKey(relativeDirectory, `${originalStem}.`) },
+      },
+      select: { stemKey: true },
+    });
+    const unavailable = new Set(blockedStemKeys.map((item) => item.stemKey.toLowerCase()));
+    const renamedStem = (start: number) => {
+      for (let index = start; ; index += 1) {
+        const name = `${originalStem} (${index})`;
+        const stemKey = getStemKey(relativeDirectory, `${name}${path.extname(main.filename)}`);
+        if (
+          !unavailable.has(stemKey.toLowerCase()) &&
+          session.components.every(
+            (component) => !fs.existsSync(path.join(directory, this.renamedFilename(component.filename, name)))
+          )
+        ) {
+          return name;
+        }
+      }
+    };
+
+    const needsRenamedBase =
+      !existing &&
+      (unavailable.has(originalStemKey.toLowerCase()) ||
+        session.components.some((component) =>
+          fs.existsSync(path.join(directory, this.renamedFilename(component.filename, originalStem)))
+        ));
+    return { directory, originalStem, existing, needsRenamedBase, renamedStem };
+  }
+
+  private async collision(
+    session: SessionWithComponents,
+    mediaId: string,
+    name: string,
+    suggestedName: string,
+    version: Date
+  ) {
+    await this.prisma.deviceMediaUploadSession.update({
+      where: { id: session.id },
+      data: {
+        status: 'collision',
+        collisionMediaId: mediaId,
+        collisionVersion: version.toISOString(),
+        collisionAction: null,
+      },
+    });
+    return {
+      outcome: 'collision' as const,
+      collision: {
+        mediaId,
+        name,
+        suggestedName,
+        version: version.toISOString(),
+        canReplace: true,
+      },
+    };
+  }
+
+  async finalize(
+    sessionId: string,
+    dto: DeviceMediaUploadFinalizeRequest,
+    user: TokenPayload
+  ): Promise<DeviceMediaUploadFinalizeResponse> {
+    const session = await this.getOpenSession(sessionId, user);
+    if (session.status === 'committed') {
+      return {
+        outcome: 'committed',
+        mediaId: session.mediaId ?? undefined,
+        receiptId: session.receiptId ?? undefined,
+        placement: (session.placement as ExistingMatch['placement']) ?? undefined,
+      };
+    }
+    if (session.status === 'skipped') return { outcome: 'skipped' };
+    await this.verifyComponents(session);
+
+    const startLike: DeviceMediaUploadStartRequest = {
+      clientUploadId: session.clientUploadId,
+      installationId: session.installationId,
+      sourceId: session.sourceId,
+      assetId: session.assetId,
+      components: session.components.map((component) => ({
+        role: component.role,
+        sha256: component.sha256,
+        filename: component.filename,
+        size: Number(component.size),
+        modifiedAt: component.modifiedAt ?? undefined,
+      })),
+      capturedAt: session.capturedAt ?? undefined,
+      albumId: session.albumId ?? undefined,
+      allowDeletionOverride: session.allowDeletionOverride,
+    };
+    const existingMatch = await this.commitExistingMatch(startLike, user, session.personalGroupId);
+    if (existingMatch && !('blocked' in existingMatch)) {
+      await this.prisma.deviceMediaUploadSession.update({
+        where: { id: session.id },
+        data: {
+          status: 'committed',
+          completedAt: new Date(),
+          mediaId: existingMatch.mediaId,
+          receiptId: existingMatch.receiptId,
+          placement: existingMatch.placement,
+        },
+      });
+      await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+      return { outcome: 'committed', ...existingMatch };
+    }
+    if (
+      existingMatch &&
+      'blocked' in existingMatch &&
+      (existingMatch.errorKey === 'api.deviceMedia.backupUnverifiable' || !session.allowDeletionOverride)
+    ) {
+      throw Err.Conflict(existingMatch.errorKey);
+    }
+
+    const main = session.components.find((component) => component.role === 'main') ?? session.components[0];
+    if (!main?.stagingPath) throw Err.Conflict('api.deviceMedia.uploadIncomplete');
+    const mainPath = path.resolve(environment.appDataPath, ...main.stagingPath.split('/'));
+    const embeddedCapturedAt = isSupportedVideo(main.filename) ? null : await extractCapturedAt(mainPath);
+    const capturedAt = session.capturedAt ?? embeddedCapturedAt ?? new Date();
+    const target = await this.resolveTarget(session, capturedAt, main);
+
+    if (dto.conflict === 'skip') {
+      await this.prisma.deviceMediaUploadSession.update({
+        where: { id: session.id },
+        data: { status: 'skipped', completedAt: new Date(), collisionAction: 'skip' },
+      });
+      await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+      return { outcome: 'skipped' };
+    }
+
+    if (
+      target.existing &&
+      (!dto.conflict ||
+        (dto.conflict === 'replace' &&
+          (!dto.collisionVersion || target.existing.updatedAt.toISOString() !== dto.collisionVersion)))
+    ) {
+      return this.collision(
+        session,
+        target.existing.id,
+        main.filename,
+        this.renamedFilename(main.filename, target.renamedStem(1)),
+        target.existing.updatedAt
+      );
+    }
+
+    const stem =
+      target.existing && dto.conflict === 'replace'
+        ? target.originalStem
+        : target.existing || target.needsRenamedBase
+          ? target.renamedStem(1)
+          : target.originalStem;
+    const finalFiles = session.components.map((component) => {
+      const filename = this.renamedFilename(component.filename, stem);
+      return {
+        component,
+        filename,
+        filePath: path.join(target.directory, filename),
+      };
+    });
+    fs.mkdirSync(target.directory, { recursive: true });
+    const replacementBackups: Array<{ original: string; backup: string }> = [];
+    if (target.existing && dto.conflict === 'replace') {
+      for (const file of target.existing.files) {
+        const original = resolveStoredMediaPath(session.personalGroupId, file.path);
+        if (!fs.existsSync(original)) continue;
+        const backup = `${original}.spacesilo-replace-${session.id}`;
+        await fs.promises.rm(backup, { force: true });
+        await fs.promises.rename(original, backup);
+        replacementBackups.push({ original, backup });
+      }
+    }
+    for (const file of finalFiles) {
+      const source = path.resolve(environment.appDataPath, ...file.component.stagingPath!.split('/'));
+      await fs.promises.copyFile(source, file.filePath, fs.constants.COPYFILE_EXCL).catch(async (error) => {
+        await Promise.all(finalFiles.map((candidate) => fs.promises.rm(candidate.filePath, { force: true })));
+        await Promise.all(
+          replacementBackups.map(({ original, backup }) =>
+            fs.promises
+              .rename(backup, original)
+              .catch((restoreError) =>
+                this.logger.error('Failed to restore replaced media after upload copy failure', restoreError)
+              )
+          )
+        );
+        throw error;
+      });
+    }
+
+    let committed: DeviceMediaUploadFinalizeResponse | undefined;
+    try {
+      const prepared = await this.media.prepareDeviceMediaManifest({
+        groupId: session.personalGroupId,
+        capturedAt,
+        files: finalFiles.map(({ component, filename, filePath }) => ({
+          filePath,
+          originalName: filename,
+          hash: component.sha256,
+          size: Number(component.size),
+          modifiedAt: component.modifiedAt ?? undefined,
+          role: component.role,
+        })),
+      });
+
+      committed = await this.prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.sub} FOR UPDATE`;
+          const key = session.manifestKey;
+          const marker = await tx.deviceMediaDeletionMarker.findUnique({
+            where: { userId_manifestKey: { userId: user.sub, manifestKey: key } },
+          });
+          const suppressed = await tx.deviceMediaReceipt.findFirst({
+            where: { userId: user.sub, manifestKey: key, state: { in: ['trashed', 'purged'] } },
+            select: { id: true },
+          });
+          if ((marker || suppressed) && !session.allowDeletionOverride) {
+            throw Err.Conflict('api.deviceMedia.backUpAgainRequired');
+          }
+
+          const replacement =
+            target.existing && dto.conflict === 'replace'
+              ? await tx.media.findUnique({
+                  where: { id: target.existing.id },
+                  select: {
+                    id: true,
+                    updatedAt: true,
+                    albums: { select: { id: true } },
+                    files: { select: { path: true, hash: true, role: true } },
+                  },
+                })
+              : null;
+          if (
+            target.existing &&
+            dto.conflict === 'replace' &&
+            (!replacement || !dto.collisionVersion || replacement.updatedAt.toISOString() !== dto.collisionVersion)
+          ) {
+            throw Err.Conflict('api.deviceMedia.uploadCollisionChanged');
+          }
+
+          const activeAlbum = session.albumId
+            ? await tx.album.findFirst({
+                where: { id: session.albumId, groupId: session.personalGroupId, deletedAt: null },
+                select: { id: true },
+              })
+            : null;
+          const connectedAlbums = [
+            ...new Set(
+              [...(replacement?.albums.map((album) => album.id) ?? []), activeAlbum?.id].filter((id): id is string =>
+                Boolean(id)
+              )
+            ),
+          ];
+          if (replacement) {
+            const oldManifest = normalizeManifest(
+              replacement.files.map((file) => ({ role: file.role, sha256: file.hash }))
+            );
+            if (oldManifest.length) {
+              const oldKey = manifestKey(oldManifest);
+              await tx.deviceMediaDeletionMarker.upsert({
+                where: { userId_manifestKey: { userId: user.sub, manifestKey: oldKey } },
+                create: { userId: user.sub, manifestKey: oldKey, manifest: oldManifest, purgedAt: new Date() },
+                update: { manifest: oldManifest, purgedAt: new Date() },
+              });
+              await tx.deviceMediaReceipt.updateMany({
+                where: { userId: user.sub, manifestKey: oldKey },
+                data: { state: 'purged', lifecycleAt: new Date() },
+              });
+            }
+            await tx.media.delete({ where: { id: replacement.id } });
+          }
+          const created = await tx.media.create({
+            data: {
+              url: '',
+              path: prepared.path,
+              hash: prepared.hash,
+              stemKey: prepared.stemKey,
+              thumbnailPath: prepared.thumbnailPath,
+              capturedAt: prepared.capturedAt,
+              metadata: prepared.metadata,
+              ownerId: user.sub,
+              groupId: session.personalGroupId,
+              files: { create: prepared.files },
+              albums: connectedAlbums.length ? { connect: connectedAlbums.map((id) => ({ id })) } : undefined,
+            },
+            select: { id: true },
+          });
+
+          await tx.deviceMediaDeletionMarker.deleteMany({
+            where: { userId: user.sub, manifestKey: key },
+          });
+          const receipt = await tx.deviceMediaReceipt.upsert({
+            where: {
+              userId_installationId_sourceId_assetId_manifestKey: {
+                userId: user.sub,
+                installationId: session.installationId,
+                sourceId: session.sourceId,
+                assetId: session.assetId,
+                manifestKey: key,
+              },
+            },
+            create: {
+              userId: user.sub,
+              installationId: session.installationId,
+              sourceId: session.sourceId,
+              assetId: session.assetId,
+              manifestKey: key,
+              manifest: session.manifest as Prisma.InputJsonValue,
+              mediaId: created.id,
+              state: 'active',
+              lastVerifiedAt: new Date(),
+            },
+            update: {
+              manifest: session.manifest as Prisma.InputJsonValue,
+              mediaId: created.id,
+              state: 'active',
+              lifecycleAt: null,
+              lastVerifiedAt: new Date(),
+            },
+          });
+
+          const placement: ExistingMatch['placement'] = session.albumId
+            ? activeAlbum
+              ? 'placed'
+              : 'not-in-target-album'
+            : 'not-requested';
+          await tx.deviceMediaUploadSession.update({
+            where: { id: session.id },
+            data: {
+              status: 'committed',
+              completedAt: new Date(),
+              mediaId: created.id,
+              receiptId: receipt.id,
+              placement,
+              collisionAction: dto.conflict,
+            },
+          });
+          return { outcome: 'committed' as const, mediaId: created.id, receiptId: receipt.id, placement };
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+      );
+
+      if (target.existing && dto.conflict === 'replace') {
+        await Promise.all(replacementBackups.map(({ backup }) => fs.promises.rm(backup, { force: true })));
+      }
+      await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+      if (session.albumId) await this.album.refreshAlbumCapturedAtCascade(session.albumId);
+      return committed;
+    } catch (error) {
+      if (committed) {
+        this.logger.error('Device media upload committed but post-commit cleanup failed', error);
+        return committed;
+      }
+      await Promise.all(finalFiles.map(({ filePath }) => fs.promises.rm(filePath, { force: true })));
+      await Promise.all(
+        replacementBackups.map(({ original, backup }) =>
+          fs.promises
+            .rename(backup, original)
+            .catch((restoreError) =>
+              this.logger.error('Failed to restore replaced media after finalization failure', restoreError)
+            )
+        )
+      );
+      throw error;
+    }
+  }
+
+  async cancel(sessionId: string, user: TokenPayload) {
+    const session = await this.getOpenSession(sessionId, user);
+    if (session.status === 'committed' || session.status === 'skipped') {
+      return;
+    }
+    await this.prisma.deviceMediaUploadSession.update({
+      where: { id: session.id },
+      data: { status: 'canceled', completedAt: new Date() },
+    });
+    await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+  }
+}

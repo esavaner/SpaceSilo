@@ -529,6 +529,7 @@
         "progress": "Upload progress for {{name}}",
         "cancel": "Cancel uploading {{name}}",
         "retry": "Retry uploading {{name}}",
+        "notInTargetAlbum": "Backed up, but not added to the target album.",
         "status": {
           "queued": "Waiting",
           "checking": "Checking destination",
@@ -923,9 +924,31 @@
     },
     "uploadModal": {
       "title": "Upload photos",
-      "description": "Choose which group will own the uploaded photos. Personal is selected by default.",
+      "description": "Choose a destination, then add one or more photos. Review the selection before it enters the upload queue.",
       "selectGroup": "Select a group",
+      "album": "Album",
+      "noAlbum": "No album",
+      "noAlbumDescription": "Upload to the Gallery without adding album membership.",
       "chooseFiles": "Choose files",
+      "dropFiles": "Drop photos here",
+      "addMore": "Add more photos",
+      "multipleHint": "Select several photos or videos at once.",
+      "selectedFiles": "Selected photos",
+      "removeFile": "Remove {{name}} from the selection",
+      "uploadCount_one": "Upload {{count}} photo",
+      "uploadCount_other": "Upload {{count}} photos",
+      "pickFailed": "Could not open the photo picker.",
+      "albumLoadFailed": "Could not load albums for this group.",
+      "albumPlacementFailed": "The file uploaded, but it could not be added to the selected album.",
+      "collision": {
+        "title": "A photo already exists",
+        "description": "\"{{name}}\" already exists in this Gallery destination. Choose what to do with the new photo.",
+        "keepName": "Keep both will use",
+        "keepBoth": "Keep both",
+        "replace": "Replace existing photo",
+        "skip": "Skip this photo",
+        "cancel": "Cancel this upload"
+      },
       "noWritableGroups": "No group is available for uploads"
     },
     "albumModal": {
@@ -977,6 +1000,47 @@
       "loadDestinationsFailure": "Failed to load album destinations"
     }
   },
+  "uploads": {
+    "summary": {
+      "label": "Upload progress",
+      "progress": "{{completed}} of {{total}} uploaded · {{progress}}%",
+      "details": "View details"
+    },
+    "details": {
+      "title": "Upload progress",
+      "filesAndPhotos": "Files and photos",
+      "phonePhotos": "Selected phone photos",
+      "cancelRemaining": "Cancel remaining uploads"
+    },
+    "queue": {
+      "label": "Upload queue",
+      "progress": "Upload progress for {{name}}",
+      "cancel": "Cancel uploading {{name}}",
+      "retry": "Retry uploading {{name}}",
+      "status": {
+        "queued": "Waiting",
+        "hashing": "Reading originals",
+        "checking": "Checking destination",
+        "collision": "Choose what to do",
+        "uploading": "Uploading",
+        "uploaded": "Uploaded",
+        "skipped": "Skipped",
+        "failed": "Failed",
+        "canceled": "Canceled",
+        "suspended": "Waiting for the original account"
+      }
+    },
+    "toasts": {
+      "started_one": "Upload in progress for {{count}} item.",
+      "started_other": "Upload in progress for {{count}} items.",
+      "summary": "Upload finished: {{uploaded}} uploaded, {{skipped}} skipped, {{failed}} failed, {{canceled}} canceled.",
+      "canceled": "Uploads canceled. Files already uploaded were kept."
+    },
+    "errors": {
+      "target": "The upload destination is no longer available.",
+      "single": "Could not upload this item."
+    }
+  },
   "deviceMedia": {
     "toggle": "Show phone photos",
     "origin": "Phone",
@@ -1016,6 +1080,74 @@
       "in-server-trash": "In server Trash",
       "deleted-on-server": "Deleted on server",
       "unknown": "Unknown"
+    },
+    "upload": {
+      "selectPhotosHint": "Select one or more phone photos, then choose Upload selected.",
+      "actions": {
+        "uploadSelected": "Upload selected"
+      },
+      "destination": {
+        "title": "Choose photo destination",
+        "description": "Choose a signed-in server and, optionally, an album in your personal group.",
+        "server": "Server",
+        "album": "Album",
+        "noAlbum": "No album",
+        "noAlbumDescription": "Store in the personal Gallery without adding album membership.",
+        "noPersonalGroup": "No writable personal group is available on this server.",
+        "loadAlbumsFailure": "Could not load albums.",
+        "continue": "Continue"
+      },
+      "summary": {
+        "label": "Photo upload progress",
+        "progress": "{{completed}} of {{total}} photos uploaded · {{progress}}%",
+        "details": "View details"
+      },
+      "details": {
+        "title": "Photo upload progress",
+        "cancelRemaining": "Cancel remaining uploads"
+      },
+      "queue": {
+        "label": "Photo upload queue",
+        "progress": "Upload progress for {{name}}",
+        "cancel": "Cancel uploading {{name}}",
+        "retry": "Retry uploading {{name}}",
+        "status": {
+          "queued": "Waiting",
+          "hashing": "Reading originals",
+          "checking": "Checking destination",
+          "collision": "Choose what to do",
+          "uploading": "Uploading",
+          "uploaded": "Uploaded",
+          "skipped": "Skipped",
+          "failed": "Failed",
+          "canceled": "Canceled",
+          "suspended": "Waiting for the original account"
+        }
+      },
+      "collision": {
+        "title": "A photo already exists",
+        "description": "\"{{name}}\" already exists in this destination. Choose what to do with the photo.",
+        "keepName": "Keep both will use",
+        "keepBoth": "Keep both",
+        "replace": "Replace existing photo",
+        "skip": "Skip this photo",
+        "cancel": "Cancel this upload",
+        "backUpAgainTitle": "Back up this photo again?",
+        "backUpAgainDescription": "This exact photo was previously trashed or deleted on the server. Uploading it again will explicitly create a new backup.",
+        "backUpAgain": "Back up again"
+      },
+      "toasts": {
+        "started_one": "Photo upload in progress for {{count}} item.",
+        "started_other": "Photo upload in progress for {{count}} items.",
+        "summary": "Photo upload finished: {{uploaded}} uploaded, {{skipped}} skipped, {{failed}} failed, {{canceled}} canceled."
+      },
+      "errors": {
+        "local": "One of the selected originals is no longer available on this device.",
+        "persist": "The upload queue could not be saved on this device.",
+        "single": "Could not upload this photo.",
+        "suspended": "Sign in to the original account and server to resume this upload.",
+        "target": "Choose an available signed-in server."
+      }
     }
   },
   "backups": {
@@ -1242,9 +1374,24 @@
       "scanOrganizeFailed": "This media item could not be organized"
     },
     "deviceMedia": {
+      "backupUnverifiable": "This photo has an existing upload receipt that cannot currently be verified. Resolve the original backup before uploading again",
       "backUpAgainRequired": "This content was intentionally deleted or trashed on the server. Confirm Back up again first",
+      "fileRequired": "An upload chunk is required",
+      "invalidUploadIdentity": "The upload identity is invalid",
       "invalidManifest": "The device media manifest is invalid",
-      "purgedRestore": "Permanently deleted media must be explicitly backed up again"
+      "purgedRestore": "Permanently deleted media must be explicitly backed up again",
+      "uploadCanceled": "This photo upload was canceled",
+      "uploadChecksum": "An uploaded chunk no longer matches its checksum",
+      "uploadChunkLimit": "This upload chunk is too large",
+      "uploadChunkRange": "This upload chunk does not match the acknowledged position",
+      "uploadCollisionChanged": "This filename collision changed before it was resolved",
+      "uploadComponentNotFound": "The upload component was not found",
+      "uploadExpired": "The upload session expired; it can be resumed again",
+      "uploadIdentityChanged": "The upload source or destination changed and cannot be retargeted",
+      "uploadIncomplete": "Every component must finish uploading before the photo can be committed",
+      "uploadLimit": "The selected photo exceeds the server upload limit",
+      "uploadNotFound": "The photo upload session was not found",
+      "uploadNotOpen": "The photo upload session is no longer open"
     },
     "groups": {
       "accessDenied": "You are not allowed to access this group",
@@ -1269,6 +1416,8 @@
     },
     "photos": {
       "duplicate": "Photo already exists",
+      "uploadCollision": "A photo with this filename already exists",
+      "uploadCannotReplace": "Replacing ordinary Gallery uploads is not available",
       "fileRequired": "File is required",
       "invalidPath": "Invalid or unsafe photo path",
       "Err.NotFound": "Photo not found",

@@ -88,6 +88,34 @@ type AttachFileInput = {
 
 type AttachFileResult = { duplicate: boolean; media: MediaSummary; fileId: string };
 
+export type DeviceMediaManifestFileInput = {
+  filePath: string;
+  originalName: string;
+  hash: string;
+  size: number;
+  role: string;
+  modifiedAt?: Date;
+};
+
+export type PreparedDeviceMediaManifest = {
+  path: string;
+  hash: string;
+  stemKey: string;
+  thumbnailPath: string | null;
+  capturedAt: Date;
+  metadata?: Prisma.InputJsonValue;
+  files: Array<{
+    originalName: string;
+    path: string;
+    hash: string;
+    size: number;
+    modifiedAt?: Date;
+    available: true;
+    displayable: boolean;
+    role: string;
+  }>;
+};
+
 type IndexScannedFileInput = Required<
   Pick<
     AttachFileInput,
@@ -384,6 +412,7 @@ export class MediaService {
     } else {
       count = (
         await this.prisma.$transaction(async (tx) => {
+          await this.deviceMedia.lockReceiptOwners(photoIds, tx);
           const updated = await tx.media.updateMany({
             where,
             data: { deletedAt: action === 'trash' ? new Date() : null },
@@ -446,18 +475,58 @@ export class MediaService {
 
   async create(file: UploadedImageFile, dto: UploadMediaRequest, user: TokenPayload) {
     const suppliedName = file?.originalname ?? '';
-    const originalName = path.win32.basename(path.posix.basename(suppliedName));
+    let originalName = path.win32.basename(path.posix.basename(suppliedName));
     if (!file?.buffer || !originalName || originalName === '.' || originalName === '..') {
       throw Err.BadRequest('api.photos.fileRequired');
     }
 
     const groupId = await this.groupAccess.resolveGroupId(user, dto.groupId, GroupAccess.edit);
     const extractedCapturedAt = isSupportedVideo(originalName) ? null : await extractCapturedAt(file.buffer);
-    const target = await this.resolveUploadTarget(
+    let target = await this.resolveUploadTarget(
       groupId,
       originalName,
       dto.capturedAt ? new Date(dto.capturedAt) : extractedCapturedAt
     );
+    const collision = isSupportedMedia(originalName)
+      ? await this.prisma.media.findUnique({
+          where: { groupId_stemKey: { groupId, stemKey: target.stemKey } },
+          select: {
+            id: true,
+            files: {
+              orderBy: [{ displayable: 'desc' }, { createdAt: 'asc' }],
+              select: { originalName: true, displayable: true, hash: true },
+            },
+          },
+        })
+      : null;
+    const uploadHash = crypto.createHash('sha256').update(file.buffer).digest('hex');
+    const exactDuplicate = collision?.files.some((candidate) => candidate.hash === uploadHash);
+    const existingMain = collision?.files.find((candidate) => candidate.displayable);
+    const isPairWithExistingImage =
+      existingMain && isSupportedVideo(originalName) && !isSupportedVideo(existingMain.originalName);
+    if (collision && !exactDuplicate && !isPairWithExistingImage) {
+      if (!dto.conflict) {
+        throw Err.Conflict('api.photos.uploadCollision');
+      }
+      if (dto.conflict !== 'rename') {
+        throw Err.Conflict('api.photos.uploadCannotReplace');
+      }
+      const parsed = path.parse(originalName);
+      const relativeDirectory = path.relative(resolveStorageGroupPath(groupId), target.directory);
+      for (let index = 1; ; index += 1) {
+        const candidateName = `${parsed.name} (${index})${parsed.ext}`;
+        const candidateStemKey = getStemKey(relativeDirectory, candidateName);
+        const exists = await this.prisma.media.findUnique({
+          where: { groupId_stemKey: { groupId, stemKey: candidateStemKey } },
+          select: { id: true },
+        });
+        if (!exists && !fs.existsSync(path.join(target.directory, candidateName))) {
+          originalName = candidateName;
+          target = { ...target, stemKey: candidateStemKey };
+          break;
+        }
+      }
+    }
     const uploadDirectory = target.directory;
     fs.mkdirSync(uploadDirectory, { recursive: true });
     const filePath = this.writeUniqueFile(uploadDirectory, originalName, file.buffer);
@@ -482,7 +551,7 @@ export class MediaService {
 
     if (result.duplicate) {
       fs.rmSync(filePath, { force: true });
-      throw Err.Conflict('api.photos.duplicate');
+      return this.toGalleryImageResponse({ ...result.media, capturedAt: resolveCapturedAt(result.media) });
     }
 
     return this.toGalleryImageResponse({ ...result.media, capturedAt: resolveCapturedAt(result.media) });
@@ -685,6 +754,57 @@ export class MediaService {
         throw error;
       }
     }
+  }
+
+  async prepareDeviceMediaManifest(input: {
+    groupId: string;
+    capturedAt: Date;
+    files: DeviceMediaManifestFileInput[];
+  }): Promise<PreparedDeviceMediaManifest> {
+    const prepared = [];
+    for (const component of input.files) {
+      const assets = isSupportedMedia(component.originalName)
+        ? await this.prepareDisplayableAssets(component.filePath, component.filePath, {
+            groupId: input.groupId,
+            hash: component.hash,
+            capturedAtHint: component.role === 'main' ? input.capturedAt : undefined,
+            fallbackCapturedAt: input.capturedAt,
+          })
+        : null;
+      prepared.push({
+        ...component,
+        storedPath: getStoredMediaPath(component.filePath),
+        assets,
+      });
+    }
+
+    const main =
+      prepared.find((component) => component.role === 'main' && component.assets?.thumbnailPath) ??
+      prepared.find((component) => component.role === 'main') ??
+      prepared.find((component) => component.assets !== null) ??
+      prepared[0];
+    if (!main) {
+      throw new Error('Device media manifest must contain a file.');
+    }
+    const capturedAt = main.assets?.resolvedCapturedAt ?? input.capturedAt;
+    return {
+      path: main.storedPath,
+      hash: main.hash,
+      stemKey: getStemKeyForStoredPath(main.storedPath, input.groupId),
+      thumbnailPath: main.assets?.thumbnailPath ?? null,
+      capturedAt,
+      metadata: withAssetMetadata(null, main.assets?.capturedAt ?? input.capturedAt, main.assets?.metadata),
+      files: prepared.map((component) => ({
+        originalName: component.originalName,
+        path: component.storedPath,
+        hash: component.hash,
+        size: component.size,
+        modifiedAt: component.modifiedAt,
+        available: true,
+        displayable: component.assets !== null,
+        role: component.role,
+      })),
+    };
   }
 
   async indexScannedFile(input: IndexScannedFileInput) {

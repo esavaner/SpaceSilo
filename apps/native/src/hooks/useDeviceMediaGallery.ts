@@ -1,15 +1,15 @@
 import {
   hashDeviceMediaItem,
+  getDeviceMediaManifestRole,
+  getDeviceMediaSourceId,
   listDeviceMediaPage,
   openLimitedDeviceMediaPicker,
   requestDeviceMediaPermission,
   subscribeDeviceMediaLibrary,
-  type DeviceMediaComponent,
   type DeviceMediaItem,
   type DeviceMediaPermissionState,
 } from '@/lib/device-media-library';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { createId } from '@/utils/common';
 import {
   getInitialDeviceMediaStatus,
   resolveDeviceMediaCapability,
@@ -17,7 +17,7 @@ import {
   shouldCheckDeviceMedia,
   type DeviceMediaCapability,
 } from '@/utils/device-media-status';
-import { storage } from '@/utils/storage';
+import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   type DeviceMediaAssetCheckRequest,
@@ -27,36 +27,7 @@ import Constants from 'expo-constants';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 
-const INSTALLATION_ID_KEY = 'device-media-installation-id';
 const LIBRARY_PAGE_SIZE = 40;
-
-const extensionFor = (filename: string) => {
-  const dot = filename.lastIndexOf('.');
-  return dot < 0
-    ? 'unknown'
-    : filename
-        .slice(dot + 1)
-        .trim()
-        .toLowerCase() || 'unknown';
-};
-
-const manifestRole = (component: DeviceMediaComponent) => {
-  switch (component.role) {
-    case 'main':
-      return 'main';
-    case 'live-photo-video':
-    case 'paired-video':
-      return 'paired-video';
-    case 'xmp':
-      return 'sidecar:xmp';
-    case 'raw':
-    case 'unknown-companion':
-      return `sidecar:${extensionFor(component.filename)}`;
-  }
-};
-
-const sourceIdFor = (item: DeviceMediaItem) =>
-  item.sourceAlbums.find((album) => album.id.trim())?.id.trim() || `${item.platform}:library`;
 
 const initialStatuses = (items: DeviceMediaItem[]) =>
   Object.fromEntries(items.map((item) => [item.id, getInitialDeviceMediaStatus(item.availability === 'available')]));
@@ -65,14 +36,6 @@ const mergeItems = (current: DeviceMediaItem[], next: DeviceMediaItem[]) => {
   const items = new Map(current.map((item) => [item.id, item]));
   for (const item of next) items.set(item.id, item);
   return [...items.values()].sort((left, right) => (right.modificationTime ?? 0) - (left.modificationTime ?? 0));
-};
-
-const getInstallationId = async () => {
-  const stored = await storage.get(INSTALLATION_ID_KEY);
-  if (stored) return stored;
-  const created = createId();
-  await storage.set(INSTALLATION_ID_KEY, created);
-  return created;
 };
 
 type UseDeviceMediaGalleryOptions = {
@@ -252,7 +215,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     applyStatuses(Object.fromEntries(eligible.map((item) => [item.id, 'checking' as const])));
 
     try {
-      const installationId = await getInstallationId();
+      const installationId = await getDeviceMediaInstallationId();
       const requests: Array<{ item: DeviceMediaItem; asset: DeviceMediaAssetCheckRequest }> = [];
 
       for (let index = 0; index < eligible.length; index += 1) {
@@ -268,7 +231,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           const components = hashed.componentResults.flatMap((component) => {
             const source = item.components.find((candidate) => candidate.identity === component.componentId);
             return component.result.sha256 && source
-              ? [{ role: manifestRole(source), sha256: component.result.sha256 }]
+              ? [{ role: getDeviceMediaManifestRole(source), sha256: component.result.sha256 }]
               : [];
           });
           if (components.length !== item.components.length) {
@@ -278,7 +241,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           requests.push({
             item,
             asset: {
-              sourceId: sourceIdFor(item),
+              sourceId: getDeviceMediaSourceId(item),
               assetId: item.platformAssetId,
               components,
             },

@@ -78,6 +78,7 @@ model User {
   sessions  Session[]
   deviceMediaReceipts        DeviceMediaReceipt[]
   deviceMediaDeletionMarkers DeviceMediaDeletionMarker[]
+  deviceMediaUploadSessions  DeviceMediaUploadSession[]
   ownerOf   Group[]
   memberOf  GroupMember[]
   sentGroupInvites     GroupInvite[] @relation("GroupInviter")
@@ -203,6 +204,7 @@ model DeviceMediaReceipt {
   @@index([userId, installationId, sourceId, assetId])
   @@index([userId, manifestKey])
   @@index([mediaId])
+  @@unique([userId, installationId, sourceId, assetId, manifestKey])
 }
 
 model DeviceMediaDeletionMarker {
@@ -214,6 +216,58 @@ model DeviceMediaDeletionMarker {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@id([userId, manifestKey])
+}
+
+model DeviceMediaUploadSession {
+  id               String   @id @default(cuid())
+  clientUploadId   String
+  installationId   String
+  sourceId         String
+  assetId          String
+  manifestKey      String
+  manifest         Json
+  capturedAt       DateTime?
+  albumId          String?
+  personalGroupId  String
+  collisionMediaId String?
+  collisionVersion String?
+  collisionAction  String?
+  allowDeletionOverride Boolean @default(false)
+  status           String   @default("open")
+  mediaId          String?
+  receiptId        String?
+  placement        String?
+  expiresAt        DateTime
+  completedAt      DateTime?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  userId String
+  user   User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  components DeviceMediaUploadComponent[]
+
+  @@unique([userId, clientUploadId])
+  @@index([userId, status, updatedAt])
+}
+
+model DeviceMediaUploadComponent {
+  id            String   @id @default(cuid())
+  position      Int
+  role          String
+  filename      String
+  sha256        String
+  size          BigInt
+  modifiedAt    DateTime?
+  bytesReceived BigInt   @default(0)
+  stagingPath   String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  sessionId String
+  session   DeviceMediaUploadSession @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@unique([sessionId, position])
+  @@unique([sessionId, role, sha256])
 }
 
 model Album {

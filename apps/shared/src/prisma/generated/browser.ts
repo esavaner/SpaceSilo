@@ -6,7 +6,7 @@
 /*
  * This file should be your main import to use Prisma-related types and utilities in a browser. 
  * Use it to get access to models, enums, and input types.
- * 
+ *
  * This file does not contain a `PrismaClient` class, nor several other helpers that are intended as server-side only.
  * See `client.ts` for the standard, server-side entry point.
  *
@@ -19,12 +19,12 @@ export * as $Enums from './enums'
 export * from './enums';
 /**
  * Model InstanceSettings
- * 
+ *
  */
 export type InstanceSettings = Prisma.InstanceSettingsModel
 /**
  * Model User
- * 
+ *
  */
 export type User = Prisma.UserModel
 /**
@@ -57,6 +57,16 @@ export type DeviceMediaReceipt = Prisma.DeviceMediaReceiptModel
  * 
  */
 export type DeviceMediaDeletionMarker = Prisma.DeviceMediaDeletionMarkerModel
+/**
+ * Model DeviceMediaUploadSession
+ *
+ */
+export type DeviceMediaUploadSession = Prisma.DeviceMediaUploadSessionModel
+/**
+ * Model DeviceMediaUploadComponent
+ *
+ */
+export type DeviceMediaUploadComponent = Prisma.DeviceMediaUploadComponentModel
 /**
  * Model Album
  * 

@@ -51,6 +51,7 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   pendingAction: PendingAction | null;
   serverCount: number;
   isUploading: boolean;
+  uploadLabel: string;
   showDeviceMediaToggle?: boolean;
   showDeviceMedia?: boolean;
   onShowDeviceMediaChange?: (show: boolean) => void;
@@ -155,6 +156,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   pendingAction,
   serverCount,
   isUploading,
+  uploadLabel,
   showDeviceMediaToggle = false,
   showDeviceMedia = false,
   onShowDeviceMediaChange,
@@ -225,7 +227,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
             </Button>
             <Button onPress={onUpload} loading={isUploading} disabled={!canUpload}>
               <Icon.Plus size={18} color={!canUpload ? colors.text.disabled : colors.text.inverted} aria-hidden />
-              {t('gallery.actions.upload')}
+              {uploadLabel}
             </Button>
           </>
         ) : null}

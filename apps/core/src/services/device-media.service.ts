@@ -41,7 +41,7 @@ type CommitReceiptInput = {
   allowDeletionOverride?: boolean;
 };
 
-const normalizeManifest = (manifest: DeviceMediaManifestComponent[]): Manifest => {
+export const normalizeManifest = (manifest: DeviceMediaManifestComponent[]): Manifest => {
   const components = manifest.map((component) => ({
     role: component.role,
     sha256: component.sha256.toLowerCase(),
@@ -60,7 +60,7 @@ const normalizeManifest = (manifest: DeviceMediaManifestComponent[]): Manifest =
   );
 };
 
-const manifestKey = (manifest: Manifest) =>
+export const manifestKey = (manifest: Manifest) =>
   createHash('sha256')
     .update(manifest.map((component) => `${component.role}\0${component.sha256}`).join('\n'))
     .digest('hex');
@@ -164,6 +164,25 @@ export class DeviceMediaService {
         await tx.media.update({ where: { id: media.id }, data: { deletedAt: new Date() } });
       }
     });
+  }
+
+  async lockReceiptOwners(mediaIds: string[], tx: Prisma.TransactionClient) {
+    const ids = [...new Set(mediaIds)];
+    if (!ids.length) return;
+    const [receiptRows, mediaRows] = await Promise.all([
+      tx.deviceMediaReceipt.findMany({
+        where: { mediaId: { in: ids } },
+        select: { userId: true },
+      }),
+      tx.media.findMany({ where: { id: { in: ids } }, select: { ownerId: true } }),
+    ]);
+    const userIds = [...new Set([...receiptRows.map((row) => row.userId), ...mediaRows.map((row) => row.ownerId)])];
+    if (!userIds.length) return;
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" IN (${Prisma.join(userIds)}) ORDER BY "id" FOR UPDATE`;
+  }
+
+  private async lockUser(userId: string, tx: Prisma.TransactionClient) {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
   }
 
   async check(dto: DeviceMediaHashCheckRequest, user: TokenPayload): Promise<DeviceMediaHashCheckResponse> {
@@ -327,6 +346,7 @@ export class DeviceMediaService {
     const manifest = normalizeManifest(input.manifest);
     const key = manifestKey(manifest);
     return this.prisma.$transaction(async (tx) => {
+      await this.lockUser(input.userId, tx);
       const [marker, suppressedReceipt] = await Promise.all([
         tx.deviceMediaDeletionMarker.findUnique({
           where: { userId_manifestKey: { userId: input.userId, manifestKey: key } },
@@ -342,8 +362,17 @@ export class DeviceMediaService {
         throw Err.Conflict('api.deviceMedia.backUpAgainRequired');
       }
       await tx.deviceMediaDeletionMarker.deleteMany({ where: { userId: input.userId, manifestKey: key } });
-      return tx.deviceMediaReceipt.create({
-        data: {
+      return tx.deviceMediaReceipt.upsert({
+        where: {
+          userId_installationId_sourceId_assetId_manifestKey: {
+            userId: input.userId,
+            installationId: input.installationId,
+            sourceId: input.sourceId,
+            assetId: input.assetId,
+            manifestKey: key,
+          },
+        },
+        create: {
           userId: input.userId,
           installationId: input.installationId,
           sourceId: input.sourceId,
@@ -354,12 +383,20 @@ export class DeviceMediaService {
           state: 'active',
           lastVerifiedAt: new Date(),
         },
+        update: {
+          manifest,
+          mediaId: input.mediaId,
+          state: 'active',
+          lifecycleAt: null,
+          lastVerifiedAt: new Date(),
+        },
       });
     });
   }
 
   async markTrashed(mediaIds: string[], tx: Prisma.TransactionClient = this.prisma) {
     if (!mediaIds.length) return;
+    await this.lockReceiptOwners(mediaIds, tx);
     await tx.deviceMediaReceipt.updateMany({
       where: { mediaId: { in: mediaIds }, state: { not: 'purged' } },
       data: { state: 'trashed', lifecycleAt: new Date() },
@@ -368,6 +405,7 @@ export class DeviceMediaService {
 
   async markRestored(mediaIds: string[], tx: Prisma.TransactionClient = this.prisma) {
     if (!mediaIds.length) return;
+    await this.lockReceiptOwners(mediaIds, tx);
     const purged = await tx.deviceMediaReceipt.count({
       where: { mediaId: { in: mediaIds }, state: 'purged' },
     });
@@ -382,32 +420,33 @@ export class DeviceMediaService {
 
   async markPurged(mediaIds: string[]) {
     if (!mediaIds.length) return;
-    const [receipts, media] = await this.prisma.$transaction([
-      this.prisma.deviceMediaReceipt.findMany({
-        where: { mediaId: { in: mediaIds } },
-        select: { userId: true, manifestKey: true, manifest: true },
-      }),
-      this.prisma.media.findMany({
-        where: { id: { in: mediaIds } },
-        select: { ownerId: true, files: { select: { role: true, hash: true } } },
-      }),
-    ]);
-    const markers = new Map<string, { userId: string; manifestKey: string; manifest: Prisma.InputJsonValue }>();
-    for (const receipt of receipts) {
-      const manifest = asManifest(receipt.manifest);
-      if (manifest) {
-        const key = `${receipt.userId}\0${receipt.manifestKey}`;
-        markers.set(key, { userId: receipt.userId, manifestKey: receipt.manifestKey, manifest });
-      }
-    }
-    for (const item of media) {
-      const manifest = normalizeManifest(item.files.map((file) => ({ role: file.role, sha256: file.hash })));
-      if (!manifest.length) continue;
-      const key = manifestKey(manifest);
-      markers.set(`${item.ownerId}\0${key}`, { userId: item.ownerId, manifestKey: key, manifest });
-    }
-
     await this.prisma.$transaction(async (tx) => {
+      await this.lockReceiptOwners(mediaIds, tx);
+      const [receipts, media] = await Promise.all([
+        tx.deviceMediaReceipt.findMany({
+          where: { mediaId: { in: mediaIds } },
+          select: { userId: true, manifestKey: true, manifest: true },
+        }),
+        tx.media.findMany({
+          where: { id: { in: mediaIds } },
+          select: { ownerId: true, files: { select: { role: true, hash: true } } },
+        }),
+      ]);
+      const markers = new Map<string, { userId: string; manifestKey: string; manifest: Prisma.InputJsonValue }>();
+      for (const receipt of receipts) {
+        const manifest = asManifest(receipt.manifest);
+        if (manifest) {
+          const key = `${receipt.userId}\0${receipt.manifestKey}`;
+          markers.set(key, { userId: receipt.userId, manifestKey: receipt.manifestKey, manifest });
+        }
+      }
+      for (const item of media) {
+        const manifest = normalizeManifest(item.files.map((file) => ({ role: file.role, sha256: file.hash })));
+        if (!manifest.length) continue;
+        const key = manifestKey(manifest);
+        markers.set(`${item.ownerId}\0${key}`, { userId: item.ownerId, manifestKey: key, manifest });
+      }
+
       for (const marker of markers.values()) {
         await tx.deviceMediaDeletionMarker.upsert({
           where: { userId_manifestKey: { userId: marker.userId, manifestKey: marker.manifestKey } },
