@@ -10,7 +10,7 @@ import { ServerBadge } from '@/components/ServerBadge';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
 
 const TileCell = styled.View`
-  padding: ${theme.spacing[100]};
+  padding: 1px;
 `;
 
 const TileFrame = styled.View`
@@ -28,7 +28,7 @@ const ServerBadgeOverlay = styled.View`
 const Tile = styled.Pressable<{ $album: boolean; $selected: boolean; $focused: boolean }>`
   overflow: hidden;
   aspect-ratio: 1;
-  border-radius: ${theme.radius[200]};
+  border-radius: ${theme.radius[100]};
   background-color: ${theme.colors.surface.medium};
   border-width: ${({ $album, $selected, $focused }) =>
     $selected || $focused ? theme.borderWeight[50] : $album ? theme.borderWeight[25] : '0px'};
