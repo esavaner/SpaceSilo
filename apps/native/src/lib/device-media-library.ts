@@ -8,6 +8,7 @@ export const DEVICE_MEDIA_HASH_CHUNK_SIZE = 1024 * 1024;
 
 const HASH_CACHE_DIRECTORY = 'SpaceSilo';
 const HASH_CACHE_FILENAME = 'device-media-hash-cache-v1.json';
+const ASSET_NORMALIZATION_CONCURRENCY = 12;
 type DeviceMediaLibrary = typeof import('expo-media-library/legacy');
 
 const loadDeviceMediaLibrary = async (): Promise<DeviceMediaLibrary> => {
@@ -881,7 +882,16 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
       mediaType: [MediaType.photo, MediaType.video, MediaType.unknown],
       sortBy: [[SortBy.modificationTime, false]],
     });
-    const normalizedAssets = await Promise.all(page.assets.map((asset) => normalizeDeviceMediaAsset(asset)));
+    const normalizedAssets: DeviceMediaAsset[] = [];
+    for (let index = 0; index < page.assets.length; index += ASSET_NORMALIZATION_CONCURRENCY) {
+      normalizedAssets.push(
+        ...(await Promise.all(
+          page.assets
+            .slice(index, index + ASSET_NORMALIZATION_CONCURRENCY)
+            .map((asset) => normalizeDeviceMediaAsset(asset))
+        ))
+      );
+    }
     const items = groupDeviceMediaAssets(normalizedAssets);
 
     return {

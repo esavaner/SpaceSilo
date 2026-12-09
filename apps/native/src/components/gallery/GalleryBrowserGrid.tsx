@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { AppState, Platform, TVFocusGuideView, View, type ScrollView } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
-import { ItemBadge, ServerBadge } from '@/components/ServerBadge';
+import { ServerBadge } from '@/components/ServerBadge';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
 
 const TileCell = styled.View`
@@ -23,15 +23,6 @@ const ServerBadgeOverlay = styled.View`
   left: ${theme.spacing[100]};
   z-index: ${theme.zIndex.base};
   align-items: center;
-`;
-
-const DeviceBadgeOverlay = styled.View`
-  position: absolute;
-  top: ${theme.spacing[100]};
-  left: ${theme.spacing[100]};
-  right: ${theme.spacing[100]};
-  z-index: ${theme.zIndex.base};
-  align-items: flex-start;
 `;
 
 const Tile = styled.Pressable<{ $album: boolean; $selected: boolean; $focused: boolean }>`
@@ -413,7 +404,7 @@ const GalleryTile = memo(function GalleryTile({
     <TileCell
       ref={tileCellRef}
       collapsable={false}
-      onLayout={measureTile}
+      onLayout={isSelectable ? measureTile : undefined}
       style={{ width: `${100 / columnCount}%` as `${number}%` }}
     >
       <GestureDetector gesture={selectionGesture} touchAction="pan-y" userSelect="auto">
@@ -443,6 +434,8 @@ const GalleryTile = memo(function GalleryTile({
                 source={imageSource}
                 onError={() => setImageFailed(true)}
                 cachePolicy="memory-disk"
+                allowDownscaling
+                recyclingKey={item.id}
                 contentFit="cover"
                 transition={0}
                 style={{ width: '100%', height: '100%' }}
@@ -451,25 +444,17 @@ const GalleryTile = memo(function GalleryTile({
               <EmptyTile>
                 {isEmptyBox ? (
                   <Icon.FileText color={colors.text.secondary} size={36} aria-hidden />
-                ) : (
+                ) : item.type === 'album' ? (
                   <Icon.Folder color={colors.text.default} size={36} aria-hidden />
-                )}
+                ) : null}
               </EmptyTile>
             )}
 
-            {isDevicePhoto ? (
-              <DeviceBadgeOverlay pointerEvents="none">
-                <ItemBadge
-                  label={`${t('deviceMedia.origin')} · ${t(`deviceMedia.statuses.${item.status}`)}`}
-                  accent={item.status === 'on-server'}
-                  brand={item.status === 'on-server'}
-                />
-              </DeviceBadgeOverlay>
-            ) : (
+            {!isDevicePhoto ? (
               <ServerBadgeOverlay pointerEvents="none">
                 <ServerBadge serverId={item.serverId} label={item.label} />
               </ServerBadgeOverlay>
-            )}
+            ) : null}
 
             {item.type === 'photo' && (item.sidecarCount ?? 0) > 0 ? (
               <AttachmentBadge>

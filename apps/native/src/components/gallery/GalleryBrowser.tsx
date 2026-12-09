@@ -1157,7 +1157,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       offsetY: contentOffset.y,
       viewportHeight: layoutMeasurement.height,
     };
-
     if (hasMorePhotos) {
       const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
       if (distanceFromBottom <= LOAD_MORE_THRESHOLD_PX) {
@@ -1324,7 +1323,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       onScroll={handleScroll}
       onLayout={handleScrollLayout}
       onContentSizeChange={handleScrollContentSizeChange}
-      scrollEventThrottle={16}
+      scrollEventThrottle={32}
+      removeClippedSubviews={Platform.OS !== 'web'}
       header={header}
       scrollerRef={galleryScrollViewRef}
     >

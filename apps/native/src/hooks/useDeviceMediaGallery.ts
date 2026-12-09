@@ -111,6 +111,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const [error, setError] = useState<'load' | 'permission' | 'check' | null>(null);
   const operationRef = useRef(0);
   const checkOperationRef = useRef(0);
+  const loadMoreInFlightRef = useRef(false);
   const itemsRef = useRef<DeviceMediaItem[]>([]);
   const nextCursorRef = useRef<string | null>(null);
 
@@ -121,6 +122,10 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const loadPage = useCallback(
     async (reset: boolean) => {
       if (!enabled || capability !== 'available') return;
+      if (!reset) {
+        if (loadMoreInFlightRef.current || !nextCursorRef.current) return;
+        loadMoreInFlightRef.current = true;
+      }
       const operation = ++operationRef.current;
       setError(null);
       if (reset) {
@@ -160,6 +165,9 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           setError('permission');
         }
       } finally {
+        if (!reset) {
+          loadMoreInFlightRef.current = false;
+        }
         if (operation === operationRef.current) {
           setLoading(false);
           setLoadingMore(false);

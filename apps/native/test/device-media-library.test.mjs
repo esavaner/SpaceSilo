@@ -24,6 +24,7 @@ const grantedPermission = { status: 'granted', accessPrivileges: 'all', canAskAg
 const getPermissionsAsync = vi.fn();
 const requestPermissionsAsync = vi.fn();
 const getAssetsAsync = vi.fn();
+const getAssetInfoAsync = vi.fn();
 
 beforeEach(() => {
   getPermissionsAsync.mockResolvedValue(grantedPermission);
@@ -32,12 +33,14 @@ beforeEach(() => {
     if (options.mediaType.includes('pairedVideo')) throw new Error('Invalid mediaType: pairedVideo');
     return { assets: [], hasNextPage: false };
   });
+  getAssetInfoAsync.mockResolvedValue({});
   const mediaLibraryModule = new Module(mediaLibraryPath);
   mediaLibraryModule.loaded = true;
   mediaLibraryModule.exports = {
     getPermissionsAsync,
     requestPermissionsAsync,
     getAssetsAsync,
+    getAssetInfoAsync,
     MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
     SortBy: { modificationTime: 'modificationTime' },
   };
@@ -71,6 +74,35 @@ describe('device media library access', () => {
     expect(getAssetsAsync).toHaveBeenCalledWith(
       expect.objectContaining({ mediaType: ['photo', 'video', 'unknown'] })
     );
+  });
+
+  it('bounds concurrent native asset metadata reads', async () => {
+    getAssetsAsync.mockResolvedValue({
+      assets: Array.from({ length: 30 }, (_, index) => ({
+        id: `${index}`,
+        albumId: 'camera',
+        creationTime: index,
+        modificationTime: index,
+        filename: `${index}.jpg`,
+        mediaType: 'photo',
+        uri: `file:///${index}.jpg`,
+      })),
+      hasNextPage: false,
+    });
+    let active = 0;
+    let maxActive = 0;
+    getAssetInfoAsync.mockImplementation(async () => {
+      active += 1;
+      maxActive = Math.max(maxActive, active);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      active -= 1;
+      return {};
+    });
+
+    await listDeviceMediaPage();
+
+    expect(maxActive).toBeGreaterThan(1);
+    expect(maxActive).toBeLessThanOrEqual(12);
   });
 
   it('does not enumerate the library before permission is granted', async () => {

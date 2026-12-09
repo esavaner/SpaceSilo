@@ -5,6 +5,7 @@ import {
   getTvViewerAction,
   resolveSlideshowDurationSeconds,
 } from '../src/utils/viewer-slideshow';
+import { mediaViewerSourceNeedsServer } from '../src/components/media/MediaViewer.types';
 
 describe('viewer slideshow', () => {
   it('accepts supported local durations and falls back for invalid values', () => {
@@ -17,6 +18,28 @@ describe('viewer slideshow', () => {
     expect(getSlideshowAdvanceIndex(0, 3)).toBe(1);
     expect(getSlideshowAdvanceIndex(2, 3)).toBe(0);
     expect(getSlideshowAdvanceIndex(0, 0)).toBe(0);
+  });
+
+  it('does not require a server for device media', () => {
+    expect(
+      mediaViewerSourceNeedsServer({
+        kind: 'device-media',
+        id: '1',
+        name: 'photo.jpg',
+        uri: 'file:///photo.jpg',
+        mimeType: 'image/jpeg',
+        size: 1,
+        createdAt: new Date(),
+        modifiedAt: null,
+      })
+    ).toBe(false);
+    expect(
+      mediaViewerSourceNeedsServer({
+        kind: 'media',
+        serverId: 'server',
+        mediaId: 'media',
+      })
+    ).toBe(true);
   });
 
   it('separates TV photo navigation from control focus navigation', () => {

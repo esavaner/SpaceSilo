@@ -43,7 +43,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { MediaViewerInfo } from './MediaViewerInfo';
-import { mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
+import {
+  mediaViewerSourceKey,
+  mediaViewerSourceNeedsServer,
+  type MediaViewerSource,
+} from './MediaViewer.types';
 
 const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024;
 const VIEWER_QUERY_STALE_TIME = 5 * 60 * 1000;
@@ -329,7 +333,7 @@ const useResolvedMedia = (source: MediaViewerSource) => {
     staleTime: VIEWER_QUERY_STALE_TIME,
   });
 
-  return { ...query, server };
+  return { ...query, server, serverUnavailable: mediaViewerSourceNeedsServer(source) && !server };
 };
 
 function ViewerMessage({ title, message, onRetry }: { title: string; message: string; onRetry?: () => void }) {
@@ -657,9 +661,9 @@ function ViewerContent({
 }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const { data: media, isLoading, isError, refetch, server } = resolved;
+  const { data: media, isLoading, isError, refetch, serverUnavailable } = resolved;
 
-  if (!server) {
+  if (serverUnavailable) {
     return (
       <Centered>
         <ViewerMessage title={t('viewer.unavailable')} message={t('viewer.serverUnavailable')} />

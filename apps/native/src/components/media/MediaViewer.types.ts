@@ -21,6 +21,8 @@ export type MediaViewerSource =
       modifiedAt: Date | null;
     };
 
+export const mediaViewerSourceNeedsServer = (source: MediaViewerSource) => source.kind !== 'device-media';
+
 export const mediaViewerSourceKey = (source: MediaViewerSource) =>
   source.kind === 'file'
     ? `${source.serverId}:${source.groupId}:${source.fileUri}`
