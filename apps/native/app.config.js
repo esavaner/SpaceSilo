@@ -57,6 +57,8 @@ module.exports = () => {
         'expo-secure-store',
         'expo-web-browser',
         'expo-image',
+        'expo-background-task',
+        'expo-notifications',
         ...(isTV
           ? []
           : [

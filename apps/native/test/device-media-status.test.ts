@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getDeviceMediaGalleryStatusTone,
   getDeviceMediaPermissionMode,
   getInitialDeviceMediaStatus,
   resolveDeviceMediaCheckStatus,
@@ -8,6 +9,20 @@ import {
 } from '../src/utils/device-media-status';
 
 describe('device media status', () => {
+  it('maps every gallery backup status to a clear cloud tone', () => {
+    expect(getDeviceMediaGalleryStatusTone('on-server')).toBe('healthy');
+    expect(getDeviceMediaGalleryStatusTone('checking')).toBe('pending');
+    expect(getDeviceMediaGalleryStatusTone('unchecked')).toBe('disabled');
+    for (const status of [
+      'local-only',
+      'partially-backed-up',
+      'in-server-trash',
+      'deleted-on-server',
+      'unknown',
+    ] as const) {
+      expect(getDeviceMediaGalleryStatusTone(status)).toBe('attention');
+    }
+  });
   it('does not request unsupported Expo Go photo access', () => {
     expect(resolveDeviceMediaCapability('android', 'expo')).toBe('expo-go');
     expect(resolveDeviceMediaCapability('ios', 'expo')).toBe('expo-go');

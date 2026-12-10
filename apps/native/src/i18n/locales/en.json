@@ -108,6 +108,7 @@
     "serverVisibility": "Show {{server}} in app",
     "serverVisibilitySaveFailed": "Could not save server visibility",
     "settings": "Settings",
+    "sync": "Sync",
     "toggle": "Toggle navigation",
     "trash": "Trash"
   },
@@ -1042,6 +1043,126 @@
     }
   },
   "deviceMedia": {
+    "sync": {
+      "title": "Automatic device backup",
+      "description": "SpaceSilo periodically scans selected phone albums and backs up their photos and videos to one personal group.",
+      "setup": {
+        "title": "Set up automatic sync",
+        "description": "Choose the signed-in server account and personal group used for automatic device backup.",
+        "action": "Set up sync"
+      },
+      "enabled": "Automatic sync enabled",
+      "target": "Destination",
+      "targetValue": "{{server}} · {{group}}",
+      "notConfigured": "Choose a destination",
+      "nextRun": "Next scheduled run",
+      "notScheduled": "Not scheduled",
+      "lastRun": "Last run",
+      "never": "Never",
+      "interval": "Schedule",
+      "runState": "Run state",
+      "mappings": "Sync albums",
+      "mappingHelp": "Each phone album can send all of its media into one Gallery album. Device subfolders are flattened into that destination.",
+      "noMappingsTitle": "No sync albums yet",
+      "noMappingsDescription": "All phone photos sync to the personal Gallery. Sync albums are optional and only group selected phone albums into Gallery albums.",
+      "disableToEdit": "Turn automatic sync off before changing its destination, schedule, constraints, collision policy, or albums.",
+      "lastResult": "Last result",
+      "mappedAlbum": "This Gallery album is connected to device sync",
+      "progress": "Checking sync album {{current}} of {{total}}",
+      "waiting": "Waiting for the configured sync conditions.",
+      "excluded": "Previously trashed or deleted on the server; no automatic restore or upload was attempted.",
+      "notifications": {
+        "channel": "Photo sync progress",
+        "title": "Backing up phone photos",
+        "scanning": "Checking sync scope {{scopeCurrent}} of {{scopeTotal}}",
+        "uploading": "{{current}} of {{total}} items complete · Scope {{scopeCurrent}} of {{scopeTotal}}",
+        "waiting": "Waiting for the configured Wi-Fi or charging conditions"
+      },
+      "navigation": {
+        "delayed": "Due",
+        "waiting": "Waiting",
+        "interrupted": "Interrupted",
+        "running": "Running",
+        "failed": "Attention",
+        "canceled": "Canceled"
+      },
+      "states": {
+        "delayed": "Delayed by the device",
+        "waiting": "Waiting for configured conditions",
+        "interrupted": "Interrupted; checkpoints retained",
+        "running": "Running",
+        "complete": "Complete",
+        "failed": "Needs attention",
+        "canceled": "Canceled"
+      },
+      "intervals": {
+        "360": "Every 6 hours",
+        "720": "Every 12 hours",
+        "1440": "Every day",
+        "10080": "Every week",
+        "sixHours": "Every 6 hours",
+        "twelveHours": "Every 12 hours",
+        "daily": "Every day",
+        "weekly": "Every week"
+      },
+      "actions": {
+        "settings": "Settings",
+        "syncNow": "Sync now",
+        "cancelRun": "Cancel run",
+        "addAlbum": "Add sync album"
+      },
+      "settings": {
+        "title": "Sync settings",
+        "description": "Choose one signed-in server account. Automatic backup always uses its personal group.",
+        "accountChangeWarning": "Changing the account removes only the local sync-album mappings. Existing device and server photos stay untouched.",
+        "noPersonalGroup": "No writable personal group is available on the selected server.",
+        "interval": "Run frequency",
+        "collisionPolicy": "Filename collisions",
+        "wifiOnly": "Use Wi-Fi only",
+        "chargingOnly": "Require charging",
+        "saveFailed": "Could not save the sync settings."
+      },
+      "collisionPolicy": {
+        "rename": "Keep both",
+        "skip": "Skip"
+      },
+      "mapping": {
+        "title": "Add sync album",
+        "description": "Select one phone album and one Gallery album. Adding this mapping never moves or deletes originals.",
+        "permission": "Allow photo access to choose a source album. SpaceSilo reads originals only during a sync run.",
+        "source": "Phone album",
+        "chooseSource": "Choose a phone album",
+        "sourceWithCount_one": "{{album}} · {{count}} item",
+        "sourceWithCount_other": "{{album}} · {{count}} items",
+        "target": "Gallery album",
+        "originalAccount": "Sign in to the configured server account before adding a sync album.",
+        "noTargetAlbums": "Create a Gallery album before adding a sync album.",
+        "add": "Add album",
+        "removeLabel": "Remove sync album {{album}}",
+        "destinationLine": "Phone album → {{album}}"
+      },
+      "health": {
+        "healthy": "Fully verified and in the target album",
+        "attention": "Needs attention",
+        "pending": "Running, waiting, interrupted, or awaiting verification",
+        "disabled": "Disabled or delayed"
+      },
+      "results": {
+        "uploaded": "Uploaded",
+        "deduplicated": "Reused existing",
+        "collisionsKept": "Kept both",
+        "collisionsSkipped": "Skipped collisions",
+        "excluded": "Excluded",
+        "failed": "Failed"
+      },
+      "errors": {
+        "sourceUnavailable": "The selected phone album is no longer available.",
+        "targetAlbumUnavailable": "The selected Gallery album is no longer available.",
+        "targetUnavailable": "Sign in to the configured server account to resume sync.",
+        "failed": "Device sync could not finish.",
+        "persist": "The sync profile could not be saved on this device."
+      }
+    },
     "toggle": "Show phone photos",
     "origin": "Phone",
     "unsupported": "This platform cannot expose the photo library to SpaceSilo.",

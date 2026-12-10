@@ -19,6 +19,7 @@ import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
 import { getGalleryRowWindow } from '@/utils/gallery-window';
+import { getDeviceMediaGalleryStatusTone } from '@/utils/device-media-status';
 
 const TileCell = styled.View`
   padding: 1px;
@@ -68,6 +69,19 @@ const AttachmentBadge = styled.View`
   right: ${theme.spacing[200]};
   border-radius: ${theme.radius.full};
   padding: ${theme.spacing[100]};
+  background-color: ${theme.colors.surface.darker};
+`;
+
+const SyncBadge = styled.View`
+  position: absolute;
+  top: ${theme.spacing[200]};
+  right: ${theme.spacing[200]};
+  z-index: ${theme.zIndex.raised};
+  align-items: center;
+  justify-content: center;
+  width: ${theme.spacing[600]};
+  height: ${theme.spacing[600]};
+  border-radius: ${theme.radius.full};
   background-color: ${theme.colors.surface.darker};
 `;
 
@@ -192,6 +206,7 @@ export type GalleryDevicePhotoItem = {
 export type GalleryAlbumItem = HydratedGalleryBase & {
   type: 'album';
   name: string;
+  syncMapped?: boolean;
 };
 
 export type GalleryItem = GalleryPhotoItem | GalleryDevicePhotoItem | GalleryAlbumItem;
@@ -311,6 +326,7 @@ const GalleryTile = memo(function GalleryTile({
   preferred: boolean;
 }) {
   const isDevicePhoto = item.type === 'device-photo';
+  const deviceStatusTone = isDevicePhoto ? getDeviceMediaGalleryStatusTone(item.status) : null;
   const isSelectable = !Platform.isTV;
   const imageUri = isDevicePhoto
     ? item.localUri
@@ -476,6 +492,46 @@ const GalleryTile = memo(function GalleryTile({
               <AttachmentBadge>
                 <Icon.Paperclip color={colors.text.inverted} size={14} aria-hidden />
               </AttachmentBadge>
+            ) : null}
+
+            {item.type === 'device-photo' ? (
+              <SyncBadge>
+                {deviceStatusTone === 'healthy' ? (
+                  <Icon.Cloud
+                    color={colors.success.default}
+                    size={16}
+                    accessibilityLabel={t('deviceMedia.statuses.on-server')}
+                  />
+                ) : deviceStatusTone === 'pending' ? (
+                  <Icon.CloudUpload
+                    color={colors.warning.default}
+                    size={16}
+                    accessibilityLabel={t('deviceMedia.statuses.checking')}
+                  />
+                ) : deviceStatusTone === 'disabled' ? (
+                  <Icon.CloudOff
+                    color={colors.text.inverted}
+                    size={16}
+                    accessibilityLabel={t('deviceMedia.statuses.unchecked')}
+                  />
+                ) : (
+                  <Icon.CloudAlert
+                    color={colors.error.default}
+                    size={16}
+                    accessibilityLabel={t(`deviceMedia.statuses.${item.status}`)}
+                  />
+                )}
+              </SyncBadge>
+            ) : null}
+
+            {item.type === 'album' && item.syncMapped ? (
+              <SyncBadge>
+                <Icon.RefreshCw
+                  color={colors.warning.default}
+                  size={16}
+                  accessibilityLabel={t('deviceMedia.sync.mappedAlbum')}
+                />
+              </SyncBadge>
             ) : null}
 
             {item.type === 'photo' && item.duration !== undefined ? (

@@ -8,6 +8,7 @@ export type DeviceMediaPermissionInput = {
 
 export type DeviceMediaPermissionMode = 'ready' | 'limited' | 'request' | 'settings';
 export type DeviceMediaCapability = 'available' | 'expo-go' | 'unsupported';
+export type DeviceMediaGalleryStatusTone = 'healthy' | 'pending' | 'disabled' | 'attention';
 
 export const resolveDeviceMediaCapability = (
   platform: string,
@@ -41,4 +42,11 @@ export const resolveDeviceMediaCheckStatus = (
 ): DeviceMediaStatus => {
   if (!complete || !status) return 'unknown';
   return status;
+};
+
+export const getDeviceMediaGalleryStatusTone = (status: DeviceMediaStatus): DeviceMediaGalleryStatusTone => {
+  if (status === 'on-server') return 'healthy';
+  if (status === 'checking') return 'pending';
+  if (status === 'unchecked') return 'disabled';
+  return 'attention';
 };

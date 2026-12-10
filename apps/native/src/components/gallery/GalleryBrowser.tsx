@@ -23,6 +23,7 @@ import {
 import { UploadPickerModal } from '@/components/modals/UploadPicker.modal';
 import { DeviceMediaUploadDestinationModal } from '@/components/modals/DeviceMediaUploadDestination.modal';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
+import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { toast } from '@repo/shared/native/toast';
 import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -263,6 +264,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   if (isFocused) focusedServersRef.current = filteredServers;
   const galleryServers = focusedServersRef.current;
   const { openModal } = useModal();
+  const { profile: syncProfile } = useDeviceMediaSync();
   const { startUploads: startDeviceMediaUploads, hasActiveUploads: hasActiveDeviceMediaUploads } =
     useDeviceMediaUpload();
   const { hasActiveUploads: hasActiveFileUploads } = useFileUpload();
@@ -555,7 +557,15 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   // Auth headers are attached at render time so thumbnails keep working after a token rotation.
   const serverGalleryItems = feedItems.flatMap((item) => {
     const server = serversById.get(item.serverId);
-    return server ? hydrateGalleryItem(item, server, server.client.getAuthHeaders()) : [];
+    const hydrated = server ? hydrateGalleryItem(item, server, server.client.getAuthHeaders()) : [];
+    if (item.type !== 'album' || item.serverId !== syncProfile.serverId) {
+      return hydrated;
+    }
+    return hydrated.map((galleryItem) =>
+      galleryItem.type === 'album' && syncProfile.mappings.some((mapping) => mapping.targetAlbumId === galleryItem.id)
+        ? { ...galleryItem, syncMapped: true }
+        : galleryItem
+    );
   });
   const showDeviceItems =
     !isTv &&

@@ -38,7 +38,8 @@ export const UploadStatusBanner = () => {
   const { openModal } = useModal();
   const files = useFileUpload();
   const device = useDeviceMediaUpload();
-  const items = [...files.items, ...device.items];
+  const deviceItems = device.items.filter((item) => !item.automatic);
+  const items = [...files.items, ...deviceItems];
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
   const hasFailures = items.some((item) => item.status === 'failed');
   if ((!hasActiveUploads && !hasFailures) || items.length === 0) return null;

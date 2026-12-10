@@ -1,5 +1,5 @@
 import { router, usePathname } from 'expo-router';
-import { ScrollView } from 'react-native';
+import { Platform, ScrollView } from 'react-native';
 import styled from 'styled-components/native';
 import { Icon, Switch, Text, outlineOffset, theme, useThemeColors } from '@repo/shared/native';
 import { routeHref, routeIcons, routeLabels, routes, visibleRoutes, type AppRoute } from '@/constants/routes';
@@ -10,6 +10,7 @@ import { createContext, useState } from 'react';
 import { ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { ItemBadge } from '@/components/ServerBadge';
 import { toast } from '@repo/shared/native/toast';
+import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 
 export const NavigationToggleContext = createContext<{ open: boolean; toggle: () => void } | null>(null);
 
@@ -90,16 +91,25 @@ const NavigationRoute = ({
 }) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const sync = useDeviceMediaSync();
   const [focused, setFocused] = useState(false);
   const RouteIcon = routeIcons[route];
   const href = routeHref(route);
   const active = pathname === href || (route === routes.connections && pathname.startsWith(`${href}/`));
   const Item = route === routes.connections ? ConnectionsMenuItem : MenuItem;
+  const syncStatus =
+    sync.profile.enabled &&
+    sync.profile.nextRunAt !== null &&
+    sync.profile.nextRunAt <= Date.now() &&
+    sync.runtime.status === 'complete'
+      ? 'delayed'
+      : sync.runtime.status;
 
   return (
     <Item
       onPress={() => {
-        router.navigate(href);
+        if (route === routes.sync) router.navigate(href as Parameters<typeof router.navigate>[0]);
+        else router.navigate(routeHref(route));
         onClose?.();
       }}
       onFocus={() => setFocused(true)}
@@ -114,6 +124,12 @@ const NavigationRoute = ({
     >
       <RouteIcon color={active || focused ? colors.text.brand : colors.text.secondary} size={tv ? 22 : 18} />
       <MenuLabel>{t(routeLabels[route])}</MenuLabel>
+      {route === routes.sync && syncStatus !== 'complete' ? (
+        <ItemBadge
+          accent={syncStatus === 'running' || syncStatus === 'waiting'}
+          label={t(`deviceMedia.sync.navigation.${syncStatus}`)}
+        />
+      ) : null}
     </Item>
   );
 };
@@ -143,7 +159,7 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
         </MenuItem>
       )}
       <ScrollView>
-        {visibleRoutes(tv).map((route) => (
+        {visibleRoutes(tv, Platform.OS !== 'web').map((route) => (
           <NavigationRoute key={route} route={route} pathname={pathname} tv={tv} onClose={onClose} />
         ))}
         {!tv &&

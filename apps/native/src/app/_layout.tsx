@@ -20,6 +20,7 @@ import { useBundledHome } from '@/lib/home';
 import { FileUploadProvider } from '@/providers/FileUploadProvider';
 import { UploadCollisionHost, UploadStatusBanner } from '@/components/UploadOverlays';
 import { DeviceMediaUploadProvider } from '@/providers/DeviceMediaUploadProvider';
+import { DeviceMediaSyncProvider } from '@/providers/DeviceMediaSyncProvider';
 
 // Prevent the splash screen from auto-hiding before asset loading is complete.
 SplashScreen.preventAutoHideAsync();
@@ -66,25 +67,27 @@ function AppLayout() {
                   <FilesProvider>
                     <FileUploadProvider>
                       <DeviceMediaUploadProvider>
-                        <ModalProvider>
-                          <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
-                            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                            <Stack.Screen name="setup" options={{ headerShown: false }} />
-                            <Stack.Screen name="login" options={{ headerShown: false }} />
-                            <Stack.Screen
-                              name="view/index"
-                              options={{
-                                headerTintColor: colors.text.default,
-                                headerStyle: { backgroundColor },
-                                navigationBarHidden: true,
-                              }}
-                            />
-                            <Stack.Screen name="+not-found" options={{ headerShown: false }} />
-                          </Stack>
-                          <UploadStatusBanner />
-                          <UploadCollisionHost />
-                          <Toaster />
-                        </ModalProvider>
+                        <DeviceMediaSyncProvider>
+                          <ModalProvider>
+                            <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
+                              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                              <Stack.Screen name="setup" options={{ headerShown: false }} />
+                              <Stack.Screen name="login" options={{ headerShown: false }} />
+                              <Stack.Screen
+                                name="view/index"
+                                options={{
+                                  headerTintColor: colors.text.default,
+                                  headerStyle: { backgroundColor },
+                                  navigationBarHidden: true,
+                                }}
+                              />
+                              <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+                            </Stack>
+                            <UploadStatusBanner />
+                            <UploadCollisionHost />
+                            <Toaster />
+                          </ModalProvider>
+                        </DeviceMediaSyncProvider>
                       </DeviceMediaUploadProvider>
                     </FileUploadProvider>
                   </FilesProvider>

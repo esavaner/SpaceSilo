@@ -37,6 +37,7 @@ export type DeviceMediaLibraryChangeSignal = {
 export type DeviceMediaSourceAlbum = {
   id: string;
   title: string;
+  assetCount?: number;
 };
 
 export type DeviceMediaType = 'photo' | 'video' | 'unknown';
@@ -100,6 +101,11 @@ export function getDeviceMediaManifestRole(component: DeviceMediaComponent): str
 
 export const getDeviceMediaSourceId = (item: DeviceMediaItem) =>
   item.sourceAlbums.find((album) => album.id.trim())?.id.trim() || `${item.platform}:library`;
+
+export const getDeviceMediaItemSourceIdentity = (item: DeviceMediaItem) =>
+  item.components
+    .map((component) => `${component.identity}:${component.modificationTime ?? ''}:${component.size ?? ''}`)
+    .join('|');
 
 export type ListDeviceMediaOptions = {
   cursor?: string;
@@ -242,6 +248,31 @@ export async function openLimitedDeviceMediaPicker(): Promise<DeviceMediaPermiss
   }
 
   return readDeviceMediaPermission();
+}
+
+export async function listDeviceMediaAlbums(): Promise<{
+  permission: DeviceMediaPermissionState;
+  albums: DeviceMediaSourceAlbum[];
+}> {
+  const permission = await readDeviceMediaPermission();
+  if (!permission.granted) return { permission, albums: [] };
+  try {
+    const { getAlbumsAsync } = await loadDeviceMediaLibrary();
+    const albums = await getAlbumsAsync({ includeSmartAlbums: true });
+    return {
+      permission,
+      albums: albums
+        .map((album) => ({
+          id: album.id,
+          title: album.title,
+          assetCount: album.assetCount,
+        }))
+        .sort((left, right) => left.title.localeCompare(right.title)),
+    };
+  } catch (error) {
+    console.error('Failed to enumerate device media albums', error);
+    return { permission: await readDeviceMediaPermission(), albums: [] };
+  }
 }
 
 export function subscribeDeviceMediaLibrary(listener: (signal: DeviceMediaLibraryChangeSignal) => void): () => void {

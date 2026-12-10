@@ -6,6 +6,7 @@ export const routes = {
   files: 'files',
   notes: 'notes',
   groups: 'groups',
+  sync: 'sync',
   backups: 'backups',
   settings: 'settings',
   components: 'components',
@@ -16,10 +17,14 @@ export const tvRoutes = [routes.gallery, routes.connections, routes.settings] as
 
 export type AppRoute = (typeof routes)[keyof typeof routes];
 
-export const routeHref = (route: AppRoute) => `/${route}` as const;
+export const routeHref = <Route extends AppRoute>(route: Route) => `/${route}` as const;
 
-export const visibleRoutes = (tv: boolean): readonly AppRoute[] =>
-  tv ? tvRoutes : Object.values(routes).filter((route) => route !== routes.components || __DEV__);
+export const visibleRoutes = (tv: boolean, native = true): readonly AppRoute[] =>
+  tv
+    ? tvRoutes
+    : Object.values(routes).filter(
+        (route) => (route !== routes.components || __DEV__) && (route !== routes.sync || native)
+      );
 
 export const isTvRoute = (pathname: string) =>
   tvRoutes.some((route) => {
@@ -34,6 +39,7 @@ export const routeLabels: Record<keyof typeof routes, string> = {
   [routes.files]: 'navigation.files',
   [routes.notes]: 'navigation.notes',
   [routes.groups]: 'navigation.groups',
+  [routes.sync]: 'navigation.sync',
   [routes.backups]: 'navigation.backups',
   [routes.settings]: 'navigation.settings',
   [routes.connections]: 'navigation.connections',
@@ -46,6 +52,7 @@ export const routeIcons: Record<keyof typeof routes, LucideIcon> = {
   [routes.files]: Icon.Folder,
   [routes.notes]: Icon.FileText,
   [routes.groups]: Icon.Users,
+  [routes.sync]: Icon.RefreshCw,
   [routes.backups]: Icon.DatabaseBackup,
   [routes.settings]: Icon.Settings,
   [routes.connections]: Icon.Orbit,

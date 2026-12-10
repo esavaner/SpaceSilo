@@ -10,7 +10,8 @@ export const UploadDetailsModal = () => {
   const { closeModal } = useModal();
   const files = useFileUpload();
   const device = useDeviceMediaUpload();
-  const { completed, progress, total } = getUploadSummary([...files.items, ...device.items]);
+  const deviceItems = device.items.filter((item) => !item.automatic);
+  const { completed, progress, total } = getUploadSummary([...files.items, ...deviceItems]);
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
 
   return (
@@ -31,12 +32,12 @@ export const UploadDetailsModal = () => {
           />
         </>
       ) : null}
-      {device.items.length > 0 ? (
+      {deviceItems.length > 0 ? (
         <>
           <Text.Label>{t('uploads.details.phonePhotos')}</Text.Label>
           <UploadQueue
             kind="device"
-            items={device.items}
+            items={deviceItems}
             uploading={device.hasActiveUploads}
             onCancel={device.cancelItem}
             onRetry={device.retryItem}
