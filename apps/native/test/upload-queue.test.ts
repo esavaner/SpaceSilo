@@ -6,27 +6,19 @@ import {
   prioritizeDeviceMediaUploadQueue,
   restoreDeviceMediaUploadQueue,
 } from '../src/utils/device-media-upload-state';
+import { getUploadSummary } from '../src/utils/upload-summary';
 
 describe('device media upload queue state', () => {
   it('restores interrupted work to queued without retargeting its account or destination', () => {
-    const [restored] = restoreDeviceMediaUploadQueue([
-      {
-        id: 'item',
-        status: 'uploading' as const,
-        serverId: 'server-original',
-        accountId: 'account-original',
-        albumId: 'album-original',
-        sessionId: 'session-original',
-      },
-    ]);
-    expect(restored).toMatchObject({
+    const item = {
       id: 'item',
-      status: 'queued',
+      status: 'uploading' as const,
       serverId: 'server-original',
       accountId: 'account-original',
       albumId: 'album-original',
       sessionId: 'session-original',
-    });
+    };
+    expect(restoreDeviceMediaUploadQueue([item])).toEqual([{ ...item, status: 'queued' }]);
   });
 
   it('keeps cancellation terminal while failed uploads remain retryable', () => {
@@ -46,6 +38,23 @@ describe('device media upload queue state', () => {
     expect(partitionDeviceMediaUploadItems([manual, automatic])).toEqual({
       manual: [manual],
       automatic: [automatic],
+    });
+  });
+
+  describe('combined upload summary', () => {
+    it('combines Files and phone-photo queue progress', () => {
+      expect(
+        getUploadSummary([
+          { status: 'uploaded', progress: 100 },
+          { status: 'uploading', progress: 50 },
+          { status: 'skipped', progress: 120 },
+          { status: 'failed', progress: -20 },
+        ])
+      ).toEqual({ completed: 2, progress: 63, total: 4 });
+    });
+
+    it('reports an empty queue without dividing by zero', () => {
+      expect(getUploadSummary([])).toEqual({ completed: 0, progress: 0, total: 0 });
     });
   });
 

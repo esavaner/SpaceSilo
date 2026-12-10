@@ -14,7 +14,9 @@ pnpm.cmd --filter @repo/native test
 pnpm.cmd --filter @repo/native export:web
 ```
 
-Do not use `export:web` for routine UI validation. Build the shared package first when changing shared exports, and leave device/web visual checks to the user unless a browser reproduction is requested
+The [native tests](./test/) cover client connections, Gallery, device media, and TV behavior. Build `@repo/shared` before running them on a fresh checkout.
+
+Do not use `export:web` for routine UI validation. Build the shared package first when changing shared exports, and leave device/web visual checks to the user unless a browser reproduction is requested.
 
 ## Native photo-library testing
 

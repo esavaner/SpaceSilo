@@ -1,0 +1,79 @@
+import 'reflect-metadata';
+import type { INestApplication } from '@nestjs/common';
+import { NestFactory } from '@nestjs/core';
+import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, vi } from 'vitest';
+import type { PrismaService } from '../src/common/prisma.service';
+
+const sharedDir = fileURLToPath(new URL('../../shared', import.meta.url));
+
+// Load the SWC build so Nest gets the same decorator metadata and provider identities as production.
+export function importBuilt<T>(path: string): Promise<T> {
+  return import(fileURLToPath(new URL(`../build/${path}.js`, import.meta.url)));
+}
+
+export function coreFixture() {
+  let tempDir: string | undefined;
+  let container: StartedPostgreSqlContainer | undefined;
+  let app: INestApplication | undefined;
+  let prisma: PrismaService | undefined;
+
+  afterAll(async () => {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        await prisma?.$disconnect();
+      } finally {
+        try {
+          await container?.stop();
+        } finally {
+          vi.unstubAllEnvs();
+          if (tempDir) await rm(tempDir, { recursive: true, force: true });
+        }
+      }
+    }
+  }, 60_000);
+
+  return async function startCore({
+    http = false,
+    prepare,
+  }: { http?: boolean; prepare?: (dir: string) => Promise<void> } = {}) {
+    tempDir = await mkdtemp(join(tmpdir(), 'spacesilo-test-'));
+    await prepare?.(tempDir);
+    container = await new PostgreSqlContainer('postgres:16')
+      .withDatabase('spacesilo_test')
+      .withUsername('test')
+      .withPassword('test')
+      .start();
+    vi.stubEnv('DATABASE_URL', container.getConnectionUri());
+    vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
+    vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
+    vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
+    vi.stubEnv('JWT_SECRET', 'test-jwt-secret-that-is-at-least-32-chars');
+
+    execFileSync(process.execPath, [join(sharedDir, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
+      cwd: sharedDir,
+      stdio: 'inherit',
+    });
+
+    const { AppModule } = await importBuilt<typeof import('../src/app.module')>('app.module');
+    const { PrismaService } = await importBuilt<typeof import('../src/common/prisma.service')>('common/prisma.service');
+    app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+    const db = app.get<PrismaService>(PrismaService);
+    prisma = db;
+    if (http) {
+      const { configureApp } = await importBuilt<typeof import('../src/common/configure-app')>('common/configure-app');
+      configureApp(app);
+      await app.listen(0, '127.0.0.1');
+    } else {
+      await app.init();
+    }
+    return { app, prisma: db, tempDir };
+  };
+}

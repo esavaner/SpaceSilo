@@ -40,3 +40,4 @@ jobs:
       - run: pnpm --filter @repo/shared exec prisma migrate deploy
       - run: pnpm --filter @repo/shared exec prisma migrate diff --from-config-datasource --to-schema src/prisma/schema.prisma --exit-code
       - run: pnpm --filter @repo/core test
+      - run: pnpm --filter @repo/native test

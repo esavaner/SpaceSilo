@@ -1,5 +1,5 @@
 import { createRequire, Module } from 'node:module';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   appendDeviceMediaItems,
   listDeviceMediaPage,
@@ -7,6 +7,7 @@ import {
   requestDeviceMediaPermission,
   resolveDeviceMediaItemDetails,
 } from '../src/lib/device-media-library';
+import { ensureDeviceMediaSyncNotificationPermission } from '../src/lib/device-media-sync-notifications';
 import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
 
 const { mockedPlatform } = vi.hoisted(() => ({
@@ -23,10 +24,21 @@ vi.mock('expo-file-system', () => ({
   FileMode: {},
   Paths: {},
 }));
+vi.mock('@/i18n', () => ({ default: { t: (key) => key } }));
+vi.mock('@/utils/storage', () => ({ storage: {} }));
 
 const require = createRequire(import.meta.url);
-const mediaLibraryPath = require.resolve('expo-media-library/legacy');
-const originalModule = require.cache[mediaLibraryPath];
+
+function stubNativeModule(name, exports) {
+  const path = require.resolve(name);
+  const original = require.cache[path];
+  require.cache[path] = Object.assign(new Module(path), { loaded: true, exports });
+  return () => {
+    if (original) require.cache[path] = original;
+    else delete require.cache[path];
+  };
+}
+
 const grantedPermission = { status: 'granted', accessPrivileges: 'all', canAskAgain: true };
 const getPermissionsAsync = vi.fn();
 const requestPermissionsAsync = vi.fn();
@@ -73,35 +85,48 @@ describe('device media upload request', () => {
   });
 });
 
-beforeEach(() => {
-  mockedPlatform.OS = 'android';
-  getPermissionsAsync.mockResolvedValue(grantedPermission);
-  requestPermissionsAsync.mockResolvedValue(grantedPermission);
-  getAssetsAsync.mockImplementation(async (options) => {
-    if (options.mediaType.includes('pairedVideo')) throw new Error('Invalid mediaType: pairedVideo');
-    return { assets: [], hasNextPage: false };
-  });
-  getAssetInfoAsync.mockResolvedValue({});
-  const mediaLibraryModule = new Module(mediaLibraryPath);
-  mediaLibraryModule.loaded = true;
-  mediaLibraryModule.exports = {
-    getPermissionsAsync,
-    requestPermissionsAsync,
-    getAssetsAsync,
-    getAssetInfoAsync,
-    MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
-    SortBy: { creationTime: 'creationTime', modificationTime: 'modificationTime' },
-  };
-  require.cache[mediaLibraryPath] = mediaLibraryModule;
-});
-
-afterEach(() => {
-  if (originalModule) require.cache[mediaLibraryPath] = originalModule;
-  else delete require.cache[mediaLibraryPath];
-  vi.resetAllMocks();
-});
-
 describe('device media library access', () => {
+  beforeEach(() => {
+    mockedPlatform.OS = 'android';
+    getPermissionsAsync.mockResolvedValue(grantedPermission);
+    requestPermissionsAsync.mockResolvedValue(grantedPermission);
+    getAssetsAsync.mockResolvedValue({ assets: [], hasNextPage: false });
+    getAssetInfoAsync.mockResolvedValue({});
+    return stubNativeModule('expo-media-library/legacy', {
+      getPermissionsAsync,
+      requestPermissionsAsync,
+      getAssetsAsync,
+      getAssetInfoAsync,
+      MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
+      SortBy: { creationTime: 'creationTime', modificationTime: 'modificationTime' },
+    });
+  });
+
+  afterEach(() => {
+    vi.resetAllMocks();
+  });
+
+  const deferredPhoto = {
+    platformAssetId: 'photo',
+    platform: 'ios',
+    uri: 'ph://photo',
+    filename: 'photo.jpg',
+    type: 'photo',
+    size: null,
+    creationTime: 1,
+    modificationTime: 2,
+    sourceAlbums: [{ id: 'ios:library', title: 'Library' }],
+    availability: 'available',
+  };
+  const deferredMain = {
+    ...deferredPhoto,
+    identity: 'ios:photo',
+    inCloud: false,
+    mediaSubtypes: [],
+    detailsResolved: false,
+    role: 'main',
+  };
+
   it('reads and requests permissions from the bundled legacy module without Metro async loading', async () => {
     getPermissionsAsync.mockResolvedValue({
       status: 'undetermined',
@@ -124,30 +149,16 @@ describe('device media library access', () => {
 
   it('does not request per-asset metadata on Android', async () => {
     getAssetsAsync.mockResolvedValue({
-      assets: Array.from({ length: 30 }, (_, index) => ({
-        id: `${index}`,
-        albumId: 'camera',
-        creationTime: index,
-        modificationTime: index,
-        filename: `${index}.jpg`,
+      assets: Array.from({ length: 30 }, (_, id) => ({
+        id: String(id),
+        filename: `${id}.jpg`,
         mediaType: 'photo',
-        uri: `file:///${index}.jpg`,
+        uri: `file:///${id}.jpg`,
       })),
       hasNextPage: false,
     });
-    let active = 0;
-    let maxActive = 0;
-    getAssetInfoAsync.mockImplementation(async () => {
-      active += 1;
-      maxActive = Math.max(maxActive, active);
-      await new Promise((resolve) => setTimeout(resolve, 1));
-      active -= 1;
-      return {};
-    });
 
-    await listDeviceMediaPage();
-
-    expect(maxActive).toBe(0);
+    expect((await listDeviceMediaPage()).items).toHaveLength(30);
     expect(getAssetInfoAsync).not.toHaveBeenCalled();
   });
 
@@ -247,38 +258,7 @@ describe('device media library access', () => {
       uri: 'ph://photo',
       localUri: 'file:///photo.jpg',
     });
-    const item = {
-      id: 'media:ios:photo',
-      platformAssetId: 'photo',
-      platform: 'ios',
-      uri: 'ph://photo',
-      filename: 'photo.jpg',
-      type: 'photo',
-      size: null,
-      creationTime: 1,
-      modificationTime: 2,
-      sourceAlbums: [{ id: 'ios:library', title: 'Library' }],
-      availability: 'available',
-      components: [
-        {
-          identity: 'ios:photo',
-          platformAssetId: 'photo',
-          platform: 'ios',
-          uri: 'ph://photo',
-          filename: 'photo.jpg',
-          type: 'photo',
-          size: null,
-          creationTime: 1,
-          modificationTime: 2,
-          sourceAlbums: [{ id: 'ios:library', title: 'Library' }],
-          availability: 'available',
-          inCloud: false,
-          mediaSubtypes: [],
-          detailsResolved: false,
-          role: 'main',
-        },
-      ],
-    };
+    const item = { ...deferredPhoto, id: 'media:ios:photo', components: [{ ...deferredMain }] };
 
     await expect(resolveDeviceMediaItemDetails(item)).resolves.toMatchObject({
       uri: 'file:///photo.jpg',
@@ -299,38 +279,16 @@ describe('device media library access', () => {
         uri: `file:///${id}.jpg`,
       };
     });
-    const component = {
-      platform: 'ios',
-      uri: 'content://asset',
-      type: 'photo',
-      size: null,
-      creationTime: 1,
-      modificationTime: 2,
-      sourceAlbums: [{ id: 'camera', title: 'camera' }],
-      availability: 'available',
-      inCloud: false,
-      mediaSubtypes: [],
-      detailsResolved: false,
-      role: 'main',
-    };
     const item = {
+      ...deferredPhoto,
       id: 'media:ios:photo',
-      platformAssetId: 'photo',
-      platform: 'ios',
-      uri: 'content://photo',
-      filename: 'photo.jpg',
-      type: 'photo',
-      size: null,
-      creationTime: 1,
-      modificationTime: 2,
-      sourceAlbums: [{ id: 'camera', title: 'camera' }],
-      availability: 'available',
       components: [
-        { ...component, identity: 'ios:photo', platformAssetId: 'photo', filename: 'photo.jpg' },
+        { ...deferredMain },
         {
-          ...component,
+          ...deferredMain,
           identity: 'ios:sidecar',
           platformAssetId: 'sidecar',
+          uri: 'ph://sidecar',
           filename: 'sidecar.xmp',
           role: 'xmp',
         },
@@ -350,4 +308,21 @@ describe('device media library access', () => {
     expect(await listDeviceMediaPage()).toMatchObject({ error: 'permission-denied', items: [] });
     expect(getAssetsAsync).not.toHaveBeenCalled();
   });
+});
+
+it('requests sync notification permission using the bundled native module', async () => {
+  mockedPlatform.OS = 'android';
+  const notifications = {
+    getPermissionsAsync: vi.fn().mockResolvedValue({ status: 'undetermined' }),
+    requestPermissionsAsync: vi.fn().mockResolvedValue({ status: 'granted' }),
+    setNotificationHandler: vi.fn(),
+    setNotificationChannelAsync: vi.fn(),
+    AndroidImportance: { LOW: 2 },
+  };
+  onTestFinished(stubNativeModule('expo-notifications', notifications));
+
+  expect(await ensureDeviceMediaSyncNotificationPermission()).toBe(true);
+  expect(notifications.setNotificationHandler).toHaveBeenCalledOnce();
+  expect(notifications.setNotificationChannelAsync).toHaveBeenCalledOnce();
+  expect(notifications.requestPermissionsAsync).toHaveBeenCalledOnce();
 });

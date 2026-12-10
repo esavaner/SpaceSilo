@@ -13,4 +13,4 @@ pnpm.cmd --filter @repo/core check
 pnpm.cmd build:core
 ```
 
-Backend stories require focused tests. Integration tests use a disposable PostgreSQL container and temporary storage; see `apps/core/test/`.
+Backend stories require focused tests. Integration suites use the [core fixture](./test/core-fixture.ts) for disposable PostgreSQL and temporary storage.

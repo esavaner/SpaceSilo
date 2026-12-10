@@ -1,22 +1,11 @@
-import 'reflect-metadata';
-import { type INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { NestFactory } from '@nestjs/core';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { coreFixture, importBuilt } from './core-fixture';
 
-const testDir = dirname(fileURLToPath(import.meta.url));
-const sharedDir = resolve(testDir, '../../shared');
-const buildDir = resolve(testDir, '../build');
-
-let container: StartedPostgreSqlContainer | undefined;
-let app: INestApplication | undefined;
+const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService | undefined;
 let deviceMedia: import('../src/services/device-media.service').DeviceMediaService | undefined;
 let tempDir: string | undefined;
@@ -201,39 +190,13 @@ async function createMedia({
 }
 
 beforeAll(async () => {
-  tempDir = await mkdtemp(join(tmpdir(), 'spacesilo-device-media-'));
-  container = await new PostgreSqlContainer('postgres:16')
-    .withDatabase('spacesilo_device_media_test')
-    .withUsername('test')
-    .withPassword('test')
-    .start();
-  vi.stubEnv('DATABASE_URL', container.getConnectionUri());
-  vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
-  vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
-  vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
-  vi.stubEnv('JWT_SECRET', 'test-jwt-secret-that-is-at-least-32-chars');
-
-  execFileSync(process.execPath, [join(sharedDir, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
-    cwd: sharedDir,
-    env: process.env,
-    stdio: 'inherit',
-  });
-
-  const { AppModule }: typeof import('../src/app.module') = await import(join(buildDir, 'app.module.js'));
-  const { configureApp }: typeof import('../src/common/configure-app') = await import(
-    join(buildDir, 'common/configure-app.js')
+  const fixture = await startCore({ http: true });
+  const { app } = fixture;
+  ({ prisma, tempDir } = fixture);
+  const { DeviceMediaService } = await importBuilt<typeof import('../src/services/device-media.service')>(
+    'services/device-media.service'
   );
-  const { PrismaService }: typeof import('../src/common/prisma.service') = await import(
-    join(buildDir, 'common/prisma.service.js')
-  );
-  const { DeviceMediaService }: typeof import('../src/services/device-media.service') = await import(
-    join(buildDir, 'services/device-media.service.js')
-  );
-  app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-  configureApp(app);
-  prisma = app.get(PrismaService);
   deviceMedia = app.get(DeviceMediaService);
-  if (!prisma) throw new Error('Prisma service was not initialized');
 
   const user = await prisma.user.create({
     data: { email: 'device-user@example.test', password: 'irrelevant', role: 'user', name: 'Device User' },
@@ -260,25 +223,8 @@ beforeAll(async () => {
     sid: session.id,
     typ: 'access',
   });
-  await app.listen(0, '127.0.0.1');
   baseUrl = await app.getUrl();
 }, 180_000);
-
-afterAll(async () => {
-  try {
-    await app?.close();
-    await prisma?.$disconnect();
-  } finally {
-    try {
-      await container?.stop();
-    } finally {
-      if (tempDir) {
-        await rm(tempDir, { recursive: true, force: true });
-      }
-      vi.unstubAllEnvs();
-    }
-  }
-}, 60_000);
 
 describe('device media backup checks', () => {
   it('bounds batches and only matches complete manifests in the personal group without a receipt', async () => {

@@ -1,29 +1,22 @@
-import 'reflect-metadata';
-import { type INestApplication, Logger } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
+import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import type { Prisma } from '@repo/shared/server';
 import { compare } from 'bcrypt';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { lstat, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
-import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { coreFixture, importBuilt } from './core-fixture';
 
 type Account = { accessToken: string; refreshToken: string; user: { id: string; email: string; role?: string } };
 
-const testDir = dirname(fileURLToPath(import.meta.url));
-const sharedDir = resolve(testDir, '../../shared');
-const buildDir = resolve(testDir, '../build');
-let container: StartedPostgreSqlContainer | undefined;
-let app: INestApplication | undefined;
+const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService | undefined;
 let authService: import('../src/services/auth.service').AuthService | undefined;
 let usersService: import('../src/services/users.service').UsersService | undefined;
+let filesService: import('../src/services/files.service').FilesService;
 let jwtService: JwtService | undefined;
 let parseCorsOrigins: typeof import('../src/common/env.validation').parseCorsOrigins;
 let tempDir: string | undefined;
@@ -55,6 +48,29 @@ async function request(
       ...extraHeaders,
     },
     body: body ? JSON.stringify(body) : undefined,
+  });
+}
+
+async function expectStatus(status: number, pending: Promise<Response>) {
+  const response = await pending;
+  expect(response.status, response.url).toBe(status);
+}
+
+const createAlbum = (name: string, fields: Partial<Prisma.AlbumUncheckedCreateInput> = {}) =>
+  prisma!.album.create({ data: { name, ownerId: owner.user.id, groupId: 'shared-group', ...fields } });
+
+function createGalleryMedia(stemKey: string, fields: Partial<Prisma.MediaUncheckedCreateInput> = {}) {
+  const groupId = fields.groupId ?? 'shared-group';
+  return prisma!.media.create({
+    data: {
+      url: '',
+      path: `${groupId}/${stemKey}.jpg`,
+      hash: `${stemKey}-hash`,
+      stemKey,
+      ownerId: owner.user.id,
+      ...fields,
+      groupId,
+    },
   });
 }
 
@@ -153,49 +169,18 @@ async function createAuthorizedAccount(name: string): Promise<Account> {
 }
 
 beforeAll(async () => {
-  tempDir = await mkdtemp(join(tmpdir(), 'spacesilo-test-'));
-  container = await new PostgreSqlContainer('postgres:16')
-    .withDatabase('spacesilo_test')
-    .withUsername('test')
-    .withPassword('test')
-    .start();
-
-  vi.stubEnv('DATABASE_URL', container.getConnectionUri());
-  vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
-  vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
-  vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
-  vi.stubEnv('JWT_SECRET', 'test-jwt-secret-that-is-at-least-32-chars');
   vi.stubEnv('CORS_ORIGINS', 'https://allowed.example, https://second.example');
-
-  execFileSync(process.execPath, [join(sharedDir, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
-    cwd: sharedDir,
-    env: process.env,
-    stdio: 'inherit',
-  });
-
-  const { AppModule }: typeof import('../src/app.module') = await import(join(buildDir, 'app.module.js'));
-  const { configureApp }: typeof import('../src/common/configure-app') = await import(
-    join(buildDir, 'common/configure-app.js')
-  );
-  ({ parseCorsOrigins } = (await import(
-    join(buildDir, 'common/env.validation.js')
-  )) as typeof import('../src/common/env.validation'));
-  const { PrismaService }: typeof import('../src/common/prisma.service') = await import(
-    join(buildDir, 'common/prisma.service.js')
-  );
-  const { AuthService }: typeof import('../src/services/auth.service') = await import(
-    join(buildDir, 'services/auth.service.js')
-  );
-  const { UsersService }: typeof import('../src/services/users.service') = await import(
-    join(buildDir, 'services/users.service.js')
-  );
-  app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-  configureApp(app);
-  prisma = app.get(PrismaService);
+  const fixture = await startCore({ http: true });
+  const { app } = fixture;
+  ({ prisma, tempDir } = fixture);
+  ({ parseCorsOrigins } = await importBuilt<typeof import('../src/common/env.validation')>('common/env.validation'));
+  const { AuthService } = await importBuilt<typeof import('../src/services/auth.service')>('services/auth.service');
+  const { FilesService } = await importBuilt<typeof import('../src/services/files.service')>('services/files.service');
+  const { UsersService } = await importBuilt<typeof import('../src/services/users.service')>('services/users.service');
   authService = app.get(AuthService);
+  filesService = app.get(FilesService);
   usersService = app.get(UsersService);
   jwtService = app.get(JwtService);
-  await app.listen(0, '127.0.0.1');
   baseUrl = await app.getUrl();
 
   const setupResponse = await request('/setup', undefined, 'POST', {
@@ -252,42 +237,10 @@ beforeAll(async () => {
   const ownerNote = (await note.json()) as { id: string; updatedAt: string };
   noteId = ownerNote.id;
   noteUpdatedAt = ownerNote.updatedAt;
-  const linkedMedia = await prisma!.media.create({
-    data: {
-      url: '',
-      path: 'shared-group/linked-media.jpg',
-      hash: 'linked-media-hash',
-      stemKey: 'linked-media',
-      capturedAt: new Date(),
-      ownerId: owner.user.id,
-      groupId: 'shared-group',
-    },
-  });
-  linkedMediaId = linkedMedia.id;
-  const linkedAlbum = await prisma!.album.create({
-    data: {
-      name: 'Shared album',
-      ownerId: owner.user.id,
-      groupId: 'shared-group',
-    },
-  });
-  linkedAlbumId = linkedAlbum.id;
+  linkedMediaId = (await createGalleryMedia('linked-media', { capturedAt: new Date() })).id;
+  linkedAlbumId = (await createAlbum('Shared album')).id;
   await writeFile(join(tempDir, 'sentinel.txt'), 'private test data');
 }, 120_000);
-
-afterAll(async () => {
-  try {
-    await app?.close();
-    await prisma?.$disconnect();
-  } finally {
-    try {
-      await container?.stop();
-    } finally {
-      if (tempDir) await rm(tempDir, { recursive: true, force: true });
-      vi.unstubAllEnvs();
-    }
-  }
-}, 60_000);
 
 describe('backend permissions', () => {
   it('rejects unauthenticated user management requests', async () => {
@@ -682,11 +635,7 @@ describe('backend permissions', () => {
     expect((await request(`/files/download?${wrongFile}`)).status).toBe(401);
 
     await writeFile(join(tempDir, 'storage', groupId, 'linked-media.jpg'), 'media content');
-    const mediaTokenResponse = await request(
-      `/gallery/photo/${linkedMediaId}/viewer-token`,
-      owner.accessToken,
-      'POST'
-    );
+    const mediaTokenResponse = await request(`/gallery/photo/${linkedMediaId}/viewer-token`, owner.accessToken, 'POST');
     expect(mediaTokenResponse.status).toBe(201);
     const { token: mediaToken } = (await mediaTokenResponse.json()) as { token: string };
     const media = await request(`/gallery/photo/${linkedMediaId}/file?viewerToken=${mediaToken}`);
@@ -733,9 +682,7 @@ describe('backend permissions', () => {
     try {
       const publicState = await request('/server/state');
       expect(publicState.status).toBe(200);
-      const stateBody = (await publicState.json()) as Record<string, unknown>;
-      expect(stateBody).toEqual({ disabled: true, serverName: 'Test SpaceSilo' });
-      expect(Object.keys(stateBody)).toEqual(['disabled', 'serverName']);
+      expect(await publicState.json()).toEqual({ disabled: true, serverName: 'Test SpaceSilo' });
 
       for (const account of [serverAdmin, reader]) {
         const blocked = await request('/users/me', account.accessToken);
@@ -763,9 +710,9 @@ describe('backend permissions', () => {
       expect(await readFile(join(tempDir, 'files', groupId, fileUri), 'utf8')).toBe('available content');
 
       for (const account of [serverAdmin, reader]) {
-        await expect(
-          authService.login({ email: account.user.email, password: 'test-password' })
-        ).rejects.toMatchObject({ status: 503, response: { message: 'api.server.disabled' } });
+        await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject(
+          { status: 503, response: { message: 'api.server.disabled' } }
+        );
         await expect(authService.refresh({ refreshToken: account.refreshToken })).rejects.toMatchObject({
           status: 503,
           response: { message: 'api.server.disabled' },
@@ -799,45 +746,28 @@ describe('backend permissions', () => {
     await rm(join(tempDir, 'files', groupId, fileUri), { force: true });
   });
 
-  it('lets editors create notes but rejects readers and outsiders', async () => {
-    const body = { groupId: 'shared-group', content: 'Editor note' };
-    expect((await request('/notes', editor.accessToken, 'POST', body)).status).toBe(201);
-    expect((await request('/notes', reader.accessToken, 'POST', body)).status).toBe(403);
-    expect((await request('/notes', outsider.accessToken, 'POST', body)).status).toBe(403);
-  });
-
   it('applies read, edit, admin, and owner levels to notes', async () => {
-    expect((await request(`/notes/${noteId}`, reader.accessToken)).status).toBe(200);
+    const createNote = (account: Account, content: string) =>
+      request('/notes', account.accessToken, 'POST', { groupId: 'shared-group', content });
+    const updateNote = (account: Account, id: string, updatedAt: string) =>
+      request(`/notes/${id}`, account.accessToken, 'PATCH', { content: 'Updated', updatedAt });
 
-    const editorNote = await request('/notes', editor.accessToken, 'POST', {
-      groupId: 'shared-group',
-      content: 'Editor matrix note',
-    });
+    await expectStatus(200, request(`/notes/${noteId}`, reader.accessToken));
+    await expectStatus(401, request(`/notes/${noteId}`, outsider.accessToken));
+    await expectStatus(403, updateNote(reader, noteId, noteUpdatedAt));
+    await expectStatus(200, updateNote(editor, noteId, noteUpdatedAt));
+    for (const account of [reader, outsider]) {
+      await expectStatus(403, createNote(account, 'Unauthorized note'));
+    }
+
+    const editorNote = await createNote(editor, 'Editor matrix note');
     expect(editorNote.status).toBe(201);
-    const editorNoteBody = (await editorNote.json()) as { id: string; updatedAt: string };
-    expect(
-      (
-        await request(`/notes/${editorNoteBody.id}`, editor.accessToken, 'PATCH', {
-          content: 'Updated',
-          updatedAt: editorNoteBody.updatedAt,
-        })
-      ).status
-    ).toBe(200);
-    const editorNoteId = editorNoteBody.id;
-    expect((await request(`/notes/${editorNoteId}`, editor.accessToken, 'DELETE')).status).toBe(403);
-    expect((await request(`/notes/${editorNoteId}`, groupAdmin.accessToken, 'DELETE')).status).toBe(200);
-
-    const adminNote = await request('/notes', groupAdmin.accessToken, 'POST', {
-      groupId: 'shared-group',
-      content: 'Admin matrix note',
-    });
-    expect(adminNote.status).toBe(201);
-
-    const ownerNote = await request('/notes', owner.accessToken, 'POST', {
-      groupId: 'shared-group',
-      content: 'Owner matrix note',
-    });
-    expect(ownerNote.status).toBe(201);
+    const { id, updatedAt } = (await editorNote.json()) as { id: string; updatedAt: string };
+    await expectStatus(200, updateNote(editor, id, updatedAt));
+    await expectStatus(403, request(`/notes/${id}`, editor.accessToken, 'DELETE'));
+    await expectStatus(200, request(`/notes/${id}`, groupAdmin.accessToken, 'DELETE'));
+    await expectStatus(201, createNote(groupAdmin, 'Admin matrix note'));
+    await expectStatus(201, createNote(owner, 'Owner matrix note'));
   });
 
   it('stores note pins and colors and rejects stale writes', async () => {
@@ -930,123 +860,38 @@ describe('backend permissions', () => {
   });
 
   it('supports album trash actions, recursive deletion, and restore fallback', async () => {
-    const moveParent = await prisma!.album.create({
-      data: {
-        name: 'SPA-30 move parent',
-        capturedAt: new Date('2024-01-01T00:00:00.000Z'),
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-      },
-    });
-    const moveTarget = await prisma!.album.create({
-      data: {
-        name: 'SPA-30 move target',
-        capturedAt: new Date('2024-06-15T00:00:00.000Z'),
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-        parentId: moveParent.id,
-      },
-    });
-    const moveChild = await prisma!.album.create({
-      data: {
-        name: 'SPA-30 move child',
-        capturedAt: new Date('2024-05-15T00:00:00.000Z'),
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-        parentId: moveTarget.id,
-      },
-    });
-    const recursiveGrandparent = await prisma!.album.create({
-      data: {
-        name: 'SPA-30 recursive grandparent',
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-      },
-    });
-    const recursiveRoot = await prisma!.album.create({
-      data: {
-        name: 'SPA-30 recursive root',
-        capturedAt: new Date('2024-04-30T00:00:00.000Z'),
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-        parentId: recursiveGrandparent.id,
-      },
-    });
-    const recursiveDescendant = await prisma!.album.create({
-      data: {
-        name: 'SPA-30 recursive descendant',
-        capturedAt: new Date('2024-04-15T00:00:00.000Z'),
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-        parentId: recursiveRoot.id,
-      },
-    });
+    async function createAlbumWithPhoto(name: string, stemKey: string, parentId: string, capturedAt: string) {
+      const album = await createAlbum(name, { parentId, capturedAt });
+      const media = await createGalleryMedia(stemKey, { capturedAt, albums: { connect: { id: album.id } } });
+      return { album, media };
+    }
 
-    const [moveTargetMedia, moveChildMedia, recursiveRootMedia, recursiveDescendantMedia] = await Promise.all([
-      prisma!.media.create({
-        data: {
-          url: '',
-          path: 'shared-group/spa30-move-target.jpg',
-          hash: 'spa30-move-target-hash',
-          stemKey: 'spa30-move-target',
-          capturedAt: new Date('2024-06-15T00:00:00.000Z'),
-          ownerId: owner.user.id,
-          groupId: 'shared-group',
-        },
-      }),
-      prisma!.media.create({
-        data: {
-          url: '',
-          path: 'shared-group/spa30-move-child.jpg',
-          hash: 'spa30-move-child-hash',
-          stemKey: 'spa30-move-child',
-          capturedAt: new Date('2024-05-15T00:00:00.000Z'),
-          ownerId: owner.user.id,
-          groupId: 'shared-group',
-        },
-      }),
-      prisma!.media.create({
-        data: {
-          url: '',
-          path: 'shared-group/spa30-recursive-root.jpg',
-          hash: 'spa30-recursive-root-hash',
-          stemKey: 'spa30-recursive-root',
-          capturedAt: new Date('2024-04-30T00:00:00.000Z'),
-          ownerId: owner.user.id,
-          groupId: 'shared-group',
-        },
-      }),
-      prisma!.media.create({
-        data: {
-          url: '',
-          path: 'shared-group/spa30-recursive-descendant.jpg',
-          hash: 'spa30-recursive-descendant-hash',
-          stemKey: 'spa30-recursive-descendant',
-          capturedAt: new Date('2024-04-15T00:00:00.000Z'),
-          ownerId: owner.user.id,
-          groupId: 'shared-group',
-        },
-      }),
-    ]);
-
-    await Promise.all([
-      prisma!.album.update({
-        where: { id: moveTarget.id },
-        data: { media: { connect: { id: moveTargetMedia.id } } },
-      }),
-      prisma!.album.update({
-        where: { id: moveChild.id },
-        data: { media: { connect: { id: moveChildMedia.id } } },
-      }),
-      prisma!.album.update({
-        where: { id: recursiveRoot.id },
-        data: { media: { connect: { id: recursiveRootMedia.id } } },
-      }),
-      prisma!.album.update({
-        where: { id: recursiveDescendant.id },
-        data: { media: { connect: { id: recursiveDescendantMedia.id } } },
-      }),
-    ]);
+    const moveParent = await createAlbum('SPA-30 move parent', { capturedAt: '2024-01-01T00:00:00.000Z' });
+    const { album: moveTarget, media: moveTargetMedia } = await createAlbumWithPhoto(
+      'SPA-30 move target',
+      'spa30-move-target',
+      moveParent.id,
+      '2024-06-15T00:00:00.000Z'
+    );
+    const { album: moveChild, media: moveChildMedia } = await createAlbumWithPhoto(
+      'SPA-30 move child',
+      'spa30-move-child',
+      moveTarget.id,
+      '2024-05-15T00:00:00.000Z'
+    );
+    const recursiveGrandparent = await createAlbum('SPA-30 recursive grandparent');
+    const { album: recursiveRoot, media: recursiveRootMedia } = await createAlbumWithPhoto(
+      'SPA-30 recursive root',
+      'spa30-recursive-root',
+      recursiveGrandparent.id,
+      '2024-04-30T00:00:00.000Z'
+    );
+    const { album: recursiveDescendant, media: recursiveDescendantMedia } = await createAlbumWithPhoto(
+      'SPA-30 recursive descendant',
+      'spa30-recursive-descendant',
+      recursiveRoot.id,
+      '2024-04-15T00:00:00.000Z'
+    );
 
     const albumIds = [
       moveParent.id,
@@ -1056,12 +901,7 @@ describe('backend permissions', () => {
       recursiveRoot.id,
       recursiveDescendant.id,
     ];
-    const mediaIds = [
-      moveTargetMedia.id,
-      moveChildMedia.id,
-      recursiveRootMedia.id,
-      recursiveDescendantMedia.id,
-    ];
+    const mediaIds = [moveTargetMedia.id, moveChildMedia.id, recursiveRootMedia.id, recursiveDescendantMedia.id];
 
     try {
       expect(
@@ -1091,12 +931,8 @@ describe('backend permissions', () => {
       expect(activeMoveChild.deletedAt).toBeNull();
       expect(activeMoveChild.parentId).toBe(moveParent.id);
 
-      expect(
-        (await prisma!.media.findUniqueOrThrow({ where: { id: moveTargetMedia.id } })).deletedAt
-      ).toBeNull();
-      expect(
-        (await prisma!.media.findUniqueOrThrow({ where: { id: moveChildMedia.id } })).deletedAt
-      ).toBeNull();
+      expect((await prisma!.media.findUniqueOrThrow({ where: { id: moveTargetMedia.id } })).deletedAt).toBeNull();
+      expect((await prisma!.media.findUniqueOrThrow({ where: { id: moveChildMedia.id } })).deletedAt).toBeNull();
 
       const recomputedMoveParent = await prisma!.album.findUniqueOrThrow({ where: { id: moveParent.id } });
       expect(recomputedMoveParent.capturedAt).toEqual(new Date('2024-05-15T00:00:00.000Z'));
@@ -1121,9 +957,7 @@ describe('backend permissions', () => {
       expect(trashedRecursiveDescendant.deletedAt).toBeInstanceOf(Date);
       expect(trashedRecursiveRoot.media).toEqual([]);
       expect(trashedRecursiveDescendant.media).toEqual([]);
-      expect(
-        (await prisma!.media.findUniqueOrThrow({ where: { id: recursiveRootMedia.id } })).deletedAt
-      ).toBeNull();
+      expect((await prisma!.media.findUniqueOrThrow({ where: { id: recursiveRootMedia.id } })).deletedAt).toBeNull();
       expect(
         (await prisma!.media.findUniqueOrThrow({ where: { id: recursiveDescendantMedia.id } })).deletedAt
       ).toBeNull();
@@ -1131,9 +965,7 @@ describe('backend permissions', () => {
       const trashResponse = await request('/gallery/album?trash=true', reader.accessToken);
       expect(trashResponse.status).toBe(200);
       const trashIds = ((await trashResponse.json()) as { id: string }[]).map((album) => album.id);
-      expect(trashIds).toEqual(
-        expect.arrayContaining([moveTarget.id, recursiveRoot.id, recursiveDescendant.id])
-      );
+      expect(trashIds).toEqual(expect.arrayContaining([moveTarget.id, recursiveRoot.id, recursiveDescendant.id]));
       expect(trashIds).not.toContain(moveParent.id);
       expect(trashIds).not.toContain(moveChild.id);
       expect(trashIds).not.toContain(recursiveGrandparent.id);
@@ -1146,19 +978,13 @@ describe('backend permissions', () => {
       expect(activeIds).not.toContain(recursiveDescendant.id);
       expect(activeIds).toContain(moveChild.id);
 
-      expect(
-        (
-          await request(`/gallery/album/${moveTarget.id}/restore`, editor.accessToken, 'PATCH')
-        ).status
-      ).toBe(200);
+      expect((await request(`/gallery/album/${moveTarget.id}/restore`, editor.accessToken, 'PATCH')).status).toBe(200);
       const restoredMoveTarget = await prisma!.album.findUniqueOrThrow({ where: { id: moveTarget.id } });
       expect(restoredMoveTarget.deletedAt).toBeNull();
       expect(restoredMoveTarget.parentId).toBe(moveParent.id);
 
       expect(
-        (
-          await request(`/gallery/album/${recursiveDescendant.id}/restore`, editor.accessToken, 'PATCH')
-        ).status
+        (await request(`/gallery/album/${recursiveDescendant.id}/restore`, editor.accessToken, 'PATCH')).status
       ).toBe(200);
       const restoredRecursiveDescendant = await prisma!.album.findUniqueOrThrow({
         where: { id: recursiveDescendant.id },
@@ -1166,11 +992,9 @@ describe('backend permissions', () => {
       expect(restoredRecursiveDescendant.deletedAt).toBeNull();
       expect(restoredRecursiveDescendant.parentId).toBe(recursiveGrandparent.id);
 
-      expect(
-        (
-          await request(`/gallery/album/${recursiveRoot.id}/restore`, editor.accessToken, 'PATCH')
-        ).status
-      ).toBe(200);
+      expect((await request(`/gallery/album/${recursiveRoot.id}/restore`, editor.accessToken, 'PATCH')).status).toBe(
+        200
+      );
       const restoredRecursiveRoot = await prisma!.album.findUniqueOrThrow({ where: { id: recursiveRoot.id } });
       expect(restoredRecursiveRoot.deletedAt).toBeNull();
       expect(restoredRecursiveRoot.parentId).toBe(recursiveGrandparent.id);
@@ -1331,121 +1155,36 @@ describe('backend permissions', () => {
         },
       },
     });
-    const firstParent = await prisma!.album.create({
-      data: {
-        name: 'SPA-91 first parent',
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-      },
-    });
-    const secondParent = await prisma!.album.create({
-      data: {
-        name: 'SPA-91 second parent',
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-      },
-    });
-    const targetAlbum = await prisma!.album.create({
-      data: {
-        name: 'SPA-91 target',
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-      },
-    });
-    const descendant = await prisma!.album.create({
-      data: {
-        name: 'SPA-91 descendant',
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-        parentId: targetAlbum.id,
-      },
-    });
-    const crossGroupParent = await prisma!.album.create({
-      data: {
-        name: 'SPA-91 cross parent',
-        ownerId: owner.user.id,
-        groupId: crossGroup.id,
-      },
-    });
-    const preservedMedia = await prisma!.media.create({
-      data: {
-        url: '',
-        path: 'shared-group/spa91-preserved.jpg',
-        hash: 'spa91-preserved-hash',
-        stemKey: 'spa91-preserved',
-        capturedAt: new Date('2025-01-15T12:00:00.000Z'),
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-        albums: { connect: { id: targetAlbum.id } },
-      },
+    const firstParent = await createAlbum('SPA-91 first parent');
+    const secondParent = await createAlbum('SPA-91 second parent');
+    const targetAlbum = await createAlbum('SPA-91 target');
+    const descendant = await createAlbum('SPA-91 descendant', { parentId: targetAlbum.id });
+    const crossGroupParent = await createAlbum('SPA-91 cross parent', { groupId: crossGroup.id });
+    const preservedMedia = await createGalleryMedia('spa91-preserved', {
+      capturedAt: '2025-01-15T12:00:00.000Z',
+      albums: { connect: { id: targetAlbum.id } },
     });
     const albumIds = [firstParent.id, secondParent.id, targetAlbum.id, descendant.id, crossGroupParent.id];
+    const moveAlbum = (parentId: string, account = editor) =>
+      request(`/gallery/album/${targetAlbum.id}`, account.accessToken, 'PATCH', { parentId });
+    const getTarget = () => prisma!.album.findUniqueOrThrow({ where: { id: targetAlbum.id } });
 
     try {
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}`, reader.accessToken, 'PATCH', {
-            parentId: firstParent.id,
-          })
-        ).status
-      ).toBe(403);
+      await expectStatus(403, moveAlbum(firstParent.id, reader));
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        await expectStatus(200, moveAlbum(firstParent.id));
+        expect((await getTarget()).parentId).toBe(firstParent.id);
+      }
+      for (const unsafeParent of [targetAlbum, descendant, crossGroupParent]) {
+        await expectStatus(400, moveAlbum(unsafeParent.id));
+      }
+      await expectStatus(200, moveAlbum(secondParent.id));
+      expect((await getTarget()).parentId).toBe(secondParent.id);
 
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
-            parentId: firstParent.id,
-          })
-        ).status
-      ).toBe(200);
-      expect((await prisma!.album.findUniqueOrThrow({ where: { id: targetAlbum.id } })).parentId).toBe(firstParent.id);
-
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
-            parentId: firstParent.id,
-          })
-        ).status
-      ).toBe(200);
-      expect((await prisma!.album.findUniqueOrThrow({ where: { id: targetAlbum.id } })).parentId).toBe(firstParent.id);
-
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
-            parentId: targetAlbum.id,
-          })
-        ).status
-      ).toBe(400);
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
-            parentId: descendant.id,
-          })
-        ).status
-      ).toBe(400);
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
-            parentId: crossGroupParent.id,
-          })
-        ).status
-      ).toBe(400);
-
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'PATCH', {
-            parentId: secondParent.id,
-          })
-        ).status
-      ).toBe(200);
-      expect((await prisma!.album.findUniqueOrThrow({ where: { id: targetAlbum.id } })).parentId).toBe(secondParent.id);
-
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'DELETE', {
-            childAction: 'move-to-parent',
-          })
-        ).status
-      ).toBe(200);
+      await expectStatus(
+        200,
+        request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'DELETE', { childAction: 'move-to-parent' })
+      );
 
       const trashedTarget = await prisma!.album.findUniqueOrThrow({
         where: { id: targetAlbum.id },
@@ -1487,40 +1226,13 @@ describe('backend permissions', () => {
         },
       },
     });
-    const activeAlbum = await prisma!.album.create({
-      data: {
-        name: 'SPA-91 active album',
-        ownerId: owner.user.id,
-        groupId: group.id,
-      },
-    });
-    const trashedParent = await prisma!.album.create({
-      data: {
-        name: 'SPA-91 trashed parent',
-        ownerId: owner.user.id,
-        groupId: group.id,
-        deletedAt: new Date('2025-01-02T00:00:00.000Z'),
-      },
-    });
-    const trashedChild = await prisma!.album.create({
-      data: {
-        name: 'SPA-91 trashed child',
-        ownerId: owner.user.id,
-        groupId: group.id,
-        parentId: trashedParent.id,
-        deletedAt: new Date('2025-01-02T00:00:00.000Z'),
-      },
-    });
-    const preservedMedia = await prisma!.media.create({
-      data: {
-        url: '',
-        path: `${group.id}/spa91-purge-preserved.jpg`,
-        hash: 'spa91-purge-preserved-hash',
-        stemKey: 'spa91-purge-preserved',
-        ownerId: owner.user.id,
-        groupId: group.id,
-        albums: { connect: { id: trashedChild.id } },
-      },
+    const activeAlbum = await createAlbum('SPA-91 active album', { groupId: group.id });
+    const trash = { groupId: group.id, deletedAt: '2025-01-02T00:00:00.000Z' };
+    const trashedParent = await createAlbum('SPA-91 trashed parent', trash);
+    const trashedChild = await createAlbum('SPA-91 trashed child', { ...trash, parentId: trashedParent.id });
+    const preservedMedia = await createGalleryMedia('spa91-purge-preserved', {
+      groupId: group.id,
+      albums: { connect: { id: trashedChild.id } },
     });
 
     try {
@@ -1594,55 +1306,23 @@ describe('backend permissions', () => {
       },
       include: { files: { select: { id: true } } },
     });
-    const retainedPhoto = await prisma!.media.create({
-      data: {
-        url: '',
-        path: 'shared-group/spa89-retained.jpg',
-        thumbnailPath: 'shared-group/spa89-retained.jpg',
-        hash: 'spa89-retained-hash',
-        stemKey: 'spa89-retained',
-        capturedAt: olderDate,
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-      },
+    const retainedPhoto = await createGalleryMedia('spa89-retained', {
+      thumbnailPath: 'shared-group/spa89-retained.jpg',
+      capturedAt: olderDate,
     });
-    const personalPhoto = await prisma!.media.create({
-      data: {
-        url: '',
-        path: `${personalGroup.id}/spa89-private.jpg`,
-        hash: 'spa89-private-hash',
-        stemKey: 'spa89-private',
-        capturedAt: olderDate,
-        ownerId: owner.user.id,
-        groupId: personalGroup.id,
-      },
+    const personalPhoto = await createGalleryMedia('spa89-private', {
+      capturedAt: olderDate,
+      groupId: personalGroup.id,
     });
-    const parentAlbum = await prisma!.album.create({
-      data: {
-        name: 'SPA-89 parent',
-        capturedAt: newestDate,
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-      },
+    const parentAlbum = await createAlbum('SPA-89 parent', { capturedAt: newestDate });
+    const targetAlbum = await createAlbum('SPA-89 target', {
+      capturedAt: newestDate,
+      parentId: parentAlbum.id,
+      media: { connect: [{ id: removedPhoto.id }, { id: retainedPhoto.id }] },
     });
-    const targetAlbum = await prisma!.album.create({
-      data: {
-        name: 'SPA-89 target',
-        capturedAt: newestDate,
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-        parentId: parentAlbum.id,
-        media: { connect: [{ id: removedPhoto.id }, { id: retainedPhoto.id }] },
-      },
-    });
-    const otherAlbum = await prisma!.album.create({
-      data: {
-        name: 'SPA-89 other membership',
-        capturedAt: newestDate,
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-        media: { connect: { id: removedPhoto.id } },
-      },
+    const otherAlbum = await createAlbum('SPA-89 other membership', {
+      capturedAt: newestDate,
+      media: { connect: { id: removedPhoto.id } },
     });
 
     try {
@@ -1741,9 +1421,7 @@ describe('backend permissions', () => {
       expect(updatedParent.capturedAt?.toISOString()).toBe(olderDate.toISOString());
       expect(preservedOtherAlbum.media).toEqual([{ id: removedPhoto.id }]);
       expect(preservedPhoto.deletedAt).toBeNull();
-      expect(preservedPhoto.files.map(({ id }) => id).sort()).toEqual(
-        removedPhoto.files.map(({ id }) => id).sort()
-      );
+      expect(preservedPhoto.files.map(({ id }) => id).sort()).toEqual(removedPhoto.files.map(({ id }) => id).sort());
 
       const galleryResponse = await request(
         `/gallery?parentAlbumId=${parentAlbum.id}&viewMode=albums-only`,
@@ -2327,25 +2005,6 @@ describe('backend permissions', () => {
     expect((await request('/notes', editor.accessToken)).status).toBe(200);
   });
 
-  it("allows readers to view notes but not change another user's note", async () => {
-    expect((await request(`/notes/${noteId}`, reader.accessToken)).status).toBe(200);
-    expect(
-      (
-        await request(`/notes/${noteId}`, reader.accessToken, 'PATCH', {
-          content: 'Changed',
-          updatedAt: noteUpdatedAt,
-        })
-      ).status
-    ).toBe(403);
-    expect((await request(`/notes/${noteId}`, outsider.accessToken)).status).toBe(401);
-    const edited = await request(`/notes/${noteId}`, editor.accessToken, 'PATCH', {
-      content: 'Edited',
-      updatedAt: noteUpdatedAt,
-    });
-    expect(edited.status).toBe(200);
-    noteUpdatedAt = ((await edited.json()) as { updatedAt: string }).updatedAt;
-  });
-
   it('rejects traversal, absolute paths, and invalid group IDs across file operations', async () => {
     if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
@@ -2566,7 +2225,7 @@ describe('backend permissions', () => {
   });
 
   it('round-trips relative paths through folder, upload, list, search, info, download, move, copy, and remove', async () => {
-    if (!tempDir || !app) throw new Error('Test app or temporary storage was not initialized');
+    if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
     const folder = await request('/files/folder', owner.accessToken, 'POST', { groupId, newPath: '', name: 'work' });
     expect(folder.status).toBe(201);
@@ -2589,12 +2248,9 @@ describe('backend permissions', () => {
     expect(uploaded.status).toBe(201);
     expect(await uploaded.json()).toMatchObject({ filePath: 'work/safe.txt' });
 
-    const { FilesService }: typeof import('../src/services/files.service') = await import(
-      join(buildDir, 'services/files.service.js')
-    );
     const directSource = join(tempDir, 'direct-upload.txt');
     await writeFile(directSource, 'direct');
-    const directUpload = await app.get(FilesService).createFile(
+    const directUpload = await filesService.createFile(
       { groupId, newPath: 'work', name: 'direct.txt' },
       {
         fieldname: 'file',
@@ -2781,37 +2437,20 @@ describe('backend permissions', () => {
     expect((await request(`/notes/${id}`, formerEditor.accessToken, 'DELETE')).status).toBe(403);
   });
 
-  it('rejects user listing for an ordinary user', async () => {
-    expect((await request('/users', reader.accessToken)).status).toBe(403);
-  });
-
-  it('rejects user creation by an ordinary user', async () => {
-    expect(
-      (
-        await request('/users', reader.accessToken, 'POST', {
-          email: 'unexpected@example.test',
-          password: 'test-password',
-          groupId: 'unexpected',
-        })
-      ).status
-    ).toBe(403);
-  });
-
-  it('rejects user deletion by an ordinary user', async () => {
+  it('rejects user creation and deletion by an ordinary user', async () => {
     if (!prisma) throw new Error('Prisma was not initialized');
+    await expectStatus(
+      403,
+      request('/users', reader.accessToken, 'POST', {
+        email: 'unexpected@example.test',
+        password: 'test-password',
+        groupId: 'unexpected',
+      })
+    );
     const user = await prisma.user.create({ data: { email: 'deletable@example.test', password: 'test-password' } });
-    expect(
-      (
-        await request(`/users/${user.id}`, reader.accessToken, 'DELETE', {
-          personalGroupAction: 'transfer',
-        })
-      ).status
-    ).toBe(403);
-  });
-
-  it('rejects role escalation by an ordinary user', async () => {
-    expect((await request(`/users/${reader.user.id}`, reader.accessToken, 'PATCH', { role: 'admin' })).status).toBe(
-      403
+    await expectStatus(
+      403,
+      request(`/users/${user.id}`, reader.accessToken, 'DELETE', { personalGroupAction: 'transfer' })
     );
   });
 
@@ -2870,6 +2509,7 @@ describe('backend permissions', () => {
   });
 
   it('restricts user listing and user detail lookups while keeping search minimal', async () => {
+    await expectStatus(403, request('/users', reader.accessToken));
     const adminListRes = await request('/users', serverAdmin.accessToken);
     expect(adminListRes.status).toBe(200);
     const listedUsers = (await adminListRes.json()) as Record<string, unknown>[];
@@ -2906,6 +2546,7 @@ describe('backend permissions', () => {
     expect(selfUpdated).toMatchObject({ id: reader.user.id, name: 'Reader Self Name', settings: { theme: 'dark' } });
     expect(selfUpdated).not.toHaveProperty('password');
 
+    await expectStatus(403, request(`/users/${reader.user.id}`, reader.accessToken, 'PATCH', { role: 'admin' }));
     expect((await request(`/users/${editor.user.id}`, reader.accessToken, 'PATCH', { name: 'Tampered' })).status).toBe(
       403
     );

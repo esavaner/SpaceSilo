@@ -1,24 +1,16 @@
-import 'reflect-metadata';
-import { type INestApplication } from '@nestjs/common';
-import { NestFactory } from '@nestjs/core';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
-import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { TokenPayload } from '@repo/shared/server';
+import { createHash } from 'node:crypto';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, parse } from 'node:path';
+import sharp from 'sharp';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { coreFixture, importBuilt } from './core-fixture';
 
-const testDir = dirname(fileURLToPath(import.meta.url));
-const sharedDir = resolve(testDir, '../../shared');
-const buildDir = resolve(testDir, '../build');
-
-let container: StartedPostgreSqlContainer | undefined;
-let app: INestApplication | undefined;
-let prisma: import('../src/common/prisma.service').PrismaService | undefined;
-let albumService: import('../src/services/album.service').AlbumService | undefined;
-let tempDir: string | undefined;
+const startCore = coreFixture();
+let prisma: import('../src/common/prisma.service').PrismaService;
+let albumService: import('../src/services/album.service').AlbumService;
+let mediaService: import('../src/services/media.service').MediaService;
+let tempDir: string;
 let user: TokenPayload;
 let groupId: string;
 
@@ -44,7 +36,7 @@ async function createMedia({
   mediaCounter += 1;
   const name = `photo-${mediaCounter}`;
 
-  return prisma!.media.create({
+  return prisma.media.create({
     data: {
       ...(id ? { id } : {}),
       url: `/api/gallery/photo/${name}`,
@@ -64,7 +56,7 @@ async function createMedia({
 }
 
 async function createAlbum({ name, parentId, deletedAt }: { name: string; parentId?: string; deletedAt?: string }) {
-  return prisma!.album.create({
+  return prisma.album.create({
     data: {
       name,
       ownerId: user.sub,
@@ -77,101 +69,88 @@ async function createAlbum({ name, parentId, deletedAt }: { name: string; parent
 }
 
 async function findCovers(parentId: string | null) {
-  const albums = await albumService!.findGalleryAlbums({ user, parentId, take: 50 });
+  const albums = await albumService.findGalleryAlbums({ user, parentId, take: 50 });
   return new Map(
     albums.map((album) => {
-      const item = albumService!.toGalleryItemResponse(album);
+      const item = albumService.toGalleryItemResponse(album);
       return [item.id, item.thumbnailPath];
     })
   );
 }
 
-beforeAll(async () => {
-  tempDir = await mkdtemp(join(tmpdir(), 'spacesilo-album-cover-'));
-
-  container = await new PostgreSqlContainer('postgres:16')
-    .withDatabase('spacesilo_album_cover_test')
-    .withUsername('test')
-    .withPassword('test')
-    .start();
-  vi.stubEnv('DATABASE_URL', container.getConnectionUri());
-  vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
-  vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
-  vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
-  vi.stubEnv('JWT_SECRET', 'test-jwt-secret-that-is-at-least-32-chars');
-
-  execFileSync(process.execPath, [join(sharedDir, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
-    cwd: sharedDir,
-    env: process.env,
-    stdio: 'inherit',
+async function indexFile(originalName: string, content: Buffer) {
+  const stemKey = parse(originalName).name;
+  const filePath = join(tempDir, 'storage', groupId, originalName);
+  await mkdir(dirname(filePath), { recursive: true });
+  await writeFile(filePath, content);
+  const indexed = await mediaService.indexScannedFile({
+    ownerId: user.sub,
+    groupId,
+    filePath,
+    originalName,
+    stemKey,
+    hash: createHash('sha256').update(content).digest('hex'),
+    size: content.length,
+    modifiedAt: new Date(),
   });
+  expect(indexed).toHaveProperty('duplicate', false);
+  const media = await prisma.media.findUniqueOrThrow({
+    where: { groupId_stemKey: { groupId, stemKey } },
+    include: { group: { select: { id: true, name: true } }, files: true, _count: { select: { files: true } } },
+  });
+  return { media, filePath };
+}
 
-  const { AppModule }: typeof import('../src/app.module') = await import(join(buildDir, 'app.module.js'));
-  const { PrismaService }: typeof import('../src/common/prisma.service') = await import(
-    join(buildDir, 'common/prisma.service.js')
+function derivativePath(kind: 'thumbnails' | 'previews', capturedAt: Date, hash: string) {
+  return join(
+    tempDir,
+    'appdata',
+    kind,
+    groupId,
+    String(capturedAt.getUTCFullYear()),
+    String(capturedAt.getUTCMonth() + 1).padStart(2, '0'),
+    `${hash.slice(0, 16)}.jpg`
   );
-  const { AlbumService }: typeof import('../src/services/album.service') = await import(
-    join(buildDir, 'services/album.service.js')
-  );
-  app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-  await app.init();
-  prisma = app.get(PrismaService);
+}
+
+beforeAll(async () => {
+  const fixture = await startCore();
+  ({ prisma, tempDir } = fixture);
+  const { app } = fixture;
+  const { AlbumService } = await importBuilt<typeof import('../src/services/album.service')>('services/album.service');
+  const { MediaService } = await importBuilt<typeof import('../src/services/media.service')>('services/media.service');
   albumService = app.get(AlbumService);
+  mediaService = app.get(MediaService);
 
-  const owner = await prisma!.user.create({
+  const owner = await prisma.user.create({
     data: { email: 'cover-owner@example.test', name: 'Cover Owner', password: 'irrelevant-hash', role: 'owner' },
     select: { id: true, email: true, role: true },
   });
   user = { sub: owner.id, email: owner.email, role: owner.role, sid: 'test-session', typ: 'access' };
 
-  const group = await prisma!.group.create({
-    data: { name: 'Cover group', ownerId: owner.id, personal: true },
+  const group = await prisma.group.create({
+    data: { name: 'Gallery group', ownerId: owner.id, personal: true },
     select: { id: true },
   });
   groupId = group.id;
 }, 180_000);
 
-afterAll(async () => {
-  try {
-    await app?.close();
-    await prisma?.$disconnect();
-  } finally {
-    try {
-      await container?.stop();
-    } finally {
-      if (tempDir) {
-        await rm(tempDir, { recursive: true, force: true });
-      }
-    }
-  }
-});
-
 describe('automatic album covers', () => {
-  it('uses the newest eligible direct photo and skips ineligible newer photos', async () => {
+  it('prefers the newest eligible direct photo over newer ineligible and descendant photos', async () => {
     const album = await createAlbum({ name: 'direct' });
-    const older = await createMedia({ albumIds: [album.id], capturedAt: '2024-01-01T00:00:00Z' });
+    const child = await createAlbum({ name: 'newer-child', parentId: album.id });
+    await createMedia({ albumIds: [album.id], capturedAt: '2024-01-01T00:00:00Z' });
     const newest = await createMedia({ albumIds: [album.id], capturedAt: '2024-06-01T00:00:00Z' });
-    // Newer but ineligible photos must not block the cover: no thumbnail, or trashed.
     await createMedia({ albumIds: [album.id], capturedAt: '2024-12-01T00:00:00Z', thumbnail: false });
     await createMedia({
       albumIds: [album.id],
       capturedAt: '2024-12-02T00:00:00Z',
       deletedAt: '2025-01-01T00:00:00Z',
     });
-
-    const covers = await findCovers(null);
-    expect(covers.get(album.id)).toBe(coverThumbnailPath(newest.id));
-    expect(covers.get(album.id)).not.toBe(coverThumbnailPath(older.id));
-  });
-
-  it('keeps the direct cover even when a descendant album has a newer photo', async () => {
-    const album = await createAlbum({ name: 'direct-beats-descendant' });
-    const child = await createAlbum({ name: 'newer-child', parentId: album.id });
-    const direct = await createMedia({ albumIds: [album.id], capturedAt: '2024-01-01T00:00:00Z' });
     await createMedia({ albumIds: [child.id], capturedAt: '2025-01-01T00:00:00Z' });
 
     const covers = await findCovers(null);
-    expect(covers.get(album.id)).toBe(coverThumbnailPath(direct.id));
+    expect(covers.get(album.id)).toBe(coverThumbnailPath(newest.id));
   });
 
   it('falls back to the newest eligible photo in active descendants, ignoring trashed branches', async () => {
@@ -184,7 +163,7 @@ describe('automatic album covers', () => {
       deletedAt: '2025-01-01T00:00:00Z',
     });
 
-    const olderGrandchildPhoto = await createMedia({
+    await createMedia({
       albumIds: [grandchild.id],
       capturedAt: '2024-03-01T00:00:00Z',
     });
@@ -198,7 +177,6 @@ describe('automatic album covers', () => {
 
     const rootCovers = await findCovers(null);
     expect(rootCovers.get(parent.id)).toBe(coverThumbnailPath(newestGrandchildPhoto.id));
-    expect(rootCovers.get(parent.id)).not.toBe(coverThumbnailPath(olderGrandchildPhoto.id));
 
     const childCovers = await findCovers(parent.id);
     expect(childCovers.get(child.id)).toBe(coverThumbnailPath(newestGrandchildPhoto.id));
@@ -225,5 +203,41 @@ describe('automatic album covers', () => {
     const covers = await findCovers(null);
     expect(covers.has(album.id)).toBe(true);
     expect(covers.get(album.id)).toBeUndefined();
+  });
+});
+
+describe('media derivative indexing', () => {
+  it('keeps a video displayable when ffmpeg cannot produce derivatives', async () => {
+    const { media } = await indexFile('clip.mp4', Buffer.from('not a real video'));
+
+    expect(media.thumbnailPath).toBeNull();
+    expect(media.metadata).toMatchObject({ mediaType: 'video' });
+    expect(media.files[0]).toMatchObject({ displayable: true });
+    expect(mediaService.toGalleryImageResponse(media).displayable).toBe(true);
+    await expect(access(derivativePath('previews', media.capturedAt, media.hash))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
+    expect(
+      mediaService.toGalleryImageResponse({
+        ...media,
+        metadata: { mediaType: 'video', duration: 8.5, width: 1920, height: 1080 },
+      })
+    ).toMatchObject({ displayable: true, duration: 8.5 });
+  });
+
+  it('generates displayable derivatives for HEIF-family content supported by Sharp', async () => {
+    const content = await sharp({
+      create: { width: 640, height: 480, channels: 3, background: { r: 50, g: 130, b: 210 } },
+    })
+      .avif({ quality: 70 })
+      .toBuffer();
+    const { media, filePath } = await indexFile('phone-photo.heic', content);
+    expect(media.thumbnailPath).not.toBeNull();
+    expect(media.files[0]).toMatchObject({ displayable: true });
+    expect(await readFile(filePath)).toEqual(content);
+
+    for (const kind of ['thumbnails', 'previews'] as const) {
+      await expect(access(derivativePath(kind, media.capturedAt, media.hash))).resolves.toBeUndefined();
+    }
   });
 });

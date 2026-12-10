@@ -1,3 +1,4 @@
+import { getFileMimeType, getViewerFileKind } from '@repo/shared/common';
 import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_SLIDESHOW_DURATION_SECONDS,
@@ -44,11 +45,7 @@ describe('viewer slideshow', () => {
 
   it('separates TV photo navigation from control focus navigation', () => {
     expect(getTvViewerAction({ eventType: 'left' }, false, 'android')).toBe('previous');
-    expect(getTvViewerAction({ eventType: 'right' }, false, 'android')).toBe('next');
-    expect(getTvViewerAction({ eventType: 'up' }, false, 'android')).toBe('focus-controls');
-    expect(getTvViewerAction({ eventType: 'down' }, true, 'android')).toBe('focus-content');
     expect(getTvViewerAction({ eventType: 'left' }, true, 'android')).toBeNull();
-    expect(getTvViewerAction({ eventType: 'select' }, false, 'android')).toBe('focus-controls');
   });
 
   it.each([
@@ -65,16 +62,46 @@ describe('viewer slideshow', () => {
       expect(getTvViewerAction({ eventType, eventKeyAction: acceptedPhase }, false, platform)).toBe(action);
       expect(getTvViewerAction({ eventType, eventKeyAction: ignoredPhase }, false, platform)).toBeNull();
     }
-    expect(
-      getTvViewerAction({ eventType: 'down', eventKeyAction: acceptedPhase }, true, platform)
-    ).toBe('focus-content');
-    expect(
-      getTvViewerAction({ eventType: 'right', eventKeyAction: acceptedPhase }, true, platform)
-    ).toBeNull();
+    expect(getTvViewerAction({ eventType: 'down', eventKeyAction: acceptedPhase }, true, platform)).toBe(
+      'focus-content'
+    );
+    expect(getTvViewerAction({ eventType: 'right', eventKeyAction: acceptedPhase }, true, platform)).toBeNull();
   });
 
-  it.each(['focus', 'blur', 'back', 'menu'])('does not change focus mode for %s notifications', (eventType) => {
-    expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, false, 'android')).toBeNull();
-    expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, true, 'android')).toBeNull();
+  it('does not change focus mode for non-navigation notifications', () => {
+    for (const eventType of ['focus', 'blur', 'back', 'menu']) {
+      expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, false, 'android'), eventType).toBeNull();
+      expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, true, 'android'), eventType).toBeNull();
+    }
+  });
+});
+
+describe('viewer MIME handling', () => {
+  it('recognizes supported file types and falls back for unsupported formats', () => {
+    for (const [name, mimeType, kind] of [
+      ['photo.JPG', 'image/jpeg', 'image'],
+      ['clip.mp4', 'video/mp4', 'video'],
+      ['song.flac', 'audio/flac', 'audio'],
+      ['manual.pdf', 'application/pdf', 'pdf'],
+      ['README.md', 'text/markdown', 'markdown'],
+      ['photo.heic', 'image/heic', 'fallback'],
+      ['negative.dng', 'image/x-raw', 'fallback'],
+      ['archive.zip', 'application/zip', 'fallback'],
+    ]) {
+      expect(getFileMimeType(name), name).toBe(mimeType);
+      expect(getViewerFileKind(name), name).toBe(kind);
+    }
+  });
+
+  it('uses the declared MIME type unless the filename is more specific', () => {
+    expect(getViewerFileKind('download', 'video/webm')).toBe('video');
+    expect(getViewerFileKind('notes.json', 'application/octet-stream')).toBe('text');
+    expect(getViewerFileKind('README.md', 'text/plain')).toBe('markdown');
+  });
+
+  it('uses generated previews for HEIC and RAW files', () => {
+    for (const name of ['photo.heic', 'negative.dng']) {
+      expect(getViewerFileKind(name, undefined, { previewAvailable: true }), name).toBe('image');
+    }
   });
 });
