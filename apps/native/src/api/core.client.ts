@@ -169,23 +169,31 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     await this.applyAuthResponse((await response.json()) as AuthResponse);
   }
 
-  private async applyAuthResponse(result: AuthResponse) {
+  private setSessionCredentials(result: AuthResponse | RefreshResponse | null | undefined, errorMessage: string) {
     if (
-      typeof result?.accessToken !== 'string' ||
+      !result ||
+      typeof result.accessToken !== 'string' ||
       !result.accessToken ||
       typeof result.refreshToken !== 'string' ||
       !result.refreshToken ||
-      typeof result.user?.id !== 'string' ||
+      typeof result.user !== 'object' ||
+      !result.user ||
+      typeof result.user.id !== 'string' ||
       typeof result.user.email !== 'string' ||
       typeof result.user.role !== 'string'
     ) {
-      throw new Error('Invalid auth response');
+      throw new Error(errorMessage);
     }
     this.accessToken = result.accessToken;
     this.refreshToken = result.refreshToken;
     this.account = result.user;
     if (result.user.role !== 'owner') this.setServerDisabled(false);
-    await this.saveRefreshToken(result.refreshToken);
+    return result.refreshToken;
+  }
+
+  private async applyAuthResponse(result: AuthResponse) {
+    const refreshToken = this.setSessionCredentials(result, 'Invalid auth response');
+    await this.saveRefreshToken(refreshToken);
     await this.serverState.get();
   }
 
@@ -237,26 +245,9 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       throw error;
     }
     const refreshed = (await response.json()) as RefreshResponse | null;
-    if (
-      !refreshed ||
-      typeof refreshed.accessToken !== 'string' ||
-      !refreshed.accessToken ||
-      typeof refreshed.refreshToken !== 'string' ||
-      !refreshed.refreshToken ||
-      typeof refreshed.user !== 'object' ||
-      !refreshed.user ||
-      typeof refreshed.user.id !== 'string' ||
-      typeof refreshed.user.email !== 'string' ||
-      typeof refreshed.user.role !== 'string'
-    ) {
-      throw new Error('Invalid refresh response');
-    }
-    this.accessToken = refreshed.accessToken;
-    this.refreshToken = refreshed.refreshToken;
-    this.account = refreshed.user;
-    if (refreshed.user.role !== 'owner') this.setServerDisabled(false);
+    const nextRefreshToken = this.setSessionCredentials(refreshed, 'Invalid refresh response');
     this.unsavedRefreshToken = true;
-    await this.saveRefreshToken(refreshed.refreshToken);
+    await this.saveRefreshToken(nextRefreshToken);
     this.unsavedRefreshToken = false;
     return true;
   }

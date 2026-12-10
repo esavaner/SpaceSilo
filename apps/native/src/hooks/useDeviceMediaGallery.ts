@@ -34,7 +34,6 @@ import {
 import {
   getInitialDeviceMediaStatus,
   resolveDeviceMediaCapability,
-  shouldCheckDeviceMedia,
   type DeviceMediaCapability,
 } from '@/utils/device-media-status';
 
@@ -215,7 +214,7 @@ export const useDeviceMediaGallery = ({
       }
       const eligible = targetItems.filter(
         (item) =>
-          shouldCheckDeviceMedia(item.availability === 'available') &&
+          item.availability === 'available' &&
           (force || ['unchecked', 'checking'].includes(statusesRef.current[item.id]))
       );
       if (!eligible.length) return;

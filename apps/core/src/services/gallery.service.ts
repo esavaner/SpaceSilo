@@ -5,6 +5,8 @@ import { MediaService } from '@/services/media.service';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
+  compareNewest,
+  uniqueIds,
   type FindGalleryImagesRequest,
   type GalleryImagePageResponse,
   type GalleryScanFailureResponse,
@@ -32,7 +34,7 @@ import {
   prepareMediaDerivatives,
   resolveStoredMediaPath,
 } from '@/common/media-assets';
-import { compareNewest, uniqueIds } from '@/common/utils';
+import { formatErrorCode } from '@/common/utils';
 import { GroupAccess, GroupAccessService } from './group-access.service';
 import { resolveStorageGroupPathAsync } from '@/common/group-path';
 import { Err } from '@/common/api-message';
@@ -735,10 +737,7 @@ export class GalleryService {
   }
 
   private logDerivativeFailure(filePath: string, operation: string, error: unknown) {
-    const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
-    this.logger.warn(
-      `Gallery scan could not ${operation} for ${filePath}${code ? ` (${code})` : ''}; indexing continued.`
-    );
+    this.logger.warn(`Gallery scan could not ${operation} for ${filePath}${formatErrorCode(error)}; indexing continued.`);
   }
 
   private async organizeGroupFiles(groupId: string, failedPaths: Set<string>) {

@@ -1,6 +1,12 @@
 import { useEffect, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
-import { type BackupResponse, type CreateBackupRequest, type UpdateBackupRequest } from '@repo/shared/common';
+import {
+  sanitizeServerKey,
+  type BackupResponse,
+  type CreateBackupRequest,
+  type UpdateBackupRequest,
+} from '@repo/shared/common';
+import { fileSize } from '@/utils/common';
 import { Button, EmptyState, Icon, Input, Select, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
@@ -182,13 +188,6 @@ type BackupListItem = BackupResponse & {
 
 const DEFAULT_SCHEDULE = '0 2 * * *';
 
-const sanitizeServerKey = (value: string) =>
-  value
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9.-]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-
 const normalizeBaseUrl = (value: string) => value.trim().replace(/\/+$/, '');
 
 const getServerKey = (server: ServerConnectionWithClient) => {
@@ -197,23 +196,6 @@ const getServerKey = (server: ServerConnectionWithClient) => {
   } catch {
     return sanitizeServerKey(server.label || server.baseUrl || server.id);
   }
-};
-
-const formatBytes = (value?: number) => {
-  if (!value) {
-    return '0 B';
-  }
-
-  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
-  let size = value;
-  let unitIndex = 0;
-
-  while (size >= 1024 && unitIndex < units.length - 1) {
-    size /= 1024;
-    unitIndex += 1;
-  }
-
-  return `${size >= 10 || unitIndex === 0 ? size.toFixed(0) : size.toFixed(1)} ${units[unitIndex]}`;
 };
 
 const formatDateTime = (value: string | Date | null | undefined, language: string, fallback: string) => {
@@ -812,25 +794,25 @@ export default function BackupsPage() {
                       <SmallText>
                         {t('backups.stats.photos', {
                           fileCount: `${displayedStats?.photos.count ?? 0} ${t('common.nouns.files')}`,
-                          size: formatBytes(displayedStats?.photos.sizeBytes),
+                          size: fileSize(displayedStats?.photos.sizeBytes),
                         })}
                       </SmallText>
                       <SmallText>
                         {t('backups.stats.files', {
                           fileCount: `${displayedStats?.files.count ?? 0} ${t('common.nouns.files')}`,
-                          size: formatBytes(displayedStats?.files.sizeBytes),
+                          size: fileSize(displayedStats?.files.sizeBytes),
                         })}
                       </SmallText>
                       <SmallText>
                         {t('backups.stats.notes', {
                           itemCount: `${displayedStats?.notes.count ?? 0} ${t('common.nouns.items')}`,
-                          size: formatBytes(displayedStats?.notes.sizeBytes),
+                          size: fileSize(displayedStats?.notes.sizeBytes),
                         })}
                       </SmallText>
                       <SmallText>
                         {t('backups.stats.total', {
                           itemCount: `${displayedStats?.totalCount ?? 0} ${t('common.nouns.items')}`,
-                          size: formatBytes(displayedStats?.totalSizeBytes),
+                          size: fileSize(displayedStats?.totalSizeBytes),
                         })}
                       </SmallText>
                     </StatsContent>

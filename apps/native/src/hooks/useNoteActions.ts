@@ -1,5 +1,5 @@
 import { toast } from '@repo/shared/native/toast';
-import { useServerContext } from '@/providers/ServerProvider';
+import { useServerClient } from '@/hooks/useServerQueries';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type CreateNoteRequest, type NoteResponse, type UpdateNoteRequest } from '@repo/shared/common';
 import { useModal } from '@repo/shared/native';
@@ -18,17 +18,7 @@ export const useNoteActions = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { closeModal } = useModal();
-  const { allServers } = useServerContext();
-
-  const getServerClient = (serverId: string) => {
-    const server = allServers.find((item) => item.id === serverId);
-
-    if (!server) {
-      throw new Error(t('common.messages.serverConnectionErr.NotFound', { serverId }));
-    }
-
-    return server.client;
-  };
+  const getServerClient = useServerClient();
 
   const success = (message: string, quiet = false) => {
     if (!quiet) {

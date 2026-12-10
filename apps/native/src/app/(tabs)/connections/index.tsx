@@ -1,6 +1,7 @@
 import { BaseLayout } from '@/components/base-layout';
 import { ServerLogo } from '@/components/general/server-logo';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
+import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ConnectionStatus, getConnectionStatus, ServerType } from '@/api/_client';
 import { useValidators } from '@/hooks/useValidators';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -259,38 +260,7 @@ export default function ConnectionsPage() {
             />
           )}
         />
-        <Controller
-          control={control}
-          name="email"
-          render={({ field }) => (
-            <Input
-              label={t('inputs.email')}
-              placeholder={t('placeholders.email')}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              value={field.value}
-              onBlur={field.onBlur}
-              onChangeText={field.onChange}
-              error={errors.email?.message}
-            />
-          )}
-        />
-        <Controller
-          control={control}
-          name="password"
-          render={({ field }) => (
-            <Input
-              label={t('inputs.password')}
-              placeholder={t('placeholders.password')}
-              secureTextEntry
-              value={field.value}
-              onBlur={field.onBlur}
-              onChangeText={field.onChange}
-              error={errors.password?.message}
-            />
-          )}
-        />
+        <EmailPasswordFields control={control} errors={errors} />
         <FormActions>
           <Button variant="secondary" onPress={() => setSelectedProvider(null)}>
             {t('connections.actions.chooseOther')}

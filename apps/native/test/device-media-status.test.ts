@@ -6,7 +6,6 @@ import {
   resolveDeviceMediaCheckStatus,
   resolveDeviceMediaCapability,
   shouldAutoRequestDeviceMediaPermission,
-  shouldCheckDeviceMedia,
   shouldDisableDeviceMediaAfterPermission,
 } from '../src/utils/device-media-status';
 import {
@@ -59,13 +58,9 @@ describe('device media status', () => {
     expect(shouldDisableDeviceMediaAfterPermission({ granted: true, status: 'granted' })).toBe(false);
   });
 
-  it('does not create status checks for unavailable required originals', () => {
+  it('resolves unavailable, offline, or failed checks to Unknown instead of Local only', () => {
     expect(getInitialDeviceMediaStatus(false)).toBe('unknown');
-    expect(shouldCheckDeviceMedia(false)).toBe(false);
     expect(resolveDeviceMediaCheckStatus('local-only', false)).toBe('unknown');
-  });
-
-  it('turns offline or failed checks into Unknown instead of Local only', () => {
     expect(resolveDeviceMediaCheckStatus(undefined)).toBe('unknown');
     expect(resolveDeviceMediaCheckStatus('on-server')).toBe('on-server');
   });

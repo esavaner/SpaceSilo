@@ -1,28 +1,6 @@
-import { IsDate, IsEnum, IsNotEmpty, IsOptional, IsString } from 'class-validator';
+import { IsDate, IsEnum, IsString } from 'class-validator';
 
 import { GroupAccessLevel } from '../prisma/generated/client';
-
-/* ------------------------- Requests -------------------------- */
-
-export class CreateGroupMemberRequest {
-  @IsString()
-  @IsNotEmpty()
-  groupId!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  userId!: string;
-
-  @IsOptional()
-  @IsEnum(GroupAccessLevel)
-  access?: GroupAccessLevel;
-}
-
-export class UpdateGroupMemberAccessRequest {
-  @IsOptional()
-  @IsEnum(GroupAccessLevel)
-  access?: GroupAccessLevel;
-}
 
 /* ------------------------- Responses ------------------------- */
 

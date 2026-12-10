@@ -3,12 +3,11 @@ import {
   IsBoolean,
   IsDate,
   IsDateString,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsNumber,
-  IsObject,
   IsOptional,
-  IsIn,
   IsString,
   Min,
 } from 'class-validator';
@@ -29,72 +28,6 @@ export class UploadMediaRequest {
   @IsOptional()
   @IsIn(['rename', 'replace', 'skip'])
   conflict?: UploadConflict;
-}
-
-export class CreateMediaRequest {
-  @IsString()
-  @IsNotEmpty()
-  url!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  path!: string;
-
-  @IsOptional()
-  @IsString()
-  thumbnailPath?: string | null;
-
-  @IsString()
-  @IsNotEmpty()
-  hash!: string;
-
-  @IsOptional()
-  @IsObject()
-  metadata?: Record<string, unknown> | null;
-
-  @IsString()
-  @IsNotEmpty()
-  ownerId!: string;
-
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  albumIds?: string[];
-
-  @IsString()
-  @IsNotEmpty()
-  groupId!: string;
-}
-
-export class UpdateMediaRequest {
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  url?: string;
-
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  path?: string;
-
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  thumbnailPath?: string;
-
-  @IsOptional()
-  @IsString()
-  @IsNotEmpty()
-  hash?: string;
-
-  @IsOptional()
-  @IsObject()
-  metadata?: Record<string, unknown> | null;
-
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  albumIds?: string[];
 }
 
 export class MediaBulkActionRequest {
@@ -129,53 +62,6 @@ export class MediaBulkActionResponse {
   @IsInt()
   @Min(0)
   count!: number;
-}
-
-export class MediaResponse {
-  @IsString()
-  id!: string;
-
-  @IsString()
-  url!: string;
-
-  @IsString()
-  path!: string;
-
-  @IsOptional()
-  @IsString()
-  thumbnailPath?: string | null;
-
-  @IsString()
-  hash!: string;
-
-  @IsOptional()
-  @IsObject()
-  metadata?: Record<string, unknown> | null;
-
-  @IsOptional()
-  @IsDate()
-  capturedAt?: Date;
-
-  @IsDate()
-  createdAt!: Date;
-
-  @IsDate()
-  updatedAt!: Date;
-
-  @IsOptional()
-  @IsDate()
-  deletedAt?: Date | null;
-
-  @IsString()
-  ownerId!: string;
-
-  @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
-  albumIds?: string[];
-
-  @IsString()
-  groupId!: string;
 }
 
 export class MediaFileInfoResponse {

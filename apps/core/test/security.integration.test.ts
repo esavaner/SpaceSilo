@@ -515,79 +515,32 @@ describe('backend permissions', () => {
     expect((await upload.json()) as { filePath: string }).toMatchObject({
       filePath: 'editor-folder/source.txt',
     });
-    expect(
-      (
-        await request('/files', editor.accessToken, 'PATCH', {
-          groupId,
-          fileUri: 'editor-folder/source.txt',
-          newPath: 'editor-folder',
-          name: 'moved.txt',
-        })
-      ).status
-    ).toBe(200);
-    expect(
-      (
-        await request('/files', editor.accessToken, 'PATCH', {
-          groupId,
-          fileUri: 'editor-folder/moved.txt',
-          newPath: 'editor-folder',
-          name: 'renamed.txt',
-        })
-      ).status
-    ).toBe(200);
-    expect(
-      (
-        await request('/files/copy', editor.accessToken, 'POST', {
-          groupId,
-          fileUri: 'editor-folder/renamed.txt',
-          newPath: 'editor-folder',
-          name: 'copied.txt',
-        })
-      ).status
-    ).toBe(201);
-    expect(
-      (
-        await request('/files', editor.accessToken, 'DELETE', {
-          groupId,
-          fileUri: 'editor-folder/copied.txt',
-        })
-      ).status
-    ).toBe(200);
-
-    expect(
-      (
-        await request('/files/folder', groupAdmin.accessToken, 'POST', {
-          groupId,
-          newPath: '',
-          name: 'admin-folder',
-        })
-      ).status
-    ).toBe(201);
-    expect(
-      (
-        await request('/files', groupAdmin.accessToken, 'DELETE', {
-          groupId,
-          fileUri: 'admin-folder',
-        })
-      ).status
-    ).toBe(200);
-    expect(
-      (
-        await request('/files/folder', owner.accessToken, 'POST', {
-          groupId,
-          newPath: '',
-          name: 'owner-folder',
-        })
-      ).status
-    ).toBe(201);
-    expect(
-      (
-        await request('/files', owner.accessToken, 'DELETE', {
-          groupId,
-          fileUri: 'owner-folder',
-        })
-      ).status
-    ).toBe(200);
+    await expectStatus(
+      200,
+      request('/files', editor.accessToken, 'PATCH', {
+        groupId,
+        fileUri: 'editor-folder/source.txt',
+        newPath: 'editor-folder',
+        name: 'renamed.txt',
+      })
+    );
+    await expectStatus(
+      201,
+      request('/files/copy', editor.accessToken, 'POST', {
+        groupId,
+        fileUri: 'editor-folder/renamed.txt',
+        newPath: 'editor-folder',
+        name: 'copied.txt',
+      })
+    );
+    await expectStatus(200, request('/files', editor.accessToken, 'DELETE', { groupId, fileUri: 'editor-folder/copied.txt' }));
+    for (const [actor, folder] of [
+      [groupAdmin, 'admin-folder'],
+      [owner, 'owner-folder'],
+    ] as const) {
+      await expectStatus(201, request('/files/folder', actor.accessToken, 'POST', { groupId, newPath: '', name: folder }));
+      await expectStatus(200, request('/files', actor.accessToken, 'DELETE', { groupId, fileUri: folder }));
+    }
   });
 
   it('streams file previews with MIME types and byte ranges', async () => {
@@ -817,46 +770,14 @@ describe('backend permissions', () => {
   });
 
   it('uses group access for linked albums and media', async () => {
-    expect((await request(`/gallery/album/${linkedAlbumId}`, reader.accessToken)).status).toBe(200);
-    expect((await request(`/gallery/photo/${linkedMediaId}`, reader.accessToken)).status).toBe(200);
-    expect((await request(`/gallery/photo/${linkedMediaId}`, outsider.accessToken)).status).toBe(401);
-
-    expect(
-      (
-        await request(`/gallery/album/${linkedAlbumId}`, reader.accessToken, 'PATCH', {
-          name: 'Reader change',
-        })
-      ).status
-    ).toBe(403);
-    expect(
-      (
-        await request(`/gallery/album/${linkedAlbumId}`, editor.accessToken, 'PATCH', {
-          name: 'Editor change',
-        })
-      ).status
-    ).toBe(200);
-
-    expect(
-      (
-        await request('/gallery/photo/trash', reader.accessToken, 'PATCH', {
-          photoIds: [linkedMediaId],
-        })
-      ).status
-    ).toBe(403);
-    expect(
-      (
-        await request('/gallery/photo/trash', editor.accessToken, 'PATCH', {
-          photoIds: [linkedMediaId],
-        })
-      ).status
-    ).toBe(200);
-    expect(
-      (
-        await request('/gallery/photo/restore', groupAdmin.accessToken, 'PATCH', {
-          photoIds: [linkedMediaId],
-        })
-      ).status
-    ).toBe(200);
+    await expectStatus(200, request(`/gallery/album/${linkedAlbumId}`, reader.accessToken));
+    await expectStatus(200, request(`/gallery/photo/${linkedMediaId}`, reader.accessToken));
+    await expectStatus(401, request(`/gallery/photo/${linkedMediaId}`, outsider.accessToken));
+    await expectStatus(403, request(`/gallery/album/${linkedAlbumId}`, reader.accessToken, 'PATCH', { name: 'Reader change' }));
+    await expectStatus(200, request(`/gallery/album/${linkedAlbumId}`, editor.accessToken, 'PATCH', { name: 'Editor change' }));
+    await expectStatus(403, request('/gallery/photo/trash', reader.accessToken, 'PATCH', { photoIds: [linkedMediaId] }));
+    await expectStatus(200, request('/gallery/photo/trash', editor.accessToken, 'PATCH', { photoIds: [linkedMediaId] }));
+    await expectStatus(200, request('/gallery/photo/restore', groupAdmin.accessToken, 'PATCH', { photoIds: [linkedMediaId] }));
   });
 
   it('supports album trash actions, recursive deletion, and restore fallback', async () => {
@@ -2437,8 +2358,9 @@ describe('backend permissions', () => {
     expect((await request(`/notes/${id}`, formerEditor.accessToken, 'DELETE')).status).toBe(403);
   });
 
-  it('rejects user creation and deletion by an ordinary user', async () => {
-    if (!prisma) throw new Error('Prisma was not initialized');
+  it('restricts user creation roles to owner, hashes passwords, and omits password from responses', async () => {
+    if (!prisma || !usersService || !authService) throw new Error('Services were not initialized');
+
     await expectStatus(
       403,
       request('/users', reader.accessToken, 'POST', {
@@ -2447,15 +2369,6 @@ describe('backend permissions', () => {
         groupId: 'unexpected',
       })
     );
-    const user = await prisma.user.create({ data: { email: 'deletable@example.test', password: 'test-password' } });
-    await expectStatus(
-      403,
-      request(`/users/${user.id}`, reader.accessToken, 'DELETE', { personalGroupAction: 'transfer' })
-    );
-  });
-
-  it('restricts user creation roles to owner, hashes passwords, and omits password from responses', async () => {
-    if (!prisma || !usersService || !authService) throw new Error('Services were not initialized');
 
     const serviceCreated = await usersService.create({
       email: 'service-direct@example.test',
@@ -2723,27 +2636,17 @@ describe('backend permissions', () => {
       data: { email: 'removable-admin@example.test', password: 'removable-password', role: 'admin' },
     });
 
-    expect(
-      (
-        await request(`/users/${serverOwner.user.id}`, serverAdmin.accessToken, 'DELETE', {
-          personalGroupAction: 'transfer',
-        })
-      ).status
-    ).toBe(403);
-    expect(
-      (
-        await request(`/users/${targetAdmin.id}`, serverAdmin.accessToken, 'DELETE', {
-          personalGroupAction: 'transfer',
-        })
-      ).status
-    ).toBe(403);
-    expect(
-      (
-        await request(`/users/${serverOwner.user.id}`, serverOwner.accessToken, 'DELETE', {
-          personalGroupAction: 'transfer',
-        })
-      ).status
-    ).toBe(403);
+    for (const [actor, targetId] of [
+      [reader, targetUser.id],
+      [serverAdmin, serverOwner.user.id],
+      [serverAdmin, targetAdmin.id],
+      [serverOwner, serverOwner.user.id],
+    ] as const) {
+      await expectStatus(
+        403,
+        request(`/users/${targetId}`, actor.accessToken, 'DELETE', { personalGroupAction: 'transfer' })
+      );
+    }
 
     const adminDeleteUserRes = await request(`/users/${targetUser.id}`, serverAdmin.accessToken, 'DELETE', {
       personalGroupAction: 'transfer',

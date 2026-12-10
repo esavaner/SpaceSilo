@@ -1,7 +1,6 @@
-// import { Api } from '@/api/api';
-// import { AddMemberDto, CreateGroupDto } from '@/api/generated';
 import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
+import { useServerClient } from '@/hooks/useServerQueries';
 import { useModal } from '@repo/shared/native';
 import { useQueryClient, useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -41,14 +40,7 @@ export const useGroupActions = () => {
   const queryClient = useQueryClient();
   const { closeModal } = useModal();
   const { allServers, servers } = useServerContext();
-
-  const getServerClient = (serverId: string) => {
-    const server = allServers.find((item) => item.id === serverId);
-    if (!server) {
-      throw new Error(t('common.messages.serverConnectionErr.NotFound', { serverId }));
-    }
-    return server.client;
-  };
+  const getServerClient = useServerClient();
 
   const getDefaultServerClient = () => {
     const server = servers[0] ?? allServers[0];

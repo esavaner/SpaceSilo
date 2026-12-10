@@ -3,15 +3,15 @@ import type {
   AssetInfo as LibraryAssetInfo,
   PermissionResponse,
 } from 'expo-media-library/legacy';
-import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
+import { File, FileMode, type FileHandle } from 'expo-file-system';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { RAW_IMAGE_EXTENSIONS } from '@repo/shared/common';
+import { getFileExtension as getSharedFileExtension, RAW_IMAGE_EXTENSIONS } from '@repo/shared/common';
 import { Platform } from 'react-native';
+import { getAppDocumentFile, writeAppDocumentText } from './document-store';
 
 export const DEVICE_MEDIA_HASH_CHUNK_SIZE = 1024 * 1024;
 
-const HASH_CACHE_DIRECTORY = 'SpaceSilo';
 const HASH_CACHE_FILENAME = 'device-media-hash-cache-v1.json';
 const ASSET_NORMALIZATION_CONCURRENCY = 12;
 type DeviceMediaLibrary = typeof import('expo-media-library/legacy');
@@ -49,8 +49,7 @@ export type DeviceMediaType = 'photo' | 'video' | 'unknown';
 export type DeviceMediaAvailability = 'available' | 'unavailable' | 'unresolvable';
 export type DeviceMediaPlatform = 'ios' | 'android' | 'web' | 'other';
 
-export type DeviceMediaAsset = {
-  identity: string;
+type DeviceMediaBase = {
   platformAssetId: string;
   platform: DeviceMediaPlatform;
   uri: string | null;
@@ -61,6 +60,10 @@ export type DeviceMediaAsset = {
   modificationTime: number | null;
   sourceAlbums: DeviceMediaSourceAlbum[];
   availability: DeviceMediaAvailability;
+};
+
+export type DeviceMediaAsset = DeviceMediaBase & {
+  identity: string;
   inCloud: boolean;
   mediaSubtypes: string[];
   detailsResolved?: boolean;
@@ -68,24 +71,19 @@ export type DeviceMediaAsset = {
 };
 
 export type DeviceMediaComponentRole =
-  'main' | 'live-photo-video' | 'paired-video' | 'xmp' | 'raw' | 'unknown-companion';
+  | 'main'
+  | 'live-photo-video'
+  | 'paired-video'
+  | 'xmp'
+  | 'raw'
+  | 'unknown-companion';
 
 export type DeviceMediaComponent = Omit<DeviceMediaAsset, 'pairedAsset'> & {
   role: DeviceMediaComponentRole;
 };
 
-export type DeviceMediaItem = {
+export type DeviceMediaItem = DeviceMediaBase & {
   id: string;
-  platformAssetId: string;
-  platform: DeviceMediaPlatform;
-  uri: string | null;
-  filename: string;
-  type: DeviceMediaType;
-  size: number | null;
-  creationTime: number | null;
-  modificationTime: number | null;
-  sourceAlbums: DeviceMediaSourceAlbum[];
-  availability: DeviceMediaAvailability;
   components: DeviceMediaComponent[];
   pairedAsset?: DeviceMediaComponent;
 };
@@ -331,16 +329,7 @@ function getFilenameFromUri(uri: string): string {
   }
 }
 
-function getFileExtension(filename: string): string {
-  const name = filename.split(/[\\/]/).pop() ?? filename;
-  const dot = name.lastIndexOf('.');
-  return dot >= 0
-    ? name
-        .slice(dot + 1)
-        .trim()
-        .toLowerCase()
-    : '';
-}
+const getFileExtension = (filename: string) => getSharedFileExtension(filename).slice(1);
 
 function isXmpFilename(filename: string): boolean {
   return getFileExtension(filename) === 'xmp';
@@ -456,22 +445,11 @@ function companionRole(candidate: DeviceMediaAsset): DeviceMediaComponentRole {
   return 'unknown-companion';
 }
 
-function toComponent(asset: DeviceMediaAsset, role: DeviceMediaComponentRole): DeviceMediaComponent {
+function toComponent({ pairedAsset: _pairedAsset, ...asset }: DeviceMediaAsset, role: DeviceMediaComponentRole): DeviceMediaComponent {
   return {
-    identity: asset.identity,
-    platformAssetId: asset.platformAssetId,
-    platform: asset.platform,
-    uri: asset.uri,
-    filename: asset.filename,
-    type: asset.type,
-    size: asset.size,
-    creationTime: asset.creationTime,
-    modificationTime: asset.modificationTime,
+    ...asset,
     sourceAlbums: [...asset.sourceAlbums],
-    availability: asset.availability,
-    inCloud: asset.inCloud,
     mediaSubtypes: [...asset.mediaSubtypes],
-    detailsResolved: asset.detailsResolved,
     role,
   };
 }
@@ -481,21 +459,50 @@ function unionSourceAlbums(assets: Array<{ sourceAlbums: DeviceMediaSourceAlbum[
   for (const asset of assets) {
     for (const album of asset.sourceAlbums) {
       const key = normalizeSourceAlbumKey(album).join('|') || album.title.trim().toLowerCase();
-      if (!key) continue;
-      if (!albums.has(key)) albums.set(key, { ...album });
+      if (key && !albums.has(key)) albums.set(key, { ...album });
     }
   }
   return [...albums.values()];
 }
 
-function worstAvailability(assets: DeviceMediaAsset[]): DeviceMediaAvailability {
-  if (assets.some((asset) => asset.availability === 'unresolvable')) {
-    return 'unresolvable';
-  }
-  if (assets.some((asset) => asset.availability === 'unavailable')) {
-    return 'unavailable';
-  }
+function worstAvailability(assets: Array<{ availability: DeviceMediaAvailability }>): DeviceMediaAvailability {
+  if (assets.some((asset) => asset.availability === 'unresolvable')) return 'unresolvable';
+  if (assets.some((asset) => asset.availability === 'unavailable')) return 'unavailable';
   return 'available';
+}
+
+function extractCompanions(main: DeviceMediaAsset, remaining: DeviceMediaAsset[]): DeviceMediaComponent[] {
+  const companions: DeviceMediaComponent[] = [];
+  for (let index = remaining.length - 1; index >= 0; index -= 1) {
+    const candidate = remaining[index];
+    if (!sameStemAndSourceAlbum(main, candidate) || !isDeviceMediaCompanion(main, candidate)) continue;
+    companions.push(toComponent(candidate, companionRole(candidate)));
+    remaining.splice(index, 1);
+  }
+  return companions;
+}
+
+function createDeviceMediaItem(
+  id: string,
+  main: DeviceMediaAsset,
+  components: DeviceMediaComponent[],
+  pairedAsset?: DeviceMediaComponent
+): DeviceMediaItem {
+  return {
+    id,
+    platformAssetId: main.platformAssetId,
+    platform: main.platform,
+    uri: main.uri,
+    filename: main.filename,
+    type: main.type,
+    size: main.size,
+    creationTime: main.creationTime,
+    modificationTime: main.modificationTime,
+    sourceAlbums: unionSourceAlbums(components),
+    availability: worstAvailability(components),
+    components,
+    pairedAsset,
+  };
 }
 
 export function groupDeviceMediaAssets(assets: DeviceMediaAsset[]): DeviceMediaItem[] {
@@ -507,36 +514,9 @@ export function groupDeviceMediaAssets(assets: DeviceMediaAsset[]): DeviceMediaI
     if (!seed) break;
 
     if (seed.pairedAsset) {
-      const mainComponent = toComponent(seed, 'main');
-      const pairedComponent: DeviceMediaComponent = {
-        ...seed.pairedAsset,
-        role: 'live-photo-video',
-      };
-      const exposedCompanions: DeviceMediaComponent[] = [];
-      for (let index = remaining.length - 1; index >= 0; index -= 1) {
-        const candidate = remaining[index];
-        if (!sameStemAndSourceAlbum(seed, candidate)) continue;
-        if (!isDeviceMediaCompanion(seed, candidate)) continue;
-        exposedCompanions.push(toComponent(candidate, companionRole(candidate)));
-        remaining.splice(index, 1);
-      }
-      const components = [mainComponent, pairedComponent, ...exposedCompanions];
-      const sourceAssets = [seed, seed.pairedAsset, ...exposedCompanions];
-      items.push({
-        id: `live-photo:${seed.identity}`,
-        platformAssetId: seed.platformAssetId,
-        platform: seed.platform,
-        uri: seed.uri,
-        filename: seed.filename,
-        type: seed.type,
-        size: seed.size,
-        creationTime: seed.creationTime,
-        modificationTime: seed.modificationTime,
-        sourceAlbums: unionSourceAlbums(sourceAssets),
-        availability: worstAvailability([seed, seed.pairedAsset, ...exposedCompanions]),
-        components,
-        pairedAsset: pairedComponent,
-      });
+      const pairedComponent: DeviceMediaComponent = { ...seed.pairedAsset, role: 'live-photo-video' };
+      const components = [toComponent(seed, 'main'), pairedComponent, ...extractCompanions(seed, remaining)];
+      items.push(createDeviceMediaItem(`live-photo:${seed.identity}`, seed, components, pairedComponent));
       continue;
     }
 
@@ -544,69 +524,25 @@ export function groupDeviceMediaAssets(assets: DeviceMediaAsset[]): DeviceMediaI
       (candidate) => candidate === seed || sameStemAndSourceAlbum(seed, candidate)
     );
     const main = chooseMainMediaCandidate(pool);
-    if (!main) {
-      continue;
-    }
-
-    if (main !== seed) {
-      const mainIndex = remaining.indexOf(main);
-      if (mainIndex >= 0) {
-        remaining.splice(mainIndex, 1);
-      }
-    }
+    if (!main) continue;
 
     const companions: DeviceMediaComponent[] = [];
-
-    if (main === seed) {
-      for (let index = remaining.length - 1; index >= 0; index -= 1) {
-        const candidate = remaining[index];
-        if (!sameStemAndSourceAlbum(main, candidate)) continue;
-        if (!isDeviceMediaCompanion(main, candidate)) continue;
-        companions.push(toComponent(candidate, companionRole(candidate)));
-        remaining.splice(index, 1);
-      }
-    } else {
+    if (main !== seed) {
+      const mainIndex = remaining.indexOf(main);
+      if (mainIndex >= 0) remaining.splice(mainIndex, 1);
       if (isDeviceMediaCompanion(main, seed)) {
         companions.push(toComponent(seed, companionRole(seed)));
-      } else if (!isMainMediaCandidate(seed)) {
-        // Sidecars without an exposed main asset are not promoted into a media item.
-      } else {
+      } else if (isMainMediaCandidate(seed)) {
         remaining.unshift(seed);
       }
-
-      for (let index = remaining.length - 1; index >= 0; index -= 1) {
-        const candidate = remaining[index];
-        if (!sameStemAndSourceAlbum(main, candidate)) continue;
-        if (!isDeviceMediaCompanion(main, candidate)) continue;
-        companions.push(toComponent(candidate, companionRole(candidate)));
-        remaining.splice(index, 1);
-      }
     }
+    companions.push(...extractCompanions(main, remaining));
 
-    const mainComponent = toComponent(main, 'main');
-    const components = [mainComponent, ...companions];
+    const components = [toComponent(main, 'main'), ...companions];
     const pairedAsset = companions.find(
       (component) => component.role === 'live-photo-video' || component.role === 'paired-video'
     );
-    const companionAssets = companions.map((component) => ({
-      ...component,
-      pairedAsset: undefined,
-    }));
-    items.push({
-      id: companions.length > 0 ? `media:${main.identity}` : `media:${main.identity}`,
-      platformAssetId: main.platformAssetId,
-      platform: main.platform,
-      uri: main.uri,
-      filename: main.filename,
-      type: main.type,
-      size: main.size,
-      creationTime: main.creationTime,
-      modificationTime: main.modificationTime,
-      sourceAlbums: unionSourceAlbums([main, ...companionAssets]),
-      availability: worstAvailability([main, ...companionAssets]),
-      components,
-      pairedAsset,
-    });
+    items.push(createDeviceMediaItem(`media:${main.identity}`, main, components, pairedAsset));
   }
 
   return items;
@@ -713,53 +649,19 @@ export function setDeviceMediaHashCacheEntry(
   };
 }
 
-function getHashCacheFile(): { directory: Directory; file: File } | null {
-  if (!isSupportedDevicePlatform()) {
-    return null;
-  }
-  try {
-    const directory = new Directory(Paths.document, HASH_CACHE_DIRECTORY);
-    const file = new File(directory, HASH_CACHE_FILENAME);
-    return { directory, file };
-  } catch {
-    return null;
-  }
-}
-
 export async function loadDeviceMediaHashCache(): Promise<DeviceMediaHashCache> {
-  const cacheFile = getHashCacheFile();
-  if (!cacheFile) return emptyHashCache();
-
+  if (!isSupportedDevicePlatform()) return emptyHashCache();
   try {
-    if (!cacheFile.file.exists) return emptyHashCache();
-    return parseDeviceMediaHashCache(await cacheFile.file.text());
+    const { file } = getAppDocumentFile(HASH_CACHE_FILENAME);
+    if (!file.exists) return emptyHashCache();
+    return parseDeviceMediaHashCache(await file.text());
   } catch {
     return emptyHashCache();
   }
 }
 
 export function saveDeviceMediaHashCache(cache: DeviceMediaHashCache): boolean {
-  const cacheFile = getHashCacheFile();
-  if (!cacheFile) return false;
-
-  try {
-    if (!cacheFile.directory.exists) {
-      cacheFile.directory.create({
-        intermediates: true,
-        idempotent: true,
-      });
-    }
-    if (!cacheFile.file.exists) {
-      cacheFile.file.create({
-        intermediates: true,
-        overwrite: false,
-      });
-    }
-    cacheFile.file.write(serializeDeviceMediaHashCache(cache));
-    return true;
-  } catch {
-    return false;
-  }
+  return isSupportedDevicePlatform() && writeAppDocumentText(HASH_CACHE_FILENAME, serializeDeviceMediaHashCache(cache));
 }
 
 function isLocalUri(uri: string): boolean {
@@ -876,43 +778,21 @@ async function normalizeDeviceMediaAsset(
     }
   }
   const pairedUri = pairedVideoAsset ? chooseLocalAssetUri(pairedVideoAsset.uri, pairedInfo?.localUri) : null;
+  const fallbackPairedFilename = `${getDeviceMediaFilenameStem(filename)}.mov`;
+  const pairedInCloud = Boolean(pairedUri && pairedInfo?.isNetworkAsset === true);
+  const pairedLocalInfo = pairedUri
+    ? inspectLocalFile(pairedUri, pairedInCloud)
+    : { size: null, availability: (info ? 'unresolvable' : 'available') as DeviceMediaAvailability };
 
-  if (!pairedUri) {
-    normalized.pairedAsset = {
-      role: 'live-photo-video',
-      identity: `${identity}:live-photo-video`,
-      platformAssetId: `${asset.id}:live-photo-video`,
-      platform,
-      uri: null,
-      filename: `${getDeviceMediaFilenameStem(filename)}.mov`,
-      type: 'video',
-      size: null,
-      creationTime: pairedVideoAsset?.creationTime ?? creationTime,
-      modificationTime: pairedVideoAsset?.modificationTime ?? modificationTime,
-      sourceAlbums: [...sourceAlbums],
-      availability: info ? 'unresolvable' : 'available',
-      inCloud: false,
-      mediaSubtypes: [],
-      detailsResolved: Platform.OS !== 'ios' || Boolean(info),
-    };
-    return normalized;
-  }
-
-  const pairedFilename =
-    pairedInfo?.filename ||
-    pairedVideoAsset?.filename ||
-    getFilenameFromUri(pairedUri) ||
-    `${getDeviceMediaFilenameStem(filename)}.mov`;
-  const pairedInCloud = pairedInfo?.isNetworkAsset === true;
-  const pairedLocalInfo = inspectLocalFile(pairedUri, pairedInCloud);
-  const pairedIdentity = `${identity}:live-photo-video`;
   normalized.pairedAsset = {
     role: 'live-photo-video',
-    identity: pairedIdentity,
+    identity: `${identity}:live-photo-video`,
     platformAssetId: `${asset.id}:live-photo-video`,
     platform,
     uri: pairedUri,
-    filename: pairedFilename,
+    filename: pairedUri
+      ? pairedInfo?.filename || pairedVideoAsset?.filename || getFilenameFromUri(pairedUri) || fallbackPairedFilename
+      : fallbackPairedFilename,
     type: 'video',
     size: pairedLocalInfo.size,
     creationTime: pairedInfo?.creationTime ?? pairedVideoAsset?.creationTime ?? creationTime,
@@ -921,7 +801,7 @@ async function normalizeDeviceMediaAsset(
     availability: pairedLocalInfo.availability,
     inCloud: pairedInCloud,
     mediaSubtypes: [],
-    detailsResolved: Boolean(pairedInfo),
+    detailsResolved: pairedUri ? Boolean(pairedInfo) : Platform.OS !== 'ios' || Boolean(info),
   };
 
   return normalized;
@@ -1020,6 +900,21 @@ export async function resolveDeviceMediaItemDetails(item: DeviceMediaItem): Prom
   return resolvedItem ? { ...resolvedItem, id: item.id } : item;
 }
 
+const hashOutcome = (
+  asset: DeviceMediaAsset,
+  status: DeviceMediaHashStatus,
+  cache: DeviceMediaHashCache,
+  extra: Partial<Pick<DeviceMediaHashResult, 'sha256' | 'size' | 'reason'>> = {}
+) => ({
+  result: { status, cacheKey: buildDeviceMediaHashCacheKey(asset), ...extra },
+  cache,
+});
+
+const cachedHashOutcome = (asset: DeviceMediaAsset, cache: DeviceMediaHashCache, size?: number) => {
+  const cached = getDeviceMediaHashCacheEntry(cache, asset);
+  return cached ? hashOutcome(asset, 'cached', cache, { sha256: cached.sha256, size }) : null;
+};
+
 async function hashAssetWithCache(
   asset: DeviceMediaAsset,
   cache: DeviceMediaHashCache
@@ -1027,50 +922,19 @@ async function hashAssetWithCache(
   let resolvedAsset = asset;
   const uri = asset.uri;
 
-  if (!uri) {
-    return {
-      result: {
-        status: 'unresolvable',
-        cacheKey: buildDeviceMediaHashCacheKey(asset),
-        reason: 'no-uri',
-      },
-      cache,
-    };
-  }
-
+  if (!uri) return hashOutcome(asset, 'unresolvable', cache, { reason: 'no-uri' });
   if (asset.availability === 'unavailable') {
-    return {
-      result: {
-        status: 'unavailable',
-        cacheKey: buildDeviceMediaHashCacheKey(asset),
-        reason: asset.inCloud ? 'in-cloud' : 'missing-local-file',
-      },
-      cache,
-    };
+    return hashOutcome(asset, 'unavailable', cache, { reason: asset.inCloud ? 'in-cloud' : 'missing-local-file' });
   }
   if (asset.availability === 'unresolvable') {
-    return {
-      result: {
-        status: 'unresolvable',
-        cacheKey: buildDeviceMediaHashCacheKey(asset),
-        reason: 'file-info',
-      },
-      cache,
-    };
+    return hashOutcome(asset, 'unresolvable', cache, { reason: 'file-info' });
   }
 
   let file: File;
   try {
     file = new File(uri);
   } catch {
-    return {
-      result: {
-        status: 'unresolvable',
-        cacheKey: buildDeviceMediaHashCacheKey(asset),
-        reason: 'no-uri',
-      },
-      cache,
-    };
+    return hashOutcome(asset, 'unresolvable', cache, { reason: 'no-uri' });
   }
 
   let fileSize: number | null = resolvedAsset.size;
@@ -1078,132 +942,51 @@ async function hashAssetWithCache(
   const hash = sha256.create();
 
   try {
-    if (!file.exists) {
-      return {
-        result: {
-          status: 'unavailable',
-          cacheKey: buildDeviceMediaHashCacheKey(resolvedAsset),
-          reason: 'missing-local-file',
-        },
-        cache,
-      };
-    }
+    if (!file.exists) return hashOutcome(resolvedAsset, 'unavailable', cache, { reason: 'missing-local-file' });
 
     let info;
     try {
       info = file.info();
     } catch {
-      return {
-        result: {
-          status: 'unresolvable',
-          cacheKey: buildDeviceMediaHashCacheKey(resolvedAsset),
-          reason: 'file-info',
-        },
-        cache,
-      };
+      return hashOutcome(resolvedAsset, 'unresolvable', cache, { reason: 'file-info' });
     }
-    if (!info.exists) {
-      return {
-        result: {
-          status: 'unavailable',
-          cacheKey: buildDeviceMediaHashCacheKey(resolvedAsset),
-          reason: 'missing-local-file',
-        },
-        cache,
-      };
-    }
+    if (!info.exists) return hashOutcome(resolvedAsset, 'unavailable', cache, { reason: 'missing-local-file' });
     if (typeof info.size === 'number' && info.size >= 0) {
       fileSize = info.size;
     } else if (fileSize === null) {
-      return {
-        result: {
-          status: 'unresolvable',
-          cacheKey: buildDeviceMediaHashCacheKey(resolvedAsset),
-          reason: 'file-info',
-        },
-        cache,
-      };
+      return hashOutcome(resolvedAsset, 'unresolvable', cache, { reason: 'file-info' });
     }
 
     resolvedAsset = { ...resolvedAsset, size: fileSize };
-    const actualCacheKey = buildDeviceMediaHashCacheKey(resolvedAsset);
-    const actualCached = getDeviceMediaHashCacheEntry(cache, resolvedAsset);
-    if (actualCached) {
-      return {
-        result: {
-          status: 'cached',
-          cacheKey: actualCacheKey,
-          sha256: actualCached.sha256,
-          size: fileSize ?? undefined,
-        },
-        cache,
-      };
-    }
+    const preOpenCached = cachedHashOutcome(resolvedAsset, cache, fileSize ?? undefined);
+    if (preOpenCached) return preOpenCached;
 
     handle = file.open(FileMode.ReadOnly);
-    if (handle.size !== null && typeof handle.size === 'number' && handle.size >= 0) {
+    if (typeof handle.size === 'number' && handle.size >= 0) {
       fileSize = handle.size;
       resolvedAsset = { ...resolvedAsset, size: fileSize };
     }
-    if (fileSize === null) {
-      return {
-        result: {
-          status: 'unresolvable',
-          cacheKey: buildDeviceMediaHashCacheKey(resolvedAsset),
-          reason: 'file-info',
-        },
-        cache,
-      };
-    }
+    if (fileSize === null) return hashOutcome(resolvedAsset, 'unresolvable', cache, { reason: 'file-info' });
 
-    const handleCacheKey = buildDeviceMediaHashCacheKey(resolvedAsset);
-    const handleCached = getDeviceMediaHashCacheEntry(cache, resolvedAsset);
-    if (handleCached) {
-      return {
-        result: {
-          status: 'cached',
-          cacheKey: handleCacheKey,
-          sha256: handleCached.sha256,
-          size: fileSize,
-        },
-        cache,
-      };
-    }
+    const postOpenCached = cachedHashOutcome(resolvedAsset, cache, fileSize);
+    if (postOpenCached) return postOpenCached;
 
     let offset = 0;
     while (offset < fileSize) {
       const length = Math.min(DEVICE_MEDIA_HASH_CHUNK_SIZE, fileSize - offset);
       handle.offset = offset;
       const chunk = handle.readBytes(length);
-      if (chunk.byteLength === 0) {
-        throw new Error('Unexpected end of file');
-      }
+      if (chunk.byteLength === 0) throw new Error('Unexpected end of file');
       const boundedChunk = chunk.byteLength > length ? chunk.subarray(0, length) : chunk;
       hash.update(boundedChunk);
       offset += boundedChunk.byteLength;
     }
 
     const sha256Hash = bytesToHex(hash.digest());
-    const finalCacheKey = buildDeviceMediaHashCacheKey(resolvedAsset);
     const finalCache = setDeviceMediaHashCacheEntry(cache, resolvedAsset, sha256Hash);
-    return {
-      result: {
-        status: 'hashed',
-        cacheKey: finalCacheKey,
-        sha256: sha256Hash,
-        size: fileSize,
-      },
-      cache: finalCache,
-    };
+    return hashOutcome(resolvedAsset, 'hashed', finalCache, { sha256: sha256Hash, size: fileSize });
   } catch {
-    return {
-      result: {
-        status: 'unresolvable',
-        cacheKey: buildDeviceMediaHashCacheKey(resolvedAsset),
-        reason: 'read-error',
-      },
-      cache,
-    };
+    return hashOutcome(resolvedAsset, 'unresolvable', cache, { reason: 'read-error' });
   } finally {
     if (handle) {
       try {

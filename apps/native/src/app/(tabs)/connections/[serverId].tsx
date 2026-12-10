@@ -1,8 +1,9 @@
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
-import { Button, Icon, Input, Select, Tabs, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, Select, Tabs, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
+import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
 import { ItemBadge } from '@/components/ServerBadge';
 import { ServerSessions } from '@/components/server-sessions';
@@ -17,7 +18,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Controller, useForm } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { Animated, Easing } from 'react-native';
 import styled from 'styled-components/native';
 import { tApiErr } from '@/i18n/translate';
@@ -487,38 +488,7 @@ export default function ConnectionDetailsPage() {
   ];
   const loginForm = (
     <>
-      <Controller
-        control={control}
-        name="email"
-        render={({ field }) => (
-          <Input
-            label={t('inputs.email')}
-            placeholder={t('placeholders.email')}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            value={field.value}
-            onBlur={field.onBlur}
-            onChangeText={field.onChange}
-            error={errors.email?.message}
-          />
-        )}
-      />
-      <Controller
-        control={control}
-        name="password"
-        render={({ field }) => (
-          <Input
-            label={t('inputs.password')}
-            placeholder={t('placeholders.password')}
-            secureTextEntry
-            value={field.value}
-            onBlur={field.onBlur}
-            onChangeText={field.onChange}
-            error={errors.password?.message}
-          />
-        )}
-      />
+      <EmailPasswordFields control={control} errors={errors} />
       <ActionButtons>
         <Button onPress={handleSubmit((values) => login(values))} loading={isLoggingIn}>
           {t('connections.actions.relogin')}

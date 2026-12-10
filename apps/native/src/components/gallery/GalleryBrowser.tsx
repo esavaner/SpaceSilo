@@ -13,13 +13,13 @@ import {
 } from '@/components/gallery/GalleryBrowserGrid';
 import {
   GalleryAddToAlbumModal,
-  GalleryConfirmationModal,
   GalleryCreateAlbumModal,
   GalleryDeleteAlbumModal,
   GalleryManageAlbumModal,
   GalleryTrashSelectionModal,
   type GallerySelectionActionResult,
 } from '@/components/modals/GalleryAlbum.modal';
+import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { UploadPickerModal } from '@/components/modals/UploadPicker.modal';
 import { DeviceMediaUploadDestinationModal } from '@/components/modals/DeviceMediaUploadDestination.modal';
 import { DeviceMediaPermissionModal } from '@/components/modals/DeviceMediaPermission.modal';
@@ -1130,7 +1130,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     const confirmation = config.confirm?.(photosForAction.length);
     if (confirmation && !confirmed) {
       openModal(
-        <GalleryConfirmationModal
+        <ConfirmModal
           title={confirmation.title}
           message={confirmation.message}
           confirmLabel={action === 'delete-permanently' ? t('common.actions.remove') : t('common.actions.continue')}
@@ -1170,7 +1170,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
     if (config.confirm && !confirmed) {
       openModal(
-        <GalleryConfirmationModal
+        <ConfirmModal
           title={config.confirm.title}
           message={config.confirm.message}
           confirmLabel={t('common.actions.remove')}

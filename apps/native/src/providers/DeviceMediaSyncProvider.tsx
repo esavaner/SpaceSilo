@@ -5,7 +5,6 @@ import * as TaskManager from 'expo-task-manager';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
-import { Directory, File, Paths } from 'expo-file-system';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { ClientStatus } from '@/api/_client';
@@ -18,6 +17,7 @@ import {
   type DeviceMediaItem,
 } from '@/lib/device-media-library';
 import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from '@/lib/device-media-upload';
+import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
 import { createId } from '@/utils/common';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { cacheVerifiedDeviceMediaItems } from '@/utils/device-media-status-cache';
@@ -55,7 +55,6 @@ import {
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useServerContext } from '@/providers/ServerProvider';
 
-const STORE_DIRECTORY = 'SpaceSilo';
 const PROFILE_FILENAME = 'device-media-sync-profile-v1.json';
 const RUNTIME_FILENAME = 'device-media-sync-runtime-v1.json';
 const BACKGROUND_TASK = 'spacesilo-device-media-sync';
@@ -112,29 +111,16 @@ const emptyRuntime = (status: DeviceMediaSyncRunStatus = 'complete'): DeviceMedi
   error: null,
 });
 
-const getStoreFile = (filename: string) => {
-  const directory = new Directory(Paths.document, STORE_DIRECTORY);
-  return { directory, file: new File(directory, filename) };
-};
-
 const readProfile = () => {
-  if (Platform.OS === 'web') return createDefaultSyncProfile();
-  try {
-    const { file } = getStoreFile(PROFILE_FILENAME);
-    if (!file.exists) return createDefaultSyncProfile();
-    return parsePersistedSyncProfile(file.textSync()) ?? createDefaultSyncProfile();
-  } catch (error) {
-    console.error('Failed to restore device media sync profile', error);
-    return createDefaultSyncProfile();
-  }
+  const raw = readAppDocumentTextSync(PROFILE_FILENAME);
+  return (raw && parsePersistedSyncProfile(raw)) || createDefaultSyncProfile();
 };
 
 const readRuntime = (): DeviceMediaSyncRuntime => {
-  if (Platform.OS === 'web') return emptyRuntime();
+  const raw = readAppDocumentTextSync(RUNTIME_FILENAME);
+  if (!raw) return emptyRuntime();
   try {
-    const { file } = getStoreFile(RUNTIME_FILENAME);
-    if (!file.exists) return emptyRuntime();
-    const value = JSON.parse(file.textSync()) as Partial<DeviceMediaSyncRuntime>;
+    const value = JSON.parse(raw) as Partial<DeviceMediaSyncRuntime>;
     if (!value || typeof value.status !== 'string') return emptyRuntime();
     return {
       ...emptyRuntime(),
@@ -148,17 +134,39 @@ const readRuntime = (): DeviceMediaSyncRuntime => {
   }
 };
 
-const writeStore = <T,>(filename: string, value: T, serialize: (value: T) => string = JSON.stringify) => {
-  if (Platform.OS === 'web') return true;
-  try {
-    const { directory, file } = getStoreFile(filename);
-    directory.create({ intermediates: true, idempotent: true });
-    file.write(serialize(value));
-    return true;
-  } catch (error) {
-    console.error(`Failed to persist ${filename}`, error);
-    return false;
-  }
+const writeStore = <T,>(filename: string, value: T, serialize: (value: T) => string = JSON.stringify) =>
+  writeAppDocumentText(filename, serialize(value));
+
+const markMappingAttention = (
+  profile: DeviceMediaSyncProfile,
+  mappingId: string,
+  error: string
+): DeviceMediaSyncProfile => ({
+  ...profile,
+  mappings: profile.mappings.map((candidate) =>
+    candidate.id === mappingId ? { ...candidate, status: 'attention', lastError: error } : candidate
+  ),
+});
+
+const collectSyncScopeItems = async (
+  sourceAlbumId: string | undefined,
+  shouldContinue: () => boolean
+): Promise<{ items: DeviceMediaItem[]; completeScope: boolean; aborted: boolean }> => {
+  const items: DeviceMediaItem[] = [];
+  let completeScope = true;
+  let cursor: string | undefined;
+  do {
+    if (!shouldContinue()) return { items, completeScope: false, aborted: true };
+    const page = await listDeviceMediaPage({ albumId: sourceAlbumId, cursor, limit: 100 });
+    if (page.error) {
+      completeScope = false;
+      break;
+    }
+    if (!page.permission.granted || page.permission.accessPrivileges === 'limited') completeScope = false;
+    items.push(...page.items);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor);
+  return { items, completeScope, aborted: false };
 };
 
 const syncConstraintsAllowed = async (profile: DeviceMediaSyncProfile) => {
@@ -301,40 +309,21 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
       const error = !sourceAlbums.albums.some((album) => album.id === mapping.sourceAlbumId)
         ? 'deviceMedia.sync.errors.sourceUnavailable'
         : 'deviceMedia.sync.errors.targetAlbumUnavailable';
-      profile = {
-        ...profile,
-        mappings: profile.mappings.map((candidate) =>
-          candidate.id === mapping.id ? { ...candidate, status: 'attention', lastError: error } : candidate
-        ),
-      };
+      profile = markMappingAttention(profile, mapping.id, error);
       summary = { ...summary, failed: summary.failed + 1, attention: summary.attention + 1 };
       runtime = { ...runtime, mappingIndex: index + 1, summary, error };
       if (!persistHeadlessState(profile, runtime)) return false;
       continue;
     }
 
-    const items: DeviceMediaItem[] = [];
-    let completeScope = true;
-    let cursor: string | undefined;
-    do {
+    const { items, completeScope, aborted } = await collectSyncScopeItems(mapping?.sourceAlbumId, () => {
       const latest = readProfile();
-      if (!latest.enabled || latest.activeRunId !== runId || latest.revision !== profile.revision) {
-        await clearDeviceMediaSyncProgressNotification();
-        return true;
-      }
-      const page = await listDeviceMediaPage({
-        albumId: mapping?.sourceAlbumId,
-        cursor,
-        limit: 100,
-      });
-      if (page.error) {
-        completeScope = false;
-        break;
-      }
-      if (!page.permission.granted || page.permission.accessPrivileges === 'limited') completeScope = false;
-      items.push(...page.items);
-      cursor = page.nextCursor ?? undefined;
-    } while (cursor);
+      return latest.enabled && latest.activeRunId === runId && latest.revision === profile.revision;
+    });
+    if (aborted) {
+      await clearDeviceMediaSyncProgressNotification();
+      return true;
+    }
 
     const batch: Array<DeviceMediaSyncBatchItem & { sourceIdentity: string; mediaId?: string }> = [];
     for (let itemIndex = 0; itemIndex < items.length; itemIndex += 1) {
@@ -676,51 +665,25 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             continue;
           }
           const sourceLibrary = mapping ? await listDeviceMediaAlbums() : null;
-          if (mapping && !sourceLibrary?.albums.some((album) => album.id === mapping.sourceAlbumId)) {
-            const error = 'deviceMedia.sync.errors.sourceUnavailable';
-            syncProfile((value) => ({
-              ...value,
-              mappings: value.mappings.map((candidate) =>
-                candidate.id === mapping.id ? { ...candidate, status: 'attention', lastError: error } : candidate
-              ),
-            }));
-            summary.failed += 1;
-            summary.attention += 1;
-            syncRuntime((value) => ({ ...value, summary, mappingIndex: index + 1 }));
-            continue;
-          }
           const targetAlbums = await server.client.album.findAll({ groupId: current.personalGroupId });
           const targetAlbum = mapping ? targetAlbums.find((album) => album.id === mapping.targetAlbumId) : undefined;
-          if (mapping && !targetAlbum) {
-            const error = 'deviceMedia.sync.errors.targetAlbumUnavailable';
-            syncProfile((value) => ({
-              ...value,
-              mappings: value.mappings.map((candidate) =>
-                candidate.id === mapping.id ? { ...candidate, status: 'attention', lastError: error } : candidate
-              ),
-            }));
+          if (mapping && (!sourceLibrary?.albums.some((album) => album.id === mapping.sourceAlbumId) || !targetAlbum)) {
+            const error = !sourceLibrary?.albums.some((album) => album.id === mapping.sourceAlbumId)
+              ? 'deviceMedia.sync.errors.sourceUnavailable'
+              : 'deviceMedia.sync.errors.targetAlbumUnavailable';
+            syncProfile((value) => markMappingAttention(value, mapping.id, error));
             summary.failed += 1;
             summary.attention += 1;
             syncRuntime((value) => ({ ...value, summary, mappingIndex: index + 1 }));
             continue;
           }
 
-          const items = [];
-          let completeScope = true;
-          let cursor: string | undefined;
-          do {
-            if (generation !== stopGeneration.current || !profileRef.current.enabled) break;
-            const page = await listDeviceMediaPage({ albumId: mapping?.sourceAlbumId, cursor, limit: 100 });
-            if (page.error) {
-              completeScope = false;
-              break;
-            }
-            if (!page.permission.granted || page.permission.accessPrivileges === 'limited') completeScope = false;
-            items.push(...page.items);
-            cursor = page.nextCursor ?? undefined;
-          } while (cursor);
+          const { items, completeScope, aborted } = await collectSyncScopeItems(
+            mapping?.sourceAlbumId,
+            () => generation === stopGeneration.current && profileRef.current.enabled
+          );
 
-          if (generation !== stopGeneration.current || !profileRef.current.enabled) break;
+          if (aborted || generation !== stopGeneration.current || !profileRef.current.enabled) break;
           let batchId = runtimeRef.current.batchId;
           if (items.length > 0 && (!resumed || !batchId)) {
             batchId = uploads.startUploads(
@@ -768,12 +731,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         } catch (error) {
           const message = error instanceof Error ? error.message : 'deviceMedia.sync.errors.failed';
           if (mapping) {
-            syncProfile((value) => ({
-              ...value,
-              mappings: value.mappings.map((candidate) =>
-                candidate.id === mapping.id ? { ...candidate, status: 'attention', lastError: message } : candidate
-              ),
-            }));
+            syncProfile((value) => markMappingAttention(value, mapping.id, message));
           }
           summary.failed += 1;
           summary.attention += 1;

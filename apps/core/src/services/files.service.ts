@@ -16,10 +16,13 @@ import {
   FileResponse,
   FindAllFilesRequest,
   FindFileRequest,
+  getFileExtension,
+  getFileMimeType,
   MoveFileRequest,
   RemoveFileRequest,
   FileSearchResponse,
   SearchFilesRequest,
+  type TokenPayload,
   UploadFileRequest,
   ViewerTokenResponse,
 } from '@repo/shared/server';
@@ -28,19 +31,17 @@ import * as fs from 'fs';
 import * as fsa from 'fs-extra';
 import * as path from 'path';
 import * as crypto from 'crypto';
-import { type TokenPayload } from '@repo/shared/server';
 import { GroupsService } from './groups.service';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';
 import { assertValidGroupId, resolveGroupPath } from '@/common/group-path';
-import { getFileMimeType } from '@repo/shared/common';
 import type { Response } from 'express';
 import { createStreamableFile } from '@/common/stream-file';
 import { signViewerToken } from '@/common/viewer-token';
 import { numberedFilename } from '@/common/utils';
 import { SettingsService } from './settings.service';
 
-const extensionOf = (name: string) => path.extname(name).replace('.', '').toLocaleLowerCase();
+const extensionOf = (name: string) => getFileExtension(name).slice(1);
 const groupUri = (groupPath: string, filePath: string) => path.relative(groupPath, filePath).split(path.sep).join('/');
 
 const io = <T>(action: () => T): T => {

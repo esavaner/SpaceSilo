@@ -1,6 +1,7 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import {
   BackupDirection,
+  sanitizeServerKey,
   type BackupResponse,
   type CreateBackupRequest,
   type Prisma,
@@ -653,10 +654,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private normalizeServerKey(value: string) {
-    const normalized = this.requireText(value, 'api.backups.serverKeyRequired')
-      .toLowerCase()
-      .replace(/[^a-z0-9.-]+/g, '-')
-      .replace(/^[.-]+|[.-]+$/g, '');
+    const normalized = sanitizeServerKey(this.requireText(value, 'api.backups.serverKeyRequired'));
 
     if (!normalized) {
       throw Err.BadRequest('api.backups.serverKeyRequired');

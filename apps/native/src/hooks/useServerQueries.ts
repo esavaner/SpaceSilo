@@ -1,5 +1,7 @@
 import { useQueries } from '@tanstack/react-query';
-import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
+import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 
 export type ServerQueryError = {
   serverId: string;
@@ -60,5 +62,58 @@ export const useServerQueries = <T extends object>({
     isFetching: results.some((result) => result.isFetching),
     errors: toServerQueryErrors(servers, results),
     refetch: () => results.forEach((result) => void result.refetch()),
+  };
+};
+
+export const useDebouncedServerSearch = <T extends object>({
+  resource,
+  servers,
+  queryFn,
+  enabled = true,
+  delayMs = 1000,
+}: {
+  resource: string;
+  servers: ServerConnectionWithClient[];
+  queryFn: (server: ServerConnectionWithClient, query: string) => Promise<T[]>;
+  enabled?: boolean;
+  delayMs?: number;
+}) => {
+  const [input, setInput] = useState('');
+  const [query, setQuery] = useState('');
+  const normalizedInput = input.trim();
+
+  useEffect(() => {
+    if (!normalizedInput) {
+      setQuery('');
+      return;
+    }
+    const timeout = setTimeout(() => setQuery(normalizedInput), delayMs);
+    return () => clearTimeout(timeout);
+  }, [normalizedInput, delayMs]);
+
+  const { data, isLoading } = useServerQueries({
+    resource,
+    servers,
+    params: () => [query],
+    queryFn: (server) => queryFn(server, query),
+    enabled: enabled && Boolean(query),
+  });
+
+  return {
+    clearSearch: () => setInput(''),
+    isSearching: Boolean(normalizedInput) && (normalizedInput !== query || isLoading),
+    query: input,
+    results: normalizedInput === query ? data : [],
+    setQuery: setInput,
+  };
+};
+
+export const useServerClient = () => {
+  const { t } = useTranslation();
+  const { allServers } = useServerContext();
+  return (serverId: string) => {
+    const server = allServers.find((item) => item.id === serverId);
+    if (!server) throw new Error(t('common.messages.serverConnectionErr.NotFound', { serverId }));
+    return server.client;
   };
 };

@@ -40,8 +40,6 @@ export const shouldDisableDeviceMediaAfterPermission = (permission: { granted: b
 export const getInitialDeviceMediaStatus = (complete: boolean): DeviceMediaStatus =>
   complete ? 'unchecked' : 'unknown';
 
-export const shouldCheckDeviceMedia = (complete: boolean) => complete;
-
 export const resolveDeviceMediaCheckStatus = (
   status: DeviceMediaResolvedStatus | undefined,
   complete = true

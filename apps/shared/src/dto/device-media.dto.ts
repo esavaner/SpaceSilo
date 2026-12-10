@@ -106,38 +106,6 @@ export class DeviceMediaHashCheckResponse {
   results!: DeviceMediaHashCheckResult[];
 }
 
-export class DeviceMediaReceiptResponse {
-  @IsString()
-  id!: string;
-
-  @IsString()
-  installationId!: string;
-
-  @IsString()
-  sourceId!: string;
-
-  @IsString()
-  assetId!: string;
-
-  @IsIn(['active', 'trashed', 'purged'])
-  state!: 'active' | 'trashed' | 'purged';
-
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => DeviceMediaManifestComponent)
-  manifest!: DeviceMediaManifestComponent[];
-
-  @IsOptional()
-  @IsString()
-  mediaId?: string | null;
-
-  @IsDate()
-  createdAt!: Date;
-
-  @IsDate()
-  updatedAt!: Date;
-}
-
 export class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
   @IsString()
   @Length(1, 255)

@@ -89,6 +89,18 @@ function stubServer(routes = {}, user = member) {
   });
 }
 
+function stubTwoServers(override) {
+  return stubFetch((url, options) => {
+    const name = new URL(url).hostname.startsWith('first') ? 'first' : 'second';
+    const user = { id: `${name}-id`, email: `${name}@example.test`, role: 'user' };
+    const handled = override?.({ url, options, name, user });
+    if (handled) return handled;
+    if (url.endsWith('/auth/login')) return loginResponse(user, `${name}-access`, `${name}-refresh`);
+    if (url.endsWith('/server/state')) return serverStateResponse(url);
+    return Response.json(user);
+  });
+}
+
 function stubWebLocks(onRequest = () => {}) {
   const locks = new Map();
   vi.stubGlobal('navigator', {
@@ -425,17 +437,9 @@ describe('server connections', () => {
   });
 
   it('preserves refresh tokens when multiple connections rotate at once', async () => {
-    stubFetch((url) => {
-      const name = new URL(url).hostname.startsWith('first') ? 'first' : 'second';
-      const user = { id: `${name}-id`, email: `${name}@example.test`, role: 'user' };
-      if (url.endsWith('/auth/login')) {
-        return Response.json({ user, accessToken: `${name}-access`, refreshToken: `${name}-old` });
-      }
-      if (url.endsWith('/auth/refresh')) {
-        return Response.json({ user, accessToken: `${name}-new-access`, refreshToken: `${name}-new` });
-      }
-      if (url.endsWith('/server/state')) return serverStateResponse(url);
-      return Response.json(user);
+    stubTwoServers(({ url, name, user }) => {
+      if (url.endsWith('/auth/login')) return loginResponse(user, `${name}-access`, `${name}-old`);
+      if (url.endsWith('/auth/refresh')) return loginResponse(user, `${name}-new-access`, `${name}-new`);
     });
     const context = serverContext();
     const [first, second] = await Promise.all([
@@ -530,14 +534,10 @@ describe('server connections', () => {
   });
 
   it('clears only a revoked connection and allows signing in again', async () => {
-    stubFetch((url) => {
-      const name = new URL(url).hostname.startsWith('first') ? 'first' : 'second';
-      const user = { id: `${name}-id`, email: `${name}@example.test`, role: 'user' };
-      if (url.endsWith('/auth/login')) return loginResponse(user, `${name}-access`, `${name}-refresh`);
-      if (url.endsWith('/auth/refresh') || url.endsWith('/groups'))
+    stubTwoServers(({ url }) => {
+      if (url.endsWith('/auth/refresh') || url.endsWith('/groups')) {
         return apiError(401, 'api.auth.invalidRefreshToken');
-      if (url.endsWith('/server/state')) return serverStateResponse(url);
-      return Response.json(user);
+      }
     });
     const context = serverContext();
     const firstInput = { ...input, baseUrl: 'http://first.test' };
@@ -643,11 +643,7 @@ describe('server connections', () => {
 
   it('revokes only the chosen connection and keeps its token if logout fails', async () => {
     let logoutStatus = 503;
-    stubFetch((url, options) => {
-      const name = new URL(url).hostname.startsWith('first') ? 'first' : 'second';
-      const user = { id: `${name}-id`, email: `${name}@example.test`, role: 'user' };
-      if (url.endsWith('/auth/login')) return loginResponse(user, `${name}-access`, `${name}-refresh`);
-      if (url.endsWith('/server/state')) return serverStateResponse(url);
+    stubTwoServers(({ url, options }) => {
       if (url.endsWith('/auth/logout')) {
         expect(options.headers.Authorization).toBe('Bearer first-access');
         return logoutStatus === 204
@@ -656,7 +652,6 @@ describe('server connections', () => {
       }
       if (url.endsWith('/auth/sessions/session-id')) return new Response(null, { status: 204 });
       if (url.endsWith('/auth/sessions')) return Response.json([{ id: 'session-id', isCurrent: false }]);
-      return Response.json(user);
     });
     const context = serverContext();
     const first = await context.loginAndSaveServer({ ...input, baseUrl: 'http://first.test' });

@@ -1,8 +1,8 @@
 import { toast } from '@repo/shared/native/toast';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { canEditGroup, getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type AlbumChildDeletionAction, type AlbumResponse } from '@repo/shared/common';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { uniqueIds, type AlbumChildDeletionAction, type AlbumResponse } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type TFunction } from 'i18next';
@@ -73,7 +73,47 @@ const formatSelectionCount = (t: TFunction, photoCount: number, albumCount: numb
   return photoLabel || albumLabel;
 };
 
-const uniqueIds = (ids: readonly string[]) => [...new Set(ids)];
+const invalidateGalleryQueries = (
+  queryClient: QueryClient,
+  albumsKey: readonly unknown[] = ['albums'],
+  includeSearchAndStats = true
+) => {
+  queryClient.invalidateQueries({ queryKey: ['gallery'] });
+  queryClient.invalidateQueries({ queryKey: albumsKey });
+  if (includeSearchAndStats) {
+    queryClient.invalidateQueries({ queryKey: ['album-search'] });
+    queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
+  }
+};
+
+const SubalbumActionField = ({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: AlbumChildDeletionAction | undefined;
+  disabled?: boolean;
+  onChange: (value: AlbumChildDeletionAction) => void;
+}) => {
+  const { t } = useTranslation();
+  return (
+    <Field>
+      <Select
+        label={t('gallery.albumModal.subalbumAction')}
+        placeholder={t('gallery.albumModal.selectSubalbumAction')}
+        closeLabel={t('common.actions.close')}
+        value={value}
+        disabled={disabled}
+        options={[
+          { label: t('gallery.albumModal.moveSubalbums'), value: 'move-to-parent' },
+          { label: t('gallery.albumModal.deleteSubalbums'), value: 'delete-recursively' },
+        ]}
+        onValueChange={(next) => onChange(next as AlbumChildDeletionAction)}
+      />
+      <SecondaryText>{t('gallery.albumModal.photoDeleteSafety')}</SecondaryText>
+    </Field>
+  );
+};
 
 const runGallerySelectionTasks = async (
   tasks: GallerySelectionTask[],
@@ -315,12 +355,10 @@ export const GalleryCreateAlbumModal = ({
       return { album: createdAlbum, result };
     },
     onSuccess: ({ album, result }) => {
-      queryClient.invalidateQueries({ queryKey: ['gallery'] });
-      queryClient.invalidateQueries({ queryKey: ['album-search'] });
-      queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
-      if (selectedServer) {
-        queryClient.invalidateQueries({ queryKey: ['albums', selectedServer.id, selectedGroup?.id] });
-      }
+      invalidateGalleryQueries(
+        queryClient,
+        selectedServer ? ['albums', selectedServer.id, selectedGroup?.id] : ['albums']
+      );
 
       const completedCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
       toast.success(
@@ -618,10 +656,7 @@ export const GalleryAddToAlbumModal = ({
       };
     },
     onSuccess: ({ albumId, result }) => {
-      queryClient.invalidateQueries({ queryKey: ['gallery'] });
-      queryClient.invalidateQueries({ queryKey: ['albums', server.id, groupId] });
-      queryClient.invalidateQueries({ queryKey: ['album-search'] });
-      queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
+      invalidateGalleryQueries(queryClient, ['albums', server.id, groupId]);
       const completedCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
       const destinationName =
         albums.find((album) => album.id === albumId)?.name ?? t('gallery.albumModal.destinationAlbum');
@@ -785,10 +820,7 @@ export const GalleryTrashSelectionModal = ({
       return runGallerySelectionTasks(tasks);
     },
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ['gallery'] });
-      queryClient.invalidateQueries({ queryKey: ['albums'] });
-      queryClient.invalidateQueries({ queryKey: ['album-search'] });
-      queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
+      invalidateGalleryQueries(queryClient);
 
       const completedCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
       if (completedCount) {
@@ -835,27 +867,7 @@ export const GalleryTrashSelectionModal = ({
       {albumsError ? (
         <SecondaryText>{tApiErr(t, albumsError, 'gallery.albumModal.loadDestinationsFailure')}</SecondaryText>
       ) : (
-        <Field>
-          <Select
-            label={t('gallery.albumModal.subalbumAction')}
-            placeholder={t('gallery.albumModal.selectSubalbumAction')}
-            closeLabel={t('common.actions.close')}
-            value={childAction}
-            disabled={isPending}
-            options={[
-              {
-                label: t('gallery.albumModal.moveSubalbums'),
-                value: 'move-to-parent',
-              },
-              {
-                label: t('gallery.albumModal.deleteSubalbums'),
-                value: 'delete-recursively',
-              },
-            ]}
-            onValueChange={(value) => setChildAction(value as AlbumChildDeletionAction)}
-          />
-          <SecondaryText>{t('gallery.albumModal.photoDeleteSafety')}</SecondaryText>
-        </Field>
+        <SubalbumActionField value={childAction} disabled={isPending} onChange={setChildAction} />
       )}
       <Actions>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
@@ -870,55 +882,6 @@ export const GalleryTrashSelectionModal = ({
           disabled={submitDisabled}
         >
           {t('gallery.actions.trash')}
-        </Button>
-      </Actions>
-    </Modal>
-  );
-};
-
-type GalleryConfirmationModalProps = {
-  title: string;
-  message: string;
-  confirmLabel: string;
-  destructive?: boolean;
-  onConfirm: () => Promise<void>;
-};
-
-export const GalleryConfirmationModal = ({
-  title,
-  message,
-  confirmLabel,
-  destructive = false,
-  onConfirm,
-}: GalleryConfirmationModalProps) => {
-  const { t } = useTranslation();
-  const { closeModal } = useModal();
-  const [isPending, setIsPending] = useState(false);
-
-  const handleConfirm = async () => {
-    setIsPending(true);
-    try {
-      await onConfirm();
-    } finally {
-      setIsPending(false);
-    }
-    closeModal();
-  };
-
-  return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={title} disableClickOutside={isPending}>
-      <ModalTitle>{title}</ModalTitle>
-      <SecondaryText>{message}</SecondaryText>
-      <Actions>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
-        </Button>
-        <Button
-          variant={destructive ? 'destructive' : 'primary'}
-          onPress={() => void handleConfirm()}
-          loading={isPending}
-        >
-          {confirmLabel}
         </Button>
       </Actions>
     </Modal>
@@ -945,8 +908,7 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
         childAction: selectedAction,
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['gallery'] });
-      queryClient.invalidateQueries({ queryKey: ['albums'] });
+      invalidateGalleryQueries(queryClient, ['albums'], false);
       toast.success(t('gallery.toasts.deleteAlbumSuccess', { name: album.name }));
       onDeleted?.();
       closeModal();
@@ -964,26 +926,7 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
     >
       <ModalTitle>{t('gallery.albumModal.deleteTitle')}</ModalTitle>
       <SecondaryText>{t('gallery.albumModal.deleteDescription', { name: album.name })}</SecondaryText>
-      <Field>
-        <Select
-          label={t('gallery.albumModal.subalbumAction')}
-          placeholder={t('gallery.albumModal.selectSubalbumAction')}
-          closeLabel={t('common.actions.close')}
-          value={childAction}
-          options={[
-            {
-              label: t('gallery.albumModal.moveSubalbums'),
-              value: 'move-to-parent',
-            },
-            {
-              label: t('gallery.albumModal.deleteSubalbums'),
-              value: 'delete-recursively',
-            },
-          ]}
-          onValueChange={(value) => setChildAction(value as AlbumChildDeletionAction)}
-        />
-        <SecondaryText>{t('gallery.albumModal.photoDeleteSafety')}</SecondaryText>
-      </Field>
+      <SubalbumActionField value={childAction} disabled={isPending} onChange={setChildAction} />
       <Actions>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('common.actions.cancel')}

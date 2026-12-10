@@ -1,8 +1,69 @@
 import { Button, Input, Text, theme } from '@repo/shared/native';
-import { Controller, useForm } from 'react-hook-form';
+import { Controller, useForm, type Control, type FieldErrors, type FieldValues, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { useValidators } from '@/hooks/useValidators';
+
+type CredentialValues = FieldValues & {
+  email: string;
+  password: string;
+};
+
+export function EmailPasswordFields<T extends CredentialValues>({
+  control,
+  errors,
+  passwordAutoComplete,
+  emailRules,
+  passwordRules,
+}: {
+  control: Control<T>;
+  errors: FieldErrors<T>;
+  passwordAutoComplete?: 'current-password' | 'new-password';
+  emailRules?: React.ComponentProps<typeof Controller<T>>['rules'];
+  passwordRules?: React.ComponentProps<typeof Controller<T>>['rules'];
+}) {
+  const { t } = useTranslation();
+  return (
+    <>
+      <Controller
+        control={control}
+        name={'email' as Path<T>}
+        rules={emailRules}
+        render={({ field }) => (
+          <Input
+            label={t('inputs.email')}
+            placeholder={t('placeholders.email')}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="email"
+            value={field.value}
+            onBlur={field.onBlur}
+            onChangeText={field.onChange}
+            error={typeof errors.email?.message === 'string' ? errors.email.message : undefined}
+          />
+        )}
+      />
+      <Controller
+        control={control}
+        name={'password' as Path<T>}
+        rules={passwordRules}
+        render={({ field }) => (
+          <Input
+            label={t('inputs.password')}
+            placeholder={t('placeholders.password')}
+            secureTextEntry
+            autoComplete={passwordAutoComplete}
+            value={field.value}
+            onBlur={field.onBlur}
+            onChangeText={field.onChange}
+            error={typeof errors.password?.message === 'string' ? errors.password.message : undefined}
+          />
+        )}
+      />
+    </>
+  );
+}
 
 const Form = styled.View`
   width: 100%;
@@ -114,43 +175,15 @@ export function OnboardingAuthForm({
           )}
         />
       )}
-      <Controller
+      <EmailPasswordFields
         control={control}
-        name="email"
-        rules={{
+        errors={errors}
+        passwordAutoComplete={includeName ? 'new-password' : 'current-password'}
+        emailRules={{
           required: t('errors.emailRequired'),
           pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: t('errors.emailInvalid') },
         }}
-        render={({ field }) => (
-          <Input
-            label={t('inputs.email')}
-            placeholder={t('placeholders.email')}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoComplete="email"
-            value={field.value}
-            onBlur={field.onBlur}
-            onChangeText={field.onChange}
-            error={errors.email?.message}
-          />
-        )}
-      />
-      <Controller
-        control={control}
-        name="password"
-        rules={{ required: t('errors.passwordRequired') }}
-        render={({ field }) => (
-          <Input
-            label={t('inputs.password')}
-            placeholder={t('placeholders.password')}
-            secureTextEntry
-            autoComplete={includeName ? 'new-password' : 'current-password'}
-            value={field.value}
-            onBlur={field.onBlur}
-            onChangeText={field.onChange}
-            error={errors.password?.message}
-          />
-        )}
+        passwordRules={{ required: t('errors.passwordRequired') }}
       />
       <Button onPress={handleSubmit(onSubmit)} loading={submitting}>
         {submitLabel}

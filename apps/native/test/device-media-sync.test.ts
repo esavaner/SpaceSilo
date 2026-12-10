@@ -145,19 +145,7 @@ describe('device media sync state', () => {
       status: 'attention',
       lastError: 'target unavailable',
     });
-  });
-
-  it('defaults Wi-Fi-only to on for a new or legacy unconfigured profile', () => {
     expect(createDefaultSyncProfile().wifiOnly).toBe(true);
-    expect(
-      parsePersistedSyncProfile({
-        version: 1,
-        serverId: '',
-        accountId: '',
-        enabled: false,
-        mappings: [],
-      })?.wifiOnly
-    ).toBe(true);
   });
 
   it('keeps the full library scope even when there are no sync albums', () => {

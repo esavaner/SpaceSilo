@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react';
 import { type AlbumSearchResponse } from '@repo/shared/common';
 import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
-import { useServerQueries } from './useServerQueries';
+import { useDebouncedServerSearch } from './useServerQueries';
 
 export type AlbumSearchItem = AlbumSearchResponse & {
   serverId: string;
@@ -16,33 +15,13 @@ export const useAlbumSearch = ({
   serverScope?: ServerConnectionWithClient[];
 } = {}) => {
   const { filteredServers } = useServerContext();
-  const [input, setInput] = useState('');
-  const [query, setQuery] = useState('');
-  const normalizedInput = input.trim();
-
-  useEffect(() => {
-    if (!normalizedInput) {
-      setQuery('');
-      return;
-    }
-
-    const timeout = setTimeout(() => setQuery(normalizedInput), 1000);
-    return () => clearTimeout(timeout);
-  }, [normalizedInput]);
-
-  const { data } = useServerQueries({
+  const { clearSearch, query, results, setQuery } = useDebouncedServerSearch({
     resource: 'album-search',
     servers: serverScope ?? filteredServers,
-    params: () => [query],
-    queryFn: async (server) =>
-      (await server.client.album.search(query)).map((album) => ({ ...album, label: server.label })),
-    enabled: enabled && Boolean(query),
+    queryFn: async (server, search) =>
+      (await server.client.album.search(search)).map((album) => ({ ...album, label: server.label })),
+    enabled,
   });
 
-  return {
-    clearSearch: () => setInput(''),
-    query: input,
-    results: normalizedInput === query ? data : [],
-    searchAlbums: setInput,
-  };
+  return { clearSearch, query, results, searchAlbums: setQuery };
 };

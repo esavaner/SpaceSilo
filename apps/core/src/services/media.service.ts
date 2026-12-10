@@ -1,9 +1,11 @@
 import { Injectable, Logger, StreamableFile } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
-import { API_PREFIX_PATH, getFileMimeType } from '@repo/shared/common';
 import {
+  API_PREFIX_PATH,
+  getFileMimeType,
   Prisma,
+  uniqueIds,
   type UploadMediaRequest,
   type GalleryImageResponse,
   type MediaBulkActionResponse,
@@ -44,7 +46,7 @@ import {
   type VideoAssetMetadata,
 } from '@/common/media-assets';
 import type { Response } from 'express';
-import { numberedFilename, uniqueIds } from '@/common/utils';
+import { formatErrorCode, numberedFilename } from '@/common/utils';
 import { createStreamableFile } from '@/common/stream-file';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { resolveStorageGroupPath } from '@/common/group-path';
@@ -624,8 +626,7 @@ export class MediaService {
   }
 
   private logDerivativeFailure(filePath: string, operation: string, error: unknown) {
-    const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : '';
-    this.logger.warn(`Could not ${operation} for ${path.basename(filePath)}${code ? ` (${code})` : ''}.`);
+    this.logger.warn(`Could not ${operation} for ${path.basename(filePath)}${formatErrorCode(error)}.`);
   }
 
   // Registers an on-disk file and attaches it to the media item sharing its stem, creating one if needed.

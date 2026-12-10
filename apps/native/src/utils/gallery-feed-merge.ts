@@ -1,3 +1,5 @@
+import { compareNewest } from '@repo/shared/common';
+
 type DatedGalleryItem = {
   capturedAt?: Date | string | null;
   createdAt: Date | string;
@@ -11,10 +13,7 @@ export type GalleryFeedSource<T extends DatedGalleryItem> = {
   pending: boolean;
 };
 
-const getItemDate = (item: DatedGalleryItem) => +new Date(item.capturedAt ?? item.createdAt);
-
-export const compareGalleryItems = (left: DatedGalleryItem, right: DatedGalleryItem) =>
-  getItemDate(right) - getItemDate(left) || right.id.localeCompare(left.id);
+export const compareGalleryItems = compareNewest;
 
 export const mergeGalleryFeedSources = <T extends DatedGalleryItem & { serverId: string }>(
   sources: Array<GalleryFeedSource<T>>

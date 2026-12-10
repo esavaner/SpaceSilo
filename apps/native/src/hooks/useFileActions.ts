@@ -1,8 +1,6 @@
-// import { Api } from '@/api/api';
-// import { CopyFileDto, CreateFolderDto, MoveFileDto, RemoveFileDto } from '@/api/generated';
 import { toast } from '@repo/shared/native/toast';
 import { useFilesContext } from '@/providers/FilesProvider';
-import { useServerContext } from '@/providers/ServerProvider';
+import { useServerClient } from '@/hooks/useServerQueries';
 import { useModal } from '@repo/shared/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -23,15 +21,7 @@ export const useFileActions = () => {
   const queryClient = useQueryClient();
   const { closeModal } = useModal();
   const { handleClearSelection } = useFilesContext();
-  const { allServers } = useServerContext();
-
-  const getServerClient = (serverId: string) => {
-    const server = allServers.find((item) => item.id === serverId);
-    if (!server) {
-      throw new Error(t('common.messages.serverConnectionErr.NotFound', { serverId }));
-    }
-    return server.client;
-  };
+  const getServerClient = useServerClient();
 
   const success = (message: Parameters<typeof translateDescriptor>[1], fallbackKey: string) => {
     closeModal();

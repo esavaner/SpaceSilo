@@ -5,12 +5,9 @@ import {
   type UploadConflict,
 } from '@repo/shared/common';
 import { toast } from '@repo/shared/native/toast';
-import { Directory, File, Paths } from 'expo-file-system';
-import { Platform } from 'react-native';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ClientStatus } from '@/api/_client';
-import { ApiError } from '@/api/_client';
+import { ApiError, ClientStatus } from '@/api/_client';
 import { useServerContext } from '@/providers/ServerProvider';
 import {
   getDeviceMediaItemSourceIdentity,
@@ -18,6 +15,7 @@ import {
   type DeviceMediaItem,
 } from '@/lib/device-media-library';
 import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from '@/lib/device-media-upload';
+import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { createId } from '@/utils/common';
 import { tApiErr } from '@/i18n/translate';
@@ -30,7 +28,6 @@ import {
   type DeviceMediaUploadStatus,
 } from '@/utils/device-media-upload-state';
 
-const QUEUE_DIRECTORY = 'SpaceSilo';
 const QUEUE_FILENAME = 'device-media-upload-queue-v1.json';
 
 export type { DeviceMediaUploadStatus } from '@/utils/device-media-upload-state';
@@ -112,17 +109,11 @@ const DeviceMediaUploadContext = createContext<DeviceMediaUploadContextType | un
 const isAbortError = (error: unknown) =>
   error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError';
 
-const getQueueFile = () => {
-  const directory = new Directory(Paths.document, QUEUE_DIRECTORY);
-  return { directory, file: new File(directory, QUEUE_FILENAME) };
-};
-
 const readQueue = (): DeviceMediaUploadItem[] => {
-  if (Platform.OS === 'web') return [];
+  const raw = readAppDocumentTextSync(QUEUE_FILENAME);
+  if (!raw) return [];
   try {
-    const { file } = getQueueFile();
-    if (!file.exists) return [];
-    const parsed: unknown = JSON.parse(file.textSync());
+    const parsed: unknown = JSON.parse(raw);
     return Array.isArray(parsed)
       ? (parsed as DeviceMediaUploadItem[]).filter(
           (item) => item && typeof item.id === 'string' && item.deviceItem && typeof item.serverId === 'string'
@@ -134,18 +125,7 @@ const readQueue = (): DeviceMediaUploadItem[] => {
   }
 };
 
-const writeQueue = (items: DeviceMediaUploadItem[]) => {
-  if (Platform.OS === 'web') return true;
-  try {
-    const { directory, file } = getQueueFile();
-    directory.create({ intermediates: true, idempotent: true });
-    file.write(JSON.stringify(items));
-    return true;
-  } catch (error) {
-    console.error('Failed to persist device media upload queue', error);
-    return false;
-  }
-};
+const writeQueue = (items: DeviceMediaUploadItem[]) => writeAppDocumentText(QUEUE_FILENAME, JSON.stringify(items));
 
 export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode }) => {
   const { t } = useTranslation();
