@@ -17,7 +17,7 @@ const Container = styled.View`
   gap: ${theme.spacing[100]};
   padding: ${theme.spacing[100]};
   border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
-  border-radius: ${theme.radius[300]};
+  border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.medium};
 `;
 
@@ -27,7 +27,7 @@ const TabButton = styled.Pressable<StyledProps>`
   align-items: center;
   justify-content: center;
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
-  border-radius: ${theme.radius[200]};
+  border-radius: ${theme.radius[150]};
   background-color: ${({ $disabled, $selected }) =>
     $disabled ? 'transparent' : $selected ? theme.colors.surface.weak : 'transparent'};
 

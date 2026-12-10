@@ -39,7 +39,7 @@ const InputLabel = styled(Text.FormLabel)`
 `;
 const InputContainer = styled.View`
   position: relative;
-  border-radius: ${theme.radius[300]};
+  border-radius: ${theme.radius[150]};
   background-color: ${theme.colors.surface.weak};
 `;
 // Absolute children without top/bottom are centered by justify-content on native and web.
@@ -76,7 +76,7 @@ const commonInputStyles = css<InputInfoProps>`
   padding: 7px ${theme.spacing[400]};
   padding-right: ${({ $hasIcon }) => ($hasIcon ? `${theme.spacing[1200]}` : `${theme.spacing[400]}`)};
   padding-left: ${({ $hasIconLeft }) => ($hasIconLeft ? `${theme.spacing[1200]}` : `${theme.spacing[400]}`)};
-  border-radius: ${theme.radius[300]};
+  border-radius: ${theme.radius[150]};
   background-color: ${({ $disabled }) => ($disabled ? theme.colors.disabled : theme.colors.surface.weak)};
   border: 1px solid
     ${({ $isError, $disabled, $isActive }) =>

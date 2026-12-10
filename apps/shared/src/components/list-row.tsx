@@ -20,7 +20,7 @@ const Container = styled.Pressable<StyledProps>`
   padding: ${({ $bordered }) => ($bordered ? theme.spacing[400] : '0px')};
   border-width: ${({ $bordered }) => ($bordered ? theme.borderWeight[25] : '0px')};
   border-color: ${({ $selected }) => ($selected ? theme.colors.border.primary.default : theme.colors.border.default)};
-  border-radius: ${theme.radius[300]};
+  border-radius: ${theme.radius[200]};
   background-color: ${({ $bordered, $selected }) =>
     !$bordered ? 'transparent' : $selected ? theme.colors.surface.stronger : theme.colors.surface.medium};
 

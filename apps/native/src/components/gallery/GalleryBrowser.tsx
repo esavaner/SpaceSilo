@@ -184,7 +184,6 @@ type LabelledOption<T extends string> = {
 
 const LOAD_MORE_THRESHOLD_PX = 720;
 
-
 const hydrateGalleryItem = (
   item: GalleryImageResponse,
   server: ServerConnectionWithClient,
@@ -318,8 +317,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const currentAlbum = isTrashMode || albumPath.length === 0 ? null : albumPath[albumPath.length - 1];
   const deviceMediaServer = galleryServers.find((server) => server.id === deviceMediaServerId) ?? galleryServers[0];
   const syncTargetsDeviceServer =
-    syncProfile.serverId === deviceMediaServer?.id &&
-    syncProfile.accountId === deviceMediaServer?.client.account?.id;
+    syncProfile.serverId === deviceMediaServer?.id && syncProfile.accountId === deviceMediaServer?.client.account?.id;
   const deviceMedia = useDeviceMediaGallery({
     enabled:
       isFocused &&
@@ -528,7 +526,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     ? galleryServers.filter((server) => server.id === currentAlbum.serverId)
     : galleryServers;
   const visibleServerIds = galleryServers.map((server) => server.id).join('|');
-  const columnCount = width > 1280 ? 5 : width > 1024 ? 4 : width > 768 ? 3 : 2;
+  const columnCount = Math.max(3, Math.floor(width / (width > theme.breakpointNumbers.md ? 250 : 190)));
   const serversById = new Map(servers.map((server) => [server.id, server]));
   const groupFilterOptions = groups.map((group) => ({
     key: getGroupKey(group),
@@ -558,9 +556,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     queryFn: (server) => server.client.album.findAll({ trash: true }),
     enabled: isFocused && isTrashMode,
   });
-  const visibleTrashedAlbums = trashedAlbums.filter((album) =>
-    includedGroupKeySet.has(getGroupKey(album))
-  );
+  const visibleTrashedAlbums = trashedAlbums.filter((album) => includedGroupKeySet.has(getGroupKey(album)));
 
   useEffect(() => {
     if (isTrashMode) {
@@ -742,8 +738,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   );
   const selectedGroup =
     selectedGroupKeys.size === 1
-      ? (groups.find((group) => getGroupKey(group) === [...selectedGroupKeys][0]) ??
-        null)
+      ? (groups.find((group) => getGroupKey(group) === [...selectedGroupKeys][0]) ?? null)
       : null;
   const selectedServer = selectedGroup
     ? (servers.find((server) => server.id === selectedGroup.serverId) ?? null)
@@ -1468,6 +1463,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       removeClippedSubviews={Platform.OS !== 'web'}
       header={header}
       scrollerRef={galleryScrollViewRef}
+      noMaxWidth
     >
       {!isTrashMode && !isSelectionMode && albumBreadcrumbItems.length > 0 ? (
         <Controls>

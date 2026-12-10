@@ -12,7 +12,7 @@ import { useNativeInteraction, webSpaceActivation } from './component-utils';
 const Trigger = styled.Pressable<{ $active: boolean }>`
   min-height: 38px;
   justify-content: center;
-  border-radius: ${theme.radius[200]};
+  border-radius: ${theme.radius[150]};
   ${({ $active }) =>
     $active &&
     Platform.OS !== 'web' &&
@@ -35,13 +35,13 @@ const SelectedValueChip = styled.View`
   align-items: center;
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[50]} ${theme.spacing[100]};
-  border-radius: ${theme.radius[200]};
+  border-radius: ${theme.radius[150]};
   border: 1px solid ${theme.colors.border.default};
   background-color: ${theme.colors.surface.stronger};
 `;
 const ChipRemoveVisual = styled.Pressable<{ $active: boolean }>`
   padding: ${theme.spacing[50]};
-  border-radius: ${theme.radius.full};
+  border-radius: ${theme.radius[150]};
   cursor: pointer;
   &:hover,
   &:focus-visible {

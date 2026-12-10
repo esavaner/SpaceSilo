@@ -24,7 +24,7 @@ export * as $Enums from './enums'
 export * from "./enums"
 /**
  * ## Prisma Client
- *
+ * 
  * Type-safe database client for TypeScript
  * @example
  * ```
@@ -81,12 +81,12 @@ export type DeviceMediaReceipt = Prisma.DeviceMediaReceiptModel
 export type DeviceMediaDeletionMarker = Prisma.DeviceMediaDeletionMarkerModel
 /**
  * Model DeviceMediaUploadSession
- *
+ * 
  */
 export type DeviceMediaUploadSession = Prisma.DeviceMediaUploadSessionModel
 /**
  * Model DeviceMediaUploadComponent
- *
+ * 
  */
 export type DeviceMediaUploadComponent = Prisma.DeviceMediaUploadComponentModel
 /**

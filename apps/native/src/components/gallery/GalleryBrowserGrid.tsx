@@ -22,7 +22,7 @@ import { getGalleryRowWindow } from '@/utils/gallery-window';
 import { getDeviceMediaGalleryStatusTone } from '@/utils/device-media-status';
 
 const TileCell = styled.View`
-  padding: 1px;
+  padding: ${theme.spacing[50]};
 `;
 
 const TileFrame = styled.View`

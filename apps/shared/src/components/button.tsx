@@ -185,6 +185,7 @@ const StyledButton = styled.Pressable<StyledProps>`
   gap: ${theme.spacing[200]};
   position: relative;
   border-width: 1px;
+  border-radius: ${theme.radius[150]};
   ${webOutline('transparent')}
   ${({ $variant }) => styles[$variant].default}
 
@@ -192,20 +193,17 @@ const StyledButton = styled.Pressable<StyledProps>`
     $size === 'large'
       ? css`
           padding: 0 ${theme.spacing[400]};
-          border-radius: ${theme.radius[300]};
           min-height: 46px;
         `
       : $size === 'small'
         ? css`
             min-height: 30px;
             padding: 0 ${theme.spacing[200]};
-            border-radius: ${theme.radius[200]};
             ${smallTextStyles}
           `
         : css`
             min-height: 40px;
             padding: 0 ${theme.spacing[300]};
-            border-radius: ${theme.radius[300]};
           `}
 
   ${({ $disabled, $variant }) =>

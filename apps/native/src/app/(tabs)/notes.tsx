@@ -118,7 +118,7 @@ export default function NotesPage() {
   const includedGroupKeySet = new Set(includedGroupKeys);
   const normalizedQuery = query.trim().toLowerCase();
   const columnCount = width > 1480 ? 4 : width > 1120 ? 3 : width > 720 ? 2 : 1;
-  const availableWidth = Math.min(Math.max(width - 32, 280), 1280);
+  const availableWidth = Math.min(Math.max(width - 32, 280), theme.breakpointNumbers.lg);
   const columnGap = 12;
   const cardWidth = columnCount === 1 ? availableWidth : (availableWidth - columnGap * (columnCount - 1)) / columnCount;
 

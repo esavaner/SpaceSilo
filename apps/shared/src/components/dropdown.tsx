@@ -20,7 +20,7 @@ const Menu = styled.View`
   min-width: 150px;
   padding: ${theme.spacing[200]};
   border: 1px solid ${theme.colors.border.default};
-  border-radius: ${theme.radius[300]};
+  border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.weak};
   box-shadow: 0 4px 24px ${theme.colors.shadow.base};
   ${
@@ -40,7 +40,7 @@ const TriggerVisual = styled.Pressable<{ $disabled?: boolean; $isActive: boolean
   min-height: 44px;
   opacity: ${({ $disabled }) => ($disabled ? 0.5 : 1)};
   cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};
-  border-radius: ${theme.radius[200]};
+  border-radius: ${theme.radius[150]};
   &:focus-visible:not([aria-disabled='true']) {
     outline: 2px solid ${theme.colors.border.input.active};
     ${outlineOffset('2px')}
@@ -63,7 +63,7 @@ const DropdownOptionVisual = styled.Pressable<{
   align-items: center;
   gap: ${theme.spacing[400]};
   padding: ${theme.spacing[200]} ${theme.spacing[400]};
-  border-radius: ${theme.radius[200]};
+  border-radius: ${theme.radius[150]};
   background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
   opacity: ${({ $disabled }) => ($disabled ? 0.5 : 1)};
   cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};

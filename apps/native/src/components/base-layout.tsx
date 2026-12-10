@@ -11,9 +11,9 @@ const Layout = styled.View`
   background-color: ${theme.colors.surface.default};
 `;
 
-const Content = styled.View<{ $fill?: boolean; $header?: boolean }>`
+const Content = styled.View<{ $fill?: boolean; $noMaxWidth?: boolean }>`
   align-self: center;
-  max-width: 1280px;
+  max-width: ${({ $noMaxWidth }) => ($noMaxWidth ? 'none' : `${theme.breakpointNumbers.xl}px`)};
   width: 100%;
   padding: ${theme.spacing[400]} ${theme.spacing[300]};
   gap: ${theme.spacing[200]};
@@ -58,13 +58,18 @@ type Props = ComponentProps<typeof ScrollView> & {
   header?: ReactNode;
   scrollable?: boolean;
   scrollerRef?: RefObject<ScrollView | null>;
+  noMaxWidth?: boolean;
 };
 
-export const BaseLayout = ({ children, header, scrollable = true, scrollerRef, ...props }: Props) => {
+export const BaseLayout = ({ children, header, scrollable = true, noMaxWidth, scrollerRef, ...props }: Props) => {
   const navigation = useContext(NavigationToggleContext);
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const content = <Content $fill={!scrollable}>{children}</Content>;
+  const content = (
+    <Content $fill={!scrollable} $noMaxWidth={noMaxWidth}>
+      {children}
+    </Content>
+  );
 
   return (
     <Layout>

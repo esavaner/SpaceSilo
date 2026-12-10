@@ -9,9 +9,11 @@ export const themeTokens = createTheme({ colors: lightColors });
 const LANDSCAPE_BREAKPOINT = 450;
 
 const breakpointNumbers = {
+  xs: 480,
   sm: 768,
   md: 1024,
-  lg: 1440,
+  lg: 1280,
+  xl: 1440,
 };
 
 const breakpoints = {

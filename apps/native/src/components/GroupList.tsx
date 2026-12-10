@@ -90,7 +90,7 @@ export const GroupList = ({ groups, emptyAction, emptyText, scrollable = true, v
   const { width } = useWindowDimensions();
   const colors = useThemeColors();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const columns = width >= 1280 ? 3 : width >= theme.breakpointNumbers.sm ? 2 : 1;
+  const columns = width >= theme.breakpointNumbers.md ? 3 : width >= theme.breakpointNumbers.sm ? 2 : 1;
 
   const formatCount = (value: number, label: 'member' | 'album' | 'photo') => {
     const nounKey = { album: 'albums', member: 'members', photo: 'photos' }[label];
@@ -145,11 +145,7 @@ export const GroupList = ({ groups, emptyAction, emptyText, scrollable = true, v
         })}
       </Grid>
     ) : (
-      <EmptyState
-        action={emptyAction}
-        description={emptyText ?? t('groups.emptyFiltered')}
-        style={{ width: '100%' }}
-      />
+      <EmptyState action={emptyAction} description={emptyText ?? t('groups.emptyFiltered')} style={{ width: '100%' }} />
     );
 
   return scrollable ? <ListScroller>{content}</ListScroller> : content;

@@ -26,7 +26,7 @@ const Label = styled.Pressable<StyledProps>`
   justify-content: center;
   align-items: center;
   margin: 1px;
-  border-radius: ${theme.radius[400]};
+  border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.weak};
   border: ${theme.borderWeight[25]} solid
     ${({ $disabled, $isError }) =>
