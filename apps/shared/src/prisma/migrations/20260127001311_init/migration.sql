@@ -317,7 +317,7 @@ CREATE INDEX "DeviceMediaReceipt_userId_manifestKey_idx" ON "DeviceMediaReceipt"
 CREATE INDEX "DeviceMediaReceipt_mediaId_idx" ON "DeviceMediaReceipt"("mediaId");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "DeviceMediaReceipt_userId_installationId_sourceId_assetId_manifestKey_key" ON "DeviceMediaReceipt"("userId", "installationId", "sourceId", "assetId", "manifestKey");
+CREATE UNIQUE INDEX "DeviceMediaReceipt_userId_installationId_sourceId_assetId_m_key" ON "DeviceMediaReceipt"("userId", "installationId", "sourceId", "assetId", "manifestKey");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "DeviceMediaUploadSession_userId_clientUploadId_key" ON "DeviceMediaUploadSession"("userId", "clientUploadId");
