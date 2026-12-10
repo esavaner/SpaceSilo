@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
-import { getFileMimeType } from '@repo/shared/common';
+import { RAW_IMAGE_EXTENSIONS } from '@repo/shared/common';
 import { environment } from './env.validation';
 import { Err } from './api-message';
 import { assertValidGroupId, resolveStorageGroupPath } from './group-path';
@@ -24,20 +24,15 @@ const EXIFTOOL_MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
 const EXIF_PREFIX = Buffer.from('Exif\0\0');
 const NATIVE_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.avif']);
 const HEIF_IMAGE_EXTENSIONS = new Set(['.heic', '.heif']);
-const RAW_IMAGE_EXTENSIONS = new Set(['.cr2', '.cr3', '.nef', '.arw', '.dng', '.raf', '.orf', '.rw2']);
 const SUPPORTED_IMAGE_EXTENSIONS = new Set([
   ...NATIVE_IMAGE_EXTENSIONS,
   ...HEIF_IMAGE_EXTENSIONS,
   ...RAW_IMAGE_EXTENSIONS,
 ]);
 const GALLERY_IMAGE_EXTENSIONS = new Set([...SUPPORTED_IMAGE_EXTENSIONS, ...SUPPORTED_VIDEO_EXTENSIONS]);
-// Extensions that may appear before a sidecar extension, as in IMG_1.jpg.xmp.
-const KNOWN_MEDIA_EXTENSIONS = new Set(GALLERY_IMAGE_EXTENSIONS);
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
 const RAW_PREVIEW_TAGS = ['PreviewImage', 'JpgFromRaw', 'EmbeddedImage', 'OtherImage', 'ThumbnailImage'];
 const execFileAsync = promisify(execFile);
-
-export const getMimeType = (filePath: string) => getFileMimeType(filePath);
 
 export const getStoragePaths = () => ({
   storagePath: environment.storagePath,
@@ -116,7 +111,8 @@ export function getMediaFileStem(fileName: string) {
   let stem = path.parse(fileName).name;
   const innerExtension = path.extname(stem).toLowerCase();
 
-  if (KNOWN_MEDIA_EXTENSIONS.has(innerExtension)) {
+  // Strip the media extension before a sidecar extension, as in IMG_1.jpg.xmp.
+  if (GALLERY_IMAGE_EXTENSIONS.has(innerExtension)) {
     stem = stem.slice(0, -innerExtension.length);
   }
 

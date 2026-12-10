@@ -55,7 +55,6 @@ module.exports = () => {
         'expo-font',
         'expo-localization',
         'expo-secure-store',
-        'expo-web-browser',
         'expo-image',
         'expo-background-task',
         'expo-notifications',

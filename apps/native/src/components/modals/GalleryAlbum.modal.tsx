@@ -1,6 +1,6 @@
 import { toast } from '@repo/shared/native/toast';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
+import { canEditGroup, getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type AlbumChildDeletionAction, type AlbumResponse } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
@@ -156,7 +156,7 @@ export const GalleryCreateAlbumModal = ({
   const [name, setName] = useState('');
   const serverIds = new Set(servers.map((server) => server.id));
   const selectedItemGroupKeys = new Set(
-    [...selectedPhotos, ...selectedAlbums].map((item) => `${item.serverId}:${item.groupId}`)
+    [...selectedPhotos, ...selectedAlbums].map(getGroupKey)
   );
   const selectableGroups = [...groups]
     .filter(
@@ -165,7 +165,7 @@ export const GalleryCreateAlbumModal = ({
         canEditGroup(group) &&
         (!parentAlbum || (group.serverId === parentAlbum.serverId && group.id === parentAlbum.groupId)) &&
         (!selectedItemGroupKeys.size ||
-          (selectedItemGroupKeys.size === 1 && selectedItemGroupKeys.has(`${group.serverId}:${group.id}`)))
+          (selectedItemGroupKeys.size === 1 && selectedItemGroupKeys.has(getGroupKey(group))))
     )
     .sort((left, right) => {
       const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
@@ -179,7 +179,6 @@ export const GalleryCreateAlbumModal = ({
           group.serverId === (selectedPhotos[0] ?? selectedAlbums[0])?.serverId &&
           group.id === (selectedPhotos[0] ?? selectedAlbums[0])?.groupId)
     ) ?? selectableGroups[0];
-  const getGroupKey = (group: Pick<GroupListItem, 'id' | 'serverId'>) => `${group.serverId}:${group.id}`;
   const [selectedGroupKey, setSelectedGroupKey] = useState(initialGroup ? getGroupKey(initialGroup) : '');
   const [selectedParentId, setSelectedParentId] = useState<string | null>(parentAlbum?.id ?? null);
   const selectedPhotoCount = selectedPhotos.length;

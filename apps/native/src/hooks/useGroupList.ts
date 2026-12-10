@@ -8,7 +8,8 @@ export type GroupListItem = GroupResponse & {
   access: GroupAccessLevel | 'owner';
 };
 
-const getGroupKey = (group: Pick<GroupListItem, 'id' | 'serverId'>) => `${group.serverId}:${group.id}`;
+export const getGroupKey = (group: { serverId: string } & ({ id: string } | { groupId: string })) =>
+  `${group.serverId}:${'groupId' in group ? group.groupId : group.id}`;
 
 const getGroupAccess = (group: GroupResponse, account: UserResponse | undefined): GroupListItem['access'] => {
   if (account?.role === 'owner' || account?.role === 'admin' || group.ownerId === account?.id) {

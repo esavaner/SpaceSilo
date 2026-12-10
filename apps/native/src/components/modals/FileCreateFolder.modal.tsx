@@ -15,7 +15,7 @@ import {
   theme,
   useModal,
 } from '@repo/shared/native';
-import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
+import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useState } from 'react';
 import { toast } from '@repo/shared/native/toast';
@@ -28,8 +28,6 @@ type FileCreateFolderModalProps = {
 type CreateFolderForm = {
   folder: string;
 };
-
-const getGroupKey = (group: { id: string; serverId: string }) => `${group.serverId}:${group.id}`;
 
 export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModalProps) => {
   const { t } = useTranslation();

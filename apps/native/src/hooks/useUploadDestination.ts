@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ClientStatus } from '@/api/_client';
-import { canEditGroup, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
+import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
 
 type UseUploadDestinationOptions = {
@@ -12,8 +12,6 @@ type UseUploadDestinationOptions = {
   loggedInOnly?: boolean;
   personalGroupOnly?: boolean;
 };
-
-export const getUploadGroupKey = (group: Pick<GroupListItem, 'id' | 'serverId'>) => `${group.serverId}:${group.id}`;
 
 export const useUploadDestination = ({
   initialAlbumId,
@@ -47,7 +45,7 @@ export const useUploadDestination = ({
   const initialGroup = serverGroups.find((group) => group.id === initialGroupId);
   const targetGroup = personalGroupOnly
     ? (serverGroups.find((group) => group.personal) ?? null)
-    : (serverGroups.find((group) => getUploadGroupKey(group) === requestedGroupKey) ??
+    : (serverGroups.find((group) => getGroupKey(group) === requestedGroupKey) ??
       initialGroup ??
       serverGroups.find((group) => group.personal) ??
       serverGroups[0] ??

@@ -8,7 +8,7 @@ import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
 import { ServerErrors } from '@/components/ServerErrors';
 import { ItemBadge, ServerBadge } from '@/components/ServerBadge';
-import { canAdminGroup, canEditGroup, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
+import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useTranslation } from 'react-i18next';
@@ -92,13 +92,6 @@ const getNotePreview = (content: string) => {
 
 const formatUpdatedAt = (value: Date | string, language: string) => new Date(value).toLocaleString(language);
 
-const getGroupLookupKey = (
-  noteOrGroup: Pick<NoteListItem, 'groupId' | 'serverId'> | Pick<GroupListItem, 'id' | 'serverId'>
-) =>
-  'groupId' in noteOrGroup
-    ? `${noteOrGroup.serverId}:${noteOrGroup.groupId}`
-    : `${noteOrGroup.serverId}:${noteOrGroup.id}`;
-
 export default function NotesPage() {
   const { i18n, t } = useTranslation();
   const colors = useThemeColors();
@@ -113,15 +106,15 @@ export default function NotesPage() {
   ];
   const [query, setQuery] = useState('');
 
-  const groupLookup = new Map(groups.map((group) => [getGroupLookupKey(group), group]));
+  const groupLookup = new Map(groups.map((group) => [getGroupKey(group), group]));
   const serverLookup = new Map(allServers.map((server) => [server.id, server]));
   const groupFilterOptions: PageOptionsGroupOption[] = groups.map((group) => ({
-    key: getGroupLookupKey(group),
+    key: getGroupKey(group),
     label: group.name,
     serverId: group.serverId,
     serverLabel: serverLookup.get(group.serverId)?.label ?? t('common.messages.connectedServer'),
   }));
-  const includedGroupKeys = includedGroups.map((group) => getGroupLookupKey(group));
+  const includedGroupKeys = includedGroups.map(getGroupKey);
   const includedGroupKeySet = new Set(includedGroupKeys);
   const normalizedQuery = query.trim().toLowerCase();
   const columnCount = width > 1480 ? 4 : width > 1120 ? 3 : width > 720 ? 2 : 1;
@@ -130,7 +123,7 @@ export default function NotesPage() {
   const cardWidth = columnCount === 1 ? availableWidth : (availableWidth - columnGap * (columnCount - 1)) / columnCount;
 
   const visibleNotes = notes.filter((note) => {
-    if (!includedGroupKeySet.has(getGroupLookupKey(note))) {
+    if (!includedGroupKeySet.has(getGroupKey(note))) {
       return false;
     }
 
@@ -138,7 +131,7 @@ export default function NotesPage() {
       return true;
     }
 
-    const group = groupLookup.get(getGroupLookupKey(note));
+    const group = groupLookup.get(getGroupKey(note));
     const serverLabel = serverLookup.get(note.serverId)?.label ?? '';
 
     return [getNoteTitle(note, t('notes.details.untitled')), note.content, group?.name ?? '', serverLabel].some(
@@ -151,7 +144,7 @@ export default function NotesPage() {
   };
 
   const openDetailsModal = (note: NoteListItem) => {
-    const group = groupLookup.get(getGroupLookupKey(note));
+    const group = groupLookup.get(getGroupKey(note));
     const serverLabel = serverLookup.get(note.serverId)?.label ?? t('common.messages.connectedServer');
 
     openModal(
@@ -199,7 +192,7 @@ export default function NotesPage() {
                 includeLabel: t('notes.groupFilter.include'),
                 emptyLabel: t('notes.groupFilter.empty'),
                 onToggleIncluded: (key) => {
-                  const group = groups.find((item) => getGroupLookupKey(item) === key);
+                  const group = groupLookup.get(key);
 
                   if (group) {
                     handleToggleIncludedGroup(group);
@@ -236,7 +229,7 @@ export default function NotesPage() {
       ) : (
         <NotesGrid>
           {visibleNotes.map((note) => {
-            const group = groupLookup.get(getGroupLookupKey(note));
+            const group = groupLookup.get(getGroupKey(note));
             const canEdit = Boolean(group && canEditGroup(group));
             const canDelete = Boolean(group && canAdminGroup(group));
 

@@ -1,4 +1,4 @@
-import { canEditGroup, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
+import { canEditGroup, getGroupKey, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
 import ColorPicker, { HueSlider, Panel1, Preview } from 'reanimated-color-picker';
@@ -60,7 +60,6 @@ type NoteEditorModalProps = {
   note?: NoteListItem;
 };
 
-const getGroupKey = (group: Pick<GroupListItem, 'id' | 'serverId'>) => `${group.serverId}:${group.id}`;
 
 export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const { t } = useTranslation();

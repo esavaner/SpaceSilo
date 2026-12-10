@@ -11,7 +11,6 @@ import { QueryProvider } from '@/providers/QueryProvider';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { FilesProvider } from '@/providers/FilesProvider';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import { UserProvider } from '@/providers/UserProvider';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
 import { ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/native';
 import { Toaster } from '@repo/shared/native/toast';
@@ -61,39 +60,37 @@ function AppLayout() {
       <SafeAreaProvider>
         <SafeAreaView style={{ flex: 1, backgroundColor }}>
           <GestureHandlerRootView style={{ flex: 1 }}>
-            <UserProvider>
-              <ServerProvider>
-                <BundledHomeGate>
-                  <FilesProvider>
-                    <FileUploadProvider>
-                      <DeviceMediaUploadProvider>
-                        <DeviceMediaSyncProvider>
-                          <ModalProvider>
-                            <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
-                              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                              <Stack.Screen name="setup" options={{ headerShown: false }} />
-                              <Stack.Screen name="login" options={{ headerShown: false }} />
-                              <Stack.Screen
-                                name="view/index"
-                                options={{
-                                  headerTintColor: colors.text.default,
-                                  headerStyle: { backgroundColor },
-                                  navigationBarHidden: true,
-                                }}
-                              />
-                              <Stack.Screen name="+not-found" options={{ headerShown: false }} />
-                            </Stack>
-                            <UploadStatusBanner />
-                            <UploadCollisionHost />
-                            <Toaster />
-                          </ModalProvider>
-                        </DeviceMediaSyncProvider>
-                      </DeviceMediaUploadProvider>
-                    </FileUploadProvider>
-                  </FilesProvider>
-                </BundledHomeGate>
-              </ServerProvider>
-            </UserProvider>
+            <ServerProvider>
+              <BundledHomeGate>
+                <FilesProvider>
+                  <FileUploadProvider>
+                    <DeviceMediaUploadProvider>
+                      <DeviceMediaSyncProvider>
+                        <ModalProvider>
+                          <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
+                            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                            <Stack.Screen name="setup" options={{ headerShown: false }} />
+                            <Stack.Screen name="login" options={{ headerShown: false }} />
+                            <Stack.Screen
+                              name="view/index"
+                              options={{
+                                headerTintColor: colors.text.default,
+                                headerStyle: { backgroundColor },
+                                navigationBarHidden: true,
+                              }}
+                            />
+                            <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+                          </Stack>
+                          <UploadStatusBanner />
+                          <UploadCollisionHost />
+                          <Toaster />
+                        </ModalProvider>
+                      </DeviceMediaSyncProvider>
+                    </DeviceMediaUploadProvider>
+                  </FileUploadProvider>
+                </FilesProvider>
+              </BundledHomeGate>
+            </ServerProvider>
           </GestureHandlerRootView>
         </SafeAreaView>
       </SafeAreaProvider>

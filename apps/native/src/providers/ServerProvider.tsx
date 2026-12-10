@@ -33,12 +33,6 @@ export type LoginAndSaveServerInput = {
   password: string;
 };
 
-export type ReconnectServerInput = {
-  serverId: string;
-  email: string;
-  password: string;
-};
-
 type ServerContextType = {
   isLoading: boolean;
   restoreError?: Error;
@@ -239,91 +233,61 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     return newServer;
   };
 
-  const connectAndSave = async (input: LoginAndSaveServerInput) => {
-    const baseUrl = normalizeServerUrl(input.baseUrl) || input.baseUrl.trim();
-    const connectionState: { saved?: ServerConnection } = {};
+  const createPendingClient = (baseUrl: string, credentials?: Pick<LoginAndSaveServerInput, 'email' | 'password'>) => {
+    let serverId: string | undefined;
     let refreshToken: string | undefined;
     const client: CoreApiClient = new CoreApiClient({
       baseUrl,
-      email: input.email,
-      password: input.password,
+      ...credentials,
       saveRefreshToken: (token) => {
-        if (connectionState.saved) return updateRefreshTokenInStorage(connectionState.saved.id, client, token);
+        if (serverId) return updateRefreshTokenInStorage(serverId, client, token);
         refreshToken = token;
       },
-      loadRefreshToken: async () =>
-        connectionState.saved ? loadRefreshTokenFromStorage(connectionState.saved.id, client) : refreshToken,
-      getRefreshLockKey: () => connectionState.saved?.id,
+      loadRefreshToken: async () => (serverId ? loadRefreshTokenFromStorage(serverId, client) : refreshToken),
+      getRefreshLockKey: () => serverId,
       onStatusChange: (status) => {
-        if (connectionState.saved) onClientStatusChange(connectionState.saved.id, client, status);
+        if (serverId) onClientStatusChange(serverId, client, status);
       },
       onServerDisabledChange: (disabled) => {
-        if (connectionState.saved) onClientServerDisabledChange(connectionState.saved.id, client, disabled);
+        if (serverId) onClientServerDisabledChange(serverId, client, disabled);
       },
       onServerNameChange: (serverName) => {
-        if (connectionState.saved) {
-          return onClientServerNameChange(connectionState.saved.id, client, serverName);
-        }
+        if (serverId) return onClientServerNameChange(serverId, client, serverName);
       },
     });
-
-    await client.waitForLogin();
-    if (!client.account?.id || typeof refreshToken !== 'string' || !refreshToken) {
-      throw new Error('Login response did not include a user and refresh token');
-    }
-    await client.users.findOne(client.account.id);
-    const connection = await persistAuthenticatedClient({
-      type: input.type,
-      baseUrl,
+    return {
       client,
-      refreshToken,
-    });
-    connectionState.saved = connection;
-    return connection;
+      get refreshToken() {
+        return refreshToken;
+      },
+      async persist(type: ServerType, missingTokenMessage: string, matchByOrigin?: boolean) {
+        if (typeof refreshToken !== 'string' || !refreshToken) throw new Error(missingTokenMessage);
+        const connection = await persistAuthenticatedClient({ type, baseUrl, client, refreshToken, matchByOrigin });
+        serverId = connection.id;
+        return connection;
+      },
+    };
   };
 
-  const loginAndSaveServer = (input: LoginAndSaveServerInput) => connectAndSave(input);
+  const loginAndSaveServer = async ({ type, baseUrl, email, password }: LoginAndSaveServerInput) => {
+    const pending = createPendingClient(normalizeServerUrl(baseUrl) || baseUrl.trim(), { email, password });
+    const { client } = pending;
+    await client.waitForLogin();
+    const { refreshToken } = pending;
+    const invalidLogin = 'Login response did not include a user and refresh token';
+    if (!client.account?.id || typeof refreshToken !== 'string' || !refreshToken) throw new Error(invalidLogin);
+    await client.users.findOne(client.account.id);
+    return pending.persist(type, invalidLogin);
+  };
 
   const loginAndSaveHomeServer = (email: string, password: string, baseUrl: string) =>
-    connectAndSave({ type: ServerType.CORE, baseUrl, email, password });
+    loginAndSaveServer({ type: ServerType.CORE, baseUrl, email, password });
 
   const adoptHomeAuthResponse = async (response: AuthResponse, baseUrl: string) => {
-    const canonicalBaseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
-    const connectionState: { saved?: ServerConnection } = {};
-    let refreshToken: string | undefined;
-    const client: CoreApiClient = new CoreApiClient({
-      baseUrl: canonicalBaseUrl,
-      saveRefreshToken: (token) => {
-        if (connectionState.saved) return updateRefreshTokenInStorage(connectionState.saved.id, client, token);
-        refreshToken = token;
-      },
-      loadRefreshToken: async () =>
-        connectionState.saved ? loadRefreshTokenFromStorage(connectionState.saved.id, client) : refreshToken,
-      getRefreshLockKey: () => connectionState.saved?.id,
-      onStatusChange: (status) => {
-        if (connectionState.saved) onClientStatusChange(connectionState.saved.id, client, status);
-      },
-      onServerDisabledChange: (disabled) => {
-        if (connectionState.saved) onClientServerDisabledChange(connectionState.saved.id, client, disabled);
-      },
-      onServerNameChange: (serverName) => {
-        if (connectionState.saved) {
-          return onClientServerNameChange(connectionState.saved.id, client, serverName);
-        }
-      },
-    });
-    await client.adoptAuthResponse(response);
-    await client.waitForLogin();
-    if (!refreshToken) throw new Error('Setup response did not include a refresh token');
-    const connection = await persistAuthenticatedClient({
-      type: ServerType.CORE,
-      baseUrl: canonicalBaseUrl,
-      client,
-      refreshToken,
-      matchByOrigin: true,
-    });
-    connectionState.saved = connection;
-    return connection;
+    const pending = createPendingClient(normalizeServerUrl(baseUrl) || baseUrl.trim());
+    await pending.client.adoptAuthResponse(response);
+    await pending.client.waitForLogin();
+    return pending.persist(ServerType.CORE, 'Setup response did not include a refresh token', true);
   };
 
   const rebuildServers = async () => {

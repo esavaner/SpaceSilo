@@ -3,7 +3,7 @@ import { Link } from 'expo-router';
 import styled from 'styled-components/native';
 import { Avatar, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { GroupOptionsDropdown } from './dropdowns/GroupOptions.dropdown';
-import { type GroupListItem } from '@/hooks/useGroupList';
+import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
 import { type ReactNode, useState } from 'react';
 import { ItemBadge, ServerBadge } from './ServerBadge';
@@ -102,7 +102,7 @@ export const GroupList = ({ groups, emptyAction, emptyText, scrollable = true, v
       <Grid>
         {groups.map((group) => {
           const isOwnedByViewer = viewerIds.includes(group.ownerId);
-          const key = `${group.serverId}:${group.id}`;
+          const key = getGroupKey(group);
 
           return (
             <CardSlot key={key} $columns={columns} $menuOpen={openMenu === key}>

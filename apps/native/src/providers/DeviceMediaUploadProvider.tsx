@@ -2,11 +2,10 @@ import { useQueryClient } from '@tanstack/react-query';
 import {
   DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   type DeviceMediaPlacementStatus,
-  type DeviceMediaUploadStartRequest,
   type UploadConflict,
 } from '@repo/shared/common';
 import { toast } from '@repo/shared/native/toast';
-import { Directory, File, FileMode, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,12 +13,11 @@ import { ClientStatus } from '@/api/_client';
 import { ApiError } from '@/api/_client';
 import { useServerContext } from '@/providers/ServerProvider';
 import {
-  getDeviceMediaManifestRole,
   getDeviceMediaItemSourceIdentity,
-  getDeviceMediaSourceId,
   hashDeviceMediaItem,
   type DeviceMediaItem,
 } from '@/lib/device-media-library';
+import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from '@/lib/device-media-upload';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { createId } from '@/utils/common';
 import { tApiErr } from '@/i18n/translate';
@@ -194,59 +192,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     resolve?.(action);
   };
 
-  const buildStartRequest = async (
-    item: DeviceMediaUploadItem,
-    hashed: Awaited<ReturnType<typeof hashDeviceMediaItem>>,
-    installationId: string
-  ): Promise<DeviceMediaUploadStartRequest> => {
-    const components = hashed.componentResults.map((result) => {
-      const source = item.deviceItem.components.find((component) => component.identity === result.componentId);
-      if (!source?.filename || !result.result.sha256 || !result.result.size) {
-        throw new Error(t('deviceMedia.upload.errors.local'));
-      }
-      return {
-        role: getDeviceMediaManifestRole(source),
-        sha256: result.result.sha256,
-        filename: source.filename,
-        size: result.result.size,
-        modifiedAt: source.modificationTime ? new Date(source.modificationTime) : undefined,
-      };
-    });
-    return {
-      clientUploadId: item.clientUploadId,
-      installationId,
-      sourceId: getDeviceMediaSourceId(item.deviceItem),
-      assetId: item.deviceItem.platformAssetId,
-      components,
-      capturedAt: item.deviceItem.creationTime !== null ? new Date(item.deviceItem.creationTime) : undefined,
-      albumId: item.automatic?.requestPlacement === false ? undefined : item.albumId,
-      allowDeletionOverride: item.allowDeletionOverride,
-    };
-  };
-
-  const writeChunkFile = async (
-    item: DeviceMediaUploadItem,
-    component: DeviceMediaItem['components'][number],
-    offset: number,
-    length: number
-  ) => {
-    if (!component.uri) throw new Error(t('deviceMedia.upload.errors.local'));
-    const source = new File(component.uri);
-    const handle = source.open(FileMode.ReadOnly);
-    const tempDirectory = new Directory(Paths.cache, QUEUE_DIRECTORY, 'device-upload-chunks');
-    const tempFile = new File(tempDirectory, `${item.id}-${component.identity.replace(/[^a-z0-9_-]/gi, '_')}.chunk`);
-    try {
-      tempDirectory.create({ intermediates: true, idempotent: true });
-      handle.offset = offset;
-      const chunk = handle.readBytes(length);
-      if (chunk.byteLength === 0) throw new Error(t('deviceMedia.upload.errors.local'));
-      tempFile.write(chunk);
-      return tempFile;
-    } finally {
-      handle.close();
-    }
-  };
-
   const uploadItem = async (id: string) => {
     let item = itemsRef.current.find((candidate) => candidate.id === id);
     if (!item || !canRunDeviceMediaUpload(item.status)) return;
@@ -276,7 +221,13 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       item = itemsRef.current.find((candidate) => candidate.id === id);
       if (!item) return;
       const installationId = await getDeviceMediaInstallationId();
-      const request = await buildStartRequest(item, hashed, installationId);
+      const request = buildDeviceMediaUploadRequest(item.deviceItem, hashed, {
+        clientUploadId: item.clientUploadId,
+        installationId,
+        albumId: item.automatic?.requestPlacement === false ? undefined : item.albumId,
+        allowDeletionOverride: item.allowDeletionOverride,
+      });
+      if (!request) throw new Error(t('deviceMedia.upload.errors.local'));
       updateItem(id, { status: 'checking' });
 
       let started = await server.client.gallery.startDeviceMediaUpload(request);
@@ -330,16 +281,13 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       if (!started.session) throw new Error(t('deviceMedia.upload.errors.single'));
 
       updateItem(id, { sessionId: started.session.id, status: 'uploading' });
-      const acknowledged = new Map(
-        started.session.components.map((component) => [component.position, component.bytesReceived])
-      );
       const total = request.components.reduce((sum, component) => sum + component.size, 0);
-      let transferred = [...acknowledged.values()].reduce((sum, value) => sum + value, 0);
+      let transferred = started.session.components.reduce((sum, component) => sum + component.bytesReceived, 0);
       for (const serverComponent of started.session.components) {
         const localComponent = item!.deviceItem.components[serverComponent.position];
         const expected = request.components[serverComponent.position];
         if (!localComponent?.uri || !expected) throw new Error(t('deviceMedia.upload.errors.local'));
-        let offset = acknowledged.get(serverComponent.position) ?? 0;
+        let offset = serverComponent.bytesReceived;
         while (offset < expected.size) {
           if (item!.automatic && (!automaticEligibility.current || !(await automaticEligibility.current(item!)))) {
             updateItem(id, { status: 'suspended', error: t('deviceMedia.sync.waiting') });
@@ -347,7 +295,14 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           }
           if (controller.signal.aborted) throw new DOMException('Canceled', 'AbortError');
           const length = Math.min(DEVICE_MEDIA_UPLOAD_CHUNK_MAX, expected.size - offset);
-          const tempFile = await writeChunkFile(item!, localComponent, offset, length);
+          const tempFile = writeDeviceMediaChunk(
+            localComponent,
+            offset,
+            length,
+            'device-upload-chunks',
+            id,
+            t('deviceMedia.upload.errors.local')
+          );
           try {
             const chunkResult = await server.client.gallery.uploadDeviceMediaChunk(
               started.session.id,

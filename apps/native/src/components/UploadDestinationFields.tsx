@@ -3,7 +3,8 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { ServerErrors } from '@/components/ServerErrors';
-import { getUploadGroupKey, useUploadDestination } from '@/hooks/useUploadDestination';
+import { getGroupKey } from '@/hooks/useGroupList';
+import { useUploadDestination } from '@/hooks/useUploadDestination';
 
 const Description = styled(Text.S)`
   color: ${theme.colors.text.secondary};
@@ -54,10 +55,10 @@ export const UploadDestinationFields = ({
           placeholder={groupPlaceholder}
           closeLabel={t('common.actions.close')}
           options={destination.serverGroups.map((group) => ({
-            value: getUploadGroupKey(group),
+            value: getGroupKey(group),
             label: group.personal ? `${group.name} · ${t('common.labels.personal')}` : group.name,
           }))}
-          value={destination.targetGroup ? getUploadGroupKey(destination.targetGroup) : ''}
+          value={destination.targetGroup ? getGroupKey(destination.targetGroup) : ''}
           onValueChange={destination.selectGroup}
         />
       ) : null}

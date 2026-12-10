@@ -6,6 +6,7 @@ import type {
 import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
+import { RAW_IMAGE_EXTENSIONS } from '@repo/shared/common';
 import { Platform } from 'react-native';
 
 export const DEVICE_MEDIA_HASH_CHUNK_SIZE = 1024 * 1024;
@@ -330,10 +331,6 @@ function getFilenameFromUri(uri: string): string {
   }
 }
 
-function normalizeFilenameStem(filename: string): string {
-  return getDeviceMediaFilenameStem(filename);
-}
-
 function getFileExtension(filename: string): string {
   const name = filename.split(/[\\/]/).pop() ?? filename;
   const dot = name.lastIndexOf('.');
@@ -350,17 +347,14 @@ function isXmpFilename(filename: string): boolean {
 }
 
 const RAW_EXTENSIONS = new Set([
+  ...Array.from(RAW_IMAGE_EXTENSIONS, (extension) => extension.slice(1)),
   '3fr',
   'ari',
-  'arw',
   'bay',
   'braw',
   'cap',
-  'cr2',
-  'cr3',
   'crw',
   'dcr',
-  'dng',
   'eip',
   'erf',
   'fff',
@@ -372,15 +366,11 @@ const RAW_EXTENSIONS = new Set([
   'mef',
   'mos',
   'mrw',
-  'nef',
   'nrw',
-  'orf',
   'pef',
   'pxn',
   'r3d',
-  'raf',
   'raw',
-  'rw2',
   'rwz',
   'sr2',
   'srf',
@@ -419,8 +409,8 @@ function shareSourceAlbum(
 }
 
 function sameStemAndSourceAlbum(first: DeviceMediaAsset, second: DeviceMediaAsset): boolean {
-  const firstStem = normalizeFilenameStem(first.filename);
-  const secondStem = normalizeFilenameStem(second.filename);
+  const firstStem = getDeviceMediaFilenameStem(first.filename);
+  const secondStem = getDeviceMediaFilenameStem(second.filename);
   return firstStem.length > 0 && firstStem === secondStem && shareSourceAlbum(first, second);
 }
 
@@ -1228,16 +1218,6 @@ async function hashAssetWithCache(
       // Hash destruction is defensive cleanup.
     }
   }
-}
-
-export async function hashDeviceMediaAsset(asset: DeviceMediaAsset): Promise<DeviceMediaHashResult> {
-  let cache = await loadDeviceMediaHashCache();
-  const hashed = await hashAssetWithCache(asset, cache);
-  cache = hashed.cache;
-  if (hashed.result.status === 'hashed') {
-    saveDeviceMediaHashCache(cache);
-  }
-  return hashed.result;
 }
 
 export async function hashDeviceMediaItems(items: DeviceMediaItem[]): Promise<DeviceMediaItemHashResult[]> {

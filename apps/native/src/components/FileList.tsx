@@ -7,7 +7,7 @@ import { getCalendars } from 'expo-localization';
 import { FileOptionsDropdown } from './dropdowns/FileOptions.dropdown';
 import { useFilesContext } from '@/providers/FilesProvider';
 import { Button, Checkbox, EmptyState, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
-import { type FileListItem } from '@/hooks/useFileList';
+import { getFileKey, type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { ServerErrors } from './ServerErrors';
 import { ServerBadge } from './ServerBadge';
@@ -159,7 +159,7 @@ export const FileList = ({ currentPath = '' }: Props) => {
           />
         )}
         {items.map((item) => {
-          const itemKey = `${item.serverId}:${item.groupId}:${item.uri}`;
+          const itemKey = getFileKey(item);
           const isSelected = selectedItems.some(
             (selected) =>
               selected.serverId === item.serverId && selected.groupId === item.groupId && selected.uri === item.uri

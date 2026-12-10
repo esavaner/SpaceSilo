@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { Button, Icon, Input, useModal, useThemeColors } from '@repo/shared/native';
-import { GroupCreateModal } from '@/components/modals/GroupCreate.modal';
+import { GroupFormModal } from '@/components/modals/GroupForm.modal';
 import { GroupList } from '@/components/GroupList';
 import { ServerErrors } from '@/components/ServerErrors';
 import { useGroupList } from '@/hooks/useGroupList';
@@ -78,7 +78,7 @@ export default function GroupsPage() {
             />
           </SearchField>
           <BaseLayoutHeaderActions>
-            <Button onPress={() => openModal(<GroupCreateModal />)}>
+            <Button onPress={() => openModal(<GroupFormModal />)}>
               <Icon.Plus color={colors.text.inverted} size={18} aria-hidden />
               {t('groups.actions.create')}
             </Button>
@@ -100,7 +100,7 @@ export default function GroupsPage() {
         emptyText={t('groups.emptyFiltered')}
         emptyAction={
           !normalizedQuery && filter === 'all' && groups.length === 0 ? (
-            <Button onPress={() => openModal(<GroupCreateModal />)} style={{ alignSelf: 'flex-start' }}>
+            <Button onPress={() => openModal(<GroupFormModal />)} style={{ alignSelf: 'flex-start' }}>
               <Icon.Plus color={colors.text.inverted} size={18} aria-hidden />
               {t('groups.actions.create')}
             </Button>

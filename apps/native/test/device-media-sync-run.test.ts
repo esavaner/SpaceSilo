@@ -1,7 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { summarizeDeviceMediaSyncBatch, verifyDeviceMediaSyncPlacement } from '../src/utils/device-media-sync-run';
+import {
+  recordDeviceMediaSyncScope,
+  summarizeDeviceMediaSyncBatch,
+  verifyDeviceMediaSyncPlacement,
+} from '../src/utils/device-media-sync-run';
+import { createDefaultSyncProfile, createSyncMapping } from '../src/utils/device-media-sync-state';
 
 describe('device media sync run results', () => {
+  it('records placements from an incomplete scan without advancing its verification time', () => {
+    const mapping = {
+      ...createSyncMapping({
+        sourceAlbumId: 'camera',
+        sourceAlbumTitle: 'Camera',
+        targetAlbumId: 'backup',
+        targetAlbumName: 'Backup',
+      }),
+      lastVerifiedAt: 42,
+      placementSourceIds: ['previous'],
+    };
+    const profile = { ...createDefaultSyncProfile(), mappings: [mapping] };
+    const result = summarizeDeviceMediaSyncBatch([{ status: 'failed', error: 'read failed' }], false);
+
+    expect(recordDeviceMediaSyncScope(profile, mapping.id, result, ['previous', 'new']).mappings).toEqual([
+      { ...mapping, status: 'attention', lastError: 'read failed', placementSourceIds: ['previous', 'new'] },
+    ]);
+  });
+
   it('keeps transfer, collision and placement outcomes separate', () => {
     const result = summarizeDeviceMediaSyncBatch(
       [

@@ -1,4 +1,4 @@
-import { useFileList } from '@/hooks/useFileList';
+import { getFileKey, type FileListItem, useFileList } from '@/hooks/useFileList';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { useFileActions } from '@/hooks/useFileActions';
@@ -15,7 +15,6 @@ import {
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
-import { FileListItem } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
 
@@ -132,7 +131,7 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
               <EmptyState description={t('files.moveCopy.empty')} />
             ) : null}
             {directoryItems.map((item) => (
-              <FolderTarget key={`${item.serverId}:${item.groupId}:${item.uri}`} onPress={() => handleItemClick(item)}>
+              <FolderTarget key={getFileKey(item)} onPress={() => handleItemClick(item)}>
                 <Icon.Folder size={18} color={colors.text.brand} />
                 <Text.L>{item.name}</Text.L>
               </FolderTarget>

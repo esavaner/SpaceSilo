@@ -7,6 +7,7 @@ import {
   requestDeviceMediaPermission,
   resolveDeviceMediaItemDetails,
 } from '../src/lib/device-media-library';
+import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
 
 const { mockedPlatform } = vi.hoisted(() => ({
   mockedPlatform: { OS: 'android', isTV: false },
@@ -31,6 +32,46 @@ const getPermissionsAsync = vi.fn();
 const requestPermissionsAsync = vi.fn();
 const getAssetsAsync = vi.fn();
 const getAssetInfoAsync = vi.fn();
+
+describe('device media upload request', () => {
+  const item = {
+    platformAssetId: 'asset',
+    sourceAlbums: [{ id: ' camera ' }],
+    creationTime: 0,
+    components: [
+      { identity: 'photo', role: 'main', filename: 'img.jpg', modificationTime: 100 },
+      { identity: 'sidecar', role: 'raw', filename: 'img.DNG' },
+    ],
+  };
+  const options = { clientUploadId: 'upload', installationId: 'installation', albumId: 'album' };
+  const componentResults = [
+    { componentId: 'photo', result: { sha256: 'a'.repeat(64), size: 42 } },
+    { componentId: 'sidecar', result: { sha256: 'b'.repeat(64), size: 84 } },
+  ];
+
+  it('preserves component order and sends normalized roles and timestamps', () => {
+    expect(buildDeviceMediaUploadRequest(item, { complete: true, componentResults }, options)).toEqual({
+      ...options,
+      assetId: 'asset',
+      sourceId: 'camera',
+      capturedAt: new Date(0),
+      components: [
+        { role: 'main', filename: 'img.jpg', sha256: 'a'.repeat(64), size: 42, modifiedAt: new Date(100) },
+        { role: 'sidecar:dng', filename: 'img.DNG', sha256: 'b'.repeat(64), size: 84, modifiedAt: undefined },
+      ],
+    });
+  });
+
+  it('does not upload a partial manifest when a hashed component cannot be matched', () => {
+    expect(
+      buildDeviceMediaUploadRequest(
+        { ...item, components: item.components.slice(0, 1) },
+        { complete: true, componentResults },
+        options
+      )
+    ).toBeNull();
+  });
+});
 
 beforeEach(() => {
   mockedPlatform.OS = 'android';

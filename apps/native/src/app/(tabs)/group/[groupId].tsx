@@ -15,7 +15,7 @@ import {
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
-import { GroupEditModal } from '@/components/modals/GroupEdit.modal';
+import { GroupFormModal } from '@/components/modals/GroupForm.modal';
 import { GroupAddMembersModal } from '@/components/modals/GroupAddMembers.modal';
 import { GroupLeaveModal } from '@/components/modals/GroupLeave.modal';
 import { GroupRemoveModal } from '@/components/modals/GroupRemove.modal';
@@ -303,7 +303,7 @@ export default function SingleGroupPage() {
 
         {canManageGroup ? (
           <Row>
-            <Button variant="secondary" onPress={() => openModal(<GroupEditModal group={group} />)}>
+            <Button variant="secondary" onPress={() => openModal(<GroupFormModal group={group} />)}>
               <Icon.PenLine size={18} color={colors.text.default} aria-hidden />
               {t('groups.details.editGroup')}
             </Button>

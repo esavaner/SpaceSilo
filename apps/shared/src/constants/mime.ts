@@ -73,7 +73,16 @@ export const MIME_TYPES: Readonly<Record<string, string>> = Object.freeze({
 });
 
 const RAW_MIME_TYPE = 'image/x-raw';
-const RAW_EXTENSIONS = new Set(['.arw', '.cr2', '.cr3', '.dng', '.nef', '.orf', '.raf', '.rw2']);
+export const RAW_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
+  '.arw',
+  '.cr2',
+  '.cr3',
+  '.dng',
+  '.nef',
+  '.orf',
+  '.raf',
+  '.rw2',
+]);
 const TEXT_APPLICATION_MIME_TYPES = new Set([
   'application/javascript',
   'application/json',
@@ -98,7 +107,7 @@ export const getFileExtension = (name: string) => {
 
 export const getFileMimeType = (name: string) => {
   const extension = getFileExtension(name);
-  if (RAW_EXTENSIONS.has(extension)) return RAW_MIME_TYPE;
+  if (RAW_IMAGE_EXTENSIONS.has(extension)) return RAW_MIME_TYPE;
   return MIME_TYPES[extension] ?? DEFAULT_MIME_TYPE;
 };
 

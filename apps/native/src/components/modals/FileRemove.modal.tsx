@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
 import { Button, Modal, ModalButtons, ModalTitle, Text, useModal } from '@repo/shared/native';
-import { FileListItem } from '@/hooks/useFileList';
+import { getFileKey, type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { useFilesContext } from '@/providers/FilesProvider';
 
@@ -30,7 +30,7 @@ export const FileRemoveModal = ({ files }: FileRemoveModalProps) => {
     <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('removeItem')}>
       <ModalTitle>{t('removeItem')}</ModalTitle>
       {files.map((file) => (
-        <Text key={`${file.serverId}:${file.groupId}:${file.uri}`}>{file.name}</Text>
+        <Text key={getFileKey(file)}>{file.name}</Text>
       ))}
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>

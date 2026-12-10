@@ -11,7 +11,8 @@ import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
 import { Search } from '@/components/search';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
 import { Button, Checkbox, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
-import { canEditGroup } from '@/hooks/useGroupList';
+import { canEditGroup, getGroupKey } from '@/hooks/useGroupList';
+import { getFileKey } from '@/hooks/useFileList';
 import { ServerBadge } from '@/components/ServerBadge';
 import { useServerContext } from '@/providers/ServerProvider';
 import { FileAddDropdown } from '@/components/dropdowns/FileAdd.dropdown';
@@ -78,14 +79,14 @@ export default function FilesPage() {
       return Boolean(group && canEditGroup(group));
     });
   const groupFilterOptions: PageOptionsGroupOption[] = groups.map((group) => ({
-    key: `${group.serverId}:${group.id}`,
+    key: getGroupKey(group),
     label: group.name,
     serverId: group.serverId,
     serverLabel: servers.find((server) => server.id === group.serverId)?.label ?? t('common.messages.connectedServer'),
   }));
   const includedGroupKeys = groups
     .filter((group) => isGroupIncluded(group))
-    .map((group) => `${group.serverId}:${group.id}`);
+    .map(getGroupKey);
 
   useEffect(() => {
     if (path) {
@@ -106,7 +107,7 @@ export default function FilesPage() {
   };
 
   const searchOptions = results.map((file) => (
-    <SearchResult key={`${file.serverId}:${file.groupId}:${file.uri}`} onPress={() => handleSearchSelect(file)}>
+    <SearchResult key={getFileKey(file)} onPress={() => handleSearchSelect(file)}>
       {file.isDirectory ? (
         <Icon.Folder color={colors.text.brand} size={18} />
       ) : (

@@ -1425,8 +1425,7 @@
     "info": "Info",
     "move": "Move",
     "remove": "Remove",
-    "rename": "Rename",
-    "share": "Share"
+    "rename": "Rename"
   },
   "api": {
     "server": {

@@ -1,7 +1,7 @@
 import { Injectable, Logger, StreamableFile } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
-import { API_PREFIX_PATH } from '@repo/shared/common';
+import { API_PREFIX_PATH, getFileMimeType } from '@repo/shared/common';
 import {
   Prisma,
   type UploadMediaRequest,
@@ -25,7 +25,6 @@ import {
 import {
   ensurePreviewAsset,
   getStoredMediaPath,
-  getMimeType,
   getPreviewOutputPath,
   getStemKeyForStoredPath,
   getStemKey,
@@ -43,7 +42,6 @@ import {
   resolveStoredThumbnailPath,
   type VideoAssetMetadata,
 } from '@/common/media-assets';
-import { getFileMimeType } from '@repo/shared/common';
 import type { Response } from 'express';
 import { uniqueIds } from '@/common/utils';
 import { createStreamableFile } from '@/common/stream-file';
@@ -435,7 +433,7 @@ export class MediaService {
   }
 
   private createStreamableFile(filePath: string) {
-    return new StreamableFile(fs.createReadStream(filePath), { type: getMimeType(filePath) });
+    return new StreamableFile(fs.createReadStream(filePath), { type: getFileMimeType(filePath) });
   }
 
   private async resolveUploadTarget(groupId: string, originalName: string, capturedAt: Date | null) {

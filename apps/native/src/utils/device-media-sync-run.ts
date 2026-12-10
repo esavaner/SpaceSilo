@@ -3,6 +3,7 @@ import {
   createEmptySyncRunSummary,
   resolveSyncMappingHealth,
   type DeviceMediaSyncMappingHealth,
+  type DeviceMediaSyncProfile,
   type SyncRunSummary,
 } from './device-media-sync-state';
 
@@ -20,6 +21,26 @@ export type DeviceMediaSyncBatchResult = {
   error: string | null;
   completeScope: boolean;
 };
+
+export const recordDeviceMediaSyncScope = (
+  profile: DeviceMediaSyncProfile,
+  mappingId: string,
+  result: DeviceMediaSyncBatchResult,
+  placementSourceIds: string[]
+): DeviceMediaSyncProfile => ({
+  ...profile,
+  mappings: profile.mappings.map((mapping) =>
+    mapping.id === mappingId
+      ? {
+          ...mapping,
+          status: result.health,
+          lastError: result.error,
+          lastVerifiedAt: result.completeScope ? Date.now() : mapping.lastVerifiedAt,
+          placementSourceIds: [...new Set([...mapping.placementSourceIds, ...placementSourceIds])],
+        }
+      : mapping
+  ),
+});
 
 export const verifyDeviceMediaSyncPlacement = (
   item: DeviceMediaSyncBatchItem & { mediaId?: string },

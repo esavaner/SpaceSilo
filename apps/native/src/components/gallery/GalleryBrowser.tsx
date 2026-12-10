@@ -37,7 +37,7 @@ import {
   shouldAutoRequestDeviceMediaPermission,
   shouldDisableDeviceMediaAfterPermission,
 } from '@/utils/device-media-status';
-import { canAdminGroup, canEditGroup, useGroupList } from '@/hooks/useGroupList';
+import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr } from '@/i18n/translate';
 import { ServerErrors } from '@/components/ServerErrors';
@@ -184,7 +184,6 @@ type LabelledOption<T extends string> = {
 
 const LOAD_MORE_THRESHOLD_PX = 720;
 
-const getGalleryGroupFilterKey = (serverId: string, groupId: string) => `${serverId}:${groupId}`;
 
 const hydrateGalleryItem = (
   item: GalleryImageResponse,
@@ -532,7 +531,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const columnCount = width > 1280 ? 5 : width > 1024 ? 4 : width > 768 ? 3 : 2;
   const serversById = new Map(servers.map((server) => [server.id, server]));
   const groupFilterOptions = groups.map((group) => ({
-    key: getGalleryGroupFilterKey(group.serverId, group.id),
+    key: getGroupKey(group),
     label: group.name,
     serverId: group.serverId,
     serverLabel: serversById.get(group.serverId)?.label ?? t('common.messages.connectedServer'),
@@ -546,7 +545,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   }
 
   const excludedGroupFilterKey = JSON.stringify([...excludedGroupIdsByServer.entries()]);
-  const includedGroupKeys = includedGroups.map((group) => getGalleryGroupFilterKey(group.serverId, group.id));
+  const includedGroupKeys = includedGroups.map(getGroupKey);
   const includedGroupKeySet = new Set(includedGroupKeys);
   const {
     data: trashedAlbums,
@@ -560,7 +559,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     enabled: isFocused && isTrashMode,
   });
   const visibleTrashedAlbums = trashedAlbums.filter((album) =>
-    includedGroupKeySet.has(getGalleryGroupFilterKey(album.serverId, album.groupId))
+    includedGroupKeySet.has(getGroupKey(album))
   );
 
   useEffect(() => {
@@ -739,11 +738,11 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const selectedGroupKeys = new Set(
     selectedItems
       .filter((item): item is GalleryPhotoItem | GalleryAlbumItem => item.type !== 'device-photo')
-      .map((item) => getGalleryGroupFilterKey(item.serverId, item.groupId))
+      .map(getGroupKey)
   );
   const selectedGroup =
     selectedGroupKeys.size === 1
-      ? (groups.find((group) => getGalleryGroupFilterKey(group.serverId, group.id) === [...selectedGroupKeys][0]) ??
+      ? (groups.find((group) => getGroupKey(group) === [...selectedGroupKeys][0]) ??
         null)
       : null;
   const selectedServer = selectedGroup
@@ -891,7 +890,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   };
 
   const handleToggleIncludedGroup = (groupKey: string) => {
-    const group = groups.find((item) => getGalleryGroupFilterKey(item.serverId, item.id) === groupKey);
+    const group = groups.find((item) => getGroupKey(item) === groupKey);
     if (group) toggleGroup(group);
   };
 

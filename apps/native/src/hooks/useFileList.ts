@@ -1,6 +1,6 @@
 import { compareAsc } from 'date-fns';
 import { useEffect, useState } from 'react';
-import { useGroupList } from './useGroupList';
+import { getGroupKey, useGroupList } from './useGroupList';
 import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileResponse } from '@repo/shared/common';
@@ -22,6 +22,9 @@ export type Comparator = {
 export type FileListItem = FileResponse & {
   serverId: string;
 };
+
+export const getFileKey = (item: Pick<FileListItem, 'uri' | 'groupId' | 'serverId'>) =>
+  `${getGroupKey(item)}:${item.uri}`;
 
 const comparators: Record<SortBy, (a: FileListItem, b: FileListItem) => number> = {
   name: (a, b) => a.name.localeCompare(b.name),
@@ -57,8 +60,6 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '', serverId }:
     setSelectedItems([]);
   }, [visibleServerIds]);
 
-  const getItemKey = (item: Pick<FileListItem, 'uri' | 'groupId' | 'serverId'>) =>
-    `${item.serverId}:${item.groupId}:${item.uri}`;
   const groupIdsByServer = new Map<string, string[]>();
   for (const group of groups) {
     groupIdsByServer.set(group.serverId, [...(groupIdsByServer.get(group.serverId) ?? []), group.id].sort());
@@ -101,10 +102,10 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '', serverId }:
   };
 
   const handleSelectItem = (item: FileListItem) => {
-    const itemKey = getItemKey(item);
-    const isSelected = selectedItems.some((i) => getItemKey(i) === itemKey);
+    const itemKey = getFileKey(item);
+    const isSelected = selectedItems.some((i) => getFileKey(i) === itemKey);
     if (isSelected) {
-      setSelectedItems(selectedItems.filter((i) => getItemKey(i) !== itemKey));
+      setSelectedItems(selectedItems.filter((i) => getFileKey(i) !== itemKey));
     } else {
       setSelectedItems([...selectedItems, item]);
     }

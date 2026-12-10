@@ -1,12 +1,11 @@
-import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 import styled from 'styled-components/native';
 import { FileRenameModal } from '../modals/FileRename.modal';
 import { FileRemoveModal } from '../modals/FileRemove.modal';
 import { FileMoveCopyModal } from '../modals/FileMoveCopy.modal';
 import { FileInfoModal } from '../modals/FileInfo.modal';
-import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
+import { Icon, useModal, useThemeColors } from '@repo/shared/native';
+import { ItemActionsDropdown } from './ItemActions.dropdown';
 import { type FileListItem } from '@/hooks/useFileList';
 
 type FileOptionsDropdownProps = {
@@ -15,7 +14,7 @@ type FileOptionsDropdownProps = {
   onOpenChange: (open: boolean) => void;
 };
 
-const OptionsMenu = styled(DropdownMenu)`
+const OptionsMenu = styled(ItemActionsDropdown)`
   margin-left: auto;
 `;
 
@@ -23,7 +22,6 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
   const { t } = useTranslation();
   const { openModal } = useModal();
   const colors = useThemeColors();
-  const pendingAction = useRef<(() => void) | null>(null);
 
   const items = [
     {
@@ -31,7 +29,6 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
       icon: <Icon.Info size={18} color={colors.text.default} />,
       onPress: () => openModal(<FileInfoModal file={file} />),
     },
-    { label: t('dropdown.share'), icon: <Icon.Share size={18} color={colors.text.default} />, onPress: () => {} },
     ...(canEdit
       ? [
           {
@@ -53,52 +50,5 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
       : []),
   ];
 
-  return (
-    <OptionsMenu
-      label={t('common.labels.actions')}
-      closeLabel={t('common.actions.close')}
-      onClose={() => {
-        onOpenChange(false);
-        const action = pendingAction.current;
-        pendingAction.current = null;
-        action?.();
-      }}
-      trigger={({ isOpen, toggle, menuId }) => (
-        <Button
-          variant="tertiary"
-          size="small"
-          accessibilityLabel={t('common.labels.actions')}
-          aria-haspopup="menu"
-          aria-expanded={isOpen}
-          aria-controls={isOpen ? menuId : undefined}
-          onPress={(event) => {
-            event.stopPropagation();
-            if (!isOpen) onOpenChange(true);
-            toggle();
-          }}
-        >
-          <Icon.EllipsisVertical size={18} color={colors.text.brand} />
-        </Button>
-      )}
-    >
-      {({ close, menuId }) => (
-        <View nativeID={menuId} role="menu">
-          {items.map((item) => (
-            <DropdownOption
-              key={item.label}
-              role="menuitem"
-              onPress={(event) => {
-                event.stopPropagation();
-                pendingAction.current = item.onPress;
-                close();
-              }}
-            >
-              {item.icon}
-              <Text.S>{item.label}</Text.S>
-            </DropdownOption>
-          ))}
-        </View>
-      )}
-    </OptionsMenu>
-  );
+  return <OptionsMenu items={items} onOpenChange={onOpenChange} />;
 };
