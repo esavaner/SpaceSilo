@@ -10,7 +10,7 @@ import {
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 
-export const DEFAULT_MAX_UPLOAD_SIZE = 10737418240;
+const DEFAULT_MAX_UPLOAD_SIZE = 10737418240;
 
 @Injectable()
 export class SettingsService implements OnModuleInit {

@@ -181,10 +181,6 @@ export class GroupsService {
     });
   }
 
-  async findAccessibleGroupIds(user: TokenPayload): Promise<{ id: string }[]> {
-    return this.groupAccess.findAccessibleGroupIds(user);
-  }
-
   async findOne(id: string, user: TokenPayload): Promise<GroupResponse> {
     await this.groupAccess.assert(user, id, GroupAccess.read);
 
@@ -318,14 +314,22 @@ export class GroupsService {
   }
 
   acceptInvite(id: string, user: TokenPayload): Promise<GroupInviteResponse> {
+    return this.respondToInvite(id, user, GroupInviteStatus.accepted);
+  }
+
+  declineInvite(id: string, user: TokenPayload): Promise<GroupInviteResponse> {
+    return this.respondToInvite(id, user, GroupInviteStatus.declined);
+  }
+
+  private respondToInvite(
+    id: string,
+    user: TokenPayload,
+    status: typeof GroupInviteStatus.accepted | typeof GroupInviteStatus.declined
+  ): Promise<GroupInviteResponse> {
+    const where = { id, inviteeId: user.sub, status: GroupInviteStatus.pending };
     return this.prisma.$transaction(async (tx) => {
       const invite = await tx.groupInvite.findFirst({
-        where: {
-          id,
-          inviteeId: user.sub,
-          status: GroupInviteStatus.pending,
-          group: { deletedAt: null },
-        },
+        where: { ...where, group: { deletedAt: null } },
         select: {
           groupId: true,
           inviteeId: true,
@@ -336,53 +340,25 @@ export class GroupsService {
       if (!invite) {
         throw Err.NotFound('api.groups.inviteErr.NotFound');
       }
-      if (invite.group.personal) {
+      if (status === GroupInviteStatus.accepted && invite.group.personal) {
         throw Err.Forbidden('api.groups.personalMembersForbidden');
       }
 
       const claimed = await tx.groupInvite.updateMany({
-        where: { id, inviteeId: user.sub, status: GroupInviteStatus.pending },
-        data: { status: GroupInviteStatus.accepted },
+        where,
+        data: { status },
       });
       if (claimed.count !== 1) {
         throw Err.NotFound('api.groups.inviteErr.NotFound');
       }
 
-      await tx.groupMember.upsert({
-        where: { groupId_userId: { groupId: invite.groupId, userId: invite.inviteeId } },
-        create: {
-          groupId: invite.groupId,
-          userId: invite.inviteeId,
-          access: invite.access,
-        },
-        update: { access: invite.access },
-      });
-
-      return tx.groupInvite.findUniqueOrThrow({ where: { id }, ...this.inviteOptions });
-    });
-  }
-
-  declineInvite(id: string, user: TokenPayload): Promise<GroupInviteResponse> {
-    return this.prisma.$transaction(async (tx) => {
-      const invite = await tx.groupInvite.findFirst({
-        where: {
-          id,
-          inviteeId: user.sub,
-          status: GroupInviteStatus.pending,
-          group: { deletedAt: null },
-        },
-        select: { id: true },
-      });
-      if (!invite) {
-        throw Err.NotFound('api.groups.inviteErr.NotFound');
-      }
-
-      const updated = await tx.groupInvite.updateMany({
-        where: { id, inviteeId: user.sub, status: GroupInviteStatus.pending },
-        data: { status: GroupInviteStatus.declined },
-      });
-      if (updated.count !== 1) {
-        throw Err.NotFound('api.groups.inviteErr.NotFound');
+      if (status === GroupInviteStatus.accepted) {
+        const member = { groupId: invite.groupId, userId: invite.inviteeId };
+        await tx.groupMember.upsert({
+          where: { groupId_userId: member },
+          create: { ...member, access: invite.access },
+          update: { access: invite.access },
+        });
       }
 
       return tx.groupInvite.findUniqueOrThrow({ where: { id }, ...this.inviteOptions });

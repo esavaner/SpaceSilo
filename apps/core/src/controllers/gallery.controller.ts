@@ -53,7 +53,7 @@ export class GalleryController {
 
   @Post('scan')
   @Roles('admin', 'owner')
-  scan(@Body() dto: GalleryScanRequest, @User() user: TokenPayload) {
-    return this.galleryService.scan(user, dto);
+  scan(@Body() dto: GalleryScanRequest) {
+    return this.galleryService.scan(dto);
   }
 }

@@ -4,8 +4,8 @@ import { parseExif } from './media-assets';
 type StoredMetadata = Prisma.InputJsonObject & { capturedAt?: string | null };
 type Photo = { createdAt: Date; capturedAt?: Date | null; metadata?: unknown };
 
-const asStoredMetadata = (metadata: unknown): StoredMetadata | null =>
-  metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? { ...(metadata as StoredMetadata) } : null;
+export const asStoredMetadata = (metadata: unknown): StoredMetadata =>
+  metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as StoredMetadata) : {};
 
 const toDate = (value: unknown): Date | null => {
   if (!(value instanceof Date) && typeof value !== 'string' && typeof value !== 'number') {
@@ -17,10 +17,10 @@ const toDate = (value: unknown): Date | null => {
   return Number.isNaN(date.getTime()) ? null : date;
 };
 
-export const metadataCapturedAt = (metadata: unknown) => toDate(asStoredMetadata(metadata)?.capturedAt);
+export const metadataCapturedAt = (metadata: unknown) => toDate(asStoredMetadata(metadata).capturedAt);
 
 export const withCapturedAt = (metadata: unknown, capturedAt: Date | null): StoredMetadata | undefined => {
-  const stored = asStoredMetadata(metadata) ?? {};
+  const stored = { ...asStoredMetadata(metadata) };
   if (capturedAt) {
     return { ...stored, capturedAt: capturedAt.toISOString() };
   }
@@ -30,8 +30,6 @@ export const withCapturedAt = (metadata: unknown, capturedAt: Date | null): Stor
 
 export const resolveCapturedAt = (photo: Photo) =>
   metadataCapturedAt(photo.metadata) ?? photo.capturedAt ?? photo.createdAt;
-
-export { parseExif };
 
 export async function extractCapturedAt(source: Buffer | string): Promise<Date | null> {
   try {

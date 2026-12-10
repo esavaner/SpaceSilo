@@ -175,10 +175,6 @@ export class AlbumService {
     return album;
   }
 
-  private async ensureParentAccess(parentId: string, user: TokenPayload, required: GroupAccessRequirement) {
-    return this.findAccessibleAlbumOrThrow(parentId, user, required);
-  }
-
   private async ensureNoCycle(albumId: string, parentId: string | null | undefined) {
     if (!parentId) {
       return;
@@ -234,15 +230,6 @@ export class AlbumService {
     await Promise.all(
       photos.map((photo) => this.groupAccess.assertResource(user, { groupId: photo.groupId }, GroupAccess.edit))
     );
-  }
-
-  private async accessScope(user: TokenPayload, required: GroupAccessRequirement): Promise<Prisma.AlbumWhereInput> {
-    if (this.groupAccess.hasServerWideAccess(user)) {
-      return {};
-    }
-
-    const groupIds = (await this.groupAccess.findAccessibleGroupIds(user, required)).map((group) => group.id);
-    return { groupId: { in: groupIds } };
   }
 
   async refreshAlbumCapturedAtCascade(startAlbumId?: string | null) {
@@ -317,7 +304,7 @@ export class AlbumService {
 
   async findDescendantIds(albumId: string, user: TokenPayload) {
     const album = await this.findAccessibleAlbumOrThrow(albumId, user, GroupAccess.read);
-    const accessScope = await this.accessScope(user, GroupAccess.read);
+    const accessScope = await this.groupAccess.scope(user, GroupAccess.read);
 
     const descendants: string[] = [];
     let parentIds = [albumId];
@@ -396,7 +383,7 @@ export class AlbumService {
     groupIds?: string[];
     excludedGroupIds?: string[];
   }) {
-    const accessScope = await this.accessScope(user, GroupAccess.read);
+    const accessScope = await this.groupAccess.scope(user, GroupAccess.read);
     const albums = await this.prisma.album.findMany({
       where: {
         AND: [
@@ -423,7 +410,7 @@ export class AlbumService {
   async create(createAlbumDto: CreateAlbumRequest, user: TokenPayload) {
     const photoIds = uniqueIds(createAlbumDto.photoIds);
     const parentId = createAlbumDto.parentId ?? null;
-    const parent = parentId ? await this.ensureParentAccess(parentId, user, GroupAccess.edit) : null;
+    const parent = parentId ? await this.findAccessibleAlbumOrThrow(parentId, user, GroupAccess.edit) : null;
     const groupId = await this.groupAccess.resolveGroupId(
       user,
       createAlbumDto.groupId ?? parent?.groupId,
@@ -495,10 +482,10 @@ export class AlbumService {
 
   async findAll(query: FindAlbumsRequest, user: TokenPayload) {
     if (query.parentId) {
-      await this.ensureParentAccess(query.parentId, user, GroupAccess.read);
+      await this.findAccessibleAlbumOrThrow(query.parentId, user, GroupAccess.read);
     }
 
-    const accessScope = await this.accessScope(user, GroupAccess.read);
+    const accessScope = await this.groupAccess.scope(user, GroupAccess.read);
     const albums = await this.prisma.album.findMany({
       where: {
         AND: [
@@ -525,7 +512,7 @@ export class AlbumService {
       return [];
     }
 
-    const accessScope = await this.accessScope(user, GroupAccess.read);
+    const accessScope = await this.groupAccess.scope(user, GroupAccess.read);
     const matchingAlbums = await this.prisma.album.findMany({
       where: {
         AND: [
@@ -608,7 +595,7 @@ export class AlbumService {
 
     if (updateAlbumDto.parentId !== undefined) {
       if (nextParentId) {
-        const parent = await this.ensureParentAccess(nextParentId, user, GroupAccess.edit);
+        const parent = await this.findAccessibleAlbumOrThrow(nextParentId, user, GroupAccess.edit);
         if (parent.groupId !== existingAlbum.groupId) {
           throw Err.BadRequest('api.albums.groupMismatch');
         }
@@ -684,7 +671,7 @@ export class AlbumService {
   }
 
   async removeAllTrashed(user: TokenPayload, groupIds?: string[]): Promise<AlbumBulkActionResponse> {
-    const accessScope = await this.accessScope(user, GroupAccess.admin);
+    const accessScope = await this.groupAccess.scope(user, GroupAccess.admin);
     const groups = uniqueIds(groupIds);
     const where: Prisma.AlbumWhereInput = {
       AND: [accessScope, { deletedAt: { not: null } }, ...(groups.length ? [{ groupId: { in: groups } }] : [])],

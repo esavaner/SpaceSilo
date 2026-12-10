@@ -83,9 +83,9 @@ export class NotesService {
   }
 
   async findAll(user: TokenPayload): Promise<NoteResponse[]> {
-    const groups = await this.groupAccess.findAccessibleGroupIds(user);
+    const groupIds = await this.groupAccess.findAccessibleGroupIds(user);
     return this.prisma.note.findMany({
-      where: { groupId: { in: groups.map((group) => group.id) } },
+      where: { groupId: { in: groupIds } },
       orderBy: [{ pinned: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       select: NOTE_RESPONSE_SELECT,
     });

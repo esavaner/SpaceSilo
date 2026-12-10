@@ -97,29 +97,24 @@ export class GroupAccessService {
     return personalGroup.id;
   }
 
+  async scope(user: TokenPayload, required: GroupAccessRequirement) {
+    return this.hasServerWideAccess(user) ? {} : { groupId: { in: await this.findAccessibleGroupIds(user, required) } };
+  }
+
   async findAccessibleGroupIds(user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {
-    if (this.hasServerWideAccess(user)) {
-      return this.prisma.group.findMany({ where: { deletedAt: null }, select: { id: true } });
-    }
-
-    const memberAccess =
-      required === GroupAccess.owner
-        ? []
-        : required === GroupAccess.admin
-          ? [GroupAccessLevel.admin]
-          : required === GroupAccess.edit
-            ? [GroupAccessLevel.edit, GroupAccessLevel.admin]
-            : [GroupAccessLevel.read, GroupAccessLevel.edit, GroupAccessLevel.admin];
-
-    return this.prisma.group.findMany({
+    const memberAccess = Object.values(GroupAccessLevel).filter((access) => ACCESS_RANK[access] >= ACCESS_RANK[required]);
+    const groups = await this.prisma.group.findMany({
       where: {
         deletedAt: null,
-        OR: [
-          { ownerId: user.sub },
-          ...(memberAccess.length ? [{ members: { some: { userId: user.sub, access: { in: memberAccess } } } }] : []),
-        ],
+        ...(!this.hasServerWideAccess(user) && {
+          OR: [
+            { ownerId: user.sub },
+            { members: { some: { userId: user.sub, access: { in: memberAccess } } } },
+          ],
+        }),
       },
       select: { id: true },
     });
+    return groups.map((group) => group.id);
   }
 }

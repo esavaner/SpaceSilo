@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
+  deviceMediaObservationKey,
   type DeviceMediaAssetCheckRequest,
   type DeviceMediaResolvedStatus,
   type DeviceMediaStatus,
@@ -272,10 +273,10 @@ export const useDeviceMediaGallery = ({
               assets: batch.map(({ asset }) => asset),
             });
             const responseByObservation = new Map(
-              response.results.map((result) => [`${result.sourceId}\0${result.assetId}`, result])
+              response.results.map((result) => [deviceMediaObservationKey(result), result])
             );
             for (const { localId, asset } of batch) {
-              const result = responseByObservation.get(`${asset.sourceId}\0${asset.assetId}`);
+              const result = responseByObservation.get(deviceMediaObservationKey(asset));
               results[localId] = {
                 status: result?.status ?? 'unknown',
                 ...(result?.mediaId ? { mediaId: result.mediaId } : {}),

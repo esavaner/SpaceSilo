@@ -10,9 +10,9 @@ import { RAW_IMAGE_EXTENSIONS } from '@repo/shared/common';
 import { environment } from './env.validation';
 import { Err } from './api-message';
 import { assertValidGroupId, resolveStorageGroupPath } from './group-path';
-import { isSupportedVideo, parseVideoMetadata, SUPPORTED_VIDEO_EXTENSIONS } from './video-assets';
+import { isSupportedVideo, parseVideoMetadata } from './video-assets';
 
-export { isSupportedVideo, parseVideoMetadata, type VideoAssetMetadata } from './video-assets';
+export { isSupportedVideo, type VideoAssetMetadata } from './video-assets';
 
 const THUMBNAIL_HEIGHT = 300;
 const THUMBNAIL_JPEG_QUALITY = 82;
@@ -29,7 +29,6 @@ const SUPPORTED_IMAGE_EXTENSIONS = new Set([
   ...HEIF_IMAGE_EXTENSIONS,
   ...RAW_IMAGE_EXTENSIONS,
 ]);
-const GALLERY_IMAGE_EXTENSIONS = new Set([...SUPPORTED_IMAGE_EXTENSIONS, ...SUPPORTED_VIDEO_EXTENSIONS]);
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
 const RAW_PREVIEW_TAGS = ['PreviewImage', 'JpgFromRaw', 'EmbeddedImage', 'OtherImage', 'ThumbnailImage'];
 const execFileAsync = promisify(execFile);
@@ -100,8 +99,6 @@ export const requiresImageDerivative = (filePath: string) =>
   HEIF_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ||
   RAW_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
-export const isGalleryImage = (filePath: string) => GALLERY_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
-
 export const isIgnoredFile = (filePath: string) => {
   const name = path.basename(filePath).toLowerCase();
   return name.startsWith('.') || IGNORED_FILE_NAMES.has(name);
@@ -112,7 +109,7 @@ export function getMediaFileStem(fileName: string) {
   const innerExtension = path.extname(stem).toLowerCase();
 
   // Strip the media extension before a sidecar extension, as in IMG_1.jpg.xmp.
-  if (GALLERY_IMAGE_EXTENSIONS.has(innerExtension)) {
+  if (isSupportedMedia(stem)) {
     stem = stem.slice(0, -innerExtension.length);
   }
 
@@ -124,11 +121,7 @@ export function getStemKey(relativeDir: string, fileName: string) {
   return path.posix.join(relativeDir.split(path.sep).join('/'), getMediaFileStem(fileName)).toLowerCase();
 }
 
-export function getStemKeyForStoredFile(
-  filePath: string,
-  groupId: string,
-  groupPath = resolveStorageGroupPath(groupId)
-) {
+export function getStemKeyForStoredFile(filePath: string, groupPath: string) {
   const relativePath = path.relative(groupPath, filePath);
   if (!relativePath || relativePath === '..' || relativePath.startsWith(`..${path.sep}`)) {
     throw invalidPath();
@@ -160,8 +153,6 @@ export function resolveStoredMediaPath(groupId: string, storedPath: string) {
 
   return resolveStorageGroupPath(groupId, ...parts.slice(1));
 }
-
-export const getStoredThumbnailPath = (thumbnailPath: string) => relativeToRoot(environment.appDataPath, thumbnailPath);
 
 export function resolveStoredThumbnailPath(storedPath: string) {
   const portablePath = storedPath.replace(/\\/g, '/');
@@ -207,7 +198,7 @@ export const getThumbnailOutputPath = (asset: DerivativeAssetPath) =>
 export const getPreviewOutputPath = (asset: DerivativeAssetPath) => derivedPath(getStoragePaths().previewsPath, asset);
 
 export const getStoredThumbnailPathForMedia = (asset: DerivativeAssetPath) =>
-  getStoredThumbnailPath(getThumbnailOutputPath(asset));
+  relativeToRoot(environment.appDataPath, getThumbnailOutputPath(asset));
 
 export function getNormalizedDimensions(metadata: Metadata) {
   const isRotated = metadata.orientation !== undefined && [5, 6, 7, 8].includes(metadata.orientation);
@@ -441,17 +432,20 @@ async function createPreview(mediaPath: string, source: Buffer | string, targetP
   return true;
 }
 
-async function ensurePreviewFile(mediaPath: string, previewPath: string, source: Buffer | string) {
+async function fileExists(filePath: string) {
   try {
-    await fs.promises.access(previewPath);
-    return previewPath;
+    await fs.promises.access(filePath);
+    return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
       throw error;
     }
+    return false;
   }
+}
 
-  return (await createPreview(mediaPath, source, previewPath)) ? previewPath : null;
+async function ensurePreviewFile(mediaPath: string, previewPath: string, source: Buffer | string) {
+  return ((await fileExists(previewPath)) || (await createPreview(mediaPath, source, previewPath))) ? previewPath : null;
 }
 
 export async function prepareMediaDerivatives(input: {
@@ -480,32 +474,16 @@ export async function prepareMediaDerivatives(input: {
   });
 }
 
-export async function ensurePreviewAsset(imagePath: string, asset: DerivativeAssetPath, source?: Buffer | string) {
+export async function ensurePreviewAsset(imagePath: string, asset: DerivativeAssetPath) {
   const previewPath = getPreviewOutputPath(asset);
   if (!isSupportedImage(imagePath)) {
     return null;
   }
 
-  try {
-    await fs.promises.access(previewPath);
-    return previewPath;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw error;
-    }
-  }
+  if (await fileExists(previewPath)) return previewPath;
+  if (!(await fileExists(imagePath))) return null;
 
-  const resolvedSource = source ?? imagePath;
-  try {
-    await fs.promises.access(typeof resolvedSource === 'string' ? resolvedSource : imagePath);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return null;
-    }
-    throw error;
-  }
-
-  return await withStillImageSource(imagePath, resolvedSource, (preparedSource) =>
+  return await withStillImageSource(imagePath, imagePath, (preparedSource) =>
     ensurePreviewFile(imagePath, previewPath, preparedSource)
   );
 }

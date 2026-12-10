@@ -13,6 +13,9 @@ export const deviceMediaStatuses = ['unchecked', 'checking', ...deviceMediaResol
 
 export type DeviceMediaStatus = (typeof deviceMediaStatuses)[number];
 
+export const deviceMediaObservationKey = ({ sourceId, assetId }: { sourceId: string; assetId: string }) =>
+  `${sourceId}\0${assetId}`;
+
 export const DEVICE_MEDIA_CHECK_BATCH_MAX = 100;
 export const DEVICE_MEDIA_COMPONENT_MAX = 16;
 export const DEVICE_MEDIA_UPLOAD_CHUNK_MAX = 4 * 1024 * 1024;

@@ -38,7 +38,7 @@ export function assertValidGroupId(groupId: string): void {
   }
 }
 
-function resolveRootGroupPath(rootPath: string, groupId: string, segments: string[]): string {
+function resolveGroupTarget(rootPath: string, groupId: string, segments: string[]) {
   for (const segment of segments) {
     const decoded = decodeForValidation(segment).replace(/\\/g, '/');
     const parts = decoded.split('/');
@@ -60,8 +60,20 @@ function resolveRootGroupPath(rootPath: string, groupId: string, segments: strin
     throw invalidPath();
   }
 
+  return { groupRoot, target, parts: ['', ...path.relative(groupRoot, target).split(path.sep).filter(Boolean)] };
+}
+
+function throwInvalidSymlink(error: unknown): never {
+  if (error instanceof Error && 'code' in error && ['ENOENT', 'ELOOP', 'ENOTDIR'].includes(String(error.code))) {
+    throw invalidPath();
+  }
+  throw error;
+}
+
+function resolveRootGroupPath(rootPath: string, groupId: string, segments: string[]): string {
+  const { groupRoot, target, parts } = resolveGroupTarget(rootPath, groupId, segments);
   let current = groupRoot;
-  for (const part of ['', ...path.relative(groupRoot, target).split(path.sep).filter(Boolean)]) {
+  for (const part of parts) {
     if (part) current = path.join(current, part);
     const stats = fs.lstatSync(current, { throwIfNoEntry: false });
     if (!stats) break;
@@ -79,10 +91,7 @@ function resolveRootGroupPath(rootPath: string, groupId: string, segments: strin
     try {
       if (!isWithin(fs.realpathSync.native(groupRoot), fs.realpathSync.native(current))) throw invalidPath();
     } catch (error) {
-      if (error instanceof Error && 'code' in error && ['ENOENT', 'ELOOP', 'ENOTDIR'].includes(String(error.code))) {
-        throw invalidPath();
-      }
-      throw error;
+      throwInvalidSymlink(error);
     }
   }
 
@@ -90,29 +99,9 @@ function resolveRootGroupPath(rootPath: string, groupId: string, segments: strin
 }
 
 async function resolveRootGroupPathAsync(rootPath: string, groupId: string, segments: string[]): Promise<string> {
-  for (const segment of segments) {
-    const decoded = decodeForValidation(segment).replace(/\\/g, '/');
-    const parts = decoded.split('/');
-    if (
-      decoded.startsWith('/') ||
-      /^[a-z]:/i.test(decoded) ||
-      decoded.includes('\0') ||
-      parts.includes('..') ||
-      (process.platform === 'win32' && parts.some((part) => part !== '.' && /[. ]$/.test(part)))
-    ) {
-      throw invalidPath();
-    }
-  }
-
-  const root = path.resolve(rootPath);
-  const groupRoot = path.resolve(root, groupId);
-  const target = path.resolve(groupRoot, ...segments.map((segment) => segment.replace(/\\/g, '/')));
-  if (groupRoot === root || !isWithin(root, groupRoot) || !isWithin(groupRoot, target)) {
-    throw invalidPath();
-  }
-
+  const { groupRoot, target, parts } = resolveGroupTarget(rootPath, groupId, segments);
   let current = groupRoot;
-  for (const part of ['', ...path.relative(groupRoot, target).split(path.sep).filter(Boolean)]) {
+  for (const part of parts) {
     if (part) current = path.join(current, part);
 
     let stats: Awaited<ReturnType<typeof lstat>> | undefined;
@@ -140,10 +129,7 @@ async function resolveRootGroupPathAsync(rootPath: string, groupId: string, segm
       const [realRoot, realTarget] = await Promise.all([realpath(groupRoot), realpath(current)]);
       if (!isWithin(realRoot, realTarget)) throw invalidPath();
     } catch (error) {
-      if (error instanceof Error && 'code' in error && ['ENOENT', 'ELOOP', 'ENOTDIR'].includes(String(error.code))) {
-        throw invalidPath();
-      }
-      throw error;
+      throwInvalidSymlink(error);
     }
   }
 

@@ -11,7 +11,6 @@ import {
   type GalleryScanRequest,
   type GalleryScanResponse,
   type GalleryStatsResponse,
-  type GalleryViewMode,
   type Prisma,
   type TokenPayload,
 } from '@repo/shared/server';
@@ -27,7 +26,6 @@ import {
   getThumbnailOutputPath,
   getUploadDirectory,
   hashFile,
-  isGalleryImage,
   isIgnoredFile,
   isSupportedMedia,
   listFilesRecursive,
@@ -35,7 +33,7 @@ import {
   resolveStoredMediaPath,
 } from '@/common/media-assets';
 import { compareNewest, uniqueIds } from '@/common/utils';
-import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
+import { GroupAccess, GroupAccessService } from './group-access.service';
 import { resolveStorageGroupPathAsync } from '@/common/group-path';
 import { Err } from '@/common/api-message';
 import { DeviceMediaService } from './device-media.service';
@@ -128,30 +126,15 @@ export class GalleryService {
     private readonly deviceMedia: DeviceMediaService
   ) {}
 
-  private async accessScope(
-    user: TokenPayload,
-    required: GroupAccessRequirement
-  ): Promise<{ media: Prisma.MediaWhereInput; album: Prisma.AlbumWhereInput }> {
-    if (this.groupAccess.hasServerWideAccess(user)) {
-      return { media: {}, album: {} };
-    }
-
-    const groupIds = (await this.groupAccess.findAccessibleGroupIds(user, required)).map((group) => group.id);
-    return {
-      media: { groupId: { in: groupIds } },
-      album: { groupId: { in: groupIds } },
-    };
-  }
-
-  private async accessibleGroups(user: TokenPayload, required: GroupAccessRequirement) {
-    const groupIds = (await this.groupAccess.findAccessibleGroupIds(user, required)).map((group) => group.id);
+  private async accessibleGroups(user: TokenPayload) {
+    const groupIds = await this.groupAccess.findAccessibleGroupIds(user);
     return this.prisma.group.findMany({
       where: groupIds.length
         ? { id: { in: groupIds } }
         : this.groupAccess.hasServerWideAccess(user)
           ? {}
           : { id: { in: [] } },
-      select: { id: true, name: true, ownerId: true },
+      select: { id: true, name: true },
       orderBy: { name: 'asc' },
     });
   }
@@ -160,12 +143,8 @@ export class GalleryService {
     return Math.min(Math.max(take ?? DEFAULT_GALLERY_PAGE_SIZE, 1), MAX_GALLERY_PAGE_SIZE);
   }
 
-  private resolveGalleryViewMode(query: FindGalleryImagesRequest): GalleryViewMode {
-    return query.viewMode ?? 'photos-only';
-  }
-
   async getStats(user: TokenPayload): Promise<GalleryStatsResponse> {
-    const groups = await this.accessibleGroups(user, GroupAccess.read);
+    const groups = await this.accessibleGroups(user);
     const stats = await Promise.all(
       groups.map(async (group) => {
         const files = await listFilesRecursive(await resolveStorageGroupPathAsync(group.id));
@@ -196,10 +175,6 @@ export class GalleryService {
     };
   }
 
-  private isIndexableFile(filePath: string) {
-    return !isIgnoredFile(filePath);
-  }
-
   getScanStatus(): GalleryScanResponse {
     return {
       ...this.scanStatus,
@@ -209,15 +184,13 @@ export class GalleryService {
     };
   }
 
-  scan(_user: TokenPayload, dto: GalleryScanRequest = {}): GalleryScanResponse {
-    return this.startScan(dto.mode ?? 'index', dto.reset ?? false);
-  }
-
-  private startScan(mode: GalleryScanResponse['mode'], reset: boolean) {
+  scan(dto: GalleryScanRequest = {}): GalleryScanResponse {
     if (this.scanRunning) {
       throw Err.Conflict('api.gallery.scanInProgress');
     }
 
+    const mode = dto.mode ?? 'index';
+    const reset = dto.reset ?? false;
     this.scanRunning = true;
     this.scanStatus = {
       ...newScanStatus(mode, reset),
@@ -288,7 +261,7 @@ export class GalleryService {
 
       const discovered: Array<Omit<ScannedFile, 'sidecar'>> = [];
       for (const filePath of groupFiles) {
-        if (!this.isIndexableFile(filePath)) {
+        if (isIgnoredFile(filePath)) {
           this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
           continue;
         }
@@ -305,10 +278,10 @@ export class GalleryService {
             filePath,
             storedPath: getStoredMediaPath(filePath),
             originalName: path.basename(filePath),
-            stemKey: getStemKeyForStoredFile(filePath, group.id, groupPath),
+            stemKey: getStemKeyForStoredFile(filePath, groupPath),
             size: stats.size,
             modifiedAt: stats.mtime,
-            image: isGalleryImage(filePath),
+            image: isSupportedMedia(filePath),
           });
         } catch (error) {
           const storedPath = getStoredMediaPath(filePath);
@@ -401,18 +374,7 @@ export class GalleryService {
         const movedFile = hashMatches.find(
           (candidate) => candidate.path !== file.storedPath && !discoveredPaths.has(candidate.path)
         );
-        const duplicateFile = hashMatches.find((candidate) => discoveredPaths.has(candidate.path));
-        let result: { fileId: string; mediaId: string };
-
-        if (movedFile) {
-          const indexed = await this.mediaService.indexScannedFile({
-            ...file,
-            hash,
-            existingFileId: movedFile.id,
-          });
-          result = 'mediaId' in indexed ? indexed : { fileId: indexed.fileId, mediaId: indexed.media.id };
-          this.updateScanStatus({ movedFiles: this.scanStatus.movedFiles + 1 });
-        } else if (existingAtPath && existingAtPath.hash === hash && !needsDerivativeIndexing) {
+        if (!movedFile && existingAtPath?.hash === hash && !needsDerivativeIndexing) {
           await this.prisma.mediaFile.update({
             where: { id: existingAtPath.id },
             data: {
@@ -425,67 +387,50 @@ export class GalleryService {
           affectedMediaIds.add(existingAtPath.mediaId);
           this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
           continue;
-        } else if (existingAtPath) {
-          const indexed = await this.mediaService.indexScannedFile({
-            ...file,
-            hash,
-            existingFileId: existingAtPath.id,
-          });
-          result = 'mediaId' in indexed ? indexed : { fileId: indexed.fileId, mediaId: indexed.media.id };
-          this.updateScanStatus({ indexedFiles: this.scanStatus.indexedFiles + 1 });
-        } else if (duplicateFile) {
-          this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
-          continue;
-        } else {
-          const matchingMediaId = mediaByHash.get(hash);
-          const indexed = await this.mediaService.indexScannedFile({
-            ...file,
-            hash,
-            ...(matchingMediaId ? { mediaId: matchingMediaId } : {}),
-          });
-          if ('duplicate' in indexed && indexed.duplicate) {
-            this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
-            continue;
-          }
-          result = 'mediaId' in indexed ? indexed : { fileId: indexed.fileId, mediaId: indexed.media.id };
-          this.updateScanStatus({
-            indexedFiles: this.scanStatus.indexedFiles + 1,
-            ...(matchingMediaId ? { movedFiles: this.scanStatus.movedFiles + 1 } : {}),
-          });
         }
 
-        activeFileIds.add(result.fileId);
-        affectedMediaIds.add(result.mediaId);
         const consumedFile = movedFile ?? existingAtPath;
+        if (!consumedFile && hashMatches.some((candidate) => discoveredPaths.has(candidate.path))) {
+          this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
+          continue;
+        }
+
+        const matchingMediaId = consumedFile ? undefined : mediaByHash.get(hash);
+        const { duplicate, fileId, mediaId } = await this.mediaService.indexScannedFile({
+          ...file,
+          hash,
+          existingFileId: consumedFile?.id,
+          mediaId: matchingMediaId,
+        });
+        if (duplicate) {
+          this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
+          continue;
+        }
+        this.updateScanStatus({
+          ...(!movedFile && { indexedFiles: this.scanStatus.indexedFiles + 1 }),
+          ...((movedFile || matchingMediaId) && { movedFiles: this.scanStatus.movedFiles + 1 }),
+        });
+
+        activeFileIds.add(fileId);
+        affectedMediaIds.add(mediaId);
         if (consumedFile) {
           filesByHash.set(
             consumedFile.hash,
             (filesByHash.get(consumedFile.hash) ?? []).filter((candidate) => candidate.id !== consumedFile.id)
           );
         }
-        filesByPath.set(file.storedPath, {
-          id: result.fileId,
+        const indexedFile = {
+          id: fileId,
           path: file.storedPath,
           hash,
           size: file.size,
           modifiedAt: file.modifiedAt,
           available: true,
           displayable: isSupportedMedia(file.originalName),
-          mediaId: result.mediaId,
-        });
-        filesByHash.set(hash, [
-          ...(filesByHash.get(hash) ?? []),
-          {
-            id: result.fileId,
-            path: file.storedPath,
-            hash,
-            size: file.size,
-            modifiedAt: file.modifiedAt,
-            available: true,
-            displayable: isSupportedMedia(file.originalName),
-            mediaId: result.mediaId,
-          },
-        ]);
+          mediaId,
+        };
+        filesByPath.set(file.storedPath, indexedFile);
+        filesByHash.set(hash, [...(filesByHash.get(hash) ?? []), indexedFile]);
       } catch (error) {
         if (existingAtPath) {
           failedExistingIds.add(existingAtPath.id);
@@ -911,12 +856,12 @@ export class GalleryService {
     const take = this.resolvePageSize(query.take);
     const fetchLimit = skip + take + 1;
     const isTrashView = query.trash === true;
-    const viewMode = isTrashView ? 'photos-only' : this.resolveGalleryViewMode(query);
+    const viewMode = isTrashView ? 'photos-only' : (query.viewMode ?? 'photos-only');
     const excludedGroupIds = uniqueIds(query.excludedGroupIds);
     const groupIds = uniqueIds(query.groupIds);
 
     if (skip === 0) {
-      const readableGroups = await this.accessibleGroups(user, GroupAccess.read);
+      const readableGroups = await this.accessibleGroups(user);
       await this.mediaService.repairCapturedAtFromMetadata(
         readableGroups.map((group) => group.id).filter((groupId) => !groupIds.length || groupIds.includes(groupId))
       );
@@ -968,10 +913,9 @@ export class GalleryService {
         break;
     }
 
-    const accessScope = await this.accessScope(user, GroupAccess.read);
+    const accessScope = await this.groupAccess.scope(user, GroupAccess.read);
     const photoWhere =
-      albumScope &&
-      ({ AND: [accessScope.media, deletedFilter, groupFilter, albumScope] } satisfies Prisma.MediaWhereInput);
+      albumScope && ({ AND: [accessScope, deletedFilter, groupFilter, albumScope] } satisfies Prisma.MediaWhereInput);
 
     const [photos, albums] = await Promise.all([
       photoWhere

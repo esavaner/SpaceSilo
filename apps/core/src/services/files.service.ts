@@ -37,6 +37,7 @@ import { getFileMimeType } from '@repo/shared/common';
 import type { Response } from 'express';
 import { createStreamableFile } from '@/common/stream-file';
 import { signViewerToken } from '@/common/viewer-token';
+import { numberedFilename } from '@/common/utils';
 import { SettingsService } from './settings.service';
 
 const extensionOf = (name: string) => path.extname(name).replace('.', '').toLocaleLowerCase();
@@ -98,14 +99,10 @@ export class FilesService {
   }
 
   private availableUploadName(dto: CreateFileRequest) {
-    const extension = path.extname(dto.name);
-    const stem = extension ? dto.name.slice(0, -extension.length) : dto.name;
-    let index = 0;
-    while (true) {
-      const name = index === 0 ? dto.name : `${stem} (${index})${extension}`;
+    for (let index = 0; ; index += 1) {
+      const name = numberedFilename(dto.name, index);
       const candidate = resolveGroupPath(dto.groupId, dto.newPath, name);
       if (!fs.existsSync(candidate)) return name;
-      index += 1;
     }
   }
 
@@ -179,17 +176,8 @@ export class FilesService {
         }
         await fs.promises.rename(file.path, filePath);
       } else {
-        let index = existing && conflict === 'rename' ? 1 : 0;
-        while (true) {
-          const candidateName =
-            index === 0
-              ? name
-              : (() => {
-                  const extension = path.extname(name);
-                  const stem = extension ? name.slice(0, -extension.length) : name;
-                  return `${stem} (${index})${extension}`;
-                })();
-          filePath = resolveGroupPath(dto.groupId, dto.newPath, candidateName);
+        for (let index = existing && conflict === 'rename' ? 1 : 0; ; index += 1) {
+          filePath = resolveGroupPath(dto.groupId, dto.newPath, numberedFilename(name, index));
           try {
             await fs.promises.copyFile(file.path, filePath, fs.constants.COPYFILE_EXCL);
             await fs.promises.rm(file.path);
@@ -197,7 +185,6 @@ export class FilesService {
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
             if (conflict !== 'rename') throw Err.Conflict('api.files.uploadCollision');
-            index += 1;
           }
         }
       }
@@ -267,15 +254,15 @@ export class FilesService {
     }
 
     const limit = dto.limit ?? 50;
-    const groups = await this.groupAccess.findAccessibleGroupIds(user);
+    const groupIds = await this.groupAccess.findAccessibleGroupIds(user);
     const results: FileSearchResponse[] = [];
 
-    for (const group of groups) {
+    for (const groupId of groupIds) {
       if (results.length >= limit) {
         break;
       }
 
-      const groupPath = resolveGroupPath(group.id);
+      const groupPath = resolveGroupPath(groupId);
       const directories = [groupPath];
 
       while (directories.length > 0 && results.length < limit) {
@@ -283,7 +270,7 @@ export class FilesService {
         let directory: fs.Dir;
 
         try {
-          resolveGroupPath(group.id, groupUri(groupPath, directoryPath));
+          resolveGroupPath(groupId, groupUri(groupPath, directoryPath));
           directory = fs.opendirSync(directoryPath);
         } catch (error) {
           if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue;
@@ -307,7 +294,7 @@ export class FilesService {
               name: entry.name,
               uri,
               isDirectory: entry.isDirectory(),
-              groupId: group.id,
+              groupId,
               type: entry.isDirectory() ? '' : extensionOf(entry.name),
             });
           }

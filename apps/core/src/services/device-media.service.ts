@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { Injectable } from '@nestjs/common';
 import {
+  deviceMediaObservationKey,
   Prisma,
   type DeviceMediaAssetCheckRequest,
   type DeviceMediaHashCheckRequest,
@@ -189,7 +190,7 @@ export class DeviceMediaService {
     const personalGroupId = await this.groupAccess.resolveGroupId(user, undefined, GroupAccess.read);
     const seenObservations = new Set<string>();
     const assets = dto.assets.map((asset) => {
-      const observation = `${asset.sourceId}\0${asset.assetId}`;
+      const observation = deviceMediaObservationKey(asset);
       if (seenObservations.has(observation)) {
         throw Err.BadRequest('api.deviceMedia.invalidManifest');
       }
@@ -199,8 +200,7 @@ export class DeviceMediaService {
     });
     const keys = [...new Set(assets.map((entry) => entry.key))];
     const hashes = [...new Set(assets.flatMap((entry) => entry.manifest.map((component) => component.sha256)))];
-    const accessibleGroups = await this.groupAccess.findAccessibleGroupIds(user, GroupAccess.read);
-    const accessibleGroupIds = accessibleGroups.map((group) => group.id);
+    const accessibleGroupIds = await this.groupAccess.findAccessibleGroupIds(user);
 
     const [markers, receipts, candidates] = await this.prisma.$transaction([
       this.prisma.deviceMediaDeletionMarker.findMany({
@@ -362,22 +362,17 @@ export class DeviceMediaService {
         throw Err.Conflict('api.deviceMedia.backUpAgainRequired');
       }
       await tx.deviceMediaDeletionMarker.deleteMany({ where: { userId: input.userId, manifestKey: key } });
+      const identity = {
+        userId: input.userId,
+        installationId: input.installationId,
+        sourceId: input.sourceId,
+        assetId: input.assetId,
+        manifestKey: key,
+      };
       return tx.deviceMediaReceipt.upsert({
-        where: {
-          userId_installationId_sourceId_assetId_manifestKey: {
-            userId: input.userId,
-            installationId: input.installationId,
-            sourceId: input.sourceId,
-            assetId: input.assetId,
-            manifestKey: key,
-          },
-        },
+        where: { userId_installationId_sourceId_assetId_manifestKey: identity },
         create: {
-          userId: input.userId,
-          installationId: input.installationId,
-          sourceId: input.sourceId,
-          assetId: input.assetId,
-          manifestKey: key,
+          ...identity,
           manifest,
           mediaId: input.mediaId,
           state: 'active',

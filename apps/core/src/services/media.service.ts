@@ -16,9 +16,9 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { Err } from '@/common/api-message';
 import {
+  asStoredMetadata,
   extractCapturedAt,
   metadataCapturedAt,
-  parseExif,
   resolveCapturedAt,
   withCapturedAt,
 } from '@/common/captured-at';
@@ -35,6 +35,7 @@ import {
   isSupportedImage,
   isSupportedMedia,
   isSupportedVideo,
+  parseExif,
   prepareMediaDerivatives,
   probeVideo,
   readImageDimensions,
@@ -43,7 +44,7 @@ import {
   type VideoAssetMetadata,
 } from '@/common/media-assets';
 import type { Response } from 'express';
-import { uniqueIds } from '@/common/utils';
+import { numberedFilename, uniqueIds } from '@/common/utils';
 import { createStreamableFile } from '@/common/stream-file';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { resolveStorageGroupPath } from '@/common/group-path';
@@ -68,7 +69,7 @@ type UploadedImageFile = {
   originalname: string;
 };
 
-export type MediaSummary = Prisma.MediaGetPayload<{ select: typeof MEDIA_SUMMARY_SELECT }>;
+type MediaSummary = Prisma.MediaGetPayload<{ select: typeof MEDIA_SUMMARY_SELECT }>;
 
 type AttachFileInput = {
   ownerId: string;
@@ -86,7 +87,7 @@ type AttachFileInput = {
 
 type AttachFileResult = { duplicate: boolean; media: MediaSummary; fileId: string };
 
-export type DeviceMediaManifestFileInput = {
+type DeviceMediaManifestFileInput = {
   filePath: string;
   originalName: string;
   hash: string;
@@ -95,7 +96,7 @@ export type DeviceMediaManifestFileInput = {
   modifiedAt?: Date;
 };
 
-export type PreparedDeviceMediaManifest = {
+type PreparedDeviceMediaManifest = {
   path: string;
   hash: string;
   stemKey: string;
@@ -128,9 +129,6 @@ type IndexScannedFileInput = Required<
 type BulkAction = MediaBulkActionResponse['action'];
 
 type AssetMetadata = { mediaType: 'image' } | VideoAssetMetadata;
-
-const asStoredMetadata = (metadata: unknown) =>
-  metadata && typeof metadata === 'object' && !Array.isArray(metadata) ? (metadata as Record<string, unknown>) : {};
 
 const storedComponentRole = (originalName: string, main: boolean) =>
   main
@@ -347,15 +345,6 @@ export class MediaService {
     return ids;
   }
 
-  private async accessScope(user: TokenPayload, required: GroupAccessRequirement): Promise<Prisma.MediaWhereInput> {
-    if (this.groupAccess.hasServerWideAccess(user)) {
-      return {};
-    }
-
-    const groupIds = (await this.groupAccess.findAccessibleGroupIds(user, required)).map((group) => group.id);
-    return { groupId: { in: groupIds } };
-  }
-
   // Trash, restore and permanent delete act on the whole media item, sidecar files included.
   // Without `ids` the action applies to everything currently in the trash.
   private async bulkAction(
@@ -367,7 +356,7 @@ export class MediaService {
     const scope = ids ? 'selected' : 'all';
     const state: Prisma.MediaWhereInput = { deletedAt: action === 'trash' ? null : { not: null } };
     const required: GroupAccessRequirement = action === 'delete-permanently' ? GroupAccess.admin : GroupAccess.edit;
-    const accessScope = await this.accessScope(user, required);
+    const accessScope = await this.groupAccess.scope(user, required);
     const groupScope: Prisma.MediaWhereInput = groupIds?.length ? { groupId: { in: uniqueIds(groupIds) } } : {};
     const photoIds = ids
       ? await this.ensurePhotoIds(ids, user, state, required)
@@ -509,10 +498,9 @@ export class MediaService {
       if (dto.conflict !== 'rename') {
         throw Err.Conflict('api.photos.uploadCannotReplace');
       }
-      const parsed = path.parse(originalName);
       const relativeDirectory = path.relative(resolveStorageGroupPath(groupId), target.directory);
       for (let index = 1; ; index += 1) {
-        const candidateName = `${parsed.name} (${index})${parsed.ext}`;
+        const candidateName = numberedFilename(originalName, index);
         const candidateStemKey = getStemKey(relativeDirectory, candidateName);
         const exists = await this.prisma.media.findUnique({
           where: { groupId_stemKey: { groupId, stemKey: candidateStemKey } },
@@ -549,17 +537,14 @@ export class MediaService {
 
     if (result.duplicate) {
       fs.rmSync(filePath, { force: true });
-      return this.toGalleryImageResponse({ ...result.media, capturedAt: resolveCapturedAt(result.media) });
     }
 
     return this.toGalleryImageResponse({ ...result.media, capturedAt: resolveCapturedAt(result.media) });
   }
 
   private writeUniqueFile(dirPath: string, fileName: string, buffer: Buffer) {
-    const { name, ext } = path.parse(fileName);
-
     for (let index = 0; ; index += 1) {
-      const candidate = path.join(dirPath, index === 0 ? fileName : `${name} (${index})${ext}`);
+      const candidate = path.join(dirPath, numberedFilename(fileName, index));
 
       try {
         fs.writeFileSync(candidate, buffer, { flag: 'wx' });
@@ -644,7 +629,7 @@ export class MediaService {
   }
 
   // Registers an on-disk file and attaches it to the media item sharing its stem, creating one if needed.
-  async attachFile(input: AttachFileInput): Promise<AttachFileResult> {
+  private async attachFile(input: AttachFileInput): Promise<AttachFileResult> {
     const { ownerId, groupId, buffer, filePath, originalName, stemKey, capturedAt, modifiedAt } = input;
     const hash = input.hash ?? (buffer ? crypto.createHash('sha256').update(buffer).digest('hex') : null);
     const size = input.size ?? buffer?.length;
@@ -857,21 +842,19 @@ export class MediaService {
             metadata: withAssetMetadata(existing.media.metadata, assets?.capturedAt ?? null, assets?.metadata),
           }
         : {};
-      const [file, media] = await this.prisma.$transaction([
+      const [file] = await this.prisma.$transaction([
         this.prisma.mediaFile.update({
           where: { id: input.existingFileId },
           data: { ...fileData, role: input.role ?? storedComponentRole(input.originalName, isMain) },
         }),
-        ...(isMain
-          ? [this.prisma.media.update({ where: { id: existing.media.id }, data: mediaData })]
-          : [this.prisma.media.findUniqueOrThrow({ where: { id: existing.media.id } })]),
+        ...(isMain ? [this.prisma.media.update({ where: { id: existing.media.id }, data: mediaData })] : []),
       ]);
 
       if (isMain && assets?.capturedAt) {
         await this.albumService.refreshCapturedAtForMedia([existing.media.id]);
       }
 
-      return { fileId: file.id, mediaId: media.id };
+      return { duplicate: false, fileId: file.id, mediaId: existing.media.id };
     }
 
     if (input.mediaId) {
@@ -915,10 +898,11 @@ export class MediaService {
         await this.albumService.refreshCapturedAtForMedia([target.id]);
       }
 
-      return { fileId: file.id, mediaId: media.id };
+      return { duplicate: false, fileId: file.id, mediaId: media.id };
     }
 
-    return this.attachFile(input);
+    const { duplicate, fileId, media } = await this.attachFile(input);
+    return { duplicate, fileId, mediaId: media.id };
   }
 
   async finalizeScannedMedia(groupId: string, mediaIds: string[]) {

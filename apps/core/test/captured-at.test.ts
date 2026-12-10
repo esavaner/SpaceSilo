@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { afterEach, describe, expect, it } from 'vitest';
-import { parseExif } from '../src/common/captured-at';
+import { parseExif } from '../src/common/media-assets';
 
 const originalFsReader = exifr.fileReaders.get('fs');
 let testDir: string | undefined;

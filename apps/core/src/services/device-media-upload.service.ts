@@ -44,6 +44,13 @@ type ExistingMatch = {
 
 type ExistingMatchResult = ExistingMatch | { blocked: true; errorKey: string } | null;
 
+const committedResponse = (session: SessionWithComponents) => ({
+  outcome: 'committed' as const,
+  mediaId: session.mediaId ?? undefined,
+  receiptId: session.receiptId ?? undefined,
+  placement: (session.placement as ExistingMatch['placement']) ?? undefined,
+});
+
 @Injectable()
 export class DeviceMediaUploadService {
   private readonly logger = new Logger(DeviceMediaUploadService.name);
@@ -92,12 +99,7 @@ export class DeviceMediaUploadService {
 
   private terminalResponse(session: SessionWithComponents): DeviceMediaUploadStartResponse {
     if (session.status === 'committed') {
-      return {
-        outcome: 'committed',
-        mediaId: session.mediaId ?? undefined,
-        receiptId: session.receiptId ?? undefined,
-        placement: (session.placement as ExistingMatch['placement']) ?? undefined,
-      };
+      return committedResponse(session);
     }
     if (session.status === 'canceled' || session.status === 'skipped') {
       return { outcome: 'skipped', session: this.sessionResponse(session) };
@@ -488,12 +490,7 @@ export class DeviceMediaUploadService {
   ): Promise<DeviceMediaUploadFinalizeResponse> {
     const session = await this.getOpenSession(sessionId, user);
     if (session.status === 'committed') {
-      return {
-        outcome: 'committed',
-        mediaId: session.mediaId ?? undefined,
-        receiptId: session.receiptId ?? undefined,
-        placement: (session.placement as ExistingMatch['placement']) ?? undefined,
-      };
+      return committedResponse(session);
     }
     if (session.status === 'skipped') return { outcome: 'skipped' };
     await this.verifyComponents(session);

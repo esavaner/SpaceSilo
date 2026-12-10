@@ -4,7 +4,12 @@ import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { validateEnvironment } from '../src/common/env.validation';
-import { resolveGroupPath, resolveStorageGroupPath, resolveStorageNamespacePath } from '../src/common/group-path';
+import {
+  resolveGroupPath,
+  resolveStorageGroupPath,
+  resolveStorageGroupPathAsync,
+  resolveStorageNamespacePath,
+} from '../src/common/group-path';
 
 let tempDir: string;
 let filesRoot: string;
@@ -24,6 +29,7 @@ beforeAll(() => {
   symlinkSync(safeDir, path.join(groupRoot, 'inside-link'), linkType);
   symlinkSync(otherGroup, path.join(groupRoot, 'outside-link'), linkType);
   symlinkSync(otherGroup, path.join(filesRoot, 'linked-group'), linkType);
+  symlinkSync(otherGroup, path.join(storageGroup, 'outside-link'), linkType);
   validateEnvironment({
     DATABASE_URL: 'unused',
     FILES_PATH: filesRoot,
@@ -105,6 +111,17 @@ describe('resolveGroupPath', () => {
 });
 
 describe('storage group paths', () => {
+  it('applies the same containment checks to synchronous and asynchronous lookups', async () => {
+    const safePath = ['_media\\2026', '12', 'photo.jpg'];
+    await expect(resolveStorageGroupPathAsync('group', ...safePath)).resolves.toBe(
+      resolveStorageGroupPath('group', ...safePath)
+    );
+    for (const segment of ['%252e%252e/file', 'outside-link/file']) {
+      expect(() => resolveStorageGroupPath('group', segment)).toThrow('api.files.invalidPath');
+      await expect(resolveStorageGroupPathAsync('group', segment)).rejects.toThrow('api.files.invalidPath');
+    }
+  });
+
   it('keeps group files inside STORAGE_PATH and reserves underscore namespaces', () => {
     expect(resolveStorageGroupPath('group', '_media', '2026', '12', 'photo.jpg')).toBe(
       path.join(tempDir, 'group', '_media', '2026', '12', 'photo.jpg')

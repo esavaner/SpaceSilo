@@ -39,17 +39,7 @@ export class AuthGuard implements CanActivate {
           if (payload.typ !== 'access' || typeof payload.sid !== 'string' || typeof payload.sub !== 'string') {
             throw new UnauthorizedException();
           }
-          const session = await this.prisma.session.findFirst({
-            where: { id: payload.sid, userId: payload.sub, expiresAt: { gt: new Date() } },
-            select: {
-              id: true,
-              user: { select: { role: true } },
-            },
-          });
-          if (!session) {
-            throw new UnauthorizedException();
-          }
-          request.user = { ...payload, role: session.user.role };
+          request.user = { ...payload, role: await this.sessionRole(payload) };
           return true;
         },
       },
@@ -94,21 +84,10 @@ export class AuthGuard implements CanActivate {
             throw new UnauthorizedException();
           }
 
-          const session = await this.prisma.session.findFirst({
-            where: { id: payload.sid, userId: payload.sub, expiresAt: { gt: new Date() } },
-            select: {
-              id: true,
-              user: { select: { role: true } },
-            },
-          });
-          if (!session) {
-            throw new UnauthorizedException();
-          }
-
           request.user = {
             sub: payload.sub,
             email: payload.email,
-            role: session.user.role,
+            role: await this.sessionRole(payload),
             sid: payload.sid,
             typ: 'access',
           };
@@ -118,16 +97,24 @@ export class AuthGuard implements CanActivate {
     };
   }
 
+  private async sessionRole({ sid, sub }: Pick<TokenPayload, 'sid' | 'sub'>) {
+    const session = await this.prisma.session.findFirst({
+      where: { id: sid, userId: sub, expiresAt: { gt: new Date() } },
+      select: { user: { select: { role: true } } },
+    });
+    if (!session) throw new UnauthorizedException();
+    return session.user.role;
+  }
+
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const authTypes = this.reflector?.getAllAndOverride<AuthType[]>('authType', [
       context.getHandler(),
       context.getClass(),
     ]) ?? [AuthType.Bearer];
-    const guards = authTypes.map((type) => this.authTypeMap[type]).flat();
     let error = new UnauthorizedException();
 
-    for (const instance of guards) {
-      const canActivate = await Promise.resolve(instance?.canActivate(context)).catch((err) => {
+    for (const type of authTypes) {
+      const canActivate = await Promise.resolve(this.authTypeMap[type]?.canActivate(context)).catch((err) => {
         error = err;
       });
 

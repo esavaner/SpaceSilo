@@ -4,7 +4,7 @@ import type { Response } from 'express';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 
-export type ByteRange = {
+type ByteRange = {
   start: number;
   end: number;
 };
@@ -14,7 +14,7 @@ const parseNumber = (value: string) => {
   return Number.isSafeInteger(parsed) ? parsed : null;
 };
 
-export const parseByteRange = (header: string, size: number): ByteRange => {
+const parseByteRange = (header: string, size: number): ByteRange => {
   const match = /^bytes=(\d*)-(\d*)$/i.exec(header.trim());
   if (!match || (!match[1] && !match[2]) || size <= 0) {
     throw new RangeError('Invalid byte range');
