@@ -95,11 +95,11 @@ const GroupFilterSection = ({
       <PageOptionsLabel>{includeLabel}</PageOptionsLabel>
       {options.length > 0 ? (
         <>
-          {[...serverGroups.values()].map((serverGroup) => (
-            <Fragment key={serverGroup.id}>
+          {[...serverGroups.values()].map((serverGroup, index) => (
+            <Fragment key={serverGroup.id + index}>
               <ServerLabel color={colors.text.secondary}>{serverGroup.label}</ServerLabel>
-              {serverGroup.options.map((option) => (
-                <SwitchWrapper key={option.key}>
+              {serverGroup.options.map((option, keyIndex) => (
+                <SwitchWrapper key={option.key + keyIndex}>
                   <Switch
                     label={option.label}
                     checked={includedKeySet.has(option.key)}
