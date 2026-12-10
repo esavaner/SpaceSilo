@@ -7,7 +7,6 @@ import {
   StyleSheet,
   View,
   useWindowDimensions,
-  type PressableProps,
   type ViewProps,
 } from 'react-native';
 import Animated, {
@@ -22,9 +21,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
 import { ModalContext } from '../context/modal-provider';
-import { outlineOffset, theme, useThemeColors } from '../config/theme';
+import { theme, useThemeColors } from '../config/theme';
+import { Button } from './button';
 import { Text } from './text';
-import { modalBackdropStyle, useNativeInteraction, useWebScrollLock } from './component-utils';
+import { modalBackdropStyle, useWebScrollLock } from './component-utils';
 
 type StyledProps = {
   $drawer: boolean;
@@ -71,53 +71,6 @@ const ModalBody = styled.ScrollView`
     `
   }
 `;
-
-const CloseButtonVisual = styled.Pressable<{ $right: number; $isActive: boolean }>`
-  position: absolute;
-  top: ${theme.spacing[300]};
-  right: ${({ $right }) => `${$right}px`};
-  width: 44px;
-  height: 44px;
-  align-items: center;
-  justify-content: center;
-  border-radius: ${theme.radius.full};
-  z-index: ${theme.zIndex.raised};
-  opacity: 0.7;
-  cursor: pointer;
-  &:hover:not([aria-disabled='true']),
-  &:focus-visible:not([aria-disabled='true']) {
-    opacity: 1;
-    outline: 2px solid ${theme.colors.border.input.active};
-    ${outlineOffset('2px')}
-  }
-  ${({ $isActive }) =>
-    $isActive &&
-    Platform.OS !== 'web' &&
-    css`
-      opacity: 1;
-      border: 2px solid ${theme.colors.border.input.active};
-    `}
-`;
-
-const CloseButton = ({
-  onBlur,
-  onFocus,
-  onPressIn,
-  onPressOut,
-  $right,
-  ...rest
-}: PressableProps & { $right: number }) => {
-  const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
-  return (
-    <CloseButtonVisual
-      {...rest}
-      $isActive={isActive}
-      $right={$right}
-      focusable={!rest.disabled}
-      {...interactionHandlers}
-    />
-  );
-};
 
 export type ModalProps = ViewProps & {
   closeOverride?: () => void;
@@ -221,17 +174,23 @@ export const Modal = ({
           {buttons}
         </View>
       )}
-      <CloseButton
-        role="button"
+      <Button
+        variant="tertiary"
+        size="small"
         accessibilityLabel={closeLabel}
         onPress={handleClose}
         disabled={isClosing}
         hasTVPreferredFocus={Platform.isTV}
-        $right={12 + (drawer ? insets.right : 0)}
-        style={({ pressed }) => (pressed ? { opacity: 1 } : null)}
+        style={{
+          position: 'absolute',
+          top: 12,
+          right: 12 + (drawer ? insets.right : 0),
+          zIndex: theme.zIndex.raised,
+          padding: 4,
+        }}
       >
-        <Icon.X color={colors.text.default} aria-hidden />
-      </CloseButton>
+        <Icon.X color={isClosing ? colors.text.disabled : colors.text.brand} aria-hidden />
+      </Button>
     </>
   );
 
