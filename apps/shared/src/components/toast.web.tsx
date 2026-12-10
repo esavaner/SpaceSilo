@@ -19,21 +19,21 @@ export const Toaster = ({
   const themedStyle: ToastCssProperties = {
     fontFamily: theme.family.body,
     '--border-radius': theme.radius[300],
-    '--normal-bg': colors.surface.weak,
+    '--normal-bg': colors.surface.default,
     '--normal-border': colors.border.default,
     '--normal-text': colors.text.default,
-    '--success-bg': colors.success.default,
+    '--success-bg': colors.surface.default,
     '--success-border': colors.border.success.default,
-    '--success-text': colors.text.successDarker,
-    '--info-bg': colors.info.default,
+    '--success-text': colors.text.default,
+    '--info-bg': colors.surface.default,
     '--info-border': colors.border.info.default,
-    '--info-text': colors.text.infoDarker,
-    '--warning-bg': colors.warning.default,
+    '--info-text': colors.text.default,
+    '--warning-bg': colors.surface.default,
     '--warning-border': colors.border.warning.default,
-    '--warning-text': colors.text.warningDarker,
-    '--error-bg': colors.error.default,
+    '--warning-text': colors.text.default,
+    '--error-bg': colors.surface.default,
     '--error-border': colors.border.error.default,
-    '--error-text': colors.text.dangerDarker,
+    '--error-text': colors.text.default,
     ...style,
   };
 
@@ -42,10 +42,10 @@ export const Toaster = ({
       {...rest}
       closeButton={closeButton}
       icons={{
-        success: <Icon.CircleCheckBig size={20} color={colors.text.successDarker} aria-hidden />,
-        error: <Icon.OctagonExclamationPoint size={20} color={colors.text.dangerDarker} aria-hidden />,
-        warning: <Icon.TriangleExclamationPoint size={20} color={colors.text.warningDarker} aria-hidden />,
-        info: <Icon.Info size={20} color={colors.text.infoDarker} aria-hidden />,
+        success: <Icon.CircleCheckBig size={20} color={colors.text.success} aria-hidden />,
+        error: <Icon.OctagonExclamationPoint size={20} color={colors.text.danger} aria-hidden />,
+        warning: <Icon.TriangleExclamationPoint size={20} color={colors.text.warning} aria-hidden />,
+        info: <Icon.Info size={20} color={colors.text.info} aria-hidden />,
         close: <Icon.X size={14} color={colors.text.secondary} aria-hidden />,
         ...icons,
       }}

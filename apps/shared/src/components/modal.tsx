@@ -266,7 +266,7 @@ export const ModalTitle = styled(Text.H2)`
 
 export const ModalError = styled(Text.M)`
   color: ${theme.colors.text.danger};
-  margin: ${theme.spacing[200]} auto ${theme.spacing[400]};
+  margin: ${theme.spacing[200]} auto;
 `;
 
 export const ModalButtons = styled.View`
