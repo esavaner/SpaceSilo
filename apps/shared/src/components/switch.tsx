@@ -49,8 +49,14 @@ const Track = styled.View<StyledProps>`
         : $checked
           ? theme.colors.primary.default
           : theme.colors.neutral.base};
-  background-color: ${({ $checked, $disabled }) =>
-    $disabled ? theme.colors.disabled : $checked ? theme.colors.primary.default : theme.colors.surface.stronger};
+  background-color: ${({ $checked, $disabled, $error }) =>
+    $disabled
+      ? theme.colors.disabled
+      : $checked
+        ? theme.colors.primary.default
+        : $error
+          ? theme.colors.error.default
+          : theme.colors.surface.stronger};
   ${({ $active, $disabled }) =>
     $active && !$disabled
       ? css`

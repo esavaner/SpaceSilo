@@ -8,7 +8,7 @@ type Variant = 'primary' | 'secondary' | 'tertiary' | 'destructive' | 'link';
 type Size = 'small' | 'medium' | 'large';
 
 type StyleProps = {
-  textColor: 'inverted' | 'default' | 'primary';
+  textColor: 'light' | 'default' | 'primary';
   default: ReturnType<typeof css>;
   hover: ReturnType<typeof css>;
   clicked: ReturnType<typeof css>;
@@ -23,20 +23,17 @@ const webOutline = (color: string) =>
 
 const styles: Record<Variant, StyleProps> = {
   primary: {
-    textColor: 'inverted',
+    textColor: 'light',
     default: css`
-      color: ${theme.colors.text.inverted};
       background-color: ${theme.colors.primary.default};
       border-color: ${theme.colors.primary.default};
     `,
     hover: css`
-      color: ${theme.colors.text.inverted};
       background-color: ${theme.colors.primary.hover};
       border-color: ${theme.colors.primary.hover};
       box-shadow: 0 0 0 4px ${theme.colors.shadow.hover};
     `,
     clicked: css`
-      color: ${theme.colors.text.inverted};
       background-color: ${theme.colors.primary.active};
       border-color: ${theme.colors.primary.active};
       ${webOutline(theme.colors.primary.active)}
@@ -45,17 +42,14 @@ const styles: Record<Variant, StyleProps> = {
   secondary: {
     textColor: 'default',
     default: css`
-      color: ${theme.colors.text.default};
       background-color: ${theme.colors.secondary.default};
       border-color: ${theme.colors.secondary.base};
     `,
     hover: css`
-      color: ${theme.colors.text.default};
       background-color: ${theme.colors.secondary.hover};
       border-color: ${theme.colors.secondary.hover};
     `,
     clicked: css`
-      color: ${theme.colors.text.default};
       background-color: ${theme.colors.secondary.active};
       border-color: ${theme.colors.secondary.active};
       ${webOutline(theme.colors.secondary.active)}
@@ -64,35 +58,29 @@ const styles: Record<Variant, StyleProps> = {
   tertiary: {
     textColor: 'primary',
     default: css`
-      color: ${theme.colors.primary.default};
       background-color: ${theme.colors.tertiary.default};
       border-color: transparent;
     `,
     hover: css`
-      color: ${theme.colors.primary.default};
       background-color: ${theme.colors.tertiary.hover};
       border-color: transparent;
     `,
     clicked: css`
-      color: ${theme.colors.primary.default};
       background-color: ${theme.colors.tertiary.active};
       border-color: transparent;
     `,
   },
   destructive: {
-    textColor: 'inverted',
+    textColor: 'light',
     default: css`
-      color: ${theme.colors.text.inverted};
       background-color: ${theme.colors.error.base};
       border-color: ${theme.colors.error.base};
     `,
     hover: css`
-      color: ${theme.colors.text.inverted};
       background-color: ${theme.colors.error.hover};
       border-color: ${theme.colors.error.hover};
     `,
     clicked: css`
-      color: ${theme.colors.text.inverted};
       background-color: ${theme.colors.error.active};
       border-color: ${theme.colors.error.active};
       ${webOutline(theme.colors.error.active)}
@@ -101,19 +89,16 @@ const styles: Record<Variant, StyleProps> = {
   link: {
     textColor: 'default',
     default: css`
-      color: ${theme.colors.text.default};
       background-color: transparent;
       border-color: transparent;
       text-decoration: underline;
     `,
     hover: css`
-      color: ${theme.colors.text.default};
       background-color: ${theme.colors.tertiary.hover};
       border-color: transparent;
       text-decoration: underline;
     `,
     clicked: css`
-      color: ${theme.colors.text.default};
       background-color: ${theme.colors.tertiary.active};
       border-color: transparent;
       text-decoration: underline;
@@ -303,7 +288,7 @@ export const Button = ({
   const textColor = disabled
     ? colors.text.disabled
     : styles[variant].textColor === 'primary'
-      ? colors.primary.default
+      ? colors.primary.inverted
       : colors.text[styles[variant].textColor];
   const handlePress =
     onPress || (Platform.OS === 'web' && onClick)

@@ -5,13 +5,16 @@ import styled from 'styled-components/native';
 import { Button, Icon, theme, useThemeColors } from '@repo/shared/native';
 import { NavigationToggleContext } from '@/components/navigation';
 
+const BG_COLOR = theme.colors.surface.weak;
+
 const Layout = styled.View`
   position: relative;
   flex: 1;
-  background-color: ${theme.colors.surface.default};
+  background-color: ${BG_COLOR};
 `;
 
 const Content = styled.View<{ $fill?: boolean; $noMaxWidth?: boolean }>`
+  background-color: ${BG_COLOR};
   align-self: center;
   max-width: ${({ $noMaxWidth }) => ($noMaxWidth ? 'none' : `${theme.breakpointNumbers.xl}px`)};
   width: 100%;
@@ -45,7 +48,7 @@ export const BaseLayoutHeaderActions = styled.View`
 const Scroller = styled.ScrollView`
   position: relative;
   flex: 1;
-  background-color: ${theme.colors.surface.default};
+  background-color: ${BG_COLOR};
 `;
 
 const Body = styled.View`
