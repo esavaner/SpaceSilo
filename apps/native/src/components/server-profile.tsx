@@ -21,7 +21,7 @@ import styled from 'styled-components/native';
 const Panel = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
 `;
 
@@ -49,7 +49,7 @@ const PasswordSection = styled(Section)`
   margin-top: ${theme.spacing[200]};
   padding-top: ${theme.spacing[300]};
   border-top-width: ${theme.borderWeight[25]};
-  border-top-color: ${theme.colors.border.default};
+  border-top-color: ${theme.colors.neutral.base};
 `;
 
 const Actions = styled.View`

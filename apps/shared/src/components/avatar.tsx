@@ -26,10 +26,10 @@ const Container = styled.Pressable<{ $size: keyof typeof dimensions; $color?: st
     $active &&
     Platform.OS !== 'web' &&
     css`
-      box-shadow: 0 0 0 2px ${theme.colors.border.input.active};
+      box-shadow: 0 0 0 2px ${theme.colors.neutral.active};
     `}
   &:focus-visible {
-    outline: 2px solid ${theme.colors.border.input.active};
+    outline: 2px solid ${theme.colors.neutral.active};
     ${outlineOffset('2px')}
   }
 `;

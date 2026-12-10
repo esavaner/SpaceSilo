@@ -15,10 +15,10 @@ export const Toaster = ({ closeButton, icons, richColors, theme: themeProp, toas
       {...rest}
       closeButton={closeButton}
       icons={{
-        success: <Icon.CircleCheckBig size={20} color={colors.text.success} aria-hidden />,
-        error: <Icon.OctagonExclamationPoint size={20} color={colors.text.danger} aria-hidden />,
-        warning: <Icon.TriangleExclamationPoint size={20} color={colors.text.warning} aria-hidden />,
-        info: <Icon.Info size={20} color={colors.text.info} aria-hidden />,
+        success: <Icon.CircleCheckBig size={20} color={colors.success.default} aria-hidden />,
+        error: <Icon.OctagonExclamationPoint size={20} color={colors.error.default} aria-hidden />,
+        warning: <Icon.TriangleExclamationPoint size={20} color={colors.warning.default} aria-hidden />,
+        info: <Icon.Info size={20} color={colors.info.default} aria-hidden />,
         ...icons,
       }}
       richColors={richColorsResolved}
@@ -28,7 +28,7 @@ export const Toaster = ({ closeButton, icons, richColors, theme: themeProp, toas
         style: {
           borderRadius: radius,
           borderWidth: borderWeight,
-          borderColor: colors.border.default,
+          borderColor: colors.neutral.base,
           backgroundColor: colors.surface.default,
           ...toastOptions?.style,
         },
@@ -36,7 +36,7 @@ export const Toaster = ({ closeButton, icons, richColors, theme: themeProp, toas
         descriptionStyle: { color: colors.text.default, ...toastOptions?.descriptionStyle },
         actionButtonStyle: {
           borderRadius: radius,
-          borderColor: colors.border.primary.default,
+          borderColor: colors.primary.default,
           backgroundColor: colors.primary.default,
           ...toastOptions?.actionButtonStyle,
         },
@@ -49,27 +49,27 @@ export const Toaster = ({ closeButton, icons, richColors, theme: themeProp, toas
           ...toastOptions?.cancelButtonTextStyle,
         },
         success: {
-          borderColor: colors.border.success.default,
+          borderColor: colors.success.default,
           backgroundColor: colors.surface.default,
           ...toastOptions?.success,
         },
         error: {
-          borderColor: colors.border.error.default,
+          borderColor: colors.error.default,
           backgroundColor: colors.surface.default,
           ...toastOptions?.error,
         },
         warning: {
-          borderColor: colors.border.warning.default,
+          borderColor: colors.warning.default,
           backgroundColor: colors.surface.default,
           ...toastOptions?.warning,
         },
         info: {
-          borderColor: colors.border.info.default,
+          borderColor: colors.info.default,
           backgroundColor: colors.surface.default,
           ...toastOptions?.info,
         },
         loading: {
-          borderColor: colors.border.info.default,
+          borderColor: colors.info.default,
           backgroundColor: colors.surface.default,
           ...toastOptions?.loading,
         },

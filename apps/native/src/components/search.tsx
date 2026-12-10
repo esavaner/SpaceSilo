@@ -20,7 +20,7 @@ const Results = styled.ScrollView`
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.weak};
   border-width: ${theme.borderWeight[25]};
-  border-color: ${theme.colors.border.default};
+  border-color: ${theme.colors.neutral.base};
   box-shadow: 0 4px 12px ${theme.colors.shadow.base};
 `;
 

@@ -96,9 +96,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   return (
     <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('groups.membersModal.title')}>
       <ModalTitle>{t('groups.membersModal.title')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>
-        {t('groups.membersModal.invitationDescription')}
-      </Text.S>
+      <Text.S color={theme.colors.text.secondary}>{t('groups.membersModal.invitationDescription')}</Text.S>
       {selectedMembers.length > 0 && (
         <Text.S>{t('groups.membersModal.selectedCount', { count: selectedMembers.length })}</Text.S>
       )}
@@ -135,7 +133,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
                 accessibilityLabel={t('groups.details.removeMember', { name: member.name ?? member.email })}
                 onPress={() => setSelectedMembers((current) => current.filter((item) => item.id !== member.id))}
               >
-                <Icon.X size={18} color={isPending ? colors.text.disabled : colors.text.brand} aria-hidden />
+                <Icon.X size={18} color={isPending ? colors.text.disabled : colors.primary.default} aria-hidden />
               </Button>
             </MemberActions>
           }

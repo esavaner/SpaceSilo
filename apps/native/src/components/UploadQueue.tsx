@@ -45,7 +45,7 @@ const QueueItemContainer = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.weak};
 `;
 
@@ -114,8 +114,8 @@ export const UploadQueue = (props: UploadQueueProps) => {
         }));
 
   const statusColor = (status: string) => {
-    if (status === 'uploaded') return colors.text.success;
-    if (status === 'failed') return colors.text.danger;
+    if (status === 'uploaded') return colors.success.default;
+    if (status === 'failed') return colors.error.default;
     return colors.text.secondary;
   };
 
@@ -149,7 +149,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
                 </ItemDetails>
               </ItemHeader>
               <ProgressBar label={t('uploads.queue.progress', { name: item.name })} value={progress} />
-              {item.error ? <Text.Caption color={colors.text.danger}>{item.error}</Text.Caption> : null}
+              {item.error ? <Text.Caption color={colors.error.default}>{item.error}</Text.Caption> : null}
               {item.note ? <Text.Caption color={colors.text.secondary}>{item.note}</Text.Caption> : null}
               {(item.canCancel || item.canRetry) && (
                 <ItemActions>

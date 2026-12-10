@@ -16,8 +16,8 @@ type StyledProps = {
 
 const activeStyles = css`
   background-color: ${theme.colors.surface.medium};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.input.active};
-  box-shadow: 0 0 0 1px ${theme.colors.border.input.active};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.active};
+  box-shadow: 0 0 0 1px ${theme.colors.neutral.active};
 `;
 
 const Label = styled.Pressable<StyledProps>`
@@ -30,11 +30,7 @@ const Label = styled.Pressable<StyledProps>`
   background-color: ${theme.colors.surface.weak};
   border: ${theme.borderWeight[25]} solid
     ${({ $disabled, $isError }) =>
-      $disabled
-        ? theme.colors.border.disabled
-        : $isError
-          ? theme.colors.border.error.default
-          : theme.colors.border.input.default};
+      $disabled ? theme.colors.text.disabled : $isError ? theme.colors.error.default : theme.colors.neutral.base};
 
   ${({ $variant }) =>
     $variant === 'vertical'
@@ -66,7 +62,7 @@ const Label = styled.Pressable<StyledProps>`
 
           &:hover:not([aria-checked='true']) {
             background-color: ${theme.colors.surface.default};
-            border: ${theme.borderWeight[25]} solid ${theme.colors.border.input.hover};
+            border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.hover};
             box-shadow: 0 0 0 4px ${theme.colors.shadow.hover};
           }
 
@@ -92,7 +88,7 @@ const Circle = styled.View<{ $disabled?: boolean }>`
   position: absolute;
   border-radius: ${theme.radius.full};
   border: ${theme.borderWeight[25]} solid
-    ${({ $disabled }) => ($disabled ? theme.colors.border.disabled : theme.colors.border.primary.default)};
+    ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.primary.default)};
   top: 10px;
   right: 14px;
   width: 20px;

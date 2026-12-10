@@ -94,7 +94,7 @@ const StatCardContainer = styled.View`
   min-width: 160px;
   gap: ${theme.spacing[100]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -109,7 +109,7 @@ const StatCard = ({ label, value }: { label: string; value: string }) => (
 const ActionsPanel = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
 `;
 
@@ -122,7 +122,7 @@ const ActionButtons = styled.View`
 const ScanStatusPanel = styled.View`
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -134,7 +134,7 @@ const ScanFailureList = styled.View`
 const ScanFailureItem = styled.View`
   gap: ${theme.spacing[100]};
   padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
 `;
 
@@ -566,7 +566,11 @@ export default function ConnectionDetailsPage() {
             onPress={() => void refreshPage()}
           >
             <Animated.View style={{ transform: [{ rotate: refreshRotationDegrees }] }}>
-              <Icon.RefreshCw size={18} color={isRefreshing ? colors.text.disabled : colors.text.brand} aria-hidden />
+              <Icon.RefreshCw
+                size={18}
+                color={isRefreshing ? colors.text.disabled : colors.primary.default}
+                aria-hidden
+              />
             </Animated.View>
           </Button>
         </BaseLayoutHeaderActions>

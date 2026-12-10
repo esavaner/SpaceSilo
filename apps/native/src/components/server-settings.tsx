@@ -16,7 +16,7 @@ const MAX_MEBIBYTES = Math.floor(Number.MAX_SAFE_INTEGER / MEBIBYTE);
 const Panel = styled.View`
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
 `;
 
@@ -43,11 +43,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
       .string()
       .required(t('connections.details.serverSettings.validation.required'))
       .matches(/^\d+$/, t('connections.details.serverSettings.validation.integer'))
-      .test(
-        'positive',
-        t('connections.details.serverSettings.validation.positive'),
-        (value) => Number(value) > 0
-      )
+      .test('positive', t('connections.details.serverSettings.validation.positive'), (value) => Number(value) > 0)
       .test(
         'safe',
         t('connections.details.serverSettings.validation.tooLarge'),
@@ -89,11 +85,9 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
   return (
     <Panel>
       <Text.H3>{t('connections.details.serverSettings.title')}</Text.H3>
-      <Text.S color={theme.colors.text.secondary}>
-        {t('connections.details.serverSettings.description')}
-      </Text.S>
+      <Text.S color={theme.colors.text.secondary}>{t('connections.details.serverSettings.description')}</Text.S>
       {isError ? (
-        <Text.S color={theme.colors.text.danger}>{t('connections.details.serverSettings.loadFailed')}</Text.S>
+        <Text.S color={theme.colors.error.default}>{t('connections.details.serverSettings.loadFailed')}</Text.S>
       ) : (
         <>
           <Controller

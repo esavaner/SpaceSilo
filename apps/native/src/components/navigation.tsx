@@ -26,7 +26,7 @@ const MenuItem = styled.Pressable<{ $active?: boolean; $focused?: boolean; $tv?:
   margin: 0 ${theme.spacing[200]} ${theme.spacing[200]};
   padding: ${({ $tv }) => ($tv ? theme.spacing[400] : theme.spacing[200])};
   border-width: ${theme.borderWeight[50]};
-  border-color: ${({ $focused }) => ($focused ? theme.colors.border.primary.default : 'transparent')};
+  border-color: ${({ $focused }) => ($focused ? theme.colors.primary.default : 'transparent')};
   border-radius: ${theme.radius[150]};
   background-color: ${({ $active, $focused }) => ($focused || $active ? theme.colors.surface.medium : 'transparent')};
 
@@ -34,7 +34,7 @@ const MenuItem = styled.Pressable<{ $active?: boolean; $focused?: boolean; $tv?:
     background-color: ${theme.colors.tertiary.hover};
   }
   &:focus-visible {
-    outline: 2px solid ${theme.colors.border.input.active};
+    outline: 2px solid ${theme.colors.neutral.active};
     ${outlineOffset('2px')}
   }
 `;
@@ -122,7 +122,7 @@ const NavigationRoute = ({
       focusable
       hasTVPreferredFocus={tv && active}
     >
-      <RouteIcon color={active || focused ? colors.text.brand : colors.text.secondary} size={tv ? 22 : 18} />
+      <RouteIcon color={active || focused ? colors.primary.default : colors.text.secondary} size={tv ? 22 : 18} />
       <MenuLabel>{t(routeLabels[route])}</MenuLabel>
       {route === routes.sync && syncStatus !== 'complete' ? (
         <ItemBadge
@@ -185,7 +185,7 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
                     <MenuLabel style={{ flexShrink: 1 }} numberOfLines={1}>
                       {server.label}
                     </MenuLabel>
-                    {isDefault ? <Icon.Star size={15} color={colors.text.brand} aria-hidden /> : null}
+                    {isDefault ? <Icon.Star size={15} color={colors.primary.default} aria-hidden /> : null}
                   </ServerLabel>
                 </ServerTarget>
                 {loggedIn ? (

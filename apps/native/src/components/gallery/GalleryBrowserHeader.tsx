@@ -118,7 +118,7 @@ function ActionOption({
   destructive?: boolean;
 }) {
   const colors = useThemeColors();
-  const color = disabled ? colors.text.disabled : destructive ? colors.text.danger : colors.text.default;
+  const color = disabled ? colors.text.disabled : destructive ? colors.error.default : colors.text.default;
 
   return (
     <DropdownOption
@@ -285,7 +285,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                       />
                       <ActionOption
                         label={t('gallery.actions.deleteAlbum')}
-                        icon={<Icon.Trash size={18} color={colors.text.danger} aria-hidden />}
+                        icon={<Icon.Trash size={18} color={colors.error.default} aria-hidden />}
                         onPress={onDeleteAlbum}
                         close={closeAndRun}
                         disabled={!canDeleteAlbum}

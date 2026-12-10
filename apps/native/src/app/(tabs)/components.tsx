@@ -67,7 +67,7 @@ const SwatchGrid = styled.View`
 const Swatch = styled.View`
   width: 110px;
   min-height: 80px;
-  border: 1px solid ${theme.colors.border.default};
+  border: 1px solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   padding: 8px;
 `;
@@ -451,7 +451,7 @@ export default function ComponentsPage() {
             onPress={() => setLastAction('choose files')}
             onFilesDrop={(files) => setLastAction(`${files.length} dropped`)}
           >
-            <Icon.FileText size={28} color={colors.text.brand} aria-hidden />
+            <Icon.FileText size={28} color={colors.primary.default} aria-hidden />
             <Text.L>Drop files here or choose files</Text.L>
           </Dropzone>
           <Dropzone disabled accessibilityLabel="Disabled file drop">
@@ -528,7 +528,7 @@ export default function ComponentsPage() {
             title="Selected row"
             description="Use selected for active list items."
             selected
-            trailing={<Icon.Check size={18} color={colors.text.brand} aria-hidden />}
+            trailing={<Icon.Check size={18} color={colors.primary.default} aria-hidden />}
           />
         </Section>
         <Section>

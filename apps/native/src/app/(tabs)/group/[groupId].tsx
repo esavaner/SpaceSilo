@@ -47,7 +47,7 @@ const Stack = styled.View`
 const Card = styled.View`
   gap: ${theme.spacing[400]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -72,14 +72,14 @@ const Chip = styled.View<{ $accent?: boolean }>`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[150]} ${theme.spacing[300]};
   border: ${theme.borderWeight[25]} solid
-    ${({ $accent }) => ($accent ? theme.colors.border.primary.default : theme.colors.border.default)};
+    ${({ $accent }) => ($accent ? theme.colors.primary.default : theme.colors.neutral.base)};
   border-radius: ${theme.radius.full};
   background-color: ${({ $accent }) => ($accent ? theme.colors.success.default : theme.colors.surface.default)};
 `;
 const ColorSwatch = styled.View<{ $color: string }>`
   width: 12px;
   height: 12px;
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius.full};
   background-color: ${({ $color }) => $color};
 `;
@@ -94,7 +94,7 @@ const MembersHeader = styled.View`
 `;
 const SummaryChip = ({ label, accent = false }: { label: string; accent?: boolean }) => (
   <Chip $accent={accent}>
-    <Text.S color={accent ? theme.colors.text.brand : theme.colors.text.secondary}>{label}</Text.S>
+    <Text.S color={accent ? theme.colors.primary.default : theme.colors.text.secondary}>{label}</Text.S>
   </Chip>
 );
 
@@ -258,7 +258,7 @@ export default function SingleGroupPage() {
     <BaseLayout
       header={
         <Button variant="tertiary" onPress={() => router.replace('/groups')}>
-          <Icon.ArrowLeft size={18} color={colors.text.brand} aria-hidden />
+          <Icon.ArrowLeft size={18} color={colors.primary.default} aria-hidden />
           {t('groups.details.backToGroups')}
         </Button>
       }
@@ -388,7 +388,7 @@ export default function SingleGroupPage() {
                         >
                           <Icon.Trash
                             size={18}
-                            color={isPending ? colors.text.disabled : colors.text.brand}
+                            color={isPending ? colors.text.disabled : colors.primary.default}
                             aria-hidden
                           />
                         </Button>

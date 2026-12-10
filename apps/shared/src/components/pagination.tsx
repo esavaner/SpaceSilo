@@ -93,8 +93,8 @@ export const Pagination = ({
   const totalPages = Math.ceil(totalCount / perPage);
   const prevDisabled = currentPage <= 0;
   const nextDisabled = currentPage >= totalPages - 1;
-  const prevIconColor = prevDisabled ? colors.text.disabled : colors.text.brand;
-  const nextIconColor = nextDisabled ? colors.text.disabled : colors.text.brand;
+  const prevIconColor = prevDisabled ? colors.text.disabled : colors.primary.default;
+  const nextIconColor = nextDisabled ? colors.text.disabled : colors.primary.default;
 
   if (variant === 'simple') {
     return (
@@ -114,7 +114,7 @@ export const Pagination = ({
         )}
         <Text.M>/</Text.M>
         <StaticPage>
-          <Text.Button color={theme.colors.text.brand}>{totalPages}</Text.Button>
+          <Text.Button color={theme.colors.primary.default}>{totalPages}</Text.Button>
         </StaticPage>
         <ArrowButton
           variant="tertiary"
@@ -142,7 +142,7 @@ export const Pagination = ({
             1
           </Button>
           <StaticPage accessible={false} aria-hidden>
-            <Text.Button color={theme.colors.text.brand}>...</Text.Button>
+            <Text.Button color={theme.colors.primary.default}>...</Text.Button>
           </StaticPage>
           <Button onPress={() => paginate(currentPage - 1)} variant="tertiary">
             {currentPage}
@@ -173,7 +173,7 @@ export const Pagination = ({
             {currentPage + 2}
           </Button>
           <StaticPage accessible={false} aria-hidden>
-            <Text.Button color={theme.colors.text.brand}>...</Text.Button>
+            <Text.Button color={theme.colors.primary.default}>...</Text.Button>
           </StaticPage>
           <Button onPress={() => paginate(totalPages - 1)} variant="tertiary">
             {totalPages}

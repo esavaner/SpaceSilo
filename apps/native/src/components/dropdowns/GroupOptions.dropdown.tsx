@@ -36,8 +36,8 @@ export const GroupOptionsDropdown = ({ group, canManage, onOpenChange }: Props) 
       : []),
     {
       label: t('groups.details.removeGroup'),
-      icon: <Icon.Trash size={18} color={colors.text.danger} aria-hidden />,
-      color: colors.text.danger,
+      icon: <Icon.Trash size={18} color={colors.error.default} aria-hidden />,
+      color: colors.error.default,
       onPress: () => openModal(<GroupRemoveModal group={group} />),
     },
   ];

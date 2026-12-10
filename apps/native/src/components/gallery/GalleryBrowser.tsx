@@ -88,14 +88,14 @@ const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
   border-width: ${theme.borderWeight[25]};
-  border-color: ${({ $focused }) => ($focused ? theme.colors.border.primary.default : 'transparent')};
+  border-color: ${({ $focused }) => ($focused ? theme.colors.primary.default : 'transparent')};
   background-color: ${({ $focused }) => ($focused ? theme.colors.surface.stronger : 'transparent')};
   &:hover,
   &:active {
     background-color: ${theme.colors.surface.stronger};
   }
   &:focus-visible {
-    outline: 2px solid ${theme.colors.border.input.active};
+    outline: 2px solid ${theme.colors.neutral.active};
     ${outlineOffset('-2px')}
   }
 `;
@@ -115,7 +115,7 @@ const TrashAlbumCard = styled.View`
   align-items: center;
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -129,7 +129,7 @@ const TrashAlbumDetails = styled.View`
 const DeviceMediaControls = styled.View`
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.weak};
 `;
@@ -1023,7 +1023,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           onBlur={() => setFocusedAlbumSearchKey(null)}
           focusable
         >
-          <Icon.Folder color={colors.text.brand} size={18} aria-hidden />
+          <Icon.Folder color={colors.primary.default} size={18} aria-hidden />
           <AlbumSearchDetails>
             <Text numberOfLines={1}>{album.name}</Text>
             <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
@@ -1663,7 +1663,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
             </>
           )}
           {deviceMedia.error ? (
-            <Text.S color={theme.colors.text.danger}>
+            <Text.S color={theme.colors.error.default}>
               {t(
                 deviceMedia.error === 'check'
                   ? 'deviceMedia.errors.check'
@@ -1730,7 +1730,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
             return (
               <TrashAlbumCard key={albumKey}>
-                <Icon.Folder color={colors.text.brand} size={24} aria-hidden />
+                <Icon.Folder color={colors.primary.default} size={24} aria-hidden />
                 <TrashAlbumDetails>
                   <Text.M numberOfLines={1}>{album.name}</Text.M>
                   <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>

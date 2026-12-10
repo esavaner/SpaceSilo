@@ -77,7 +77,7 @@ const LogoContainer = styled.View`
   justify-content: center;
   padding: ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
-  border: 1px solid ${theme.colors.border.default};
+  border: 1px solid ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.weak};
 `;
 
@@ -102,7 +102,7 @@ type Props = ViewProps & {
 
 export const Loader = ({ block, fullPage, size, color: colorProp, onRequestClose, ...rest }: Props) => {
   const colors = useThemeColors();
-  const color = colorProp ?? colors.text.brand;
+  const color = colorProp ?? colors.primary.default;
   useWebScrollLock(!!fullPage);
 
   const props = {
@@ -118,7 +118,7 @@ export const Loader = ({ block, fullPage, size, color: colorProp, onRequestClose
       <Modal transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onRequestClose ?? (() => {})}>
         <FullPageWrapper {...props}>
           <LogoContainer>
-            <Icon.Orbit size={24} color={colors.text.brand} />
+            <Icon.Orbit size={24} color={colors.primary.default} />
           </LogoContainer>
         </FullPageWrapper>
       </Modal>

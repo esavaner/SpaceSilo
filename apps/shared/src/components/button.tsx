@@ -8,7 +8,7 @@ type Variant = 'primary' | 'secondary' | 'tertiary' | 'destructive' | 'link';
 type Size = 'small' | 'medium' | 'large';
 
 type StyleProps = {
-  textColor: 'inverted' | 'default' | 'brand';
+  textColor: 'inverted' | 'default' | 'primary';
   default: ReturnType<typeof css>;
   hover: ReturnType<typeof css>;
   clicked: ReturnType<typeof css>;
@@ -27,19 +27,19 @@ const styles: Record<Variant, StyleProps> = {
     default: css`
       color: ${theme.colors.text.inverted};
       background-color: ${theme.colors.primary.default};
-      border-color: ${theme.colors.border.primary.default};
+      border-color: ${theme.colors.primary.default};
     `,
     hover: css`
       color: ${theme.colors.text.inverted};
       background-color: ${theme.colors.primary.hover};
-      border-color: ${theme.colors.border.primary.hover};
+      border-color: ${theme.colors.primary.hover};
       box-shadow: 0 0 0 4px ${theme.colors.shadow.hover};
     `,
     clicked: css`
       color: ${theme.colors.text.inverted};
       background-color: ${theme.colors.primary.active};
-      border-color: ${theme.colors.border.primary.active};
-      ${webOutline(theme.colors.border.primary.active)}
+      border-color: ${theme.colors.primary.active};
+      ${webOutline(theme.colors.primary.active)}
     `,
   },
   secondary: {
@@ -47,34 +47,34 @@ const styles: Record<Variant, StyleProps> = {
     default: css`
       color: ${theme.colors.text.default};
       background-color: ${theme.colors.secondary.default};
-      border-color: ${theme.colors.border.secondary.default};
+      border-color: ${theme.colors.secondary.base};
     `,
     hover: css`
       color: ${theme.colors.text.default};
       background-color: ${theme.colors.secondary.hover};
-      border-color: ${theme.colors.border.secondary.hover};
+      border-color: ${theme.colors.secondary.hover};
     `,
     clicked: css`
       color: ${theme.colors.text.default};
       background-color: ${theme.colors.secondary.active};
-      border-color: ${theme.colors.border.secondary.active};
-      ${webOutline(theme.colors.border.secondary.active)}
+      border-color: ${theme.colors.secondary.active};
+      ${webOutline(theme.colors.secondary.active)}
     `,
   },
   tertiary: {
-    textColor: 'brand',
+    textColor: 'primary',
     default: css`
-      color: ${theme.colors.text.brand};
+      color: ${theme.colors.primary.default};
       background-color: ${theme.colors.tertiary.default};
       border-color: transparent;
     `,
     hover: css`
-      color: ${theme.colors.text.brand};
+      color: ${theme.colors.primary.default};
       background-color: ${theme.colors.tertiary.hover};
       border-color: transparent;
     `,
     clicked: css`
-      color: ${theme.colors.text.brand};
+      color: ${theme.colors.primary.default};
       background-color: ${theme.colors.tertiary.active};
       border-color: transparent;
     `,
@@ -83,19 +83,19 @@ const styles: Record<Variant, StyleProps> = {
     textColor: 'inverted',
     default: css`
       color: ${theme.colors.text.inverted};
-      background-color: ${theme.colors.destructive.default};
-      border-color: ${theme.colors.border.destructive.default};
+      background-color: ${theme.colors.error.base};
+      border-color: ${theme.colors.error.base};
     `,
     hover: css`
       color: ${theme.colors.text.inverted};
-      background-color: ${theme.colors.destructive.hover};
-      border-color: ${theme.colors.border.destructive.hover};
+      background-color: ${theme.colors.error.hover};
+      border-color: ${theme.colors.error.hover};
     `,
     clicked: css`
       color: ${theme.colors.text.inverted};
-      background-color: ${theme.colors.destructive.active};
-      border-color: ${theme.colors.border.destructive.active};
-      ${webOutline(theme.colors.border.destructive.active)}
+      background-color: ${theme.colors.error.active};
+      border-color: ${theme.colors.error.active};
+      ${webOutline(theme.colors.error.active)}
     `,
   },
   link: {
@@ -300,7 +300,11 @@ export const Button = ({
 }: Props) => {
   const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
   const colors = useThemeColors();
-  const textColor = colors.text[disabled ? 'disabled' : styles[variant].textColor];
+  const textColor = disabled
+    ? colors.text.disabled
+    : styles[variant].textColor === 'primary'
+      ? colors.primary.default
+      : colors.text[styles[variant].textColor];
   const handlePress =
     onPress || (Platform.OS === 'web' && onClick)
       ? (event: GestureResponderEvent) => {

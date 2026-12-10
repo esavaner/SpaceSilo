@@ -10,7 +10,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 const Invites = styled.View`
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -81,7 +81,9 @@ export const PendingGroupInvites = () => {
           <ListRow
             key={`${invite.serverId}:${invite.id}`}
             bordered
-            leading={<Icon.Users size={20} color={isActing ? colors.text.disabled : colors.text.brand} aria-hidden />}
+            leading={
+              <Icon.Users size={20} color={isActing ? colors.text.disabled : colors.primary.default} aria-hidden />
+            }
             title={invite.group.name}
             description={description}
             trailing={

@@ -26,12 +26,12 @@ const CheckboxVisual = styled.View<CheckboxVisualProps>`
   border: 1px solid
     ${({ $disabled, $error, $isActive }) =>
       $disabled
-        ? theme.colors.border.disabled
+        ? theme.colors.text.disabled
         : $error
-          ? theme.colors.border.error.default
+          ? theme.colors.error.default
           : $isActive
-            ? theme.colors.border.input.active
-            : theme.colors.border.primary.default};
+            ? theme.colors.neutral.active
+            : theme.colors.primary.default};
   background-color: ${({ $disabled, $checked }) =>
     $disabled ? theme.colors.disabled : $checked ? theme.colors.primary.default : theme.colors.tertiary.default};
   ${({ $isActive, $disabled }) => $isActive && !$disabled && `box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};`}
@@ -46,12 +46,12 @@ const Label = styled.Pressable<{ $disabled?: boolean }>`
     cursor: ${$disabled ? 'not-allowed' : 'pointer'};
 
     &:hover ${CheckboxVisual} {
-      border-color: ${$disabled ? theme.colors.border.disabled : theme.colors.border.primary.hover};
+      border-color: ${$disabled ? theme.colors.text.disabled : theme.colors.primary.hover};
       box-shadow: ${$disabled ? 'none' : `0 0 0 4px ${theme.colors.shadow.hover}`};
     }
 
     &:focus-visible ${CheckboxVisual} {
-      outline: 2px solid ${theme.colors.text.brand};
+      outline: 2px solid ${theme.colors.primary.default};
       ${outlineOffset('2px')}
     }
   `}

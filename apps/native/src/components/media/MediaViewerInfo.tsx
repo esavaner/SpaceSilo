@@ -33,7 +33,7 @@ const FileOption = styled(Button)<{ $selected: boolean }>`
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
   border-radius: ${theme.radius[150]};
   border-width: ${theme.borderWeight[25]};
-  border-color: ${({ $selected }) => ($selected ? theme.colors.border.primary.default : theme.colors.border.default)};
+  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.neutral.base)};
   background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
 `;
 
@@ -50,7 +50,7 @@ const Detail = styled.View`
   gap: ${theme.spacing[100]};
   padding-bottom: ${theme.spacing[300]};
   border-bottom-width: ${theme.borderWeight[25]};
-  border-bottom-color: ${theme.colors.border.default};
+  border-bottom-color: ${theme.colors.neutral.base};
 `;
 
 type MediaViewerInfoProps = {
@@ -236,7 +236,7 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
 
       {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loadingDetails')}</Text>}
       {(isError || (!local && !server)) && (
-        <Text color={theme.colors.text.danger}>{t('viewer.detailsUnavailable')}</Text>
+        <Text color={theme.colors.error.default}>{t('viewer.detailsUnavailable')}</Text>
       )}
 
       {source.kind === 'media' && mediaFiles.length > 1 && (

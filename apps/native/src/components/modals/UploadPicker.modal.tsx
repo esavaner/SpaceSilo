@@ -60,7 +60,7 @@ const SelectionItem = styled.View`
   align-items: center;
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.weak};
 `;
@@ -219,9 +219,9 @@ export const UploadPickerModal = ({
         onFilesDrop={addFiles}
       >
         {gallery ? (
-          <Icon.Image size={28} color={colors.text.brand} aria-hidden />
+          <Icon.Image size={28} color={colors.primary.default} aria-hidden />
         ) : (
-          <Icon.FileText size={28} color={colors.text.brand} aria-hidden />
+          <Icon.FileText size={28} color={colors.primary.default} aria-hidden />
         )}
         <Text.L center>
           {t(

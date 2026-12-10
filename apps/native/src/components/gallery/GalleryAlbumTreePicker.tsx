@@ -189,7 +189,7 @@ const RailLine = styled.View`
   top: 0;
   bottom: 0;
   width: 1px;
-  background-color: ${theme.colors.border.default};
+  background-color: ${theme.colors.neutral.base};
 `;
 
 const ElbowVertical = styled.View`
@@ -198,7 +198,7 @@ const ElbowVertical = styled.View`
   top: 0;
   bottom: 50%;
   width: 1px;
-  background-color: ${theme.colors.border.default};
+  background-color: ${theme.colors.neutral.base};
 `;
 
 const ElbowHorizontal = styled.View`
@@ -207,7 +207,7 @@ const ElbowHorizontal = styled.View`
   top: 50%;
   width: 8px;
   height: 1px;
-  background-color: ${theme.colors.border.default};
+  background-color: ${theme.colors.neutral.base};
 `;
 
 const AlbumButton = styled(Button)`

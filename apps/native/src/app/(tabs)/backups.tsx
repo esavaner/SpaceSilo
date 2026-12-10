@@ -32,7 +32,7 @@ const CaptionText = styled(Text.Caption)`
 const Panel = styled.View`
   gap: ${theme.spacing[400]};
   padding: ${theme.spacing[400]};
-  border: 1px solid ${theme.colors.border.default};
+  border: 1px solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -51,7 +51,7 @@ const FormSection = styled.View`
 `;
 const ServerSummary = styled.View`
   padding: ${theme.spacing[300]};
-  border: 1px solid ${theme.colors.border.default};
+  border: 1px solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.weak};
 `;
@@ -64,8 +64,7 @@ const MediaOption = styled.Pressable<{ $selected: boolean }>`
   flex: 1;
   min-width: 140px;
   padding: ${theme.spacing[300]} ${theme.spacing[400]};
-  border: 1px solid
-    ${({ $selected }) => ($selected ? theme.colors.border.primary.default : theme.colors.border.default)};
+  border: 1px solid ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.neutral.base)};
   border-radius: ${theme.radius[300]};
   background-color: ${({ $selected }) => ($selected ? theme.colors.surface.medium : theme.colors.surface.weak)};
 `;
@@ -93,7 +92,7 @@ const BackupList = styled.View`
 `;
 const BackupCard = styled.View`
   padding: ${theme.spacing[400]};
-  border: 1px solid ${theme.colors.border.default};
+  border: 1px solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -121,7 +120,7 @@ const Badge = styled.View<{ $running?: boolean; $active?: boolean }>`
 `;
 const BadgeLabel = styled(Text.Caption)<{ $running?: boolean; $active?: boolean }>`
   color: ${({ $running, $active }) =>
-    $running ? theme.colors.text.warningDarker : $active ? theme.colors.text.brand : theme.colors.text.secondary};
+    $running ? theme.colors.warning.default : $active ? theme.colors.primary.default : theme.colors.text.secondary};
 `;
 const CardActions = styled.View`
   gap: ${theme.spacing[200]};
@@ -140,7 +139,7 @@ const MediaTags = styled.View`
 `;
 const MediaTag = styled.View`
   padding: ${theme.spacing[100]} ${theme.spacing[300]};
-  border: 1px solid ${theme.colors.border.default};
+  border: 1px solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius.full};
   background-color: ${theme.colors.surface.weak};
 `;
@@ -152,7 +151,7 @@ const InfoPanel = styled.View`
   gap: ${theme.spacing[200]};
   margin-top: ${theme.spacing[400]};
   padding: ${theme.spacing[300]};
-  border: 1px solid ${theme.colors.border.default};
+  border: 1px solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.weak};
 `;
@@ -163,16 +162,16 @@ const ErrorPanel = styled.View`
   gap: ${theme.spacing[100]};
   margin-top: ${theme.spacing[400]};
   padding: ${theme.spacing[300]};
-  border: 1px solid ${theme.colors.border.error.default};
+  border: 1px solid ${theme.colors.error.default};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.error.default};
 `;
 const ErrorText = styled(Text.M)`
-  color: ${theme.colors.text.danger};
+  color: ${theme.colors.error.default};
   font-weight: 600;
 `;
 const ErrorDetails = styled(Text.S)`
-  color: ${theme.colors.text.danger};
+  color: ${theme.colors.error.default};
 `;
 const TriggerRow = styled.View`
   flex-direction: row;
@@ -584,7 +583,7 @@ export default function BackupsPage() {
 
             {currentEditingBackup ? (
               <Button variant="tertiary" onPress={resetForm} disabled={busyAction !== null}>
-                <Icon.X size={18} color={colors.text.brand} />
+                <Icon.X size={18} color={colors.primary.default} />
                 {t('common.actions.cancel')}
               </Button>
             ) : null}
@@ -742,7 +741,7 @@ export default function BackupsPage() {
                         onPress={() => startEditing(backup)}
                         disabled={!canManage || busyAction !== null}
                       >
-                        <Icon.Pencil size={18} color={colors.text.brand} />
+                        <Icon.Pencil size={18} color={colors.primary.default} />
                       </ActionButton>
                       <ActionButton
                         variant="tertiary"
@@ -751,7 +750,7 @@ export default function BackupsPage() {
                       >
                         <Icon.CircleCheckBig
                           size={18}
-                          color={backup.active ? colors.text.brand : colors.text.secondary}
+                          color={backup.active ? colors.primary.default : colors.text.secondary}
                         />
                       </ActionButton>
                       <ActionButton
@@ -759,7 +758,7 @@ export default function BackupsPage() {
                         onPress={() => deleteBackup(backup)}
                         disabled={busyAction !== null}
                       >
-                        <Icon.Trash size={18} color={colors.text.brand} />
+                        <Icon.Trash size={18} color={colors.primary.default} />
                       </ActionButton>
                     </CardActions>
                   </CardHeader>

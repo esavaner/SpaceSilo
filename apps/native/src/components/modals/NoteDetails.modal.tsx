@@ -38,7 +38,7 @@ const Metadata = styled.View`
 
 const MetadataItem = styled.View`
   padding: ${theme.spacing[100]} ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius.full};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -50,7 +50,7 @@ const MetadataText = styled(Text.S)`
 const NoteContent = styled.ScrollView`
   max-height: 320px;
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -156,7 +156,7 @@ export const NoteDetailsModal = ({
               variant="tertiary"
               onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}
             >
-              <Icon.Pencil size={18} color={colors.text.brand} />
+              <Icon.Pencil size={18} color={colors.primary.default} />
               {t('common.actions.edit')}
             </Button>
           ) : null}

@@ -42,7 +42,7 @@ const Users = styled.View`
 const UserCard = styled.View`
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -333,9 +333,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
       ) : isError ? (
         <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.loadFailed')}</Text.S>
       ) : users.length === 0 ? (
-        <EmptyState
-          description={t('connections.details.users.empty')}
-        />
+        <EmptyState description={t('connections.details.users.empty')} />
       ) : (
         <Users>
           {users.map((user) => {

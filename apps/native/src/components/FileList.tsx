@@ -129,7 +129,7 @@ export const FileList = ({ currentPath = '' }: Props) => {
     return (
       <FileTypeIcon
         size={item.isDirectory ? 28 : 18}
-        color={item.isDirectory ? colors.text.brand : colors.text.default}
+        color={item.isDirectory ? colors.primary.default : colors.text.default}
       />
     );
   };

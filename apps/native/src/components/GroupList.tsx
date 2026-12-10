@@ -34,7 +34,7 @@ const Card = styled.Pressable<{ $owned: boolean }>`
   padding: ${theme.spacing[400]};
   padding-right: 56px;
   border: ${theme.borderWeight[25]} solid
-    ${({ $owned }) => ($owned ? theme.colors.border.primary.default : theme.colors.border.default)};
+    ${({ $owned }) => ($owned ? theme.colors.primary.default : theme.colors.neutral.base)};
   border-radius: ${theme.radius[300]};
   background-color: ${({ $owned }) => ($owned ? theme.colors.surface.stronger : theme.colors.surface.medium)};
   cursor: pointer;
@@ -80,7 +80,7 @@ const CardFooter = styled.View`
 const ColorSwatch = styled.View<{ $color?: string }>`
   width: 12px;
   height: 12px;
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius.full};
   background-color: ${({ $color }) => $color ?? 'transparent'};
 `;

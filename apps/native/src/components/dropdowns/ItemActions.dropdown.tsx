@@ -43,7 +43,7 @@ export const ItemActionsDropdown = ({
             toggle();
           }}
         >
-          <Icon.EllipsisVertical size={18} color={colors.text.brand} aria-hidden />
+          <Icon.EllipsisVertical size={18} color={colors.primary.default} aria-hidden />
         </Button>
       )}
     >

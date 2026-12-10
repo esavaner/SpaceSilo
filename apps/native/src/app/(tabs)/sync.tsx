@@ -24,7 +24,7 @@ const Page = styled.View`
 const Hero = styled.View`
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -85,7 +85,7 @@ const MappingCard = styled.View`
   align-items: center;
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.weak};
 `;
@@ -99,7 +99,7 @@ const MappingDetails = styled.View`
 const EmptyPanel = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} dashed ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} dashed ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
 `;
 

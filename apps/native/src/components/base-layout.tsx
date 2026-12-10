@@ -23,7 +23,7 @@ const Content = styled.View<{ $fill?: boolean; $noMaxWidth?: boolean }>`
 const Header = styled.View`
   z-index: ${theme.zIndex.raised};
   border-bottom-width: ${theme.borderWeight[25]};
-  border-bottom-color: ${theme.colors.border.default};
+  border-bottom-color: ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.default};
   flex-direction: row;
   align-items: center;

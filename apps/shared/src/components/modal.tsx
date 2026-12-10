@@ -189,7 +189,7 @@ export const Modal = ({
           padding: 4,
         }}
       >
-        <Icon.X color={isClosing ? colors.text.disabled : colors.text.brand} aria-hidden />
+        <Icon.X color={isClosing ? colors.text.disabled : colors.primary.default} aria-hidden />
       </Button>
     </>
   );
@@ -265,7 +265,7 @@ export const ModalTitle = styled(Text.H2)`
 `;
 
 export const ModalError = styled(Text.M)`
-  color: ${theme.colors.text.danger};
+  color: ${theme.colors.error.default};
   margin: ${theme.spacing[200]} auto;
 `;
 

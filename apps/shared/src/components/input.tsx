@@ -81,28 +81,28 @@ const commonInputStyles = css<InputInfoProps>`
   border: 1px solid
     ${({ $isError, $disabled, $isActive }) =>
       $disabled
-        ? theme.colors.border.disabled
+        ? theme.colors.text.disabled
         : $isActive
-          ? theme.colors.border.input.active
+          ? theme.colors.neutral.active
           : $isError
-            ? theme.colors.border.error.default
-            : theme.colors.border.input.default};
+            ? theme.colors.error.default
+            : theme.colors.neutral.base};
   color: ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.text.default)};
   cursor: pointer;
 `;
 const inputStateStyles = css`
   &:hover:not(:disabled) {
-    border: 1px solid ${theme.colors.border.input.hover};
+    border: 1px solid ${theme.colors.neutral.hover};
     box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};
   }
   &:active:not(:disabled),
   &:focus:not(:disabled) {
-    border: 1px solid ${theme.colors.border.input.active};
+    border: 1px solid ${theme.colors.neutral.active};
     outline: none;
   }
   &:disabled {
     background-color: ${theme.colors.disabled};
-    border: 1px solid ${theme.colors.border.disabled};
+    border: 1px solid ${theme.colors.text.disabled};
     color: ${theme.colors.text.disabled};
     cursor: not-allowed;
   }
@@ -123,12 +123,12 @@ const CustomInputWrapper = styled.View<InputInfoProps>`
             !$disabled &&
             css`
               &:hover {
-                border: 1px solid ${theme.colors.border.input.hover};
+                border: 1px solid ${theme.colors.neutral.hover};
                 box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};
               }
               &:focus-within {
-                border: 1px solid ${theme.colors.border.input.active};
-                outline: 1px solid ${theme.colors.border.input.active};
+                border: 1px solid ${theme.colors.neutral.active};
+                outline: 1px solid ${theme.colors.neutral.active};
                 ${outlineOffset('-1px')}
               }
             `
@@ -155,7 +155,7 @@ export const InputInfo = ({
   style?: ViewProps['style'];
 }) => {
   const colors = useThemeColors();
-  const color = error ? colors.text.danger : colors.text.secondary;
+  const color = error ? colors.error.default : colors.text.secondary;
 
   return (
     <InputInfoRow
@@ -307,7 +307,7 @@ export const Input = forwardRef<TextInput, InputProps>(
         {!hideLabel && (
           <InputLabel nativeID={labelId}>
             {label}
-            {required && <Text.FormLabel color={theme.colors.text.danger}>*</Text.FormLabel>}
+            {required && <Text.FormLabel color={theme.colors.error.default}>*</Text.FormLabel>}
           </InputLabel>
         )}
         <InputContainer>
@@ -381,14 +381,14 @@ const InputIconButtonVisual = styled.Pressable<{ $isActive: boolean }>`
   }
   &:focus,
   &:focus-visible {
-    outline: 2px solid ${theme.colors.border.input.active};
+    outline: 2px solid ${theme.colors.neutral.active};
     border-radius: ${theme.radius[100]};
   }
   ${({ $isActive }) =>
     $isActive &&
     Platform.OS !== 'web' &&
     css`
-      border: 2px solid ${theme.colors.border.input.active};
+      border: 2px solid ${theme.colors.neutral.active};
       border-radius: ${theme.radius[100]};
     `}
 `;

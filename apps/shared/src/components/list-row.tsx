@@ -19,7 +19,7 @@ const Container = styled.Pressable<StyledProps>`
   gap: ${theme.spacing[300]};
   padding: ${({ $bordered }) => ($bordered ? theme.spacing[400] : '0px')};
   border-width: ${({ $bordered }) => ($bordered ? theme.borderWeight[25] : '0px')};
-  border-color: ${({ $selected }) => ($selected ? theme.colors.border.primary.default : theme.colors.border.default)};
+  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.neutral.base)};
   border-radius: ${theme.radius[200]};
   background-color: ${({ $bordered, $selected }) =>
     !$bordered ? 'transparent' : $selected ? theme.colors.surface.stronger : theme.colors.surface.medium};
@@ -35,7 +35,7 @@ const Container = styled.Pressable<StyledProps>`
       }
 
       &:focus-visible {
-        outline: 2px solid ${theme.colors.border.input.active};
+        outline: 2px solid ${theme.colors.neutral.active};
         ${outlineOffset('2px')}
       }
     `}

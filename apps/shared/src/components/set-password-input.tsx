@@ -60,7 +60,11 @@ export const SetPasswordInput = forwardRef<TextInput, Props>(
         />
         <RequirementList role="list" accessibilityLabel={requirementsLabel}>
           {requirementStatuses.map((requirement) => {
-            const color = requirement.isMet ? colors.text.success : error ? colors.text.danger : colors.text.secondary;
+            const color = requirement.isMet
+              ? colors.success.default
+              : error
+                ? colors.error.default
+                : colors.text.secondary;
 
             return (
               <Item key={requirement.id} role="listitem">

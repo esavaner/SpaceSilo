@@ -44,7 +44,7 @@ type CoreNasForm = {
 
 const AddPanel = styled.View`
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[50]} dashed ${theme.colors.border.default};
+  border: ${theme.borderWeight[50]} dashed ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
 `;
 
@@ -66,7 +66,7 @@ const ProviderCard = styled.Pressable<{ $focused: boolean }>`
   gap: ${theme.spacing[400]};
   padding: ${theme.spacing[400]};
   border: ${theme.borderWeight[25]} solid
-    ${({ $focused }) => ($focused ? theme.colors.border.primary.default : theme.colors.border.default)};
+    ${({ $focused }) => ($focused ? theme.colors.primary.default : theme.colors.neutral.base)};
   border-radius: ${theme.radius[300]};
   background-color: ${({ $focused }) => ($focused ? theme.colors.surface.medium : 'transparent')};
   cursor: pointer;
@@ -74,7 +74,7 @@ const ProviderCard = styled.Pressable<{ $focused: boolean }>`
     background-color: ${theme.colors.surface.medium};
   }
   &:focus-visible {
-    outline: 2px solid ${theme.colors.border.input.active};
+    outline: 2px solid ${theme.colors.neutral.active};
     ${outlineOffset('2px')}
   }
 `;
@@ -116,7 +116,7 @@ const ServerCard = styled.View`
   min-width: 240px;
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
 `;
 
@@ -146,10 +146,10 @@ const StatusBadge = styled.View<{ $status: ConnectionStatus }>`
 const StatusLabel = styled(Text.Caption)<{ $status: ConnectionStatus }>`
   color: ${({ $status }) =>
     $status === ConnectionStatus.ONLINE
-      ? theme.colors.text.successDarker
+      ? theme.colors.success.default
       : $status === ConnectionStatus.SIGNED_OUT
-        ? theme.colors.text.warningDarker
-        : theme.colors.text.dangerDarker};
+        ? theme.colors.warning.default
+        : theme.colors.error.default};
 `;
 
 const ServerActions = styled.View`

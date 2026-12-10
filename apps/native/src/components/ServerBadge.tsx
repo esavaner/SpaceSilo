@@ -15,14 +15,17 @@ const Pill = styled.View<{ $accent: boolean }>`
   max-width: 100%;
   padding: ${theme.spacing[100]} ${theme.spacing[200]};
   border: ${theme.borderWeight[25]} solid
-    ${({ $accent }) => ($accent ? theme.colors.border.primary.default : theme.colors.border.default)};
+    ${({ $accent }) => ($accent ? theme.colors.primary.default : theme.colors.neutral.base)};
   border-radius: ${theme.radius.full};
   background-color: ${({ $accent }) => ($accent ? theme.colors.surface.stronger : theme.colors.surface.weak)};
 `;
 
 export const ItemBadge = ({ label, accent = false, brand = false, style }: ItemBadgeProps) => (
   <Pill $accent={accent} style={style}>
-    <Text.Caption color={accent || brand ? theme.colors.text.brand : theme.colors.text.secondary} numberOfLines={1}>
+    <Text.Caption
+      color={accent || brand ? theme.colors.primary.default : theme.colors.text.secondary}
+      numberOfLines={1}
+    >
       {label}
     </Text.Caption>
   </Pill>

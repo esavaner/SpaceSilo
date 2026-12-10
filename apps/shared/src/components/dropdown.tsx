@@ -19,7 +19,7 @@ export type DropdownItem =
 const Menu = styled.View`
   min-width: 150px;
   padding: ${theme.spacing[200]};
-  border: 1px solid ${theme.colors.border.default};
+  border: 1px solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.weak};
   box-shadow: 0 4px 24px ${theme.colors.shadow.base};
@@ -42,7 +42,7 @@ const TriggerVisual = styled.Pressable<{ $disabled?: boolean; $isActive: boolean
   cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};
   border-radius: ${theme.radius[150]};
   &:focus-visible:not([aria-disabled='true']) {
-    outline: 2px solid ${theme.colors.border.input.active};
+    outline: 2px solid ${theme.colors.neutral.active};
     ${outlineOffset('2px')}
   }
   ${({ $isActive, $disabled }) =>

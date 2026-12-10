@@ -20,7 +20,7 @@ type TextProps = Omit<React.ComponentPropsWithoutRef<typeof NativeText>, 'color'
 
 const emStyles: Record<EmVariant, RuleSet<object>> = {
   primary: css`
-    color: ${theme.colors.text.brand};
+    color: ${theme.colors.primary.default};
     font-style: italic;
   `,
   underline: css`
@@ -71,7 +71,7 @@ const emStyles: Record<EmVariant, RuleSet<object>> = {
     &::after {
       content: '';
       flex: 1;
-      border-bottom: 1px solid ${theme.colors.border.default};
+      border-bottom: 1px solid ${theme.colors.neutral.base};
     }
     &:not(:empty)::before {
       margin-right: ${theme.spacing[300]};

@@ -11,7 +11,7 @@ const Banner = styled.View`
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
   margin-bottom: ${theme.spacing[200]};
   border-radius: ${theme.radius[200]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.error.muted};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.error.default};
   background-color: ${theme.colors.error.default};
 `;
 
@@ -27,12 +27,9 @@ export const ServerErrors = ({ errors }: { errors: ServerQueryError[] }) => {
     const serverDisabled = isServerDisabledError(error);
     return (
       <Banner key={serverId} accessibilityRole="alert">
-        <Icon.TriangleExclamationPoint size={18} color={colors.text.danger} aria-hidden />
+        <Icon.TriangleExclamationPoint size={18} color={colors.error.default} aria-hidden />
         <Message>
-          {t(
-            serverDisabled ? 'common.messages.serverDisabled' : 'common.messages.serverLoadFailed',
-            { server: label }
-          )}
+          {t(serverDisabled ? 'common.messages.serverDisabled' : 'common.messages.serverLoadFailed', { server: label })}
         </Message>
         <Button variant="tertiary" size="small" onPress={refetch}>
           {t('common.actions.retry')}

@@ -29,7 +29,7 @@ const Control = styled.Pressable<{ $disabled?: boolean; $reverse?: boolean }>`
   }
 
   &:focus-visible:not([aria-disabled='true']) {
-    outline: 2px solid ${theme.colors.border.input.active};
+    outline: 2px solid ${theme.colors.neutral.active};
     ${outlineOffset('2px')}
   }
 `;
@@ -43,12 +43,12 @@ const Track = styled.View<StyledProps>`
   border-radius: ${theme.radius.full};
   border-color: ${({ $checked, $disabled, $error }) =>
     $disabled
-      ? theme.colors.border.disabled
+      ? theme.colors.text.disabled
       : $error
-        ? theme.colors.border.error.default
+        ? theme.colors.error.default
         : $checked
-          ? theme.colors.border.primary.default
-          : theme.colors.border.input.default};
+          ? theme.colors.primary.default
+          : theme.colors.neutral.base};
   background-color: ${({ $checked, $disabled }) =>
     $disabled ? theme.colors.disabled : $checked ? theme.colors.primary.default : theme.colors.surface.stronger};
   ${({ $active, $disabled }) =>

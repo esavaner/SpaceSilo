@@ -107,7 +107,7 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
     <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('files.moveCopy.title')}>
       <ModalTitle>{t('files.moveCopy.title')}</ModalTitle>
       <ScopeNotice>
-        <Icon.Info size={18} color={colors.text.brand} aria-hidden />
+        <Icon.Info size={18} color={colors.primary.default} aria-hidden />
         <Text.S color={colors.text.secondary}>
           {hasSingleSourceServer
             ? t('files.moveCopy.serverScope', {
@@ -127,12 +127,10 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
             homeDirName={t('files.homeDir')}
           />
           <Folders>
-            {directoryItems.length === 0 ? (
-              <EmptyState description={t('files.moveCopy.empty')} />
-            ) : null}
+            {directoryItems.length === 0 ? <EmptyState description={t('files.moveCopy.empty')} /> : null}
             {directoryItems.map((item) => (
               <FolderTarget key={getFileKey(item)} onPress={() => handleItemClick(item)}>
-                <Icon.Folder size={18} color={colors.text.brand} />
+                <Icon.Folder size={18} color={colors.primary.default} />
                 <Text.L>{item.name}</Text.L>
               </FolderTarget>
             ))}

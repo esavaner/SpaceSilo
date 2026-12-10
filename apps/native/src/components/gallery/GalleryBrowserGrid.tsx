@@ -46,10 +46,10 @@ const Tile = styled.Pressable<{ $album: boolean; $selected: boolean; $focused: b
     $selected || $focused ? theme.borderWeight[50] : $album ? theme.borderWeight[25] : '0px'};
   border-color: ${({ $album, $selected, $focused }) =>
     $selected || $focused
-      ? theme.colors.border.primary.default
+      ? theme.colors.primary.default
       : $album
-        ? theme.colors.border.default
-        : theme.colors.border.primary.default};
+        ? theme.colors.neutral.base
+        : theme.colors.primary.default};
 `;
 
 const EmptyTile = styled.View`
@@ -116,7 +116,7 @@ const SelectionButton = styled.Pressable<{ $selected: boolean; $visible: boolean
   border-width: ${theme.borderWeight[25]};
   opacity: ${({ $visible }) => ($visible ? 1 : 0)};
   background-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.surface.darker)};
-  border-color: ${({ $selected }) => ($selected ? theme.colors.border.primary.default : theme.colors.text.inverted)};
+  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.text.inverted)};
   ${
     Platform.OS === 'web' &&
     css`
@@ -130,7 +130,7 @@ const SelectionCircle = styled.View`
   height: ${theme.spacing[300]};
   border-radius: ${theme.radius.full};
   border-width: ${theme.borderWeight[25]};
-  border-color: ${theme.colors.border.default};
+  border-color: ${theme.colors.neutral.base};
 `;
 
 const AlbumCaption = styled.View`
@@ -172,7 +172,7 @@ const GroupHeading = styled.View`
 const GroupDivider = styled.View`
   height: ${theme.borderWeight[25]};
   flex: 1;
-  background-color: ${theme.colors.border.default};
+  background-color: ${theme.colors.neutral.base};
 `;
 
 const Grid = styled.View`

@@ -13,7 +13,7 @@ const Container = styled.View`
   padding: ${theme.spacing[600]};
   border-width: ${theme.borderWeight[25]};
   border-style: dashed;
-  border-color: ${theme.colors.border.default};
+  border-color: ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
 `;
 

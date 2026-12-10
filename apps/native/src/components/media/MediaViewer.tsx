@@ -13,15 +13,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import {
-  forwardRef,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -44,11 +36,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { MediaViewerInfo } from './MediaViewerInfo';
-import {
-  mediaViewerSourceKey,
-  mediaViewerSourceNeedsServer,
-  type MediaViewerSource,
-} from './MediaViewer.types';
+import { mediaViewerSourceKey, mediaViewerSourceNeedsServer, type MediaViewerSource } from './MediaViewer.types';
 
 const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024;
 const VIEWER_QUERY_STALE_TIME = 5 * 60 * 1000;
@@ -183,7 +171,7 @@ const ViewerCard = styled.View`
   padding: ${theme.spacing[400]};
   border-radius: ${theme.radius[300]};
   border-width: ${theme.borderWeight[25]};
-  border-color: ${theme.colors.border.default};
+  border-color: ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.default};
 `;
 
@@ -346,7 +334,7 @@ function ViewerMessage({ title, message, onRetry }: { title: string; message: st
   return (
     <ViewerCard>
       <CardHeading>
-        <Icon.TriangleExclamationPoint color={colors.text.danger} size={24} aria-hidden />
+        <Icon.TriangleExclamationPoint color={colors.error.default} size={24} aria-hidden />
         <Text.H3>{title}</Text.H3>
       </CardHeading>
       <Text color={theme.colors.text.secondary}>{message}</Text>
@@ -436,7 +424,7 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
   return (
     <ViewerCard>
       <CardHeading>
-        <Icon.FileText size={28} color={colors.text.brand} aria-hidden />
+        <Icon.FileText size={28} color={colors.primary.default} aria-hidden />
         <Text.H3 numberOfLines={2} style={{ flex: 1 }}>
           {media.name}
         </Text.H3>
@@ -698,17 +686,10 @@ function ViewerContent({
       return <ImageRenderer media={media} />;
     case 'video':
       return (
-        <PlaybackRenderer
-          media={media}
-          audio={false}
-          slideshowActive={slideshowActive}
-          onPlaybackEnd={onPlaybackEnd}
-        />
+        <PlaybackRenderer media={media} audio={false} slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />
       );
     case 'audio':
-      return (
-        <PlaybackRenderer media={media} audio slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />
-      );
+      return <PlaybackRenderer media={media} audio slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />;
     case 'pdf':
       return <PdfRenderer media={media} />;
     case 'markdown':
@@ -734,9 +715,7 @@ function ViewerPage({
   onPlaybackEnd: () => void;
 }) {
   const resolved = useResolvedMedia(source);
-  return (
-    <ViewerContent resolved={resolved} slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />
-  );
+  return <ViewerContent resolved={resolved} slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />;
 }
 
 function ViewerPager({
@@ -886,10 +865,7 @@ const MediaViewerShell = forwardRef<
     index: number;
     presentation: 'screen' | 'modal';
   }
->(function MediaViewerShell(
-  { items, index, onIndexChange, onClose, presentation },
-  ref
-) {
+>(function MediaViewerShell({ items, index, onIndexChange, onClose, presentation }, ref) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -1162,12 +1138,7 @@ const MediaViewerShell = forwardRef<
                 <Icon.Info size={18} color={colors.text.inverted} aria-hidden />
               </Button>
               {onClose ? (
-                <Button
-                  variant="tertiary"
-                  size="small"
-                  onPress={closeViewer}
-                  accessibilityLabel={t('viewer.close')}
-                >
+                <Button variant="tertiary" size="small" onPress={closeViewer} accessibilityLabel={t('viewer.close')}>
                   <Icon.X size={18} color={colors.text.inverted} aria-hidden />
                 </Button>
               ) : null}
@@ -1202,13 +1173,7 @@ const MediaViewerShell = forwardRef<
           style={{ position: 'absolute', top: 0, right: 0, bottom: 0, left: 0 }}
         >
           {!controlsFocused ? (
-            <TvContentFocusTarget
-              focusable
-              hasTVPreferredFocus
-              accessible={false}
-              pointerEvents="none"
-              aria-hidden
-            />
+            <TvContentFocusTarget focusable hasTVPreferredFocus accessible={false} pointerEvents="none" aria-hidden />
           ) : null}
           {bottomControls}
         </TVFocusGuideView>

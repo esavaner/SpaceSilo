@@ -84,9 +84,7 @@ export default function FilesPage() {
     serverId: group.serverId,
     serverLabel: servers.find((server) => server.id === group.serverId)?.label ?? t('common.messages.connectedServer'),
   }));
-  const includedGroupKeys = groups
-    .filter((group) => isGroupIncluded(group))
-    .map(getGroupKey);
+  const includedGroupKeys = groups.filter((group) => isGroupIncluded(group)).map(getGroupKey);
 
   useEffect(() => {
     if (path) {
@@ -109,7 +107,7 @@ export default function FilesPage() {
   const searchOptions = results.map((file) => (
     <SearchResult key={getFileKey(file)} onPress={() => handleSearchSelect(file)}>
       {file.isDirectory ? (
-        <Icon.Folder color={colors.text.brand} size={18} />
+        <Icon.Folder color={colors.primary.default} size={18} />
       ) : (
         <Icon.FileText color={colors.text.default} size={18} />
       )}
@@ -177,7 +175,7 @@ export default function FilesPage() {
               disabled={!canEditSelection}
               accessibilityLabel={t('files.moveCopy.title')}
             >
-              <Icon.Copy size={18} color={colors.text.brand} />
+              <Icon.Copy size={18} color={colors.primary.default} />
             </Button>
             <Button
               onPress={() => openModal(<FileRemoveModal files={selectedItems} />)}
@@ -186,7 +184,7 @@ export default function FilesPage() {
               disabled={!canEditSelection}
               accessibilityLabel={t('common.actions.remove')}
             >
-              <Icon.Trash size={18} color={colors.text.danger} />
+              <Icon.Trash size={18} color={colors.error.default} />
             </Button>
           </>
         ) : (

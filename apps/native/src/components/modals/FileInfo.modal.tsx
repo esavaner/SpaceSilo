@@ -19,7 +19,7 @@ type DetailRowProps = {
 const Detail = styled.View`
   gap: ${theme.spacing[100]};
   border-bottom-width: ${theme.borderWeight[25]};
-  border-bottom-color: ${theme.colors.border.default};
+  border-bottom-color: ${theme.colors.neutral.base};
   padding-bottom: ${theme.spacing[300]};
 `;
 
@@ -60,7 +60,7 @@ export const FileInfoModal = ({ file }: FileInfoModalProps) => {
       <ModalTitle>{t('files.infoModal.title')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>{file.name}</Text.S>
       {isLoading && <Text color={theme.colors.text.secondary}>{t('files.infoModal.loading')}</Text>}
-      {(isError || !server) && <Text color={theme.colors.text.danger}>{t('files.infoModal.unavailable')}</Text>}
+      {(isError || !server) && <Text color={theme.colors.error.default}>{t('files.infoModal.unavailable')}</Text>}
       {fileInfo && server && (
         <Details>
           <DetailRow label={t('files.infoModal.labels.name')} value={fileInfo.name} />

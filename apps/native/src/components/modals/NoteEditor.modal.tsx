@@ -34,7 +34,7 @@ const Description = styled(Text.S)`
 
 const NoGroups = styled.View`
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} dashed ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} dashed ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
 `;
 
@@ -59,7 +59,6 @@ type NoteEditorModalProps = {
   groups: GroupListItem[];
   note?: NoteListItem;
 };
-
 
 export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const { t } = useTranslation();
@@ -194,9 +193,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
             {!isEditing && isGroupsLoading ? (
               <Description>{t('common.status.loading')}</Description>
             ) : (
-              <EmptyState
-                description={t('notes.editor.noAccessibleGroups')}
-              />
+              <EmptyState description={t('notes.editor.noAccessibleGroups')} />
             )}
           </NoGroups>
         ) : (

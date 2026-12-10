@@ -12,14 +12,14 @@ import styled from 'styled-components/native';
 const Panel = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
 `;
 
 const SessionCard = styled.View`
   gap: ${theme.spacing[100]};
   padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
 `;
 
@@ -84,9 +84,7 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
       ) : isError ? (
         <Text.S>{errorMessage(error, 'connections.details.sessions.loadFailed')}</Text.S>
       ) : sessions.length === 0 ? (
-        <EmptyState
-          description={t('connections.details.sessions.empty')}
-        />
+        <EmptyState description={t('connections.details.sessions.empty')} />
       ) : (
         sessions.map((session) => (
           <SessionCard key={session.id}>

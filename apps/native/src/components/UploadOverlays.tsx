@@ -22,7 +22,7 @@ const Banner = styled.View`
   align-items: center;
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[300]} ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.weak};
   box-shadow: 0 4px 20px ${theme.colors.shadow.base};

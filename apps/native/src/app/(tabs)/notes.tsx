@@ -29,7 +29,7 @@ const NotesGrid = styled.View`
 const NoteCard = styled.View<{ $width: number }>`
   width: ${({ $width }) => $width}px;
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -63,7 +63,7 @@ const NoteActions = styled.View`
 const LoadingState = styled.View`
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[600]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -266,7 +266,7 @@ export default function NotesPage() {
                       style={{ width: 40, height: 40, padding: 0 }}
                       onPress={() => openDetailsModal(note)}
                     >
-                      <Icon.FileText size={18} color={colors.text.brand} />
+                      <Icon.FileText size={18} color={colors.primary.default} />
                     </Button>
                     {canEdit ? (
                       <Button
@@ -275,7 +275,7 @@ export default function NotesPage() {
                         style={{ width: 40, height: 40, padding: 0 }}
                         onPress={() => openEditModal(note)}
                       >
-                        <Icon.Pencil size={18} color={colors.text.brand} />
+                        <Icon.Pencil size={18} color={colors.primary.default} />
                       </Button>
                     ) : null}
                     {canDelete ? (
@@ -285,7 +285,7 @@ export default function NotesPage() {
                         style={{ width: 40, height: 40, padding: 0 }}
                         onPress={() => openDeleteModal(note)}
                       >
-                        <Icon.Trash size={18} color={colors.text.brand} />
+                        <Icon.Trash size={18} color={colors.primary.default} />
                       </Button>
                     ) : null}
                   </NoteActions>

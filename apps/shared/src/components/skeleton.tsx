@@ -7,7 +7,7 @@ type Dimension = number | `${number}%`;
 
 const Placeholder = styled.View`
   overflow: hidden;
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.stronger};
 `;
 

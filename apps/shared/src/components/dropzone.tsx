@@ -12,7 +12,7 @@ const Target = styled.Pressable<{ $active: boolean }>`
   padding: ${theme.spacing[600]};
   border-radius: ${theme.radius[300]};
   border: ${theme.borderWeight[50]} dashed
-    ${({ $active }) => ($active ? theme.colors.border.primary.default : theme.colors.border.default)};
+    ${({ $active }) => ($active ? theme.colors.primary.default : theme.colors.neutral.base)};
   background-color: ${({ $active }) => ($active ? theme.colors.surface.stronger : theme.colors.surface.weak)};
 
   ${({ disabled }) =>
@@ -21,7 +21,7 @@ const Target = styled.Pressable<{ $active: boolean }>`
       cursor: pointer;
 
       &:focus-visible {
-        outline: 2px solid ${theme.colors.border.input.active};
+        outline: 2px solid ${theme.colors.neutral.active};
         ${outlineOffset('2px')}
       }
     `}

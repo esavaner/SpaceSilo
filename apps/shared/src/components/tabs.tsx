@@ -16,7 +16,7 @@ const Container = styled.View`
   width: 100%;
   gap: ${theme.spacing[100]};
   padding: ${theme.spacing[100]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.border.default};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.medium};
 `;
@@ -45,7 +45,7 @@ const TabButton = styled.Pressable<StyledProps>`
   }
 
   &:focus-visible {
-    outline: 2px solid ${theme.colors.border.input.active};
+    outline: 2px solid ${theme.colors.neutral.active};
     ${outlineOffset('1px')}
   }
 

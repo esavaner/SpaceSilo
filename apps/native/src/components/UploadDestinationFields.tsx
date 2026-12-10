@@ -90,7 +90,7 @@ export const UploadDestinationFields = ({
       ) : null}
 
       {destination.albumsError && albumLoadFailed ? (
-        <Text.S color={theme.colors.text.danger}>{albumLoadFailed}</Text.S>
+        <Text.S color={theme.colors.error.default}>{albumLoadFailed}</Text.S>
       ) : null}
     </>
   );
