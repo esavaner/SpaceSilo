@@ -22,16 +22,21 @@ import {
 } from '@/components/modals/GalleryAlbum.modal';
 import { UploadPickerModal } from '@/components/modals/UploadPicker.modal';
 import { DeviceMediaUploadDestinationModal } from '@/components/modals/DeviceMediaUploadDestination.modal';
+import { DeviceMediaPermissionModal } from '@/components/modals/DeviceMediaPermission.modal';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { toast } from '@repo/shared/native/toast';
 import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
-import { useGalleryFeed } from '@/hooks/useGalleryFeed';
+import { GALLERY_PAGE_SIZE, useGalleryFeed } from '@/hooks/useGalleryFeed';
 import { useDeviceMediaGallery } from '@/hooks/useDeviceMediaGallery';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
-import { getDeviceMediaPermissionMode } from '@/utils/device-media-status';
+import {
+  getDeviceMediaPermissionMode,
+  shouldAutoRequestDeviceMediaPermission,
+  shouldDisableDeviceMediaAfterPermission,
+} from '@/utils/device-media-status';
 import { canAdminGroup, canEditGroup, useGroupList } from '@/hooks/useGroupList';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr } from '@/i18n/translate';
@@ -57,9 +62,10 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+  AppState,
   BackHandler,
   Linking,
   NativeScrollEvent,
@@ -74,6 +80,7 @@ import { useIsFocused } from 'expo-router';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { useFileUpload } from '@/providers/FileUploadProvider';
 import { getGalleryUploadEntry } from '@/utils/gallery-upload';
+import { matchDeviceMediaToServerGallery, mergeGalleryFeedSources } from '@/utils/gallery-feed-merge';
 
 const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   flex-direction: row;
@@ -286,7 +293,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     offsetY: 0,
     viewportHeight: 0,
   });
+  const syncActiveRef = useRef(syncProfile.activeRunId !== null);
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
+  const [mixedTargetCount, setMixedTargetCount] = useState(GALLERY_PAGE_SIZE);
   const [viewMode, setViewMode] = useState<GalleryViewMode>('photos-only');
   const [albumPath, setAlbumPath] = useState<AlbumPathEntry[]>([]);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null);
@@ -294,7 +303,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const [lastFocusedItemKey, setLastFocusedItemKey] = useState<string | null>(null);
   const [focusedAlbumSearchKey, setFocusedAlbumSearchKey] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
-  const [showDeviceMedia, setShowDeviceMedia] = useState(false);
+  const [showDeviceMedia, setShowDeviceMedia] = useState(!isTrashMode && Platform.OS !== 'web' && !Platform.isTV);
+  const autoPermissionRequestedRef = useRef(false);
+  const awaitingPermissionSettingsRef = useRef(false);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState(defaultServer?.id ?? filteredServers[0]?.id ?? '');
   const isTv = Platform.isTV;
   const {
@@ -307,6 +318,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const currentAlbum = isTrashMode || albumPath.length === 0 ? null : albumPath[albumPath.length - 1];
   const deviceMediaServer = galleryServers.find((server) => server.id === deviceMediaServerId) ?? galleryServers[0];
+  const syncTargetsDeviceServer =
+    syncProfile.serverId === deviceMediaServer?.id &&
+    syncProfile.accountId === deviceMediaServer?.client.account?.id;
   const deviceMedia = useDeviceMediaGallery({
     enabled:
       isFocused &&
@@ -317,6 +331,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       showDeviceMedia &&
       viewMode !== 'albums-only',
     server: deviceMediaServer,
+    syncing: syncTargetsDeviceServer && syncProfile.activeRunId !== null,
+    verificationEpoch: syncTargetsDeviceServer ? (syncProfile.lastRunAt ?? 0) : 0,
   });
   const deviceMediaPermissionMode = getDeviceMediaPermissionMode(
     deviceMedia.permission && {
@@ -325,6 +341,49 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       limited: deviceMedia.permission.status === 'limited',
     }
   );
+
+  useEffect(() => {
+    if (
+      !showDeviceMedia ||
+      deviceMedia.capability !== 'available' ||
+      !deviceMedia.permission ||
+      deviceMedia.permission.granted
+    ) {
+      return;
+    }
+
+    if (shouldAutoRequestDeviceMediaPermission(deviceMedia.permission) && !autoPermissionRequestedRef.current) {
+      autoPermissionRequestedRef.current = true;
+      void deviceMedia.requestPermission().then((permission) => {
+        if (!permission?.granted) setShowDeviceMedia(false);
+      });
+      return;
+    }
+
+    if (shouldDisableDeviceMediaAfterPermission(deviceMedia.permission)) {
+      setShowDeviceMedia(false);
+    }
+  }, [deviceMedia.capability, deviceMedia.permission, deviceMedia.requestPermission, showDeviceMedia]);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active' || !awaitingPermissionSettingsRef.current) return;
+      awaitingPermissionSettingsRef.current = false;
+      void deviceMedia.refreshPermission().then((permission) => {
+        if (permission?.granted) setShowDeviceMedia(true);
+      });
+    });
+    return () => subscription.remove();
+  }, [deviceMedia.refreshPermission]);
+
+  useEffect(() => {
+    const active = syncProfile.activeRunId !== null;
+    if (syncActiveRef.current && !active) {
+      void queryClient.invalidateQueries({ queryKey: ['gallery'] });
+      void queryClient.invalidateQueries({ queryKey: ['albums'] });
+    }
+    syncActiveRef.current = active;
+  }, [queryClient, syncProfile.activeRunId]);
 
   useEffect(() => {
     if (!isTv) return;
@@ -574,20 +633,83 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     !currentAlbum &&
     effectiveViewMode !== 'albums-only' &&
     Platform.OS !== 'web';
+  const deviceGalleryItemCacheRef = useRef(
+    new Map<
+      string,
+      { item: DeviceMediaItem; status: DeviceMediaStatus; label: string; hydrated: GalleryDevicePhotoItem }
+    >()
+  );
+  const deviceOrigin = t('deviceMedia.origin');
   const deviceGalleryItems = showDeviceItems
-    ? deviceMedia.items.map((item) =>
-        hydrateDeviceGalleryItem(
-          item,
-          deviceMedia.statuses[item.id] ?? (item.availability === 'available' ? 'unchecked' : 'unknown'),
-          t('deviceMedia.origin')
-        )
-      )
+    ? deviceMedia.items.map((item) => {
+        const status = deviceMedia.statuses[item.id] ?? (item.availability === 'available' ? 'unchecked' : 'unknown');
+        const label = deviceOrigin;
+        const cached = deviceGalleryItemCacheRef.current.get(item.id);
+        if (cached?.item === item && cached.status === status && cached.label === label) return cached.hydrated;
+        const hydrated = hydrateDeviceGalleryItem(item, status, label);
+        deviceGalleryItemCacheRef.current.set(item.id, { item, status, label, hydrated });
+        return hydrated;
+      })
     : [];
-  const galleryItems = [...serverGalleryItems, ...deviceGalleryItems].sort((left, right) => {
-    const leftDate = new Date(left.capturedAt ?? left.createdAt).getTime();
-    const rightDate = new Date(right.capturedAt ?? right.createdAt).getTime();
-    return rightDate - leftDate || right.id.localeCompare(left.id);
+  const mixedFeed: { hasMore: boolean; items: GalleryItem[]; nextSourceId?: string } = showDeviceItems
+    ? mergeGalleryFeedSources([
+        {
+          id: 'server',
+          items: serverGalleryItems,
+          hasMore: hasMorePhotos,
+          pending: isPending && serverGalleryItems.length === 0,
+        },
+        {
+          id: 'device',
+          items: deviceGalleryItems,
+          hasMore: deviceMedia.hasMore,
+          pending: deviceMedia.loading && deviceMedia.items.length === 0,
+        },
+      ])
+    : { items: serverGalleryItems, hasMore: hasMorePhotos, nextSourceId: hasMorePhotos ? 'server' : undefined };
+  const visibleServerPhotos = mixedFeed.items.filter((item): item is GalleryPhotoItem => item.type === 'photo');
+  const matches = matchDeviceMediaToServerGallery(
+    visibleServerPhotos,
+    deviceGalleryItems,
+    deviceMediaServer?.id ?? '',
+    deviceMedia.statuses,
+    deviceMedia.mediaIds
+  );
+  const galleryItems = mixedFeed.items.flatMap<GalleryItem>((item) => {
+    if (item.type === 'device-photo' && matches.duplicateDeviceIds.has(item.id)) return [];
+    if (item.type !== 'photo') return [item];
+    const localId = matches.deviceByServerKey.get(`${item.serverId}:${item.id}`);
+    return localId ? [{ ...item, deviceStatus: deviceMedia.statuses[localId] }] : [item];
   });
+  const galleryPending = isPending || (showDeviceItems && deviceMedia.loading && deviceMedia.items.length === 0);
+  const galleryLoadingMore = showDeviceItems ? isLoadingMore || deviceMedia.loadingMore : isLoadingMore;
+
+  useEffect(() => {
+    if (
+      !showDeviceItems ||
+      galleryPending ||
+      !mixedFeed.hasMore ||
+      galleryLoadingMore ||
+      galleryItems.length >= mixedTargetCount
+    ) {
+      return;
+    }
+    if (mixedFeed.nextSourceId === 'device') {
+      void deviceMedia.loadMore();
+    } else if (mixedFeed.nextSourceId === 'server') {
+      loadMore();
+    }
+  }, [
+    deviceMedia.loadMore,
+    galleryItems.length,
+    galleryLoadingMore,
+    galleryPending,
+    loadMore,
+    mixedFeed.hasMore,
+    mixedFeed.nextSourceId,
+    mixedTargetCount,
+    showDeviceItems,
+  ]);
   const serverErrors = [
     ...groupErrors,
     ...feedErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
@@ -677,6 +799,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           size: item.size ?? 0,
           createdAt: item.capturedAt ?? item.createdAt,
           modifiedAt: item.modifiedAt,
+          deviceItem: item.deviceItem,
         }
       : {
           kind: 'media',
@@ -710,30 +833,33 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     },
   });
 
-  const handleToggleItemSelection = (item: GalleryItem) => {
-    if (isTv) return;
-    const key = `${item.serverId}:${item.id}`;
-    setSelectedItemMap((current) => {
-      const currentHasDeviceItems = Object.values(current).some((selected) => selected.type === 'device-photo');
-      const currentHasServerItems = Object.values(current).some((selected) => selected.type !== 'device-photo');
-      if (
-        (item.type === 'device-photo' && currentHasServerItems) ||
-        (item.type !== 'device-photo' && currentHasDeviceItems)
-      ) {
-        return { [key]: item };
-      }
-      if (current[key]) {
-        const next = { ...current };
-        delete next[key];
-        return next;
-      }
+  const handleToggleItemSelection = useCallback(
+    (item: GalleryItem) => {
+      if (isTv) return;
+      const key = `${item.serverId}:${item.id}`;
+      setSelectedItemMap((current) => {
+        const currentHasDeviceItems = Object.values(current).some((selected) => selected.type === 'device-photo');
+        const currentHasServerItems = Object.values(current).some((selected) => selected.type !== 'device-photo');
+        if (
+          (item.type === 'device-photo' && currentHasServerItems) ||
+          (item.type !== 'device-photo' && currentHasDeviceItems)
+        ) {
+          return { [key]: item };
+        }
+        if (current[key]) {
+          const next = { ...current };
+          delete next[key];
+          return next;
+        }
 
-      return {
-        ...current,
-        [key]: item,
-      };
-    });
-  };
+        return {
+          ...current,
+          [key]: item,
+        };
+      });
+    },
+    [isTv]
+  );
 
   const handleClearSelection = () => {
     setSelectedItemMap({});
@@ -769,21 +895,24 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     if (group) toggleGroup(group);
   };
 
-  const handleOpenAlbum = (item: GalleryAlbumItem) => {
-    if (!isTrashMode) {
-      setAlbumPath((current) => [
-        ...current,
-        {
-          id: item.id,
-          name: item.name,
-          serverId: item.serverId,
-          label: item.label,
-          groupId: item.groupId,
-        },
-      ]);
-      setSelectedPhotoIndex(null);
-    }
-  };
+  const handleOpenAlbum = useCallback(
+    (item: GalleryAlbumItem) => {
+      if (!isTrashMode) {
+        setAlbumPath((current) => [
+          ...current,
+          {
+            id: item.id,
+            name: item.name,
+            serverId: item.serverId,
+            label: item.label,
+            groupId: item.groupId,
+          },
+        ]);
+        setSelectedPhotoIndex(null);
+      }
+    },
+    [isTrashMode]
+  );
 
   const handleNavigateToRoot = () => {
     setAlbumPath([]);
@@ -1202,16 +1331,12 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       viewportHeight: layoutMeasurement.height,
     };
     galleryGridRef.current?.updateViewport();
-    if (hasMorePhotos) {
-      const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-      if (distanceFromBottom <= LOAD_MORE_THRESHOLD_PX) {
+    const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
+    if (distanceFromBottom <= LOAD_MORE_THRESHOLD_PX) {
+      if (showDeviceItems && mixedFeed.hasMore) {
+        setMixedTargetCount((current) => Math.max(current, galleryItems.length + GALLERY_PAGE_SIZE));
+      } else if (hasMorePhotos) {
         loadMore();
-      }
-    }
-    if (showDeviceItems && deviceMedia.hasMore && !deviceMedia.loadingMore) {
-      const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-      if (distanceFromBottom <= LOAD_MORE_THRESHOLD_PX) {
-        void deviceMedia.loadMore();
       }
     }
   };
@@ -1247,6 +1372,30 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         initialAlbumId={currentAlbum?.id}
       />
     );
+  };
+
+  const handleShowDeviceMediaChange = (show: boolean) => {
+    setSelectedPhotoIndex(null);
+    if (!show) {
+      setShowDeviceMedia(false);
+      return;
+    }
+    if (deviceMedia.capability === 'available' && deviceMedia.permission && !deviceMedia.permission.granted) {
+      openModal(
+        <DeviceMediaPermissionModal
+          onOpenSettings={() => {
+            awaitingPermissionSettingsRef.current = true;
+            void Linking.openSettings().catch((error) => {
+              awaitingPermissionSettingsRef.current = false;
+              console.error('Failed to open device settings', error);
+            });
+          }}
+        />
+      );
+      return;
+    }
+    setShowDeviceMedia(true);
+    if (viewMode === 'albums-only') setViewMode('photos-only');
   };
 
   const header = (
@@ -1292,13 +1441,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       showAllTrashActions={!isSelectionMode}
       showDeviceMediaToggle={!isTv && Platform.OS !== 'web' && !isTrashMode && !currentAlbum}
       showDeviceMedia={showDeviceMedia}
-      onShowDeviceMediaChange={(show) => {
-        setShowDeviceMedia(show);
-        setSelectedPhotoIndex(null);
-        if (show && viewMode === 'albums-only') {
-          setViewMode('photos-only');
-        }
-      }}
+      onShowDeviceMediaChange={handleShowDeviceMediaChange}
       pendingAction={pendingAction}
       serverCount={isTrashMode ? scopedServers.length : galleryServers.length}
       isUploading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
@@ -1540,10 +1683,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
       <ServerErrors errors={serverErrors} />
 
-      {isPending || (isTrashMode && isLoadingTrashedAlbums) ? (
+      {galleryPending || (isTrashMode && isLoadingTrashedAlbums) ? (
         <Text color={theme.colors.text.secondary}>{t('gallery.loading')}</Text>
       ) : null}
-      {!isPending &&
+      {!galleryPending &&
       !(isTrashMode && isLoadingTrashedAlbums) &&
       galleryItems.length === 0 &&
       (!isTrashMode || visibleTrashedAlbums.length === 0) ? (
@@ -1633,12 +1776,12 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         preferredItemKey={selectedPhotoIndex === null ? lastFocusedItemKey : null}
       />
 
-      {!isPending && hasMorePhotos && !isLoadingMore ? (
+      {!galleryPending && mixedFeed.hasMore && !galleryLoadingMore ? (
         <Text center color={theme.colors.text.secondary}>
           {t('gallery.scrollToLoadMore')}
         </Text>
       ) : null}
-      {isLoadingMore ? (
+      {galleryLoadingMore ? (
         <Text center color={theme.colors.text.secondary}>
           {t('gallery.loadingMore')}
         </Text>

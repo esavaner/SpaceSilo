@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
 import { DeviceMediaSyncAlbumModal } from '@/components/modals/DeviceMediaSyncAlbum.modal';
+import { DeviceMediaSyncQueueModal } from '@/components/modals/DeviceMediaSyncQueue.modal';
 import { DeviceMediaSyncSettingsModal } from '@/components/modals/DeviceMediaSyncSettings.modal';
 import { useGroupList } from '@/hooks/useGroupList';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
@@ -248,6 +249,9 @@ const SyncPage = () => {
               </Button>
               <Button onPress={() => void sync.syncNow()} disabled={!profile.enabled || active}>
                 {t('deviceMedia.sync.actions.syncNow')}
+              </Button>
+              <Button variant="secondary" onPress={() => openModal(<DeviceMediaSyncQueueModal />)}>
+                {t('deviceMedia.sync.actions.viewQueue')}
               </Button>
               {active ? (
                 <Button variant="secondary" onPress={sync.cancelRun}>

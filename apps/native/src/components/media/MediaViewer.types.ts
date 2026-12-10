@@ -1,3 +1,5 @@
+import type { DeviceMediaItem } from '@/lib/device-media-library';
+
 export type MediaViewerSource =
   | {
       kind: 'file';
@@ -19,6 +21,7 @@ export type MediaViewerSource =
       size: number;
       createdAt: Date;
       modifiedAt: Date | null;
+      deviceItem?: DeviceMediaItem;
     };
 
 export const mediaViewerSourceNeedsServer = (source: MediaViewerSource) => source.kind !== 'device-media';

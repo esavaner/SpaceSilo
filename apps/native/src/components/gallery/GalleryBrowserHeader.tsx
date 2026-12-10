@@ -258,7 +258,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                       <Switch
                         label={t('deviceMedia.toggle')}
                         checked={showDeviceMedia}
-                        onValueChange={onShowDeviceMediaChange}
+                        onValueChange={(show) => closeAndRun(() => onShowDeviceMediaChange?.(show))}
                       />
                     </PageOptionsSection>
                   </>

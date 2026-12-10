@@ -1,4 +1,5 @@
 import { MarkdownContent } from '@/components/MarkdownContent';
+import { resolveDeviceMediaItemDetails } from '@/lib/device-media-library';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slideshow';
@@ -261,21 +262,24 @@ const useResolvedMedia = (source: MediaViewerSource) => {
           : ['viewer-media', source.serverId, source.mediaId],
     queryFn: async (): Promise<ResolvedMedia> => {
       if (source.kind === 'device-media') {
+        const deviceItem = source.deviceItem ? await resolveDeviceMediaItemDetails(source.deviceItem) : null;
+        const uri = deviceItem?.uri ?? source.uri;
+        const name = deviceItem?.filename || source.name;
         return {
           key,
-          kind: getViewerFileKind(source.name, source.mimeType),
-          name: source.name,
+          kind: getViewerFileKind(name, source.mimeType),
+          name,
           serverId: 'device',
-          size: source.size,
-          mimeType: source.mimeType,
-          uri: source.uri,
+          size: deviceItem?.size ?? source.size,
+          mimeType: getFileMimeType(name),
+          uri,
           getHeaders: () => ({}),
           download: async () => {
-            const response = await fetch(source.uri);
+            const response = await fetch(uri);
             return response.blob();
           },
           readText: async () => {
-            const response = await fetch(source.uri);
+            const response = await fetch(uri);
             return response.text();
           },
           local: true,

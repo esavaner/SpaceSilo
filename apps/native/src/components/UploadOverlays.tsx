@@ -10,6 +10,7 @@ import { UploadDetailsModal } from '@/components/modals/UploadDetails.modal';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import type { DeviceMediaUploadCollision } from '@/providers/DeviceMediaUploadProvider';
 import { getUploadSummary } from '@/utils/upload-summary';
+import { partitionDeviceMediaUploadItems } from '@/utils/device-media-upload-state';
 
 const Banner = styled.View`
   position: absolute;
@@ -38,7 +39,7 @@ export const UploadStatusBanner = () => {
   const { openModal } = useModal();
   const files = useFileUpload();
   const device = useDeviceMediaUpload();
-  const deviceItems = device.items.filter((item) => !item.automatic);
+  const deviceItems = partitionDeviceMediaUploadItems(device.items).manual;
   const items = [...files.items, ...deviceItems];
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
   const hasFailures = items.some((item) => item.status === 'failed');

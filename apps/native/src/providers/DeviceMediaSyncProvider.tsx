@@ -21,6 +21,7 @@ import {
 } from '@/lib/device-media-library';
 import { createId } from '@/utils/common';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
+import { cacheVerifiedDeviceMediaItems } from '@/utils/device-media-status-cache';
 import { storage } from '@/utils/storage';
 import {
   advanceSyncDeadline,
@@ -545,6 +546,20 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
       });
     }
 
+    await cacheVerifiedDeviceMediaItems(
+      batch.flatMap((item, itemIndex) =>
+        item.status === 'uploaded' && item.mediaId && items[itemIndex]
+          ? [
+              {
+                accountId: profile.accountId,
+                item: items[itemIndex],
+                mediaId: item.mediaId,
+                serverId: profile.serverId,
+              },
+            ]
+          : []
+      )
+    );
     const verifiedBatch =
       mapping && targetAlbum
         ? batch.map((item) =>

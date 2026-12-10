@@ -63,6 +63,15 @@ const EmptyTile = styled.View`
   background-color: ${theme.colors.surface.stronger};
 `;
 
+const ImagePlaceholder = styled.View`
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background-color: ${theme.colors.surface.medium};
+`;
+
 const AttachmentBadge = styled.View`
   position: absolute;
   top: ${theme.spacing[200]};
@@ -184,6 +193,7 @@ export type GalleryPhotoItem = HydratedGalleryBase & {
   imagePath: string;
   previewPath: string;
   thumbnailPath: string;
+  deviceStatus?: DeviceMediaStatus;
 };
 
 export type GalleryDevicePhotoItem = {
@@ -326,7 +336,6 @@ const GalleryTile = memo(function GalleryTile({
   preferred: boolean;
 }) {
   const isDevicePhoto = item.type === 'device-photo';
-  const deviceStatusTone = isDevicePhoto ? getDeviceMediaGalleryStatusTone(item.status) : null;
   const isSelectable = !Platform.isTV;
   const imageUri = isDevicePhoto
     ? item.localUri
@@ -337,10 +346,14 @@ const GalleryTile = memo(function GalleryTile({
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
+  const [imageLoaded, setImageLoaded] = useState(false);
+  const backupStatus = isDevicePhoto ? item.status : item.type === 'photo' ? item.deviceStatus : undefined;
+  const backupStatusTone = backupStatus ? getDeviceMediaGalleryStatusTone(backupStatus) : null;
   const isEmptyBox = item.type !== 'album' && (!imageUri || imageFailed);
 
   useEffect(() => {
     setImageFailed(false);
+    setImageLoaded(false);
   }, [imageUri]);
 
   const { t } = useTranslation();
@@ -464,6 +477,7 @@ const GalleryTile = memo(function GalleryTile({
               <Image
                 source={imageSource}
                 onError={() => setImageFailed(true)}
+                onLoad={() => setImageLoaded(true)}
                 cachePolicy={isDevicePhoto ? 'memory' : 'memory-disk'}
                 allowDownscaling
                 enforceEarlyResizing={isDevicePhoto}
@@ -481,6 +495,7 @@ const GalleryTile = memo(function GalleryTile({
                 ) : null}
               </EmptyTile>
             )}
+            {imageSource && !imageFailed && !imageLoaded ? <ImagePlaceholder pointerEvents="none" /> : null}
 
             {!isDevicePhoto ? (
               <ServerBadgeOverlay pointerEvents="none">
@@ -494,21 +509,21 @@ const GalleryTile = memo(function GalleryTile({
               </AttachmentBadge>
             ) : null}
 
-            {item.type === 'device-photo' ? (
+            {backupStatus ? (
               <SyncBadge>
-                {deviceStatusTone === 'healthy' ? (
+                {backupStatusTone === 'healthy' ? (
                   <Icon.Cloud
                     color={colors.success.default}
                     size={16}
                     accessibilityLabel={t('deviceMedia.statuses.on-server')}
                   />
-                ) : deviceStatusTone === 'pending' ? (
+                ) : backupStatusTone === 'pending' ? (
                   <Icon.CloudUpload
                     color={colors.warning.default}
                     size={16}
                     accessibilityLabel={t('deviceMedia.statuses.checking')}
                   />
-                ) : deviceStatusTone === 'disabled' ? (
+                ) : backupStatusTone === 'disabled' ? (
                   <Icon.CloudOff
                     color={colors.text.inverted}
                     size={16}
@@ -518,7 +533,7 @@ const GalleryTile = memo(function GalleryTile({
                   <Icon.CloudAlert
                     color={colors.error.default}
                     size={16}
-                    accessibilityLabel={t(`deviceMedia.statuses.${item.status}`)}
+                    accessibilityLabel={t(`deviceMedia.statuses.${backupStatus}`)}
                   />
                 )}
               </SyncBadge>

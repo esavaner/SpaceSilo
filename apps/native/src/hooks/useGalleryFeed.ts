@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { type FindGalleryImagesRequest, type GalleryImageResponse } from '@repo/shared/common';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type ServerQueryError } from './useServerQueries';
+import { compareGalleryItems } from '@/utils/gallery-feed-merge';
 
 export const GALLERY_PAGE_SIZE = 60;
 
@@ -16,14 +17,8 @@ type FeedState = {
   targetCount: number;
 };
 
-const getItemDate = (item: Pick<GalleryImageResponse, 'capturedAt' | 'createdAt'>) =>
-  +new Date(item.capturedAt ?? item.createdAt);
-
 /** Newest first, matching the backend gallery order (capturedAt ?? createdAt desc, then id desc). */
-export const compareGalleryItems = (
-  left: Pick<GalleryImageResponse, 'id' | 'capturedAt' | 'createdAt'>,
-  right: Pick<GalleryImageResponse, 'id' | 'capturedAt' | 'createdAt'>
-) => getItemDate(right) - getItemDate(left) || right.id.localeCompare(left.id);
+export { compareGalleryItems };
 
 /**
  * Merges per-server gallery pages into one chronological feed.

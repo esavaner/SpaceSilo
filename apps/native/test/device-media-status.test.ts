@@ -5,7 +5,9 @@ import {
   getInitialDeviceMediaStatus,
   resolveDeviceMediaCheckStatus,
   resolveDeviceMediaCapability,
+  shouldAutoRequestDeviceMediaPermission,
   shouldCheckDeviceMedia,
+  shouldDisableDeviceMediaAfterPermission,
 } from '../src/utils/device-media-status';
 
 describe('device media status', () => {
@@ -41,6 +43,14 @@ describe('device media status', () => {
 
   it('keeps permission access actionable when the initial permission read fails', () => {
     expect(getDeviceMediaPermissionMode(null)).toBe('request');
+  });
+
+  it('requests access once on startup and disables the view after a denied prompt', () => {
+    expect(shouldAutoRequestDeviceMediaPermission({ granted: false, status: 'undetermined' })).toBe(true);
+    expect(shouldDisableDeviceMediaAfterPermission({ granted: false, status: 'undetermined' })).toBe(false);
+    expect(shouldAutoRequestDeviceMediaPermission({ granted: false, status: 'denied' })).toBe(false);
+    expect(shouldDisableDeviceMediaAfterPermission({ granted: false, status: 'denied' })).toBe(true);
+    expect(shouldDisableDeviceMediaAfterPermission({ granted: true, status: 'granted' })).toBe(false);
   });
 
   it('does not create status checks for unavailable required originals', () => {

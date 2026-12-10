@@ -1,4 +1,8 @@
-import type { Asset as LibraryAsset, PermissionResponse } from 'expo-media-library/legacy';
+import type {
+  Asset as LibraryAsset,
+  AssetInfo as LibraryAssetInfo,
+  PermissionResponse,
+} from 'expo-media-library/legacy';
 import { Directory, File, FileMode, Paths, type FileHandle } from 'expo-file-system';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
@@ -58,6 +62,7 @@ export type DeviceMediaAsset = {
   availability: DeviceMediaAvailability;
   inCloud: boolean;
   mediaSubtypes: string[];
+  detailsResolved?: boolean;
   pairedAsset?: DeviceMediaComponent;
 };
 
@@ -111,6 +116,7 @@ export type ListDeviceMediaOptions = {
   cursor?: string;
   limit?: number;
   albumId?: string;
+  resolveDetails?: boolean;
 };
 
 export type DeviceMediaPage = {
@@ -143,6 +149,7 @@ export type DeviceMediaComponentHashResult = {
 
 export type DeviceMediaItemHashResult = {
   itemId: string;
+  item: DeviceMediaItem;
   complete: boolean;
   availability: DeviceMediaAvailability;
   componentResults: DeviceMediaComponentHashResult[];
@@ -474,6 +481,7 @@ function toComponent(asset: DeviceMediaAsset, role: DeviceMediaComponentRole): D
     availability: asset.availability,
     inCloud: asset.inCloud,
     mediaSubtypes: [...asset.mediaSubtypes],
+    detailsResolved: asset.detailsResolved,
     role,
   };
 }
@@ -612,6 +620,17 @@ export function groupDeviceMediaAssets(assets: DeviceMediaAsset[]): DeviceMediaI
   }
 
   return items;
+}
+
+export function appendDeviceMediaItems(current: DeviceMediaItem[], next: DeviceMediaItem[]): DeviceMediaItem[] {
+  if (next.length === 0) return current;
+  const knownIds = new Set(current.map((item) => item.id));
+  const additions = next.filter((item) => {
+    if (knownIds.has(item.id)) return false;
+    knownIds.add(item.id);
+    return true;
+  });
+  return additions.length > 0 ? [...current, ...additions] : current;
 }
 
 export function buildDeviceMediaHashCacheKey(
@@ -794,13 +813,19 @@ function inspectLocalFile(
   }
 }
 
-async function normalizeDeviceMediaAsset(asset: LibraryAsset): Promise<DeviceMediaAsset> {
-  const { getAssetInfoAsync } = await loadDeviceMediaLibrary();
-  let info: Awaited<ReturnType<DeviceMediaLibrary['getAssetInfoAsync']>> | null = null;
-  try {
-    info = await getAssetInfoAsync(asset.id, { shouldDownloadFromNetwork: false });
-  } catch {
-    info = null;
+async function normalizeDeviceMediaAsset(
+  asset: LibraryAsset,
+  resolveDetails = true,
+  providedInfo?: LibraryAssetInfo
+): Promise<DeviceMediaAsset> {
+  let info: LibraryAssetInfo | null = providedInfo ?? null;
+  if (resolveDetails && !info && Platform.OS === 'ios') {
+    try {
+      const { getAssetInfoAsync } = await loadDeviceMediaLibrary();
+      info = await getAssetInfoAsync(asset.id, { shouldDownloadFromNetwork: false });
+    } catch {
+      info = null;
+    }
   }
 
   const platform = getDevicePlatform();
@@ -823,7 +848,10 @@ async function normalizeDeviceMediaAsset(asset: LibraryAsset): Promise<DeviceMed
     },
   ];
   const identity = `${platform}:${asset.id}`;
-  const localInfo = inspectLocalFile(uri, inCloud && !isLocalUri(uri ?? ''));
+  const localInfo =
+    info || !uri
+      ? inspectLocalFile(uri, inCloud && !isLocalUri(uri ?? ''))
+      : { size: null, availability: 'available' as const };
 
   const normalized: DeviceMediaAsset = {
     identity,
@@ -839,6 +867,7 @@ async function normalizeDeviceMediaAsset(asset: LibraryAsset): Promise<DeviceMed
     availability: localInfo.availability,
     inCloud,
     mediaSubtypes,
+    detailsResolved: Platform.OS !== 'ios' || Boolean(info),
   };
 
   const isLivePhoto = mediaSubtypes.includes('livePhoto');
@@ -850,6 +879,7 @@ async function normalizeDeviceMediaAsset(asset: LibraryAsset): Promise<DeviceMed
   let pairedInfo: Awaited<ReturnType<DeviceMediaLibrary['getAssetInfoAsync']>> | null = null;
   if (pairedVideoAsset) {
     try {
+      const { getAssetInfoAsync } = await loadDeviceMediaLibrary();
       pairedInfo = await getAssetInfoAsync(pairedVideoAsset.id, { shouldDownloadFromNetwork: false });
     } catch {
       pairedInfo = null;
@@ -870,9 +900,10 @@ async function normalizeDeviceMediaAsset(asset: LibraryAsset): Promise<DeviceMed
       creationTime: pairedVideoAsset?.creationTime ?? creationTime,
       modificationTime: pairedVideoAsset?.modificationTime ?? modificationTime,
       sourceAlbums: [...sourceAlbums],
-      availability: 'unresolvable',
+      availability: info ? 'unresolvable' : 'available',
       inCloud: false,
       mediaSubtypes: [],
+      detailsResolved: Platform.OS !== 'ios' || Boolean(info),
     };
     return normalized;
   }
@@ -900,6 +931,7 @@ async function normalizeDeviceMediaAsset(asset: LibraryAsset): Promise<DeviceMed
     availability: pairedLocalInfo.availability,
     inCloud: pairedInCloud,
     mediaSubtypes: [],
+    detailsResolved: Boolean(pairedInfo),
   };
 
   return normalized;
@@ -929,7 +961,7 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
       ...(cursor ? { after: cursor } : {}),
       ...(options.albumId?.trim() ? { album: options.albumId.trim() } : {}),
       mediaType: [MediaType.photo, MediaType.video, MediaType.unknown],
-      sortBy: [[SortBy.modificationTime, false]],
+      sortBy: [[SortBy.creationTime, false]],
     });
     const normalizedAssets: DeviceMediaAsset[] = [];
     for (let index = 0; index < page.assets.length; index += ASSET_NORMALIZATION_CONCURRENCY) {
@@ -937,7 +969,7 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
         ...(await Promise.all(
           page.assets
             .slice(index, index + ASSET_NORMALIZATION_CONCURRENCY)
-            .map((asset) => normalizeDeviceMediaAsset(asset))
+            .map((asset) => normalizeDeviceMediaAsset(asset, options.resolveDetails !== false))
         ))
       );
     }
@@ -963,6 +995,39 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
       error: 'enumeration-failed',
     };
   }
+}
+
+export async function resolveDeviceMediaItemDetails(item: DeviceMediaItem): Promise<DeviceMediaItem> {
+  const unresolved = item.components.some(
+    (component) => component.platform === 'ios' && component.detailsResolved === false
+  );
+  if (!unresolved) return item;
+
+  const { getAssetInfoAsync } = await loadDeviceMediaLibrary();
+  const assetIds = [
+    ...new Set(
+      item.components.map((component) => component.platformAssetId).filter((id) => !id.includes(':live-photo-video'))
+    ),
+  ];
+  const resolvedAssets = (
+    await Promise.all(
+      assetIds.map(async (assetId) => {
+        try {
+          const info = await getAssetInfoAsync(assetId, { shouldDownloadFromNetwork: false });
+          return normalizeDeviceMediaAsset(info, true, info);
+        } catch (error) {
+          console.warn('Failed to resolve device media details', error);
+          return null;
+        }
+      })
+    )
+  ).filter((asset): asset is DeviceMediaAsset => asset !== null);
+  if (resolvedAssets.length !== assetIds.length) return item;
+
+  const resolvedItem = groupDeviceMediaAssets(resolvedAssets).find(
+    (candidate) => candidate.platformAssetId === item.platformAssetId
+  );
+  return resolvedItem ? { ...resolvedItem, id: item.id } : item;
 }
 
 async function hashAssetWithCache(
@@ -1175,21 +1240,41 @@ export async function hashDeviceMediaAsset(asset: DeviceMediaAsset): Promise<Dev
   return hashed.result;
 }
 
-export async function hashDeviceMediaItem(item: DeviceMediaItem): Promise<DeviceMediaItemHashResult> {
+export async function hashDeviceMediaItems(items: DeviceMediaItem[]): Promise<DeviceMediaItemHashResult[]> {
   let cache = await loadDeviceMediaHashCache();
   let cacheChanged = false;
-  const componentResults: DeviceMediaComponentHashResult[] = [];
+  const results: DeviceMediaItemHashResult[] = [];
 
-  for (const component of item.components) {
-    const hashed = await hashAssetWithCache(component, cache);
-    if (hashed.cache !== cache) {
-      cacheChanged = true;
-      cache = hashed.cache;
+  for (const item of items) {
+    const resolvedItem = await resolveDeviceMediaItemDetails(item);
+    const componentResults: DeviceMediaComponentHashResult[] = [];
+    for (const component of resolvedItem.components) {
+      const hashed = await hashAssetWithCache(component, cache);
+      if (hashed.cache !== cache) {
+        cacheChanged = true;
+        cache = hashed.cache;
+      }
+      componentResults.push({
+        componentId: component.identity,
+        role: component.role,
+        result: hashed.result,
+      });
     }
-    componentResults.push({
-      componentId: component.identity,
-      role: component.role,
-      result: hashed.result,
+
+    const componentAssets = resolvedItem.components.map((component) => ({
+      ...component,
+      pairedAsset: undefined,
+    }));
+    results.push({
+      itemId: resolvedItem.id,
+      item: resolvedItem,
+      complete:
+        componentResults.length > 0 &&
+        componentResults.every(
+          (componentResult) => componentResult.result.status === 'hashed' || componentResult.result.status === 'cached'
+        ),
+      availability: worstAvailability(componentAssets),
+      componentResults,
     });
   }
 
@@ -1197,21 +1282,11 @@ export async function hashDeviceMediaItem(item: DeviceMediaItem): Promise<Device
     saveDeviceMediaHashCache(cache);
   }
 
-  const componentAssets = item.components.map((component) => ({
-    ...component,
-    pairedAsset: undefined,
-  }));
-  const availability = worstAvailability(componentAssets);
-  const complete =
-    componentResults.length > 0 &&
-    componentResults.every(
-      (componentResult) => componentResult.result.status === 'hashed' || componentResult.result.status === 'cached'
-    );
+  return results;
+}
 
-  return {
-    itemId: item.id,
-    complete,
-    availability,
-    componentResults,
-  };
+export async function hashDeviceMediaItem(item: DeviceMediaItem): Promise<DeviceMediaItemHashResult> {
+  const [result] = await hashDeviceMediaItems([item]);
+  if (!result) throw new Error('Device media hash result missing');
+  return result;
 }

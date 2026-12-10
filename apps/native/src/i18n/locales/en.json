@@ -530,6 +530,9 @@
         "progress": "Upload progress for {{name}}",
         "cancel": "Cancel uploading {{name}}",
         "retry": "Retry uploading {{name}}",
+        "previous": "Previous page",
+        "next": "Next page",
+        "page": "Page {{current}} of {{total}}",
         "notInTargetAlbum": "Backed up, but not added to the target album.",
         "status": {
           "queued": "Waiting",
@@ -1108,8 +1111,15 @@
       "actions": {
         "settings": "Settings",
         "syncNow": "Sync now",
+        "viewQueue": "View queue",
         "cancelRun": "Cancel run",
         "addAlbum": "Add sync album"
+      },
+      "queue": {
+        "title": "Background sync uploads",
+        "progress": "{{completed}} of {{total}} complete · {{progress}}%",
+        "empty": "There are no background sync uploads to show.",
+        "cancelRun": "Cancel current run"
       },
       "settings": {
         "title": "Sync settings",
@@ -1176,7 +1186,11 @@
       "allow": "Allow photo access",
       "limited": "Only selected photos are visible. You can change that selection without uploading anything.",
       "manage": "Manage selected photos",
-      "denied": "Photo access is off. Open device settings to allow it."
+      "denied": "Photo access is off. Open device settings to allow it.",
+      "modal": {
+        "title": "Photo access is needed",
+        "description": "Allow access to photos and videos in device settings to show the phone library in SpaceSilo. Nothing is uploaded just by turning this on."
+      }
     },
     "server": "Backup destination",
     "openSettings": "Open settings",

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   cancelDeviceMediaUploadItem,
   isDeviceMediaUploadTerminal,
+  partitionDeviceMediaUploadItems,
+  prioritizeDeviceMediaUploadQueue,
   restoreDeviceMediaUploadQueue,
 } from '../src/utils/device-media-upload-state';
 
@@ -36,5 +38,29 @@ describe('device media upload queue state', () => {
     expect(canceled).toMatchObject({ status: 'canceled', error: undefined });
     expect(isDeviceMediaUploadTerminal(canceled.status)).toBe(true);
     expect(isDeviceMediaUploadTerminal('failed')).toBe(false);
+  });
+
+  it('keeps automatic sync work out of the manual upload queue', () => {
+    const manual = { id: 'manual' };
+    const automatic = { id: 'automatic', automatic: { runId: 'run' } };
+    expect(partitionDeviceMediaUploadItems([manual, automatic])).toEqual({
+      manual: [manual],
+      automatic: [automatic],
+    });
+  });
+
+  it('keeps the current sync work at the front of a bounded queue view', () => {
+    const items = [
+      { id: 'done', status: 'uploaded' as const },
+      { id: 'next', status: 'queued' as const },
+      { id: 'failed', status: 'failed' as const },
+      { id: 'current', status: 'uploading' as const },
+    ];
+    expect(prioritizeDeviceMediaUploadQueue(items).map((item) => item.id)).toEqual([
+      'current',
+      'failed',
+      'next',
+      'done',
+    ]);
   });
 });

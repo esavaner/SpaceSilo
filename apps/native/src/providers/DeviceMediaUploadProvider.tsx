@@ -23,6 +23,7 @@ import {
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { createId } from '@/utils/common';
 import { tApiErr } from '@/i18n/translate';
+import { cacheVerifiedDeviceMediaItems } from '@/utils/device-media-status-cache';
 import {
   canRunDeviceMediaUpload,
   cancelDeviceMediaUploadItem,
@@ -268,6 +269,12 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       updateItem(id, { status: 'hashing', progress: 0, error: undefined });
       const hashed = await hashDeviceMediaItem(item.deviceItem);
       if (!hashed.complete) throw new Error(t('deviceMedia.upload.errors.local'));
+      updateItem(id, {
+        deviceItem: hashed.item,
+        size: hashed.item.components.reduce((sum, component) => sum + (component.size ?? 0), 0),
+      });
+      item = itemsRef.current.find((candidate) => candidate.id === id);
+      if (!item) return;
       const installationId = await getDeviceMediaInstallationId();
       const request = await buildStartRequest(item, hashed, installationId);
       updateItem(id, { status: 'checking' });
@@ -657,20 +664,35 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         batch.every(
           (item) => isDeviceMediaUploadTerminal(item.status) || item.status === 'failed' || item.status === 'suspended'
         );
-      if (settled) {
-        batchWaiters.current.get(batchId)?.forEach((resolve) => resolve(batch));
-        batchWaiters.current.delete(batchId);
-      }
       if (
-        notifiedBatches.current.has(batchId) ||
-        batch.some((item) => !isDeviceMediaUploadTerminal(item.status) && item.status !== 'failed') ||
-        batch.every((item) => item.automatic)
+        !settled ||
+        notifiedBatches.current.has(batchId)
       ) {
         return;
       }
       notifiedBatches.current.add(batchId);
-      void queryClient.invalidateQueries({ queryKey: ['gallery'] });
-      void queryClient.invalidateQueries({ queryKey: ['albums'] });
+      const cacheWrite = cacheVerifiedDeviceMediaItems(
+        batch.flatMap((item) =>
+          item.status === 'uploaded' && item.mediaId
+            ? [
+                {
+                  accountId: item.accountId,
+                  item: item.deviceItem,
+                  mediaId: item.mediaId,
+                  serverId: item.serverId,
+                },
+              ]
+            : []
+        )
+      );
+      const resolveWaiters = () => {
+        void queryClient.invalidateQueries({ queryKey: ['gallery'] });
+        void queryClient.invalidateQueries({ queryKey: ['albums'] });
+        batchWaiters.current.get(batchId)?.forEach((resolve) => resolve(batch));
+        batchWaiters.current.delete(batchId);
+      };
+      void cacheWrite.then(resolveWaiters, resolveWaiters);
+      if (batch.every((item) => item.automatic)) return;
       const uploaded = batch.filter((item) => item.status === 'uploaded').length;
       const skipped = batch.filter((item) => item.status === 'skipped').length;
       const failed = batch.filter((item) => item.status === 'failed').length;

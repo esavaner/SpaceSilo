@@ -4,13 +4,14 @@ import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useFileUpload } from '@/providers/FileUploadProvider';
 import { getUploadSummary } from '@/utils/upload-summary';
+import { partitionDeviceMediaUploadItems } from '@/utils/device-media-upload-state';
 
 export const UploadDetailsModal = () => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const files = useFileUpload();
   const device = useDeviceMediaUpload();
-  const deviceItems = device.items.filter((item) => !item.automatic);
+  const deviceItems = partitionDeviceMediaUploadItems(device.items).manual;
   const { completed, progress, total } = getUploadSummary([...files.items, ...deviceItems]);
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
 
