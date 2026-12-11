@@ -55,10 +55,10 @@ const IconSlot = styled.View.attrs({ pointerEvents: 'none' })<{ $left?: boolean 
   ${({ $left }) =>
     $left
       ? css`
-          left: ${theme.spacing[400]};
+          left: ${theme.spacing[300]};
         `
       : css`
-          right: ${theme.spacing[400]};
+          right: ${theme.spacing[300]};
         `}
 
   ${
@@ -73,9 +73,9 @@ const IconSlot = styled.View.attrs({ pointerEvents: 'none' })<{ $left?: boolean 
 const commonInputStyles = css<InputInfoProps>`
   ${theme.text.formPlaceholder}
   width: 100%;
-  padding: 7px ${theme.spacing[400]};
-  padding-right: ${({ $hasIcon }) => ($hasIcon ? `${theme.spacing[1200]}` : `${theme.spacing[400]}`)};
-  padding-left: ${({ $hasIconLeft }) => ($hasIconLeft ? `${theme.spacing[1200]}` : `${theme.spacing[400]}`)};
+  padding: 7px ${theme.spacing[300]};
+  padding-right: ${({ $hasIcon }) => ($hasIcon ? `${theme.spacing[1200]}` : `${theme.spacing[300]}`)};
+  padding-left: ${({ $hasIconLeft }) => ($hasIconLeft ? `${theme.spacing[1200]}` : `${theme.spacing[300]}`)};
   border-radius: ${theme.radius[150]};
   background-color: ${({ $disabled }) => ($disabled ? theme.colors.disabled : theme.colors.surface.weak)};
   border: 1px solid
