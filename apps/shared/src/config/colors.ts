@@ -246,13 +246,13 @@ export const darkColors: ThemeColors = {
     active: baseColors.brown[300],
   },
   success: {
-    default: baseColors.green[700],
+    default: baseColors.green[500],
   },
   info: {
-    default: baseColors.blue[900],
+    default: baseColors.blue[600],
   },
   warning: {
-    default: baseColors.yellow[900],
+    default: baseColors.yellow[500],
   },
   error: {
     default: baseColors.red[500],

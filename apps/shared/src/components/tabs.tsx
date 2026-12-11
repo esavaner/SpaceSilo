@@ -18,18 +18,15 @@ const Container = styled.View`
   padding: ${theme.spacing[100]};
   border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.medium};
+  background-color: ${theme.colors.surface.default};
 `;
 
 const TabButton = styled.Pressable<StyledProps>`
   flex: 1;
-  min-height: 40px;
   align-items: center;
   justify-content: center;
-  padding: ${theme.spacing[200]} ${theme.spacing[300]};
+  padding: ${theme.spacing[100]} ${theme.spacing[300]};
   border-radius: ${theme.radius[150]};
-  background-color: ${({ $disabled, $selected }) =>
-    $disabled ? 'transparent' : $selected ? theme.colors.surface.weak : 'transparent'};
 
   cursor: pointer;
   transition:
@@ -41,7 +38,7 @@ const TabButton = styled.Pressable<StyledProps>`
   }
 
   &:hover:not([aria-disabled='true']) {
-    background-color: ${theme.colors.surface.stronger};
+    background-color: ${theme.colors.surface.darker};
   }
 
   &:focus-visible {
@@ -50,9 +47,9 @@ const TabButton = styled.Pressable<StyledProps>`
   }
 
   ${({ $active, $disabled, $selected }) =>
-    $active && !$disabled
+    ($active || $selected) && !$disabled
       ? css`
-          background-color: ${$selected ? theme.colors.surface.stronger : theme.colors.surface.darker};
+          background-color: ${theme.colors.surface.stronger};
         `
       : ''}
 `;

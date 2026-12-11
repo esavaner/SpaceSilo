@@ -49,8 +49,22 @@ import {
   X,
   type LucideIcon,
 } from 'lucide-react-native';
+import { createElement, forwardRef, type ComponentProps } from 'react';
 
 export type { LucideIcon };
+
+type LucideIconProps = ComponentProps<LucideIcon>;
+
+const filledIcon = (IconComponent: LucideIcon): LucideIcon => {
+  const FilledIcon = forwardRef<unknown, LucideIconProps>(function FilledIcon(props) {
+    return createElement(IconComponent, {
+      ...props,
+      fill: props.fill ?? props.color ?? 'currentColor',
+    });
+  });
+  FilledIcon.displayName = 'FilledIcon';
+  return FilledIcon;
+};
 
 export const Icon = {
   ArrowLeft,
@@ -62,7 +76,7 @@ export const Icon = {
   ChevronUp,
   CircleCheck,
   CircleCheckBig,
-  Cloud,
+  Cloud: filledIcon(Cloud),
   CloudAlert,
   CloudOff,
   CloudUpload,

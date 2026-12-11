@@ -81,15 +81,9 @@ const AttachmentBadge = styled.View`
 
 const SyncBadge = styled.View`
   position: absolute;
-  top: ${theme.spacing[200]};
-  right: ${theme.spacing[200]};
+  top: ${theme.spacing[50]};
+  right: ${theme.spacing[50]};
   z-index: ${theme.zIndex.raised};
-  align-items: center;
-  justify-content: center;
-  width: ${theme.spacing[600]};
-  height: ${theme.spacing[600]};
-  border-radius: ${theme.radius.full};
-  background-color: ${theme.colors.surface.darker};
 `;
 
 const DurationBadge = styled.View`
@@ -465,7 +459,8 @@ const GalleryTile = memo(function GalleryTile({
                 recyclingKey={item.id}
                 contentFit="cover"
                 transition={0}
-                style={{ width: '100%', height: '100%', borderRadius: IMAGE_RADIUS }}
+                // style={{ width: '100%', height: '100%', borderRadius: IMAGE_RADIUS }}
+                style={{ width: '100%', height: '100%' }}
               />
             ) : (
               <EmptyTile>
@@ -495,25 +490,25 @@ const GalleryTile = memo(function GalleryTile({
                 {backupStatusTone === 'healthy' ? (
                   <Icon.Cloud
                     color={colors.success.default}
-                    size={16}
+                    size={18}
                     accessibilityLabel={t('deviceMedia.statuses.on-server')}
                   />
                 ) : backupStatusTone === 'pending' ? (
                   <Icon.CloudUpload
                     color={colors.warning.default}
-                    size={16}
+                    size={18}
                     accessibilityLabel={t('deviceMedia.statuses.checking')}
                   />
                 ) : backupStatusTone === 'disabled' ? (
                   <Icon.CloudOff
                     color={colors.text.inverted}
-                    size={16}
+                    size={18}
                     accessibilityLabel={t('deviceMedia.statuses.unchecked')}
                   />
                 ) : (
                   <Icon.CloudAlert
                     color={colors.error.default}
-                    size={16}
+                    size={18}
                     accessibilityLabel={t(`deviceMedia.statuses.${backupStatus}`)}
                   />
                 )}
@@ -524,7 +519,7 @@ const GalleryTile = memo(function GalleryTile({
               <SyncBadge>
                 <Icon.RefreshCw
                   color={colors.warning.default}
-                  size={16}
+                  size={18}
                   accessibilityLabel={t('deviceMedia.sync.mappedAlbum')}
                 />
               </SyncBadge>
