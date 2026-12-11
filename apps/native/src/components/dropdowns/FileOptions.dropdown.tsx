@@ -1,9 +1,10 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { FileRenameModal } from '../modals/FileRename.modal';
 import { FileRemoveModal } from '../modals/FileRemove.modal';
 import { FileMoveCopyModal } from '../modals/FileMoveCopy.modal';
-import { FileInfoModal } from '../modals/FileInfo.modal';
+import { FileInfoDrawer } from '../drawers/FileInfo.drawer';
 import { Icon, useModal, useThemeColors } from '@repo/shared/native';
 import { ItemActionsDropdown } from './ItemActions.dropdown';
 import { type FileListItem } from '@/hooks/useFileList';
@@ -22,12 +23,13 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
   const { t } = useTranslation();
   const { openModal } = useModal();
   const colors = useThemeColors();
+  const [infoOpen, setInfoOpen] = useState(false);
 
   const items = [
     {
       label: t('dropdown.info'),
       icon: <Icon.Info size={18} color={colors.text.default} />,
-      onPress: () => openModal(<FileInfoModal file={file} />),
+      onPress: () => setInfoOpen(true),
     },
     ...(canEdit
       ? [
@@ -50,5 +52,10 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
       : []),
   ];
 
-  return <OptionsMenu items={items} onOpenChange={onOpenChange} />;
+  return (
+    <>
+      <OptionsMenu items={items} onOpenChange={onOpenChange} />
+      <FileInfoDrawer open={infoOpen} file={file} onClose={() => setInfoOpen(false)} />
+    </>
+  );
 };

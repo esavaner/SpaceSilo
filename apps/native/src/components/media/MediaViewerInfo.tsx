@@ -13,7 +13,6 @@ const Panel = styled.View`
   width: 100%;
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
-  background-color: ${theme.colors.surface.default};
 `;
 
 const PanelHeader = styled.View`
@@ -47,10 +46,9 @@ const Details = styled.View`
 `;
 
 const Detail = styled.View`
-  gap: ${theme.spacing[100]};
   padding-bottom: ${theme.spacing[300]};
   border-bottom-width: ${theme.borderWeight[25]};
-  border-bottom-color: ${theme.colors.neutral.base};
+  border-bottom-color: ${theme.colors.surface.darker};
 `;
 
 type MediaViewerInfoProps = {
@@ -65,8 +63,8 @@ type DetailRowProps = {
 
 const DetailRow = ({ label, value }: DetailRowProps) => (
   <Detail>
-    <Text.S color={theme.colors.text.secondary}>{label}</Text.S>
-    <Text selectable>{value}</Text>
+    <Text.S color={theme.colors.text.assistive}>{label}</Text.S>
+    <Text.L selectable>{value}</Text.L>
   </Detail>
 );
 

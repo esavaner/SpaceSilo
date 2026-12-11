@@ -20,6 +20,8 @@ const Content = styled.View`
 const Panel = styled.View`
   flex: 1;
   background-color: ${theme.colors.surface.default};
+  border-left: 1px solid ${theme.colors.surface.darker};
+  border-right: 1px solid ${theme.colors.surface.darker};
 `;
 
 type Side = 'left' | 'right';
