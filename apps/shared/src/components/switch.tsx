@@ -71,7 +71,7 @@ const Thumb = styled.View<StyledProps>`
   width: 18px;
   height: 18px;
   border-radius: ${theme.radius.full};
-  background-color: ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.text.inverted)};
+  background-color: ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.text.light)};
 
   transition: left 0.15s ease;
 `;

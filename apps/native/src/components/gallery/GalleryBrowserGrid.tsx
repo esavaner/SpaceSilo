@@ -21,8 +21,10 @@ import { type DeviceMediaItem } from '@/lib/device-media-library';
 import { getGalleryRowWindow } from '@/utils/gallery-window';
 import { getDeviceMediaGalleryStatusTone } from '@/utils/device-media-status';
 
+const IMAGE_RADIUS = theme.radius[100];
+
 const TileCell = styled.View`
-  padding: ${theme.spacing[50]};
+  padding: 0.5px;
 `;
 
 const TileFrame = styled.View`
@@ -40,16 +42,12 @@ const ServerBadgeOverlay = styled.View`
 const Tile = styled.Pressable<{ $album: boolean; $selected: boolean; $focused: boolean }>`
   overflow: hidden;
   aspect-ratio: 1;
-  border-radius: ${theme.radius[100]};
+  border-radius: ${IMAGE_RADIUS};
   background-color: ${theme.colors.surface.medium};
-  border-width: ${({ $album, $selected, $focused }) =>
-    $selected || $focused ? theme.borderWeight[50] : $album ? theme.borderWeight[25] : '0px'};
-  border-color: ${({ $album, $selected, $focused }) =>
-    $selected || $focused
-      ? theme.colors.primary.default
-      : $album
-        ? theme.colors.neutral.base
-        : theme.colors.primary.default};
+  border-width: ${theme.borderWeight[50]};
+  padding: ${({ $selected }) => ($selected ? theme.spacing[400] : '0px')};
+  border-color: ${({ $album, $selected }) =>
+    $selected ? theme.colors.primary.default : $album ? theme.colors.neutral.base : 'transparent'};
 `;
 
 const EmptyTile = styled.View`
@@ -113,24 +111,16 @@ const SelectionButton = styled.Pressable<{ $selected: boolean; $visible: boolean
   align-items: center;
   justify-content: center;
   border-radius: ${theme.radius.full};
-  border-width: ${theme.borderWeight[25]};
+  border-width: 2px;
   opacity: ${({ $visible }) => ($visible ? 1 : 0)};
-  background-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.surface.darker)};
-  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.text.inverted)};
+  background-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : 'rgba(0, 0, 0, 0.40)')};
+  border-color: ${theme.colors.primary.default};
   ${
     Platform.OS === 'web' &&
     css`
       transition: opacity 150ms;
     `
   }
-`;
-
-const SelectionCircle = styled.View`
-  width: ${theme.spacing[300]};
-  height: ${theme.spacing[300]};
-  border-radius: ${theme.radius.full};
-  border-width: ${theme.borderWeight[25]};
-  border-color: ${theme.colors.neutral.base};
 `;
 
 const AlbumCaption = styled.View`
@@ -147,15 +137,6 @@ const AlbumName = styled.View`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[200]};
-`;
-
-const SelectedBadge = styled.View`
-  position: absolute;
-  bottom: ${theme.spacing[200]};
-  right: ${theme.spacing[200]};
-  border-radius: ${theme.radius.full};
-  padding: ${theme.spacing[100]} ${theme.spacing[200]};
-  background-color: ${theme.colors.primary.default};
 `;
 
 const Groups = styled.View`
@@ -484,7 +465,7 @@ const GalleryTile = memo(function GalleryTile({
                 recyclingKey={item.id}
                 contentFit="cover"
                 transition={0}
-                style={{ width: '100%', height: '100%' }}
+                style={{ width: '100%', height: '100%', borderRadius: IMAGE_RADIUS }}
               />
             ) : (
               <EmptyTile>
@@ -573,12 +554,6 @@ const GalleryTile = memo(function GalleryTile({
                 </Text.Caption>
               </AlbumCaption>
             ) : null}
-
-            {isSelected ? (
-              <SelectedBadge>
-                <Text.Caption color={theme.colors.text.inverted}>{t('gallery.selected')}</Text.Caption>
-              </SelectedBadge>
-            ) : null}
           </Tile>
 
           {isSelectable && (isSelected || isSelectionMode || supportsHoverSelection) ? (
@@ -600,7 +575,7 @@ const GalleryTile = memo(function GalleryTile({
                 onToggleItemSelection(item);
               }}
             >
-              {isSelected ? <Icon.Check color={colors.text.inverted} size={16} aria-hidden /> : <SelectionCircle />}
+              {isSelected ? <Icon.Check color={colors.text.inverted} size={24} aria-hidden /> : null}
             </SelectionButton>
           ) : null}
         </TileFrame>
