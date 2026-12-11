@@ -5,11 +5,11 @@ import { type ServerQueryError } from '@/hooks/useServerQueries';
 import { isServerDisabledError } from '@/api/_client';
 
 const Banner = styled.View`
+  width: 100%;
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
-  margin-bottom: ${theme.spacing[200]};
   border-radius: ${theme.radius[200]};
   border: ${theme.borderWeight[25]} solid ${theme.colors.error.default};
   background-color: ${theme.colors.error.default};

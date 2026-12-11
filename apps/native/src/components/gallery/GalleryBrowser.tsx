@@ -39,7 +39,6 @@ import {
 import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr } from '@/i18n/translate';
-import { ServerErrors } from '@/components/ServerErrors';
 import {
   getFileMimeType,
   type AlbumResponse,
@@ -286,7 +285,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const syncActiveRef = useRef(syncProfile.activeRunId !== null);
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
   const [mixedTargetCount, setMixedTargetCount] = useState(GALLERY_PAGE_SIZE);
-  const [viewMode, setViewMode] = useState<GalleryViewMode>('photos-only');
+  const [viewMode, setViewMode] = useState<GalleryViewMode>('photos-and-albums');
   const [albumPath, setAlbumPath] = useState<AlbumPathEntry[]>([]);
   const [selectedPhotoIndex, setSelectedPhotoIndex] = useState<number | null>(null);
   const [selectedItemMap, setSelectedItemMap] = useState<Record<string, GalleryItem>>({});
@@ -407,8 +406,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     { label: t('gallery.groupBy.none'), value: 'none' },
   ];
   const galleryViewModeOptions: LabelledOption<GalleryViewMode>[] = [
-    { label: t('gallery.viewModes.photosOnly'), value: 'photos-only' },
     { label: t('gallery.viewModes.photosAndAlbums'), value: 'photos-and-albums' },
+    { label: t('gallery.viewModes.photosOnly'), value: 'photos-only' },
     { label: t('gallery.viewModes.albumsOnly'), value: 'albums-only' },
     { label: t('gallery.viewModes.photosNotInAlbumsOnly'), value: 'photos-not-in-albums-only' },
   ];
@@ -1529,6 +1528,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       onUpload={handleUploadButtonPress}
       onRestoreAll={() => void handleAllTrashAction('restore-all')}
       onDeleteAll={() => void handleAllTrashAction('delete-all')}
+      serverErrors={serverErrors}
     />
   );
 
@@ -1649,8 +1649,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           ) : null}
         </DeviceMediaControls>
       ) : null}
-
-      <ServerErrors errors={serverErrors} />
 
       {galleryPending || (isTrashMode && isLoadingTrashedAlbums) ? (
         <Text color={theme.colors.text.secondary}>{t('gallery.loading')}</Text>

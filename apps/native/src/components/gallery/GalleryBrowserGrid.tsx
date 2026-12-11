@@ -451,7 +451,7 @@ const GalleryTile = memo(function GalleryTile({
           ) : (
             <EmptyTile>
               {isEmptyBox ? (
-                <Icon.FileText color={colors.text.secondary} size={36} aria-hidden />
+                <Icon.FileText color={colors.text.default} size={36} aria-hidden />
               ) : item.type === 'album' ? (
                 <Icon.Folder color={colors.text.default} size={36} aria-hidden />
               ) : null}
@@ -513,19 +513,19 @@ const GalleryTile = memo(function GalleryTile({
 
           {item.type === 'photo' && item.duration !== undefined ? (
             <DurationBadge>
-              <Text.Caption color={theme.colors.text.inverted}>{formatDuration(item.duration)}</Text.Caption>
+              <Text.Caption color={theme.colors.text.default}>{formatDuration(item.duration)}</Text.Caption>
             </DurationBadge>
           ) : null}
 
           {item.type === 'album' ? (
             <AlbumCaption>
               <AlbumName>
-                <Icon.Folder color={colors.text.inverted} size={16} aria-hidden />
-                <Text color={theme.colors.text.inverted} style={{ flex: 1 }}>
+                <Icon.Folder color={colors.text.default} size={16} aria-hidden />
+                <Text color={theme.colors.text.default} style={{ flex: 1 }}>
                   {item.name}
                 </Text>
               </AlbumName>
-              <Text.Caption color={theme.colors.text.inverted}>
+              <Text.Caption color={theme.colors.text.default}>
                 {[
                   item.subalbumCount ? `${item.subalbumCount} ${t('common.nouns.albums')}` : '',
                   item.photoCount ? `${item.photoCount} ${t('common.nouns.photos')}` : '',

@@ -33,7 +33,7 @@ const Header = styled.View`
   flex-wrap: wrap;
   min-width: 0;
   gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[300]};
+  padding: ${theme.spacing[200]};
 `;
 
 export const BaseLayoutHeaderActions = styled.View`

@@ -8,6 +8,8 @@ import {
 } from '@/components/dropdowns/PageOptions.dropdown';
 import { Search } from '@/components/search';
 import { BaseLayoutHeaderActions } from '@/components/base-layout';
+import { ServerErrors } from '@/components/ServerErrors';
+import { type ServerQueryError } from '@/hooks/useServerQueries';
 import { Button, DropdownOption, Icon, Switch, Text, theme, useThemeColors } from '@repo/shared/native';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -62,6 +64,7 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   showDeviceMedia?: boolean;
   onShowDeviceMediaChange?: (show: boolean) => void;
   selectionControls?: ReactNode;
+  serverErrors: ServerQueryError[];
   onCreateAlbum: () => void;
   onRenameAlbum: () => void;
   onMoveAlbum: () => void;
@@ -169,6 +172,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   showDeviceMedia = false,
   onShowDeviceMediaChange,
   selectionControls,
+  serverErrors,
   onCreateAlbum,
   onRenameAlbum,
   onMoveAlbum,
@@ -313,6 +317,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
           <Breadcrumb items={breadcrumbItems} />
         </BreadcrumbField>
       ) : null}
+      <ServerErrors errors={serverErrors} />
     </>
   );
 }
