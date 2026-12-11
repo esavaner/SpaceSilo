@@ -38,7 +38,7 @@ const ModalCard = styled.View<StyledProps>`
   flex-shrink: 1;
   max-height: 100%;
   background-color: ${theme.colors.surface.weak};
-  border-radius: ${theme.radius[600]};
+  border-radius: ${theme.radius[300]};
   overflow: hidden;
 
   ${
@@ -52,7 +52,7 @@ const ModalCard = styled.View<StyledProps>`
     $drawer
       ? css`
           width: 100%;
-          border-radius: ${theme.radius[800]} ${theme.radius[800]} 0 0;
+          border-radius: ${theme.radius[600]} ${theme.radius[600]} 0 0;
         `
       : css`
           width: auto;
