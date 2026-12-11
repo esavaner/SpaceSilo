@@ -22,14 +22,7 @@ import { getGalleryRowWindow } from '@/utils/gallery-window';
 import { getDeviceMediaGalleryStatusTone } from '@/utils/device-media-status';
 
 const IMAGE_RADIUS = theme.radius[100];
-
-const TileCell = styled.View`
-  padding: 0.5px;
-`;
-
-const TileFrame = styled.View`
-  position: relative;
-`;
+const SPACING = '1px';
 
 const ServerBadgeOverlay = styled.View`
   position: absolute;
@@ -39,15 +32,20 @@ const ServerBadgeOverlay = styled.View`
   align-items: center;
 `;
 
-const Tile = styled.Pressable<{ $album: boolean; $selected: boolean; $focused: boolean }>`
+const TileFrame = styled.View`
+  position: relative;
+`;
+
+const Tile = styled.Pressable<{ $album: boolean; $selected: boolean }>`
   overflow: hidden;
   aspect-ratio: 1;
   border-radius: ${IMAGE_RADIUS};
   background-color: ${theme.colors.surface.medium};
-  border-width: ${theme.borderWeight[50]};
+  border-width: ${({ $album, $selected }) => ($selected || $album ? '3px' : '0px')};
+  margin: ${SPACING};
   padding: ${({ $selected }) => ($selected ? theme.spacing[400] : '0px')};
   border-color: ${({ $album, $selected }) =>
-    $selected ? theme.colors.primary.default : $album ? theme.colors.neutral.base : 'transparent'};
+    $selected ? theme.colors.primary.default : $album ? theme.colors.neutral.base : theme.colors.surface.weak};
 `;
 
 const EmptyTile = styled.View`
@@ -134,11 +132,10 @@ const AlbumName = styled.View`
 `;
 
 const Groups = styled.View`
-  gap: ${theme.spacing[600]};
+  gap: ${theme.spacing[400]};
 `;
 
 const GroupHeading = styled.View`
-  margin-bottom: ${theme.spacing[300]};
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[300]};
@@ -153,7 +150,6 @@ const GroupDivider = styled.View`
 const Grid = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
-  margin: 0 -${theme.spacing[100]};
 `;
 
 type HydratedGalleryBase = GalleryImageResponse & {
@@ -319,7 +315,6 @@ const GalleryTile = memo(function GalleryTile({
       : null;
   const supportsHoverSelection = useSupportsHoverSelection();
   const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const backupStatus = isDevicePhoto ? item.status : item.type === 'photo' ? item.deviceStatus : undefined;
@@ -333,7 +328,7 @@ const GalleryTile = memo(function GalleryTile({
 
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const tileCellRef = useRef<View>(null);
+  const tileRef = useRef<View>(null);
   const itemRef = useRef(item);
   const suppressPressRef = useRef(false);
   const authorization = item.type === 'device-photo' ? undefined : item.headers?.Authorization;
@@ -358,7 +353,7 @@ const GalleryTile = memo(function GalleryTile({
   );
 
   const measureTile = useCallback(() => {
-    const tile = tileCellRef.current;
+    const tile = tileRef.current;
     const root = rootRef.current;
 
     if (!tile || !root) {
@@ -420,162 +415,152 @@ const GalleryTile = memo(function GalleryTile({
       : t('gallery.a11y.selectPhoto');
 
   return (
-    <TileCell
-      ref={tileCellRef}
-      collapsable={false}
-      onLayout={isSelectable ? measureTile : undefined}
-      style={{ width: `${100 / columnCount}%` as `${number}%` }}
-    >
-      <GestureDetector gesture={selectionGesture} touchAction="pan-y" userSelect="auto">
-        <TileFrame>
-          <Tile
-            $album={item.type === 'album'}
+    <GestureDetector gesture={selectionGesture} touchAction="pan-y" userSelect="auto">
+      <TileFrame style={{ width: `${100 / columnCount}%` as `${number}%` }}>
+        <Tile
+          ref={tileRef}
+          collapsable={false}
+          onLayout={isSelectable ? measureTile : undefined}
+          $album={item.type === 'album'}
+          $selected={isSelected}
+          accessibilityRole="button"
+          accessibilityState={{ selected: isSelected }}
+          focusable
+          hasTVPreferredFocus={Platform.isTV && preferred}
+          onFocus={() => onItemFocus(itemKey)}
+          onHoverIn={() => setHovered(true)}
+          onHoverOut={() => setHovered(false)}
+          onPressIn={() => {
+            suppressPressRef.current = false;
+          }}
+          onPress={handlePress}
+        >
+          {imageSource && !imageFailed ? (
+            <Image
+              source={imageSource}
+              onError={() => setImageFailed(true)}
+              onLoad={() => setImageLoaded(true)}
+              cachePolicy={isDevicePhoto ? 'memory' : 'memory-disk'}
+              allowDownscaling
+              enforceEarlyResizing={isDevicePhoto}
+              recyclingKey={item.id}
+              contentFit="cover"
+              transition={0}
+              style={{ width: '100%', height: '100%' }}
+            />
+          ) : (
+            <EmptyTile>
+              {isEmptyBox ? (
+                <Icon.FileText color={colors.text.secondary} size={36} aria-hidden />
+              ) : item.type === 'album' ? (
+                <Icon.Folder color={colors.text.default} size={36} aria-hidden />
+              ) : null}
+            </EmptyTile>
+          )}
+          {imageSource && !imageFailed && !imageLoaded ? <ImagePlaceholder pointerEvents="none" /> : null}
+
+          {!isDevicePhoto ? (
+            <ServerBadgeOverlay pointerEvents="none">
+              <ServerBadge serverId={item.serverId} label={item.label} />
+            </ServerBadgeOverlay>
+          ) : null}
+
+          {item.type === 'photo' && (item.sidecarCount ?? 0) > 0 ? (
+            <AttachmentBadge>
+              <Icon.Paperclip color={colors.text.inverted} size={14} aria-hidden />
+            </AttachmentBadge>
+          ) : null}
+
+          {backupStatus ? (
+            <SyncBadge>
+              {backupStatusTone === 'healthy' ? (
+                <Icon.Cloud
+                  color={colors.success.default}
+                  size={18}
+                  accessibilityLabel={t('deviceMedia.statuses.on-server')}
+                />
+              ) : backupStatusTone === 'pending' ? (
+                <Icon.CloudUpload
+                  color={colors.warning.default}
+                  size={18}
+                  accessibilityLabel={t('deviceMedia.statuses.checking')}
+                />
+              ) : backupStatusTone === 'disabled' ? (
+                <Icon.CloudOff
+                  color={colors.text.inverted}
+                  size={18}
+                  accessibilityLabel={t('deviceMedia.statuses.unchecked')}
+                />
+              ) : (
+                <Icon.CloudAlert
+                  color={colors.error.default}
+                  size={18}
+                  accessibilityLabel={t(`deviceMedia.statuses.${backupStatus}`)}
+                />
+              )}
+            </SyncBadge>
+          ) : null}
+
+          {item.type === 'album' && item.syncMapped ? (
+            <SyncBadge>
+              <Icon.RefreshCw
+                color={colors.warning.default}
+                size={18}
+                accessibilityLabel={t('deviceMedia.sync.mappedAlbum')}
+              />
+            </SyncBadge>
+          ) : null}
+
+          {item.type === 'photo' && item.duration !== undefined ? (
+            <DurationBadge>
+              <Text.Caption color={theme.colors.text.inverted}>{formatDuration(item.duration)}</Text.Caption>
+            </DurationBadge>
+          ) : null}
+
+          {item.type === 'album' ? (
+            <AlbumCaption>
+              <AlbumName>
+                <Icon.Folder color={colors.text.inverted} size={16} aria-hidden />
+                <Text color={theme.colors.text.inverted} style={{ flex: 1 }}>
+                  {item.name}
+                </Text>
+              </AlbumName>
+              <Text.Caption color={theme.colors.text.inverted}>
+                {[
+                  item.subalbumCount ? `${item.subalbumCount} ${t('common.nouns.albums')}` : '',
+                  item.photoCount ? `${item.photoCount} ${t('common.nouns.photos')}` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' / ') || t('gallery.albumModal.emptyAlbum')}
+              </Text.Caption>
+            </AlbumCaption>
+          ) : null}
+        </Tile>
+
+        {isSelectable && (isSelected || isSelectionMode || supportsHoverSelection) ? (
+          <SelectionButton
             $selected={isSelected}
-            $focused={focused}
+            $visible={isSelected || isSelectionMode || !supportsHoverSelection || hovered}
             accessibilityRole="button"
             accessibilityState={{ selected: isSelected }}
-            focusable
-            hasTVPreferredFocus={Platform.isTV && preferred}
-            onFocus={() => {
-              setFocused(true);
-              onItemFocus(itemKey);
-            }}
-            onBlur={() => setFocused(false)}
-            onHoverIn={() => setHovered(true)}
-            onHoverOut={() => setHovered(false)}
+            accessibilityLabel={selectionAccessibilityLabel}
             onPressIn={() => {
               suppressPressRef.current = false;
             }}
-            onPress={handlePress}
-          >
-            {imageSource && !imageFailed ? (
-              <Image
-                source={imageSource}
-                onError={() => setImageFailed(true)}
-                onLoad={() => setImageLoaded(true)}
-                cachePolicy={isDevicePhoto ? 'memory' : 'memory-disk'}
-                allowDownscaling
-                enforceEarlyResizing={isDevicePhoto}
-                recyclingKey={item.id}
-                contentFit="cover"
-                transition={0}
-                // style={{ width: '100%', height: '100%', borderRadius: IMAGE_RADIUS }}
-                style={{ width: '100%', height: '100%' }}
-              />
-            ) : (
-              <EmptyTile>
-                {isEmptyBox ? (
-                  <Icon.FileText color={colors.text.secondary} size={36} aria-hidden />
-                ) : item.type === 'album' ? (
-                  <Icon.Folder color={colors.text.default} size={36} aria-hidden />
-                ) : null}
-              </EmptyTile>
-            )}
-            {imageSource && !imageFailed && !imageLoaded ? <ImagePlaceholder pointerEvents="none" /> : null}
-
-            {!isDevicePhoto ? (
-              <ServerBadgeOverlay pointerEvents="none">
-                <ServerBadge serverId={item.serverId} label={item.label} />
-              </ServerBadgeOverlay>
-            ) : null}
-
-            {item.type === 'photo' && (item.sidecarCount ?? 0) > 0 ? (
-              <AttachmentBadge>
-                <Icon.Paperclip color={colors.text.inverted} size={14} aria-hidden />
-              </AttachmentBadge>
-            ) : null}
-
-            {backupStatus ? (
-              <SyncBadge>
-                {backupStatusTone === 'healthy' ? (
-                  <Icon.Cloud
-                    color={colors.success.default}
-                    size={18}
-                    accessibilityLabel={t('deviceMedia.statuses.on-server')}
-                  />
-                ) : backupStatusTone === 'pending' ? (
-                  <Icon.CloudUpload
-                    color={colors.warning.default}
-                    size={18}
-                    accessibilityLabel={t('deviceMedia.statuses.checking')}
-                  />
-                ) : backupStatusTone === 'disabled' ? (
-                  <Icon.CloudOff
-                    color={colors.text.inverted}
-                    size={18}
-                    accessibilityLabel={t('deviceMedia.statuses.unchecked')}
-                  />
-                ) : (
-                  <Icon.CloudAlert
-                    color={colors.error.default}
-                    size={18}
-                    accessibilityLabel={t(`deviceMedia.statuses.${backupStatus}`)}
-                  />
-                )}
-              </SyncBadge>
-            ) : null}
-
-            {item.type === 'album' && item.syncMapped ? (
-              <SyncBadge>
-                <Icon.RefreshCw
-                  color={colors.warning.default}
-                  size={18}
-                  accessibilityLabel={t('deviceMedia.sync.mappedAlbum')}
-                />
-              </SyncBadge>
-            ) : null}
-
-            {item.type === 'photo' && item.duration !== undefined ? (
-              <DurationBadge>
-                <Text.Caption color={theme.colors.text.inverted}>{formatDuration(item.duration)}</Text.Caption>
-              </DurationBadge>
-            ) : null}
-
-            {item.type === 'album' ? (
-              <AlbumCaption>
-                <AlbumName>
-                  <Icon.Folder color={colors.text.inverted} size={16} aria-hidden />
-                  <Text color={theme.colors.text.inverted} style={{ flex: 1 }}>
-                    {item.name}
-                  </Text>
-                </AlbumName>
-                <Text.Caption color={theme.colors.text.inverted}>
-                  {[
-                    item.subalbumCount ? `${item.subalbumCount} ${t('common.nouns.albums')}` : '',
-                    item.photoCount ? `${item.photoCount} ${t('common.nouns.photos')}` : '',
-                  ]
-                    .filter(Boolean)
-                    .join(' / ') || t('gallery.albumModal.emptyAlbum')}
-                </Text.Caption>
-              </AlbumCaption>
-            ) : null}
-          </Tile>
-
-          {isSelectable && (isSelected || isSelectionMode || supportsHoverSelection) ? (
-            <SelectionButton
-              $selected={isSelected}
-              $visible={isSelected || isSelectionMode || !supportsHoverSelection || hovered}
-              accessibilityRole="button"
-              accessibilityState={{ selected: isSelected }}
-              accessibilityLabel={selectionAccessibilityLabel}
-              onPressIn={() => {
+            onPress={(event) => {
+              event.stopPropagation();
+              if (suppressPressRef.current) {
                 suppressPressRef.current = false;
-              }}
-              onPress={(event) => {
-                event.stopPropagation();
-                if (suppressPressRef.current) {
-                  suppressPressRef.current = false;
-                  return;
-                }
-                onToggleItemSelection(item);
-              }}
-            >
-              {isSelected ? <Icon.Check color={colors.text.inverted} size={24} aria-hidden /> : null}
-            </SelectionButton>
-          ) : null}
-        </TileFrame>
-      </GestureDetector>
-    </TileCell>
+                return;
+              }
+              onToggleItemSelection(item);
+            }}
+          >
+            {isSelected ? <Icon.Check color={colors.text.inverted} size={24} aria-hidden /> : null}
+          </SelectionButton>
+        ) : null}
+      </TileFrame>
+    </GestureDetector>
   );
 });
 
@@ -982,7 +967,7 @@ export const GalleryGrid = memo(function GalleryGrid({
           >
             {group.label ? (
               <GroupHeading>
-                <Text.H3>{group.label}</Text.H3>
+                <Text weight={700}>{group.label}</Text>
                 <GroupDivider />
               </GroupHeading>
             ) : null}

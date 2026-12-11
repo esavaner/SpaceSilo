@@ -90,13 +90,7 @@ const Tab = ({ item, onBlur, onFocus, onPressIn, onPressOut, onValueChange, sele
     >
       <Text.M
         weight={selected ? 700 : 500}
-        color={
-          item.disabled
-            ? theme.colors.text.disabled
-            : selected
-              ? theme.colors.text.default
-              : theme.colors.text.secondary
-        }
+        color={item.disabled ? theme.colors.text.disabled : theme.colors.text.default}
         center
       >
         {item.label}
