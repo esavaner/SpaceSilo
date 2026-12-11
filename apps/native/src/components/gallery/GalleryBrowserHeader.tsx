@@ -61,6 +61,7 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   showDeviceMediaToggle?: boolean;
   showDeviceMedia?: boolean;
   onShowDeviceMediaChange?: (show: boolean) => void;
+  selectionControls?: ReactNode;
   onCreateAlbum: () => void;
   onRenameAlbum: () => void;
   onMoveAlbum: () => void;
@@ -167,6 +168,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   showDeviceMediaToggle = false,
   showDeviceMedia = false,
   onShowDeviceMediaChange,
+  selectionControls,
   onCreateAlbum,
   onRenameAlbum,
   onMoveAlbum,
@@ -259,6 +261,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
         </PageOptionsDropdown>
       ) : null}
       <BaseLayoutHeaderActions>
+        {selectionControls}
         {isTrashMode && !readOnly ? (
           <>
             <Button

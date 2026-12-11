@@ -145,13 +145,6 @@ const DeviceMediaMessage = styled(Text.S)`
   color: ${theme.colors.text.secondary};
 `;
 
-const Controls = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
 export type GalleryBrowserMode = 'gallery' | 'trash';
 
 type GroupBy = 'day' | 'week' | 'month' | 'year' | 'none';
@@ -1391,6 +1384,90 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     if (viewMode === 'albums-only') setViewMode('photos-only');
   };
 
+  const selectionControls = isSelectionMode ? (
+    <>
+      <Button
+        variant="tertiary"
+        onPress={handleClearSelection}
+        accessibilityLabel={t('gallery.actions.clearSelection')}
+      >
+        <Icon.X size={18} color={colors.text.default} aria-hidden />
+      </Button>
+      <Text.S color={theme.colors.text.secondary}>{t('gallery.selectionCount', { itemCount: selectionCount })}</Text.S>
+
+      {selectedDevicePhotos.length > 0 ? null : isTrashMode ? (
+        <>
+          <Button
+            variant="tertiary"
+            onPress={() => void handleSelectedPhotoAction('restore')}
+            loading={pendingAction === 'restore'}
+            disabled={!canEditSelection || actionPending}
+          >
+            <Icon.Check
+              size={18}
+              color={!canEditSelection || actionPending ? colors.text.disabled : colors.text.default}
+              aria-hidden
+            />
+            {t('gallery.actions.restoreSelected')}
+          </Button>
+          <Button
+            variant="destructive"
+            onPress={() => void handleSelectedPhotoAction('delete-permanently')}
+            loading={pendingAction === 'delete-permanently'}
+            disabled={!canAdminSelection || actionPending}
+          >
+            <Icon.Trash
+              size={18}
+              color={!canAdminSelection || actionPending ? colors.text.disabled : colors.text.inverted}
+              aria-hidden
+            />
+            {t('gallery.actions.deletePermanently')}
+          </Button>
+        </>
+      ) : (
+        <>
+          <Button
+            variant="tertiary"
+            onPress={handleOpenAddToAlbumModal}
+            disabled={!selectedGroup || !canEditSelection || actionPending}
+          >
+            <Icon.Folder
+              size={18}
+              color={!selectedGroup || !canEditSelection || actionPending ? colors.text.disabled : colors.text.default}
+              aria-hidden
+            />
+            {t('gallery.actions.addToAlbum')}
+          </Button>
+          {currentAlbum && selectedPhotos.length > 0 ? (
+            <Button
+              variant="tertiary"
+              onPress={() => void handleSelectedPhotoAction('remove-from-album')}
+              disabled={!canRemoveFromAlbum || actionPending}
+            >
+              <Icon.FolderInput
+                size={18}
+                color={!canRemoveFromAlbum || actionPending ? colors.text.disabled : colors.text.default}
+                aria-hidden
+              />
+              {t('gallery.actions.removeFromAlbum')}
+            </Button>
+          ) : null}
+          <Button variant="destructive" onPress={handleTrashSelected} disabled={!canTrashSelection || actionPending}>
+            <Icon.Trash
+              size={18}
+              color={!canTrashSelection || actionPending ? colors.text.disabled : colors.text.inverted}
+              aria-hidden
+            />
+            {t('gallery.actions.trash')}
+          </Button>
+        </>
+      )}
+      {!isTrashMode && selectedDevicePhotos.length === 0 && (!selectedGroup || !canEditSelection) ? (
+        <Text.S color={theme.colors.text.secondary}>{t('gallery.singleGroupRequired')}</Text.S>
+      ) : null}
+    </>
+  ) : null;
+
   const header = (
     <GalleryBrowserHeader
       isTrashMode={isTrashMode}
@@ -1436,6 +1513,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       showDeviceMediaToggle={!isTv && Platform.OS !== 'web' && !isTrashMode && !currentAlbum}
       showDeviceMedia={showDeviceMedia}
       onShowDeviceMediaChange={handleShowDeviceMediaChange}
+      selectionControls={selectionControls}
       pendingAction={pendingAction}
       serverCount={isTrashMode ? scopedServers.length : galleryServers.length}
       isUploading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
@@ -1465,98 +1543,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       scrollerRef={galleryScrollViewRef}
       noMaxWidth
     >
-      {isSelectionMode ? (
-        <Controls>
-          <Button
-            variant="tertiary"
-            onPress={handleClearSelection}
-            accessibilityLabel={t('gallery.actions.clearSelection')}
-          >
-            <Icon.X size={18} color={colors.text.default} aria-hidden />
-          </Button>
-          <Text.S color={theme.colors.text.secondary}>
-            {t('gallery.selectionCount', { itemCount: selectionCount })}
-          </Text.S>
-
-          {selectedDevicePhotos.length > 0 ? null : isTrashMode ? (
-            <>
-              <Button
-                variant="tertiary"
-                onPress={() => void handleSelectedPhotoAction('restore')}
-                loading={pendingAction === 'restore'}
-                disabled={!canEditSelection || actionPending}
-              >
-                <Icon.Check
-                  size={18}
-                  color={!canEditSelection || actionPending ? colors.text.disabled : colors.text.default}
-                  aria-hidden
-                />
-                {t('gallery.actions.restoreSelected')}
-              </Button>
-              <Button
-                variant="destructive"
-                onPress={() => void handleSelectedPhotoAction('delete-permanently')}
-                loading={pendingAction === 'delete-permanently'}
-                disabled={!canAdminSelection || actionPending}
-              >
-                <Icon.Trash
-                  size={18}
-                  color={!canAdminSelection || actionPending ? colors.text.disabled : colors.text.inverted}
-                  aria-hidden
-                />
-                {t('gallery.actions.deletePermanently')}
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                variant="tertiary"
-                onPress={handleOpenAddToAlbumModal}
-                disabled={!selectedGroup || !canEditSelection || actionPending}
-              >
-                <Icon.Folder
-                  size={18}
-                  color={
-                    !selectedGroup || !canEditSelection || actionPending ? colors.text.disabled : colors.text.default
-                  }
-                  aria-hidden
-                />
-                {t('gallery.actions.addToAlbum')}
-              </Button>
-              {currentAlbum && selectedPhotos.length > 0 ? (
-                <Button
-                  variant="tertiary"
-                  onPress={() => void handleSelectedPhotoAction('remove-from-album')}
-                  disabled={!canRemoveFromAlbum || actionPending}
-                >
-                  <Icon.FolderInput
-                    size={18}
-                    color={!canRemoveFromAlbum || actionPending ? colors.text.disabled : colors.text.default}
-                    aria-hidden
-                  />
-                  {t('gallery.actions.removeFromAlbum')}
-                </Button>
-              ) : null}
-              <Button
-                variant="destructive"
-                onPress={handleTrashSelected}
-                disabled={!canTrashSelection || actionPending}
-              >
-                <Icon.Trash
-                  size={18}
-                  color={!canTrashSelection || actionPending ? colors.text.disabled : colors.text.inverted}
-                  aria-hidden
-                />
-                {t('gallery.actions.trash')}
-              </Button>
-            </>
-          )}
-          {!isTrashMode && selectedDevicePhotos.length === 0 && (!selectedGroup || !canEditSelection) ? (
-            <Text.S color={theme.colors.text.secondary}>{t('gallery.singleGroupRequired')}</Text.S>
-          ) : null}
-        </Controls>
-      ) : null}
-
       {showDeviceItems ? (
         <DeviceMediaControls>
           {deviceMedia.capability === 'expo-go' ? (
