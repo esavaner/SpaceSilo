@@ -123,75 +123,82 @@ export default function FilesPage() {
     </SearchResult>
   ));
 
+  const toggleAllCheckbox = (
+    <Checkbox
+      hitSlop={10}
+      label={t('files.selectAll')}
+      hideLabel
+      checked={hasSelectedAll}
+      disabled={items.length === 0}
+      onValueChange={(checked) => (checked ? handleSelectAll() : handleClearSelection())}
+    />
+  );
+
   return (
     <BaseLayout
       scrollable={false}
       header={
         <>
-          <SearchField>
-            <Search
-              options={searchOptions}
-              value={query}
-              onChangeText={searchFiles}
-              placeholder={t('files.searchPlaceholder')}
-            />
-          </SearchField>
-          <PageOptionsDropdown
-            groupFilter={{
-              options: groupFilterOptions,
-              includedKeys: includedGroupKeys,
-              includeLabel: t('files.filter.included'),
-              emptyLabel: t('files.filter.empty'),
-              onToggleIncluded: (key) => {
-                const group = groups.find((candidate) => `${candidate.serverId}:${candidate.id}` === key);
-                if (group) handleToggleIncludedGroup(group);
-              },
-            }}
-          >
-            {({ close }) => <FileFilterOptions handleSort={handleSort} comparator={comparator} close={close} />}
-          </PageOptionsDropdown>
-          <BaseLayoutHeaderActions>
-            <FileAddDropdown currentPath={currentPath} disabled={servers.length === 0 || hasSelectedItems} />
-          </BaseLayoutHeaderActions>
-          <Controls>
-            <Checkbox
-              hitSlop={10}
-              label={t('files.selectAll')}
-              hideLabel
-              checked={hasSelectedAll}
-              disabled={items.length === 0}
-              onValueChange={(checked) => (checked ? handleSelectAll() : handleClearSelection())}
-            />
-            {hasSelectedItems ? (
-              <>
-                <Text.S color={theme.colors.text.secondary}>
-                  {selectedItems.length} {t('common.nouns.items')}
-                </Text.S>
-                <Button
-                  onPress={() => openModal(<FileMoveCopyModal path={currentPath} selectedItems={selectedItems} />)}
-                  variant="tertiary"
-                  disabled={!canEditSelection}
-                  accessibilityLabel={t('files.moveCopy.title')}
-                >
-                  <Icon.Copy size={18} color={colors.primary.default} />
-                </Button>
-                <Button
-                  onPress={() => openModal(<FileRemoveModal files={selectedItems} />)}
-                  variant="tertiary"
-                  disabled={!canEditSelection}
-                  accessibilityLabel={t('common.actions.remove')}
-                >
-                  <Icon.Trash size={18} color={colors.error.default} />
-                </Button>
-              </>
-            ) : (
-              <Breadcrumb
-                pathItems={currentPath.split(/\/|\\/)}
-                handlePathClick={handlePathClick}
-                homeDirName={t('files.homeDir')}
-              />
-            )}
-          </Controls>
+          {hasSelectedItems ? (
+            <BaseLayoutHeaderActions>
+              {toggleAllCheckbox}
+              <Text.S color={theme.colors.text.secondary}>
+                {selectedItems.length} {t('common.nouns.items')}
+              </Text.S>
+              <Button
+                onPress={() => openModal(<FileMoveCopyModal path={currentPath} selectedItems={selectedItems} />)}
+                variant="tertiary"
+                disabled={!canEditSelection}
+                accessibilityLabel={t('files.moveCopy.title')}
+              >
+                <Icon.Copy size={18} color={colors.primary.default} />
+              </Button>
+              <Button
+                onPress={() => openModal(<FileRemoveModal files={selectedItems} />)}
+                variant="tertiary"
+                disabled={!canEditSelection}
+                accessibilityLabel={t('common.actions.remove')}
+              >
+                <Icon.Trash size={18} color={colors.error.default} />
+              </Button>
+            </BaseLayoutHeaderActions>
+          ) : (
+            <>
+              <SearchField>
+                <Search
+                  options={searchOptions}
+                  value={query}
+                  onChangeText={searchFiles}
+                  placeholder={t('files.searchPlaceholder')}
+                />
+              </SearchField>
+              <PageOptionsDropdown
+                groupFilter={{
+                  options: groupFilterOptions,
+                  includedKeys: includedGroupKeys,
+                  includeLabel: t('files.filter.included'),
+                  emptyLabel: t('files.filter.empty'),
+                  onToggleIncluded: (key) => {
+                    const group = groups.find((candidate) => `${candidate.serverId}:${candidate.id}` === key);
+                    if (group) handleToggleIncludedGroup(group);
+                  },
+                }}
+              >
+                {({ close }) => <FileFilterOptions handleSort={handleSort} comparator={comparator} close={close} />}
+              </PageOptionsDropdown>
+              <BaseLayoutHeaderActions>
+                <FileAddDropdown currentPath={currentPath} disabled={servers.length === 0 || hasSelectedItems} />
+              </BaseLayoutHeaderActions>
+              <Controls>
+                {toggleAllCheckbox}
+                <Breadcrumb
+                  pathItems={currentPath.split(/\/|\\/)}
+                  handlePathClick={handlePathClick}
+                  homeDirName={t('files.homeDir')}
+                />
+              </Controls>
+            </>
+          )}
         </>
       }
     >
