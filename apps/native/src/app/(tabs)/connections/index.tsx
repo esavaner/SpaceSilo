@@ -128,7 +128,7 @@ const ServerHeading = styled.View`
   gap: ${theme.spacing[200]};
 `;
 
-const ServerTitle = styled(Text.H3)`
+const ServerTitle = styled(Text.L)`
   flex: 1;
 `;
 
@@ -143,13 +143,8 @@ const StatusBadge = styled.View<{ $status: ConnectionStatus }>`
         : theme.colors.error.default};
 `;
 
-const StatusLabel = styled(Text.Caption)<{ $status: ConnectionStatus }>`
-  color: ${({ $status }) =>
-    $status === ConnectionStatus.ONLINE
-      ? theme.colors.success.default
-      : $status === ConnectionStatus.SIGNED_OUT
-        ? theme.colors.warning.default
-        : theme.colors.error.default};
+const StatusLabel = styled(Text.S)`
+  color: ${theme.colors.text.light};
 `;
 
 const ServerActions = styled.View`
@@ -335,7 +330,7 @@ export default function ConnectionsPage() {
               <ServerHeading>
                 <ServerTitle>{server.label}</ServerTitle>
                 <StatusBadge $status={connectionStatus}>
-                  <StatusLabel $status={connectionStatus}>{t(`connections.status.${connectionStatus}`)}</StatusLabel>
+                  <StatusLabel>{t(`connections.status.${connectionStatus}`)}</StatusLabel>
                 </StatusBadge>
               </ServerHeading>
               <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
