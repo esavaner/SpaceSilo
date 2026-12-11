@@ -136,7 +136,7 @@ export const PageOptionsDropdown = ({ children, disabled, groupFilter, label }: 
       }}
       trigger={(props) => (
         <Button {...props} variant="tertiary">
-          <Icon.EllipsisVertical size={20} color={colors.text.default} aria-hidden />
+          <Icon.Filter size={20} color={colors.text.default} aria-hidden />
         </Button>
       )}
     >

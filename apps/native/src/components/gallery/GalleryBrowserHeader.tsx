@@ -1,4 +1,4 @@
-import { type BreadcrumbItem } from '@/components/breadcrumb';
+import { Breadcrumb, type BreadcrumbItem } from '@/components/breadcrumb';
 import {
   PageOptionsDropdown,
   type PageOptionsGroupFilter,
@@ -8,7 +8,7 @@ import {
 } from '@/components/dropdowns/PageOptions.dropdown';
 import { Search } from '@/components/search';
 import { BaseLayoutHeaderActions } from '@/components/base-layout';
-import { Button, DropdownOption, Icon, Switch, Text, useThemeColors } from '@repo/shared/native';
+import { Button, DropdownOption, Icon, Switch, Text, theme, useThemeColors } from '@repo/shared/native';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -16,6 +16,11 @@ import styled from 'styled-components/native';
 const SearchField = styled.View`
   flex: 1;
   min-width: 200px;
+`;
+
+const BreadcrumbField = styled.View`
+  width: 100%;
+  margin-top: ${theme.spacing[100]};
 `;
 
 type LabelledOption<T extends string> = {
@@ -28,6 +33,7 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   readOnly?: boolean;
   title: string;
   breadcrumbItems: BreadcrumbItem[];
+  showBreadcrumb: boolean;
   albumSearch?: {
     value: string;
     options: ReactNode[];
@@ -138,6 +144,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   isTrashMode,
   readOnly = false,
   breadcrumbItems,
+  showBreadcrumb,
   albumSearch,
   viewModeOptions,
   viewMode,
@@ -185,6 +192,72 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
           />
         </SearchField>
       ) : null}
+      {!isTrashMode ? (
+        <PageOptionsDropdown groupFilter={groupFilter}>
+          {({ close, closeAndRun }) => (
+            <>
+              <OptionSection
+                label={t('gallery.viewModes.label')}
+                options={viewModeOptions}
+                value={viewMode}
+                onChange={onViewModeChange}
+                close={close}
+              />
+              <PageOptionsSeparator />
+              <OptionSection
+                label={t('gallery.groupBy.label')}
+                options={groupByOptions}
+                value={groupBy}
+                onChange={onGroupByChange}
+                close={close}
+              />
+              {showDeviceMediaToggle && !readOnly ? (
+                <>
+                  <PageOptionsSeparator />
+                  <PageOptionsSection>
+                    <Switch
+                      label={t('deviceMedia.toggle')}
+                      checked={showDeviceMedia}
+                      onValueChange={(show) => closeAndRun(() => onShowDeviceMediaChange?.(show))}
+                    />
+                  </PageOptionsSection>
+                </>
+              ) : null}
+
+              {breadcrumbItems.length > 0 && !readOnly ? (
+                <>
+                  <PageOptionsSeparator />
+                  <PageOptionsSection>
+                    <PageOptionsLabel>{t('gallery.menu.albumActions')}</PageOptionsLabel>
+                    <ActionOption
+                      label={t('gallery.actions.renameAlbum')}
+                      icon={<Icon.Pencil size={18} color={colors.text.default} aria-hidden />}
+                      onPress={onRenameAlbum}
+                      close={closeAndRun}
+                      disabled={!canEditAlbum}
+                    />
+                    <ActionOption
+                      label={t('gallery.actions.moveAlbum')}
+                      icon={<Icon.FolderInput size={18} color={colors.text.default} aria-hidden />}
+                      onPress={onMoveAlbum}
+                      close={closeAndRun}
+                      disabled={!canEditAlbum}
+                    />
+                    <ActionOption
+                      label={t('gallery.actions.deleteAlbum')}
+                      icon={<Icon.Trash size={18} color={colors.error.default} aria-hidden />}
+                      onPress={onDeleteAlbum}
+                      close={closeAndRun}
+                      disabled={!canDeleteAlbum}
+                      destructive
+                    />
+                  </PageOptionsSection>
+                </>
+              ) : null}
+            </>
+          )}
+        </PageOptionsDropdown>
+      ) : null}
       <BaseLayoutHeaderActions>
         {isTrashMode && !readOnly ? (
           <>
@@ -231,74 +304,12 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
             </Button>
           </>
         ) : null}
-
-        {!isTrashMode ? (
-          <PageOptionsDropdown groupFilter={groupFilter}>
-            {({ close, closeAndRun }) => (
-              <>
-                <OptionSection
-                  label={t('gallery.viewModes.label')}
-                  options={viewModeOptions}
-                  value={viewMode}
-                  onChange={onViewModeChange}
-                  close={close}
-                />
-                <PageOptionsSeparator />
-                <OptionSection
-                  label={t('gallery.groupBy.label')}
-                  options={groupByOptions}
-                  value={groupBy}
-                  onChange={onGroupByChange}
-                  close={close}
-                />
-                {showDeviceMediaToggle && !readOnly ? (
-                  <>
-                    <PageOptionsSeparator />
-                    <PageOptionsSection>
-                      <Switch
-                        label={t('deviceMedia.toggle')}
-                        checked={showDeviceMedia}
-                        onValueChange={(show) => closeAndRun(() => onShowDeviceMediaChange?.(show))}
-                      />
-                    </PageOptionsSection>
-                  </>
-                ) : null}
-
-                {breadcrumbItems.length > 0 && !readOnly ? (
-                  <>
-                    <PageOptionsSeparator />
-                    <PageOptionsSection>
-                      <PageOptionsLabel>{t('gallery.menu.albumActions')}</PageOptionsLabel>
-                      <ActionOption
-                        label={t('gallery.actions.renameAlbum')}
-                        icon={<Icon.Pencil size={18} color={colors.text.default} aria-hidden />}
-                        onPress={onRenameAlbum}
-                        close={closeAndRun}
-                        disabled={!canEditAlbum}
-                      />
-                      <ActionOption
-                        label={t('gallery.actions.moveAlbum')}
-                        icon={<Icon.FolderInput size={18} color={colors.text.default} aria-hidden />}
-                        onPress={onMoveAlbum}
-                        close={closeAndRun}
-                        disabled={!canEditAlbum}
-                      />
-                      <ActionOption
-                        label={t('gallery.actions.deleteAlbum')}
-                        icon={<Icon.Trash size={18} color={colors.error.default} aria-hidden />}
-                        onPress={onDeleteAlbum}
-                        close={closeAndRun}
-                        disabled={!canDeleteAlbum}
-                        destructive
-                      />
-                    </PageOptionsSection>
-                  </>
-                ) : null}
-              </>
-            )}
-          </PageOptionsDropdown>
-        ) : null}
       </BaseLayoutHeaderActions>
+      {showBreadcrumb && breadcrumbItems.length > 0 ? (
+        <BreadcrumbField>
+          <Breadcrumb items={breadcrumbItems} />
+        </BreadcrumbField>
+      ) : null}
     </>
   );
 }

@@ -77,14 +77,14 @@ export default function GroupsPage() {
               leftIcon={<Icon.Search color={colors.text.secondary} size={16} aria-hidden />}
             />
           </SearchField>
+          <PageOptionsDropdown>
+            {({ close }) => <GroupFilterOptions value={filter} onChange={setFilter} close={close} />}
+          </PageOptionsDropdown>
           <BaseLayoutHeaderActions>
             <Button onPress={() => openModal(<GroupFormModal />)}>
               <Icon.Plus color={colors.text.inverted} size={18} aria-hidden />
               {t('groups.actions.create')}
             </Button>
-            <PageOptionsDropdown>
-              {({ close }) => <GroupFilterOptions value={filter} onChange={setFilter} close={close} />}
-            </PageOptionsDropdown>
           </BaseLayoutHeaderActions>
         </>
       }

@@ -180,26 +180,26 @@ export default function NotesPage() {
               hideLabel
             />
           </SearchField>
+          <PageOptionsDropdown
+            groupFilter={{
+              options: groupFilterOptions,
+              includedKeys: includedGroupKeys,
+              includeLabel: t('notes.groupFilter.include'),
+              emptyLabel: t('notes.groupFilter.empty'),
+              onToggleIncluded: (key) => {
+                const group = groupLookup.get(key);
+
+                if (group) {
+                  handleToggleIncludedGroup(group);
+                }
+              },
+            }}
+          />
           <BaseLayoutHeaderActions>
             <Button onPress={openCreateModal}>
               <Icon.Plus size={18} color={colors.text.inverted} />
               <Text.S color={colors.text.inverted}>{t('notes.actions.create')}</Text.S>
             </Button>
-            <PageOptionsDropdown
-              groupFilter={{
-                options: groupFilterOptions,
-                includedKeys: includedGroupKeys,
-                includeLabel: t('notes.groupFilter.include'),
-                emptyLabel: t('notes.groupFilter.empty'),
-                onToggleIncluded: (key) => {
-                  const group = groupLookup.get(key);
-
-                  if (group) {
-                    handleToggleIncludedGroup(group);
-                  }
-                },
-              }}
-            />
           </BaseLayoutHeaderActions>
         </>
       }

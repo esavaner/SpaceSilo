@@ -1,5 +1,4 @@
 import { BaseLayout } from '@/components/base-layout';
-import { Breadcrumb } from '@/components/breadcrumb';
 import { GalleryBrowserHeader } from '@/components/gallery/GalleryBrowserHeader';
 import {
   GalleryGrid,
@@ -1398,6 +1397,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       readOnly={isTv}
       title={isTrashMode ? t('navigation.trash') : currentAlbum ? currentAlbum.name : t('navigation.gallery')}
       breadcrumbItems={albumBreadcrumbItems}
+      showBreadcrumb={!isTrashMode && !isSelectionMode}
       albumSearch={
         isTrashMode
           ? undefined
@@ -1465,17 +1465,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       scrollerRef={galleryScrollViewRef}
       noMaxWidth
     >
-      {!isTrashMode && !isSelectionMode && albumBreadcrumbItems.length > 0 ? (
-        <Controls>
-          <Breadcrumb items={albumBreadcrumbItems} />
-        </Controls>
-      ) : null}
-
       {isSelectionMode ? (
         <Controls>
           <Button
             variant="tertiary"
-            size="small"
             onPress={handleClearSelection}
             accessibilityLabel={t('gallery.actions.clearSelection')}
           >
@@ -1488,8 +1481,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           {selectedDevicePhotos.length > 0 ? null : isTrashMode ? (
             <>
               <Button
-                variant="secondary"
-                size="small"
+                variant="tertiary"
                 onPress={() => void handleSelectedPhotoAction('restore')}
                 loading={pendingAction === 'restore'}
                 disabled={!canEditSelection || actionPending}
@@ -1503,7 +1495,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               </Button>
               <Button
                 variant="destructive"
-                size="small"
                 onPress={() => void handleSelectedPhotoAction('delete-permanently')}
                 loading={pendingAction === 'delete-permanently'}
                 disabled={!canAdminSelection || actionPending}
@@ -1519,8 +1510,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           ) : (
             <>
               <Button
-                variant="secondary"
-                size="small"
+                variant="tertiary"
                 onPress={handleOpenAddToAlbumModal}
                 disabled={!selectedGroup || !canEditSelection || actionPending}
               >
@@ -1535,8 +1525,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               </Button>
               {currentAlbum && selectedPhotos.length > 0 ? (
                 <Button
-                  variant="secondary"
-                  size="small"
+                  variant="tertiary"
                   onPress={() => void handleSelectedPhotoAction('remove-from-album')}
                   disabled={!canRemoveFromAlbum || actionPending}
                 >
@@ -1550,7 +1539,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               ) : null}
               <Button
                 variant="destructive"
-                size="small"
                 onPress={handleTrashSelected}
                 disabled={!canTrashSelection || actionPending}
               >
