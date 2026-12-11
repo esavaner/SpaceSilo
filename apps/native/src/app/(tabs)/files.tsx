@@ -141,6 +141,9 @@ export default function FilesPage() {
         <>
           {hasSelectedItems ? (
             <BaseLayoutHeaderActions>
+              <Button variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('files.clearSelection')}>
+                <Icon.X size={18} color={colors.text.default} aria-hidden />
+              </Button>
               {toggleAllCheckbox}
               <Text.S color={theme.colors.text.secondary}>
                 {selectedItems.length} {t('common.nouns.items')}
@@ -152,14 +155,16 @@ export default function FilesPage() {
                 accessibilityLabel={t('files.moveCopy.title')}
               >
                 <Icon.Copy size={18} color={colors.primary.default} />
+                {t('files.moveCopy.title')}
               </Button>
               <Button
                 onPress={() => openModal(<FileRemoveModal files={selectedItems} />)}
-                variant="tertiary"
+                variant="destructive"
                 disabled={!canEditSelection}
                 accessibilityLabel={t('common.actions.remove')}
               >
-                <Icon.Trash size={18} color={colors.error.default} />
+                <Icon.Trash size={18} aria-hidden />
+                {t('common.actions.remove')}
               </Button>
             </BaseLayoutHeaderActions>
           ) : (

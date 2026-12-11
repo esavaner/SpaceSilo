@@ -1417,7 +1417,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           >
             <Icon.Trash
               size={18}
-              color={!canAdminSelection || actionPending ? colors.text.disabled : colors.text.inverted}
+              color={!canAdminSelection || actionPending ? colors.text.disabled : colors.text.default}
               aria-hidden
             />
             {t('gallery.actions.deletePermanently')}
@@ -1454,7 +1454,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           <Button variant="destructive" onPress={handleTrashSelected} disabled={!canTrashSelection || actionPending}>
             <Icon.Trash
               size={18}
-              color={!canTrashSelection || actionPending ? colors.text.disabled : colors.text.inverted}
+              color={!canTrashSelection || actionPending ? colors.text.disabled : colors.text.default}
               aria-hidden
             />
             {t('gallery.actions.trash')}
@@ -1589,7 +1589,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
                 <DeviceMediaRow>
                   <DeviceMediaMessage>{t('deviceMedia.permission.limited')}</DeviceMediaMessage>
                   <Button
-                    size="small"
                     variant="secondary"
                     onPress={() => void deviceMedia.changeLimitedSelection()}
                     loading={deviceMedia.loading}
@@ -1711,7 +1710,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
                 </TrashAlbumDetails>
                 <Button
                   variant="secondary"
-                  size="small"
                   onPress={() => handleRestoreAlbum(album)}
                   loading={isRestoring}
                   disabled={isRestoringAlbum || !server || !group || !canEditGroup(group)}
