@@ -50,17 +50,20 @@ import {
   type LucideIcon,
 } from 'lucide-react-native';
 import { createElement, forwardRef, type ComponentProps } from 'react';
+import type Svg from 'react-native-svg';
 
 export type { LucideIcon };
 
 type LucideIconProps = ComponentProps<LucideIcon>;
 
 const filledIcon = (IconComponent: LucideIcon): LucideIcon => {
-  const FilledIcon = forwardRef<unknown, LucideIconProps>(function FilledIcon(props) {
-    return createElement(IconComponent, {
+  const FilledIcon = forwardRef<Svg, LucideIconProps>(function FilledIcon(props, ref) {
+    const iconProps = {
       ...props,
+      ref,
       fill: props.fill ?? props.color ?? 'currentColor',
-    });
+    };
+    return createElement(IconComponent, iconProps);
   });
   FilledIcon.displayName = 'FilledIcon';
   return FilledIcon;
