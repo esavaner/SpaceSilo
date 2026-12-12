@@ -151,7 +151,7 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
           focusable
         >
           <Icon.X color={colors.text.secondary} size={18} aria-hidden />
-          <MenuLabel>{t('common.actions.close')}</MenuLabel>
+          <MenuLabel>{t('close')}</MenuLabel>
         </MenuItem>
       )}
       <ScrollView>

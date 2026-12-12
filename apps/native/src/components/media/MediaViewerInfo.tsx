@@ -225,7 +225,7 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
   return (
     <Panel>
       <PanelHeader>
-        <Text.H3>{source.kind === 'file' ? t('files.infoModal.title') : t('gallery.info.title')}</Text.H3>
+        <Text.H3>{source.kind === 'file' ? t('files.infoModal.title') : t('details')}</Text.H3>
         <Button variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('viewer.close')}>
           <Icon.X size={18} aria-hidden />
         </Button>

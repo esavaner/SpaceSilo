@@ -16,7 +16,7 @@ export const UploadDetailsModal = () => {
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('uploads.details.title')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('uploads.details.title')}>
       <ModalTitle>{t('uploads.details.title')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>
         {t('uploads.summary.progress', { completed, total, progress })}
@@ -58,7 +58,7 @@ export const UploadDetailsModal = () => {
           </Button>
         ) : null}
         <Button variant={hasActiveUploads ? 'secondary' : 'primary'} onPress={closeModal}>
-          {t('common.actions.close')}
+          {t('close')}
         </Button>
       </ModalButtons>
     </Modal>

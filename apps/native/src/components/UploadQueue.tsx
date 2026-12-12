@@ -160,7 +160,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
                       accessibilityLabel={t('uploads.queue.cancel', { name: item.name })}
                       onPress={() => props.onCancel(item.id)}
                     >
-                      {t('common.actions.cancel')}
+                      {t('cancel')}
                     </Button>
                   )}
                   {item.canRetry && (
@@ -171,7 +171,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
                       accessibilityLabel={t('uploads.queue.retry', { name: item.name })}
                       onPress={() => props.onRetry(item.id)}
                     >
-                      {t('common.actions.retry')}
+                      {t('retry')}
                     </Button>
                   )}
                 </ItemActions>

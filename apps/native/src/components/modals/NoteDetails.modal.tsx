@@ -105,7 +105,7 @@ export const NoteDetailsModal = ({
   };
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={title}>
+    <Modal closeLabel={t('close')} accessibilityLabel={title}>
       <ModalTitle>{title}</ModalTitle>
       <Text.S color={colors.text.secondary}>
         {t('notes.details.sharedVia', { group: groupName, server: serverLabel })}
@@ -135,12 +135,12 @@ export const NoteDetailsModal = ({
               onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}
             >
               <Icon.Pencil size={18} color={colors.primary.default} />
-              {t('common.actions.edit')}
+              {t('edit')}
             </Button>
           ) : null}
           {canDelete ? (
             <Button variant="destructive" onPress={() => openModal(<NoteDeleteModal note={currentNote} />)}>
-              {t('common.actions.remove')}
+              {t('remove')}
             </Button>
           ) : null}
         </ModalButtons>

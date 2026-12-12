@@ -101,7 +101,7 @@ const SubalbumActionField = ({
       <Select
         label={t('gallery.albumModal.subalbumAction')}
         placeholder={t('gallery.albumModal.selectSubalbumAction')}
-        closeLabel={t('common.actions.close')}
+        closeLabel={t('close')}
         value={value}
         disabled={disabled}
         options={[
@@ -391,7 +391,7 @@ export const GalleryCreateAlbumModal = ({
 
   return (
     <Modal
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       accessibilityLabel={createAlbumCopy.title}
       disableClickOutside={isPending}
     >
@@ -403,7 +403,7 @@ export const GalleryCreateAlbumModal = ({
           <Select
             label={t('common.labels.belongsTo')}
             placeholder={t('gallery.albumModal.selectGroup')}
-            closeLabel={t('common.actions.close')}
+            closeLabel={t('close')}
             options={selectableGroups.map((group) => ({
               value: getGroupKey(group),
               label: getGroupLabel(group),
@@ -452,7 +452,7 @@ export const GalleryCreateAlbumModal = ({
 
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button onPress={() => createAlbum()} loading={isPending} disabled={submitDisabled}>
           {parentAlbum ? t('gallery.albumModal.createSubalbum') : t('gallery.albumModal.createAlbum')}
@@ -536,7 +536,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
     : isLoadingAlbums || Boolean(albumsError) || selectedParentId === currentParentId;
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={title} disableClickOutside={isPending}>
+    <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={isPending}>
       <ModalTitle>{title}</ModalTitle>
       <SecondaryText>{description}</SecondaryText>
 
@@ -581,7 +581,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
 
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button onPress={() => updateAlbum()} loading={isPending} disabled={submitDisabled}>
           {isRename ? t('gallery.albumModal.renameAlbum') : t('gallery.albumModal.moveAlbum')}
@@ -690,7 +690,7 @@ export const GalleryAddToAlbumModal = ({
 
   return (
     <Modal
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       accessibilityLabel={t('gallery.albumModal.addToAlbumTitle')}
       disableClickOutside={isPending}
     >
@@ -722,7 +722,7 @@ export const GalleryAddToAlbumModal = ({
 
       <Actions>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.close')}
+          {t('close')}
         </Button>
       </Actions>
     </Modal>
@@ -850,7 +850,7 @@ export const GalleryTrashSelectionModal = ({
 
   return (
     <Modal
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       accessibilityLabel={t('gallery.albumModal.trashSelectionTitle')}
       disableClickOutside={isPending}
     >
@@ -869,7 +869,7 @@ export const GalleryTrashSelectionModal = ({
       )}
       <Actions>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button
           variant="destructive"
@@ -918,7 +918,7 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
 
   return (
     <Modal
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       accessibilityLabel={t('gallery.albumModal.deleteTitle')}
       disableClickOutside={isPending}
     >
@@ -927,7 +927,7 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
       <SubalbumActionField value={childAction} disabled={isPending} onChange={setChildAction} />
       <Actions>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button
           variant="destructive"

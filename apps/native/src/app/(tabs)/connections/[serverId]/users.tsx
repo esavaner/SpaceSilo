@@ -135,7 +135,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
 
   return (
     <Modal
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       accessibilityLabel={t('connections.details.users.create.title')}
       disableClickOutside={isPending}
     >
@@ -196,21 +196,21 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
               value={field.value}
               options={roleOptions}
               onValueChange={(value) => field.onChange(value as ManagedRole)}
-              closeLabel={t('common.actions.close')}
+              closeLabel={t('close')}
             />
           )}
         />
       )}
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button
           onPress={handleSubmit((values) => create(values))}
           loading={isPending}
           disabled={isPending || !!passwordError}
         >
-          {t('common.actions.create')}
+          {t('create')}
         </Button>
       </ModalButtons>
     </Modal>
@@ -245,7 +245,7 @@ const DeleteUserModal = ({
 
   return (
     <Modal
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       accessibilityLabel={t('connections.details.users.delete.title')}
       disableClickOutside={isPending}
     >
@@ -257,7 +257,7 @@ const DeleteUserModal = ({
           value={personalGroupAction}
           options={actionOptions}
           onValueChange={(value) => setPersonalGroupAction(value as PersonalGroupDeleteAction)}
-          closeLabel={t('common.actions.close')}
+          closeLabel={t('close')}
         />
         <Text.S color={theme.colors.text.secondary}>
           {t(
@@ -269,7 +269,7 @@ const DeleteUserModal = ({
       </DeleteChoices>
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button variant="destructive" onPress={() => remove()} loading={isPending}>
           {t('connections.details.users.delete.action')}
@@ -378,7 +378,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
                             })
                           }
                           disabled={isUpdating}
-                          closeLabel={t('common.actions.close')}
+                          closeLabel={t('close')}
                         />
                       </RoleControl>
                     )}
@@ -396,7 +396,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
                         })
                       }
                     >
-                      {t(isDisabled ? 'common.actions.enable' : 'common.actions.disable')}
+                      {t(isDisabled ? 'enable' : 'disable')}
                     </Button>
                     <Button
                       variant="destructive"
@@ -406,7 +406,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
                         openModal(<DeleteUserModal server={server} user={user} onDeleted={refreshUsers} />)
                       }
                     >
-                      {t('common.actions.remove')}
+                      {t('remove')}
                     </Button>
                   </UserControls>
                 )}

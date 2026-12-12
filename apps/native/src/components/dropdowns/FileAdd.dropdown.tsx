@@ -17,8 +17,8 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
 
   return (
     <DropdownMenu
-      label={t('files.actions.add')}
-      closeLabel={t('common.actions.close')}
+      label={t('add')}
+      closeLabel={t('close')}
       onClose={() => {
         const action = pendingAction.current;
         pendingAction.current = null;
@@ -33,7 +33,7 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
           aria-controls={isOpen ? menuId : undefined}
         >
           <Icon.Plus size={18} />
-          {t('files.actions.add')}
+          {t('add')}
         </Button>
       )}
     >

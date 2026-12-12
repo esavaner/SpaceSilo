@@ -1,19 +1,5 @@
 {
   "common": {
-    "actions": {
-      "cancel": "Cancel",
-      "close": "Close",
-      "continue": "Continue",
-      "create": "Create",
-      "details": "Details",
-      "disable": "Disable",
-      "edit": "Edit",
-      "enable": "Enable",
-      "remove": "Remove",
-      "retry": "Retry",
-      "save": "Save",
-      "scan": "Scan"
-    },
     "labels": {
       "actions": "Actions",
       "albumName": "Album name",
@@ -120,8 +106,7 @@
       "addCoreNas": "Add Core NAS Connection",
       "chooseOther": "Choose another connection",
       "connectWith": "Connect with {{provider}}",
-      "relogin": "Re-login",
-      "remove": "Remove"
+      "relogin": "Re-login"
     },
     "status": {
       "disabled": "Disabled",
@@ -407,7 +392,6 @@
     "navigationFailed": "Could not load the neighboring files.",
     "size": "Size",
     "type": "Type",
-    "download": "Download",
     "downloaded": "{{name}} downloaded",
     "downloadFailed": "Could not download this file.",
     "openWithAction": "Open with",
@@ -441,7 +425,6 @@
     },
     "renameRequired": "New file name is required",
     "actions": {
-      "add": "Add",
       "file": "File",
       "folder": "Folder"
     },
@@ -454,7 +437,6 @@
       "description": "Choose the server and group where this folder will be created.",
       "selectGroup": "Select a group",
       "noWritableGroups": "No writable group is available on this server.",
-      "submit": "Create",
       "title": "Create folder",
       "validation": {
         "folderRequired": "Folder name is required"
@@ -521,9 +503,6 @@
   "groups": {
     "searchPlaceholder": "Search groups or IDs",
     "emptyFiltered": "No groups match the current filters",
-    "actions": {
-      "create": "Create"
-    },
     "badges": {
       "owned": "Owned"
     },
@@ -563,7 +542,6 @@
       "access": "Access",
       "levels": {
         "admin": "Admin",
-        "edit": "Edit",
         "read": "Read"
       },
       "inviteButton": "Send invitations",
@@ -581,10 +559,6 @@
       "invitedBy": "Invited by {{name}}",
       "access": "Access: {{access}}",
       "server": "Server: {{server}}",
-      "actions": {
-        "accept": "Accept",
-        "decline": "Decline"
-      },
       "toasts": {
         "acceptSuccess": "Invitation accepted",
         "declineSuccess": "Invitation declined"
@@ -674,9 +648,7 @@
       "noAccessibleGroups": "No accessible groups are available for this note.",
       "pinned": "Pin this note",
       "color": "Note color",
-      "clearColor": "Use default color",
-      "save": "Save",
-      "create": "Create"
+      "clearColor": "Use default color"
     },
     "toasts": {
       "createSuccess": "Note created",
@@ -722,8 +694,7 @@
       "restoreAlbum": "Restore album",
       "restoreAll": "Restore all",
       "restoreSelected": "Restore selected",
-      "trash": "Trash",
-      "upload": "Upload"
+      "trash": "Trash"
     },
     "empty": {
       "album": "This album is empty",
@@ -753,7 +724,6 @@
       "photosOnly": "Photos only"
     },
     "info": {
-      "title": "Details",
       "files": "Files",
       "main": "Main",
       "yes": "Yes",
@@ -850,8 +820,7 @@
         "keepName": "Keep both will use",
         "keepBoth": "Keep both",
         "replace": "Replace existing photo",
-        "skip": "Skip this photo",
-        "cancel": "Cancel this upload"
+        "skip": "Skip this photo"
       },
       "noWritableGroups": "No group is available for uploads"
     },
@@ -1031,8 +1000,7 @@
         "saveFailed": "Could not save the sync settings."
       },
       "collisionPolicy": {
-        "rename": "Keep both",
-        "skip": "Skip"
+        "rename": "Keep both"
       },
       "mapping": {
         "title": "Add sync album",
@@ -1125,8 +1093,7 @@
         "noAlbum": "No album",
         "noAlbumDescription": "Store in the personal Gallery without adding album membership.",
         "noPersonalGroup": "No writable personal group is available on this server.",
-        "loadAlbumsFailure": "Could not load albums.",
-        "continue": "Continue"
+        "loadAlbumsFailure": "Could not load albums."
       },
       "collision": {
         "title": "A photo already exists",
@@ -1135,7 +1102,6 @@
         "keepBoth": "Keep both",
         "replace": "Replace existing photo",
         "skip": "Skip this photo",
-        "cancel": "Cancel this upload",
         "backUpAgainTitle": "Back up this photo again?",
         "backUpAgainDescription": "This exact photo was previously trashed or deleted on the server. Uploading it again will explicitly create a new backup.",
         "backUpAgain": "Back up again"
@@ -1166,7 +1132,6 @@
       "schedule": "Schedule",
       "sourceServer": "Source server",
       "destinationServer": "Destination server",
-      "reset": "Reset",
       "saveChanges": "Save changes"
     },
     "media": {
@@ -1284,13 +1249,6 @@
     "size": "Size",
     "title": "Sort by",
     "type": "Type"
-  },
-  "dropdown": {
-    "copy": "Copy",
-    "info": "Info",
-    "move": "Move",
-    "remove": "Remove",
-    "rename": "Rename"
   },
   "api": {
     "server": {
@@ -1423,19 +1381,33 @@
       "selfCredentialsFlowRequired": "Email and password must be changed through account settings"
     }
   },
+  "accept": "Accept",
+  "add": "Add",
   "cancel": "Cancel",
-  "ok": "OK",
+  "close": "Close",
+  "continue": "Continue",
+  "copy": "Copy",
   "create": "Create",
+  "decline": "Decline",
+  "details": "Details",
+  "disable": "Disable",
+  "download": "Download",
+  "edit": "Edit",
+  "enable": "Enable",
+  "info": "Info",
+  "move": "Move",
+  "ok": "OK",
   "remove": "Remove",
   "rename": "Rename",
+  "reset": "Reset",
+  "retry": "Retry",
+  "save": "Save",
+  "scan": "Scan",
+  "skip": "Skip",
+  "upload": "Upload",
   "newName": "New name",
   "createFolder": "Create folder",
   "removeItem": "Remove item(s)",
   "renameItem": "Rename item(s)",
-  "addMembers": "Invite members",
-  "Add": "Add",
-  "Name": "Name",
-  "Gallery": "Gallery",
-  "Files": "Files",
-  "Groups": "Groups"
+  "addMembers": "Invite members"
 }

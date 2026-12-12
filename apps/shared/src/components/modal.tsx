@@ -77,7 +77,7 @@ export type ModalProps = ViewProps & {
   /** With closeOverride: start the exit animation from outside; closeOverride runs when it ends. */
   closing?: boolean;
   onRequestClose?: () => void;
-  /** Pass a translated label, e.g. t('common.actions.close'). */
+  /** Pass a translated label, e.g. t('close'). */
   closeLabel?: string;
   disableClickOutside?: boolean;
 };

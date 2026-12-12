@@ -568,7 +568,7 @@ export default function BackupsPage() {
             {currentEditingBackup ? (
               <Button variant="tertiary" onPress={resetForm} disabled={busyAction !== null}>
                 <Icon.X size={18} />
-                {t('common.actions.cancel')}
+                {t('cancel')}
               </Button>
             ) : null}
           </FormHeader>
@@ -637,7 +637,7 @@ export default function BackupsPage() {
           <FormActions>
             {currentEditingBackup ? (
               <Button variant="secondary" onPress={resetForm} disabled={busyAction !== null}>
-                {t('backups.form.reset')}
+                {t('reset')}
               </Button>
             ) : null}
             <Button

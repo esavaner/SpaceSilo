@@ -56,7 +56,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   const [selectedMembers, setSelectedMembers] = useState<SelectedUser[]>([]);
   const accessOptions = [
     { label: t('groups.membersModal.levels.admin'), value: 'admin' },
-    { label: t('groups.membersModal.levels.edit'), value: 'edit' },
+    { label: t('edit'), value: 'edit' },
     { label: t('groups.membersModal.levels.read'), value: 'read' },
   ] as const satisfies { label: string; value: AccessLevel }[];
 
@@ -94,7 +94,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   }
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('groups.membersModal.title')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('groups.membersModal.title')}>
       <ModalTitle>{t('groups.membersModal.title')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>{t('groups.membersModal.invitationDescription')}</Text.S>
       {selectedMembers.length > 0 && (
@@ -112,7 +112,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
                 <Select
                   label={t('groups.membersModal.access')}
                   hideLabel
-                  closeLabel={t('common.actions.close')}
+                  closeLabel={t('close')}
                   value={member.access}
                   options={accessOptions}
                   disabled={isPending}
@@ -154,7 +154,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
                 ? t('groups.membersModal.noSearchResults')
                 : t('groups.membersModal.searchPlaceholder')
         }
-        closeLabel={t('common.actions.close')}
+        closeLabel={t('close')}
         value=""
         options={options}
         disabled={isPending}
@@ -166,7 +166,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
       />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button onPress={handleSubmit} loading={isPending} disabled={selectedMembers.length === 0 || isPending}>
           {t('groups.membersModal.inviteButton')}

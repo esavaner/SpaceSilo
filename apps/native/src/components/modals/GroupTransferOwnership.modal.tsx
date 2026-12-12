@@ -57,7 +57,7 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
 
   return (
     <Modal
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       accessibilityLabel={t('groups.transferModal.title')}
     >
       <ModalTitle>{t('groups.transferModal.title')}</ModalTitle>
@@ -73,7 +73,7 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
           label={t('groups.transferModal.member')}
           value={selectedUserId}
           options={options}
-          closeLabel={t('common.actions.close')}
+          closeLabel={t('close')}
           disabled={isTransferringOwnership}
           onOptionChange={(option) => setSelectedUserId(option.value)}
           noOptionsLabel={t('groups.transferModal.noMembers')}
@@ -81,7 +81,7 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
       )}
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isTransferringOwnership}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button
           variant="destructive"

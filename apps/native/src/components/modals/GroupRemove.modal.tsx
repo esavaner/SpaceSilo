@@ -17,7 +17,7 @@ export const GroupRemoveModal = ({ group, onRemoved }: GroupRemoveModalProps) =>
     <ConfirmModal
       title={t('groups.details.removeGroup')}
       message={t('groups.removeModal.description')}
-      confirmLabel={t('common.actions.remove')}
+      confirmLabel={t('remove')}
       destructive
       loading={isPending}
       closeOnConfirm={false}

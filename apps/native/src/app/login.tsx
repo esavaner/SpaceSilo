@@ -73,7 +73,7 @@ export default function LoginScreen() {
           <Text.H1>{t('onboarding.connectionError.title')}</Text.H1>
           <Text.M>{t('onboarding.connectionError.description')}</Text.M>
           <Button onPress={retry} loading={isRetrying}>
-            {t('common.actions.retry')}
+            {t('retry')}
           </Button>
         </FullScreenPageContent>
       </FullScreenPage>

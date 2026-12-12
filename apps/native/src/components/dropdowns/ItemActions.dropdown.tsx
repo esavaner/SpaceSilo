@@ -21,7 +21,7 @@ export const ItemActionsDropdown = ({
     <DropdownMenu
       style={style}
       label={label}
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       onClose={() => {
         onOpenChange(false);
         const action = pendingAction.current;

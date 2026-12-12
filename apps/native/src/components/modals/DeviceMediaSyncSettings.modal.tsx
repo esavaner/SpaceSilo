@@ -71,7 +71,7 @@ export const DeviceMediaSyncSettingsModal = () => {
   };
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('deviceMedia.sync.settings.title')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.sync.settings.title')}>
       <ModalTitle>{t('deviceMedia.sync.settings.title')}</ModalTitle>
       <Description>{t('deviceMedia.sync.settings.description')}</Description>
       <Description>{t('deviceMedia.sync.settings.accountChangeWarning')}</Description>
@@ -83,7 +83,7 @@ export const DeviceMediaSyncSettingsModal = () => {
         />
         <Select
           label={t('deviceMedia.sync.settings.interval')}
-          closeLabel={t('common.actions.close')}
+          closeLabel={t('close')}
           value={draftInterval}
           onValueChange={setDraftInterval}
           options={[
@@ -95,12 +95,12 @@ export const DeviceMediaSyncSettingsModal = () => {
         />
         <Select
           label={t('deviceMedia.sync.settings.collisionPolicy')}
-          closeLabel={t('common.actions.close')}
+          closeLabel={t('close')}
           value={draftCollisionPolicy}
           onValueChange={(value) => setDraftCollisionPolicy(value as 'rename' | 'skip')}
           options={[
             { value: 'rename', label: t('deviceMedia.sync.collisionPolicy.rename') },
-            { value: 'skip', label: t('deviceMedia.sync.collisionPolicy.skip') },
+            { value: 'skip', label: t('skip') },
           ]}
         />
         <Switch
@@ -116,10 +116,10 @@ export const DeviceMediaSyncSettingsModal = () => {
       </FieldGroup>
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button onPress={() => void save()} disabled={!canSave || saving} loading={saving}>
-          {t('common.actions.save')}
+          {t('save')}
         </Button>
       </ModalButtons>
     </Modal>

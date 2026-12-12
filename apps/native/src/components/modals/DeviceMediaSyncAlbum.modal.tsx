@@ -62,7 +62,7 @@ export const DeviceMediaSyncAlbumModal = () => {
   };
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('deviceMedia.sync.mapping.title')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.sync.mapping.title')}>
       <ModalTitle>{t('deviceMedia.sync.mapping.title')}</ModalTitle>
       <Description>{t('deviceMedia.sync.mapping.description')}</Description>
       {!destinationBound ? <Description>{t('deviceMedia.sync.mapping.originalAccount')}</Description> : null}
@@ -80,7 +80,7 @@ export const DeviceMediaSyncAlbumModal = () => {
       ) : (
         <Select
           label={t('deviceMedia.sync.mapping.source')}
-          closeLabel={t('common.actions.close')}
+          closeLabel={t('close')}
           value={sourceAlbumId}
           onValueChange={setSourceAlbumId}
           placeholder={loadingAlbums ? t('common.status.loading') : t('deviceMedia.sync.mapping.chooseSource')}
@@ -108,7 +108,7 @@ export const DeviceMediaSyncAlbumModal = () => {
       />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button
           disabled={!destinationBound || !sourceAlbumId || !destination.requestedAlbumId || loadingAlbums}

@@ -190,7 +190,7 @@ export const UploadPickerModal = ({
   };
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t(`${translationPrefix}.title`)}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t(`${translationPrefix}.title`)}>
       <ModalTitle>{t(`${translationPrefix}.title`)}</ModalTitle>
       <Description>{t(`${translationPrefix}.description`)}</Description>
       <UploadDestinationFields
@@ -290,7 +290,7 @@ export const UploadPickerModal = ({
 
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button
           onPress={upload}

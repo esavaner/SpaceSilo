@@ -1119,7 +1119,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         <ConfirmModal
           title={confirmation.title}
           message={confirmation.message}
-          confirmLabel={action === 'delete-permanently' ? t('common.actions.remove') : t('common.actions.continue')}
+          confirmLabel={action === 'delete-permanently' ? t('remove') : t('continue')}
           destructive={action === 'delete-permanently'}
           onConfirm={async () => {
             await handleSelectedPhotoAction(action, true);
@@ -1159,7 +1159,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         <ConfirmModal
           title={config.confirm.title}
           message={config.confirm.message}
-          confirmLabel={t('common.actions.remove')}
+          confirmLabel={t('remove')}
           destructive
           onConfirm={async () => {
             await handleAllTrashAction(action, true);
@@ -1519,7 +1519,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       uploadLabel={
         Platform.OS !== 'web' && selectedDevicePhotos.length > 0
           ? t('deviceMedia.upload.actions.uploadSelected')
-          : t('gallery.actions.upload')
+          : t('upload')
       }
       onCreateAlbum={handleOpenCreateAlbumModal}
       onDeleteAlbum={handleOpenDeleteAlbumModal}
@@ -1601,7 +1601,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               {galleryServers.length > 1 ? (
                 <Select
                   label={t('deviceMedia.server')}
-                  closeLabel={t('common.actions.close')}
+                  closeLabel={t('close')}
                   options={galleryServers.map((server) => ({ label: server.label, value: server.id }))}
                   value={deviceMediaServer?.id ?? ''}
                   onValueChange={setDeviceMediaServerId}
@@ -1676,7 +1676,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
                   {currentAlbum
                     ? t('gallery.actions.newSubalbum')
                     : Platform.OS === 'web'
-                      ? t('gallery.actions.upload')
+                      ? t('upload')
                       : t('gallery.actions.newAlbum')}
                 </Text.S>
               </Button>

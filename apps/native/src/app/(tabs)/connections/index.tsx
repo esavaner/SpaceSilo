@@ -212,7 +212,7 @@ export default function ConnectionsPage() {
       <ConfirmModal
         title={t('connections.messages.removeConfirmTitle')}
         message={t('connections.messages.removeConfirmDescription', { name: serverLabel })}
-        confirmLabel={t('connections.actions.remove')}
+        confirmLabel={t('remove')}
         destructive
         onConfirm={() => onRemoveCoreServer(serverId)}
       />
@@ -335,7 +335,7 @@ export default function ConnectionsPage() {
                       router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })
                     }
                   >
-                    {t(signedOut ? 'connections.actions.relogin' : 'common.actions.details')}
+                    {t(signedOut ? 'connections.actions.relogin' : 'details')}
                   </Button>
                 ) : null}
                 <Button
@@ -343,7 +343,7 @@ export default function ConnectionsPage() {
                   onPress={() => confirmRemoveCoreServer(server.id, server.label)}
                   loading={busyServerId === server.id}
                 >
-                  {t('connections.actions.remove')}
+                  {t('remove')}
                 </Button>
               </ServerActions>
             </ServerCard>

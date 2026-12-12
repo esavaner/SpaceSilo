@@ -125,7 +125,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
           />
           <Actions>
             <Button onPress={handleSubmit((values) => mutate(values))} loading={isSaving} disabled={isPending}>
-              {t('common.actions.save')}
+              {t('save')}
             </Button>
           </Actions>
         </>

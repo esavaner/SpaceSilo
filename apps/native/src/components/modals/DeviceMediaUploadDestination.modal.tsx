@@ -31,7 +31,7 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
   };
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('deviceMedia.upload.destination.title')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.upload.destination.title')}>
       <ModalTitle>{t('deviceMedia.upload.destination.title')}</ModalTitle>
       <Description>{t('deviceMedia.upload.destination.description')}</Description>
       <UploadDestinationFields
@@ -48,13 +48,13 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
 
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button
           onPress={chooseDestination}
           disabled={!destination.selectedServer || !destination.targetGroup || destination.isAlbumsPending}
         >
-          {t('deviceMedia.upload.destination.continue')}
+          {t('continue')}
         </Button>
       </ModalButtons>
     </Modal>

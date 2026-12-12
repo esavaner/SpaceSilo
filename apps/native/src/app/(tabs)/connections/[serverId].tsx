@@ -370,7 +370,7 @@ export default function ConnectionDetailsPage() {
       <ConfirmModal
         title={title}
         message={message}
-        confirmLabel={t('common.actions.continue')}
+        confirmLabel={t('continue')}
         destructive
         onConfirm={() => triggerScan({ mode, reset })}
       />
@@ -712,7 +712,7 @@ export default function ConnectionDetailsPage() {
                 ]}
                 value={selectedScanOption}
                 onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
-                closeLabel={t('common.actions.close')}
+                closeLabel={t('close')}
               />
               <ActionButtons>
                 <Button
@@ -725,7 +725,7 @@ export default function ConnectionDetailsPage() {
                       : undefined
                   }
                 >
-                  {t('common.actions.scan')}
+                  {t('scan')}
                 </Button>
               </ActionButtons>
             </ActionsPanel>

@@ -341,7 +341,7 @@ function ViewerMessage({ title, message, onRetry }: { title: string; message: st
       {onRetry ? (
         <Actions>
           <Button variant="secondary" onPress={onRetry}>
-            {t('common.actions.retry')}
+            {t('retry')}
           </Button>
         </Actions>
       ) : null}
@@ -452,7 +452,7 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
         {!media.local && !Platform.isTV ? (
           <Button onPress={runDownload} loading={pending === 'download'} disabled={Boolean(pending)}>
             <Icon.Download size={18} aria-hidden />
-            {t('viewer.download')}
+            {t('download')}
           </Button>
         ) : null}
         {Platform.OS !== 'web' && !Platform.isTV ? (

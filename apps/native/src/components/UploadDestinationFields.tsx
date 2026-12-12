@@ -42,7 +42,7 @@ export const UploadDestinationFields = ({
       {destination.availableServers.length > 1 ? (
         <Select
           label={t('common.labels.server')}
-          closeLabel={t('common.actions.close')}
+          closeLabel={t('close')}
           options={destination.availableServers.map((server) => ({ value: server.id, label: server.label }))}
           value={destination.selectedServerId}
           onValueChange={destination.selectServer}
@@ -53,7 +53,7 @@ export const UploadDestinationFields = ({
         <Select
           label={t('common.labels.belongsTo')}
           placeholder={groupPlaceholder}
-          closeLabel={t('common.actions.close')}
+          closeLabel={t('close')}
           options={destination.serverGroups.map((group) => ({
             value: getGroupKey(group),
             label: group.personal ? `${group.name} · ${t('common.labels.personal')}` : group.name,

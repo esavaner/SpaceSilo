@@ -126,7 +126,7 @@ export const PageOptionsDropdown = ({ children, disabled, groupFilter, label }: 
   return (
     <Dropdown
       label={menuLabel}
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       disabled={disabled}
       onClose={() => {
         const action = pendingAction.current;

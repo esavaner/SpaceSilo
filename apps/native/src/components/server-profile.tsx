@@ -159,7 +159,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
                   isSaving || (trimmedName === (profile.name ?? '') && color === (profile.color ?? defaultColor))
                 }
               >
-                {t('common.actions.save')}
+                {t('save')}
               </Button>
             </Actions>
           </Section>

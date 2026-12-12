@@ -95,7 +95,7 @@ export const PendingGroupInvites = () => {
                     declineInvite({ inviteId: invite.id, serverId: invite.serverId }, { onSettled: clearActingInvite });
                   }}
                 >
-                  {t('groups.invites.actions.decline')}
+                  {t('decline')}
                 </Button>
                 <Button
                   size="small"
@@ -106,7 +106,7 @@ export const PendingGroupInvites = () => {
                     acceptInvite({ inviteId: invite.id, serverId: invite.serverId }, { onSettled: clearActingInvite });
                   }}
                 >
-                  {t('groups.invites.actions.accept')}
+                  {t('accept')}
                 </Button>
               </InviteActions>
             }

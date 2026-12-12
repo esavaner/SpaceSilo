@@ -26,24 +26,24 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
 
   const items = [
     {
-      label: t('dropdown.info'),
+      label: t('info'),
       icon: <Icon.Info size={18} />,
       onPress: () => setInfoOpen(true),
     },
     ...(canEdit
       ? [
           {
-            label: t('dropdown.rename'),
+            label: t('rename'),
             icon: <Icon.PencilLine size={18} />,
             onPress: () => openModal(<FileRenameModal file={file} />),
           },
           {
-            label: `${t('dropdown.move')} / ${t('dropdown.copy')}`,
+            label: `${t('move')} / ${t('copy')}`,
             icon: <Icon.Copy size={18} />,
             onPress: () => openModal(<FileMoveCopyModal selectedItems={[file]} />),
           },
           {
-            label: t('dropdown.remove'),
+            label: t('remove'),
             icon: <Icon.Trash size={18} />,
             onPress: () => openModal(<FileRemoveModal files={[file]} />),
           },

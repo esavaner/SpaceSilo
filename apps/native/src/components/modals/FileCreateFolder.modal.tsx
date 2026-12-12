@@ -79,13 +79,13 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
   };
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('files.createFolder.title')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('files.createFolder.title')}>
       <ModalTitle>{t('files.createFolder.title')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>{t('files.createFolder.description')}</Text.S>
       {servers.length > 1 ? (
         <Select
           label={t('common.labels.server')}
-          closeLabel={t('common.actions.close')}
+          closeLabel={t('close')}
           options={servers.map((server) => ({ value: server.id, label: server.label }))}
           value={selectedServerId}
           onValueChange={setRequestedServerId}
@@ -95,7 +95,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
         <Select
           label={t('common.labels.belongsTo')}
           placeholder={t('files.createFolder.selectGroup')}
-          closeLabel={t('common.actions.close')}
+          closeLabel={t('close')}
           options={serverGroups.map((group) => ({
             value: getGroupKey(group),
             label: group.personal ? `${group.name} · ${t('common.labels.personal')}` : group.name,
@@ -124,10 +124,10 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
       />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button onPress={handleSubmit(onSubmit)} loading={isPending} disabled={!targetGroup || isGroupsLoading}>
-          {t('files.createFolder.submit')}
+          {t('create')}
         </Button>
       </ModalButtons>
     </Modal>

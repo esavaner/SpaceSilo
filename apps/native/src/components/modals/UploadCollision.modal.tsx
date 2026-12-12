@@ -37,7 +37,7 @@ export const UploadCollisionModal = ({ collision, onResolve }: UploadCollisionMo
 
   return (
     <Modal
-      closeLabel={t(`${translationPrefix}.cancel`)}
+      closeLabel={t('cancel')}
       accessibilityLabel={title}
       disableClickOutside
       onRequestClose={() => onResolve('cancel')}

@@ -20,7 +20,7 @@ export const DeviceMediaSyncQueueModal = () => {
   const { completed, progress, total } = getUploadSummary(items);
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('deviceMedia.sync.queue.title')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.sync.queue.title')}>
       <ModalTitle>{t('deviceMedia.sync.queue.title')}</ModalTitle>
       {items.length > 0 ? (
         <>
@@ -46,7 +46,7 @@ export const DeviceMediaSyncQueueModal = () => {
           </Button>
         ) : null}
         <Button variant={active ? 'secondary' : 'primary'} onPress={closeModal}>
-          {t('common.actions.close')}
+          {t('close')}
         </Button>
       </ModalButtons>
     </Modal>

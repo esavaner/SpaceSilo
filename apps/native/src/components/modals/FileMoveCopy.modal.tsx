@@ -104,7 +104,7 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
   };
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('files.moveCopy.title')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy.title')}>
       <ModalTitle>{t('files.moveCopy.title')}</ModalTitle>
       <ScopeNotice>
         <Icon.Info size={18} color={colors.primary.default} aria-hidden />
@@ -139,7 +139,7 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
       ) : null}
       <ModalButtons>
         <Button onPress={closeModal} variant="secondary" disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button onPress={handleCopy} disabled={isPending || !canEditSelection}>
           {t('files.moveCopy.copyHere')}

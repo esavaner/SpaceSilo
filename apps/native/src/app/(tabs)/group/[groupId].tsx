@@ -87,7 +87,7 @@ const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (valu
   const { t } = useTranslation();
   const accessOptions = [
     { label: t('groups.membersModal.levels.admin'), value: 'admin' },
-    { label: t('groups.membersModal.levels.edit'), value: 'edit' },
+    { label: t('edit'), value: 'edit' },
     { label: t('groups.membersModal.levels.read'), value: 'read' },
   ] as const satisfies { label: string; value: AccessLevel }[];
   const selectedLabel =
@@ -96,7 +96,7 @@ const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (valu
   return (
     <DropdownMenu
       label={t('groups.membersModal.access')}
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       trigger={({ isOpen, toggle, menuId }) => (
         <Button
           variant="secondary"

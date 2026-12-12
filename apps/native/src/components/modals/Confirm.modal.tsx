@@ -53,13 +53,13 @@ export const ConfirmModal = ({
   };
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={title} disableClickOutside={busy}>
+    <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={busy}>
       <ModalTitle>{title}</ModalTitle>
       {message ? <Description>{message}</Description> : null}
       {children}
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={busy}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button
           variant={destructive ? 'destructive' : 'primary'}

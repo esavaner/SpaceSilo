@@ -156,7 +156,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
 
   return (
     <Modal
-      closeLabel={t('common.actions.close')}
+      closeLabel={t('close')}
       accessibilityLabel={isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}
     >
       <ModalTitle>{isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}</ModalTitle>
@@ -176,7 +176,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
         {!isEditing && servers.length > 1 ? (
           <Select
             label={t('common.labels.server')}
-            closeLabel={t('common.actions.close')}
+            closeLabel={t('close')}
             options={servers.map((server) => ({ value: server.id, label: server.label }))}
             value={selectedServerId}
             onValueChange={setRequestedServerId}
@@ -194,7 +194,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
           <Select
             label={t('common.labels.belongsTo')}
             placeholder={t('notes.editor.selectGroup')}
-            closeLabel={t('common.actions.close')}
+            closeLabel={t('close')}
             options={serverGroups.map((group) => ({ value: getGroupKey(group), label: getGroupLabel(group) }))}
             value={selectedGroup ? getGroupKey(selectedGroup) : ''}
             onValueChange={setRequestedGroupKey}
@@ -238,10 +238,10 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
 
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button onPress={handleSubmit} loading={isPending}>
-          {isEditing ? t('notes.editor.save') : t('notes.editor.create')}
+          {isEditing ? t('save') : t('create')}
         </Button>
       </ModalButtons>
     </Modal>

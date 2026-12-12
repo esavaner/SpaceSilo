@@ -32,7 +32,7 @@ export const ServerErrors = ({ errors }: { errors: ServerQueryError[] }) => {
           {t(serverDisabled ? 'common.messages.serverDisabled' : 'common.messages.serverLoadFailed', { server: label })}
         </Message>
         <Button variant="tertiary" size="small" onPress={refetch}>
-          {t('common.actions.retry')}
+          {t('retry')}
         </Button>
       </Banner>
     );

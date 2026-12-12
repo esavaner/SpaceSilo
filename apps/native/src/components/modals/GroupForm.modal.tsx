@@ -42,7 +42,7 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
   });
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={title}>
+    <Modal closeLabel={t('close')} accessibilityLabel={title}>
       <ModalTitle>{title}</ModalTitle>
       <Controller
         control={control}
@@ -93,7 +93,7 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
       />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button
           onPress={handleSubmit((values) => {
@@ -110,7 +110,7 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
           })}
           loading={isPending}
         >
-          {t(group ? 'common.actions.save' : 'common.actions.create')}
+          {t(group ? 'save' : 'create')}
         </Button>
       </ModalButtons>
     </Modal>

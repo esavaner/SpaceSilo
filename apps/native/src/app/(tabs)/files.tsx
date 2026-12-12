@@ -159,10 +159,10 @@ export default function FilesPage() {
                 onPress={() => openModal(<FileRemoveModal files={selectedItems} />)}
                 variant="destructive"
                 disabled={!canEditSelection}
-                accessibilityLabel={t('common.actions.remove')}
+                accessibilityLabel={t('remove')}
               >
                 <Icon.Trash size={18} aria-hidden />
-                {t('common.actions.remove')}
+                {t('remove')}
               </Button>
             </BaseLayoutHeaderActions>
           ) : (

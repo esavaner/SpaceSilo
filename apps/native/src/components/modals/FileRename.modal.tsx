@@ -44,7 +44,7 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
   };
 
   return (
-    <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('renameItem')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('renameItem')}>
       <ModalTitle>{t('renameItem')}</ModalTitle>
       <Controller
         control={control}
@@ -62,7 +62,7 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
       />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('common.actions.cancel')}
+          {t('cancel')}
         </Button>
         <Button onPress={handleSubmit(onSubmit)} loading={isPending} disabled={!canRename}>
           {t('rename')}
