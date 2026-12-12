@@ -4,6 +4,7 @@ import { Platform, View, type ViewProps } from 'react-native';
 import styled from 'styled-components/native';
 import {
   Avatar,
+  Badge,
   Button,
   DropdownMenu,
   DropdownOption,
@@ -66,16 +67,6 @@ const Row = styled.View`
   align-items: center;
   gap: ${theme.spacing[200]};
 `;
-const Chip = styled.View<{ $accent?: boolean }>`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[150]} ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid
-    ${({ $accent }) => ($accent ? theme.colors.primary.default : theme.colors.neutral.base)};
-  border-radius: ${theme.radius.full};
-  background-color: ${({ $accent }) => ($accent ? theme.colors.success.default : theme.colors.surface.default)};
-`;
 const ColorSwatch = styled.View<{ $color: string }>`
   width: 12px;
   height: 12px;
@@ -92,12 +83,6 @@ const MembersHeader = styled.View`
   justify-content: space-between;
   gap: ${theme.spacing[300]};
 `;
-const SummaryChip = ({ label, accent = false }: { label: string; accent?: boolean }) => (
-  <Chip $accent={accent}>
-    <Text.S color={accent ? theme.colors.primary.default : theme.colors.text.secondary}>{label}</Text.S>
-  </Chip>
-);
-
 const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (value: AccessLevel) => void }) => {
   const { t } = useTranslation();
   const accessOptions = [
@@ -269,11 +254,11 @@ export default function SingleGroupPage() {
           <Heading>
             <Row>
               <Text.H2>{group.name}</Text.H2>
-              {isOwner ? <SummaryChip label={t('groups.details.ownedByYou')} accent /> : null}
+              {isOwner ? <Badge variant="success">{t('groups.details.ownedByYou')}</Badge> : null}
               {group.personal ? (
-                <SummaryChip label={t('groups.filters.personal')} />
+                <Badge>{t('groups.filters.personal')}</Badge>
               ) : (
-                <SummaryChip label={t('groups.details.shared')} />
+                <Badge>{t('groups.details.shared')}</Badge>
               )}
             </Row>
 
@@ -282,13 +267,13 @@ export default function SingleGroupPage() {
         </HeaderRow>
 
         <Row>
-          <SummaryChip label={`${group.members.length} ${t('common.nouns.members')}`} />
-          <SummaryChip label={`${group.albumIds?.length ?? 0} ${t('common.nouns.albums')}`} />
-          <SummaryChip label={`${group.photoIds?.length ?? 0} ${t('common.nouns.photos')}`} />
-          <Chip>
+          <Badge>{`${group.members.length} ${t('common.nouns.members')}`}</Badge>
+          <Badge>{`${group.albumIds?.length ?? 0} ${t('common.nouns.albums')}`}</Badge>
+          <Badge>{`${group.photoIds?.length ?? 0} ${t('common.nouns.photos')}`}</Badge>
+          <Badge>
             <ColorSwatch $color={group.color ?? 'transparent'} />
-            <Text.S color={theme.colors.text.secondary}>{t('groups.details.color')}</Text.S>
-          </Chip>
+            <Text.S>{t('groups.details.color')}</Text.S>
+          </Badge>
         </Row>
 
         {canAdminGroup && !group.personal ? (
@@ -368,7 +353,7 @@ export default function SingleGroupPage() {
                   title={
                     <Row>
                       <Text weight={500}>{member.user.name ?? member.user.email}</Text>
-                      {memberIsOwner ? <SummaryChip label={t('groups.details.owner')} accent /> : null}
+                      {memberIsOwner ? <Badge variant="success">{t('groups.details.owner')}</Badge> : null}
                     </Row>
                   }
                   description={member.user.email}
@@ -393,10 +378,9 @@ export default function SingleGroupPage() {
                         </Button>
                       </Row>
                     ) : (
-                      <SummaryChip
-                        label={memberIsOwner ? t('groups.details.fullAccess') : member.access}
-                        accent={memberIsOwner}
-                      />
+                      <Badge variant={memberIsOwner ? 'success' : 'neutral'}>
+                        {memberIsOwner ? t('groups.details.fullAccess') : member.access}
+                      </Badge>
                     )
                   }
                 />

@@ -4,6 +4,7 @@ import { BaseLayout } from '@/components/base-layout';
 import { Fragment, useEffect, useState } from 'react';
 import {
   Avatar,
+  Badge,
   Icon,
   Text,
   Input,
@@ -284,6 +285,25 @@ export default function ComponentsPage() {
             <Icon.Eye size={18} aria-hidden />
             Default icon
           </Button>
+        </Section>
+
+        <Section>
+          <SectionHeader>Badge</SectionHeader>
+          <Row>
+            <Badge>Neutral</Badge>
+            <Badge variant="success">Success</Badge>
+            <Badge variant="warning">Warning</Badge>
+            <Badge variant="error">Error</Badge>
+            <Badge variant="info">Info</Badge>
+          </Row>
+          <Row>
+            <Badge size="sm">Small</Badge>
+            <Badge size="md">Medium</Badge>
+            <Badge size="lg">Large</Badge>
+          </Row>
+          <Badge textColor={baseColors.base.white} backgroundColor="#ef8354">
+            Custom color
+          </Badge>
         </Section>
 
         <Section>
