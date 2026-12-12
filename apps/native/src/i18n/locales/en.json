@@ -1,54 +1,37 @@
 {
   "common": {
     "actions": {
-      "add": "Add",
-      "apply": "Apply",
       "cancel": "Cancel",
       "close": "Close",
-      "connect": "Connect",
       "continue": "Continue",
-      "copy": "Copy",
       "create": "Create",
       "details": "Details",
       "disable": "Disable",
       "edit": "Edit",
       "enable": "Enable",
-      "move": "Move",
-      "ok": "OK",
       "remove": "Remove",
-      "rename": "Rename",
       "retry": "Retry",
       "save": "Save",
-      "scan": "Scan",
-      "select": "Select"
+      "scan": "Scan"
     },
     "labels": {
-      "access": "Access",
       "actions": "Actions",
       "albumName": "Album name",
       "belongsTo": "Belongs to",
       "content": "Content",
-      "createGroup": "Create group",
-      "filterGroups": "Filter groups",
       "folderName": "Folder name",
       "groupId": "Group ID",
       "home": "Home",
-      "inView": "in view",
       "name": "Name",
       "options": "Options",
       "parentAlbum": "Parent album",
-      "password": "Password",
       "personal": "Personal",
       "search": "Search",
       "server": "Server",
-      "sourceServer": "Source server",
-      "destinationServer": "Destination server",
       "title": "Title"
     },
     "status": {
-      "connected": "Connected",
       "disabled": "Disabled",
-      "disconnected": "Disconnected",
       "enabled": "Enabled",
       "loading": "Loading...",
       "never": "Never",
@@ -114,7 +97,6 @@
   },
   "connections": {
     "title": "Connections",
-    "subtitle": "Here you can manage your connections to external services",
     "add": "Add New Connection",
     "existing": "Existing Connections",
     "select": "Select a provider to expand your storage capabilities",
@@ -138,8 +120,6 @@
       "addCoreNas": "Add Core NAS Connection",
       "chooseOther": "Choose another connection",
       "connectWith": "Connect with {{provider}}",
-      "disable": "Disable",
-      "enable": "Enable",
       "relogin": "Re-login",
       "remove": "Remove"
     },
@@ -213,7 +193,6 @@
         "scanItemsFailed": "Scan could not index {{pathCount}} paths",
         "scanSkipped": "Scan skipped {{pathCount}} reserved or unknown storage roots",
         "scanSuccess": "Scanned {{scanned}} images, added {{added}} new",
-        "statsUnavailable": "This server must be enabled and logged in before stats and scanning are available.",
         "statsLoadFailed": "Could not load server stats."
       },
       "stats": {
@@ -295,7 +274,6 @@
         "saved": "Profile updated",
         "saveFailed": "Could not update the profile",
         "loadFailed": "Could not load the profile",
-        "retry": "Retry",
         "password": {
           "title": "Change password",
           "description": "Enter your current password and choose a new one.",
@@ -329,15 +307,10 @@
         "revoked": "Session revoked",
         "revokeFailed": "Could not revoke the session",
         "loadFailed": "Could not load sessions",
-        "retry": "Retry",
         "empty": "No active sessions"
       },
       "users": {
-        "title": "Users",
         "description": "Create and manage the accounts allowed to use this server.",
-        "serverDescription": "Manage accounts on {{server}}.",
-        "manage": "Manage users",
-        "back": "Back to server",
         "accessDenied": "Only a server owner or admin can manage users.",
         "loadFailed": "Could not load users.",
         "empty": "No users found.",
@@ -383,7 +356,6 @@
   },
   "settings": {
     "title": "Settings",
-    "subtitle": "These preferences are saved on this device only.",
     "appearance": {
       "title": "Appearance",
       "theme": "Theme",
@@ -420,7 +392,6 @@
   },
   "viewer": {
     "title": "Viewer",
-    "back": "Back",
     "close": "Close viewer",
     "info": "Show details",
     "next": "Next file",
@@ -453,8 +424,6 @@
   "files": {
     "title": "Files",
     "homeDir": "Home",
-    "selectionCount_one": "{{count}} item",
-    "selectionCount_other": "{{count}} items",
     "searchPlaceholder": "Search all files",
     "sort": "Sort files",
     "empty": "No files",
@@ -478,9 +447,7 @@
     },
     "filter": {
       "empty": "No groups available",
-      "groups": "Groups",
-      "included": "Included groups",
-      "personal": "Personal"
+      "included": "Included groups"
     },
     "createFolder": {
       "defaultName": "New folder",
@@ -507,54 +474,8 @@
       "destination": "Destination folder",
       "uploadCount_one": "Upload {{count}} file",
       "uploadCount_other": "Upload {{count}} files",
-      "conflict": {
-        "title": "A file already exists",
-        "description": "\"{{name}}\" already exists in this folder. Choose what to do with the new file.",
-        "keepName": "Keep both will use",
-        "keepBoth": "Keep both",
-        "replace": "Replace existing file",
-        "skip": "Skip this file",
-        "cancel": "Cancel this upload"
-      },
-      "summary": {
-        "label": "Upload progress",
-        "progress": "{{uploaded}} of {{total}} uploaded",
-        "details": "View details"
-      },
-      "details": {
-        "title": "Upload progress",
-        "cancelRemaining": "Cancel remaining uploads"
-      },
-      "queue": {
-        "label": "Upload queue",
-        "progress": "Upload progress for {{name}}",
-        "cancel": "Cancel uploading {{name}}",
-        "retry": "Retry uploading {{name}}",
-        "previous": "Previous page",
-        "next": "Next page",
-        "page": "Page {{current}} of {{total}}",
-        "notInTargetAlbum": "Backed up, but not added to the target album.",
-        "status": {
-          "queued": "Waiting",
-          "checking": "Checking destination",
-          "collision": "Choose what to do",
-          "uploading": "Uploading",
-          "uploaded": "Uploaded",
-          "skipped": "Skipped",
-          "failed": "Failed",
-          "canceled": "Canceled"
-        }
-      },
-      "toasts": {
-        "started_one": "Upload in progress for {{count}} file.",
-        "started_other": "Upload in progress for {{count}} files.",
-        "summary": "Upload finished: {{uploaded}} uploaded, {{skipped}} skipped, {{failed}} failed, {{canceled}} canceled.",
-        "canceled": "Uploads canceled. Files already uploaded were kept."
-      },
       "errors": {
-        "pick": "Could not open the file picker.",
-        "target": "The upload destination is no longer available.",
-        "single": "Could not upload this file."
+        "pick": "Could not open the file picker."
       }
     },
     "toasts": {
@@ -573,9 +494,6 @@
     },
     "infoModal": {
       "title": "File details",
-      "loading": "Loading file details...",
-      "unavailable": "File details are unavailable.",
-      "folder": "Folder",
       "unknown": "Unknown",
       "labels": {
         "name": "Name",
@@ -601,10 +519,6 @@
     }
   },
   "groups": {
-    "title": "Groups",
-    "loading": "Loading groups...",
-    "countInView_one": "{{count}} group in view",
-    "countInView_other": "{{count}} groups in view",
     "searchPlaceholder": "Search groups or IDs",
     "emptyFiltered": "No groups match the current filters",
     "actions": {
@@ -718,15 +632,12 @@
   },
   "Err.NotFound": {
     "cta": "Go to home screen!",
-    "description": "This screen doesn't exist.",
-    "title": "Oops!"
+    "description": "This screen doesn't exist."
   },
   "notes": {
     "title": "Notes",
     "loading": "Loading notes...",
     "loadingAll": "Loading notes and groups...",
-    "countInView_one": "{{count}} note in view",
-    "countInView_other": "{{count}} notes in view",
     "actions": {
       "create": "New note",
       "createFirst": "Create your first note"
@@ -792,13 +703,10 @@
     },
     "selectionCount": "{{itemCount}} selected",
     "selectionCountMixed": "{{photoCount}} and {{albumCount}}",
-    "selected": "Selected",
     "menu": {
       "albumActions": "Album actions"
     },
-    "singleServerRequired": "Album actions require items from a single server.",
     "singleGroupRequired": "Select writable items from a single group to use album actions.",
-    "title": "Gallery",
     "trash": "Trash",
     "actions": {
       "addToAlbum": "Add to album",
@@ -846,8 +754,6 @@
     },
     "info": {
       "title": "Details",
-      "loading": "Loading details...",
-      "unavailable": "Details are unavailable.",
       "files": "Files",
       "main": "Main",
       "yes": "Yes",
@@ -913,16 +819,10 @@
       "trashSelectionActionFailure": "Failed to move selection to trash",
       "trashSelectionFailure": "Failed to move {{itemCount}} to trash in {{group}} on {{server}}: {{reason}}",
       "trashSelectionSuccess": "Moved {{itemCount}} to trash",
-      "trashSuccess": "Moved {{photoCount}} to trash",
-      "uploadFailed": "Upload failed",
-      "uploadFailedCount": "Failed uploads: {{fileCount}}",
-      "uploadSuccess": "Uploaded {{fileCount}}",
-      "uploadWebOnly": "Gallery upload is currently available on web only"
+      "trashSuccess": "Moved {{photoCount}} to trash"
     },
     "errors": {
-      "addToAlbumDifferentServer": "Select photos and albums from a single server to add them to an album",
       "addToAlbumDifferentGroup": "Select writable photos and albums from a single group to add them to an album",
-      "createAlbumDifferentServer": "Select photos and albums from a single server to create an album from them",
       "createAlbumDifferentGroup": "Select writable photos and albums from a single group to create an album",
       "noActiveServers": "No active server connections"
     },
@@ -963,7 +863,6 @@
       "createSubalbumTitle": "Create subalbum",
       "createSubalbumDescription": "New album inside {{name}}",
       "subalbumCreated": "Subalbum created",
-      "selectServer": "Select a server",
       "selectGroup": "Select a group",
       "groupRequired": "Select a writable group",
       "noWritableGroups": "No writable group is available for this selection",
@@ -980,7 +879,6 @@
       "addToAlbumTitle": "Add to album",
       "selectedInGroupOnServer": "{{itemCount}} selected in {{group}} on {{server}}",
       "emptyState": "No valid albums yet. Create one first, then organize the selected items.",
-      "close": "Close",
       "addToAlbumFailure": "Failed to organize selected items",
       "destinationAlbum": "destination album",
       "deleteTitle": "Delete album",
@@ -1217,47 +1115,18 @@
       "unknown": "Unknown"
     },
     "upload": {
-      "selectPhotosHint": "Select one or more phone photos, then choose Upload selected.",
       "actions": {
         "uploadSelected": "Upload selected"
       },
       "destination": {
         "title": "Choose photo destination",
         "description": "Choose a signed-in server and, optionally, an album in your personal group.",
-        "server": "Server",
         "album": "Album",
         "noAlbum": "No album",
         "noAlbumDescription": "Store in the personal Gallery without adding album membership.",
         "noPersonalGroup": "No writable personal group is available on this server.",
         "loadAlbumsFailure": "Could not load albums.",
         "continue": "Continue"
-      },
-      "summary": {
-        "label": "Photo upload progress",
-        "progress": "{{completed}} of {{total}} photos uploaded · {{progress}}%",
-        "details": "View details"
-      },
-      "details": {
-        "title": "Photo upload progress",
-        "cancelRemaining": "Cancel remaining uploads"
-      },
-      "queue": {
-        "label": "Photo upload queue",
-        "progress": "Upload progress for {{name}}",
-        "cancel": "Cancel uploading {{name}}",
-        "retry": "Retry uploading {{name}}",
-        "status": {
-          "queued": "Waiting",
-          "hashing": "Reading originals",
-          "checking": "Checking destination",
-          "collision": "Choose what to do",
-          "uploading": "Uploading",
-          "uploaded": "Uploaded",
-          "skipped": "Skipped",
-          "failed": "Failed",
-          "canceled": "Canceled",
-          "suspended": "Waiting for the original account"
-        }
       },
       "collision": {
         "title": "A photo already exists",
@@ -1286,10 +1155,7 @@
     }
   },
   "backups": {
-    "title": "Backups",
     "subtitle": "Manage scheduled server-to-server backups. Outgoing records execute on the source server; incoming records store their own destination metadata.",
-    "adminAccessRequired": "Admin access required",
-    "adminIgnored": "{{serverCount}} were ignored because the current account is not an admin there.",
     "form": {
       "createTitle": "Create backup",
       "editTitle": "Edit backup",
@@ -1300,7 +1166,6 @@
       "schedule": "Schedule",
       "sourceServer": "Source server",
       "destinationServer": "Destination server",
-      "cancel": "Cancel",
       "reset": "Reset",
       "saveChanges": "Save changes"
     },
@@ -1434,7 +1299,6 @@
     "albums": {
       "cycle": "Album nesting would create a cycle",
       "groupMismatch": "Album and media groups must match",
-      "groupsMissing": "One or more groups do not exist",
       "Err.NotFound": "Album not found",
       "parentErr.NotFound": "Parent album not found",
       "photosMissing": "One or more photos do not exist",
@@ -1447,9 +1311,6 @@
       "userAlreadyExists": "User already exists"
     },
     "setup": {
-      "alreadyConfigured": "This SpaceSilo installation is already set up",
-      "originNotAllowed": "Cross-site setup requests are not allowed",
-      "required": "Open this server's web URL and finish first-time setup there",
       "serverNameRequired": "Server name is required"
     },
     "backups": {
@@ -1487,7 +1348,6 @@
       "createFolderSuccess": "Folder created successfully",
       "fileRequired": "Choose a file to upload",
       "fileErr.NotFound": "File not found",
-      "groupErr.NotFound": "Group not found",
       "invalidPath": "Invalid or unsafe file path or group ID",
       "moveSuccess": "File moved",
       "removeSuccess": "File removed",
@@ -1535,21 +1395,14 @@
       "membersInvalid": "One or more group members do not exist or are invalid",
       "ownerCannotLeave": "The group owner cannot leave; transfer ownership first",
       "personalMembersForbidden": "Personal groups cannot have invited members",
-      "ownerRequired": "Only the group owner can manage this group",
       "resourceAccessDenied": "You are not allowed to access this resource"
     },
     "notes": {
       "contentRequired": "Note content is required",
-      "groupErr.NotFound": "Group not found",
-      "groupAccessDenied": "You are not allowed to access this group",
-      "groupWriteDenied": "You are not allowed to modify notes in this group",
       "Err.NotFound": "Note not found",
-      "noteAccessDenied": "You are not allowed to access this note",
-      "noteWriteDenied": "You are not allowed to modify this note",
       "staleUpdate": "This note changed elsewhere. Reopen it and try again."
     },
     "photos": {
-      "duplicate": "Photo already exists",
       "uploadCollision": "A photo with this filename already exists",
       "uploadCannotReplace": "Replacing ordinary Gallery uploads is not available",
       "fileRequired": "File is required",
@@ -1577,14 +1430,11 @@
   "rename": "Rename",
   "newName": "New name",
   "createFolder": "Create folder",
-  "Folder Name": "Folder name",
   "removeItem": "Remove item(s)",
   "renameItem": "Rename item(s)",
   "addMembers": "Invite members",
   "Add": "Add",
-  "Create Group": "Create group",
   "Name": "Name",
-  "Group ID": "Group ID",
   "Gallery": "Gallery",
   "Files": "Files",
   "Groups": "Groups"
