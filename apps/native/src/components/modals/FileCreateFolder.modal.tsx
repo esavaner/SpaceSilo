@@ -19,7 +19,6 @@ import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useState } from 'react';
 import { toast } from '@repo/shared/native/toast';
-import { ServerErrors } from '@/components/ServerErrors';
 
 type FileCreateFolderModalProps = {
   currentPath?: string;
@@ -34,7 +33,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
   const { create, isPending } = useFileActions();
   const { closeModal } = useModal();
   const { servers, defaultServer } = useServerContext();
-  const { groups, groupErrors, isGroupsLoading } = useGroupList({ includeAllServers: true });
+  const { groups, isGroupsLoading } = useGroupList({ includeAllServers: true });
   const writableGroups = [...groups].filter(canEditGroup).sort((left, right) => {
     const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
     return personalDifference || left.name.localeCompare(right.name);
@@ -83,7 +82,6 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
     <Modal closeLabel={t('common.actions.close')} accessibilityLabel={t('files.createFolder.title')}>
       <ModalTitle>{t('files.createFolder.title')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>{t('files.createFolder.description')}</Text.S>
-      <ServerErrors errors={groupErrors} />
       {servers.length > 1 ? (
         <Select
           label={t('common.labels.server')}

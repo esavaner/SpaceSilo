@@ -1,7 +1,10 @@
 import { type AlbumResponse } from '@repo/shared/common';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
 import styled from 'styled-components/native';
+
+const IDENT_COLOR = theme.colors.text.assistive;
 
 export type GalleryAlbumTreePickerProps = {
   albums: AlbumResponse[];
@@ -189,7 +192,7 @@ const RailLine = styled.View`
   top: 0;
   bottom: 0;
   width: 1px;
-  background-color: ${theme.colors.neutral.base};
+  background-color: ${IDENT_COLOR};
 `;
 
 const ElbowVertical = styled.View`
@@ -198,7 +201,7 @@ const ElbowVertical = styled.View`
   top: 0;
   bottom: 50%;
   width: 1px;
-  background-color: ${theme.colors.neutral.base};
+  background-color: ${IDENT_COLOR};
 `;
 
 const ElbowHorizontal = styled.View`
@@ -207,15 +210,7 @@ const ElbowHorizontal = styled.View`
   top: 50%;
   width: 8px;
   height: 1px;
-  background-color: ${theme.colors.neutral.base};
-`;
-
-const AlbumButton = styled(Button)`
-  flex: 1;
-  min-width: 0;
-  align-self: stretch;
-  justify-content: flex-start;
-  padding: ${theme.spacing[300]};
+  background-color: ${IDENT_COLOR};
 `;
 
 const AlbumDetails = styled.View`
@@ -314,11 +309,7 @@ export const GalleryAlbumTreePicker = ({
             const rowDisabled = album ? disabledIds.has(album.id) : false;
             const unavailable = disabled || loading || rowDisabled;
             const iconColor =
-              selected && !unavailable
-                ? colors.text.inverted
-                : unavailable
-                  ? colors.text.disabled
-                  : undefined;
+              selected && !unavailable ? colors.text.light : unavailable ? colors.text.disabled : undefined;
             const label = row.kind === 'root' ? row.label : row.album.name;
             const fullPath =
               row.kind === 'root' ? row.label : [...ancestors, row.album].map((ancestor) => ancestor.name).join(' / ');
@@ -327,11 +318,7 @@ export const GalleryAlbumTreePicker = ({
                 ? { description: row.description, subalbumCount: 0, photoCount: 0 }
                 : describeAlbum(row.album);
             const descriptionColor =
-              selected && !unavailable
-                ? colors.text.inverted
-                : unavailable
-                  ? colors.text.disabled
-                  : colors.text.secondary;
+              selected && !unavailable ? colors.text.light : unavailable ? colors.text.disabled : colors.text.secondary;
             const accessibilityLabel = [accessibilityContext, fullPath, description].filter(Boolean).join('. ');
             const visibleDepth = Math.min(depth, maxVisibleDepth);
             const hiddenDepth = depth - visibleDepth;
@@ -359,7 +346,7 @@ export const GalleryAlbumTreePicker = ({
                   </TreeIndent>
                 ) : null}
 
-                <AlbumButton
+                <Button
                   variant={selected ? 'primary' : 'secondary'}
                   onPress={() => {
                     if (unavailable) return;
@@ -376,13 +363,14 @@ export const GalleryAlbumTreePicker = ({
                       : { disabled: unavailable, busy: loading }
                   }
                   aria-checked={selectionMode ? selected : undefined}
+                  style={{ flex: 1 }}
                 >
                   <Icon.Folder color={iconColor} size={18} />
                   <AlbumDetails>
                     <AlbumName
                       color={
                         selected && !unavailable
-                          ? colors.text.inverted
+                          ? colors.text.light
                           : unavailable
                             ? colors.text.disabled
                             : colors.text.default
@@ -413,8 +401,8 @@ export const GalleryAlbumTreePicker = ({
                       </AlbumCounts>
                     ) : null}
                   </AlbumDetails>
-                  {selected ? <Icon.Check color={iconColor} size={18} /> : null}
-                </AlbumButton>
+                  {selected ? <Icon.Check color={iconColor} size={18} /> : <View style={{ width: 18, height: 18 }} />}
+                </Button>
               </AlbumRow>
             );
           })}

@@ -22,7 +22,6 @@ import {
 } from '@repo/shared/native';
 import styled from 'styled-components/native';
 import { useServerContext } from '@/providers/ServerProvider';
-import { ServerErrors } from '@/components/ServerErrors';
 
 const Field = styled.View`
   gap: ${theme.spacing[200]};
@@ -65,11 +64,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const colors = useThemeColors();
   const { servers, defaultServer } = useServerContext();
   const isEditing = Boolean(note);
-  const {
-    groups: queriedGroups,
-    groupErrors,
-    isGroupsLoading,
-  } = useGroupList({
+  const { groups: queriedGroups, isGroupsLoading } = useGroupList({
     serverId: note?.serverId,
     includeAllServers: !note,
   });
@@ -166,7 +161,6 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
     >
       <ModalTitle>{isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}</ModalTitle>
       <Description>{isEditing ? t('notes.editor.descriptionEdit') : t('notes.editor.descriptionCreate')}</Description>
-      {!isEditing ? <ServerErrors errors={groupErrors} /> : null}
 
       <Field>
         <Input

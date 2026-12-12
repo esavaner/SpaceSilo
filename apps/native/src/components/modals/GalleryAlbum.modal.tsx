@@ -195,9 +195,7 @@ export const GalleryCreateAlbumModal = ({
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const serverIds = new Set(servers.map((server) => server.id));
-  const selectedItemGroupKeys = new Set(
-    [...selectedPhotos, ...selectedAlbums].map(getGroupKey)
-  );
+  const selectedItemGroupKeys = new Set([...selectedPhotos, ...selectedAlbums].map(getGroupKey));
   const selectableGroups = [...groups]
     .filter(
       (group) =>

@@ -564,6 +564,7 @@ export default function BackupsPage() {
         <>
           <Text.H1>{t('navigation.backups')}</Text.H1>
           <MutedText>{t('backups.subtitle')}</MutedText>
+          <ServerErrors errors={backupErrors} />
         </>
       }
     >
@@ -675,7 +676,7 @@ export default function BackupsPage() {
       <ListSection>
         <Text.H3>{t('backups.list.title')}</Text.H3>
         <SmallText>{t('backups.list.description')}</SmallText>
-        <ServerErrors errors={backupErrors} />
+
         {adminServers.length === 0 ? (
           <EmptyState title={t('backups.list.noServersTitle')} description={t('backups.list.noServersDescription')} />
         ) : isLoading ? (
