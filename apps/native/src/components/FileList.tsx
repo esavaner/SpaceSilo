@@ -149,8 +149,8 @@ export const FileList = ({ currentPath = '' }: Props) => {
                 onPress={() => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />)}
                 style={{ alignSelf: 'flex-start' }}
               >
-                <Icon.Plus size={18} color={colors.text.inverted} />
-                <Text.S color={colors.text.inverted}>{t('files.upload.title')}</Text.S>
+                <Icon.Plus size={18} />
+                <Text.S>{t('files.upload.title')}</Text.S>
               </Button>
             }
           />

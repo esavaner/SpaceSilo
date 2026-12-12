@@ -1,6 +1,6 @@
 import { FileCreateFolderModal } from '../modals/FileCreateFolder.modal';
 import { UploadPickerModal } from '../modals/UploadPicker.modal';
-import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal, useThemeColors } from '@repo/shared/native';
+import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal } from '@repo/shared/native';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -13,7 +13,6 @@ type FileAddDropdownProps = {
 export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps) => {
   const { t } = useTranslation();
   const { openModal } = useModal();
-  const colors = useThemeColors();
   const pendingAction = useRef<(() => void) | null>(null);
 
   return (
@@ -33,7 +32,7 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
           aria-expanded={isOpen}
           aria-controls={isOpen ? menuId : undefined}
         >
-          <Icon.Plus size={18} color={colors.text.inverted} />
+          <Icon.Plus size={18} />
           {t('files.actions.add')}
         </Button>
       )}

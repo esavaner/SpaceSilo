@@ -162,7 +162,6 @@ export const NoteDetailsModal = ({
           ) : null}
           {canDelete ? (
             <Button variant="destructive" onPress={() => openModal(<NoteDeleteModal note={currentNote} />)}>
-              <Icon.Trash size={18} color={colors.text.inverted} />
               {t('common.actions.remove')}
             </Button>
           ) : null}

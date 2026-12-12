@@ -108,11 +108,7 @@ export default function FilesPage() {
 
   const searchOptions = results.map((file) => (
     <SearchResult key={getFileKey(file)} onPress={() => handleSearchSelect(file)}>
-      {file.isDirectory ? (
-        <Icon.Folder color={colors.primary.default} size={18} />
-      ) : (
-        <Icon.FileText size={18} />
-      )}
+      {file.isDirectory ? <Icon.Folder color={colors.primary.default} size={18} /> : <Icon.FileText size={18} />}
       <SearchResultDetails>
         <Text numberOfLines={1}>{file.name}</Text>
         <Text.S color={theme.colors.text.secondary} numberOfLines={1}>
@@ -154,7 +150,7 @@ export default function FilesPage() {
                 disabled={!canEditSelection}
                 accessibilityLabel={t('files.moveCopy.title')}
               >
-                <Icon.Copy size={18} color={colors.primary.default} />
+                <Icon.Copy size={18} />
                 {t('files.moveCopy.title')}
               </Button>
               <Button

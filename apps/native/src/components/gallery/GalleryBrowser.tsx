@@ -1671,8 +1671,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
                 disabled={galleryServers.length === 0}
                 style={{ alignSelf: 'flex-start' }}
               >
-                <Icon.Plus size={18} color={colors.text.inverted} />
-                <Text.S color={colors.text.inverted}>
+                <Icon.Plus size={18} />
+                <Text.S>
                   {currentAlbum
                     ? t('gallery.actions.newSubalbum')
                     : Platform.OS === 'web'

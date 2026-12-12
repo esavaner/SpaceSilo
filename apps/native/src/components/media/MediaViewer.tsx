@@ -451,7 +451,7 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
       <Actions>
         {!media.local && !Platform.isTV ? (
           <Button onPress={runDownload} loading={pending === 'download'} disabled={Boolean(pending)}>
-            <Icon.Download size={18} color={colors.text.inverted} aria-hidden />
+            <Icon.Download size={18} aria-hidden />
             {t('viewer.download')}
           </Button>
         ) : null}
@@ -867,7 +867,6 @@ const MediaViewerShell = forwardRef<
   }
 >(function MediaViewerShell({ items, index, onIndexChange, onClose, presentation }, ref) {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   const source = items[index];
@@ -1069,7 +1068,7 @@ const MediaViewerShell = forwardRef<
             accessibilityLabel={t('viewer.previous')}
             hasTVPreferredFocus={Platform.isTV && controlsFocused && canPrevious}
           >
-            <Icon.ChevronLeft size={24} color={colors.text.inverted} aria-hidden />
+            <Icon.ChevronLeft size={24} aria-hidden />
           </Button>
         ) : null}
         {navigationVisible ? (
@@ -1083,7 +1082,7 @@ const MediaViewerShell = forwardRef<
             accessibilityLabel={t('viewer.next')}
             hasTVPreferredFocus={Platform.isTV && controlsFocused && !canPrevious && canNext}
           >
-            <Icon.ChevronRight size={24} color={colors.text.inverted} aria-hidden />
+            <Icon.ChevronRight size={24} aria-hidden />
           </Button>
         ) : null}
         {slideshowAvailable ? (
@@ -1096,11 +1095,7 @@ const MediaViewerShell = forwardRef<
             accessibilityState={{ selected: slideshowActive }}
             hasTVPreferredFocus={Platform.isTV && controlsFocused && !canPrevious && !canNext}
           >
-            {slideshowActive ? (
-              <Icon.Pause size={22} color={colors.text.inverted} aria-hidden />
-            ) : (
-              <Icon.Play size={22} color={colors.text.inverted} aria-hidden />
-            )}
+            {slideshowActive ? <Icon.Pause size={22} aria-hidden /> : <Icon.Play size={22} aria-hidden />}
           </Button>
         ) : null}
       </BottomControls>
@@ -1135,11 +1130,11 @@ const MediaViewerShell = forwardRef<
                 accessibilityLabel={t('viewer.info')}
                 accessibilityState={{ expanded: infoOpen }}
               >
-                <Icon.Info size={18} color={colors.text.inverted} aria-hidden />
+                <Icon.Info size={18} aria-hidden />
               </Button>
               {onClose ? (
                 <Button variant="tertiary" size="small" onPress={closeViewer} accessibilityLabel={t('viewer.close')}>
-                  <Icon.X size={18} color={colors.text.inverted} aria-hidden />
+                  <Icon.X size={18} aria-hidden />
                 </Button>
               ) : null}
             </ControlButtons>

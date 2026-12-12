@@ -294,7 +294,7 @@ export default function SingleGroupPage() {
         {canAdminGroup && !group.personal ? (
           <Row>
             <Button onPress={() => openModal(<GroupAddMembersModal group={group} />)}>
-              <Icon.Plus size={18} color={colors.text.inverted} aria-hidden />
+              <Icon.Plus size={18} aria-hidden />
               {t('groups.membersModal.title')}
             </Button>
           </Row>
@@ -316,7 +316,7 @@ export default function SingleGroupPage() {
               variant="destructive"
               onPress={() => openModal(<GroupRemoveModal group={group} onRemoved={() => router.replace('/groups')} />)}
             >
-              <Icon.Trash size={18} color={colors.text.inverted} aria-hidden />
+              <Icon.Trash size={18} aria-hidden />
               {t('groups.details.removeGroup')}
             </Button>
           </Row>
@@ -349,7 +349,7 @@ export default function SingleGroupPage() {
                   onPress={() => openModal(<GroupAddMembersModal group={group} />)}
                   style={{ alignSelf: 'flex-start' }}
                 >
-                  <Icon.Plus size={18} color={colors.text.inverted} />
+                  <Icon.Plus size={18} />
                   {t('groups.membersModal.title')}
                 </Button>
               ) : undefined

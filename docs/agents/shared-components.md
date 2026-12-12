@@ -65,7 +65,8 @@ Run an Expo Android export only after dependency, package-export, or Metro/Babel
 
 - Import `Icon` from `@repo/shared/native` and render canonical names, for example `<Icon.Eye />`.
 - `ThemeModeProvider` supplies `theme.colors.text.default` to Lucide icons. Shared `Button` supplies the button text color to nested icons.
-- Pass `color` explicitly for a deliberate override. Use `IconProvider` for custom parent/icon groups that need a shared inherited color.
+- Shared `Button` also supplies the button text color to nested `Text` components.
+- Pass `color` explicitly for a deliberate override. Use `IconProvider` or `TextProvider` for custom parent/icon or parent/text groups that need a shared inherited color.
 - Use `role`, `aria-*`, `accessibilityLabel`, and `accessibilityState`.
 - Do not pass `accessible={false}` to SVG icons on web; `aria-hidden` is safe.
 - Absolute-positioned content is centered more reliably with a relative container and flex alignment than `top` plus `translateY(-50%)`.

@@ -4,6 +4,7 @@ import styled, { css } from 'styled-components/native';
 import { IconProvider } from '../assets/icons';
 import { theme, useThemeColors } from '../config/theme';
 import { useNativeInteraction } from './component-utils';
+import { TextProvider } from './text';
 
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'destructive' | 'link';
 type Size = 'small' | 'medium' | 'large';
@@ -338,17 +339,19 @@ export const Button = ({
       <SpinnerWrapper $active={!!loading} accessibilityElementsHidden={!loading} aria-hidden={!loading}>
         {loading && <ActivityIndicator size={18} color={textColor} />}
       </SpinnerWrapper>
-      <IconProvider color={textColor}>
-        {Children.map(children, (child) =>
-          typeof child === 'string' || typeof child === 'number' ? (
-            <ButtonText $color={textColor} $size={size} $underline={variant === 'link'}>
-              {child}
-            </ButtonText>
-          ) : (
-            child
-          )
-        )}
-      </IconProvider>
+      <TextProvider color={textColor}>
+        <IconProvider color={textColor}>
+          {Children.map(children, (child) =>
+            typeof child === 'string' || typeof child === 'number' ? (
+              <ButtonText $color={textColor} $size={size} $underline={variant === 'link'}>
+                {child}
+              </ButtonText>
+            ) : (
+              child
+            )
+          )}
+        </IconProvider>
+      </TextProvider>
     </StyledButton>
   );
 };

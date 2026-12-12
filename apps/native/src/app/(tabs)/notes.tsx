@@ -197,8 +197,8 @@ export default function NotesPage() {
           />
           <BaseLayoutHeaderActions>
             <Button onPress={openCreateModal}>
-              <Icon.Plus size={18} color={colors.text.inverted} />
-              <Text.S color={colors.text.inverted}>{t('notes.actions.create')}</Text.S>
+              <Icon.Plus size={18} />
+              <Text.S>{t('notes.actions.create')}</Text.S>
             </Button>
           </BaseLayoutHeaderActions>
         </>
@@ -220,8 +220,8 @@ export default function NotesPage() {
           action={
             !query.trim() ? (
               <Button onPress={openCreateModal} style={{ alignSelf: 'flex-start' }}>
-                <Icon.Plus size={18} color={colors.text.inverted} />
-                <Text.S color={colors.text.inverted}>{t('notes.actions.createFirst')}</Text.S>
+                <Icon.Plus size={18} />
+                <Text.S>{t('notes.actions.createFirst')}</Text.S>
               </Button>
             ) : undefined
           }

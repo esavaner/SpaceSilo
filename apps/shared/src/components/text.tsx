@@ -1,8 +1,19 @@
-import { forwardRef } from 'react';
+import { createContext, forwardRef, useContext, type ReactNode } from 'react';
 import { Text as NativeText } from 'react-native';
 import styled, { css, RuleSet } from 'styled-components/native';
 import { theme } from '../config/theme';
 import { CircleImage, UnderlineImage } from '../assets/images';
+
+const TextColorContext = createContext<string | undefined>(undefined);
+
+export type TextProviderProps = {
+  color?: string;
+  children?: ReactNode;
+};
+
+export const TextProvider = ({ color, children }: TextProviderProps) => (
+  <TextColorContext.Provider value={color}>{children}</TextColorContext.Provider>
+);
 
 type EmVariant = 'primary' | 'underline' | 'circle' | 'divider';
 
@@ -107,8 +118,19 @@ const create = (style: RuleSet<object>) => {
 
   const ForwardedTextComponent = forwardRef<NativeText, TextProps>((props, ref) => {
     const { color, italic, weight, center, em, ...rest } = props;
+    const inheritedColor = useContext(TextColorContext);
 
-    return <Component ref={ref} $color={color} $italic={italic} $weight={weight} $center={center} $em={em} {...rest} />;
+    return (
+      <Component
+        ref={ref}
+        $color={color ?? inheritedColor}
+        $italic={italic}
+        $weight={weight}
+        $center={center}
+        $em={em}
+        {...rest}
+      />
+    );
   });
 
   ForwardedTextComponent.displayName = 'Text';

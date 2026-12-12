@@ -82,7 +82,7 @@ export default function GroupsPage() {
           </PageOptionsDropdown>
           <BaseLayoutHeaderActions>
             <Button onPress={() => openModal(<GroupFormModal />)}>
-              <Icon.Plus color={colors.text.inverted} size={18} aria-hidden />
+              <Icon.Plus size={18} aria-hidden />
               {t('groups.actions.create')}
             </Button>
           </BaseLayoutHeaderActions>
@@ -101,7 +101,7 @@ export default function GroupsPage() {
         emptyAction={
           !normalizedQuery && filter === 'all' && groups.length === 0 ? (
             <Button onPress={() => openModal(<GroupFormModal />)} style={{ alignSelf: 'flex-start' }}>
-              <Icon.Plus color={colors.text.inverted} size={18} aria-hidden />
+              <Icon.Plus size={18} aria-hidden />
               {t('groups.actions.create')}
             </Button>
           ) : undefined
