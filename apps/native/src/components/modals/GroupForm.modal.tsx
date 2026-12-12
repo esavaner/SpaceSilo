@@ -38,7 +38,9 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
     formState: { errors },
   } = useForm({
     resolver: yupResolver(schema),
-    defaultValues: group && { id: group.id, name: group.name, color: group.color ?? '' },
+    defaultValues: group
+      ? { id: group.id, name: group.name, color: group.color ?? '' }
+      : { id: '', name: '', color: '' },
   });
 
   return (

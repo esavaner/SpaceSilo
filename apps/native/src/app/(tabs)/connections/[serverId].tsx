@@ -22,7 +22,7 @@ import { Animated, Easing } from 'react-native';
 import styled from 'styled-components/native';
 import { tApiErr } from '@/i18n/translate';
 import * as yup from 'yup';
-import { ServerUsers } from './[serverId]/users';
+import { ServerUsers } from '@/components/server-users';
 
 type LoginForm = { email: string; password: string };
 type GalleryScanOption = 'index' | 'index-and-organize' | 'reset-index' | 'reset-index-and-organize';
