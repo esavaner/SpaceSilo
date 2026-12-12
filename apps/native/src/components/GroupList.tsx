@@ -1,12 +1,12 @@
 import { useWindowDimensions } from 'react-native';
 import { Link } from 'expo-router';
 import styled from 'styled-components/native';
-import { Avatar, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Avatar, Badge, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { GroupOptionsDropdown } from './dropdowns/GroupOptions.dropdown';
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
 import { type ReactNode, useState } from 'react';
-import { ItemBadge, ServerBadge } from './ServerBadge';
+import { ServerBadge } from './ServerBadge';
 
 type Props = {
   groups?: GroupListItem[];
@@ -122,14 +122,14 @@ export const GroupList = ({ groups, emptyAction, emptyText, scrollable = true, v
                     <Avatar alt={group.name} color={group.color ?? undefined} />
                     <CardHeading>
                       <Text.L style={{ flexShrink: 1 }}>{group.name}</Text.L>
-                      {isOwnedByViewer && <ItemBadge label={t('groups.badges.owned')} accent />}
+                      {isOwnedByViewer && <Badge variant="info">{t('groups.badges.owned')}</Badge>}
                     </CardHeading>
                   </Row>
                   <Badges>
                     <ServerBadge serverId={group.serverId} />
-                    <ItemBadge label={formatCount(group.members?.length ?? 0, 'member')} />
-                    <ItemBadge label={formatCount(group.albumIds?.length ?? 0, 'album')} />
-                    <ItemBadge label={formatCount(group.photoIds?.length ?? 0, 'photo')} />
+                    <Badge>{formatCount(group.members?.length ?? 0, 'member')}</Badge>
+                    <Badge>{formatCount(group.albumIds?.length ?? 0, 'album')}</Badge>
+                    <Badge>{formatCount(group.photoIds?.length ?? 0, 'photo')}</Badge>
                   </Badges>
                   <CardFooter>
                     <ColorSwatch $color={group.color ?? undefined} />

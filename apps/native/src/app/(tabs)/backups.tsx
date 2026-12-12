@@ -7,7 +7,7 @@ import {
   type UpdateBackupRequest,
 } from '@repo/shared/common';
 import { fileSize } from '@/utils/common';
-import { Button, EmptyState, Icon, Input, Select, Text, theme } from '@repo/shared/native';
+import { Badge, Button, EmptyState, Icon, Input, Select, Text, theme } from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
 import { ServerType } from '@/api/_client';
@@ -112,16 +112,6 @@ const BadgeRow = styled.View`
   align-items: center;
   gap: ${theme.spacing[200]};
 `;
-const Badge = styled.View<{ $running?: boolean; $active?: boolean }>`
-  padding: ${theme.spacing[100]} ${theme.spacing[300]};
-  border-radius: ${theme.radius.full};
-  background-color: ${({ $running, $active }) =>
-    $running ? theme.colors.warning.default : $active ? theme.colors.surface.medium : theme.colors.surface.stronger};
-`;
-const BadgeLabel = styled(Text.Caption)<{ $running?: boolean; $active?: boolean }>`
-  color: ${({ $running, $active }) =>
-    $running ? theme.colors.warning.default : $active ? theme.colors.primary.default : theme.colors.text.secondary};
-`;
 const CardActions = styled.View`
   gap: ${theme.spacing[200]};
 `;
@@ -136,12 +126,6 @@ const MediaTags = styled.View`
   flex-wrap: wrap;
   gap: ${theme.spacing[200]};
   margin-top: ${theme.spacing[400]};
-`;
-const MediaTag = styled.View`
-  padding: ${theme.spacing[100]} ${theme.spacing[300]};
-  border: 1px solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius.full};
-  background-color: ${theme.colors.surface.weak};
 `;
 const CardDetails = styled.View`
   gap: ${theme.spacing[200]};
@@ -715,16 +699,12 @@ export default function BackupsPage() {
                     <CardMain>
                       <BadgeRow>
                         <SourceTitle>{backup.sourceServerLabel}</SourceTitle>
-                        <Badge $active={backup.active}>
-                          <BadgeLabel $active={backup.active}>
-                            {backup.active ? t('common.status.enabled') : t('common.status.disabled')}
-                          </BadgeLabel>
-                        </Badge>
-                        {backup.running ? (
-                          <Badge $running>
-                            <BadgeLabel $running>{t('backups.list.running')}</BadgeLabel>
-                          </Badge>
-                        ) : null}
+                        {backup.active ? (
+                          <Badge>{t('common.status.enabled')}</Badge>
+                        ) : (
+                          <Badge>{t('common.status.disabled')}</Badge>
+                        )}
+                        {backup.running ? <Badge variant="warning">{t('backups.list.running')}</Badge> : null}
                       </BadgeRow>
                       <SmallText>
                         {t('backups.list.route', {
@@ -762,9 +742,7 @@ export default function BackupsPage() {
 
                   <MediaTags>
                     {enabledMedia.map((item) => (
-                      <MediaTag key={item.key}>
-                        <CaptionText>{item.label}</CaptionText>
-                      </MediaTag>
+                      <Badge key={item.key}>{item.label}</Badge>
                     ))}
                   </MediaTags>
 

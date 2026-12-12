@@ -1,5 +1,5 @@
 import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
-import { Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Badge, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
 import {
   memo,
@@ -68,29 +68,11 @@ const ImagePlaceholder = styled.View`
   background-color: ${theme.colors.surface.medium};
 `;
 
-const AttachmentBadge = styled.View`
-  position: absolute;
-  top: ${theme.spacing[200]};
-  right: ${theme.spacing[200]};
-  border-radius: ${theme.radius.full};
-  padding: ${theme.spacing[100]};
-  background-color: ${theme.colors.surface.darker};
-`;
-
 const SyncBadge = styled.View`
   position: absolute;
   top: ${theme.spacing[50]};
   right: ${theme.spacing[50]};
   z-index: ${theme.zIndex.raised};
-`;
-
-const DurationBadge = styled.View`
-  position: absolute;
-  bottom: ${theme.spacing[200]};
-  left: ${theme.spacing[200]};
-  border-radius: ${theme.radius.full};
-  padding: ${theme.spacing[50]} ${theme.spacing[200]};
-  background-color: ${theme.colors.surface.darker};
 `;
 
 const SelectionButton = styled.Pressable<{ $selected: boolean; $visible: boolean }>`
@@ -461,14 +443,21 @@ const GalleryTile = memo(function GalleryTile({
 
           {!isDevicePhoto ? (
             <ServerBadgeOverlay pointerEvents="none">
-              <ServerBadge serverId={item.serverId} label={item.label} />
+              <ServerBadge serverId={item.serverId} />
             </ServerBadgeOverlay>
           ) : null}
 
           {item.type === 'photo' && (item.sidecarCount ?? 0) > 0 ? (
-            <AttachmentBadge>
-              <Icon.Paperclip color={colors.text.inverted} size={14} aria-hidden />
-            </AttachmentBadge>
+            <Badge
+              style={{
+                position: 'absolute',
+                top: parseFloat(theme.spacing[200]),
+                right: parseFloat(theme.spacing[200]),
+                padding: parseFloat(theme.spacing[100]),
+              }}
+            >
+              <Icon.Paperclip size={14} aria-hidden />
+            </Badge>
           ) : null}
 
           {backupStatus ? (
@@ -512,9 +501,19 @@ const GalleryTile = memo(function GalleryTile({
           ) : null}
 
           {item.type === 'photo' && item.duration !== undefined ? (
-            <DurationBadge>
-              <Text.Caption color={theme.colors.text.default}>{formatDuration(item.duration)}</Text.Caption>
-            </DurationBadge>
+            <Badge
+              size="sm"
+              textColor={theme.colors.text.default}
+              backgroundColor={theme.colors.surface.darker}
+              style={{
+                position: 'absolute',
+                bottom: parseFloat(theme.spacing[200]),
+                left: parseFloat(theme.spacing[200]),
+                borderColor: 'transparent',
+              }}
+            >
+              {formatDuration(item.duration)}
+            </Badge>
           ) : null}
 
           {item.type === 'album' ? (

@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import { Controller, useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
-import { Button, Input, Text, outlineOffset, theme, useModal } from '@repo/shared/native';
+import { Badge, Button, Input, Text, outlineOffset, theme, useModal } from '@repo/shared/native';
 import { Platform } from 'react-native';
 import * as yup from 'yup';
 
@@ -130,21 +130,6 @@ const ServerHeading = styled.View`
 
 const ServerTitle = styled(Text.L)`
   flex: 1;
-`;
-
-const StatusBadge = styled.View<{ $status: ConnectionStatus }>`
-  padding: ${theme.spacing[50]} ${theme.spacing[300]};
-  border-radius: ${theme.radius.full};
-  background-color: ${({ $status }) =>
-    $status === ConnectionStatus.ONLINE
-      ? theme.colors.success.default
-      : $status === ConnectionStatus.SIGNED_OUT
-        ? theme.colors.warning.default
-        : theme.colors.error.default};
-`;
-
-const StatusLabel = styled(Text.S)`
-  color: ${theme.colors.text.light};
 `;
 
 const ServerActions = styled.View`
@@ -329,9 +314,17 @@ export default function ConnectionsPage() {
             <ServerCard key={server.id}>
               <ServerHeading>
                 <ServerTitle>{server.label}</ServerTitle>
-                <StatusBadge $status={connectionStatus}>
-                  <StatusLabel>{t(`connections.status.${connectionStatus}`)}</StatusLabel>
-                </StatusBadge>
+                <Badge
+                  variant={
+                    connectionStatus === ConnectionStatus.ONLINE
+                      ? 'success'
+                      : connectionStatus === ConnectionStatus.SIGNED_OUT
+                        ? 'warning'
+                        : 'error'
+                  }
+                >
+                  {t(`connections.status.${connectionStatus}`)}
+                </Badge>
               </ServerHeading>
               <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
               <ServerActions>

@@ -1,11 +1,10 @@
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
-import { Button, Icon, Select, Tabs, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Badge, Button, Icon, Select, Tabs, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
-import { ItemBadge } from '@/components/ServerBadge';
 import { ServerSessions } from '@/components/server-sessions';
 import { ServerSettings } from '@/components/server-settings';
 import { serverIcons } from '@/constants/server-icons';
@@ -554,7 +553,7 @@ export default function ConnectionDetailsPage() {
       <ServerDetails>
         <Text.H1>{server.label}</Text.H1>
         <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
-        <ItemBadge label={t(`connections.status.${connectionStatus}`)} />
+        <Badge>{t(`connections.status.${connectionStatus}`)}</Badge>
       </ServerDetails>
       {canQuery && (
         <BaseLayoutHeaderActions>

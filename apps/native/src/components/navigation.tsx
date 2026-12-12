@@ -1,14 +1,13 @@
 import { router, usePathname } from 'expo-router';
 import { Platform, ScrollView } from 'react-native';
 import styled from 'styled-components/native';
-import { Icon, Switch, Text, outlineOffset, theme, useThemeColors } from '@repo/shared/native';
+import { Badge, Icon, Switch, Text, outlineOffset, theme, useThemeColors } from '@repo/shared/native';
 import { routeHref, routeIcons, routeLabels, routes, visibleRoutes, type AppRoute } from '@/constants/routes';
 import { useServerContext } from '@/providers/ServerProvider';
 import { serverIcons } from '@/constants/server-icons';
 import { useTranslation } from 'react-i18next';
 import { createContext, useState } from 'react';
 import { ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
-import { ItemBadge } from '@/components/ServerBadge';
 import { toast } from '@repo/shared/native/toast';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 
@@ -125,10 +124,7 @@ const NavigationRoute = ({
       <RouteIcon color={active || focused ? colors.primary.default : colors.text.secondary} size={tv ? 22 : 18} />
       <MenuLabel>{t(routeLabels[route])}</MenuLabel>
       {route === routes.sync && syncStatus !== 'complete' ? (
-        <ItemBadge
-          accent={syncStatus === 'running' || syncStatus === 'waiting'}
-          label={t(`deviceMedia.sync.navigation.${syncStatus}`)}
-        />
+        <Badge>{t(`deviceMedia.sync.navigation.${syncStatus}`)}</Badge>
       ) : null}
     </Item>
   );
@@ -188,24 +184,18 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
                     {isDefault ? <Icon.Star size={15} color={colors.primary.default} aria-hidden /> : null}
                   </ServerLabel>
                 </ServerTarget>
-                {loggedIn ? (
-                  <>
-                    {status === ConnectionStatus.DISABLED ? (
-                      <ItemBadge label={t(`connections.status.${status}`)} />
-                    ) : null}
-                    <Switch
-                      hideLabel
-                      label={t('navigation.serverVisibility', { server: server.label })}
-                      checked={!server.hidden}
-                      onValueChange={(visible) => {
-                        void setServerVisible(server.id, visible).catch(() =>
-                          toast.error(t('navigation.serverVisibilitySaveFailed'))
-                        );
-                      }}
-                    />
-                  </>
+                {loggedIn && status !== ConnectionStatus.DISABLED ? (
+                  <Switch
+                    hideLabel
+                    checked={!server.hidden}
+                    onValueChange={(visible) => {
+                      void setServerVisible(server.id, visible).catch(() =>
+                        toast.error(t('navigation.serverVisibilitySaveFailed'))
+                      );
+                    }}
+                  />
                 ) : (
-                  <ItemBadge label={t(`connections.status.${status}`)} />
+                  <Badge>{t(`connections.status.${status}`)}</Badge>
                 )}
               </ServerItem>
             );

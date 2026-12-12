@@ -254,7 +254,7 @@ export default function SingleGroupPage() {
           <Heading>
             <Row>
               <Text.H2>{group.name}</Text.H2>
-              {isOwner ? <Badge variant="success">{t('groups.details.ownedByYou')}</Badge> : null}
+              {isOwner ? <Badge variant="info">{t('groups.details.ownedByYou')}</Badge> : null}
               {group.personal ? (
                 <Badge>{t('groups.filters.personal')}</Badge>
               ) : (

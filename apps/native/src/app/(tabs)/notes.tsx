@@ -7,12 +7,23 @@ import { NoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
 import { ServerErrors } from '@/components/ServerErrors';
-import { ItemBadge, ServerBadge } from '@/components/ServerBadge';
+import { ServerBadge } from '@/components/ServerBadge';
 import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useTranslation } from 'react-i18next';
-import { Button, EmptyState, Icon, Input, Skeleton, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Icon,
+  Input,
+  Skeleton,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 
 const SearchField = styled.View`
   flex: 1;
@@ -243,9 +254,9 @@ export default function NotesPage() {
                     <NoteDetails>
                       <TitleRow>
                         <Text.L weight={700}>{getNoteTitle(note, t('notes.details.untitled'))}</Text.L>
-                        <ItemBadge label={group?.name ?? t('common.messages.unknownGroup')} />
+                        <Badge>{t('common.messages.unknownGroup')}</Badge>
                         <ServerBadge serverId={note.serverId} />
-                        {note.pinned ? <ItemBadge label={t('notes.badges.pinned')} brand /> : null}
+                        {note.pinned ? <Badge>{t('notes.badges.pinned')}</Badge> : null}
                       </TitleRow>
 
                       <Text.S color={colors.text.secondary} numberOfLines={3}>

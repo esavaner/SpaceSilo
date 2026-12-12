@@ -4,6 +4,7 @@ import { useNoteActions } from '@/hooks/useNoteActions';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { setMarkdownTaskChecked } from '@repo/shared/common';
 import {
+  Badge,
   Button,
   Icon,
   Modal,
@@ -34,17 +35,6 @@ const Metadata = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
   gap: ${theme.spacing[200]};
-`;
-
-const MetadataItem = styled.View`
-  padding: ${theme.spacing[100]} ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius.full};
-  background-color: ${theme.colors.surface.medium};
-`;
-
-const MetadataText = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
 `;
 
 const NoteContent = styled.ScrollView`
@@ -121,25 +111,13 @@ export const NoteDetailsModal = ({
         {t('notes.details.sharedVia', { group: groupName, server: serverLabel })}
       </Text.S>
       <Metadata>
-        <MetadataItem>
-          <MetadataText>
-            {t('notes.details.updated', { value: formatDate(currentNote.updatedAt, i18n.language) })}
-          </MetadataText>
-        </MetadataItem>
-        <MetadataItem>
-          <MetadataText>
-            {t('notes.details.created', { value: formatDate(currentNote.createdAt, i18n.language) })}
-          </MetadataText>
-        </MetadataItem>
-        {currentNote.pinned ? (
-          <MetadataItem>
-            <MetadataText>{t('notes.badges.pinned')}</MetadataText>
-          </MetadataItem>
-        ) : null}
+        <Badge>{t('notes.details.updated', { value: formatDate(currentNote.updatedAt, i18n.language) })}</Badge>
+        <Badge>{t('notes.details.created', { value: formatDate(currentNote.createdAt, i18n.language) })}</Badge>
+        {currentNote.pinned ? <Badge>{t('notes.badges.pinned')}</Badge> : null}
         {currentNote.color ? (
-          <MetadataItem accessibilityLabel={t('notes.details.color', { value: currentNote.color })}>
+          <Badge accessibilityLabel={t('notes.details.color', { value: currentNote.color })}>
             <ColorSwatch aria-hidden style={{ backgroundColor: currentNote.color }} />
-          </MetadataItem>
+          </Badge>
         ) : null}
       </Metadata>
       <NoteContent style={currentNote.color ? { borderColor: currentNote.color } : undefined}>
