@@ -64,7 +64,8 @@ Run an Expo Android export only after dependency, package-export, or Metro/Babel
 ### Icons and accessibility
 
 - Import `Icon` from `@repo/shared/native` and render canonical names, for example `<Icon.Eye />`.
-- Lucide icons use `currentColor`. When theme color propagation is unreliable, pass `color` explicitly or wrap the icon in a View with CSS `color`.
+- `ThemeModeProvider` supplies `theme.colors.text.default` to Lucide icons. Shared `Button` supplies the button text color to nested icons.
+- Pass `color` explicitly for a deliberate override. Use `IconProvider` for custom parent/icon groups that need a shared inherited color.
 - Use `role`, `aria-*`, `accessibilityLabel`, and `accessibilityState`.
 - Do not pass `accessible={false}` to SVG icons on web; `aria-hidden` is safe.
 - Absolute-positioned content is centered more reliably with a relative container and flex alignment than `top` plus `translateY(-50%)`.

@@ -2,7 +2,7 @@ import { useContext, type ComponentProps, type ReactNode, type RefObject } from 
 import { useTranslation } from 'react-i18next';
 import { ScrollView, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { Button, Icon, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, theme } from '@repo/shared/native';
 import { NavigationToggleContext } from '@/components/navigation';
 
 const BG_COLOR = theme.colors.surface.weak;
@@ -67,7 +67,6 @@ type Props = ComponentProps<typeof ScrollView> & {
 export const BaseLayout = ({ children, header, scrollable = true, noMaxWidth, scrollerRef, ...props }: Props) => {
   const navigation = useContext(NavigationToggleContext);
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const { width } = useWindowDimensions();
   const content = (
     <Content $fill={!scrollable} $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
@@ -86,7 +85,7 @@ export const BaseLayout = ({ children, header, scrollable = true, noMaxWidth, sc
               accessibilityState={{ expanded: navigation.open }}
               onPress={navigation.toggle}
             >
-              <Icon.Menu color={colors.text.default} aria-hidden />
+              <Icon.Menu aria-hidden />
             </Button>
           ) : null}
           {header}

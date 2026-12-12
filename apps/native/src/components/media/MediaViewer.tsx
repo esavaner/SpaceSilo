@@ -457,7 +457,7 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
         ) : null}
         {Platform.OS !== 'web' && !Platform.isTV ? (
           <Button variant="secondary" onPress={shareNative} loading={pending === 'share'} disabled={Boolean(pending)}>
-            <Icon.Share size={18} color={colors.text.default} aria-hidden />
+            <Icon.Share size={18} aria-hidden />
             {t('viewer.openWithAction')}
           </Button>
         ) : null}

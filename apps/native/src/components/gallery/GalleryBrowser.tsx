@@ -1390,7 +1390,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         onPress={handleClearSelection}
         accessibilityLabel={t('gallery.actions.clearSelection')}
       >
-        <Icon.X size={18} color={colors.text.default} aria-hidden />
+        <Icon.X size={18} aria-hidden />
       </Button>
       <Text.S color={theme.colors.text.secondary}>{t('gallery.selectionCount', { itemCount: selectionCount })}</Text.S>
 
@@ -1404,7 +1404,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           >
             <Icon.Check
               size={18}
-              color={!canEditSelection || actionPending ? colors.text.disabled : colors.text.default}
+              color={!canEditSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
             {t('gallery.actions.restoreSelected')}
@@ -1417,7 +1417,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           >
             <Icon.Trash
               size={18}
-              color={!canAdminSelection || actionPending ? colors.text.disabled : colors.text.default}
+              color={!canAdminSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
             {t('gallery.actions.deletePermanently')}
@@ -1432,7 +1432,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           >
             <Icon.Folder
               size={18}
-              color={!selectedGroup || !canEditSelection || actionPending ? colors.text.disabled : colors.text.default}
+              color={!selectedGroup || !canEditSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
             {t('gallery.actions.addToAlbum')}
@@ -1445,7 +1445,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
             >
               <Icon.FolderInput
                 size={18}
-                color={!canRemoveFromAlbum || actionPending ? colors.text.disabled : colors.text.default}
+                color={!canRemoveFromAlbum || actionPending ? colors.text.disabled : undefined}
                 aria-hidden
               />
               {t('gallery.actions.removeFromAlbum')}
@@ -1454,7 +1454,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           <Button variant="destructive" onPress={handleTrashSelected} disabled={!canTrashSelection || actionPending}>
             <Icon.Trash
               size={18}
-              color={!canTrashSelection || actionPending ? colors.text.disabled : colors.text.default}
+              color={!canTrashSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
             {t('gallery.actions.trash')}
@@ -1714,7 +1714,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
                   loading={isRestoring}
                   disabled={isRestoringAlbum || !server || !group || !canEditGroup(group)}
                 >
-                  <Icon.Check size={16} color={colors.text.default} aria-hidden />
+                  <Icon.Check size={16} aria-hidden />
                   {t('gallery.actions.restoreAlbum')}
                 </Button>
               </TrashAlbumCard>

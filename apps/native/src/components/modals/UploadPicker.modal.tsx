@@ -253,7 +253,7 @@ export const UploadPickerModal = ({
                   )}
                 </Preview>
               ) : (
-                <Icon.FileText size={18} color={colors.text.default} aria-hidden />
+                <Icon.FileText size={18} aria-hidden />
               )}
               <SelectionDetails>
                 <Text.M numberOfLines={1}>{file.name}</Text.M>
@@ -267,7 +267,7 @@ export const UploadPickerModal = ({
                 accessibilityLabel={t(`${translationPrefix}.removeFile`, { name: file.name })}
                 onPress={() => removeFile(file)}
               >
-                <Icon.X size={16} color={colors.text.default} aria-hidden />
+                <Icon.X size={16} aria-hidden />
               </Button>
             </SelectionItem>
           ))}

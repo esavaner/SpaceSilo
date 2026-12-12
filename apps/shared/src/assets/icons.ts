@@ -47,21 +47,27 @@ import {
   User,
   Users,
   X,
+  LucideProvider as IconProvider,
+  useLucideContext,
   type LucideIcon,
 } from 'lucide-react-native';
 import { createElement, forwardRef, type ComponentProps } from 'react';
 import type Svg from 'react-native-svg';
 
+export { IconProvider };
 export type { LucideIcon };
 
 type LucideIconProps = ComponentProps<LucideIcon>;
 
 const filledIcon = (IconComponent: LucideIcon): LucideIcon => {
   const FilledIcon = forwardRef<Svg, LucideIconProps>(function FilledIcon(props, ref) {
+    const iconContext = useLucideContext();
+    const color = props.color ?? iconContext.color;
     const iconProps = {
       ...props,
       ref,
-      fill: props.fill ?? props.color ?? 'currentColor',
+      color,
+      fill: props.fill ?? color,
     };
     return createElement(IconComponent, iconProps);
   });

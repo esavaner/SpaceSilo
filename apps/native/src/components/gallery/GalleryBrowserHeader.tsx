@@ -87,8 +87,6 @@ function OptionSection<T extends string>({
   onChange: (value: T) => void;
   close: () => void;
 }) {
-  const colors = useThemeColors();
-
   return (
     <PageOptionsSection>
       <PageOptionsLabel>{label}</PageOptionsLabel>
@@ -105,7 +103,7 @@ function OptionSection<T extends string>({
           }}
         >
           <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
-          {option.value === value ? <Icon.Check size={18} color={colors.text.default} aria-hidden /> : null}
+          {option.value === value ? <Icon.Check size={18} aria-hidden /> : null}
         </DropdownOption>
       ))}
     </PageOptionsSection>
@@ -128,7 +126,7 @@ function ActionOption({
   destructive?: boolean;
 }) {
   const colors = useThemeColors();
-  const color = disabled ? colors.text.disabled : destructive ? colors.error.default : colors.text.default;
+  const color = disabled ? colors.text.disabled : destructive ? colors.error.default : undefined;
 
   return (
     <DropdownOption
@@ -241,14 +239,14 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                         <PageOptionsLabel>{t('gallery.menu.albumActions')}</PageOptionsLabel>
                         <ActionOption
                           label={t('gallery.actions.renameAlbum')}
-                          icon={<Icon.Pencil size={18} color={colors.text.default} aria-hidden />}
+                          icon={<Icon.Pencil size={18} aria-hidden />}
                           onPress={onRenameAlbum}
                           close={closeAndRun}
                           disabled={!canEditAlbum}
                         />
                         <ActionOption
                           label={t('gallery.actions.moveAlbum')}
-                          icon={<Icon.FolderInput size={18} color={colors.text.default} aria-hidden />}
+                          icon={<Icon.FolderInput size={18} aria-hidden />}
                           onPress={onMoveAlbum}
                           close={closeAndRun}
                           disabled={!canEditAlbum}
@@ -277,11 +275,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   loading={pendingAction === 'restore-all'}
                   disabled={noServers || !canRestoreAll || actionPending || !showAllTrashActions}
                 >
-                  <Icon.Check
-                    size={18}
-                    color={noServers || !canRestoreAll || actionPending ? colors.text.disabled : colors.text.default}
-                    aria-hidden
-                  />
+                  <Icon.Check size={18} aria-hidden />
                   {t('gallery.actions.restoreAll')}
                 </Button>
                 <Button
@@ -290,26 +284,18 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   loading={pendingAction === 'delete-all'}
                   disabled={noServers || !canDeleteAll || actionPending || !showAllTrashActions}
                 >
-                  <Icon.Trash
-                    size={18}
-                    color={noServers || !canDeleteAll || actionPending ? colors.text.disabled : colors.text.inverted}
-                    aria-hidden
-                  />
+                  <Icon.Trash size={18} aria-hidden />
                   {t('gallery.actions.deleteAll')}
                 </Button>
               </>
             ) : !readOnly ? (
               <>
                 <Button variant="secondary" onPress={onCreateAlbum} disabled={noServers || !canCreateAlbum}>
-                  <Icon.Folder
-                    size={18}
-                    color={noServers || !canCreateAlbum ? colors.text.disabled : colors.text.default}
-                    aria-hidden
-                  />
+                  <Icon.Folder size={18} aria-hidden />
                   {breadcrumbItems.length > 0 ? t('gallery.actions.newSubalbum') : t('gallery.actions.newAlbum')}
                 </Button>
                 <Button onPress={onUpload} loading={isUploading} disabled={!canUpload}>
-                  <Icon.Plus size={18} color={!canUpload ? colors.text.disabled : colors.text.inverted} aria-hidden />
+                  <Icon.Plus size={18} aria-hidden />
                   {uploadLabel}
                 </Button>
               </>

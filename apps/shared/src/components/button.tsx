@@ -1,6 +1,7 @@
 import { Children, type KeyboardEventHandler, type MouseEventHandler, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, type GestureResponderEvent, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
+import { IconProvider } from '../assets/icons';
 import { theme, useThemeColors } from '../config/theme';
 import { useNativeInteraction } from './component-utils';
 
@@ -337,15 +338,17 @@ export const Button = ({
       <SpinnerWrapper $active={!!loading} accessibilityElementsHidden={!loading} aria-hidden={!loading}>
         {loading && <ActivityIndicator size={18} color={textColor} />}
       </SpinnerWrapper>
-      {Children.map(children, (child) =>
-        typeof child === 'string' || typeof child === 'number' ? (
-          <ButtonText $color={textColor} $size={size} $underline={variant === 'link'}>
-            {child}
-          </ButtonText>
-        ) : (
-          child
-        )
-      )}
+      <IconProvider color={textColor}>
+        {Children.map(children, (child) =>
+          typeof child === 'string' || typeof child === 'number' ? (
+            <ButtonText $color={textColor} $size={size} $underline={variant === 'link'}>
+              {child}
+            </ButtonText>
+          ) : (
+            child
+          )
+        )}
+      </IconProvider>
     </StyledButton>
   );
 };

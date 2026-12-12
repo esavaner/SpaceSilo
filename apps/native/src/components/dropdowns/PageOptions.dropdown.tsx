@@ -120,7 +120,6 @@ const GroupFilterSection = ({
 
 export const PageOptionsDropdown = ({ children, disabled, groupFilter, label }: Props) => {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const menuLabel = label ?? t('common.labels.options');
   const pendingAction = useRef<(() => void) | null>(null);
 
@@ -136,7 +135,7 @@ export const PageOptionsDropdown = ({ children, disabled, groupFilter, label }: 
       }}
       trigger={(props) => (
         <Button {...props} variant="tertiary">
-          <Icon.Filter size={20} color={colors.text.default} aria-hidden />
+          <Icon.Filter size={20} aria-hidden />
         </Button>
       )}
     >

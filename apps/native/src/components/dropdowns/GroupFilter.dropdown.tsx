@@ -1,4 +1,4 @@
-import { DropdownOption, Icon, Text, useThemeColors } from '@repo/shared/native';
+import { DropdownOption, Icon, Text } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { PageOptionsLabel, PageOptionsSection } from './PageOptions.dropdown';
 
@@ -12,7 +12,6 @@ type Props = {
 
 export const GroupFilterOptions = ({ value, onChange, close }: Props) => {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const filters: { label: string; value: GroupFilter }[] = [
     { label: t('groups.filters.all'), value: 'all' },
     { label: t('groups.filters.owned'), value: 'owned' },
@@ -35,7 +34,7 @@ export const GroupFilterOptions = ({ value, onChange, close }: Props) => {
           }}
         >
           <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
-          {option.value === value && <Icon.Check size={18} color={colors.text.default} aria-hidden />}
+          {option.value === value && <Icon.Check size={18} aria-hidden />}
         </DropdownOption>
       ))}
     </PageOptionsSection>

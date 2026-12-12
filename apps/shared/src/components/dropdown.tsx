@@ -112,9 +112,8 @@ export const DropdownOption = forwardRef<View, DropdownOptionProps>(
 
 DropdownOption.displayName = 'DropdownOption';
 
-// Web lucide icons use currentColor; native callers still pass `color` explicitly.
 const ItemIcon = styled.View<{ $color?: string }>`
-  color: ${({ $color }) => $color ?? theme.colors.text.default};
+  ${({ $color }) => $color && `color: ${$color};`}
 `;
 
 export type DropdownMenuState = {

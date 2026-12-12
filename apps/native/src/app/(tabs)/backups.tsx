@@ -7,7 +7,7 @@ import {
   type UpdateBackupRequest,
 } from '@repo/shared/common';
 import { fileSize } from '@/utils/common';
-import { Button, EmptyState, Icon, Input, Select, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, EmptyState, Icon, Input, Select, Text, theme } from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
 import { ServerType } from '@/api/_client';
@@ -217,7 +217,6 @@ const compareBackups = (left: BackupListItem, right: BackupListItem) => {
 
 export default function BackupsPage() {
   const { i18n, t } = useTranslation();
-  const colors = useThemeColors();
   const { width } = useWindowDimensions();
   const queryClient = useQueryClient();
   const { filteredServers } = useServerContext();
@@ -583,7 +582,7 @@ export default function BackupsPage() {
 
             {currentEditingBackup ? (
               <Button variant="tertiary" onPress={resetForm} disabled={busyAction !== null}>
-                <Icon.X size={18} color={colors.primary.default} />
+                <Icon.X size={18} />
                 {t('common.actions.cancel')}
               </Button>
             ) : null}
@@ -666,7 +665,7 @@ export default function BackupsPage() {
                   (!selectedSourceServer || !selectedDestinationServer || selectedSourceId === selectedDestinationId))
               }
             >
-              <Icon.Check size={18} color={colors.text.inverted} />
+              <Icon.Check size={18} />
               {currentEditingBackup ? t('backups.form.saveChanges') : t('backups.form.createTitle')}
             </Button>
           </FormActions>
@@ -689,7 +688,7 @@ export default function BackupsPage() {
             description={t('backups.list.emptyDescription')}
             action={
               <Button onPress={resetForm} style={{ alignSelf: 'flex-start' }}>
-                <Icon.Plus size={18} color={colors.text.inverted} />
+                <Icon.Plus size={18} />
                 {t('backups.form.createTitle')}
               </Button>
             }
@@ -741,24 +740,21 @@ export default function BackupsPage() {
                         onPress={() => startEditing(backup)}
                         disabled={!canManage || busyAction !== null}
                       >
-                        <Icon.Pencil size={18} color={colors.primary.default} />
+                        <Icon.Pencil size={18} />
                       </ActionButton>
                       <ActionButton
                         variant="tertiary"
                         onPress={() => toggleBackup(backup)}
                         disabled={!canManage || busyAction !== null}
                       >
-                        <Icon.CircleCheckBig
-                          size={18}
-                          color={backup.active ? colors.primary.default : colors.text.secondary}
-                        />
+                        <Icon.CircleCheckBig size={18} />
                       </ActionButton>
                       <ActionButton
                         variant="tertiary"
                         onPress={() => deleteBackup(backup)}
                         disabled={busyAction !== null}
                       >
-                        <Icon.Trash size={18} color={colors.primary.default} />
+                        <Icon.Trash size={18} />
                       </ActionButton>
                     </CardActions>
                   </CardHeader>

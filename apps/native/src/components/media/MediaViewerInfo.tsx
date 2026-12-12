@@ -1,7 +1,7 @@
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { getViewerFileKind, type FileInfoResponse, type MediaFileInfoResponse } from '@repo/shared/common';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -72,7 +72,6 @@ const formatExposureTime = (seconds: number) => (seconds < 1 ? `1/${Math.round(1
 
 export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
   const { t, i18n } = useTranslation();
-  const colors = useThemeColors();
   const { allServers } = useServerContext();
   const local = source.kind === 'device-media';
   const server = local ? undefined : allServers.find((item) => item.id === source.serverId);
@@ -228,7 +227,7 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
       <PanelHeader>
         <Text.H3>{source.kind === 'file' ? t('files.infoModal.title') : t('gallery.info.title')}</Text.H3>
         <Button variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('viewer.close')}>
-          <Icon.X size={18} color={colors.text.default} aria-hidden />
+          <Icon.X size={18} aria-hidden />
         </Button>
       </PanelHeader>
 

@@ -127,10 +127,7 @@ export const FileList = ({ currentPath = '' }: Props) => {
     const extension = item.name.split('.').pop()?.toLowerCase() ?? '';
     const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
     return (
-      <FileTypeIcon
-        size={item.isDirectory ? 28 : 18}
-        color={item.isDirectory ? colors.primary.default : colors.text.default}
-      />
+      <FileTypeIcon size={item.isDirectory ? 28 : 18} color={item.isDirectory ? colors.primary.default : undefined} />
     );
   };
 

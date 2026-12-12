@@ -318,7 +318,7 @@ export const GalleryAlbumTreePicker = ({
                 ? colors.text.inverted
                 : unavailable
                   ? colors.text.disabled
-                  : colors.text.default;
+                  : undefined;
             const label = row.kind === 'root' ? row.label : row.album.name;
             const fullPath =
               row.kind === 'root' ? row.label : [...ancestors, row.album].map((ancestor) => ancestor.name).join(' / ');

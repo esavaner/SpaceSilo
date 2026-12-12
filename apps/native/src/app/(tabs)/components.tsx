@@ -250,6 +250,10 @@ export default function ComponentsPage() {
             <Button variant="secondary" disabled>
               Disabled
             </Button>
+            <Button variant="secondary">
+              <Icon.Plus size={18} aria-hidden />
+              With icon
+            </Button>
           </Row>
           <Row>
             <Button variant="tertiary">Tertiary</Button>
@@ -280,6 +284,10 @@ export default function ComponentsPage() {
               Disabled
             </Button>
           </Row>
+          <Button>
+            <Icon.Eye size={18} aria-hidden />
+            Default icon
+          </Button>
         </Section>
 
         <Section>

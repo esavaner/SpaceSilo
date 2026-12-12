@@ -1,6 +1,6 @@
 import { type Comparator, type SortBy } from '@/hooks/useFileList';
 import { useTranslation } from 'react-i18next';
-import { DropdownOption, Icon, Text, useThemeColors } from '@repo/shared/native';
+import { DropdownOption, Icon, Text } from '@repo/shared/native';
 import { PageOptionsLabel, PageOptionsSection } from './PageOptions.dropdown';
 
 type Props = {
@@ -11,7 +11,6 @@ type Props = {
 
 export const FileFilterOptions = ({ handleSort, comparator, close }: Props) => {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const sortOptions: SortBy[] = ['name', 'size', 'date', 'type'];
 
   return (
@@ -31,9 +30,9 @@ export const FileFilterOptions = ({ handleSort, comparator, close }: Props) => {
           <Text.S style={{ flex: 1 }}>{t(`sort.${sort}`)}</Text.S>
           {sort === comparator.sort ? (
             comparator.order === 1 ? (
-              <Icon.ChevronUp size={18} color={colors.text.default} aria-hidden />
+              <Icon.ChevronUp size={18} aria-hidden />
             ) : (
-              <Icon.ChevronDown size={18} color={colors.text.default} aria-hidden />
+              <Icon.ChevronDown size={18} aria-hidden />
             )
           ) : null}
         </DropdownOption>

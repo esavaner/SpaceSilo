@@ -451,9 +451,9 @@ const GalleryTile = memo(function GalleryTile({
           ) : (
             <EmptyTile>
               {isEmptyBox ? (
-                <Icon.FileText color={colors.text.default} size={36} aria-hidden />
+                <Icon.FileText size={36} aria-hidden />
               ) : item.type === 'album' ? (
-                <Icon.Folder color={colors.text.default} size={36} aria-hidden />
+                <Icon.Folder size={36} aria-hidden />
               ) : null}
             </EmptyTile>
           )}
@@ -520,7 +520,7 @@ const GalleryTile = memo(function GalleryTile({
           {item.type === 'album' ? (
             <AlbumCaption>
               <AlbumName>
-                <Icon.Folder color={colors.text.default} size={16} aria-hidden />
+                <Icon.Folder size={16} aria-hidden />
                 <Text color={theme.colors.text.default} style={{ flex: 1 }}>
                   {item.name}
                 </Text>

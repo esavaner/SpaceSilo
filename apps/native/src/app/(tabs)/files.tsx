@@ -111,7 +111,7 @@ export default function FilesPage() {
       {file.isDirectory ? (
         <Icon.Folder color={colors.primary.default} size={18} />
       ) : (
-        <Icon.FileText color={colors.text.default} size={18} />
+        <Icon.FileText size={18} />
       )}
       <SearchResultDetails>
         <Text numberOfLines={1}>{file.name}</Text>
@@ -142,7 +142,7 @@ export default function FilesPage() {
           {hasSelectedItems ? (
             <BaseLayoutHeaderActions>
               <Button variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('files.clearSelection')}>
-                <Icon.X size={18} color={colors.text.default} aria-hidden />
+                <Icon.X size={18} aria-hidden />
               </Button>
               {toggleAllCheckbox}
               <Text.S color={theme.colors.text.secondary}>

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useColorScheme } from 'react-native';
+import { LucideProvider } from 'lucide-react-native';
 import { ThemeProvider } from 'styled-components/native';
 import { darkColors, lightColors, type ThemeColors } from '../config/colors';
 import { ThemeModeContext, themeTokens, type ThemeMode } from '../config/theme';
@@ -22,12 +23,14 @@ export const ThemeModeProvider = ({ children, initialMode = 'system', onModeChan
   };
 
   return (
-    <ThemeModeContext.Provider value={{ mode, setMode, scheme, colors }}>
-      <ThemeProvider theme={{ colors }}>
-        <themeTokens.GlobalStyle />
-        {children}
-      </ThemeProvider>
-    </ThemeModeContext.Provider>
+    <LucideProvider color={colors.text.default}>
+      <ThemeModeContext.Provider value={{ mode, setMode, scheme, colors }}>
+        <ThemeProvider theme={{ colors }}>
+          <themeTokens.GlobalStyle />
+          {children}
+        </ThemeProvider>
+      </ThemeModeContext.Provider>
+    </LucideProvider>
   );
 };
 

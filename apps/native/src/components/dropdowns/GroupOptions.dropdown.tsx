@@ -22,14 +22,14 @@ export const GroupOptionsDropdown = ({ group, canManage, onOpenChange }: Props) 
   const items = [
     {
       label: t('groups.details.editGroup'),
-      icon: <Icon.PenLine size={18} color={colors.text.default} aria-hidden />,
+      icon: <Icon.PenLine size={18} aria-hidden />,
       onPress: () => openModal(<GroupFormModal group={group} />),
     },
     ...(!group.personal
       ? [
           {
             label: t('groups.membersModal.title'),
-            icon: <Icon.Plus size={18} color={colors.text.default} aria-hidden />,
+            icon: <Icon.Plus size={18} aria-hidden />,
             onPress: () => openModal(<GroupAddMembersModal group={group} />),
           },
         ]

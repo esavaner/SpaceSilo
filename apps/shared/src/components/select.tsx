@@ -306,7 +306,7 @@ export const Select = forwardRef<View, SelectProps>(
                     }}
                   >
                     <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
-                    {isSelected && <Icon.Check size={20} color={colors.text.default} aria-hidden />}
+                    {isSelected && <Icon.Check size={20} aria-hidden />}
                   </DropdownOption>
                 );
               })}

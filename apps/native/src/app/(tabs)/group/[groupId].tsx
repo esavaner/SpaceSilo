@@ -100,7 +100,6 @@ const SummaryChip = ({ label, accent = false }: { label: string; accent?: boolea
 
 const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (value: AccessLevel) => void }) => {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const accessOptions = [
     { label: t('groups.membersModal.levels.admin'), value: 'admin' },
     { label: t('groups.membersModal.levels.edit'), value: 'edit' },
@@ -125,7 +124,7 @@ const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (valu
           onPress={toggle}
         >
           {selectedLabel}
-          <Icon.ChevronDown size={18} color={colors.text.default} aria-hidden />
+          <Icon.ChevronDown size={18} aria-hidden />
         </Button>
       )}
     >
@@ -148,7 +147,7 @@ const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (valu
               }}
             >
               <Text.S>{option.label}</Text.S>
-              {option.value === value && <Icon.Check size={18} color={colors.text.default} aria-hidden />}
+              {option.value === value && <Icon.Check size={18} aria-hidden />}
             </DropdownOption>
           ))}
         </View>
@@ -246,7 +245,7 @@ export default function SingleGroupPage() {
         <Stack>
           <Text.H2>{t('groups.details.Err.NotFound')}</Text.H2>
           <Button variant="secondary" onPress={() => router.replace('/groups')}>
-            <Icon.ArrowLeft size={18} color={colors.text.default} aria-hidden />
+            <Icon.ArrowLeft size={18} aria-hidden />
             {t('groups.details.backToGroups')}
           </Button>
         </Stack>
@@ -304,12 +303,12 @@ export default function SingleGroupPage() {
         {canManageGroup ? (
           <Row>
             <Button variant="secondary" onPress={() => openModal(<GroupFormModal group={group} />)}>
-              <Icon.PenLine size={18} color={colors.text.default} aria-hidden />
+              <Icon.PenLine size={18} aria-hidden />
               {t('groups.details.editGroup')}
             </Button>
             {!group.personal && transferCandidates.length > 0 ? (
               <Button variant="secondary" onPress={() => openModal(<GroupTransferOwnershipModal group={group} />)}>
-                <Icon.Users size={18} color={colors.text.default} aria-hidden />
+                <Icon.Users size={18} aria-hidden />
                 {t('groups.details.transferOwnership')}
               </Button>
             ) : null}
