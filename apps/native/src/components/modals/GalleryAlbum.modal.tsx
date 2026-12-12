@@ -428,12 +428,12 @@ export const GalleryCreateAlbumModal = ({
       </Field>
 
       <Field>
-        <Text>{t('common.labels.parentAlbum')}</Text>
         {albumsError ? (
           <SecondaryText>{tApiErr(t, albumsError, 'gallery.albumModal.loadDestinationsFailure')}</SecondaryText>
         ) : (
           <GalleryAlbumTreePicker
             albums={albums}
+            label={t('common.labels.parentAlbum')}
             value={validSelectedParentId}
             onValueChange={setSelectedParentId}
             disabledAlbumIds={selectedAlbums.map((album) => album.id)}
@@ -556,12 +556,12 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
         </Field>
       ) : (
         <Field>
-          <Text>{t('common.labels.parentAlbum')}</Text>
           {albumsError ? (
             <SecondaryText>{tApiErr(t, albumsError, 'gallery.albumModal.loadDestinationsFailure')}</SecondaryText>
           ) : (
             <GalleryAlbumTreePicker
               albums={albums}
+              label={t('common.labels.parentAlbum')}
               value={selectedParentId}
               onValueChange={setSelectedParentId}
               excludedAlbumIds={[album.id]}

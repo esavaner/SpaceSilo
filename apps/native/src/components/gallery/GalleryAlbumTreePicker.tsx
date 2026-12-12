@@ -8,6 +8,7 @@ const IDENT_COLOR = theme.colors.text.assistive;
 
 export type GalleryAlbumTreePickerProps = {
   albums: AlbumResponse[];
+  label?: string;
   value?: string | null;
   onValueChange: (albumId: string | null) => void;
   rootOption?: {
@@ -159,6 +160,7 @@ const Container = styled.View`
 
 const AlbumList = styled.ScrollView<{ $maxHeight: number }>`
   max-height: ${({ $maxHeight }) => `${$maxHeight}px`};
+  padding: ${theme.spacing[150]};
 `;
 
 const AlbumRows = styled.View`
@@ -244,8 +246,13 @@ const StateText = styled(Text.S)`
   color: ${theme.colors.text.secondary};
 `;
 
+const Label = styled(Text.FormLabel)`
+  margin-left: ${theme.spacing[150]};
+`;
+
 export const GalleryAlbumTreePicker = ({
   albums,
+  label,
   value,
   onValueChange,
   rootOption,
@@ -299,6 +306,7 @@ export const GalleryAlbumTreePicker = ({
 
   return (
     <Container>
+      {label ? <Label>{label}</Label> : null}
       <AlbumList $maxHeight={listMaxHeight} keyboardShouldPersistTaps="handled" nestedScrollEnabled bounces={false}>
         <AlbumRows role={selectionMode ? 'radiogroup' : undefined}>
           {treeRows.map((row) => {
@@ -319,7 +327,9 @@ export const GalleryAlbumTreePicker = ({
                 : describeAlbum(row.album);
             const descriptionColor =
               selected && !unavailable ? colors.text.light : unavailable ? colors.text.disabled : colors.text.secondary;
-            const accessibilityLabel = [accessibilityContext, fullPath, description].filter(Boolean).join('. ');
+            const accessibilityLabel = [accessibilityContext ?? label, fullPath, description]
+              .filter(Boolean)
+              .join('. ');
             const visibleDepth = Math.min(depth, maxVisibleDepth);
             const hiddenDepth = depth - visibleDepth;
 

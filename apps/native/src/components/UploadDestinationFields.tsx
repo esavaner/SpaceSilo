@@ -64,21 +64,18 @@ export const UploadDestinationFields = ({
       ) : null}
 
       {destination.targetGroup && includeAlbums ? (
-        <>
-          <Text.Label>{albumLabel}</Text.Label>
-          <GalleryAlbumTreePicker
-            albums={destination.albums}
-            value={destination.requestedAlbumId || null}
-            onValueChange={(albumId) => destination.setRequestedAlbumId(albumId ?? '')}
-            loading={destination.isAlbumsPending}
-            rootOption={{
-              label: noAlbum ?? '',
-              description: noAlbumDescription ?? '',
-            }}
-            accessibilityContext={albumLabel ?? t('common.labels.belongsTo')}
-            maxHeight={albumMaxHeight}
-          />
-        </>
+        <GalleryAlbumTreePicker
+          albums={destination.albums}
+          label={albumLabel}
+          value={destination.requestedAlbumId || null}
+          onValueChange={(albumId) => destination.setRequestedAlbumId(albumId ?? '')}
+          loading={destination.isAlbumsPending}
+          rootOption={{
+            label: noAlbum ?? '',
+            description: noAlbumDescription ?? '',
+          }}
+          maxHeight={albumMaxHeight}
+        />
       ) : null}
 
       {!destination.targetGroup ? (

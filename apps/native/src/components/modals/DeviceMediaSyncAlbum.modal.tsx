@@ -93,18 +93,17 @@ export const DeviceMediaSyncAlbumModal = () => {
           disabled={loadingAlbums || sourceAlbums.length === 0}
         />
       )}
-      <Text.Label>{t('deviceMedia.sync.mapping.target')}</Text.Label>
       {!destination.isAlbumsPending && destination.albums.length === 0 ? (
         <Description>{t('deviceMedia.sync.mapping.noTargetAlbums')}</Description>
       ) : null}
       <GalleryAlbumTreePicker
         albums={destination.albums}
+        label={t('deviceMedia.sync.mapping.target')}
         value={destination.requestedAlbumId}
         onValueChange={(albumId) => destination.setRequestedAlbumId(albumId ?? '')}
         loading={destination.isAlbumsPending}
         disabled={!destinationBound}
         emptyLabel={t('deviceMedia.sync.mapping.noTargetAlbums')}
-        accessibilityContext={t('deviceMedia.sync.mapping.target')}
         maxHeight={280}
       />
       <ModalButtons>
