@@ -195,8 +195,8 @@ export default function NotesPage() {
             groupFilter={{
               options: groupFilterOptions,
               includedKeys: includedGroupKeys,
-              includeLabel: t('notes.groupFilter.include'),
-              emptyLabel: t('notes.groupFilter.empty'),
+              includeLabel: t('includedGroups'),
+              emptyLabel: t('noGroupsAvailable'),
               onToggleIncluded: (key) => {
                 const group = groupLookup.get(key);
 

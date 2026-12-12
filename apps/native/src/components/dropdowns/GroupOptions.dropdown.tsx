@@ -28,7 +28,7 @@ export const GroupOptionsDropdown = ({ group, canManage, onOpenChange }: Props) 
     ...(!group.personal
       ? [
           {
-            label: t('groups.membersModal.title'),
+            label: t('addMembers'),
             icon: <Icon.Plus size={18} aria-hidden />,
             onPress: () => openModal(<GroupAddMembersModal group={group} />),
           },

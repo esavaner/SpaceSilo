@@ -35,10 +35,10 @@ const scanRequestByOption: Record<GalleryScanOption, { mode: GalleryScanMode; re
 };
 
 const scanOperationKeyByOption: Record<GalleryScanOption, string> = {
-  index: 'connections.details.scanStatus.operationIndex',
-  'index-and-organize': 'connections.details.scanStatus.operationIndexAndOrganize',
-  'reset-index': 'connections.details.scanStatus.operationResetIndex',
-  'reset-index-and-organize': 'connections.details.scanStatus.operationResetIndexAndOrganize',
+  index: 'indexNewFiles',
+  'index-and-organize': 'indexAndOrganizeNewFiles',
+  'reset-index': 'resetAndIndexAllFiles',
+  'reset-index-and-organize': 'resetAndIndexAndOrganizeAllFiles',
 };
 
 const scanPhaseKeys: Record<GalleryScanResponse['phase'], string> = {
@@ -218,7 +218,7 @@ export default function ConnectionDetailsPage() {
     onSuccess: (state) => {
       queryClient.setQueryData(['server-state', serverId], state);
       toast.success(
-        t(state.disabled ? 'connections.details.availability.disabled' : 'connections.details.availability.enabled')
+        t(state.disabled ? 'serverDisabled' : 'connections.details.availability.enabled')
       );
     },
     onError: (error) => toast.error(tApiErr(t, error, 'connections.details.availability.updateFailed')),
@@ -299,7 +299,7 @@ export default function ConnectionDetailsPage() {
           error,
           variables.reset
             ? 'connections.details.messages.resetAndScanFailed'
-            : 'connections.details.messages.scanFailed'
+            : 'scanFailed'
         )
       );
     },
@@ -471,7 +471,7 @@ export default function ConnectionDetailsPage() {
     [t('connections.details.scanStatus.totalFiles'), totalFiles],
     [t('connections.details.scanStatus.processedFiles'), processedFiles],
     [t('connections.details.scanStatus.filesSeen'), filesSeen],
-    [t('connections.details.scanStatus.imageFiles'), imageFiles],
+    [t('imageFiles'), imageFiles],
     [t('connections.details.scanStatus.sidecarFiles'), sidecarFiles],
     [t('connections.details.scanStatus.otherFiles'), otherFiles],
     [t('connections.details.scanStatus.indexedFiles'), indexedFiles],
@@ -497,7 +497,7 @@ export default function ConnectionDetailsPage() {
   );
   const accountPanel = (
     <ActionsPanel>
-      <Text.H3>{t('connections.details.session.title')}</Text.H3>
+      <Text.H3>{t('account')}</Text.H3>
       {server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner) ? (
         <ActionButtons>
           <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
@@ -539,8 +539,8 @@ export default function ConnectionDetailsPage() {
   const tabItems = [
     { label: t('connections.details.tabs.overview'), value: 'overview' },
     ...(canManageUsers ? [{ label: t('connections.details.tabs.users'), value: 'users' }] : []),
-    { label: t('connections.details.tabs.account'), value: 'account' },
-    ...(canManageServerSettings ? [{ label: t('connections.details.tabs.settings'), value: 'settings' }] : []),
+    { label: t('account'), value: 'account' },
+    ...(canManageServerSettings ? [{ label: t('settingsLabel'), value: 'settings' }] : []),
   ];
   const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
   const refreshRotationDegrees = refreshRotation.interpolate({
@@ -601,7 +601,7 @@ export default function ConnectionDetailsPage() {
                 value={isStatsPending ? '...' : String(statValues.totalFiles)}
               />
               <StatCard
-                label={t('connections.details.stats.imageFiles')}
+                label={t('imageFiles')}
                 value={isStatsPending ? '...' : String(statValues.totalImages)}
               />
               <StatCard
@@ -699,14 +699,14 @@ export default function ConnectionDetailsPage() {
               <Select
                 label={t('connections.details.scanMode.label')}
                 options={[
-                  { label: t('connections.details.scanMode.index'), value: 'index' },
+                  { label: t('indexNewFiles'), value: 'index' },
                   {
-                    label: t('connections.details.scanMode.indexAndOrganize'),
+                    label: t('indexAndOrganizeNewFiles'),
                     value: 'index-and-organize',
                   },
-                  { label: t('connections.details.scanMode.resetIndex'), value: 'reset-index' },
+                  { label: t('resetAndIndexAllFiles'), value: 'reset-index' },
                   {
-                    label: t('connections.details.scanMode.resetIndexAndOrganize'),
+                    label: t('resetAndIndexAndOrganizeAllFiles'),
                     value: 'reset-index-and-organize',
                   },
                 ]}

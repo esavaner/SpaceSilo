@@ -111,7 +111,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
     const parts = [group.name];
 
     if (group.personal) {
-      parts.push(t('common.labels.personal'));
+      parts.push(t('personal'));
     }
 
     return parts.join(' · ');
@@ -175,7 +175,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
       <Field>
         {!isEditing && servers.length > 1 ? (
           <Select
-            label={t('common.labels.server')}
+            label={t('server')}
             closeLabel={t('close')}
             options={servers.map((server) => ({ value: server.id, label: server.label }))}
             value={selectedServerId}
@@ -193,7 +193,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
         ) : (
           <Select
             label={t('common.labels.belongsTo')}
-            placeholder={t('notes.editor.selectGroup')}
+            placeholder={t('selectGroup')}
             closeLabel={t('close')}
             options={serverGroups.map((group) => ({ value: getGroupKey(group), label: getGroupLabel(group) }))}
             value={selectedGroup ? getGroupKey(selectedGroup) : ''}

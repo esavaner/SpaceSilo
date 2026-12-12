@@ -45,7 +45,7 @@ export const useGroupActions = () => {
   const getDefaultServerClient = () => {
     const server = servers[0] ?? allServers[0];
     if (!server) {
-      throw new Error(t('common.messages.noActiveServers'));
+      throw new Error(t('noActiveServerConnections'));
     }
     return server.client;
   };
@@ -134,7 +134,7 @@ export const useGroupActions = () => {
     onSuccess: (_, { name }) => success(t('groups.toasts.createSuccess', { name })),
     onError: (error, { name }) => {
       const message = tApiErr(t, error);
-      toast.error(message === t('common.messages.genericError') ? t('groups.errors.create', { name }) : message);
+      toast.error(message === t('genericError') ? t('groups.errors.create', { name }) : message);
     },
   });
 

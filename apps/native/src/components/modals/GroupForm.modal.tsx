@@ -49,7 +49,7 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
         name="name"
         render={({ field }) => (
           <Input
-            label={t('common.labels.name')}
+            label={t('name')}
             value={field.value}
             onChangeText={field.onChange}
             onBlur={field.onBlur}
@@ -63,7 +63,7 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
           name="id"
           render={({ field }) => (
             <Input
-              label={t('common.labels.groupId')}
+              label={t('groupId')}
               value={field.value}
               onChangeText={field.onChange}
               onBlur={field.onBlur}

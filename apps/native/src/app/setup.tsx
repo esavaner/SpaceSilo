@@ -27,7 +27,7 @@ export default function SetupScreen() {
         throw error;
       }
     },
-    onError: (error) => toast.error(getApiErrorDetails(error) ? t(getApiErrorDetails(error)!) : t('onboarding.errors.generic')),
+    onError: (error) => toast.error(getApiErrorDetails(error) ? t(getApiErrorDetails(error)!) : t('genericError')),
   });
 
   if (home === undefined) return null;

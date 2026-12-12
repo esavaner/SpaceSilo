@@ -144,8 +144,8 @@ export function OnboardingAuthForm({
           control={control}
           name="serverName"
           rules={{
-            required: t('errors.serverNameRequired'),
-            validate: (value) => value.trim().length > 0 || t('errors.serverNameRequired'),
+            required: t('serverNameRequired'),
+            validate: (value) => value.trim().length > 0 || t('serverNameRequired'),
           }}
           render={({ field }) => (
             <Input

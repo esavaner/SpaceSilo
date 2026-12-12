@@ -62,8 +62,8 @@ export const DeviceMediaSyncAlbumModal = () => {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.sync.mapping.title')}>
-      <ModalTitle>{t('deviceMedia.sync.mapping.title')}</ModalTitle>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('addSyncAlbum')}>
+      <ModalTitle>{t('addSyncAlbum')}</ModalTitle>
       <Description>{t('deviceMedia.sync.mapping.description')}</Description>
       {!destinationBound ? <Description>{t('deviceMedia.sync.mapping.originalAccount')}</Description> : null}
       {!permissionGranted && !loadingAlbums ? (

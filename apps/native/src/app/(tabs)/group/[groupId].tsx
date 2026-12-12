@@ -86,7 +86,7 @@ const MembersHeader = styled.View`
 const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (value: AccessLevel) => void }) => {
   const { t } = useTranslation();
   const accessOptions = [
-    { label: t('groups.membersModal.levels.admin'), value: 'admin' },
+    { label: t('admin'), value: 'admin' },
     { label: t('edit'), value: 'edit' },
     { label: t('groups.membersModal.levels.read'), value: 'read' },
   ] as const satisfies { label: string; value: AccessLevel }[];
@@ -228,7 +228,7 @@ export default function SingleGroupPage() {
     return (
       <BaseLayout>
         <Stack>
-          <Text.H2>{t('groups.details.Err.NotFound')}</Text.H2>
+          <Text.H2>{t('groupNotFound')}</Text.H2>
           <Button variant="secondary" onPress={() => router.replace('/groups')}>
             <Icon.ArrowLeft size={18} aria-hidden />
             {t('groups.details.backToGroups')}
@@ -256,9 +256,9 @@ export default function SingleGroupPage() {
               <Text.H2>{group.name}</Text.H2>
               {isOwner ? <Badge variant="info">{t('groups.details.ownedByYou')}</Badge> : null}
               {group.personal ? (
-                <Badge>{t('groups.filters.personal')}</Badge>
+                <Badge>{t('personal')}</Badge>
               ) : (
-                <Badge>{t('groups.details.shared')}</Badge>
+                <Badge>{t('shared')}</Badge>
               )}
             </Row>
 
@@ -280,7 +280,7 @@ export default function SingleGroupPage() {
           <Row>
             <Button onPress={() => openModal(<GroupAddMembersModal group={group} />)}>
               <Icon.Plus size={18} aria-hidden />
-              {t('groups.membersModal.title')}
+              {t('addMembers')}
             </Button>
           </Row>
         ) : null}
@@ -294,7 +294,7 @@ export default function SingleGroupPage() {
             {!group.personal && transferCandidates.length > 0 ? (
               <Button variant="secondary" onPress={() => openModal(<GroupTransferOwnershipModal group={group} />)}>
                 <Icon.Users size={18} aria-hidden />
-                {t('groups.details.transferOwnership')}
+                {t('transferOwnership')}
               </Button>
             ) : null}
             <Button
@@ -335,7 +335,7 @@ export default function SingleGroupPage() {
                   style={{ alignSelf: 'flex-start' }}
                 >
                   <Icon.Plus size={18} />
-                  {t('groups.membersModal.title')}
+                  {t('addMembers')}
                 </Button>
               ) : undefined
             }
@@ -353,7 +353,7 @@ export default function SingleGroupPage() {
                   title={
                     <Row>
                       <Text weight={500}>{member.user.name ?? member.user.email}</Text>
-                      {memberIsOwner ? <Badge variant="success">{t('groups.details.owner')}</Badge> : null}
+                      {memberIsOwner ? <Badge variant="success">{t('owner')}</Badge> : null}
                     </Row>
                   }
                   description={member.user.email}

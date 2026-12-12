@@ -66,7 +66,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
 
   const onSubmit = (values: CreateFolderForm) => {
     if (!targetGroup) {
-      toast.error(t('files.createFolder.noWritableGroups'));
+      toast.error(t('noWritableGroups'));
       return;
     }
 
@@ -79,12 +79,12 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('files.createFolder.title')}>
-      <ModalTitle>{t('files.createFolder.title')}</ModalTitle>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('createFolder')}>
+      <ModalTitle>{t('createFolder')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>{t('files.createFolder.description')}</Text.S>
       {servers.length > 1 ? (
         <Select
-          label={t('common.labels.server')}
+          label={t('server')}
           closeLabel={t('close')}
           options={servers.map((server) => ({ value: server.id, label: server.label }))}
           value={selectedServerId}
@@ -94,11 +94,11 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
       {serverGroups.length > 0 ? (
         <Select
           label={t('common.labels.belongsTo')}
-          placeholder={t('files.createFolder.selectGroup')}
+          placeholder={t('selectGroup')}
           closeLabel={t('close')}
           options={serverGroups.map((group) => ({
             value: getGroupKey(group),
-            label: group.personal ? `${group.name} · ${t('common.labels.personal')}` : group.name,
+            label: group.personal ? `${group.name} · ${t('personal')}` : group.name,
           }))}
           value={targetGroup ? getGroupKey(targetGroup) : ''}
           onValueChange={setRequestedGroupKey}
@@ -106,7 +106,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
       ) : isGroupsLoading ? (
         <Text.S color={theme.colors.text.secondary}>{t('common.status.loading')}</Text.S>
       ) : (
-        <EmptyState description={t('files.createFolder.noWritableGroups')} />
+        <EmptyState description={t('noWritableGroups')} />
       )}
       <Controller
         control={control}

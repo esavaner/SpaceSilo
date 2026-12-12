@@ -124,7 +124,7 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
           <Breadcrumb
             pathItems={currentPath.split(/\/|\\/)}
             handlePathClick={handlePathClick}
-            homeDirName={t('files.homeDir')}
+            homeDirName={t('home')}
           />
           <Folders>
             {directoryItems.length === 0 ? <EmptyState description={t('files.moveCopy.empty')} /> : null}

@@ -153,7 +153,7 @@ const runGallerySelectionTasks = async (
   };
 };
 
-const formatSelectionErrors = (t: TFunction, errors: unknown[], fallbackKey = 'common.messages.genericError') =>
+const formatSelectionErrors = (t: TFunction, errors: unknown[], fallbackKey = 'genericError') =>
   [...new Set(errors.map((error) => tApiErr(t, error, fallbackKey)))].join('; ');
 
 const buildAlbumPath = (albums: AlbumResponse[], albumId: string | null) => {
@@ -231,11 +231,11 @@ export const GalleryCreateAlbumModal = ({
       }
     : parentAlbum
       ? {
-          title: t('gallery.albumModal.createSubalbumTitle'),
+          title: t('createSubalbum'),
           description: t('gallery.albumModal.createSubalbumDescription', { name: parentAlbum.name }),
         }
       : {
-          title: t('gallery.albumModal.createTitle'),
+          title: t('createAlbum'),
           description: t('gallery.albumModal.createDescription'),
         };
 
@@ -244,7 +244,7 @@ export const GalleryCreateAlbumModal = ({
   const hasMultipleServers = new Set(selectableGroups.map((group) => group.serverId)).size > 1;
   const getGroupLabel = (group: GroupListItem) => {
     const parts = [group.name];
-    if (group.personal) parts.push(t('common.labels.personal'));
+    if (group.personal) parts.push(t('personal'));
     if (hasMultipleServers) {
       parts.push(servers.find((server) => server.id === group.serverId)?.label ?? group.serverId);
     }
@@ -402,7 +402,7 @@ export const GalleryCreateAlbumModal = ({
         {selectableGroups.length ? (
           <Select
             label={t('common.labels.belongsTo')}
-            placeholder={t('gallery.albumModal.selectGroup')}
+            placeholder={t('selectGroup')}
             closeLabel={t('close')}
             options={selectableGroups.map((group) => ({
               value: getGroupKey(group),
@@ -455,7 +455,7 @@ export const GalleryCreateAlbumModal = ({
           {t('cancel')}
         </Button>
         <Button onPress={() => createAlbum()} loading={isPending} disabled={submitDisabled}>
-          {parentAlbum ? t('gallery.albumModal.createSubalbum') : t('gallery.albumModal.createAlbum')}
+          {parentAlbum ? t('createSubalbum') : t('createAlbum')}
         </Button>
       </ModalButtons>
     </Modal>
@@ -527,7 +527,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
       toast.error(tApiErr(t, error, fallbackKey));
     },
   });
-  const title = isRename ? t('gallery.albumModal.renameTitle') : t('gallery.albumModal.moveTitle');
+  const title = isRename ? t('renameAlbum') : t('moveAlbum');
   const description = isRename
     ? t('gallery.albumModal.renameDescription', { name: album.name })
     : t('gallery.albumModal.moveDescription', { name: album.name });
@@ -584,7 +584,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
           {t('cancel')}
         </Button>
         <Button onPress={() => updateAlbum()} loading={isPending} disabled={submitDisabled}>
-          {isRename ? t('gallery.albumModal.renameAlbum') : t('gallery.albumModal.moveAlbum')}
+          {isRename ? t('renameAlbum') : t('moveAlbum')}
         </Button>
       </ModalButtons>
     </Modal>
@@ -691,10 +691,10 @@ export const GalleryAddToAlbumModal = ({
   return (
     <Modal
       closeLabel={t('close')}
-      accessibilityLabel={t('gallery.albumModal.addToAlbumTitle')}
+      accessibilityLabel={t('addToAlbum')}
       disableClickOutside={isPending}
     >
-      <ModalTitle>{t('gallery.albumModal.addToAlbumTitle')}</ModalTitle>
+      <ModalTitle>{t('addToAlbum')}</ModalTitle>
       <SecondaryText>
         {t('gallery.albumModal.selectedInGroupOnServer', {
           itemCount: selectionCount,
@@ -879,7 +879,7 @@ export const GalleryTrashSelectionModal = ({
           loading={isPending}
           disabled={submitDisabled}
         >
-          {t('gallery.actions.trash')}
+          {t('trash')}
         </Button>
       </Actions>
     </Modal>
@@ -919,10 +919,10 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
   return (
     <Modal
       closeLabel={t('close')}
-      accessibilityLabel={t('gallery.albumModal.deleteTitle')}
+      accessibilityLabel={t('deleteAlbum')}
       disableClickOutside={isPending}
     >
-      <ModalTitle>{t('gallery.albumModal.deleteTitle')}</ModalTitle>
+      <ModalTitle>{t('deleteAlbum')}</ModalTitle>
       <SecondaryText>{t('gallery.albumModal.deleteDescription', { name: album.name })}</SecondaryText>
       <SubalbumActionField value={childAction} disabled={isPending} onChange={setChildAction} />
       <Actions>

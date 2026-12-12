@@ -195,11 +195,11 @@ export const UploadPickerModal = ({
       <Description>{t(`${translationPrefix}.description`)}</Description>
       <UploadDestinationFields
         destination={destination}
-        groupRequired={t(`${translationPrefix}.noWritableGroups`)}
+        groupRequired={t('noWritableGroups')}
         groupPlaceholder={t(`${translationPrefix}.selectGroup`)}
         includeAlbums={gallery}
-        albumLabel={gallery ? t('gallery.uploadModal.album') : undefined}
-        noAlbum={gallery ? t('gallery.uploadModal.noAlbum') : undefined}
+        albumLabel={gallery ? t('album') : undefined}
+        noAlbum={gallery ? t('noAlbum') : undefined}
         noAlbumDescription={gallery ? t('gallery.uploadModal.noAlbumDescription') : undefined}
         albumLoadFailed={gallery ? t('gallery.uploadModal.albumLoadFailed') : undefined}
       />
@@ -207,7 +207,7 @@ export const UploadPickerModal = ({
       {!gallery ? (
         <Destination>
           <Text.Label>{t('files.upload.destination')}</Text.Label>
-          <Text.S>{currentPath || t('files.homeDir')}</Text.S>
+          <Text.S>{currentPath || t('home')}</Text.S>
         </Destination>
       ) : null}
 

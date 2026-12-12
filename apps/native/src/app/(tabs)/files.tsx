@@ -139,7 +139,7 @@ export default function FilesPage() {
         <>
           {hasSelectedItems ? (
             <BaseLayoutHeaderActions>
-              <Button variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('files.clearSelection')}>
+              <Button variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('clearSelection')}>
                 <Icon.X size={18} aria-hidden />
               </Button>
               {toggleAllCheckbox}
@@ -179,8 +179,8 @@ export default function FilesPage() {
                 groupFilter={{
                   options: groupFilterOptions,
                   includedKeys: includedGroupKeys,
-                  includeLabel: t('files.filter.included'),
-                  emptyLabel: t('files.filter.empty'),
+                  includeLabel: t('includedGroups'),
+                  emptyLabel: t('noGroupsAvailable'),
                   onToggleIncluded: (key) => {
                     const group = groups.find((candidate) => `${candidate.serverId}:${candidate.id}` === key);
                     if (group) handleToggleIncludedGroup(group);
@@ -197,7 +197,7 @@ export default function FilesPage() {
                 <Breadcrumb
                   pathItems={currentPath.split(/\/|\\/)}
                   handlePathClick={handlePathClick}
-                  homeDirName={t('files.homeDir')}
+                  homeDirName={t('home')}
                 />
               </Controls>
             </>

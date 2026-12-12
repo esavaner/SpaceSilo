@@ -2,10 +2,10 @@ import { ApiError } from '@/api/_client';
 import { type ApiErrorResponse } from '@repo/shared/common';
 import { type TFunction } from 'i18next';
 
-export const translateDescriptor = (t: TFunction, message?: string, fallbackKey = 'common.messages.genericError') =>
+export const translateDescriptor = (t: TFunction, message?: string, fallbackKey = 'genericError') =>
   message ? t(message) : t(fallbackKey);
 
-export const tApiErr = (t: TFunction, error: unknown, fallbackKey = 'common.messages.genericError') => {
+export const tApiErr = (t: TFunction, error: unknown, fallbackKey = 'genericError') => {
   if (error instanceof ApiError) {
     return translateDescriptor(t, error.responseBody?.message, fallbackKey);
   }

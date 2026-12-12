@@ -55,7 +55,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   const existingMembers = group.members ?? [];
   const [selectedMembers, setSelectedMembers] = useState<SelectedUser[]>([]);
   const accessOptions = [
-    { label: t('groups.membersModal.levels.admin'), value: 'admin' },
+    { label: t('admin'), value: 'admin' },
     { label: t('edit'), value: 'edit' },
     { label: t('groups.membersModal.levels.read'), value: 'read' },
   ] as const satisfies { label: string; value: AccessLevel }[];
@@ -94,8 +94,8 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   }
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('groups.membersModal.title')}>
-      <ModalTitle>{t('groups.membersModal.title')}</ModalTitle>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('addMembers')}>
+      <ModalTitle>{t('addMembers')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>{t('groups.membersModal.invitationDescription')}</Text.S>
       {selectedMembers.length > 0 && (
         <Text.S>{t('groups.membersModal.selectedCount', { count: selectedMembers.length })}</Text.S>
@@ -147,7 +147,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
         searchPlaceholder={t('groups.membersModal.searchPlaceholder')}
         noOptionsLabel={
           searchError
-            ? t('common.messages.genericError')
+            ? t('genericError')
             : isSearchLoading
               ? t('common.status.loading')
               : query.trim()

@@ -42,7 +42,7 @@ export default function LoginScreen() {
     onError: (error) => {
       if (isServerDisabledError(error) && homeServer) homeServer.client.setServerDisabled(true);
       toast.error(
-        error instanceof ApiError ? tApiErr(t, error, 'onboarding.errors.generic') : t('onboarding.errors.generic')
+        error instanceof ApiError ? tApiErr(t, error, 'genericError') : t('genericError')
       );
     },
   });
@@ -86,7 +86,7 @@ export default function LoginScreen() {
         {isServerDisabled && <Text.M>{t('onboarding.connectionError.disabledDescription')}</Text.M>}
         <OnboardingAuthForm
           includeServerUrl={home === null}
-          title={t(isServerDisabled ? 'onboarding.connectionError.disabledTitle' : 'onboarding.login.title')}
+          title={t(isServerDisabled ? 'serverDisabled' : 'onboarding.login.title')}
           submitLabel={t('onboarding.login.submit')}
           submitting={isPending}
           onSubmit={mutate}

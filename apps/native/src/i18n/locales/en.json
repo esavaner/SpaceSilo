@@ -6,22 +6,13 @@
       "belongsTo": "Belongs to",
       "content": "Content",
       "folderName": "Folder name",
-      "groupId": "Group ID",
-      "home": "Home",
-      "name": "Name",
       "options": "Options",
       "parentAlbum": "Parent album",
-      "personal": "Personal",
       "search": "Search",
-      "server": "Server",
       "title": "Title"
     },
     "status": {
-      "disabled": "Disabled",
-      "enabled": "Enabled",
-      "loading": "Loading...",
-      "never": "Never",
-      "notScheduled": "Not scheduled"
+      "loading": "Loading..."
     },
     "counts": {
       "album_one": "{{count}} album",
@@ -43,9 +34,7 @@
     },
     "messages": {
       "connectedServer": "Connected server",
-      "genericError": "Something went wrong",
       "linkOpenFailed": "Could not open this link.",
-      "noActiveServers": "No active server connections",
       "selectServerFirst": "Select a server first",
       "serverLoadFailed": "Couldn't load data from {{server}}",
       "serverDisabled": "{{server}} is temporarily disabled",
@@ -67,22 +56,16 @@
     "app": "App",
     "backups": "Backups",
     "connection": "Connection",
-    "connections": "Connections",
     "components": "Components",
-    "files": "Files",
     "gallery": "Gallery",
     "groups": "Groups",
-    "notes": "Notes",
     "defaultServerNamed": "{{server}}, default server",
     "serverVisibility": "Show {{server}} in app",
     "serverVisibilitySaveFailed": "Could not save server visibility",
-    "settings": "Settings",
     "sync": "Sync",
-    "toggle": "Toggle navigation",
-    "trash": "Trash"
+    "toggle": "Toggle navigation"
   },
   "connections": {
-    "title": "Connections",
     "add": "Add New Connection",
     "existing": "Existing Connections",
     "select": "Select a provider to expand your storage capabilities",
@@ -109,8 +92,6 @@
       "relogin": "Re-login"
     },
     "status": {
-      "disabled": "Disabled",
-      "enabled": "Enabled",
       "offline": "Offline",
       "online": "Online",
       "signedOut": "Signed out"
@@ -137,19 +118,15 @@
         "confirmDisableDescription": "Non-owner users will lose access immediately. Your data and owner recovery access will remain available.",
         "confirmEnableTitle": "Enable this server?",
         "confirmEnableDescription": "Non-owner users will be able to sign in and use the server again.",
-        "disabled": "Server disabled",
         "enabled": "Server enabled",
         "updateFailed": "Could not update server availability"
       },
       "tabs": {
         "label": "Server sections",
         "overview": "Overview",
-        "users": "Users",
-        "account": "Account",
-        "settings": "Settings"
+        "users": "Users"
       },
       "serverSettings": {
-        "title": "Server settings",
         "description": "The server name and limits are stored here and apply to every user.",
         "maxUploadSize": "Maximum upload size (MB)",
         "maxUploadSizeInfo": "Uploads larger than this limit are rejected. 1 GB equals 1024 MB.",
@@ -174,52 +151,37 @@
         "resetAndScanTitle": "Reset image index?",
         "resetAndOrganizeScanDescription": "This will permanently replace every gallery index record and album, rebuild the index, and physically move original media and sidecar files into the gallery storage layout. Original files are not deleted. Continue?",
         "resetAndOrganizeScanTitle": "Reset, index and organize all files?",
-        "scanFailed": "Scan failed",
         "scanItemsFailed": "Scan could not index {{pathCount}} paths",
         "scanSkipped": "Scan skipped {{pathCount}} reserved or unknown storage roots",
         "scanSuccess": "Scanned {{scanned}} images, added {{added}} new",
         "statsLoadFailed": "Could not load server stats."
       },
       "stats": {
-        "imageFiles": "Image files",
         "indexedImages": "Indexed images",
         "storageSize": "Storage size",
         "storedFiles": "Stored files"
       },
       "scanMode": {
-        "label": "Gallery scan operation",
-        "index": "Index new files",
-        "indexAndOrganize": "Index and organize new files",
-        "resetIndex": "Reset and index all files",
-        "resetIndexAndOrganize": "Reset, index and organize all files"
+        "label": "Gallery scan operation"
       },
       "scanStatus": {
         "title": "Gallery scan",
-        "idle": "Idle",
         "running": "Scan in progress",
         "completed": "Scan completed",
-        "failed": "Scan failed",
         "phase": "Phase",
         "progress": "Progress",
         "operation": "Operation",
-        "operationIndex": "Index new files",
-        "operationIndexAndOrganize": "Index and organize new files",
-        "operationResetIndex": "Reset and index all files",
-        "operationResetIndexAndOrganize": "Reset, index and organize all files",
-        "phaseIdle": "Idle",
         "phaseResetting": "Resetting",
         "phaseDiscovering": "Discovering files",
         "phaseHashing": "Hashing files",
         "phaseOrganizing": "Organizing media",
         "phaseReconciling": "Reconciling files",
         "phaseCompleted": "Completed",
-        "phaseFailed": "Failed",
         "processedProgress": "{{processed}} of {{total}} files processed",
         "finalCounters": "Final counters",
         "totalFiles": "Total files",
         "processedFiles": "Processed files",
         "filesSeen": "Files seen",
-        "imageFiles": "Image files",
         "sidecarFiles": "Sidecar files",
         "otherFiles": "Other files",
         "indexedFiles": "Indexed files",
@@ -239,7 +201,6 @@
         "resetStarted": "Reset and scan started"
       },
       "session": {
-        "title": "Account",
         "logout": "Log out",
         "loggedOut": "Logged out of this connection",
         "logoutFailed": "Could not log out of this connection",
@@ -253,18 +214,15 @@
       "profile": {
         "title": "Profile",
         "description": "Your account details on this server.",
-        "name": "Name",
         "namePlaceholder": "Your name",
         "color": "Profile color",
         "saved": "Profile updated",
         "saveFailed": "Could not update the profile",
         "loadFailed": "Could not load the profile",
         "password": {
-          "title": "Change password",
           "description": "Enter your current password and choose a new one.",
           "current": "Current password",
           "new": "New password",
-          "action": "Change password",
           "changed": "Password changed",
           "changeFailed": "Could not change the password",
           "show": "Show password",
@@ -300,7 +258,6 @@
         "loadFailed": "Could not load users.",
         "empty": "No users found.",
         "summary": "{{email}} · {{role}} · {{state}}",
-        "role": "Role",
         "updated": "User updated",
         "enabled": "User enabled",
         "disabled": "User disabled",
@@ -309,38 +266,26 @@
         "updateFailed": "Could not update the user",
         "deleted": "User deleted",
         "deleteFailed": "Could not delete the user",
-        "roles": {
-          "owner": "Owner",
-          "admin": "Admin",
-          "user": "User"
-        },
         "states": {
-          "active": "Active",
-          "disabled": "Disabled"
+          "active": "Active"
         },
         "create": {
-          "action": "Add user",
-          "title": "Add user",
           "description": "Choose an initial temporary password and share it with the user. They can change it from their account settings.",
           "name": "Name (optional)",
-          "password": "Temporary password",
-          "role": "Role"
+          "password": "Temporary password"
         },
         "delete": {
-          "title": "Delete user",
           "description": "Delete {{name}}? The account will be soft deleted and all active sessions will be revoked.",
           "dataAction": "Personal group data",
           "transfer": "Transfer it to this account",
           "removeData": "Delete the data",
           "transferHelp": "The personal group remains available to you as a regular group.",
-          "removeDataHelp": "The user's personal files, gallery items, albums, and notes will be permanently removed.",
-          "action": "Delete user"
+          "removeDataHelp": "The user's personal files, gallery items, albums, and notes will be permanently removed."
         }
       }
     }
   },
   "settings": {
-    "title": "Settings",
     "appearance": {
       "title": "Appearance",
       "theme": "Theme",
@@ -359,14 +304,12 @@
       }
     },
     "viewer": {
-      "title": "Viewer",
       "description": "These viewer preferences are saved on this device only.",
       "duration": "Slideshow duration",
       "seconds": "seconds",
       "saveFailed": "Could not save the slideshow duration."
     },
     "servers": {
-      "title": "Server settings",
       "description": "Profile, account and sessions for each server.",
       "manage": "Manage connections"
     },
@@ -376,7 +319,6 @@
     }
   },
   "viewer": {
-    "title": "Viewer",
     "close": "Close viewer",
     "info": "Show details",
     "next": "Next file",
@@ -390,8 +332,6 @@
     "serverUnavailable": "This server connection is unavailable.",
     "loadFailed": "The file details could not be loaded.",
     "navigationFailed": "Could not load the neighboring files.",
-    "size": "Size",
-    "type": "Type",
     "downloaded": "{{name}} downloaded",
     "downloadFailed": "Could not download this file.",
     "openWithAction": "Open with",
@@ -406,14 +346,11 @@
     "pdfNative": "Open this PDF in another app on your device."
   },
   "files": {
-    "title": "Files",
-    "homeDir": "Home",
     "searchPlaceholder": "Search all files",
     "sort": "Sort files",
     "empty": "No files",
     "selectAll": "Select all files",
     "selectItem": "Select {{name}}",
-    "clearSelection": "Clear selection",
     "moveCopy": {
       "title": "Move or copy",
       "selected": "selected",
@@ -424,20 +361,9 @@
       "serverScope": "Moving or copying to another server is not available yet. Destinations stay on {{server}}."
     },
     "renameRequired": "New file name is required",
-    "actions": {
-      "file": "File",
-      "folder": "Folder"
-    },
-    "filter": {
-      "empty": "No groups available",
-      "included": "Included groups"
-    },
     "createFolder": {
       "defaultName": "New folder",
       "description": "Choose the server and group where this folder will be created.",
-      "selectGroup": "Select a group",
-      "noWritableGroups": "No writable group is available on this server.",
-      "title": "Create folder",
       "validation": {
         "folderRequired": "Folder name is required"
       }
@@ -445,14 +371,10 @@
     "upload": {
       "title": "Upload files",
       "description": "Choose the destination and add one or more files. Uploads continue after this window closes.",
-      "chooseFiles": "Choose files",
       "dropFiles": "Drop files here",
       "addMore": "Add more files",
       "multipleHint": "Select several files at once.",
       "selectedFiles": "Selected files",
-      "removeFile": "Remove {{name}} from the selection",
-      "selectGroup": "Select a group",
-      "noWritableGroups": "No writable group is available on this server.",
       "destination": "Destination folder",
       "uploadCount_one": "Upload {{count}} file",
       "uploadCount_other": "Upload {{count}} files",
@@ -461,10 +383,7 @@
       }
     },
     "toasts": {
-      "copySuccess": "File copied",
       "createFolderSuccess": "Folder {{name}} created",
-      "moveSuccess": "File moved",
-      "removeSuccess": "File removed",
       "renameSuccess": "File renamed"
     },
     "errors": {
@@ -476,25 +395,15 @@
     },
     "infoModal": {
       "title": "File details",
-      "unknown": "Unknown",
       "labels": {
-        "name": "Name",
-        "type": "Type",
-        "size": "Size",
         "modified": "Modified",
         "created": "Created",
-        "path": "Path",
         "checksum": "Checksum (MD5)",
-        "group": "Group",
-        "groupId": "Group ID",
         "groupOwner": "Group owner",
         "groupAccess": "Your access",
-        "server": "Server",
         "serverAddress": "Server address"
       },
       "access": {
-        "owner": "Owner",
-        "admin": "Admin",
         "edit": "Can edit",
         "read": "Read only"
       }
@@ -509,8 +418,6 @@
     "filters": {
       "all": "All groups",
       "owned": "Owned by me",
-      "personal": "Personal",
-      "shared": "Shared",
       "trigger": "Filter groups",
       "withMembers": "With members"
     },
@@ -530,18 +437,13 @@
       "leaveGroup": "Leave group",
       "loading": "Loading group...",
       "members": "Members",
-      "Err.NotFound": "Group not found",
       "ownedByYou": "Owned by you",
-      "owner": "Owner",
       "removeGroup": "Remove group",
-      "removeMember": "Remove {{name}}",
-      "shared": "Shared",
-      "transferOwnership": "Transfer ownership"
+      "removeMember": "Remove {{name}}"
     },
     "membersModal": {
       "access": "Access",
       "levels": {
-        "admin": "Admin",
         "read": "Read"
       },
       "inviteButton": "Send invitations",
@@ -550,8 +452,7 @@
       "search": "Search users",
       "searchPlaceholder": "Search users to invite",
       "selectedCount_one": "{{count}} invitation",
-      "selectedCount_other": "{{count}} invitations",
-      "title": "Invite members"
+      "selectedCount_other": "{{count}} invitations"
     },
     "invites": {
       "title": "Pending invitations",
@@ -569,11 +470,9 @@
       }
     },
     "transferModal": {
-      "title": "Transfer ownership",
       "description": "Choose an existing member to own {{name}}.",
       "member": "New owner",
-      "noMembers": "There are no existing members to transfer ownership to",
-      "confirm": "Transfer ownership"
+      "noMembers": "There are no existing members to transfer ownership to"
     },
     "leaveModal": {
       "description": "You will lose access to this group and its content. You can rejoin only after accepting a new invitation."
@@ -609,7 +508,6 @@
     "description": "This screen doesn't exist."
   },
   "notes": {
-    "title": "Notes",
     "loading": "Loading notes...",
     "loadingAll": "Loading notes and groups...",
     "actions": {
@@ -617,10 +515,6 @@
       "createFirst": "Create your first note"
     },
     "searchPlaceholder": "Search notes, content, groups, or servers",
-    "groupFilter": {
-      "empty": "No groups available",
-      "include": "Included groups"
-    },
     "empty": {
       "noneTitle": "No notes yet",
       "noneDescription": "Create a note in your personal group or share one with a group.",
@@ -643,7 +537,6 @@
       "descriptionCreate": "Choose which group owns this note. Personal groups stay selected by default.",
       "descriptionEdit": "Update the note content and move it to another group on the same server if needed.",
       "optionalTitle": "Optional note title",
-      "selectGroup": "Select a group",
       "writeHere": "Write the note here",
       "noAccessibleGroups": "No accessible groups are available for this note.",
       "pinned": "Pin this note",
@@ -679,22 +572,12 @@
       "albumActions": "Album actions"
     },
     "singleGroupRequired": "Select writable items from a single group to use album actions.",
-    "trash": "Trash",
     "actions": {
-      "addToAlbum": "Add to album",
-      "clearSelection": "Clear selection",
-      "deleteAlbum": "Delete album",
-      "deleteAll": "Delete everything permanently",
-      "deletePermanently": "Delete permanently",
-      "moveAlbum": "Move album",
       "newAlbum": "New album",
       "newSubalbum": "New subalbum",
-      "renameAlbum": "Rename album",
-      "removeFromAlbum": "Remove from album",
       "restoreAlbum": "Restore album",
       "restoreAll": "Restore all",
-      "restoreSelected": "Restore selected",
-      "trash": "Trash"
+      "restoreSelected": "Restore selected"
     },
     "empty": {
       "album": "This album is empty",
@@ -712,10 +595,6 @@
       "week": "Week",
       "year": "Year"
     },
-    "groupFilter": {
-      "empty": "No groups available",
-      "include": "Included groups"
-    },
     "viewModes": {
       "label": "View",
       "albumsOnly": "Albums only",
@@ -724,17 +603,9 @@
       "photosOnly": "Photos only"
     },
     "info": {
-      "files": "Files",
       "main": "Main",
-      "yes": "Yes",
-      "no": "No",
       "inTrash": "In trash",
       "labels": {
-        "name": "Name",
-        "type": "Type",
-        "size": "Size",
-        "path": "Path",
-        "group": "Group",
         "checksum": "Checksum (SHA-256)",
         "added": "Added",
         "captured": "Captured",
@@ -752,11 +623,8 @@
     },
     "confirmations": {
       "deleteAllMessage": "Permanently delete trashed photos and albums in included groups where you have delete access? This cannot be undone.",
-      "deleteAllTitle": "Delete everything permanently",
       "deletePermanentMessage": "Permanently delete {{photoCount}}? This cannot be undone.",
-      "deletePermanentTitle": "Delete permanently",
-      "removeFromAlbumMessage": "Remove {{photoCount}} from {{albumName}}? The photos will remain in the library.",
-      "removeFromAlbumTitle": "Remove from album"
+      "removeFromAlbumMessage": "Remove {{photoCount}} from {{albumName}}? The photos will remain in the library."
     },
     "toasts": {
       "addToAlbumSuccess": "Added or moved {{itemCount}} into {{albumName}}",
@@ -765,7 +633,6 @@
       "allDeleteSuccess": "Deleted {{itemCount}} permanently",
       "allRestoreEmpty": "Trash is already empty",
       "allRestoreFailure": "Failed to restore trash on {{serverCount}}",
-      "allRestoreSuccess": "Restored {{photoCount}}",
       "createAlbumFailure": "Failed to create album",
       "createAlbumSuccess": "Album created",
       "createAlbumWithSelectionSuccess": "Created {{name}} with {{itemCount}}",
@@ -783,7 +650,6 @@
       "restoreAlbumFailure": "Failed to restore album",
       "restoreAlbumSuccess": "Restored {{name}}",
       "restoreFailure": "Failed to restore photos on {{serverCount}}",
-      "restoreSuccess": "Restored {{photoCount}}",
       "serverActionFailure": "{{actionFailure}} on {{server}}: {{reason}}",
       "trashFailure": "Failed to move photos to trash on {{serverCount}}",
       "trashSelectionActionFailure": "Failed to move selection to trash",
@@ -793,46 +659,32 @@
     },
     "errors": {
       "addToAlbumDifferentGroup": "Select writable photos and albums from a single group to add them to an album",
-      "createAlbumDifferentGroup": "Select writable photos and albums from a single group to create an album",
-      "noActiveServers": "No active server connections"
+      "createAlbumDifferentGroup": "Select writable photos and albums from a single group to create an album"
     },
     "uploadModal": {
       "title": "Upload photos",
       "description": "Choose a destination, then add one or more photos. Review the selection before it enters the upload queue.",
-      "selectGroup": "Select a group",
-      "album": "Album",
-      "noAlbum": "No album",
       "noAlbumDescription": "Upload to the Gallery without adding album membership.",
-      "chooseFiles": "Choose files",
       "dropFiles": "Drop photos here",
       "addMore": "Add more photos",
       "multipleHint": "Select several photos or videos at once.",
       "selectedFiles": "Selected photos",
-      "removeFile": "Remove {{name}} from the selection",
       "uploadCount_one": "Upload {{count}} photo",
       "uploadCount_other": "Upload {{count}} photos",
       "pickFailed": "Could not open the photo picker.",
       "albumLoadFailed": "Could not load albums for this group.",
       "albumPlacementFailed": "The file uploaded, but it could not be added to the selected album.",
       "collision": {
-        "title": "A photo already exists",
-        "description": "\"{{name}}\" already exists in this Gallery destination. Choose what to do with the new photo.",
-        "keepName": "Keep both will use",
-        "keepBoth": "Keep both",
-        "replace": "Replace existing photo",
-        "skip": "Skip this photo"
+        "description": "\"{{name}}\" already exists in this Gallery destination. Choose what to do with the new photo."
       },
       "noWritableGroups": "No group is available for uploads"
     },
     "albumModal": {
-      "createTitle": "Create album",
       "createDescription": "Create a new album on one of your active servers",
       "createFromSelectionTitle": "Create album from selection",
       "createFromSelectionDescription": "Create an album with {{itemCount}}",
-      "createSubalbumTitle": "Create subalbum",
       "createSubalbumDescription": "New album inside {{name}}",
       "subalbumCreated": "Subalbum created",
-      "selectGroup": "Select a group",
       "groupRequired": "Select a writable group",
       "noWritableGroups": "No writable group is available for this selection",
       "subalbumName": "Subalbum name",
@@ -843,14 +695,10 @@
       "noAlbumsInGroup": "No albums in this group yet.",
       "emptyAlbum": "Empty album",
       "nameRequired": "Album name is required",
-      "createAlbum": "Create album",
-      "createSubalbum": "Create subalbum",
-      "addToAlbumTitle": "Add to album",
       "selectedInGroupOnServer": "{{itemCount}} selected in {{group}} on {{server}}",
       "emptyState": "No valid albums yet. Create one first, then organize the selected items.",
       "addToAlbumFailure": "Failed to organize selected items",
       "destinationAlbum": "destination album",
-      "deleteTitle": "Delete album",
       "deleteDescription": "Choose what should happen to the subalbums in {{name}}. The album can be restored from Trash.",
       "subalbumAction": "Subalbums",
       "selectSubalbumAction": "Choose an action",
@@ -860,44 +708,33 @@
       "deleteAlbum": "Move album to trash",
       "trashSelectionTitle": "Move selection to trash",
       "trashSelectionDescription": "{{itemCount}} selected in {{group}} on {{server}}. Choose how existing subalbums should be handled.",
-      "renameTitle": "Rename album",
       "renameDescription": "Change the name of {{name}}. Its photos and subalbums will stay in place.",
-      "renameAlbum": "Rename album",
-      "moveTitle": "Move album",
       "moveDescription": "Choose a new parent for {{name}}.",
       "moveRootLevel": "Root level",
       "moveRootLevelDescription": "Move album to the root level",
-      "moveAlbum": "Move album",
       "loadDestinationsFailure": "Failed to load album destinations"
     }
   },
   "uploads": {
     "summary": {
-      "label": "Upload progress",
       "progress": "{{completed}} of {{total}} uploaded · {{progress}}%",
       "details": "View details"
     },
     "details": {
-      "title": "Upload progress",
       "filesAndPhotos": "Files and photos",
       "phonePhotos": "Selected phone photos",
       "cancelRemaining": "Cancel remaining uploads"
     },
     "queue": {
-      "label": "Upload queue",
       "progress": "Upload progress for {{name}}",
       "cancel": "Cancel uploading {{name}}",
       "retry": "Retry uploading {{name}}",
       "status": {
-        "queued": "Waiting",
         "hashing": "Reading originals",
         "checking": "Checking destination",
         "collision": "Choose what to do",
         "uploading": "Uploading",
-        "uploaded": "Uploaded",
         "skipped": "Skipped",
-        "failed": "Failed",
-        "canceled": "Canceled",
         "suspended": "Waiting for the original account"
       }
     },
@@ -926,10 +763,7 @@
       "targetValue": "{{server}} · {{group}}",
       "notConfigured": "Choose a destination",
       "nextRun": "Next scheduled run",
-      "notScheduled": "Not scheduled",
       "lastRun": "Last run",
-      "never": "Never",
-      "interval": "Schedule",
       "runState": "Run state",
       "mappings": "Sync albums",
       "mappingHelp": "Each phone album can send all of its media into one Gallery album. Device subfolders are flattened into that destination.",
@@ -950,37 +784,19 @@
       },
       "navigation": {
         "delayed": "Due",
-        "waiting": "Waiting",
         "interrupted": "Interrupted",
-        "running": "Running",
-        "failed": "Attention",
-        "canceled": "Canceled"
+        "failed": "Attention"
       },
       "states": {
         "delayed": "Delayed by the device",
         "waiting": "Waiting for configured conditions",
         "interrupted": "Interrupted; checkpoints retained",
-        "running": "Running",
-        "complete": "Complete",
-        "failed": "Needs attention",
-        "canceled": "Canceled"
-      },
-      "intervals": {
-        "360": "Every 6 hours",
-        "720": "Every 12 hours",
-        "1440": "Every day",
-        "10080": "Every week",
-        "sixHours": "Every 6 hours",
-        "twelveHours": "Every 12 hours",
-        "daily": "Every day",
-        "weekly": "Every week"
+        "complete": "Complete"
       },
       "actions": {
-        "settings": "Settings",
         "syncNow": "Sync now",
         "viewQueue": "View queue",
-        "cancelRun": "Cancel run",
-        "addAlbum": "Add sync album"
+        "cancelRun": "Cancel run"
       },
       "queue": {
         "title": "Background sync uploads",
@@ -999,11 +815,7 @@
         "chargingOnly": "Require charging",
         "saveFailed": "Could not save the sync settings."
       },
-      "collisionPolicy": {
-        "rename": "Keep both"
-      },
       "mapping": {
-        "title": "Add sync album",
         "description": "Select one phone album and one Gallery album. Adding this mapping never moves or deletes originals.",
         "permission": "Allow photo access to choose a source album. SpaceSilo reads originals only during a sync run.",
         "source": "Phone album",
@@ -1019,17 +831,14 @@
       },
       "health": {
         "healthy": "Fully verified and in the target album",
-        "attention": "Needs attention",
         "pending": "Running, waiting, interrupted, or awaiting verification",
         "disabled": "Disabled or delayed"
       },
       "results": {
-        "uploaded": "Uploaded",
         "deduplicated": "Reused existing",
         "collisionsKept": "Kept both",
         "collisionsSkipped": "Skipped collisions",
-        "excluded": "Excluded",
-        "failed": "Failed"
+        "excluded": "Excluded"
       },
       "errors": {
         "sourceUnavailable": "The selected phone album is no longer available.",
@@ -1079,8 +888,7 @@
       "partially-backed-up": "Partially backed up",
       "on-server": "On server",
       "in-server-trash": "In server Trash",
-      "deleted-on-server": "Deleted on server",
-      "unknown": "Unknown"
+      "deleted-on-server": "Deleted on server"
     },
     "upload": {
       "actions": {
@@ -1089,19 +897,12 @@
       "destination": {
         "title": "Choose photo destination",
         "description": "Choose a signed-in server and, optionally, an album in your personal group.",
-        "album": "Album",
-        "noAlbum": "No album",
         "noAlbumDescription": "Store in the personal Gallery without adding album membership.",
         "noPersonalGroup": "No writable personal group is available on this server.",
         "loadAlbumsFailure": "Could not load albums."
       },
       "collision": {
-        "title": "A photo already exists",
         "description": "\"{{name}}\" already exists in this destination. Choose what to do with the photo.",
-        "keepName": "Keep both will use",
-        "keepBoth": "Keep both",
-        "replace": "Replace existing photo",
-        "skip": "Skip this photo",
         "backUpAgainTitle": "Back up this photo again?",
         "backUpAgainDescription": "This exact photo was previously trashed or deleted on the server. Uploading it again will explicitly create a new backup.",
         "backUpAgain": "Back up again"
@@ -1129,7 +930,6 @@
       "editDescription": "Schedules and media selection are updated on both servers. Use the card toggle to enable or disable a backup.",
       "needTwoServersTitle": "Two admin-connected servers are required",
       "needTwoServersDescription": "Connect and sign in as an admin on both the source and destination servers before creating a backup.",
-      "schedule": "Schedule",
       "sourceServer": "Source server",
       "destinationServer": "Destination server",
       "saveChanges": "Save changes"
@@ -1141,11 +941,9 @@
         "description": "Storage files and photo originals"
       },
       "files": {
-        "title": "Files",
         "description": "Shared file directories"
       },
       "notes": {
-        "title": "Notes",
         "description": "Structured note snapshots"
       }
     },
@@ -1158,7 +956,6 @@
       "emptyTitle": "No outgoing backups yet",
       "emptyDescription": "Create one above to start scheduling backups from a source server.",
       "notLinkedYet": "Not linked yet",
-      "running": "Running",
       "route": "{{source}} to {{destination}}",
       "storedOn": "Stored on {{server}}",
       "schedule": "Schedule {{schedule}}",
@@ -1194,7 +991,6 @@
       "mediaRequired": "Select at least one media type",
       "save": "Unable to save backup",
       "scheduleRequired": "A cron schedule is required",
-      "serversDifferent": "Source and destination servers must be different",
       "serversRequired": "Select both a source and a destination server",
       "sourceRecordUnavailable": "The source backup record is not currently connected",
       "toggle": "Unable to update backup state",
@@ -1218,7 +1014,6 @@
     "emailInvalid": "Enter a valid email",
     "emailRequired": "Email is required",
     "passwordRequired": "Password is required",
-    "serverNameRequired": "Server name is required",
     "serverUrlInvalid": "Enter a valid URL",
     "serverUrlRequired": "Server URL is required"
   },
@@ -1235,20 +1030,15 @@
     "connectionError": {
       "title": "Could not reconnect",
       "description": "Your saved session could not be restored. Check the server connection and retry.",
-      "disabledTitle": "Server disabled",
       "disabledDescription": "This server is temporarily disabled. Only the server owner can sign in and enable it."
     },
     "errors": {
-      "generic": "Something went wrong",
       "notBundled": "This screen is only available from the hosted SpaceSilo web app"
     }
   },
   "sort": {
     "date": "Date",
-    "name": "Name",
-    "size": "Size",
-    "title": "Sort by",
-    "type": "Type"
+    "title": "Sort by"
   },
   "api": {
     "server": {
@@ -1259,7 +1049,7 @@
       "groupMismatch": "Album and media groups must match",
       "Err.NotFound": "Album not found",
       "parentErr.NotFound": "Parent album not found",
-      "photosMissing": "One or more photos do not exist",
+      "photosMissing": "$t(photosMissing)",
       "selfParent": "Album cannot be its own parent"
     },
     "auth": {
@@ -1269,7 +1059,7 @@
       "userAlreadyExists": "User already exists"
     },
     "setup": {
-      "serverNameRequired": "Server name is required"
+      "serverNameRequired": "$t(serverNameRequired)"
     },
     "backups": {
       "alreadyRunning": "Backup is already running",
@@ -1286,7 +1076,7 @@
       "rsyncMissing": "rsync is not installed on this server",
       "selectMediaType": "Select at least one media type for a backup",
       "serverKeyRequired": "Server key is required",
-      "serversMustDiffer": "Source and destination servers must be different",
+      "serversMustDiffer": "$t(serversMustDiffer)",
       "sourceLabelRequired": "Source server label is required",
       "destinationLabelRequired": "Destination server label is required"
     },
@@ -1301,14 +1091,14 @@
       "unauthorized": "Authentication is required"
     },
     "files": {
-      "copySuccess": "File copied",
+      "copySuccess": "$t(fileCopied)",
       "createFileSuccess": "File created successfully",
       "createFolderSuccess": "Folder created successfully",
       "fileRequired": "Choose a file to upload",
       "fileErr.NotFound": "File not found",
       "invalidPath": "Invalid or unsafe file path or group ID",
-      "moveSuccess": "File moved",
-      "removeSuccess": "File removed",
+      "moveSuccess": "$t(fileMoved)",
+      "removeSuccess": "$t(fileRemoved)",
       "uploadCollision": "A file with this name already exists",
       "uploadCannotReplaceFolder": "The upload cannot replace a folder",
       "uploadSkipped": "The file was skipped because that name already exists",
@@ -1316,7 +1106,7 @@
     },
     "settings": {
       "maxUploadSizeInvalid": "Maximum upload size must be a positive whole number",
-      "serverNameRequired": "Server name is required"
+      "serverNameRequired": "$t(serverNameRequired)"
     },
     "gallery": {
       "scanFailed": "Gallery scan could not finish",
@@ -1348,7 +1138,7 @@
     "groups": {
       "accessDenied": "You are not allowed to access this group",
       "duplicateId": "Group with this ID already exists",
-      "Err.NotFound": "Group not found",
+      "Err.NotFound": "$t(groupNotFound)",
       "inviteErr.NotFound": "Invitation not found",
       "membersInvalid": "One or more group members do not exist or are invalid",
       "ownerCannotLeave": "The group owner cannot leave; transfer ownership first",
@@ -1366,7 +1156,7 @@
       "fileRequired": "File is required",
       "invalidPath": "Invalid or unsafe photo path",
       "Err.NotFound": "Photo not found",
-      "photosMissing": "One or more photos do not exist",
+      "photosMissing": "$t(photosMissing)",
       "thumbnailErr.NotFound": "Thumbnail not found"
     },
     "users": {
@@ -1406,8 +1196,98 @@
   "skip": "Skip",
   "upload": "Upload",
   "newName": "New name",
-  "createFolder": "Create folder",
   "removeItem": "Remove item(s)",
   "renameItem": "Rename item(s)",
-  "addMembers": "Invite members"
+  "createFolder": "Create folder",
+  "addMembers": "Invite members",
+  "yes": "Yes",
+  "no": "No",
+  "file": "File",
+  "folder": "Folder",
+  "uploadQueue": "Upload queue",
+  "home": "Home",
+  "idle": "Idle",
+  "name": "Name",
+  "path": "Path",
+  "role": "Role",
+  "size": "Size",
+  "type": "Type",
+  "admin": "Admin",
+  "album": "Album",
+  "filesLabel": "Files",
+  "group": "Group",
+  "never": "Never",
+  "notesLabel": "Notes",
+  "owner": "Owner",
+  "user": "User",
+  "trash": "Trash",
+  "failed": "Failed",
+  "server": "Server",
+  "shared": "Shared",
+  "viewerLabel": "Viewer",
+  "account": "Account",
+  "enabled": "Enabled",
+  "running": "Running",
+  "unknown": "Unknown",
+  "waiting": "Waiting",
+  "addUser": "Add user",
+  "canceled": "Canceled",
+  "disabled": "Disabled",
+  "groupId": "Group ID",
+  "noAlbum": "No album",
+  "personal": "Personal",
+  "schedule": "Schedule",
+  "settingsLabel": "Settings",
+  "uploaded": "Uploaded",
+  "everyDay": "Every day",
+  "keepBoth": "Keep both",
+  "everyWeek": "Every week",
+  "fileMoved": "File moved",
+  "moveAlbum": "Move album",
+  "connectionsLabel": "Connections",
+  "deleteUser": "Delete user",
+  "fileCopied": "File copied",
+  "imageFiles": "Image files",
+  "scanFailed": "Scan failed",
+  "addToAlbum": "Add to album",
+  "chooseFiles": "Choose files",
+  "createAlbum": "Create album",
+  "deleteAlbum": "Delete album",
+  "fileRemoved": "File removed",
+  "renameAlbum": "Rename album",
+  "every6Hours": "Every 6 hours",
+  "notScheduled": "Not scheduled",
+  "addSyncAlbum": "Add sync album",
+  "every12Hours": "Every 12 hours",
+  "selectGroup": "Select a group",
+  "changePassword": "Change password",
+  "clearSelection": "Clear selection",
+  "createSubalbum": "Create subalbum",
+  "groupNotFound": "Group not found",
+  "includedGroups": "Included groups",
+  "indexNewFiles": "Index new files",
+  "needsAttention": "Needs attention",
+  "serverDisabled": "Server disabled",
+  "serverSettings": "Server settings",
+  "skipThisPhoto": "Skip this photo",
+  "uploadProgress": "Upload progress",
+  "removeFromAlbum": "Remove from album",
+  "deletePermanently": "Delete permanently",
+  "keepBothWillUse": "Keep both will use",
+  "noGroupsAvailable": "No groups available",
+  "genericError": "Something went wrong",
+  "photoAlreadyExists": "A photo already exists",
+  "replaceExistingPhoto": "Replace existing photo",
+  "restoredPhotos": "Restored {{photoCount}}",
+  "serverNameRequired": "Server name is required",
+  "resetAndIndexAllFiles": "Reset and index all files",
+  "indexAndOrganizeNewFiles": "Index and organize new files",
+  "noActiveServerConnections": "No active server connections",
+  "deleteEverythingPermanently": "Delete everything permanently",
+  "photosMissing": "One or more photos do not exist",
+  "removeNameFromSelection": "Remove {{name}} from the selection",
+  "resetAndIndexAndOrganizeAllFiles": "Reset, index and organize all files",
+  "noWritableGroups": "No writable group is available on this server.",
+  "serversMustDiffer": "Source and destination servers must be different",
+  "transferOwnership": "Transfer ownership"
 }

@@ -114,8 +114,8 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
   );
   const passwordError = passwordRequirements.find((requirement) => !requirement.validate(password))?.errorMessage;
   const roleOptions = [
-    { label: t('connections.details.users.roles.user'), value: 'user' },
-    { label: t('connections.details.users.roles.admin'), value: 'admin' },
+    { label: t('user'), value: 'user' },
+    { label: t('admin'), value: 'admin' },
   ];
   const { mutate: create, isPending } = useMutation({
     mutationFn: (values: CreateUserForm) =>
@@ -136,10 +136,10 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
   return (
     <Modal
       closeLabel={t('close')}
-      accessibilityLabel={t('connections.details.users.create.title')}
+      accessibilityLabel={t('addUser')}
       disableClickOutside={isPending}
     >
-      <ModalTitle>{t('connections.details.users.create.title')}</ModalTitle>
+      <ModalTitle>{t('addUser')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.create.description')}</Text.S>
       <Controller
         control={control}
@@ -192,7 +192,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
           name="role"
           render={({ field }) => (
             <Select
-              label={t('connections.details.users.create.role')}
+              label={t('role')}
               value={field.value}
               options={roleOptions}
               onValueChange={(value) => field.onChange(value as ManagedRole)}
@@ -246,10 +246,10 @@ const DeleteUserModal = ({
   return (
     <Modal
       closeLabel={t('close')}
-      accessibilityLabel={t('connections.details.users.delete.title')}
+      accessibilityLabel={t('deleteUser')}
       disableClickOutside={isPending}
     >
-      <ModalTitle>{t('connections.details.users.delete.title')}</ModalTitle>
+      <ModalTitle>{t('deleteUser')}</ModalTitle>
       <Text.S>{t('connections.details.users.delete.description', { name: user.name || user.email })}</Text.S>
       <DeleteChoices>
         <Select
@@ -272,7 +272,7 @@ const DeleteUserModal = ({
           {t('cancel')}
         </Button>
         <Button variant="destructive" onPress={() => remove()} loading={isPending}>
-          {t('connections.details.users.delete.action')}
+          {t('deleteUser')}
         </Button>
       </ModalButtons>
     </Modal>
@@ -315,8 +315,8 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
 
   const isOwner = accountRole === 'owner';
   const roleOptions = [
-    { label: t('connections.details.users.roles.user'), value: 'user' },
-    { label: t('connections.details.users.roles.admin'), value: 'admin' },
+    { label: t('user'), value: 'user' },
+    { label: t('admin'), value: 'admin' },
   ];
 
   return (
@@ -324,7 +324,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
       <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.description')}</Text.S>
       <HeaderActions>
         <Button onPress={() => openModal(<CreateUserModal server={server} onCreated={refreshUsers} />)}>
-          {t('connections.details.users.create.action')}
+          {t('addUser')}
         </Button>
       </HeaderActions>
 
@@ -341,9 +341,9 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
             const canManageUser = !isSelf && user.role !== 'owner' && (isOwner || user.role === 'user');
             const isDisabled = !!user.disabledAt;
             const displayName = user.name || user.email;
-            const roleLabel = t(`connections.details.users.roles.${user.role}`);
+            const roleLabel = t(user.role);
             const stateLabel = t(
-              isDisabled ? 'connections.details.users.states.disabled' : 'connections.details.users.states.active'
+              isDisabled ? 'disabled' : 'connections.details.users.states.active'
             );
 
             return (
@@ -366,7 +366,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
                     {isOwner && (
                       <RoleControl>
                         <Select
-                          label={t('connections.details.users.role')}
+                          label={t('role')}
                           hideLabel
                           value={user.role}
                           options={roleOptions}

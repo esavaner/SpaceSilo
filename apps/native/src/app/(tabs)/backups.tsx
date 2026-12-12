@@ -393,7 +393,7 @@ export default function BackupsPage() {
         }
 
         if (selectedSourceServer.id === selectedDestinationServer.id) {
-          throw new Error(t('backups.errors.serversDifferent'));
+          throw new Error(t('serversMustDiffer'));
         }
 
         const pairId = createId();
@@ -513,14 +513,14 @@ export default function BackupsPage() {
       key: 'files',
       selected: copyFiles,
       toggle: () => setCopyFiles((value) => !value),
-      title: t('backups.media.files.title'),
+      title: t('filesLabel'),
       description: t('backups.media.files.description'),
     },
     {
       key: 'notes',
       selected: copyNotes,
       toggle: () => setCopyNotes((value) => !value),
-      title: t('backups.media.notes.title'),
+      title: t('notesLabel'),
       description: t('backups.media.notes.description'),
     },
   ];
@@ -630,7 +630,7 @@ export default function BackupsPage() {
           </FormSection>
 
           <FormSection>
-            <SmallText>{t('backups.form.schedule')}</SmallText>
+            <SmallText>{t('schedule')}</SmallText>
             <Input value={schedule} onChangeText={setSchedule} placeholder="0 2 * * *" autoCapitalize="none" />
           </FormSection>
 
@@ -689,8 +689,8 @@ export default function BackupsPage() {
                 incoming?.destinationPath ?? backup.destinationPath ?? t('backups.list.notLinkedYet');
               const enabledMedia = [
                 { key: 'photos', enabled: backup.copyPhotos, label: t('backups.media.photos.title') },
-                { key: 'files', enabled: backup.copyFiles, label: t('backups.media.files.title') },
-                { key: 'notes', enabled: backup.copyNotes, label: t('backups.media.notes.title') },
+                { key: 'files', enabled: backup.copyFiles, label: t('filesLabel') },
+                { key: 'notes', enabled: backup.copyNotes, label: t('notesLabel') },
               ].filter((item) => item.enabled);
 
               return (
@@ -700,11 +700,11 @@ export default function BackupsPage() {
                       <BadgeRow>
                         <SourceTitle>{backup.sourceServerLabel}</SourceTitle>
                         {backup.active ? (
-                          <Badge>{t('common.status.enabled')}</Badge>
+                          <Badge>{t('enabled')}</Badge>
                         ) : (
-                          <Badge>{t('common.status.disabled')}</Badge>
+                          <Badge>{t('disabled')}</Badge>
                         )}
-                        {backup.running ? <Badge variant="warning">{t('backups.list.running')}</Badge> : null}
+                        {backup.running ? <Badge variant="warning">{t('running')}</Badge> : null}
                       </BadgeRow>
                       <SmallText>
                         {t('backups.list.route', {
@@ -751,12 +751,12 @@ export default function BackupsPage() {
                     <SmallText>{t('backups.list.runCount', { runTotal: backup.runCount })}</SmallText>
                     <SmallText>
                       {t('backups.list.lastExecution', {
-                        value: formatDateTime(backup.lastRunAt, i18n.language, t('common.status.never')),
+                        value: formatDateTime(backup.lastRunAt, i18n.language, t('never')),
                       })}
                     </SmallText>
                     <SmallText>
                       {t('backups.list.nextExecution', {
-                        value: formatDateTime(backup.nextRunAt, i18n.language, t('common.status.notScheduled')),
+                        value: formatDateTime(backup.nextRunAt, i18n.language, t('notScheduled')),
                       })}
                     </SmallText>
                     <SmallText>{t('backups.list.destinationPath', { path: displayedDestinationPath })}</SmallText>

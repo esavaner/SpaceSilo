@@ -130,7 +130,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
           <Section>
             <Input label={t('inputs.email')} value={profile.email} editable={false} />
             <Input
-              label={t('connections.details.profile.name')}
+              label={t('name')}
               placeholder={t('connections.details.profile.namePlaceholder')}
               value={name}
               onChangeText={setName}
@@ -165,7 +165,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
           </Section>
 
           <PasswordSection>
-            <Text.H3>{t('connections.details.profile.password.title')}</Text.H3>
+            <Text.H3>{t('changePassword')}</Text.H3>
             <Text.S color={theme.colors.text.secondary}>{t('connections.details.profile.password.description')}</Text.S>
             <PasswordInput
               label={t('connections.details.profile.password.current')}
@@ -191,7 +191,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
                 loading={isChangingPassword}
                 disabled={isChangingPassword || !currentPassword || !newPassword || !!passwordError}
               >
-                {t('connections.details.profile.password.action')}
+                {t('changePassword')}
               </Button>
             </Actions>
           </PasswordSection>

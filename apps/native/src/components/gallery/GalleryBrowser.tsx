@@ -450,13 +450,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     },
     restore: {
       run: (server, photoIds) => server.client.photo.restoreMany({ photoIds }),
-      success: (count) => t('gallery.toasts.restoreSuccess', { photoCount: formatPhotoCount(count) }),
+      success: (count) => t('restoredPhotos', { photoCount: formatPhotoCount(count) }),
       failure: (count) => t('gallery.toasts.restoreFailure', { serverCount: formatServerCount(count) }),
     },
     'remove-from-album': {
       run: async (server, photoIds) => {
         if (!currentAlbum) {
-          throw new Error(t('gallery.errors.noActiveServers'));
+          throw new Error(t('noActiveServerConnections'));
         }
         await server.client.album.removePhotos(currentAlbum.id, { photoIds });
         return { count: photoIds.length };
@@ -464,7 +464,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       success: (count) => t('gallery.toasts.removeFromAlbumSuccess', { photoCount: formatPhotoCount(count) }),
       failure: (count) => t('gallery.toasts.removeFromAlbumFailure', { serverCount: formatServerCount(count) }),
       confirm: (count) => ({
-        title: t('gallery.confirmations.removeFromAlbumTitle'),
+        title: t('removeFromAlbum'),
         message: t('gallery.confirmations.removeFromAlbumMessage', {
           photoCount: formatPhotoCount(count),
           albumName: currentAlbum?.name ?? '',
@@ -476,7 +476,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       success: (count) => t('gallery.toasts.deleteSuccess', { photoCount: formatPhotoCount(count) }),
       failure: (count) => t('gallery.toasts.deleteFailure', { serverCount: formatServerCount(count) }),
       confirm: (count) => ({
-        title: t('gallery.confirmations.deletePermanentTitle'),
+        title: t('deletePermanently'),
         message: t('gallery.confirmations.deletePermanentMessage', { photoCount: formatPhotoCount(count) }),
       }),
     },
@@ -493,7 +493,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   > = {
     'restore-all': {
       run: (server, groupIds) => server.client.photo.restoreAll({ groupIds }),
-      success: (count) => t('gallery.toasts.allRestoreSuccess', { photoCount: formatPhotoCount(count) }),
+      success: (count) => t('restoredPhotos', { photoCount: formatPhotoCount(count) }),
       failure: (count) => t('gallery.toasts.allRestoreFailure', { serverCount: formatServerCount(count) }),
       empty: t('gallery.toasts.allRestoreEmpty'),
     },
@@ -506,7 +506,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       failure: (count) => t('gallery.toasts.allDeleteFailure', { serverCount: formatServerCount(count) }),
       empty: t('gallery.toasts.allDeleteEmpty'),
       confirm: {
-        title: t('gallery.confirmations.deleteAllTitle'),
+        title: t('deleteEverythingPermanently'),
         message: t('gallery.confirmations.deleteAllMessage'),
       },
     },
@@ -925,7 +925,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const handleRestoreAlbum = (album: TrashedAlbum) => {
     const server = serversById.get(album.serverId);
     if (!server) {
-      toast.error(t('gallery.errors.noActiveServers'));
+      toast.error(t('noActiveServerConnections'));
       return;
     }
 
@@ -1073,7 +1073,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         ...new Set(failures.map(({ task }) => serversById.get(task.serverId)?.label ?? task.serverId)),
       ].join(', ');
       const reason = [
-        ...new Set(failures.map(({ reason: failure }) => tApiErr(t, failure, 'common.messages.genericError'))),
+        ...new Set(failures.map(({ reason: failure }) => tApiErr(t, failure, 'genericError'))),
       ].join('; ');
       toast.error(
         t('gallery.toasts.serverActionFailure', {
@@ -1230,7 +1230,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       selectedItems.length > 0 && selectedServer ? [selectedServer] : currentAlbum ? scopedServers : galleryServers;
 
     if (!candidateServers.length) {
-      toast.error(t('gallery.errors.noActiveServers'));
+      toast.error(t('noActiveServerConnections'));
     } else
       openModal(
         <GalleryCreateAlbumModal
@@ -1345,7 +1345,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       return;
     }
     if (!servers.length) {
-      toast.error(t('gallery.errors.noActiveServers'));
+      toast.error(t('noActiveServerConnections'));
       return;
     }
 
@@ -1388,7 +1388,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       <Button
         variant="tertiary"
         onPress={handleClearSelection}
-        accessibilityLabel={t('gallery.actions.clearSelection')}
+        accessibilityLabel={t('clearSelection')}
       >
         <Icon.X size={18} aria-hidden />
       </Button>
@@ -1420,7 +1420,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               color={!canAdminSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
-            {t('gallery.actions.deletePermanently')}
+            {t('deletePermanently')}
           </Button>
         </>
       ) : (
@@ -1435,7 +1435,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               color={!selectedGroup || !canEditSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
-            {t('gallery.actions.addToAlbum')}
+            {t('addToAlbum')}
           </Button>
           {currentAlbum && selectedPhotos.length > 0 ? (
             <Button
@@ -1448,7 +1448,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
                 color={!canRemoveFromAlbum || actionPending ? colors.text.disabled : undefined}
                 aria-hidden
               />
-              {t('gallery.actions.removeFromAlbum')}
+              {t('removeFromAlbum')}
             </Button>
           ) : null}
           <Button variant="destructive" onPress={handleTrashSelected} disabled={!canTrashSelection || actionPending}>
@@ -1457,7 +1457,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               color={!canTrashSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
-            {t('gallery.actions.trash')}
+            {t('trash')}
           </Button>
         </>
       )}
@@ -1471,7 +1471,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     <GalleryBrowserHeader
       isTrashMode={isTrashMode}
       readOnly={isTv}
-      title={isTrashMode ? t('navigation.trash') : currentAlbum ? currentAlbum.name : t('navigation.gallery')}
+      title={isTrashMode ? t('trash') : currentAlbum ? currentAlbum.name : t('navigation.gallery')}
       breadcrumbItems={albumBreadcrumbItems}
       showBreadcrumb={!isTrashMode && !isSelectionMode}
       albumSearch={
@@ -1498,8 +1498,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       groupFilter={{
         options: groupFilterOptions,
         includedKeys: includedGroupKeys,
-        includeLabel: t('gallery.groupFilter.include'),
-        emptyLabel: t('gallery.groupFilter.empty'),
+        includeLabel: t('includedGroups'),
+        emptyLabel: t('noGroupsAvailable'),
         onToggleIncluded: handleToggleIncludedGroup,
       }}
       canUpload={!isTv && servers.length > 0}

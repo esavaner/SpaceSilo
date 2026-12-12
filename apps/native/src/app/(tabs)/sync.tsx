@@ -17,6 +17,13 @@ import {
   getDeviceMediaSyncScopes,
 } from '@/utils/device-media-sync-state';
 
+const intervalLabelKeyByMinutes: Record<number, 'every6Hours' | 'every12Hours' | 'everyDay' | 'everyWeek'> = {
+  360: 'every6Hours',
+  720: 'every12Hours',
+  1440: 'everyDay',
+  10080: 'everyWeek',
+};
+
 const Page = styled.View`
   gap: ${theme.spacing[400]};
 `;
@@ -146,7 +153,7 @@ const SyncPage = () => {
         <Icon.CloudAlert
           color={colors.error.default}
           size={22}
-          accessibilityLabel={t('deviceMedia.sync.health.attention')}
+          accessibilityLabel={t('needsAttention')}
         />
       );
     }
@@ -211,15 +218,15 @@ const SyncPage = () => {
               </StatusCell>
               <StatusCell>
                 <SmallMuted>{t('deviceMedia.sync.nextRun')}</SmallMuted>
-                <Text.M>{formatTimestamp(profile.nextRunAt, t('deviceMedia.sync.notScheduled'))}</Text.M>
+                <Text.M>{formatTimestamp(profile.nextRunAt, t('notScheduled'))}</Text.M>
               </StatusCell>
               <StatusCell>
                 <SmallMuted>{t('deviceMedia.sync.lastRun')}</SmallMuted>
-                <Text.M>{formatTimestamp(profile.lastRunAt, t('deviceMedia.sync.never'))}</Text.M>
+                <Text.M>{formatTimestamp(profile.lastRunAt, t('never'))}</Text.M>
               </StatusCell>
               <StatusCell>
-                <SmallMuted>{t('deviceMedia.sync.interval')}</SmallMuted>
-                <Text.M>{t(`deviceMedia.sync.intervals.${profile.intervalMinutes}`)}</Text.M>
+                <SmallMuted>{t('schedule')}</SmallMuted>
+                <Text.M>{t(intervalLabelKeyByMinutes[profile.intervalMinutes] ?? 'schedule')}</Text.M>
               </StatusCell>
               <StatusCell>
                 <SmallMuted>{t('deviceMedia.sync.runState')}</SmallMuted>
@@ -245,7 +252,7 @@ const SyncPage = () => {
                 disabled={profile.enabled}
                 onPress={() => openModal(<DeviceMediaSyncSettingsModal />)}
               >
-                {t('deviceMedia.sync.actions.settings')}
+                {t('settingsLabel')}
               </Button>
               <Button onPress={() => void sync.syncNow()} disabled={!profile.enabled || active}>
                 {t('deviceMedia.sync.actions.syncNow')}
@@ -273,7 +280,7 @@ const SyncPage = () => {
                 disabled={profile.enabled || !profile.personalGroupId}
                 onPress={() => openModal(<DeviceMediaSyncAlbumModal />)}
               >
-                {t('deviceMedia.sync.actions.addAlbum')}
+                {t('addSyncAlbum')}
               </Button>
             </SectionHeader>
 

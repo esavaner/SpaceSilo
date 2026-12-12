@@ -58,9 +58,9 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
   return (
     <Modal
       closeLabel={t('close')}
-      accessibilityLabel={t('groups.transferModal.title')}
+      accessibilityLabel={t('transferOwnership')}
     >
-      <ModalTitle>{t('groups.transferModal.title')}</ModalTitle>
+      <ModalTitle>{t('transferOwnership')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>
         {t('groups.transferModal.description', { name: group.name })}
       </Text.S>
@@ -89,7 +89,7 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
           loading={isTransferringOwnership}
           disabled={isTransferringOwnership || !selectedUserId}
         >
-          {t('groups.transferModal.confirm')}
+          {t('transferOwnership')}
         </Button>
       </ModalButtons>
     </Modal>

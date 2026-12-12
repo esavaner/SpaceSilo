@@ -38,7 +38,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
     queryFn: () => server.client.settings.get(),
   });
   const schema = yup.object({
-    serverName: yup.string().trim().required(t('errors.serverNameRequired')),
+    serverName: yup.string().trim().required(t('serverNameRequired')),
     maxUploadSizeMb: yup
       .string()
       .required(t('connections.details.serverSettings.validation.required'))
@@ -84,7 +84,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
 
   return (
     <Panel>
-      <Text.H3>{t('connections.details.serverSettings.title')}</Text.H3>
+      <Text.H3>{t('serverSettings')}</Text.H3>
       <Text.S color={theme.colors.text.secondary}>{t('connections.details.serverSettings.description')}</Text.S>
       {isError ? (
         <Text.S color={theme.colors.error.default}>{t('connections.details.serverSettings.loadFailed')}</Text.S>

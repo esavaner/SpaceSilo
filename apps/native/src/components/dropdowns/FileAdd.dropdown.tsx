@@ -47,7 +47,7 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
             }}
           >
             <Icon.Folder size={18} />
-            <Text.S>{t('files.actions.folder')}</Text.S>
+            <Text.S>{t('folder')}</Text.S>
           </DropdownOption>
           <DropdownOption
             role="menuitem"
@@ -57,7 +57,7 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
             }}
           >
             <Icon.FileText size={18} />
-            <Text.S>{t('files.actions.file')}</Text.S>
+            <Text.S>{t('file')}</Text.S>
           </DropdownOption>
         </View>
       )}

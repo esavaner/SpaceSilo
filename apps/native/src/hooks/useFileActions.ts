@@ -36,7 +36,7 @@ export const useFileActions = () => {
       const client = getServerClient(serverId);
       return client.files.copy(data);
     },
-    onSuccess: (response) => success(response.message, 'files.toasts.copySuccess'),
+    onSuccess: (response) => success(response.message, 'fileCopied'),
     onError: (error) => {
       toast.error(tApiErr(t, error, 'files.errors.copy'));
     },
@@ -51,7 +51,7 @@ export const useFileActions = () => {
     onSuccess: (response) => success(response.message, 'files.toasts.createFolderSuccess'),
     onError: (error, { name }) => {
       const message = tApiErr(t, error);
-      toast.error(message === t('common.messages.genericError') ? t('files.errors.createFolder', { name }) : message);
+      toast.error(message === t('genericError') ? t('files.errors.createFolder', { name }) : message);
     },
   });
 
@@ -61,7 +61,7 @@ export const useFileActions = () => {
       const client = getServerClient(serverId);
       return client.files.move(data);
     },
-    onSuccess: (response) => success(response.message, 'files.toasts.moveSuccess'),
+    onSuccess: (response) => success(response.message, 'fileMoved'),
     onError: (error) => {
       toast.error(tApiErr(t, error, 'files.errors.move'));
     },
@@ -73,7 +73,7 @@ export const useFileActions = () => {
       const client = getServerClient(serverId);
       return client.files.remove(data);
     },
-    onSuccess: (response) => success(response.message, 'files.toasts.removeSuccess'),
+    onSuccess: (response) => success(response.message, 'fileRemoved'),
     onError: (error) => {
       toast.error(tApiErr(t, error, 'files.errors.remove'));
     },

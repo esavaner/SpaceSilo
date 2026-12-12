@@ -39,8 +39,8 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
         groupRequired={t('deviceMedia.upload.destination.noPersonalGroup')}
         includeAlbums
         showGroupSelect={false}
-        albumLabel={t('deviceMedia.upload.destination.album')}
-        noAlbum={t('deviceMedia.upload.destination.noAlbum')}
+        albumLabel={t('album')}
+        noAlbum={t('noAlbum')}
         noAlbumDescription={t('deviceMedia.upload.destination.noAlbumDescription')}
         albumLoadFailed={t('deviceMedia.upload.destination.loadAlbumsFailure')}
         albumMaxHeight={260}

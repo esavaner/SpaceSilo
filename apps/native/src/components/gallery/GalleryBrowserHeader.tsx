@@ -238,21 +238,21 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                       <PageOptionsSection>
                         <PageOptionsLabel>{t('gallery.menu.albumActions')}</PageOptionsLabel>
                         <ActionOption
-                          label={t('gallery.actions.renameAlbum')}
+                          label={t('renameAlbum')}
                           icon={<Icon.Pencil size={18} aria-hidden />}
                           onPress={onRenameAlbum}
                           close={closeAndRun}
                           disabled={!canEditAlbum}
                         />
                         <ActionOption
-                          label={t('gallery.actions.moveAlbum')}
+                          label={t('moveAlbum')}
                           icon={<Icon.FolderInput size={18} aria-hidden />}
                           onPress={onMoveAlbum}
                           close={closeAndRun}
                           disabled={!canEditAlbum}
                         />
                         <ActionOption
-                          label={t('gallery.actions.deleteAlbum')}
+                          label={t('deleteAlbum')}
                           icon={<Icon.Trash size={18} color={colors.error.default} aria-hidden />}
                           onPress={onDeleteAlbum}
                           close={closeAndRun}
@@ -285,7 +285,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   disabled={noServers || !canDeleteAll || actionPending || !showAllTrashActions}
                 >
                   <Icon.Trash size={18} aria-hidden />
-                  {t('gallery.actions.deleteAll')}
+                  {t('deleteEverythingPermanently')}
                 </Button>
               </>
             ) : !readOnly ? (

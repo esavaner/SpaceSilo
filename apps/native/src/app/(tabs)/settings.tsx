@@ -66,7 +66,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <BaseLayout header={<Text.H1>{t('settings.title')}</Text.H1>}>
+    <BaseLayout header={<Text.H1>{t('settingsLabel')}</Text.H1>}>
       <Section>
         <Text.H2>{t('settings.appearance.title')}</Text.H2>
         <Select
@@ -89,7 +89,7 @@ export default function SettingsPage() {
 
       <Section>
         <SectionHeader>
-          <Text.H2>{t('settings.viewer.title')}</Text.H2>
+          <Text.H2>{t('viewerLabel')}</Text.H2>
           <Text.S color={theme.colors.text.secondary}>{t('settings.viewer.description')}</Text.S>
         </SectionHeader>
         <Select
@@ -105,7 +105,7 @@ export default function SettingsPage() {
 
       <Section>
         <SectionHeader>
-          <Text.H2>{t('settings.servers.title')}</Text.H2>
+          <Text.H2>{t('serverSettings')}</Text.H2>
           <Text.S color={theme.colors.text.secondary}>{t('settings.servers.description')}</Text.S>
         </SectionHeader>
         <ServerList>

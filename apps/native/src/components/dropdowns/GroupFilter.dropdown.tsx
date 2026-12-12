@@ -15,8 +15,8 @@ export const GroupFilterOptions = ({ value, onChange, close }: Props) => {
   const filters: { label: string; value: GroupFilter }[] = [
     { label: t('groups.filters.all'), value: 'all' },
     { label: t('groups.filters.owned'), value: 'owned' },
-    { label: t('groups.filters.personal'), value: 'personal' },
-    { label: t('groups.filters.shared'), value: 'shared' },
+    { label: t('personal'), value: 'personal' },
+    { label: t('shared'), value: 'shared' },
     { label: t('groups.filters.withMembers'), value: 'with-members' },
   ];
   return (

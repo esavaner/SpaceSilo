@@ -432,17 +432,17 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
       {reason ? <Text color={theme.colors.text.secondary}>{reason}</Text> : null}
       <Details>
         <DetailRow>
-          <Text.S color={theme.colors.text.secondary}>{t('common.labels.name')}</Text.S>
+          <Text.S color={theme.colors.text.secondary}>{t('name')}</Text.S>
           <DetailValue>
             <Text.S numberOfLines={2}>{media.name}</Text.S>
           </DetailValue>
         </DetailRow>
         <DetailRow>
-          <Text.S color={theme.colors.text.secondary}>{t('viewer.size')}</Text.S>
+          <Text.S color={theme.colors.text.secondary}>{t('size')}</Text.S>
           <Text.S>{fileSize(media.size)}</Text.S>
         </DetailRow>
         <DetailRow>
-          <Text.S color={theme.colors.text.secondary}>{t('viewer.type')}</Text.S>
+          <Text.S color={theme.colors.text.secondary}>{t('type')}</Text.S>
           <DetailValue>
             <Text.S numberOfLines={2}>{type}</Text.S>
           </DetailValue>
@@ -891,7 +891,7 @@ const MediaViewerShell = forwardRef<
       ? source.name
       : source.kind === 'file'
         ? source.fileUri.split('/').pop() || source.fileUri
-        : t('viewer.title'));
+        : t('viewerLabel'));
 
   const exitFullscreen = useCallback(() => {
     if (Platform.OS !== 'web' || !document.fullscreenElement) return;

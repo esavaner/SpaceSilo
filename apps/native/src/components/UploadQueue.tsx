@@ -121,7 +121,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
 
   return (
     <>
-      <Queue accessibilityLabel={t('uploads.queue.label')}>
+      <Queue accessibilityLabel={t('uploadQueue')}>
         {items.map((item) => {
           const progress = Math.max(0, Math.min(100, item.progress));
           const color = statusColor(item.status);

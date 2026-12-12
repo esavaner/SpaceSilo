@@ -36,7 +36,7 @@ type Props =
     };
 
 const ROOT_KEY = '__breadcrumb_root__';
-const HOME_LABEL = 'common.labels.home';
+const HOME_LABEL = 'home';
 
 const createPathBreadcrumbItems = ({
   pathItems,

@@ -71,8 +71,8 @@ export const DeviceMediaSyncSettingsModal = () => {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.sync.settings.title')}>
-      <ModalTitle>{t('deviceMedia.sync.settings.title')}</ModalTitle>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('settingsLabel')}>
+      <ModalTitle>{t('settingsLabel')}</ModalTitle>
       <Description>{t('deviceMedia.sync.settings.description')}</Description>
       <Description>{t('deviceMedia.sync.settings.accountChangeWarning')}</Description>
       <FieldGroup>
@@ -87,10 +87,10 @@ export const DeviceMediaSyncSettingsModal = () => {
           value={draftInterval}
           onValueChange={setDraftInterval}
           options={[
-            { value: '360', label: t('deviceMedia.sync.intervals.sixHours') },
-            { value: '720', label: t('deviceMedia.sync.intervals.twelveHours') },
-            { value: '1440', label: t('deviceMedia.sync.intervals.daily') },
-            { value: '10080', label: t('deviceMedia.sync.intervals.weekly') },
+            { value: '360', label: t('every6Hours') },
+            { value: '720', label: t('every12Hours') },
+            { value: '1440', label: t('everyDay') },
+            { value: '10080', label: t('everyWeek') },
           ]}
         />
         <Select
@@ -99,7 +99,7 @@ export const DeviceMediaSyncSettingsModal = () => {
           value={draftCollisionPolicy}
           onValueChange={(value) => setDraftCollisionPolicy(value as 'rename' | 'skip')}
           options={[
-            { value: 'rename', label: t('deviceMedia.sync.collisionPolicy.rename') },
+            { value: 'rename', label: t('keepBoth') },
             { value: 'skip', label: t('skip') },
           ]}
         />
