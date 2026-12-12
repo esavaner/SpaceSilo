@@ -51,7 +51,7 @@ export const normalizeManifest = (manifest: DeviceMediaManifestComponent[]): Man
   for (const component of components) {
     const key = `${component.role}\0${component.sha256}`;
     if (identity.has(key)) {
-      throw Err.BadRequest('api.deviceMedia.invalidManifest');
+      throw Err.BadRequest('api.deviceMediaInvalidManifest');
     }
     identity.add(key);
   }
@@ -192,7 +192,7 @@ export class DeviceMediaService {
     const assets = dto.assets.map((asset) => {
       const observation = deviceMediaObservationKey(asset);
       if (seenObservations.has(observation)) {
-        throw Err.BadRequest('api.deviceMedia.invalidManifest');
+        throw Err.BadRequest('api.deviceMediaInvalidManifest');
       }
       seenObservations.add(observation);
       const manifest = normalizeManifest(asset.components);
@@ -359,7 +359,7 @@ export class DeviceMediaService {
         }),
       ]);
       if ((marker || suppressedReceipt) && !input.allowDeletionOverride) {
-        throw Err.Conflict('api.deviceMedia.backUpAgainRequired');
+        throw Err.Conflict('api.deviceMediaBackupAgainRequired');
       }
       await tx.deviceMediaDeletionMarker.deleteMany({ where: { userId: input.userId, manifestKey: key } });
       const identity = {
@@ -405,7 +405,7 @@ export class DeviceMediaService {
       where: { mediaId: { in: mediaIds }, state: 'purged' },
     });
     if (purged) {
-      throw Err.Conflict('api.deviceMedia.purgedRestore');
+      throw Err.Conflict('api.deviceMediaPurgedRestore');
     }
     await tx.deviceMediaReceipt.updateMany({
       where: { mediaId: { in: mediaIds }, state: 'trashed' },

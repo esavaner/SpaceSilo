@@ -309,7 +309,7 @@ export class MediaService {
   private async getPhotoOrThrow(id: string, user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {
     const photo = await this.findPhoto(id);
     if (!photo) {
-      throw Err.NotFound('api.photos.Err.NotFound');
+      throw Err.NotFound('api.photosErrorNotFound');
     }
 
     await this.groupAccess.assertResource(user, { groupId: photo.groupId }, required);
@@ -337,7 +337,7 @@ export class MediaService {
       },
     });
     if (photos.length !== ids.length) {
-      throw Err.BadRequest('api.photos.photosMissing');
+      throw Err.BadRequest('api.photosPhotosMissing');
     }
 
     await Promise.all(
@@ -466,7 +466,7 @@ export class MediaService {
     const suppliedName = file?.originalname ?? '';
     let originalName = path.win32.basename(path.posix.basename(suppliedName));
     if (!file?.buffer || !originalName || originalName === '.' || originalName === '..') {
-      throw Err.BadRequest('api.photos.fileRequired');
+      throw Err.BadRequest('api.photosFileRequired');
     }
 
     const groupId = await this.groupAccess.resolveGroupId(user, dto.groupId, GroupAccess.edit);
@@ -495,10 +495,10 @@ export class MediaService {
       existingMain && isSupportedVideo(originalName) && !isSupportedVideo(existingMain.originalName);
     if (collision && !exactDuplicate && !isPairWithExistingImage) {
       if (!dto.conflict) {
-        throw Err.Conflict('api.photos.uploadCollision');
+        throw Err.Conflict('api.photosUploadCollision');
       }
       if (dto.conflict !== 'rename') {
-        throw Err.Conflict('api.photos.uploadCannotReplace');
+        throw Err.Conflict('api.photosUploadCannotReplace');
       }
       const relativeDirectory = path.relative(resolveStorageGroupPath(groupId), target.directory);
       for (let index = 1; ; index += 1) {
@@ -1108,7 +1108,7 @@ export class MediaService {
     const photo = await this.getPhotoOrThrow(id, user);
     const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
     if (!photo?.path || !fs.existsSync(photoPath)) {
-      throw Err.NotFound('api.photos.Err.NotFound');
+      throw Err.NotFound('api.photosErrorNotFound');
     }
 
     return createStreamableFile(photoPath, response, range);
@@ -1123,7 +1123,7 @@ export class MediaService {
     const photo = await this.getPhotoOrThrow(id, user);
     const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
     if (!photo?.path || !photo.thumbnailPath || !fs.existsSync(photoPath)) {
-      throw Err.NotFound('api.photos.Err.NotFound');
+      throw Err.NotFound('api.photosErrorNotFound');
     }
 
     const capturedAt = resolveCapturedAt(photo);
@@ -1136,7 +1136,7 @@ export class MediaService {
     const photo = await this.getPhotoOrThrow(id, user);
     const thumbnailPath = photo.thumbnailPath ? resolveStoredThumbnailPath(photo.thumbnailPath) : null;
     if (!thumbnailPath || !fs.existsSync(thumbnailPath)) {
-      throw Err.NotFound('api.photos.thumbnailErr.NotFound');
+      throw Err.NotFound('api.photosThumbnailErrorNotFound');
     }
 
     return this.createStreamableFile(thumbnailPath);

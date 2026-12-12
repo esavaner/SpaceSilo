@@ -227,7 +227,7 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
     console.error('Failed to read the device sync server connection', error);
   }
   if (!connection) {
-    runtime = { ...runtime, status: 'waiting', error: 'deviceMedia.sync.errors.targetUnavailable' };
+    runtime = { ...runtime, status: 'waiting', error: 'errors.deviceMediaSyncTargetUnavailable' };
     await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
     return persistHeadlessState(profile, runtime);
   }
@@ -245,7 +245,7 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
   });
   const personalGroupId = profile.personalGroupId;
   if (!(await client.reconnect()) || client.account?.id !== profile.accountId || !personalGroupId) {
-    runtime = { ...runtime, status: 'waiting', error: 'deviceMedia.sync.errors.targetUnavailable' };
+    runtime = { ...runtime, status: 'waiting', error: 'errors.deviceMediaSyncTargetUnavailable' };
     await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
     return persistHeadlessState(profile, runtime);
   }
@@ -307,8 +307,8 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
     const targetAlbum = mapping ? targetAlbums.find((album) => album.id === mapping.targetAlbumId) : undefined;
     if (mapping && (!sourceAlbums.albums.some((album) => album.id === mapping.sourceAlbumId) || !targetAlbum)) {
       const error = !sourceAlbums.albums.some((album) => album.id === mapping.sourceAlbumId)
-        ? 'deviceMedia.sync.errors.sourceUnavailable'
-        : 'deviceMedia.sync.errors.targetAlbumUnavailable';
+        ? 'errors.deviceMediaSyncSourceUnavailable'
+        : 'errors.deviceMediaSyncTargetAlbumUnavailable';
       profile = markMappingAttention(profile, mapping.id, error);
       summary = { ...summary, failed: summary.failed + 1, attention: summary.attention + 1 };
       runtime = { ...runtime, mappingIndex: index + 1, summary, error };
@@ -369,7 +369,7 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
       if (!request) {
         batch.push({
           status: 'failed',
-          error: 'deviceMedia.sync.errors.failed',
+          error: 'errors.deviceMediaSyncFailed',
           sourceIdentity,
         });
         continue;
@@ -400,12 +400,12 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
           });
           continue;
         }
-        if (!started.session) throw new Error('deviceMedia.sync.errors.failed');
+        if (!started.session) throw new Error('errors.deviceMediaSyncFailed');
 
         for (const serverComponent of started.session.components) {
           const localComponent = item.components[serverComponent.position];
           const expected = request.components[serverComponent.position];
-          if (!localComponent || !expected) throw new Error('deviceMedia.sync.errors.failed');
+          if (!localComponent || !expected) throw new Error('errors.deviceMediaSyncFailed');
           let offset = serverComponent.bytesReceived;
           while (offset < expected.size) {
             if (!(await syncConstraintsAllowed(profile))) {
@@ -427,7 +427,7 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
               length,
               'device-sync-chunks',
               clientUploadId,
-              'deviceMedia.sync.errors.failed'
+              'errors.deviceMediaSyncFailed'
             );
             try {
               const uploaded = await client.gallery.uploadDeviceMediaChunk(
@@ -464,7 +464,7 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
         console.error('Headless device media upload failed', error);
         batch.push({
           status: 'failed',
-          error: 'deviceMedia.sync.errors.failed',
+          error: 'errors.deviceMediaSyncFailed',
           sourceIdentity,
         });
       }
@@ -596,7 +596,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         setRuntime({
           ...runtimeRef.current,
           status: 'waiting',
-          error: 'deviceMedia.sync.errors.targetUnavailable',
+          error: 'errors.deviceMediaSyncTargetUnavailable',
         });
         await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
         return false;
@@ -654,7 +654,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
           syncRuntime((value) => ({
             ...value,
             status: 'interrupted',
-            error: 'deviceMedia.sync.errors.targetUnavailable',
+            error: 'errors.deviceMediaSyncTargetUnavailable',
           }));
           return false;
         }
@@ -669,8 +669,8 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
           const targetAlbum = mapping ? targetAlbums.find((album) => album.id === mapping.targetAlbumId) : undefined;
           if (mapping && (!sourceLibrary?.albums.some((album) => album.id === mapping.sourceAlbumId) || !targetAlbum)) {
             const error = !sourceLibrary?.albums.some((album) => album.id === mapping.sourceAlbumId)
-              ? 'deviceMedia.sync.errors.sourceUnavailable'
-              : 'deviceMedia.sync.errors.targetAlbumUnavailable';
+              ? 'errors.deviceMediaSyncSourceUnavailable'
+              : 'errors.deviceMediaSyncTargetAlbumUnavailable';
             syncProfile((value) => markMappingAttention(value, mapping.id, error));
             summary.failed += 1;
             summary.attention += 1;
@@ -705,7 +705,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             syncRuntime((value) => ({
               ...value,
               status: 'waiting',
-              error: 'deviceMedia.sync.errors.targetUnavailable',
+              error: 'errors.deviceMediaSyncTargetUnavailable',
             }));
             return false;
           }
@@ -729,7 +729,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             error: result.error,
           }));
         } catch (error) {
-          const message = error instanceof Error ? error.message : 'deviceMedia.sync.errors.failed';
+          const message = error instanceof Error ? error.message : 'errors.deviceMediaSyncFailed';
           if (mapping) {
             syncProfile((value) => markMappingAttention(value, mapping.id, message));
           }
@@ -967,7 +967,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   useEffect(() => {
     if (!restored) return;
     if (!writeStore(PROFILE_FILENAME, profile, serializeSyncProfile)) {
-      syncRuntime((value) => ({ ...value, error: 'deviceMedia.sync.errors.persist' }));
+      syncRuntime((value) => ({ ...value, error: 'errors.deviceMediaSyncPersist' }));
     }
   }, [profile, restored, syncRuntime]);
 

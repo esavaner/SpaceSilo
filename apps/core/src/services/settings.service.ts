@@ -88,7 +88,7 @@ export class SettingsService implements OnModuleInit {
 
   private assertSafeMaxUploadSize(value: number): number {
     if (!Number.isSafeInteger(value) || value <= 0) {
-      throw new BadRequestException('api.settings.maxUploadSizeInvalid');
+      throw new BadRequestException('api.settingsMaxUploadSizeInvalid');
     }
     return value;
   }
@@ -103,7 +103,7 @@ export class SettingsService implements OnModuleInit {
 
   private assertServerName(value: string): string {
     const serverName = value.trim();
-    if (!serverName) throw new BadRequestException('api.settings.serverNameRequired');
+    if (!serverName) throw new BadRequestException('api.settingsServerNameRequired');
     return serverName;
   }
 }

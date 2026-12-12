@@ -1222,7 +1222,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
 
   const handleOpenCreateAlbumModal = () => {
     if (selectedItems.length > 0 && (!selectedServer || !selectedGroup || !canEditSelection)) {
-      toast.error(t('gallery.errors.createAlbumDifferentGroup'));
+      toast.error(t('errors.galleryCreateAlbumDifferentGroup'));
       return;
     }
 
@@ -1265,7 +1265,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     }
 
     if (!selectedServer || !selectedGroup || !canEditSelection) {
-      toast.error(t('gallery.errors.addToAlbumDifferentGroup'));
+      toast.error(t('errors.galleryAddToAlbumDifferentGroup'));
       return;
     }
 
@@ -1639,10 +1639,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
             <Text.S color={theme.colors.error.default}>
               {t(
                 deviceMedia.error === 'check'
-                  ? 'deviceMedia.errors.check'
+                  ? 'errors.deviceMediaCheck'
                   : deviceMedia.error === 'load'
-                    ? 'deviceMedia.errors.load'
-                    : 'deviceMedia.errors.permission'
+                    ? 'errors.deviceMediaLoad'
+                    : 'errors.deviceMediaPermission'
               )}
             </Text.S>
           ) : null}

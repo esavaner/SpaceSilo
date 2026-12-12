@@ -16,7 +16,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const message =
       typeof responseBody?.message === 'string'
         ? responseBody.message
-        : (defaultMessageByStatus[status as HttpStatus] ?? 'api.common.internalServerError');
+        : (defaultMessageByStatus[status as HttpStatus] ?? 'api.commonInternalServerError');
 
     response.status(status).json({
       statusCode: status,

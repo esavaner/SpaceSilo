@@ -95,7 +95,7 @@ export class SetupService implements OnModuleInit {
       const persisted = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
       if (persisted) this.state = persisted.state;
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw Err.Conflict('api.auth.userAlreadyExists');
+        throw Err.Conflict('api.authUserAlreadyExists');
       }
       throw error;
     }
@@ -113,7 +113,7 @@ export class SetupService implements OnModuleInit {
 
   private normalizeServerName(value: string): string {
     const serverName = value.trim();
-    if (!serverName) throw Err.BadRequest('api.setup.serverNameRequired');
+    if (!serverName) throw Err.BadRequest('api.setupServerNameRequired');
     return serverName;
   }
 }

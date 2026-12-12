@@ -684,7 +684,7 @@ describe('device media backup checks', () => {
     });
     expect(await blocked.json()).toMatchObject({
       outcome: 'blocked',
-      errorKey: 'api.deviceMedia.backUpAgainRequired',
+      errorKey: 'api.deviceMediaBackupAgainRequired',
     });
 
     const override = await finishUpload(

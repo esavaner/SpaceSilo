@@ -121,12 +121,12 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
     const trimmedContent = content.trim();
 
     if (!selectedGroup) {
-      toast.error(t('notes.errors.groupRequired'));
+      toast.error(t('errors.notesGroupRequired'));
       return;
     }
 
     if (!trimmedContent) {
-      toast.error(t('api.notes.contentRequired'));
+      toast.error(t('api.notesContentRequired'));
       return;
     }
 

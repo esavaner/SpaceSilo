@@ -56,10 +56,10 @@ export class UsersService {
     resolveGroupPath(groupId);
     const existingUser = await this.findByEmail(dto.email);
     if (existingUser) {
-      throw Err.Conflict('api.auth.userAlreadyExists');
+      throw Err.Conflict('api.authUserAlreadyExists');
     }
     if (caller?.role === 'owner' && dto.role === 'owner') {
-      throw Err.Forbidden('api.users.ownerRoleForbidden');
+      throw Err.Forbidden('api.usersOwnerRoleForbidden');
     }
 
     const { groupId: _groupId, password, role, settings, ...data } = dto;
@@ -88,7 +88,7 @@ export class UsersService {
 
   async findOne(id: string, caller: TokenPayload) {
     if (caller.sub !== id && caller.role !== 'owner' && caller.role !== 'admin') {
-      throw Err.Forbidden('api.users.accessDenied');
+      throw Err.Forbidden('api.usersAccessDenied');
     }
 
     const user = await this.prisma.user.findFirst({
@@ -97,7 +97,7 @@ export class UsersService {
     });
 
     if (!user) {
-      throw Err.NotFound('api.users.Err.NotFound');
+      throw Err.NotFound('api.usersErrorNotFound');
     }
 
     return user;
@@ -140,29 +140,29 @@ export class UsersService {
 
     if (caller.role === 'user') {
       if (!isSelf) {
-        throw Err.Forbidden('api.users.accessDenied');
+        throw Err.Forbidden('api.usersAccessDenied');
       }
       if (updateUserDto.role !== undefined) {
-        throw Err.Forbidden('api.users.roleChangeForbidden');
+        throw Err.Forbidden('api.usersRoleChangeForbidden');
       }
       if (updateUserDto.email !== undefined || updateUserDto.password !== undefined) {
-        throw Err.Forbidden('api.users.selfCredentialsFlowRequired');
+        throw Err.Forbidden('api.usersSelfCredentialsFlowRequired');
       }
       if (updateUserDto.disabled !== undefined) {
-        throw Err.Forbidden('api.users.accountStateChangeForbidden');
+        throw Err.Forbidden('api.usersAccountStateChangeForbidden');
       }
     }
 
     if (isSelf && updateUserDto.disabled !== undefined) {
-      throw Err.Forbidden('api.users.accountStateChangeForbidden');
+      throw Err.Forbidden('api.usersAccountStateChangeForbidden');
     }
 
     if (updateUserDto.role !== undefined) {
       if (caller.role !== 'owner') {
-        throw Err.Forbidden('api.users.roleChangeForbidden');
+        throw Err.Forbidden('api.usersRoleChangeForbidden');
       }
       if (updateUserDto.role === 'owner') {
-        throw Err.Forbidden('api.users.ownerRoleForbidden');
+        throw Err.Forbidden('api.usersOwnerRoleForbidden');
       }
     }
 
@@ -171,21 +171,21 @@ export class UsersService {
       select: { id: true, email: true, role: true, deletedAt: true },
     });
     if (!target || target.deletedAt) {
-      throw Err.NotFound('api.users.Err.NotFound');
+      throw Err.NotFound('api.usersErrorNotFound');
     }
 
     if (caller.role === 'admin' && !isSelf && target.role !== 'user') {
-      throw Err.Forbidden('api.users.accessDenied');
+      throw Err.Forbidden('api.usersAccessDenied');
     }
 
     if (target.role === 'owner' && (updateUserDto.role !== undefined || updateUserDto.disabled !== undefined)) {
-      throw Err.Forbidden('api.users.ownerStateChangeForbidden');
+      throw Err.Forbidden('api.usersOwnerStateChangeForbidden');
     }
 
     if (updateUserDto.email !== undefined && updateUserDto.email !== target.email) {
       const existing = await this.findByEmail(updateUserDto.email);
       if (existing && existing.id !== id) {
-        throw Err.Conflict('api.auth.userAlreadyExists');
+        throw Err.Conflict('api.authUserAlreadyExists');
       }
     }
 
@@ -229,10 +229,10 @@ export class UsersService {
       select: { password: true },
     });
     if (!user) {
-      throw Err.NotFound('api.users.Err.NotFound');
+      throw Err.NotFound('api.usersErrorNotFound');
     }
     if (!(await compare(dto.currentPassword, user.password))) {
-      throw Err.Forbidden('api.users.currentPasswordInvalid');
+      throw Err.Forbidden('api.usersCurrentPasswordInvalid');
     }
 
     await this.prisma.user.update({
@@ -247,13 +247,13 @@ export class UsersService {
       select: { id: true, role: true, deletedAt: true },
     });
     if (!target || target.deletedAt) {
-      throw Err.NotFound('api.users.Err.NotFound');
+      throw Err.NotFound('api.usersErrorNotFound');
     }
     if (target.role === 'owner') {
-      throw Err.Forbidden('api.users.ownerDeleteForbidden');
+      throw Err.Forbidden('api.usersOwnerDeleteForbidden');
     }
     if (caller.role !== 'owner' && target.role !== 'user') {
-      throw Err.Forbidden('api.users.accessDenied');
+      throw Err.Forbidden('api.usersAccessDenied');
     }
 
     const personalGroups = await this.prisma.group.findMany({

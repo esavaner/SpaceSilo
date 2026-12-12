@@ -73,7 +73,7 @@ export class DeviceMediaUploadService {
     const resolved = path.resolve(root, sessionId);
     const relative = path.relative(root, resolved);
     if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
-      throw Err.BadRequest('api.deviceMedia.invalidUploadIdentity');
+      throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
     }
     return { root, resolved };
   }
@@ -117,7 +117,7 @@ export class DeviceMediaUploadService {
       session.albumId !== (dto.albumId ?? null) ||
       session.capturedAt?.getTime() !== (dto.capturedAt ? new Date(dto.capturedAt).getTime() : undefined)
     ) {
-      throw Err.Conflict('api.deviceMedia.uploadIdentityChanged');
+      throw Err.Conflict('api.deviceMediaUploadIdentityChanged');
     }
 
     const components = session.components.slice().sort((left, right) => left.position - right.position);
@@ -133,7 +133,7 @@ export class DeviceMediaUploadService {
         );
       })
     ) {
-      throw Err.Conflict('api.deviceMedia.uploadIdentityChanged');
+      throw Err.Conflict('api.deviceMediaUploadIdentityChanged');
     }
   }
 
@@ -180,13 +180,13 @@ export class DeviceMediaUploadService {
     );
     const result = check.results[0];
     if (result?.status === 'unknown') {
-      return { blocked: true, errorKey: 'api.deviceMedia.backupUnverifiable' };
+      return { blocked: true, errorKey: 'api.deviceMediaBackupUnverifiable' };
     }
     if (
       (result?.status === 'in-server-trash' || result?.status === 'deleted-on-server') &&
       !dto.allowDeletionOverride
     ) {
-      return { blocked: true, errorKey: 'api.deviceMedia.backUpAgainRequired' };
+      return { blocked: true, errorKey: 'api.deviceMediaBackupAgainRequired' };
     }
     if (result?.status !== 'on-server' || !result.mediaId) return null;
 
@@ -194,7 +194,7 @@ export class DeviceMediaUploadService {
       where: { id: result.mediaId },
       select: { id: true, groupId: true },
     });
-    if (!candidate) return { blocked: true, errorKey: 'api.deviceMedia.backupUnverifiable' };
+    if (!candidate) return { blocked: true, errorKey: 'api.deviceMediaBackupUnverifiable' };
     const receipt = await this.deviceMedia.commitReceipt({
       userId: user.sub,
       installationId: dto.installationId,
@@ -213,11 +213,11 @@ export class DeviceMediaUploadService {
       dto.components.filter((component) => component.role === 'main').length !== 1 ||
       new Set(dto.components.map((component) => component.filename.toLowerCase())).size !== dto.components.length
     ) {
-      throw Err.BadRequest('api.deviceMedia.invalidManifest');
+      throw Err.BadRequest('api.deviceMediaInvalidManifest');
     }
     const totalSize = dto.components.reduce((sum, component) => sum + component.size, 0);
     if (!Number.isSafeInteger(totalSize) || totalSize > this.settings.getMaxUploadSize()) {
-      throw Err.BadRequest('api.deviceMedia.uploadLimit');
+      throw Err.BadRequest('api.deviceMediaUploadLimit');
     }
     const personalGroupId = await this.groupAccess.resolveGroupId(user, undefined, GroupAccess.edit);
 
@@ -270,7 +270,7 @@ export class DeviceMediaUploadService {
         where: { id: dto.albumId, groupId: personalGroupId, deletedAt: null },
         select: { id: true },
       });
-      if (!album) throw Err.NotFound('api.albums.Err.NotFound');
+      if (!album) throw Err.NotFound('api.albumsErrorNotFound');
     }
 
     const existing = await this.commitExistingMatch(dto, user, personalGroupId);
@@ -316,14 +316,14 @@ export class DeviceMediaUploadService {
       where: { id: sessionId, userId: user.sub },
       include: { components: true },
     });
-    if (!session) throw Err.NotFound('api.deviceMedia.uploadNotFound');
-    if (session.status === 'canceled') throw Err.Conflict('api.deviceMedia.uploadCanceled');
+    if (!session) throw Err.NotFound('api.deviceMediaUploadNotFound');
+    if (session.status === 'canceled') throw Err.Conflict('api.deviceMediaUploadCanceled');
     if (session.expiresAt <= new Date() && session.status !== 'committed') {
       await this.prisma.deviceMediaUploadSession.update({
         where: { id: session.id },
         data: { status: 'expired' },
       });
-      throw Err.Conflict('api.deviceMedia.uploadExpired');
+      throw Err.Conflict('api.deviceMediaUploadExpired');
     }
     return session;
   }
@@ -336,18 +336,18 @@ export class DeviceMediaUploadService {
     user: TokenPayload
   ) {
     if (!file?.buffer || file.buffer.length === 0) {
-      throw Err.BadRequest('api.deviceMedia.fileRequired');
+      throw Err.BadRequest('api.deviceMediaFileRequired');
     }
     if (file.buffer.length > DEVICE_MEDIA_UPLOAD_CHUNK_MAX) {
-      throw Err.BadRequest('api.deviceMedia.uploadChunkLimit');
+      throw Err.BadRequest('api.deviceMediaUploadChunkLimit');
     }
     const chunk = file.buffer;
     const session = await this.getOpenSession(sessionId, user);
-    if (session.status !== 'open') throw Err.Conflict('api.deviceMedia.uploadNotOpen');
+    if (session.status !== 'open') throw Err.Conflict('api.deviceMediaUploadNotOpen');
     const component = session.components.find((candidate) => candidate.id === componentId);
-    if (!component) throw Err.NotFound('api.deviceMedia.uploadComponentNotFound');
+    if (!component) throw Err.NotFound('api.deviceMediaUploadComponentNotFound');
     const end = offset + chunk.length;
-    if (end > Number(component.size)) throw Err.BadRequest('api.deviceMedia.uploadChunkRange');
+    if (end > Number(component.size)) throw Err.BadRequest('api.deviceMediaUploadChunkRange');
 
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "DeviceMediaUploadComponent" WHERE "id" = ${componentId} FOR UPDATE`;
@@ -357,9 +357,9 @@ export class DeviceMediaUploadService {
         if (end <= received) {
           return { componentId, bytesReceived: received, chunkSize: chunk.length };
         }
-        throw Err.Conflict('api.deviceMedia.uploadChunkRange');
+        throw Err.Conflict('api.deviceMediaUploadChunkRange');
       }
-      if (offset > received) throw Err.Conflict('api.deviceMedia.uploadChunkRange');
+      if (offset > received) throw Err.Conflict('api.deviceMediaUploadChunkRange');
 
       const relativePath = path.posix.join(
         UPLOAD_STAGING_DIRECTORY,
@@ -369,7 +369,7 @@ export class DeviceMediaUploadService {
       const stagingPath = path.resolve(environment.appDataPath, ...relativePath.split('/'));
       const stagingRoot = this.sessionRoot(session.id).resolved;
       if (!stagingPath.startsWith(`${stagingRoot}${path.sep}`)) {
-        throw Err.BadRequest('api.deviceMedia.invalidUploadIdentity');
+        throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
       }
       fs.mkdirSync(stagingRoot, { recursive: true });
       const handle = await fs.promises.open(stagingPath, 'a+');
@@ -391,16 +391,16 @@ export class DeviceMediaUploadService {
     for (const component of session.components) {
       const expectedSize = Number(component.size);
       if (Number(component.bytesReceived) !== expectedSize || !component.stagingPath) {
-        throw Err.Conflict('api.deviceMedia.uploadIncomplete');
+        throw Err.Conflict('api.deviceMediaUploadIncomplete');
       }
       const filePath = path.resolve(environment.appDataPath, ...component.stagingPath.split('/'));
       const relative = path.relative(path.resolve(environment.appDataPath), filePath);
       if (relative.startsWith('..') || path.isAbsolute(relative)) {
-        throw Err.BadRequest('api.deviceMedia.invalidUploadIdentity');
+        throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
       }
       const stat = await fs.promises.stat(filePath).catch(() => null);
       if (!stat?.isFile() || stat.size !== expectedSize || (await hashFile(filePath)) !== component.sha256) {
-        throw Err.Conflict('api.deviceMedia.uploadChecksum');
+        throw Err.Conflict('api.deviceMediaUploadChecksum');
       }
     }
   }
@@ -529,13 +529,13 @@ export class DeviceMediaUploadService {
     if (
       existingMatch &&
       'blocked' in existingMatch &&
-      (existingMatch.errorKey === 'api.deviceMedia.backupUnverifiable' || !session.allowDeletionOverride)
+      (existingMatch.errorKey === 'api.deviceMediaBackupUnverifiable' || !session.allowDeletionOverride)
     ) {
       throw Err.Conflict(existingMatch.errorKey);
     }
 
     const main = session.components.find((component) => component.role === 'main') ?? session.components[0];
-    if (!main?.stagingPath) throw Err.Conflict('api.deviceMedia.uploadIncomplete');
+    if (!main?.stagingPath) throw Err.Conflict('api.deviceMediaUploadIncomplete');
     const mainPath = path.resolve(environment.appDataPath, ...main.stagingPath.split('/'));
     const embeddedCapturedAt = isSupportedVideo(main.filename) ? null : await extractCapturedAt(mainPath);
     const capturedAt = session.capturedAt ?? embeddedCapturedAt ?? new Date();
@@ -635,7 +635,7 @@ export class DeviceMediaUploadService {
             select: { id: true },
           });
           if ((marker || suppressed) && !session.allowDeletionOverride) {
-            throw Err.Conflict('api.deviceMedia.backUpAgainRequired');
+            throw Err.Conflict('api.deviceMediaBackupAgainRequired');
           }
 
           const replacement =
@@ -655,7 +655,7 @@ export class DeviceMediaUploadService {
             dto.conflict === 'replace' &&
             (!replacement || !dto.collisionVersion || replacement.updatedAt.toISOString() !== dto.collisionVersion)
           ) {
-            throw Err.Conflict('api.deviceMedia.uploadCollisionChanged');
+            throw Err.Conflict('api.deviceMediaUploadCollisionChanged');
           }
 
           const activeAlbum = session.albumId

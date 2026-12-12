@@ -188,7 +188,7 @@ export class GalleryService {
 
   scan(dto: GalleryScanRequest = {}): GalleryScanResponse {
     if (this.scanRunning) {
-      throw Err.Conflict('api.gallery.scanInProgress');
+      throw Err.Conflict('api.galleryScanInProgress');
     }
 
     const mode = dto.mode ?? 'index';
@@ -212,7 +212,7 @@ export class GalleryService {
     this.scanStatus = { ...this.scanStatus, ...update };
   }
 
-  private addFailure(path: string, messageKey = 'api.gallery.scanFileFailed') {
+  private addFailure(path: string, messageKey = 'api.galleryScanFileFailed') {
     const failure: GalleryScanFailureResponse = { path, messageKey };
     const failures = [...this.scanStatus.failures, failure];
     this.updateScanStatus({ failures, failedFiles: failures.length });
@@ -255,7 +255,7 @@ export class GalleryService {
         groupPath = await resolveStorageGroupPathAsync(group.id);
         groupFiles = await listFilesRecursive(groupPath);
       } catch (error) {
-        this.addFailure(group.id, 'api.gallery.scanGroupFailed');
+        this.addFailure(group.id, 'api.galleryScanGroupFailed');
         unreadableGroupIds.add(group.id);
         this.logger.warn(`Gallery scan could not read group ${group.id}`, error);
         continue;
@@ -789,7 +789,7 @@ export class GalleryService {
         });
       } catch (error) {
         this.updateScanStatus({ failedItems: this.scanStatus.failedItems + 1 });
-        this.addFailure(media.path, 'api.gallery.scanOrganizeFailed');
+        this.addFailure(media.path, 'api.galleryScanOrganizeFailed');
         this.logger.warn(`Gallery scan could not organize ${media.path}`, error);
       } finally {
         processedItems += 1;
@@ -842,7 +842,7 @@ export class GalleryService {
       this.updateScanStatus({
         status: 'failed',
         phase: 'failed',
-        errorKey: 'api.gallery.scanFailed',
+        errorKey: 'api.galleryScanFailed',
         completedAt: new Date(),
       });
     } finally {

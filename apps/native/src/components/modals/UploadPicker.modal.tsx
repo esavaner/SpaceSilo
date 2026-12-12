@@ -159,7 +159,7 @@ export const UploadPickerModal = ({
       });
       if (!result.canceled) addFiles(result.result);
     } catch {
-      toast.error(t(gallery ? 'gallery.uploadModal.pickFailed' : 'files.upload.errors.pick'));
+      toast.error(t(gallery ? 'gallery.uploadModal.pickFailed' : 'errors.filesUploadPick'));
     }
   };
 

@@ -86,7 +86,7 @@ export class GroupsService {
     });
 
     if (!group) {
-      throw Err.NotFound('api.groups.Err.NotFound');
+      throw Err.NotFound('api.groupsErrorNotFound');
     }
 
     return {
@@ -108,10 +108,10 @@ export class GroupsService {
     const members = dto.members ?? [];
     const memberIds = members.map((member) => member.userId);
     if (new Set(memberIds).size !== memberIds.length || memberIds.includes(userId)) {
-      throw Err.BadRequest('api.groups.membersInvalid');
+      throw Err.BadRequest('api.groupsMembersInvalid');
     }
     if (dto.personal && memberIds.length) {
-      throw Err.BadRequest('api.groups.personalMembersForbidden');
+      throw Err.BadRequest('api.groupsPersonalMembersForbidden');
     }
 
     if (memberIds.length) {
@@ -119,14 +119,14 @@ export class GroupsService {
         where: { id: { in: memberIds }, deletedAt: null, disabledAt: null },
       });
       if (count !== memberIds.length) {
-        throw Err.BadRequest('api.groups.membersInvalid');
+        throw Err.BadRequest('api.groupsMembersInvalid');
       }
     }
 
     const existingGroup = await this.prisma.group.findUnique({ where: { id } });
 
     if (existingGroup) {
-      throw Err.Forbidden('api.groups.duplicateId');
+      throw Err.Forbidden('api.groupsDuplicateId');
     }
 
     const res = await this.prisma.$transaction(async (tx) => {
@@ -163,7 +163,7 @@ export class GroupsService {
 
   async findAll(user: TokenPayload) {
     if (!this.groupAccess.hasServerWideAccess(user)) {
-      throw Err.Unauthorized('api.groups.resourceAccessDenied');
+      throw Err.Unauthorized('api.groupsResourceAccessDenied');
     }
     return await this.prisma.group.findMany({
       where: { deletedAt: null },
@@ -190,7 +190,7 @@ export class GroupsService {
     });
 
     if (!group) {
-      throw Err.NotFound('api.groups.Err.NotFound');
+      throw Err.NotFound('api.groupsErrorNotFound');
     }
 
     return group;
@@ -212,15 +212,15 @@ export class GroupsService {
       select: { id: true, ownerId: true, personal: true },
     });
     if (!group) {
-      throw Err.NotFound('api.groups.Err.NotFound');
+      throw Err.NotFound('api.groupsErrorNotFound');
     }
     if (group.personal) {
-      throw Err.Forbidden('api.groups.personalMembersForbidden');
+      throw Err.Forbidden('api.groupsPersonalMembersForbidden');
     }
 
     const memberIds = dto.members.map((member) => member.userId);
     if (new Set(memberIds).size !== memberIds.length || memberIds.includes(group.ownerId)) {
-      throw Err.BadRequest('api.groups.membersInvalid');
+      throw Err.BadRequest('api.groupsMembersInvalid');
     }
 
     if (memberIds.length) {
@@ -233,7 +233,7 @@ export class GroupsService {
         }),
       ]);
       if (userCount !== memberIds.length || memberCount > 0) {
-        throw Err.BadRequest('api.groups.membersInvalid');
+        throw Err.BadRequest('api.groupsMembersInvalid');
       }
     }
 
@@ -275,7 +275,7 @@ export class GroupsService {
         this.prisma.groupInvite.count({ where: { groupId: id, status: GroupInviteStatus.pending } }),
       ]);
       if (memberCount > 0 || pendingInviteCount > 0) {
-        throw Err.BadRequest('api.groups.personalMembersForbidden');
+        throw Err.BadRequest('api.groupsPersonalMembersForbidden');
       }
     }
     return this.updateAsOwner(id, user, dto);
@@ -338,10 +338,10 @@ export class GroupsService {
         },
       });
       if (!invite) {
-        throw Err.NotFound('api.groups.inviteErr.NotFound');
+        throw Err.NotFound('api.groupsInviteErrorNotFound');
       }
       if (status === GroupInviteStatus.accepted && invite.group.personal) {
-        throw Err.Forbidden('api.groups.personalMembersForbidden');
+        throw Err.Forbidden('api.groupsPersonalMembersForbidden');
       }
 
       const claimed = await tx.groupInvite.updateMany({
@@ -349,7 +349,7 @@ export class GroupsService {
         data: { status },
       });
       if (claimed.count !== 1) {
-        throw Err.NotFound('api.groups.inviteErr.NotFound');
+        throw Err.NotFound('api.groupsInviteErrorNotFound');
       }
 
       if (status === GroupInviteStatus.accepted) {
@@ -372,15 +372,15 @@ export class GroupsService {
         select: { id: true, ownerId: true },
       });
       if (!group) {
-        throw Err.NotFound('api.groups.Err.NotFound');
+        throw Err.NotFound('api.groupsErrorNotFound');
       }
       if (group.ownerId === user.sub) {
-        throw Err.Forbidden('api.groups.ownerCannotLeave');
+        throw Err.Forbidden('api.groupsOwnerCannotLeave');
       }
 
       const removed = await tx.groupMember.deleteMany({ where: { groupId: id, userId: user.sub } });
       if (removed.count !== 1) {
-        throw Err.Forbidden('api.groups.accessDenied');
+        throw Err.Forbidden('api.groupsAccessDenied');
       }
 
       return tx.group.findUniqueOrThrow({ where: { id }, ...this.options });
@@ -396,10 +396,10 @@ export class GroupsService {
         select: { id: true, ownerId: true, personal: true },
       });
       if (!group) {
-        throw Err.NotFound('api.groups.Err.NotFound');
+        throw Err.NotFound('api.groupsErrorNotFound');
       }
       if (group.personal) {
-        throw Err.Forbidden('api.groups.personalMembersForbidden');
+        throw Err.Forbidden('api.groupsPersonalMembersForbidden');
       }
 
       const target = await tx.groupMember.findUnique({
@@ -407,7 +407,7 @@ export class GroupsService {
         select: { user: { select: { deletedAt: true, disabledAt: true } } },
       });
       if (!target || target.user.deletedAt || target.user.disabledAt) {
-        throw Err.BadRequest('api.groups.membersInvalid');
+        throw Err.BadRequest('api.groupsMembersInvalid');
       }
 
       await tx.groupMember.delete({

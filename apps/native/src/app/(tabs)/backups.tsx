@@ -358,14 +358,14 @@ export default function BackupsPage() {
   };
 
   const saveBackup = () =>
-    runAction('save', 'backups.errors.save', async () => {
+    runAction('save', 'errors.backupsSave', async () => {
       if (!schedule.trim()) {
-        toast.error(t('backups.errors.scheduleRequired'));
+        toast.error(t('errors.backupsScheduleRequired'));
         return;
       }
 
       if (!hasMediaSelection) {
-        toast.error(t('backups.errors.mediaRequired'));
+        toast.error(t('errors.backupsMediaRequired'));
         return;
       }
 
@@ -374,7 +374,7 @@ export default function BackupsPage() {
           resolveOutgoingTargets(currentEditingBackup);
 
         if (!sourceServer || !destinationServer || !sourceConfigId || !destinationConfigId) {
-          throw new Error(t('backups.errors.connectedForEdit'));
+          throw new Error(t('errors.backupsConnectedForEdit'));
         }
 
         const payload = buildPayload(sourceServer, destinationServer, {
@@ -389,7 +389,7 @@ export default function BackupsPage() {
         toast.success(t('backups.toasts.updateSuccess'));
       } else {
         if (!selectedSourceServer || !selectedDestinationServer) {
-          throw new Error(t('backups.errors.serversRequired'));
+          throw new Error(t('errors.backupsServersRequired'));
         }
 
         if (selectedSourceServer.id === selectedDestinationServer.id) {
@@ -425,11 +425,11 @@ export default function BackupsPage() {
     });
 
   const toggleBackup = (backup: BackupListItem) =>
-    runAction(`toggle:${backup.id}`, 'backups.errors.toggle', async () => {
+    runAction(`toggle:${backup.id}`, 'errors.backupsToggle', async () => {
       const { sourceServer, destinationServer, sourceConfigId, destinationConfigId } = resolveOutgoingTargets(backup);
 
       if (!sourceServer || !destinationServer || !sourceConfigId || !destinationConfigId) {
-        throw new Error(t('backups.errors.connectedForToggle'));
+        throw new Error(t('errors.backupsConnectedForToggle'));
       }
 
       const nextActive = !backup.active;
@@ -453,7 +453,7 @@ export default function BackupsPage() {
     });
 
   const deleteBackup = (backup: BackupListItem) =>
-    runAction(`delete:${backup.id}`, 'backups.errors.delete', async () => {
+    runAction(`delete:${backup.id}`, 'errors.backupsDelete', async () => {
       const { sourceServer, destinationServer, sourceConfigId, destinationConfigId } = resolveOutgoingTargets(backup);
       const actions: Array<Promise<unknown>> = [];
 
@@ -466,7 +466,7 @@ export default function BackupsPage() {
       }
 
       if (!actions.length) {
-        throw new Error(t('backups.errors.connectedForDelete'));
+        throw new Error(t('errors.backupsConnectedForDelete'));
       }
 
       const results = await Promise.allSettled(actions);
@@ -474,7 +474,7 @@ export default function BackupsPage() {
 
       if (rejected.length === results.length) {
         const [first] = rejected;
-        throw first.status === 'rejected' ? first.reason : new Error(t('backups.errors.delete'));
+        throw first.status === 'rejected' ? first.reason : new Error(t('errors.backupsDelete'));
       }
 
       if (editingBackupId === backup.id) {
@@ -489,11 +489,11 @@ export default function BackupsPage() {
     });
 
   const triggerBackup = (backup: BackupListItem) =>
-    runAction(`trigger:${backup.id}`, 'backups.errors.trigger', async () => {
+    runAction(`trigger:${backup.id}`, 'errors.backupsTrigger', async () => {
       const { sourceServer, sourceConfigId } = resolveOutgoingTargets(backup);
 
       if (!sourceServer || !sourceConfigId) {
-        throw new Error(t('backups.errors.sourceRecordUnavailable'));
+        throw new Error(t('errors.backupsSourceRecordUnavailable'));
       }
 
       await sourceServer.client.backups.trigger(sourceConfigId);

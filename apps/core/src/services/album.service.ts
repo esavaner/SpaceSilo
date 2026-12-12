@@ -164,13 +164,13 @@ export class AlbumService {
     });
 
     if (!album) {
-      throw Err.NotFound('api.albums.Err.NotFound');
+      throw Err.NotFound('api.albumsErrorNotFound');
     }
 
     await this.groupAccess.assertResource(user, { groupId: album.groupId }, required);
 
     if ((state === 'active' && album.deletedAt) || (state === 'deleted' && !album.deletedAt)) {
-      throw Err.NotFound('api.albums.Err.NotFound');
+      throw Err.NotFound('api.albumsErrorNotFound');
     }
 
     return album;
@@ -182,14 +182,14 @@ export class AlbumService {
     }
 
     if (parentId === albumId) {
-      throw Err.BadRequest('api.albums.selfParent');
+      throw Err.BadRequest('api.albumsSelfParent');
     }
 
     let currentParentId: string | null | undefined = parentId;
 
     while (currentParentId) {
       if (currentParentId === albumId) {
-        throw Err.BadRequest('api.albums.cycle');
+        throw Err.BadRequest('api.albumsCycle');
       }
 
       const album: { parentId: string | null } | null = await this.prisma.album.findFirst({
@@ -198,7 +198,7 @@ export class AlbumService {
       });
 
       if (!album) {
-        throw Err.NotFound('api.albums.parentErr.NotFound');
+        throw Err.NotFound('api.albumsParentErrorNotFound');
       }
 
       currentParentId = album.parentId;
@@ -222,10 +222,10 @@ export class AlbumService {
     });
 
     if (photos.length !== photoIds.length) {
-      throw Err.BadRequest('api.albums.photosMissing');
+      throw Err.BadRequest('api.albumsPhotosMissing');
     }
     if (photos.some((photo) => photo.groupId !== groupId)) {
-      throw Err.BadRequest('api.albums.groupMismatch');
+      throw Err.BadRequest('api.albumsGroupMismatch');
     }
 
     await Promise.all(
@@ -419,7 +419,7 @@ export class AlbumService {
     );
 
     if (parent && parent.groupId !== groupId) {
-      throw Err.BadRequest('api.albums.groupMismatch');
+      throw Err.BadRequest('api.albumsGroupMismatch');
     }
 
     await this.ensureEditablePhotos(photoIds, user, groupId);
@@ -582,7 +582,7 @@ export class AlbumService {
     });
 
     if (!album) {
-      throw Err.NotFound('api.albums.Err.NotFound');
+      throw Err.NotFound('api.albumsErrorNotFound');
     }
 
     return this.mapAlbumResponse(album);
@@ -598,7 +598,7 @@ export class AlbumService {
       if (nextParentId) {
         const parent = await this.findAccessibleAlbumOrThrow(nextParentId, user, GroupAccess.edit);
         if (parent.groupId !== existingAlbum.groupId) {
-          throw Err.BadRequest('api.albums.groupMismatch');
+          throw Err.BadRequest('api.albumsGroupMismatch');
         }
       }
 
@@ -665,7 +665,7 @@ export class AlbumService {
       select: ALBUM_RESPONSE_SELECT,
     });
     if (!deletedAlbum) {
-      throw Err.NotFound('api.albums.Err.NotFound');
+      throw Err.NotFound('api.albumsErrorNotFound');
     }
 
     return this.mapAlbumResponse(deletedAlbum);

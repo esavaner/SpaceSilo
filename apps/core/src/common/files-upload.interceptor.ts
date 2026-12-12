@@ -31,7 +31,7 @@ export class FilesUploadInterceptor implements NestInterceptor {
       return await new Interceptor().intercept(context, next);
     } catch (error) {
       if (error instanceof PayloadTooLargeException) {
-        throw new PayloadTooLargeException('api.files.uploadTooLarge');
+        throw new PayloadTooLargeException('api.filesUploadTooLarge');
       }
       throw error;
     }

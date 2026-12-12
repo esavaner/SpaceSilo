@@ -64,7 +64,7 @@ export const useGroupActions = () => {
       }
     }
 
-    throw new Error(t('api.groups.Err.NotFound'));
+    throw new Error(t('api.groupsErrorNotFound'));
   };
 
   const resolveInviteClient = async ({ inviteId, serverId }: InviteMutationBase) => {
@@ -83,7 +83,7 @@ export const useGroupActions = () => {
       }
     }
 
-    throw new Error(t('api.groups.inviteErr.NotFound'));
+    throw new Error(t('api.groupsInviteErrorNotFound'));
   };
 
   const invalidateMembershipQueries = () => {
@@ -109,7 +109,7 @@ export const useGroupActions = () => {
     },
     onSuccess: () => success(t('groups.toasts.addMemberSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'groups.errors.addMember'));
+      toast.error(tApiErr(t, error, 'errors.groupsAddMember'));
     },
   });
 
@@ -121,7 +121,7 @@ export const useGroupActions = () => {
     },
     onSuccess: () => success(t('groups.toasts.addMembersSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'groups.errors.addMembers'));
+      toast.error(tApiErr(t, error, 'errors.groupsAddMembers'));
     },
   });
 
@@ -134,7 +134,7 @@ export const useGroupActions = () => {
     onSuccess: (_, { name }) => success(t('groups.toasts.createSuccess', { name })),
     onError: (error, { name }) => {
       const message = tApiErr(t, error);
-      toast.error(message === t('genericError') ? t('groups.errors.create', { name }) : message);
+      toast.error(message === t('genericError') ? t('errors.groupsCreate', { name }) : message);
     },
   });
 
@@ -146,7 +146,7 @@ export const useGroupActions = () => {
     },
     onSuccess: () => success(t('groups.toasts.removeSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'groups.errors.remove'));
+      toast.error(tApiErr(t, error, 'errors.groupsRemove'));
     },
   });
 
@@ -158,7 +158,7 @@ export const useGroupActions = () => {
     },
     onSuccess: () => success(t('groups.toasts.updateSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'groups.errors.update'));
+      toast.error(tApiErr(t, error, 'errors.groupsUpdate'));
     },
   });
 
@@ -171,7 +171,7 @@ export const useGroupActions = () => {
       },
       onSuccess: () => success(t('groups.toasts.removeMemberSuccess')),
       onError: (error) => {
-        toast.error(tApiErr(t, error, 'groups.errors.removeMember'));
+        toast.error(tApiErr(t, error, 'errors.groupsRemoveMember'));
       },
     }
   );
@@ -185,7 +185,7 @@ export const useGroupActions = () => {
       },
       onSuccess: () => success(t('groups.toasts.updateMemberSuccess')),
       onError: (error) => {
-        toast.error(tApiErr(t, error, 'groups.errors.updateMember'));
+        toast.error(tApiErr(t, error, 'errors.groupsUpdateMember'));
       },
     }
   );
@@ -202,7 +202,7 @@ export const useGroupActions = () => {
     },
     onSuccess: () => success(t('groups.invites.toasts.acceptSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'groups.invites.errors.accept'));
+      toast.error(tApiErr(t, error, 'errors.groupsInvitesAccept'));
     },
   });
 
@@ -218,7 +218,7 @@ export const useGroupActions = () => {
     },
     onSuccess: () => success(t('groups.invites.toasts.declineSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'groups.invites.errors.decline'));
+      toast.error(tApiErr(t, error, 'errors.groupsInvitesDecline'));
     },
   });
 
@@ -230,7 +230,7 @@ export const useGroupActions = () => {
     },
     onSuccess: () => success(t('groups.toasts.leaveSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'groups.errors.leave'));
+      toast.error(tApiErr(t, error, 'errors.groupsLeave'));
     },
   });
 
@@ -246,7 +246,7 @@ export const useGroupActions = () => {
     },
     onSuccess: () => success(t('groups.toasts.transferOwnershipSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'groups.errors.transferOwnership'));
+      toast.error(tApiErr(t, error, 'errors.groupsTransferOwnership'));
     },
   });
 

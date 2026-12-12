@@ -34,7 +34,7 @@ export default function LoginScreen() {
         });
         router.replace('/gallery');
       } else {
-        if (!home) throw new Error(t('onboarding.errors.notBundled'));
+        if (!home) throw new Error(t('errors.onboardingNotBundled'));
         await loginAndSaveHomeServer(values.email, values.password, home.baseUrl);
         router.replace('/');
       }

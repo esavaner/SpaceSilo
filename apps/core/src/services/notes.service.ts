@@ -42,7 +42,7 @@ export class NotesService {
   private normalizeContent(content?: string | null) {
     const normalized = content?.trim();
     if (!normalized) {
-      throw Err.BadRequest('api.notes.contentRequired');
+      throw Err.BadRequest('api.notesContentRequired');
     }
 
     return normalized;
@@ -59,7 +59,7 @@ export class NotesService {
     });
 
     if (!note) {
-      throw Err.NotFound('api.notes.Err.NotFound');
+      throw Err.NotFound('api.notesErrorNotFound');
     }
 
     await this.groupAccess.assert(user, note.groupId, access);
@@ -99,7 +99,7 @@ export class NotesService {
     const note = await this.getNoteAccess(id, user, GroupAccess.edit);
 
     if (note.updatedAt.getTime() !== updateNoteDto.updatedAt.getTime()) {
-      throw Err.Conflict('api.notes.staleUpdate');
+      throw Err.Conflict('api.notesStaleUpdate');
     }
 
     if (
@@ -144,14 +144,14 @@ export class NotesService {
     });
 
     if (result.count !== 1) {
-      throw Err.Conflict('api.notes.staleUpdate');
+      throw Err.Conflict('api.notesStaleUpdate');
     }
 
     const updated = await this.prisma.note.findUnique({
       where: { id },
       select: NOTE_RESPONSE_SELECT,
     });
-    if (!updated) throw Err.NotFound('api.notes.Err.NotFound');
+    if (!updated) throw Err.NotFound('api.notesErrorNotFound');
     return updated;
   }
 

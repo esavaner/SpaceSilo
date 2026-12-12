@@ -139,7 +139,7 @@ function stubRotatingServer() {
     '/api/auth/refresh': ({ body }) => {
       const { refreshToken } = JSON.parse(body);
       received.push(refreshToken);
-      if (refreshToken !== serverToken) return apiError(401, 'api.auth.invalidRefreshToken');
+      if (refreshToken !== serverToken) return apiError(401, 'api.authInvalidRefreshToken');
       serverToken = `refresh-${received.length}`;
       return loginResponse(member, `access-${received.length}`, serverToken);
     },
@@ -173,7 +173,7 @@ describe('server connections', () => {
   });
 
   it('marks a stable login error and does not persist disabled availability', async () => {
-    stubServer({ '/api/auth/login': () => apiError(503, 'api.server.disabled') });
+    stubServer({ '/api/auth/login': () => apiError(503, 'api.serverDisabled') });
     const client = new CoreApiClient({
       baseUrl: input.baseUrl,
       email: input.email,
@@ -183,7 +183,7 @@ describe('server connections', () => {
 
     await expect(client.waitForLogin()).rejects.toMatchObject({
       status: 503,
-      responseBody: { message: 'api.server.disabled' },
+      responseBody: { message: 'api.serverDisabled' },
     });
     expect(client.serverDisabled).toBe(true);
     expect(client.status).toBe(ClientStatus.ERROR);
@@ -194,7 +194,7 @@ describe('server connections', () => {
     let available = false;
     stubServer({
       '/api/auth/refresh': () =>
-        available ? loginResponse(member, 'new-access', 'new-refresh') : apiError(503, 'api.server.disabled'),
+        available ? loginResponse(member, 'new-access', 'new-refresh') : apiError(503, 'api.serverDisabled'),
     });
     const client = new CoreApiClient({
       baseUrl: input.baseUrl,
@@ -213,7 +213,7 @@ describe('server connections', () => {
   });
 
   it('marks stable API errors and clears on an authoritative enabled state', async () => {
-    stubServer({ '/api/groups': () => apiError(503, 'api.server.disabled') });
+    stubServer({ '/api/groups': () => apiError(503, 'api.serverDisabled') });
     const client = new CoreApiClient({
       baseUrl: input.baseUrl,
       email: input.email,
@@ -224,7 +224,7 @@ describe('server connections', () => {
     await client.waitForLogin();
     await expect(client.groups.findUserGroups()).rejects.toMatchObject({
       status: 503,
-      responseBody: { message: 'api.server.disabled' },
+      responseBody: { message: 'api.serverDisabled' },
     });
     expect(client.serverDisabled).toBe(true);
     expect(getConnectionStatus(client.status, client.serverDisabled)).toBe(ConnectionStatus.DISABLED);
@@ -374,11 +374,11 @@ describe('server connections', () => {
   });
 
   it('does not save a connection when credentials are invalid', async () => {
-    stubServer({ '/api/auth/login': () => apiError(401, 'api.auth.invalidCredentials') });
+    stubServer({ '/api/auth/login': () => apiError(401, 'api.authInvalidCredentials') });
 
     await expect(serverContext().loginAndSaveServer(input)).rejects.toMatchObject({
       status: 401,
-      responseBody: { message: 'api.auth.invalidCredentials' },
+      responseBody: { message: 'api.authInvalidCredentials' },
     });
     expect(stored.has('servers')).toBe(false);
   });
@@ -421,7 +421,7 @@ describe('server connections', () => {
         if (headers.Authorization === 'Bearer access-token') {
           oldRequests += 1;
           if (oldRequests === 2) releaseRefresh();
-          return apiError(401, 'api.common.unauthorized');
+          return apiError(401, 'api.commonUnauthorized');
         }
         return Response.json([{ id: 'group' }]);
       },
@@ -519,8 +519,8 @@ describe('server connections', () => {
       '/api/auth/refresh': () =>
         available
           ? loginResponse(member, 'new-access', 'new-refresh')
-          : apiError(503, 'api.common.internalServerError'),
-      '/api/groups': () => apiError(401, 'api.common.unauthorized'),
+          : apiError(503, 'api.commonInternalServerError'),
+      '/api/groups': () => apiError(401, 'api.commonUnauthorized'),
     });
     const connection = await serverContext().loginAndSaveServer(input);
 
@@ -536,7 +536,7 @@ describe('server connections', () => {
   it('clears only a revoked connection and allows signing in again', async () => {
     stubTwoServers(({ url }) => {
       if (url.endsWith('/auth/refresh') || url.endsWith('/groups')) {
-        return apiError(401, 'api.auth.invalidRefreshToken');
+        return apiError(401, 'api.authInvalidRefreshToken');
       }
     });
     const context = serverContext();
@@ -563,7 +563,7 @@ describe('server connections', () => {
       '/api/auth/logout': ({ headers }) => {
         logoutAttempts += 1;
         if (headers.Authorization === 'Bearer expired-access') {
-          return apiError(401, 'api.common.unauthorized');
+          return apiError(401, 'api.commonUnauthorized');
         }
         expect(headers.Authorization).toBe('Bearer new-access');
         return new Response(null, { status: 204 });
@@ -648,7 +648,7 @@ describe('server connections', () => {
         expect(options.headers.Authorization).toBe('Bearer first-access');
         return logoutStatus === 204
           ? new Response(null, { status: 204 })
-          : apiError(503, 'api.common.internalServerError');
+          : apiError(503, 'api.commonInternalServerError');
       }
       if (url.endsWith('/auth/sessions/session-id')) return new Response(null, { status: 204 });
       if (url.endsWith('/auth/sessions')) return Response.json([{ id: 'session-id', isCurrent: false }]);

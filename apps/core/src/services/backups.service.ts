@@ -208,12 +208,12 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
 
     const backup = await this.getBackupOrThrow(id);
     if (backup.direction !== BackupDirection.outgoing) {
-      throw Err.BadRequest('api.backups.outgoingTriggerOnly');
+      throw Err.BadRequest('api.backupsOutgoingTriggerOnly');
     }
 
     const updated = await this.executeBackupById(id, true);
     if (!updated) {
-      throw Err.Conflict('api.backups.alreadyRunning');
+      throw Err.Conflict('api.backupsAlreadyRunning');
     }
 
     return this.toBackupResponse(updated);
@@ -221,7 +221,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
 
   private assertAdmin(user: TokenPayload) {
     if (user.role !== 'admin') {
-      throw Err.Unauthorized('api.backups.manageUnauthorized');
+      throw Err.Unauthorized('api.backupsManageUnauthorized');
     }
   }
 
@@ -278,7 +278,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
 
     if (claimed.count === 0) {
       if (failIfRunning) {
-        throw Err.Conflict('api.backups.alreadyRunning');
+        throw Err.Conflict('api.backupsAlreadyRunning');
       }
 
       return null;
@@ -286,8 +286,8 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
 
     const backup = await this.getBackupOrThrow(id);
     if (!backup.destinationPath) {
-      await this.failBackupRun(backup, startedAt, 'api.backups.destinationPathMissing');
-      throw Err.BadRequest('api.backups.destinationPathMissing');
+      await this.failBackupRun(backup, startedAt, 'api.backupsDestinationPathMissing');
+      throw Err.BadRequest('api.backupsDestinationPathMissing');
     }
 
     try {
@@ -374,7 +374,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (plans.length === 0) {
-      throw Err.BadRequest('api.backups.selectMediaType');
+      throw Err.BadRequest('api.backupsSelectMediaType');
     }
 
     return plans;
@@ -451,7 +451,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
 
       child.on('error', (error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') {
-          reject(Err.BadRequest('api.backups.rsyncMissing'));
+          reject(Err.BadRequest('api.backupsRsyncMissing'));
           return;
         }
 
@@ -464,7 +464,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
           return;
         }
 
-        reject(Err.BadRequest('api.backups.rsyncFailed'));
+        reject(Err.BadRequest('api.backupsRsyncFailed'));
       });
     });
   }
@@ -552,7 +552,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     }
 
     if (!normalized.destinationPath) {
-      throw Err.BadRequest('api.backups.destinationPathRequired');
+      throw Err.BadRequest('api.backupsDestinationPathRequired');
     }
 
     return normalized.destinationPath;
@@ -573,16 +573,16 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
 
     return {
       pairId: dto.pairId?.trim() || crypto.randomUUID(),
-      pairSecret: this.requireText(dto.pairSecret, 'api.backups.pairSecretRequired'),
+      pairSecret: this.requireText(dto.pairSecret, 'api.backupsPairSecretRequired'),
       schedule,
       active: dto.active ?? true,
       copyPhotos: media.copyPhotos,
       copyFiles: media.copyFiles,
       copyNotes: media.copyNotes,
-      sourceServerLabel: this.requireText(dto.sourceServerLabel, 'api.backups.sourceLabelRequired'),
+      sourceServerLabel: this.requireText(dto.sourceServerLabel, 'api.backupsSourceLabelRequired'),
       sourceServerBaseUrl,
       sourceServerKey,
-      destinationServerLabel: this.requireText(dto.destinationServerLabel, 'api.backups.destinationLabelRequired'),
+      destinationServerLabel: this.requireText(dto.destinationServerLabel, 'api.backupsDestinationLabelRequired'),
       destinationServerBaseUrl,
       destinationServerKey,
       destinationPath: dto.destinationPath?.trim() || null,
@@ -622,12 +622,12 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private normalizeSchedule(schedule: string) {
-    const normalized = this.requireText(schedule, 'api.backups.invalidSchedule');
+    const normalized = this.requireText(schedule, 'api.backupsInvalidSchedule');
 
     try {
       CronExpressionParser.parse(normalized);
     } catch {
-      throw Err.BadRequest('api.backups.invalidSchedule');
+      throw Err.BadRequest('api.backupsInvalidSchedule');
     }
 
     return normalized;
@@ -635,29 +635,29 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
 
   private normalizeMediaSelection(copyPhotos = false, copyFiles = false, copyNotes = false) {
     if (!copyPhotos && !copyFiles && !copyNotes) {
-      throw Err.BadRequest('api.backups.selectMediaType');
+      throw Err.BadRequest('api.backupsSelectMediaType');
     }
 
     return { copyPhotos, copyFiles, copyNotes };
   }
 
   private normalizeUrl(value: string) {
-    const normalized = this.requireText(value, 'api.backups.invalidServerUrl');
+    const normalized = this.requireText(value, 'api.backupsInvalidServerUrl');
 
     try {
       const url = new URL(normalized);
       url.pathname = url.pathname.replace(/\/+$/, '') || '/';
       return url.toString().replace(/\/$/, '');
     } catch {
-      throw Err.BadRequest('api.backups.invalidServerUrl');
+      throw Err.BadRequest('api.backupsInvalidServerUrl');
     }
   }
 
   private normalizeServerKey(value: string) {
-    const normalized = sanitizeServerKey(this.requireText(value, 'api.backups.serverKeyRequired'));
+    const normalized = sanitizeServerKey(this.requireText(value, 'api.backupsServerKeyRequired'));
 
     if (!normalized) {
-      throw Err.BadRequest('api.backups.serverKeyRequired');
+      throw Err.BadRequest('api.backupsServerKeyRequired');
     }
 
     return normalized;
@@ -670,7 +670,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     destinationServerKey: string
   ) {
     if (sourceServerBaseUrl === destinationServerBaseUrl || sourceServerKey === destinationServerKey) {
-      throw Err.BadRequest('api.backups.serversMustDiffer');
+      throw Err.BadRequest('api.backupsServersMustDiffer');
     }
   }
 
@@ -691,7 +691,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (existing) {
-      throw Err.Conflict('api.backups.duplicatePair');
+      throw Err.Conflict('api.backupsDuplicatePair');
     }
   }
 
@@ -712,7 +712,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     try {
       return CronExpressionParser.parse(schedule, { currentDate }).next().toDate();
     } catch {
-      throw Err.BadRequest('api.backups.invalidSchedule');
+      throw Err.BadRequest('api.backupsInvalidSchedule');
     }
   }
 
@@ -732,7 +732,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     });
 
     if (!backup) {
-      throw Err.NotFound('api.backups.Err.NotFound');
+      throw Err.NotFound('api.backupsErrorNotFound');
     }
 
     return backup;
@@ -817,6 +817,6 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       return error.message;
     }
 
-    return 'api.backups.rsyncFailed';
+    return 'api.backupsRsyncFailed';
   }
 }

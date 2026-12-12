@@ -377,21 +377,11 @@
       "selectedFiles": "Selected files",
       "destination": "Destination folder",
       "uploadCount_one": "Upload {{count}} file",
-      "uploadCount_other": "Upload {{count}} files",
-      "errors": {
-        "pick": "Could not open the file picker."
-      }
+      "uploadCount_other": "Upload {{count}} files"
     },
     "toasts": {
       "createFolderSuccess": "Folder {{name}} created",
       "renameSuccess": "File renamed"
-    },
-    "errors": {
-      "copy": "Error copying file",
-      "createFolder": "Error creating folder: {{name}}",
-      "move": "Error moving file",
-      "remove": "Error removing file",
-      "rename": "Error renaming file"
     },
     "infoModal": {
       "title": "File details",
@@ -463,10 +453,6 @@
       "toasts": {
         "acceptSuccess": "Invitation accepted",
         "declineSuccess": "Invitation declined"
-      },
-      "errors": {
-        "accept": "Error accepting invitation",
-        "decline": "Error declining invitation"
       }
     },
     "transferModal": {
@@ -490,17 +476,6 @@
       "transferOwnershipSuccess": "Group ownership transferred",
       "updateMemberSuccess": "Member updated",
       "updateSuccess": "Group updated"
-    },
-    "errors": {
-      "addMember": "Error sending invitation",
-      "addMembers": "Error sending invitations",
-      "create": "Error creating group: {{name}}",
-      "leave": "Error leaving group",
-      "remove": "Error removing group",
-      "removeMember": "Error removing member",
-      "transferOwnership": "Error transferring group ownership",
-      "update": "Error updating group",
-      "updateMember": "Error updating member"
     }
   },
   "Err.NotFound": {
@@ -547,12 +522,6 @@
       "createSuccess": "Note created",
       "removeSuccess": "Note deleted",
       "updateSuccess": "Note updated"
-    },
-    "errors": {
-      "create": "Error creating note",
-      "groupRequired": "Select a group first",
-      "remove": "Error deleting note",
-      "update": "Error updating note"
     }
   },
   "gallery": {
@@ -657,10 +626,6 @@
       "trashSelectionSuccess": "Moved {{itemCount}} to trash",
       "trashSuccess": "Moved {{photoCount}} to trash"
     },
-    "errors": {
-      "addToAlbumDifferentGroup": "Select writable photos and albums from a single group to add them to an album",
-      "createAlbumDifferentGroup": "Select writable photos and albums from a single group to create an album"
-    },
     "uploadModal": {
       "title": "Upload photos",
       "description": "Choose a destination, then add one or more photos. Review the selection before it enters the upload queue.",
@@ -743,10 +708,6 @@
       "started_other": "Upload in progress for {{count}} items.",
       "summary": "Upload finished: {{uploaded}} uploaded, {{skipped}} skipped, {{failed}} failed, {{canceled}} canceled.",
       "canceled": "Uploads canceled. Files already uploaded were kept."
-    },
-    "errors": {
-      "target": "The upload destination is no longer available.",
-      "single": "Could not upload this item."
     }
   },
   "deviceMedia": {
@@ -839,13 +800,6 @@
         "collisionsKept": "Kept both",
         "collisionsSkipped": "Skipped collisions",
         "excluded": "Excluded"
-      },
-      "errors": {
-        "sourceUnavailable": "The selected phone album is no longer available.",
-        "targetAlbumUnavailable": "The selected Gallery album is no longer available.",
-        "targetUnavailable": "Sign in to the configured server account to resume sync.",
-        "failed": "Device sync could not finish.",
-        "persist": "The sync profile could not be saved on this device."
       }
     },
     "toggle": "Show phone photos",
@@ -876,11 +830,7 @@
     "noAssets": "No photos or videos are available in the current permission selection.",
     "noServer": "Connect and sign in to a server before checking backup status.",
     "checking": "Checking {{current}} of {{total}}",
-    "errors": {
-      "load": "Could not load the local photo library",
-      "check": "Could not verify backup status",
-      "permission": "Could not update photo access"
-    },
+
     "statuses": {
       "unchecked": "Unchecked",
       "checking": "Checking",
@@ -911,13 +861,6 @@
         "started_one": "Photo upload in progress for {{count}} item.",
         "started_other": "Photo upload in progress for {{count}} items.",
         "summary": "Photo upload finished: {{uploaded}} uploaded, {{skipped}} skipped, {{failed}} failed, {{canceled}} canceled."
-      },
-      "errors": {
-        "local": "One of the selected originals is no longer available on this device.",
-        "persist": "The upload queue could not be saved on this device.",
-        "single": "Could not upload this photo.",
-        "suspended": "Sign in to the original account and server to resume this upload.",
-        "target": "Choose an available signed-in server."
       }
     }
   },
@@ -982,19 +925,6 @@
       "enableSuccess": "Backup enabled",
       "triggerSuccess": "Backup triggered",
       "updateSuccess": "Backup updated"
-    },
-    "errors": {
-      "connectedForDelete": "No connected backup records were available to delete",
-      "connectedForEdit": "Both source and destination servers must be connected to edit this backup",
-      "connectedForToggle": "Both source and destination servers must be connected to enable or disable this backup",
-      "delete": "Unable to delete backup",
-      "mediaRequired": "Select at least one media type",
-      "save": "Unable to save backup",
-      "scheduleRequired": "A cron schedule is required",
-      "serversRequired": "Select both a source and a destination server",
-      "sourceRecordUnavailable": "The source backup record is not currently connected",
-      "toggle": "Unable to update backup state",
-      "trigger": "Unable to trigger backup"
     }
   },
   "inputs": {
@@ -1011,11 +941,61 @@
     "serverUrl": "https://nas.example.com"
   },
   "errors": {
+    "backupsConnectedForDelete": "No connected backup records were available to delete",
+    "backupsConnectedForEdit": "Both source and destination servers must be connected to edit this backup",
+    "backupsConnectedForToggle": "Both source and destination servers must be connected to enable or disable this backup",
+    "backupsDelete": "Unable to delete backup",
+    "backupsMediaRequired": "Select at least one media type",
+    "backupsSave": "Unable to save backup",
+    "backupsScheduleRequired": "A cron schedule is required",
+    "backupsServersRequired": "Select both a source and a destination server",
+    "backupsSourceRecordUnavailable": "The source backup record is not currently connected",
+    "backupsToggle": "Unable to update backup state",
+    "backupsTrigger": "Unable to trigger backup",
+    "deviceMediaCheck": "Could not verify backup status",
+    "deviceMediaLoad": "Could not load the local photo library",
+    "deviceMediaPermission": "Could not update photo access",
+    "deviceMediaSyncFailed": "Device sync could not finish.",
+    "deviceMediaSyncPersist": "The sync profile could not be saved on this device.",
+    "deviceMediaSyncSourceUnavailable": "The selected phone album is no longer available.",
+    "deviceMediaSyncTargetAlbumUnavailable": "The selected Gallery album is no longer available.",
+    "deviceMediaSyncTargetUnavailable": "Sign in to the configured server account to resume sync.",
+    "deviceMediaUploadLocal": "One of the selected originals is no longer available on this device.",
+    "deviceMediaUploadPersist": "The upload queue could not be saved on this device.",
+    "deviceMediaUploadSingle": "Could not upload this photo.",
+    "deviceMediaUploadSuspended": "Sign in to the original account and server to resume this upload.",
+    "deviceMediaUploadTarget": "Choose an available signed-in server.",
     "emailInvalid": "Enter a valid email",
     "emailRequired": "Email is required",
+    "filesCopy": "Error copying file",
+    "filesCreateFolder": "Error creating folder: {{name}}",
+    "filesMove": "Error moving file",
+    "filesRemove": "Error removing file",
+    "filesRename": "Error renaming file",
+    "filesUploadPick": "Could not open the file picker.",
+    "galleryAddToAlbumDifferentGroup": "Select writable photos and albums from a single group to add them to an album",
+    "galleryCreateAlbumDifferentGroup": "Select writable photos and albums from a single group to create an album",
+    "groupsAddMember": "Error sending invitation",
+    "groupsAddMembers": "Error sending invitations",
+    "groupsCreate": "Error creating group: {{name}}",
+    "groupsInvitesAccept": "Error accepting invitation",
+    "groupsInvitesDecline": "Error declining invitation",
+    "groupsLeave": "Error leaving group",
+    "groupsRemove": "Error removing group",
+    "groupsRemoveMember": "Error removing member",
+    "groupsTransferOwnership": "Error transferring group ownership",
+    "groupsUpdate": "Error updating group",
+    "groupsUpdateMember": "Error updating member",
+    "notesCreate": "Error creating note",
+    "notesGroupRequired": "Select a group first",
+    "notesRemove": "Error deleting note",
+    "notesUpdate": "Error updating note",
+    "onboardingNotBundled": "This screen is only available from the hosted SpaceSilo web app",
     "passwordRequired": "Password is required",
     "serverUrlInvalid": "Enter a valid URL",
-    "serverUrlRequired": "Server URL is required"
+    "serverUrlRequired": "Server URL is required",
+    "uploadsSingle": "Could not upload this item.",
+    "uploadsTarget": "The upload destination is no longer available."
   },
   "onboarding": {
     "setup": {
@@ -1031,9 +1011,6 @@
       "title": "Could not reconnect",
       "description": "Your saved session could not be restored. Check the server connection and retry.",
       "disabledDescription": "This server is temporarily disabled. Only the server owner can sign in and enable it."
-    },
-    "errors": {
-      "notBundled": "This screen is only available from the hosted SpaceSilo web app"
     }
   },
   "sort": {
@@ -1041,135 +1018,108 @@
     "title": "Sort by"
   },
   "api": {
-    "server": {
-      "disabled": "This server is temporarily disabled"
-    },
-    "albums": {
-      "cycle": "Album nesting would create a cycle",
-      "groupMismatch": "Album and media groups must match",
-      "Err.NotFound": "Album not found",
-      "parentErr.NotFound": "Parent album not found",
-      "photosMissing": "$t(photosMissing)",
-      "selfParent": "Album cannot be its own parent"
-    },
-    "auth": {
-      "invalidCredentials": "Invalid email or password",
-      "invalidRefreshToken": "Invalid refresh token",
-      "sessionNotFound": "Session not found",
-      "userAlreadyExists": "User already exists"
-    },
-    "setup": {
-      "serverNameRequired": "$t(serverNameRequired)"
-    },
-    "backups": {
-      "alreadyRunning": "Backup is already running",
-      "destinationPathMissing": "Destination path is not configured",
-      "destinationPathRequired": "Destination path is required for outgoing backups",
-      "duplicatePair": "A backup for this source and destination already exists",
-      "invalidSchedule": "Schedule must be a valid cron expression",
-      "invalidServerUrl": "Invalid server URL: {{value}}",
-      "manageUnauthorized": "You are not allowed to manage backups",
-      "Err.NotFound": "Backup not found",
-      "outgoingTriggerOnly": "Only outgoing backups can be triggered manually",
-      "pairSecretRequired": "Pair secret is required",
-      "rsyncFailed": "Backup sync failed",
-      "rsyncMissing": "rsync is not installed on this server",
-      "selectMediaType": "Select at least one media type for a backup",
-      "serverKeyRequired": "Server key is required",
-      "serversMustDiffer": "$t(serversMustDiffer)",
-      "sourceLabelRequired": "Source server label is required",
-      "destinationLabelRequired": "Destination server label is required"
-    },
-    "common": {
-      "Err.BadRequest": "Bad request",
-      "conflict": "Conflict",
-      "fieldMustBeBoolean": "{{fieldName}} must be a boolean",
-      "forbidden": "Forbidden",
-      "internalServerError": "Internal server error",
-      "Err.NotFound": "Not found",
-      "tooManyRequests": "Too many requests, please try again later",
-      "unauthorized": "Authentication is required"
-    },
-    "files": {
-      "copySuccess": "$t(fileCopied)",
-      "createFileSuccess": "File created successfully",
-      "createFolderSuccess": "Folder created successfully",
-      "fileRequired": "Choose a file to upload",
-      "fileErr.NotFound": "File not found",
-      "invalidPath": "Invalid or unsafe file path or group ID",
-      "moveSuccess": "$t(fileMoved)",
-      "removeSuccess": "$t(fileRemoved)",
-      "uploadCollision": "A file with this name already exists",
-      "uploadCannotReplaceFolder": "The upload cannot replace a folder",
-      "uploadSkipped": "The file was skipped because that name already exists",
-      "uploadTooLarge": "The file exceeds the server upload size limit"
-    },
-    "settings": {
-      "maxUploadSizeInvalid": "Maximum upload size must be a positive whole number",
-      "serverNameRequired": "$t(serverNameRequired)"
-    },
-    "gallery": {
-      "scanFailed": "Gallery scan could not finish",
-      "scanFileFailed": "This file could not be processed",
-      "scanGroupFailed": "This group could not be scanned",
-      "scanInProgress": "A gallery scan is already running",
-      "scanOrganizeFailed": "This media item could not be organized"
-    },
-    "deviceMedia": {
-      "backupUnverifiable": "This photo has an existing upload receipt that cannot currently be verified. Resolve the original backup before uploading again",
-      "backUpAgainRequired": "This content was intentionally deleted or trashed on the server. Confirm Back up again first",
-      "fileRequired": "An upload chunk is required",
-      "invalidUploadIdentity": "The upload identity is invalid",
-      "invalidManifest": "The device media manifest is invalid",
-      "purgedRestore": "Permanently deleted media must be explicitly backed up again",
-      "uploadCanceled": "This photo upload was canceled",
-      "uploadChecksum": "An uploaded chunk no longer matches its checksum",
-      "uploadChunkLimit": "This upload chunk is too large",
-      "uploadChunkRange": "This upload chunk does not match the acknowledged position",
-      "uploadCollisionChanged": "This filename collision changed before it was resolved",
-      "uploadComponentNotFound": "The upload component was not found",
-      "uploadExpired": "The upload session expired; it can be resumed again",
-      "uploadIdentityChanged": "The upload source or destination changed and cannot be retargeted",
-      "uploadIncomplete": "Every component must finish uploading before the photo can be committed",
-      "uploadLimit": "The selected photo exceeds the server upload limit",
-      "uploadNotFound": "The photo upload session was not found",
-      "uploadNotOpen": "The photo upload session is no longer open"
-    },
-    "groups": {
-      "accessDenied": "You are not allowed to access this group",
-      "duplicateId": "Group with this ID already exists",
-      "Err.NotFound": "$t(groupNotFound)",
-      "inviteErr.NotFound": "Invitation not found",
-      "membersInvalid": "One or more group members do not exist or are invalid",
-      "ownerCannotLeave": "The group owner cannot leave; transfer ownership first",
-      "personalMembersForbidden": "Personal groups cannot have invited members",
-      "resourceAccessDenied": "You are not allowed to access this resource"
-    },
-    "notes": {
-      "contentRequired": "Note content is required",
-      "Err.NotFound": "Note not found",
-      "staleUpdate": "This note changed elsewhere. Reopen it and try again."
-    },
-    "photos": {
-      "uploadCollision": "A photo with this filename already exists",
-      "uploadCannotReplace": "Replacing ordinary Gallery uploads is not available",
-      "fileRequired": "File is required",
-      "invalidPath": "Invalid or unsafe photo path",
-      "Err.NotFound": "Photo not found",
-      "photosMissing": "$t(photosMissing)",
-      "thumbnailErr.NotFound": "Thumbnail not found"
-    },
-    "users": {
-      "accountStateChangeForbidden": "A user cannot change their own account state",
-      "accessDenied": "You are not allowed to access or modify this user",
-      "Err.NotFound": "User not found",
-      "ownerDeleteForbidden": "The server owner account cannot be deleted",
-      "ownerRoleForbidden": "The owner role cannot be assigned or changed",
-      "ownerStateChangeForbidden": "The server owner account state cannot be changed",
-      "roleChangeForbidden": "Only the server owner can change user roles",
-      "currentPasswordInvalid": "Current password is incorrect",
-      "selfCredentialsFlowRequired": "Email and password must be changed through account settings"
-    }
+    "albumsCycle": "Album nesting would create a cycle",
+    "albumsErrorNotFound": "Album not found",
+    "albumsGroupMismatch": "Album and media groups must match",
+    "albumsParentErrorNotFound": "Parent album not found",
+    "albumsPhotosMissing": "$t(photosMissing)",
+    "albumsSelfParent": "Album cannot be its own parent",
+    "authInvalidCredentials": "Invalid email or password",
+    "authInvalidRefreshToken": "Invalid refresh token",
+    "authSessionNotFound": "Session not found",
+    "authUserAlreadyExists": "User already exists",
+    "backupsAlreadyRunning": "Backup is already running",
+    "backupsDestinationLabelRequired": "Destination server label is required",
+    "backupsDestinationPathMissing": "Destination path is not configured",
+    "backupsDestinationPathRequired": "Destination path is required for outgoing backups",
+    "backupsDuplicatePair": "A backup for this source and destination already exists",
+    "backupsErrorNotFound": "Backup not found",
+    "backupsInvalidSchedule": "Schedule must be a valid cron expression",
+    "backupsInvalidServerUrl": "Invalid server URL: {{value}}",
+    "backupsManageUnauthorized": "You are not allowed to manage backups",
+    "backupsOutgoingTriggerOnly": "Only outgoing backups can be triggered manually",
+    "backupsPairSecretRequired": "Pair secret is required",
+    "backupsRsyncFailed": "Backup sync failed",
+    "backupsRsyncMissing": "rsync is not installed on this server",
+    "backupsSelectMediaType": "Select at least one media type for a backup",
+    "backupsServerKeyRequired": "Server key is required",
+    "backupsServersMustDiffer": "$t(serversMustDiffer)",
+    "backupsSourceLabelRequired": "Source server label is required",
+    "commonConflict": "Conflict",
+    "commonErrorBadRequest": "Bad request",
+    "commonErrorNotFound": "Not found",
+    "commonFieldMustBeBoolean": "{{fieldName}} must be a boolean",
+    "commonForbidden": "Forbidden",
+    "commonInternalServerError": "Internal server error",
+    "commonTooManyRequests": "Too many requests, please try again later",
+    "commonUnauthorized": "Authentication is required",
+    "deviceMediaBackupAgainRequired": "This content was intentionally deleted or trashed on the server. Confirm Back up again first",
+    "deviceMediaBackupUnverifiable": "This photo has an existing upload receipt that cannot currently be verified. Resolve the original backup before uploading again",
+    "deviceMediaFileRequired": "An upload chunk is required",
+    "deviceMediaInvalidManifest": "The device media manifest is invalid",
+    "deviceMediaInvalidUploadIdentity": "The upload identity is invalid",
+    "deviceMediaPurgedRestore": "Permanently deleted media must be explicitly backed up again",
+    "deviceMediaUploadCanceled": "This photo upload was canceled",
+    "deviceMediaUploadChecksum": "An uploaded chunk no longer matches its checksum",
+    "deviceMediaUploadChunkLimit": "This upload chunk is too large",
+    "deviceMediaUploadChunkRange": "This upload chunk does not match the acknowledged position",
+    "deviceMediaUploadCollisionChanged": "This filename collision changed before it was resolved",
+    "deviceMediaUploadComponentNotFound": "The upload component was not found",
+    "deviceMediaUploadExpired": "The upload session expired; it can be resumed again",
+    "deviceMediaUploadIdentityChanged": "The upload source or destination changed and cannot be retargeted",
+    "deviceMediaUploadIncomplete": "Every component must finish uploading before the photo can be committed",
+    "deviceMediaUploadLimit": "The selected photo exceeds the server upload limit",
+    "deviceMediaUploadNotFound": "The photo upload session was not found",
+    "deviceMediaUploadNotOpen": "The photo upload session is no longer open",
+    "filesCopySuccess": "$t(fileCopied)",
+    "filesCreateFileSuccess": "File created successfully",
+    "filesCreateFolderSuccess": "Folder created successfully",
+    "filesFileErrorNotFound": "File not found",
+    "filesFileRequired": "Choose a file to upload",
+    "filesInvalidPath": "Invalid or unsafe file path or group ID",
+    "filesMoveSuccess": "$t(fileMoved)",
+    "filesRangeUnsatisfiable": "The requested byte range is not satisfiable",
+    "filesRemoveSuccess": "$t(fileRemoved)",
+    "filesUploadCannotReplaceFolder": "The upload cannot replace a folder",
+    "filesUploadCollision": "A file with this name already exists",
+    "filesUploadSkipped": "The file was skipped because that name already exists",
+    "filesUploadTooLarge": "The file exceeds the server upload size limit",
+    "galleryScanFailed": "Gallery scan could not finish",
+    "galleryScanFileFailed": "This file could not be processed",
+    "galleryScanGroupFailed": "This group could not be scanned",
+    "galleryScanInProgress": "A gallery scan is already running",
+    "galleryScanOrganizeFailed": "This media item could not be organized",
+    "groupsAccessDenied": "You are not allowed to access this group",
+    "groupsDuplicateId": "Group with this ID already exists",
+    "groupsErrorNotFound": "$t(groupNotFound)",
+    "groupsInviteErrorNotFound": "Invitation not found",
+    "groupsMembersInvalid": "One or more group members do not exist or are invalid",
+    "groupsOwnerCannotLeave": "The group owner cannot leave; transfer ownership first",
+    "groupsPersonalMembersForbidden": "Personal groups cannot have invited members",
+    "groupsResourceAccessDenied": "You are not allowed to access this resource",
+    "notesContentRequired": "Note content is required",
+    "notesErrorNotFound": "Note not found",
+    "notesStaleUpdate": "This note changed elsewhere. Reopen it and try again.",
+    "photosErrorNotFound": "Photo not found",
+    "photosFileRequired": "File is required",
+    "photosInvalidPath": "Invalid or unsafe photo path",
+    "photosPhotosMissing": "$t(photosMissing)",
+    "photosThumbnailErrorNotFound": "Thumbnail not found",
+    "photosUploadCannotReplace": "Replacing ordinary Gallery uploads is not available",
+    "photosUploadCollision": "A photo with this filename already exists",
+    "serverDisabled": "This server is temporarily disabled",
+    "settingsMaxUploadSizeInvalid": "Maximum upload size must be a positive whole number",
+    "settingsServerNameRequired": "$t(serverNameRequired)",
+    "setupServerNameRequired": "$t(serverNameRequired)",
+    "usersAccessDenied": "You are not allowed to access or modify this user",
+    "usersAccountStateChangeForbidden": "A user cannot change their own account state",
+    "usersCurrentPasswordInvalid": "Current password is incorrect",
+    "usersErrorNotFound": "User not found",
+    "usersOwnerDeleteForbidden": "The server owner account cannot be deleted",
+    "usersOwnerRoleForbidden": "The owner role cannot be assigned or changed",
+    "usersOwnerStateChangeForbidden": "The server owner account state cannot be changed",
+    "usersRoleChangeForbidden": "Only the server owner can change user roles",
+    "usersSelfCredentialsFlowRequired": "Email and password must be changed through account settings"
   },
   "accept": "Accept",
   "add": "Add",

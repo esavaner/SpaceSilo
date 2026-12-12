@@ -453,7 +453,7 @@ describe('backend permissions', () => {
 
     const expectForbidden = async (response: Response) => {
       expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({ message: 'api.groups.accessDenied' });
+      expect(await response.json()).toMatchObject({ message: 'api.groupsAccessDenied' });
     };
     const forbiddenWrites = [
       request('/files/folder', reader.accessToken, 'POST', {
@@ -625,7 +625,7 @@ describe('backend permissions', () => {
     for (const account of [serverAdmin, reader]) {
       const denied = await request('/server/state', account.accessToken, 'PATCH', { disabled: true });
       expect(denied.status).toBe(403);
-      expect(await denied.json()).toMatchObject({ message: 'api.common.forbidden' });
+      expect(await denied.json()).toMatchObject({ message: 'api.commonForbidden' });
     }
 
     const disabling = await request('/server/state', serverOwner.accessToken, 'PATCH', { disabled: true });
@@ -640,10 +640,10 @@ describe('backend permissions', () => {
       for (const account of [serverAdmin, reader]) {
         const blocked = await request('/users/me', account.accessToken);
         expect(blocked.status).toBe(503);
-        expect(await blocked.json()).toMatchObject({ message: 'api.server.disabled' });
+        expect(await blocked.json()).toMatchObject({ message: 'api.serverDisabled' });
         const blockedSessions = await request('/auth/sessions', account.accessToken);
         expect(blockedSessions.status).toBe(503);
-        expect(await blockedSessions.json()).toMatchObject({ message: 'api.server.disabled' });
+        expect(await blockedSessions.json()).toMatchObject({ message: 'api.serverDisabled' });
       }
       expect((await request('/users/me', serverOwner.accessToken)).status).toBe(200);
       expect((await request('/auth/sessions', serverOwner.accessToken)).status).toBe(200);
@@ -651,7 +651,7 @@ describe('backend permissions', () => {
       for (const account of [serverAdmin, reader]) {
         const denied = await request('/server/state', account.accessToken, 'PATCH', { disabled: false });
         expect(denied.status).toBe(403);
-        expect(await denied.json()).toMatchObject({ message: 'api.common.forbidden' });
+        expect(await denied.json()).toMatchObject({ message: 'api.commonForbidden' });
       }
 
       expect(await prisma.user.count()).toBe(countsBefore.users);
@@ -664,11 +664,11 @@ describe('backend permissions', () => {
 
       for (const account of [serverAdmin, reader]) {
         await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject(
-          { status: 503, response: { message: 'api.server.disabled' } }
+          { status: 503, response: { message: 'api.serverDisabled' } }
         );
         await expect(authService.refresh({ refreshToken: account.refreshToken })).rejects.toMatchObject({
           status: 503,
-          response: { message: 'api.server.disabled' },
+          response: { message: 'api.serverDisabled' },
         });
       }
 
@@ -681,7 +681,7 @@ describe('backend permissions', () => {
 
       const viewer = await request(`/files/download?${viewerQuery}`);
       expect(viewer.status).toBe(503);
-      expect(await viewer.json()).toMatchObject({ message: 'api.server.disabled' });
+      expect(await viewer.json()).toMatchObject({ message: 'api.serverDisabled' });
     } finally {
       const restored = await request('/server/state', serverOwner.accessToken, 'PATCH', { disabled: false });
       expect(restored.status).toBe(200);
@@ -752,7 +752,7 @@ describe('backend permissions', () => {
       updatedAt: note.updatedAt,
     });
     expect(stale.status).toBe(409);
-    expect(await stale.json()).toMatchObject({ statusCode: 409, message: 'api.notes.staleUpdate' });
+    expect(await stale.json()).toMatchObject({ statusCode: 409, message: 'api.notesStaleUpdate' });
 
     const notes = await request('/notes', editor.accessToken);
     expect(notes.status).toBe(200);
@@ -1920,7 +1920,7 @@ describe('backend permissions', () => {
     expect(throttled.status).toBe(429);
     expect(await throttled.json()).toMatchObject({
       statusCode: 429,
-      message: 'api.common.tooManyRequests',
+      message: 'api.commonTooManyRequests',
     });
 
     expect((await request('/notes', editor.accessToken)).status).toBe(200);
@@ -1964,7 +1964,7 @@ describe('backend permissions', () => {
 
     for (const response of responses) {
       expect(response.status, response.url).toBe(400);
-      expect(await response.json()).toMatchObject({ message: 'api.files.invalidPath' });
+      expect(await response.json()).toMatchObject({ message: 'api.filesInvalidPath' });
     }
     expect(await readFile(join(tempDir, 'sentinel.txt'), 'utf8')).toBe('private test data');
     expect((await request(`/files?${query('source.txt', 'missing-group')}`, owner.accessToken)).status).toBe(404);
@@ -1974,7 +1974,7 @@ describe('backend permissions', () => {
     if (!prisma) throw new Error('Prisma was not initialized');
     const group = await request('/groups', owner.accessToken, 'POST', { id: '../outside', name: 'Unsafe' });
     expect(group.status).toBe(400);
-    expect(await group.json()).toMatchObject({ message: 'api.files.invalidPath' });
+    expect(await group.json()).toMatchObject({ message: 'api.filesInvalidPath' });
     expect(await prisma.group.findUnique({ where: { id: '../outside' } })).toBeNull();
 
     const unsafeUser = await request('/users', serverOwner.accessToken, 'POST', {
@@ -1983,7 +1983,7 @@ describe('backend permissions', () => {
       groupId: '..\\outside',
     });
     expect(unsafeUser.status).toBe(400);
-    expect(await unsafeUser.json()).toMatchObject({ message: 'api.files.invalidPath' });
+    expect(await unsafeUser.json()).toMatchObject({ message: 'api.filesInvalidPath' });
     expect(await prisma.user.findUnique({ where: { email: 'unsafe-group@example.test' } })).toBeNull();
   });
 
@@ -1995,7 +1995,7 @@ describe('backend permissions', () => {
         name: 'Unsafe alias',
       });
       expect(response.status).toBe(400);
-      expect(await response.json()).toMatchObject({ message: 'api.files.invalidPath' });
+      expect(await response.json()).toMatchObject({ message: 'api.filesInvalidPath' });
     }
   );
 
@@ -2042,7 +2042,7 @@ describe('backend permissions', () => {
       'collision'
     );
     expect(unresolvedCollision.status).toBe(409);
-    expect(await unresolvedCollision.json()).toMatchObject({ message: 'api.files.uploadCollision' });
+    expect(await unresolvedCollision.json()).toMatchObject({ message: 'api.filesUploadCollision' });
 
     const collisionCheck = await request('/files/upload-check', owner.accessToken, 'POST', {
       groupId,
@@ -2104,7 +2104,7 @@ describe('backend permissions', () => {
     );
     expect(skip.status).toBe(201);
     expect(await skip.json()).toMatchObject({
-      message: 'api.files.uploadSkipped',
+      message: 'api.filesUploadSkipped',
       filePath: 'safe-uploads/report.txt',
       skipped: true,
     });
@@ -2120,7 +2120,7 @@ describe('backend permissions', () => {
       body: missing,
     });
     expect(missingResponse.status).toBe(400);
-    expect(await missingResponse.json()).toMatchObject({ message: 'api.files.fileRequired' });
+    expect(await missingResponse.json()).toMatchObject({ message: 'api.filesFileRequired' });
 
     const updateLimit = await request('/settings', serverOwner.accessToken, 'PATCH', { maxUploadSize: 128 });
     expect(updateLimit.status).toBe(200);
@@ -2132,7 +2132,7 @@ describe('backend permissions', () => {
         'x'.repeat(129)
       );
       expect(tooLarge.status).toBe(413);
-      expect(await tooLarge.json()).toMatchObject({ message: 'api.files.uploadTooLarge' });
+      expect(await tooLarge.json()).toMatchObject({ message: 'api.filesUploadTooLarge' });
       expect(await readdir(join(tempDir, 'files', '_uploads'))).toEqual([]);
     } finally {
       expect(

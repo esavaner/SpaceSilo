@@ -18,11 +18,11 @@ export const Err = {
 };
 
 export const defaultMessageByStatus: Partial<Record<HttpStatus, string>> = {
-  [HttpStatus.BAD_REQUEST]: 'api.common.Err.BadRequest',
-  [HttpStatus.UNAUTHORIZED]: 'api.common.unauthorized',
-  [HttpStatus.FORBIDDEN]: 'api.common.forbidden',
-  [HttpStatus.NOT_FOUND]: 'api.common.Err.NotFound',
-  [HttpStatus.CONFLICT]: 'api.common.conflict',
-  [HttpStatus.TOO_MANY_REQUESTS]: 'api.common.tooManyRequests',
-  [HttpStatus.INTERNAL_SERVER_ERROR]: 'api.common.internalServerError',
+  [HttpStatus.BAD_REQUEST]: 'api.commonErrorBadRequest',
+  [HttpStatus.UNAUTHORIZED]: 'api.commonUnauthorized',
+  [HttpStatus.FORBIDDEN]: 'api.commonForbidden',
+  [HttpStatus.NOT_FOUND]: 'api.commonErrorNotFound',
+  [HttpStatus.CONFLICT]: 'api.commonConflict',
+  [HttpStatus.TOO_MANY_REQUESTS]: 'api.commonTooManyRequests',
+  [HttpStatus.INTERNAL_SERVER_ERROR]: 'api.commonInternalServerError',
 };

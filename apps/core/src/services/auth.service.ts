@@ -71,7 +71,7 @@ export class AuthService {
   async login(loginDto: LoginRequest, deviceLabel?: string): Promise<AuthResponse> {
     const user = await this.usersService.findByEmail(loginDto.email);
     if (!user || user.disabledAt || user.deletedAt || !(await compare(loginDto.password, user.password))) {
-      throw Err.Unauthorized('api.auth.invalidCredentials');
+      throw Err.Unauthorized('api.authInvalidCredentials');
     }
     this.settingsService.assertServerAvailable(user.role);
 
@@ -83,7 +83,7 @@ export class AuthService {
     try {
       payload = this.jwtService.verify<TokenPayload>(dto.refreshToken, { ignoreExpiration: true });
     } catch {
-      throw Err.Unauthorized('api.auth.invalidRefreshToken');
+      throw Err.Unauthorized('api.authInvalidRefreshToken');
     }
 
     if (
@@ -92,7 +92,7 @@ export class AuthService {
       typeof payload.sub !== 'string' ||
       typeof payload.exp !== 'number'
     ) {
-      throw Err.Unauthorized('api.auth.invalidRefreshToken');
+      throw Err.Unauthorized('api.authInvalidRefreshToken');
     }
 
     const session = await this.prisma.session.findUnique({
@@ -100,18 +100,18 @@ export class AuthService {
       include: { user: true },
     });
     if (!session || session.userId !== payload.sub || session.user.disabledAt || session.user.deletedAt) {
-      throw Err.Unauthorized('api.auth.invalidRefreshToken');
+      throw Err.Unauthorized('api.authInvalidRefreshToken');
     }
 
     const tokenHash = hashToken(dto.refreshToken);
     if (session.tokenHash !== tokenHash) {
       await this.prisma.session.deleteMany({ where: { id: session.id, userId: payload.sub } });
-      throw Err.Unauthorized('api.auth.invalidRefreshToken');
+      throw Err.Unauthorized('api.authInvalidRefreshToken');
     }
 
     const now = new Date();
     if (session.expiresAt <= now || payload.exp <= Math.floor(now.getTime() / 1000)) {
-      throw Err.Unauthorized('api.auth.invalidRefreshToken');
+      throw Err.Unauthorized('api.authInvalidRefreshToken');
     }
     this.settingsService.assertServerAvailable(session.user.role);
 
@@ -127,7 +127,7 @@ export class AuthService {
       if (current && current.userId === user.id && current.tokenHash !== tokenHash) {
         await this.prisma.session.deleteMany({ where: { id: session.id, userId: user.id } });
       }
-      throw Err.Unauthorized('api.auth.invalidRefreshToken');
+      throw Err.Unauthorized('api.authInvalidRefreshToken');
     }
 
     return { ...tokens, user };
@@ -145,7 +145,7 @@ export class AuthService {
   async revokeSession(id: string, user: TokenPayload) {
     const result = await this.prisma.session.deleteMany({ where: { id, userId: user.sub } });
     if (result.count !== 1) {
-      throw Err.NotFound('api.auth.sessionNotFound');
+      throw Err.NotFound('api.authSessionNotFound');
     }
   }
 

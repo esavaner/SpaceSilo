@@ -14,7 +14,7 @@ export default function SetupScreen() {
   const { adoptHomeAuthResponse } = useServerContext();
   const { mutate, isPending } = useMutation({
     mutationFn: async (values: OnboardingFormValues) => {
-      if (!home) throw new Error(t('onboarding.errors.notBundled'));
+      if (!home) throw new Error(t('errors.onboardingNotBundled'));
       try {
         const response = await requestHomeSetup(home.baseUrl, values);
         await adoptHomeAuthResponse(response, home.baseUrl);

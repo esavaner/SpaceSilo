@@ -45,7 +45,7 @@ export class GroupAccessService {
     });
 
     if (!group) {
-      throw Err.NotFound('api.groups.Err.NotFound');
+      throw Err.NotFound('api.groupsErrorNotFound');
     }
 
     if (this.hasServerWideAccess(user) || group.ownerId === user.sub) {
@@ -55,12 +55,12 @@ export class GroupAccessService {
     const access = group.members[0]?.access;
     if (!access) {
       throw required === GroupAccess.read
-        ? Err.Unauthorized('api.groups.accessDenied')
-        : Err.Forbidden('api.groups.accessDenied');
+        ? Err.Unauthorized('api.groupsAccessDenied')
+        : Err.Forbidden('api.groupsAccessDenied');
     }
 
     if (ACCESS_RANK[access] < ACCESS_RANK[required]) {
-      throw Err.Forbidden('api.groups.accessDenied');
+      throw Err.Forbidden('api.groupsAccessDenied');
     }
 
     return { id: group.id, ownerId: group.ownerId, access };
@@ -90,7 +90,7 @@ export class GroupAccessService {
       orderBy: { createdAt: 'asc' },
     });
     if (!personalGroup) {
-      throw Err.NotFound('api.groups.Err.NotFound');
+      throw Err.NotFound('api.groupsErrorNotFound');
     }
 
     await this.assert(user, personalGroup.id, required);

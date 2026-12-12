@@ -120,7 +120,7 @@ describe('first-run setup', () => {
 
     const failed = await setup('duplicate@example.test', 'Family SpaceSilo');
     expect(failed.status).toBe(409);
-    expect(await failed.json()).toMatchObject({ message: 'api.auth.userAlreadyExists' });
+    expect(await failed.json()).toMatchObject({ message: 'api.authUserAlreadyExists' });
     expect(await prisma.instanceSettings.findUnique({ where: { id: 1 } })).toMatchObject({ state: 'unconfigured' });
     expect(await prisma.session.count()).toBe(0);
     expect(await prisma.group.count()).toBe(0);
@@ -240,6 +240,6 @@ describe('first-run setup', () => {
     for (let index = 0; index < 5; index += 1) expect((await attempt()).status).toBe(409);
     const throttled = await attempt();
     expect(throttled.status).toBe(429);
-    expect(await throttled.json()).toMatchObject({ message: 'api.common.tooManyRequests' });
+    expect(await throttled.json()).toMatchObject({ message: 'api.commonTooManyRequests' });
   });
 });

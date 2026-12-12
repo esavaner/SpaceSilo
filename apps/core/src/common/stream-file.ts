@@ -61,7 +61,7 @@ export const createStreamableFile = (filePath: string, response: Response, range
       range = parseByteRange(rangeHeader, stats.size);
     } catch {
       response.setHeader('Content-Range', `bytes */${stats.size}`);
-      throw new HttpException('api.files.rangeUnsatisfiable', HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
+      throw new HttpException('api.filesRangeUnsatisfiable', HttpStatus.REQUESTED_RANGE_NOT_SATISFIABLE);
     }
   }
 

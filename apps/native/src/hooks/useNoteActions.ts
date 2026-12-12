@@ -33,7 +33,7 @@ export const useNoteActions = () => {
     mutationFn: async ({ serverId, ...dto }) => getServerClient(serverId).notes.create(dto),
     onSuccess: () => success(t('notes.toasts.createSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'notes.errors.create'));
+      toast.error(tApiErr(t, error, 'errors.notesCreate'));
     },
   });
 
@@ -42,7 +42,7 @@ export const useNoteActions = () => {
     mutationFn: async ({ id, serverId, quiet: _quiet, ...dto }) => getServerClient(serverId).notes.update(id, dto),
     onSuccess: (_note, variables) => success(t('notes.toasts.updateSuccess'), variables.quiet),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'notes.errors.update'));
+      toast.error(tApiErr(t, error, 'errors.notesUpdate'));
     },
   });
 
@@ -51,7 +51,7 @@ export const useNoteActions = () => {
     mutationFn: async ({ id, serverId }) => getServerClient(serverId).notes.remove(id),
     onSuccess: () => success(t('notes.toasts.removeSuccess')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'notes.errors.remove'));
+      toast.error(tApiErr(t, error, 'errors.notesRemove'));
     },
   });
 

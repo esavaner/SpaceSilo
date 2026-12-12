@@ -41,7 +41,7 @@ export const getStoragePaths = () => ({
 
 const toPortablePath = (value: string) => value.split(path.sep).join('/');
 
-const invalidPath = () => Err.BadRequest('api.photos.invalidPath');
+const invalidPath = () => Err.BadRequest('api.photosInvalidPath');
 
 const relativeToRoot = (rootPath: string, filePath: string) => {
   const relative = path.relative(rootPath, filePath);

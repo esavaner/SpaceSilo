@@ -4,7 +4,7 @@ import * as path from 'node:path';
 import { Err } from './api-message';
 import { environment } from './env.validation';
 
-const invalidPath = () => Err.BadRequest('api.files.invalidPath');
+const invalidPath = () => Err.BadRequest('api.filesInvalidPath');
 
 function decodeForValidation(value: string): string {
   let decoded = value;

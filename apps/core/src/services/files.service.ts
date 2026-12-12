@@ -83,7 +83,7 @@ export class FilesService {
   private existingPath(groupId: string, fileUri: string) {
     const filePath = resolveGroupPath(groupId, fileUri);
     if (!fs.existsSync(filePath)) {
-      throw Err.NotFound('api.files.fileErr.NotFound');
+      throw Err.NotFound('api.filesFileErrorNotFound');
     }
 
     return filePath;
@@ -109,7 +109,7 @@ export class FilesService {
 
   private assertValidUploadName(name: string) {
     if (!name.trim() || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
-      throw Err.BadRequest('api.files.invalidPath');
+      throw Err.BadRequest('api.filesInvalidPath');
     }
   }
 
@@ -144,7 +144,7 @@ export class FilesService {
     user: TokenPayload
   ): Promise<FileUploadResponse> {
     if (!file?.path) {
-      throw Err.BadRequest('api.files.fileRequired');
+      throw Err.BadRequest('api.filesFileRequired');
     }
 
     try {
@@ -154,7 +154,7 @@ export class FilesService {
 
       const stats = await fs.promises.stat(file.path);
       if (stats.size > this.settingsService.getMaxUploadSize()) {
-        throw new PayloadTooLargeException('api.files.uploadTooLarge');
+        throw new PayloadTooLargeException('api.filesUploadTooLarge');
       }
 
       const groupPath = resolveGroupPath(dto.groupId);
@@ -167,13 +167,13 @@ export class FilesService {
       let skipped = false;
 
       if (existing && !conflict) {
-        throw Err.Conflict('api.files.uploadCollision');
+        throw Err.Conflict('api.filesUploadCollision');
       }
       if (existing && conflict === 'skip') {
         skipped = true;
       } else if (existing && conflict === 'replace') {
         if (existing?.isDirectory()) {
-          throw Err.Conflict('api.files.uploadCannotReplaceFolder');
+          throw Err.Conflict('api.filesUploadCannotReplaceFolder');
         }
         await fs.promises.rename(file.path, filePath);
       } else {
@@ -185,14 +185,14 @@ export class FilesService {
             break;
           } catch (error) {
             if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-            if (conflict !== 'rename') throw Err.Conflict('api.files.uploadCollision');
+            if (conflict !== 'rename') throw Err.Conflict('api.filesUploadCollision');
           }
         }
       }
 
       const uri = groupUri(groupPath, filePath);
       return {
-        message: skipped ? 'api.files.uploadSkipped' : 'api.files.createFileSuccess',
+        message: skipped ? 'api.filesUploadSkipped' : 'api.filesCreateFileSuccess',
         filePath: uri,
         file: await this.toFileResponse(filePath, dto.groupId, uri),
         skipped,
@@ -219,7 +219,7 @@ export class FilesService {
     const groupPath = resolveGroupPath(dto.groupId);
     const folderDir = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
     fs.mkdirSync(folderDir, { recursive: true });
-    return { message: 'api.files.createFolderSuccess', folderDir: groupUri(groupPath, folderDir) };
+    return { message: 'api.filesCreateFolderSuccess', folderDir: groupUri(groupPath, folderDir) };
   }
 
   async findAll(dto: FindAllFilesRequest, user: TokenPayload): Promise<FileResponse[]> {
@@ -339,7 +339,7 @@ export class FilesService {
     await this.assertGroupAccess(dto.groupId, user);
     const filePath = this.existingPath(dto.groupId, dto.fileUri);
     if (!fs.statSync(filePath).isFile()) {
-      throw Err.NotFound('api.files.fileErr.NotFound');
+      throw Err.NotFound('api.filesFileErrorNotFound');
     }
     return {
       token: signViewerToken(this.jwtService, user, {
@@ -357,7 +357,7 @@ export class FilesService {
     const freeTarget = this.freeTargetPath(dto, filePath, target);
 
     io(() => fsa.moveSync(filePath, freeTarget)); // @TODO not sure if this is the best way to rename folders
-    return { message: 'api.files.moveSuccess' };
+    return { message: 'api.filesMoveSuccess' };
   }
 
   async remove(dto: RemoveFileRequest, user: TokenPayload): Promise<FileActionResponse> {
@@ -365,7 +365,7 @@ export class FilesService {
     const filePath = this.existingPath(dto.groupId, dto.fileUri);
 
     io(() => fsa.removeSync(filePath));
-    return { message: 'api.files.removeSuccess' };
+    return { message: 'api.filesRemoveSuccess' };
   }
 
   async copy(dto: CopyFileRequest, user: TokenPayload): Promise<FileActionResponse> {
@@ -380,6 +380,6 @@ export class FilesService {
         filter: (source) => !fs.lstatSync(source).isSymbolicLink() || this.isSafeLink(dto.groupId, groupPath, source),
       })
     );
-    return { message: 'api.files.copySuccess' };
+    return { message: 'api.filesCopySuccess' };
   }
 }

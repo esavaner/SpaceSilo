@@ -183,7 +183,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     if (!server || server.client.status !== ClientStatus.LOGGED_IN || server.client.account?.id !== item.accountId) {
       updateItem(id, {
         status: 'suspended',
-        error: t('deviceMedia.upload.errors.suspended'),
+        error: t('errors.deviceMediaUploadSuspended'),
       });
       return;
     }
@@ -193,7 +193,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     try {
       updateItem(id, { status: 'hashing', progress: 0, error: undefined });
       const hashed = await hashDeviceMediaItem(item.deviceItem);
-      if (!hashed.complete) throw new Error(t('deviceMedia.upload.errors.local'));
+      if (!hashed.complete) throw new Error(t('errors.deviceMediaUploadLocal'));
       updateItem(id, {
         deviceItem: hashed.item,
         size: hashed.item.components.reduce((sum, component) => sum + (component.size ?? 0), 0),
@@ -207,13 +207,13 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         albumId: item.automatic?.requestPlacement === false ? undefined : item.albumId,
         allowDeletionOverride: item.allowDeletionOverride,
       });
-      if (!request) throw new Error(t('deviceMedia.upload.errors.local'));
+      if (!request) throw new Error(t('errors.deviceMediaUploadLocal'));
       updateItem(id, { status: 'checking' });
 
       let started = await server.client.gallery.startDeviceMediaUpload(request);
       if (
         started.outcome === 'blocked' &&
-        started.errorKey === 'api.deviceMedia.backUpAgainRequired' &&
+        started.errorKey === 'api.deviceMediaBackupAgainRequired' &&
         !item.allowDeletionOverride
       ) {
         if (item.automatic) {
@@ -242,7 +242,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         });
       }
       if (started.outcome === 'blocked') {
-        throw new Error(t(started.errorKey ?? 'deviceMedia.upload.errors.single'));
+        throw new Error(t(started.errorKey ?? 'errors.deviceMediaUploadSingle'));
       }
       if (started.outcome === 'committed' || started.outcome === 'skipped') {
         updateItem(id, {
@@ -258,7 +258,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         });
         return;
       }
-      if (!started.session) throw new Error(t('deviceMedia.upload.errors.single'));
+      if (!started.session) throw new Error(t('errors.deviceMediaUploadSingle'));
 
       updateItem(id, { sessionId: started.session.id, status: 'uploading' });
       const total = request.components.reduce((sum, component) => sum + component.size, 0);
@@ -266,7 +266,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       for (const serverComponent of started.session.components) {
         const localComponent = item!.deviceItem.components[serverComponent.position];
         const expected = request.components[serverComponent.position];
-        if (!localComponent?.uri || !expected) throw new Error(t('deviceMedia.upload.errors.local'));
+        if (!localComponent?.uri || !expected) throw new Error(t('errors.deviceMediaUploadLocal'));
         let offset = serverComponent.bytesReceived;
         while (offset < expected.size) {
           if (item!.automatic && (!automaticEligibility.current || !(await automaticEligibility.current(item!)))) {
@@ -281,7 +281,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
             length,
             'device-upload-chunks',
             id,
-            t('deviceMedia.upload.errors.local')
+            t('errors.deviceMediaUploadLocal')
           );
           try {
             const chunkResult = await server.client.gallery.uploadDeviceMediaChunk(
@@ -349,10 +349,10 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           status: 'failed',
           error:
             error instanceof ApiError
-              ? tApiErr(t, error, 'deviceMedia.upload.errors.single')
+              ? tApiErr(t, error, 'errors.deviceMediaUploadSingle')
               : error instanceof Error && error.message
                 ? error.message
-                : t('deviceMedia.upload.errors.single'),
+                : t('errors.deviceMediaUploadSingle'),
         });
       }
     } finally {
@@ -385,7 +385,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     const server = servers.find((candidate) => candidate.id === target.serverId);
     const accountId = server?.client.account?.id;
     if (!server || !accountId) {
-      if (!automatic) toast.error(t('deviceMedia.upload.errors.target'));
+      if (!automatic) toast.error(t('errors.deviceMediaUploadTarget'));
       return null;
     }
     const batchId = createId();
@@ -556,7 +556,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   useEffect(() => {
     if (!restored) return;
     if (!writeQueue(items)) {
-      toast.error(t('deviceMedia.upload.errors.persist'));
+      toast.error(t('errors.deviceMediaUploadPersist'));
     }
   }, [items, restored, t]);
 
@@ -573,7 +573,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         const bound = server?.client.status === ClientStatus.LOGGED_IN && server.client.account?.id === item.accountId;
         if (!isDeviceMediaUploadTerminal(item.status) && item.status !== 'failed' && !bound) {
           controllers.current.get(item.id)?.abort();
-          return { ...item, status: 'suspended' as const, error: t('deviceMedia.upload.errors.suspended') };
+          return { ...item, status: 'suspended' as const, error: t('errors.deviceMediaUploadSuspended') };
         }
         if (item.status === 'suspended' && bound) {
           notifiedBatches.current.delete(item.batchId);

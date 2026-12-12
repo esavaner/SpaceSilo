@@ -18,7 +18,7 @@ const parseOptionalBooleanQuery = (value: unknown) => {
     return false;
   }
 
-  throw Err.BadRequest('api.common.fieldMustBeBoolean');
+  throw Err.BadRequest('api.commonFieldMustBeBoolean');
 };
 
 @Controller('gallery')

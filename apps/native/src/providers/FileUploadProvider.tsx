@@ -113,7 +113,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
 
   const getClient = (serverId: string) => {
     const server = servers.find((candidate) => candidate.id === serverId);
-    if (!server) throw new Error(t('uploads.errors.target'));
+    if (!server) throw new Error(t('errors.uploadsTarget'));
     return server.client;
   };
 
@@ -254,7 +254,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
       } else {
         updateItem(id, {
           status: 'failed',
-          error: error instanceof ApiError ? tApiErr(t, error, 'uploads.errors.single') : t('uploads.errors.single'),
+          error: error instanceof ApiError ? tApiErr(t, error, 'errors.uploadsSingle') : t('errors.uploadsSingle'),
         });
       }
     } finally {

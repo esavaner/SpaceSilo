@@ -38,7 +38,7 @@ export const useFileActions = () => {
     },
     onSuccess: (response) => success(response.message, 'fileCopied'),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'files.errors.copy'));
+      toast.error(tApiErr(t, error, 'errors.filesCopy'));
     },
   });
 
@@ -51,7 +51,7 @@ export const useFileActions = () => {
     onSuccess: (response) => success(response.message, 'files.toasts.createFolderSuccess'),
     onError: (error, { name }) => {
       const message = tApiErr(t, error);
-      toast.error(message === t('genericError') ? t('files.errors.createFolder', { name }) : message);
+      toast.error(message === t('genericError') ? t('errors.filesCreateFolder', { name }) : message);
     },
   });
 
@@ -63,7 +63,7 @@ export const useFileActions = () => {
     },
     onSuccess: (response) => success(response.message, 'fileMoved'),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'files.errors.move'));
+      toast.error(tApiErr(t, error, 'errors.filesMove'));
     },
   });
 
@@ -75,7 +75,7 @@ export const useFileActions = () => {
     },
     onSuccess: (response) => success(response.message, 'fileRemoved'),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'files.errors.remove'));
+      toast.error(tApiErr(t, error, 'errors.filesRemove'));
     },
   });
 
@@ -87,7 +87,7 @@ export const useFileActions = () => {
     },
     onSuccess: (response) => success(response.message, 'files.toasts.renameSuccess'),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'files.errors.rename'));
+      toast.error(tApiErr(t, error, 'errors.filesRename'));
     },
   });
 

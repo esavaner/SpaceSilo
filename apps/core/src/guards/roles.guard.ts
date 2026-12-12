@@ -14,7 +14,7 @@ export class RolesGuard implements CanActivate {
     }
     const user = context.switchToHttp().getRequest().user as TokenPayload | undefined;
     if (!user || !roles.includes(user.role)) {
-      throw Err.Forbidden('api.common.forbidden');
+      throw Err.Forbidden('api.commonForbidden');
     }
     return true;
   }
