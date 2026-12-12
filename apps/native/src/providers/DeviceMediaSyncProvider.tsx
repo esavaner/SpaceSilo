@@ -1,7 +1,3 @@
-import * as BackgroundTask from 'expo-background-task';
-import * as Battery from 'expo-battery';
-import * as Network from 'expo-network';
-import * as TaskManager from 'expo-task-manager';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
@@ -59,6 +55,26 @@ const PROFILE_FILENAME = 'device-media-sync-profile-v1.json';
 const RUNTIME_FILENAME = 'device-media-sync-runtime-v1.json';
 const BACKGROUND_TASK = 'spacesilo-device-media-sync';
 
+const loadBackgroundTask = (): typeof import('expo-background-task') => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-background-task') as typeof import('expo-background-task');
+};
+
+const loadTaskManager = (): typeof import('expo-task-manager') => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-task-manager') as typeof import('expo-task-manager');
+};
+
+const loadBattery = (): typeof import('expo-battery') => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-battery') as typeof import('expo-battery');
+};
+
+const loadNetwork = (): typeof import('expo-network') => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return require('expo-network') as typeof import('expo-network');
+};
+
 type DeviceMediaSyncRuntime = {
   status: DeviceMediaSyncRunStatus;
   startedAt: number | null;
@@ -90,6 +106,8 @@ type DeviceMediaSyncContextType = {
 let backgroundRunner: (() => Promise<boolean>) | null = null;
 
 if (Platform.OS !== 'web' && !Platform.isTV) {
+  const BackgroundTask = loadBackgroundTask();
+  const TaskManager = loadTaskManager();
   TaskManager.defineTask(BACKGROUND_TASK, async () => {
     try {
       return (await (backgroundRunner ? backgroundRunner() : runHeadlessDeviceMediaSync()))
@@ -170,6 +188,9 @@ const collectSyncScopeItems = async (
 };
 
 const syncConstraintsAllowed = async (profile: DeviceMediaSyncProfile) => {
+  if (Platform.OS === 'web' || Platform.isTV) return false;
+  const Battery = loadBattery();
+  const Network = loadNetwork();
   const [network, battery] = await Promise.all([
     profile.wifiOnly ? Network.getNetworkStateAsync() : null,
     profile.chargingOnly ? Battery.getPowerStateAsync() : null,
@@ -897,6 +918,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
 
   useEffect(() => {
     if (!restored || Platform.OS === 'web' || Platform.isTV) return;
+    const BackgroundTask = loadBackgroundTask();
     const register = async () => {
       if (!profile.enabled) {
         await BackgroundTask.unregisterTaskAsync(BACKGROUND_TASK).catch(() => undefined);

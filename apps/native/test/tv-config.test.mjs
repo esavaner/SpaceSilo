@@ -18,6 +18,7 @@ describe('TV Expo config', () => {
     expect(config.orientation).toBe('default');
     expect(config.android.permissions).toContain('android.permission.READ_MEDIA_IMAGES');
     expect(config.android.blockedPermissions).toBeUndefined();
+    expect(config.plugins).toContain('expo-background-task');
     expect(config.plugins.some((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-media-library')).toBe(true);
   });
 
@@ -28,6 +29,7 @@ describe('TV Expo config', () => {
     expect(config.orientation).toBe('landscape');
     expect(config.android.permissions).toBeUndefined();
     expect(config.android.blockedPermissions).toContain('android.permission.READ_MEDIA_IMAGES');
+    expect(config.plugins).not.toContain('expo-background-task');
     expect(config.plugins.some((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-media-library')).toBe(false);
   });
 });

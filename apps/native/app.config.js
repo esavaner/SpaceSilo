@@ -56,11 +56,11 @@ module.exports = () => {
         'expo-localization',
         'expo-secure-store',
         'expo-image',
-        'expo-background-task',
         'expo-notifications',
         ...(isTV
           ? []
           : [
+              'expo-background-task',
               [
                 'expo-media-library',
                 {
