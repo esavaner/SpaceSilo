@@ -9,7 +9,6 @@ import { useFilesContext } from '@/providers/FilesProvider';
 import { Button, Checkbox, EmptyState, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { getFileKey, type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
-import { ServerErrors } from './ServerErrors';
 import { ServerBadge } from './ServerBadge';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
@@ -120,7 +119,7 @@ export const FileList = ({ currentPath = '' }: Props) => {
   const colors = useThemeColors();
   const { openModal } = useModal();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const { groups, items, handleItemClick, handleSelectItem, hasSelectedItems, isLoading, selectedItems, serverErrors } =
+  const { groups, items, handleItemClick, handleSelectItem, hasSelectedItems, isLoading, selectedItems } =
     useFilesContext();
 
   const getIcon = (item: FileListItem) => {
@@ -140,7 +139,6 @@ export const FileList = ({ currentPath = '' }: Props) => {
   return (
     <List keyboardShouldPersistTaps="handled">
       <ListContent>
-        <ServerErrors errors={serverErrors} />
         {items.length === 0 && !isLoading && (
           <EmptyState
             description={t('files.empty')}

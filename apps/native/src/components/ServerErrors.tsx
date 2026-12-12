@@ -1,4 +1,4 @@
-import { Button, Icon, Text, theme } from '@repo/shared/native';
+import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { type ServerQueryError } from '@/hooks/useServerQueries';
@@ -21,13 +21,14 @@ const Message = styled(Text)`
 
 export const ServerErrors = ({ errors }: { errors: ServerQueryError[] }) => {
   const { t } = useTranslation();
+  const colors = useThemeColors();
 
   return errors.map(({ serverId, label, error, refetch }) => {
     const serverDisabled = isServerDisabledError(error);
     return (
       <Banner key={serverId} accessibilityRole="alert">
-        <Icon.TriangleExclamationPoint size={18} aria-hidden />
-        <Message>
+        <Icon.TriangleExclamationPoint color={colors.text.light} size={18} aria-hidden />
+        <Message color={colors.text.light}>
           {t(serverDisabled ? 'common.messages.serverDisabled' : 'common.messages.serverLoadFailed', { server: label })}
         </Message>
         <Button variant="tertiary" size="small" onPress={refetch}>

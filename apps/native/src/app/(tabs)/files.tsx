@@ -18,6 +18,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { FileAddDropdown } from '@/components/dropdowns/FileAdd.dropdown';
 import { PageOptionsDropdown, type PageOptionsGroupOption } from '@/components/dropdowns/PageOptions.dropdown';
 import { FileFilterOptions } from '@/components/dropdowns/FileFilter.dropdown';
+import { ServerErrors } from '@/components/ServerErrors';
 
 const SearchField = styled.View`
   flex: 1;
@@ -72,6 +73,7 @@ export default function FilesPage() {
     isGroupIncluded,
     items,
     selectedItems,
+    serverErrors,
     setInitialPath,
   } = useFilesContext();
   const canEditSelection =
@@ -200,6 +202,7 @@ export default function FilesPage() {
               </Controls>
             </>
           )}
+          <ServerErrors errors={serverErrors} />
         </>
       }
     >

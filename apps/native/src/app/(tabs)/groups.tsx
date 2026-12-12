@@ -86,13 +86,11 @@ export default function GroupsPage() {
               {t('groups.actions.create')}
             </Button>
           </BaseLayoutHeaderActions>
+          <ServerErrors errors={groupErrors} />
         </>
       }
     >
       <PendingGroupInvites />
-
-      <ServerErrors errors={groupErrors} />
-
       <GroupList
         groups={visibleGroups}
         viewerIds={viewerIds}

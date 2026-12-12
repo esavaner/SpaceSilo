@@ -201,11 +201,10 @@ export default function NotesPage() {
               <Text.S>{t('notes.actions.create')}</Text.S>
             </Button>
           </BaseLayoutHeaderActions>
+          <ServerErrors errors={serverErrors} />
         </>
       }
     >
-      <ServerErrors errors={serverErrors} />
-
       {isNotesLoading || isGroupsLoading ? (
         <LoadingState>
           <Text.M color={colors.text.secondary}>{t('notes.loadingAll')}</Text.M>

@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { Button, Icon, ListRow, Text, theme, useThemeColors } from '@repo/shared/native';
-import { ServerErrors } from '@/components/ServerErrors';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { useGroupInvites } from '@/hooks/useGroupInvites';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -55,8 +54,6 @@ export const PendingGroupInvites = () => {
           <Text.S color={theme.colors.text.secondary}>{t('groups.invites.loading')}</Text.S>
         ) : null}
       </Heading>
-
-      <ServerErrors errors={errors} />
 
       {invites.map((invite) => {
         const inviterName = invite.inviter.name ?? invite.inviter.email;
