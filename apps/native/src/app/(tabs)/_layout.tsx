@@ -96,14 +96,12 @@ function TvTabLayout() {
       <NavigationToggleContext.Provider
         value={{ open: navigationOpen, toggle: () => setNavigationOpen(!navigationOpen) }}
       >
-        <TVFocusGuideView autoFocus style={{ flex: 1 }}>
-          <Tabs
-            initialRouteName={routes.gallery}
-            backBehavior="firstRoute"
-            screenOptions={{ headerShown: false }}
-            tabBar={() => null}
-          />
-        </TVFocusGuideView>
+        <Tabs
+          initialRouteName={routes.gallery}
+          backBehavior="firstRoute"
+          screenOptions={{ headerShown: false }}
+          tabBar={() => null}
+        />
       </NavigationToggleContext.Provider>
     </SideDrawer>
   );
