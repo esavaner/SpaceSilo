@@ -1,5 +1,5 @@
 import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
-import { Badge, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Badge, Icon, outlineOffset, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
 import {
   memo,
@@ -9,11 +9,12 @@ import {
   useMemo,
   useRef,
   useState,
+  type KeyboardEvent,
   type Ref,
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, TVFocusGuideView, View, type ScrollView } from 'react-native';
+import { AppState, Platform, View, type ScrollView } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
@@ -36,16 +37,30 @@ const TileFrame = styled.View`
   position: relative;
 `;
 
-const Tile = styled.Pressable<{ $album: boolean; $selected: boolean }>`
+const Tile = styled.Pressable<{
+  $album: boolean;
+  $focused: boolean;
+  $selected: boolean;
+  onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
+}>`
   overflow: hidden;
   aspect-ratio: 1;
   border-radius: ${IMAGE_RADIUS};
   background-color: ${theme.colors.surface.medium};
-  border-width: ${({ $album, $selected }) => ($selected || $album ? '3px' : '0px')};
+  border-width: ${({ $album, $focused, $selected }) => ($selected || $album || $focused ? '3px' : '0px')};
   margin: ${SPACING};
   padding: ${({ $selected }) => ($selected ? theme.spacing[400] : '0px')};
-  border-color: ${({ $album, $selected }) =>
-    $selected ? theme.colors.primary.default : $album ? theme.colors.neutral.base : theme.colors.surface.weak};
+  border-color: ${({ $album, $focused, $selected }) =>
+    $selected || $focused
+      ? theme.colors.primary.default
+      : $album
+        ? theme.colors.neutral.base
+        : theme.colors.surface.weak};
+
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.primary.default};
+    ${outlineOffset('-2px')}
+  }
 `;
 
 const EmptyTile = styled.View`
@@ -296,6 +311,7 @@ const GalleryTile = memo(function GalleryTile({
       ? `${item.baseUrl}${item.thumbnailPath}`
       : null;
   const supportsHoverSelection = useSupportsHoverSelection();
+  const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
@@ -398,20 +414,40 @@ const GalleryTile = memo(function GalleryTile({
 
   return (
     <GestureDetector gesture={selectionGesture} touchAction="pan-y" userSelect="auto">
-      <TileFrame style={{ width: `${100 / columnCount}%` as `${number}%` }}>
+      <TileFrame
+        style={{ width: `${100 / columnCount}%` as `${number}%` }}
+        onPointerEnter={supportsHoverSelection ? () => setHovered(true) : undefined}
+        onPointerLeave={supportsHoverSelection ? () => setHovered(false) : undefined}
+      >
         <Tile
           ref={tileRef}
           collapsable={false}
           onLayout={isSelectable ? measureTile : undefined}
           $album={item.type === 'album'}
+          $focused={focused}
           $selected={isSelected}
           accessibilityRole="button"
           accessibilityState={{ selected: isSelected }}
           focusable
           hasTVPreferredFocus={Platform.isTV && preferred}
-          onFocus={() => onItemFocus(itemKey)}
-          onHoverIn={() => setHovered(true)}
-          onHoverOut={() => setHovered(false)}
+          onFocus={() => {
+            setFocused(true);
+            onItemFocus(itemKey);
+          }}
+          onBlur={() => setFocused(false)}
+          onKeyDown={
+            Platform.OS === 'web'
+              ? (event) => {
+                  if (event.key === ' ' || event.key === 'Spacebar') {
+                    event.preventDefault();
+                    suppressPressRef.current = true;
+                    if (!event.repeat) {
+                      onToggleItemSelection(item);
+                    }
+                  }
+                }
+              : undefined
+          }
           onPressIn={() => {
             suppressPressRef.current = false;
           }}
@@ -543,6 +579,8 @@ const GalleryTile = memo(function GalleryTile({
             accessibilityRole="button"
             accessibilityState={{ selected: isSelected }}
             accessibilityLabel={selectionAccessibilityLabel}
+            focusable={false}
+            tabIndex={-1}
             onPressIn={() => {
               suppressPressRef.current = false;
             }}
@@ -1019,5 +1057,5 @@ export const GalleryGrid = memo(function GalleryGrid({
     </Groups>
   );
 
-  return Platform.isTV ? <TVFocusGuideView autoFocus>{content}</TVFocusGuideView> : content;
+  return content;
 });
