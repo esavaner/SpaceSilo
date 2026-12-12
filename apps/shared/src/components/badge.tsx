@@ -33,19 +33,20 @@ const Container = styled.View<StyledProps>`
   flex-shrink: 0;
   gap: ${theme.spacing[100]};
   border: ${theme.borderWeight[25]} solid ${({ $borderColor }) => $borderColor};
-  border-radius: ${theme.radius.full};
+  border-radius: ${theme.radius[600]};
   background-color: ${({ $backgroundColor }) => $backgroundColor};
+  padding: 0 ${theme.spacing[200]};
   ${({ $size }) =>
     $size === 'sm'
       ? css`
-          padding: ${theme.spacing[50]} ${theme.spacing[200]};
+          min-height: 18px;
         `
       : $size === 'lg'
         ? css`
-            padding: ${theme.spacing[100]} ${theme.spacing[200]};
+            min-height: 32px;
           `
         : css`
-            padding: ${theme.spacing[100]} ${theme.spacing[300]};
+            min-height: 24px;
           `}
 `;
 
@@ -58,7 +59,7 @@ const getVariantStyles = (colors: ThemeColors, variant: BadgeVariant) => {
   const styles: Record<BadgeVariant, { backgroundColor: string; borderColor: string; textColor: string }> = {
     neutral: {
       backgroundColor: colors.surface.default,
-      borderColor: colors.neutral.base,
+      borderColor: colors.surface.darker,
       textColor: colors.text.secondary,
     },
     success: {
