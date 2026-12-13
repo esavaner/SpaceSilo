@@ -441,12 +441,14 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
           <Text.S color={theme.colors.text.secondary}>{t('size')}</Text.S>
           <Text.S>{fileSize(media.size)}</Text.S>
         </DetailRow>
-        <DetailRow>
-          <Text.S color={theme.colors.text.secondary}>{t('type')}</Text.S>
-          <DetailValue>
-            <Text.S numberOfLines={2}>{type}</Text.S>
-          </DetailValue>
-        </DetailRow>
+        {media.kind !== 'fallback' ? (
+          <DetailRow>
+            <Text.S color={theme.colors.text.secondary}>{t('type')}</Text.S>
+            <DetailValue>
+              <Text.S numberOfLines={2}>{type}</Text.S>
+            </DetailValue>
+          </DetailRow>
+        ) : null}
       </Details>
       <Actions>
         {!media.local && !Platform.isTV ? (
