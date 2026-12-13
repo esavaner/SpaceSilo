@@ -118,7 +118,7 @@ async function uploadGalleryFile(name: string, content: string, conflict?: 'rena
   });
 }
 
-async function finishUpload(started: Response, contents: string[], chunkSize = Number.POSITIVE_INFINITY) {
+async function stageUpload(started: Response, contents: string[], chunkSize = Number.POSITIVE_INFINITY) {
   const body = (await started.json()) as {
     outcome: string;
     session?: {
@@ -141,7 +141,12 @@ async function finishUpload(started: Response, contents: string[], chunkSize = N
       offset = (await response.json()).bytesReceived;
     }
   }
-  return { sessionId: body.session!.id, finalized: await finalizeUpload(body.session!.id) };
+  return body.session!.id;
+}
+
+async function finishUpload(started: Response, contents: string[], chunkSize?: number) {
+  const sessionId = await stageUpload(started, contents, chunkSize);
+  return { sessionId, finalized: await finalizeUpload(sessionId) };
 }
 
 async function createMedia({
@@ -623,6 +628,93 @@ describe('device media backup checks', () => {
     const pairedResult = await paired.finalized.json();
     expect(pairedResult).toMatchObject({ outcome: 'committed' });
     expect(pairedResult.mediaId).not.toBe(committed.id);
+  });
+
+  it('commits three independent uploads concurrently to one account and album exactly once', async () => {
+    const album = await prisma!.album.create({
+      data: { name: 'Concurrent uploads', ownerId: userId, groupId: personalGroupId },
+    });
+    const contents = ['concurrent one', 'concurrent two', 'concurrent three'];
+    const sessions = await Promise.all(
+      contents.map(async (content, index) => {
+        const id = `parallel-${index}`;
+        const started = await startUpload({ id, filename: `${id}.jpg`, content, albumId: album.id });
+        return stageUpload(started, [content], 5);
+      })
+    );
+    const responses = await Promise.all(sessions.map((id) => finalizeUpload(id)));
+    const results = await Promise.all(responses.map((response) => response.json()));
+    expect(responses.map((response) => response.status)).toEqual([201, 201, 201]);
+    for (const [index, result] of results.entries()) {
+      expect(result).toMatchObject({ outcome: 'committed', placement: 'placed' });
+      expect(await (await finalizeUpload(sessions[index])).json()).toEqual(result);
+      const media = await prisma!.media.findMany({
+        where: { ownerId: userId, groupId: personalGroupId, hash: hash(contents[index]) },
+        include: { albums: true, files: true },
+      });
+      expect(media).toMatchObject([{ id: result.mediaId, albums: [{ id: album.id }] }]);
+      expect(
+        await prisma!.deviceMediaReceipt.findMany({ where: { userId, assetId: `parallel-${index}` } })
+      ).toMatchObject([{ id: result.receiptId, mediaId: result.mediaId, state: 'active' }]);
+      const original = join(tempDir!, 'storage', ...media[0].files[0].path.split('/'));
+      expect(await readFile(original, 'utf8')).toBe(contents[index]);
+    }
+  });
+
+  it('bounds serialization retries, rolls back a replacement and resumes from acknowledged bytes', async () => {
+    const filename = 'contended.jpg';
+    const capturedAt = '2024-06-07T12:00:00.000Z';
+    const original = 'original before contention';
+    const first = await finishUpload(
+      await startUpload({ id: 'before-contention', filename, capturedAt, content: original }),
+      [original]
+    );
+    const { mediaId } = await first.finalized.json();
+    const previous = await prisma!.media.findUniqueOrThrow({ where: { id: mediaId } });
+    const path = join(tempDir!, 'storage', ...previous.path.split('/'));
+    const input = { id: 'contended', filename, capturedAt, content: 'replacement after contention' };
+    const { sessionId, finalized } = await finishUpload(await startUpload(input), [input.content]);
+    const { collision } = await finalized.json();
+    const replace = { conflict: 'replace', collisionVersion: collision.version };
+
+    // Fail the last write after media and receipt changes. Sequence increments survive rollback.
+    await prisma!.$executeRaw`CREATE SEQUENCE commit_attempts`;
+    await prisma!.$executeRaw`
+      CREATE FUNCTION fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF nextval('commit_attempts') <= 6 THEN
+          RAISE serialization_failure;
+        END IF;
+        RETURN NEW;
+      END $$`;
+    await prisma!.$executeRaw`
+      CREATE TRIGGER fail_commit BEFORE UPDATE ON "DeviceMediaUploadSession"
+      FOR EACH ROW WHEN (NEW."clientUploadId" = 'contended' AND NEW.status = 'committed')
+      EXECUTE FUNCTION fail_commit()`;
+    onTestFinished(async () => {
+      await prisma!.$executeRaw`DROP FUNCTION fail_commit() CASCADE`;
+      await prisma!.$executeRaw`DROP SEQUENCE commit_attempts`;
+    });
+
+    const busy = await finalizeUpload(sessionId, replace);
+    expect(busy.status).toBe(503);
+    expect(await busy.json()).toMatchObject({ message: 'api.deviceMediaUploadBusy' });
+    expect(await prisma!.$queryRaw`SELECT last_value FROM commit_attempts`).toEqual([{ last_value: 5n }]);
+    expect(await readFile(path, 'utf8')).toBe(original);
+    expect(await prisma!.deviceMediaReceipt.findFirst({ where: { userId, mediaId } })).toMatchObject({
+      state: 'active',
+    });
+    expect(await prisma!.media.count({ where: { hash: hash(input.content) } })).toBe(0);
+    expect(await (await startUpload(input)).json()).toMatchObject({
+      session: { id: sessionId, components: [{ bytesReceived: input.content.length }] },
+    });
+
+    const committed = await (await finalizeUpload(sessionId, replace)).json();
+    expect(committed).toMatchObject({ outcome: 'committed' });
+    expect(await (await finalizeUpload(sessionId, replace)).json()).toEqual(committed);
+    expect(await readFile(path, 'utf8')).toBe(input.content);
+    expect(await prisma!.media.count({ where: { hash: hash(input.content) } })).toBe(1);
+    expect(await prisma!.deviceMediaReceipt.count({ where: { userId, assetId: input.id } })).toBe(1);
   });
 
   it('applies filename collision choices to the whole logical asset and rejects stale Replace versions', async () => {

@@ -1061,6 +1061,7 @@
     "deviceMediaInvalidManifest": "The device media manifest is invalid",
     "deviceMediaInvalidUploadIdentity": "The upload identity is invalid",
     "deviceMediaPurgedRestore": "Permanently deleted media must be explicitly backed up again",
+    "deviceMediaUploadBusy": "The server is busy. Try resuming this upload in a moment.",
     "deviceMediaUploadCanceled": "This photo upload was canceled",
     "deviceMediaUploadChecksum": "An uploaded chunk no longer matches its checksum",
     "deviceMediaUploadChunkLimit": "This upload chunk is too large",

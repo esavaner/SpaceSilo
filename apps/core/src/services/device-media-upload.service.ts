@@ -12,6 +12,7 @@ import {
 } from '@repo/shared/server';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
 import {
@@ -33,6 +34,7 @@ import { MediaService } from './media.service';
 const UPLOAD_STAGING_DIRECTORY = 'device-media-uploads';
 const RESUMABLE_STATUSES = ['open', 'collision', 'expired'];
 const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
+const MAX_COMMIT_ATTEMPTS = 5;
 
 type SessionWithComponents = Prisma.DeviceMediaUploadSessionGetPayload<{
   include: { components: true };
@@ -567,6 +569,23 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     return this.withSession(sessionId, () => this.finalizeSession(sessionId, dto, user));
   }
 
+  private async commitUpload<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) {
+    // Waiting for the user lock doesn't refresh a serializable snapshot. Only replay
+    // the rolled-back database work, keeping the prepared originals in place.
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await this.prisma.$transaction(operation, {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        });
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2034') throw error;
+        if (attempt === MAX_COMMIT_ATTEMPTS) throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
+        const backoff = 10 * 2 ** (attempt - 1);
+        await delay(backoff + Math.random() * backoff);
+      }
+    }
+  }
+
   private async finalizeSession(
     sessionId: string,
     dto: DeviceMediaUploadFinalizeRequest,
@@ -709,142 +728,139 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         })),
       });
 
-      committed = await this.prisma.$transaction(
-        async (tx) => {
-          await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.sub} FOR UPDATE`;
-          const key = session.manifestKey;
-          const marker = await tx.deviceMediaDeletionMarker.findUnique({
-            where: { userId_manifestKey: { userId: user.sub, manifestKey: key } },
-          });
-          const suppressed = await tx.deviceMediaReceipt.findFirst({
-            where: { userId: user.sub, manifestKey: key, state: { in: ['trashed', 'purged'] } },
-            select: { id: true },
-          });
-          if ((marker || suppressed) && !session.allowDeletionOverride) {
-            throw Err.Conflict('api.deviceMediaBackupAgainRequired');
-          }
+      committed = await this.commitUpload(async (tx) => {
+        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.sub} FOR UPDATE`;
+        const key = session.manifestKey;
+        const marker = await tx.deviceMediaDeletionMarker.findUnique({
+          where: { userId_manifestKey: { userId: user.sub, manifestKey: key } },
+        });
+        const suppressed = await tx.deviceMediaReceipt.findFirst({
+          where: { userId: user.sub, manifestKey: key, state: { in: ['trashed', 'purged'] } },
+          select: { id: true },
+        });
+        if ((marker || suppressed) && !session.allowDeletionOverride) {
+          throw Err.Conflict('api.deviceMediaBackupAgainRequired');
+        }
 
-          const replacement =
-            target.existing && dto.conflict === 'replace'
-              ? await tx.media.findUnique({
-                  where: { id: target.existing.id },
-                  select: {
-                    id: true,
-                    updatedAt: true,
-                    albums: { select: { id: true } },
-                    files: { select: { path: true, hash: true, role: true } },
-                  },
-                })
-              : null;
-          if (
-            target.existing &&
-            dto.conflict === 'replace' &&
-            (!replacement || !dto.collisionVersion || replacement.updatedAt.toISOString() !== dto.collisionVersion)
-          ) {
-            throw Err.Conflict('api.deviceMediaUploadCollisionChanged');
-          }
-
-          const activeAlbum = session.albumId
-            ? await tx.album.findFirst({
-                where: { id: session.albumId, groupId: session.personalGroupId, deletedAt: null },
-                select: { id: true },
+        const replacement =
+          target.existing && dto.conflict === 'replace'
+            ? await tx.media.findUnique({
+                where: { id: target.existing.id },
+                select: {
+                  id: true,
+                  updatedAt: true,
+                  albums: { select: { id: true } },
+                  files: { select: { path: true, hash: true, role: true } },
+                },
               })
             : null;
-          const connectedAlbums = [
-            ...new Set(
-              [...(replacement?.albums.map((album) => album.id) ?? []), activeAlbum?.id].filter((id): id is string =>
-                Boolean(id)
-              )
-            ),
-          ];
-          if (replacement) {
-            const oldManifest = normalizeManifest(
-              replacement.files.map((file) => ({ role: file.role, sha256: file.hash }))
-            );
-            if (oldManifest.length) {
-              const oldKey = manifestKey(oldManifest);
-              await tx.deviceMediaDeletionMarker.upsert({
-                where: { userId_manifestKey: { userId: user.sub, manifestKey: oldKey } },
-                create: { userId: user.sub, manifestKey: oldKey, manifest: oldManifest, purgedAt: new Date() },
-                update: { manifest: oldManifest, purgedAt: new Date() },
-              });
-              await tx.deviceMediaReceipt.updateMany({
-                where: { userId: user.sub, manifestKey: oldKey },
-                data: { state: 'purged', lifecycleAt: new Date() },
-              });
-            }
-            await tx.media.delete({ where: { id: replacement.id } });
-          }
-          const created = await tx.media.create({
-            data: {
-              url: '',
-              path: prepared.path,
-              hash: prepared.hash,
-              stemKey: prepared.stemKey,
-              thumbnailPath: prepared.thumbnailPath,
-              capturedAt: prepared.capturedAt,
-              metadata: prepared.metadata,
-              ownerId: user.sub,
-              groupId: session.personalGroupId,
-              files: { create: prepared.files },
-              albums: connectedAlbums.length ? { connect: connectedAlbums.map((id) => ({ id })) } : undefined,
-            },
-            select: { id: true },
-          });
+        if (
+          target.existing &&
+          dto.conflict === 'replace' &&
+          (!replacement || !dto.collisionVersion || replacement.updatedAt.toISOString() !== dto.collisionVersion)
+        ) {
+          throw Err.Conflict('api.deviceMediaUploadCollisionChanged');
+        }
 
-          await tx.deviceMediaDeletionMarker.deleteMany({
-            where: { userId: user.sub, manifestKey: key },
-          });
-          const receipt = await tx.deviceMediaReceipt.upsert({
-            where: {
-              userId_installationId_sourceId_assetId_manifestKey: {
-                userId: user.sub,
-                installationId: session.installationId,
-                sourceId: session.sourceId,
-                assetId: session.assetId,
-                manifestKey: key,
-              },
-            },
-            create: {
+        const activeAlbum = session.albumId
+          ? await tx.album.findFirst({
+              where: { id: session.albumId, groupId: session.personalGroupId, deletedAt: null },
+              select: { id: true },
+            })
+          : null;
+        const connectedAlbums = [
+          ...new Set(
+            [...(replacement?.albums.map((album) => album.id) ?? []), activeAlbum?.id].filter((id): id is string =>
+              Boolean(id)
+            )
+          ),
+        ];
+        if (replacement) {
+          const oldManifest = normalizeManifest(
+            replacement.files.map((file) => ({ role: file.role, sha256: file.hash }))
+          );
+          if (oldManifest.length) {
+            const oldKey = manifestKey(oldManifest);
+            await tx.deviceMediaDeletionMarker.upsert({
+              where: { userId_manifestKey: { userId: user.sub, manifestKey: oldKey } },
+              create: { userId: user.sub, manifestKey: oldKey, manifest: oldManifest, purgedAt: new Date() },
+              update: { manifest: oldManifest, purgedAt: new Date() },
+            });
+            await tx.deviceMediaReceipt.updateMany({
+              where: { userId: user.sub, manifestKey: oldKey },
+              data: { state: 'purged', lifecycleAt: new Date() },
+            });
+          }
+          await tx.media.delete({ where: { id: replacement.id } });
+        }
+        const created = await tx.media.create({
+          data: {
+            url: '',
+            path: prepared.path,
+            hash: prepared.hash,
+            stemKey: prepared.stemKey,
+            thumbnailPath: prepared.thumbnailPath,
+            capturedAt: prepared.capturedAt,
+            metadata: prepared.metadata,
+            ownerId: user.sub,
+            groupId: session.personalGroupId,
+            files: { create: prepared.files },
+            albums: connectedAlbums.length ? { connect: connectedAlbums.map((id) => ({ id })) } : undefined,
+          },
+          select: { id: true },
+        });
+
+        await tx.deviceMediaDeletionMarker.deleteMany({
+          where: { userId: user.sub, manifestKey: key },
+        });
+        const receipt = await tx.deviceMediaReceipt.upsert({
+          where: {
+            userId_installationId_sourceId_assetId_manifestKey: {
               userId: user.sub,
               installationId: session.installationId,
               sourceId: session.sourceId,
               assetId: session.assetId,
               manifestKey: key,
-              manifest: session.manifest as Prisma.InputJsonValue,
-              mediaId: created.id,
-              state: 'active',
-              lastVerifiedAt: new Date(),
             },
-            update: {
-              manifest: session.manifest as Prisma.InputJsonValue,
-              mediaId: created.id,
-              state: 'active',
-              lifecycleAt: null,
-              lastVerifiedAt: new Date(),
-            },
-          });
+          },
+          create: {
+            userId: user.sub,
+            installationId: session.installationId,
+            sourceId: session.sourceId,
+            assetId: session.assetId,
+            manifestKey: key,
+            manifest: session.manifest as Prisma.InputJsonValue,
+            mediaId: created.id,
+            state: 'active',
+            lastVerifiedAt: new Date(),
+          },
+          update: {
+            manifest: session.manifest as Prisma.InputJsonValue,
+            mediaId: created.id,
+            state: 'active',
+            lifecycleAt: null,
+            lastVerifiedAt: new Date(),
+          },
+        });
 
-          const placement: ExistingMatch['placement'] = session.albumId
-            ? activeAlbum
-              ? 'placed'
-              : 'not-in-target-album'
-            : 'not-requested';
-          await tx.deviceMediaUploadSession.update({
-            where: { id: session.id },
-            data: {
-              status: 'committed',
-              completedAt: new Date(),
-              mediaId: created.id,
-              receiptId: receipt.id,
-              placement,
-              collisionAction: dto.conflict,
-            },
-          });
-          return { outcome: 'committed' as const, mediaId: created.id, receiptId: receipt.id, placement };
-        },
-        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
-      );
+        const placement: ExistingMatch['placement'] = session.albumId
+          ? activeAlbum
+            ? 'placed'
+            : 'not-in-target-album'
+          : 'not-requested';
+        await tx.deviceMediaUploadSession.update({
+          where: { id: session.id },
+          data: {
+            status: 'committed',
+            completedAt: new Date(),
+            mediaId: created.id,
+            receiptId: receipt.id,
+            placement,
+            collisionAction: dto.conflict,
+          },
+        });
+        return { outcome: 'committed' as const, mediaId: created.id, receiptId: receipt.id, placement };
+      });
 
       if (target.existing && dto.conflict === 'replace') {
         await Promise.all(replacementBackups.map(({ backup }) => fs.promises.rm(backup, { force: true })));
