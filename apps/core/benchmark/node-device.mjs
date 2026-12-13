@@ -1,0 +1,139 @@
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readSync,
+  readdirSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { createRequire, Module } from 'node:module';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { onTestFinished } from 'vitest';
+
+export const Platform = { OS: 'android', isTV: false };
+export const Paths = {};
+export const FileMode = { ReadOnly: 'r' };
+const sources = new Map();
+
+export function readFixture() {
+  const root = process.env.DEVICE_MEDIA_BENCHMARK_DIR || join(homedir(), 'Documents', 'sample_photos');
+  const mode = process.env.DEVICE_MEDIA_BENCHMARK_MODE || 'photos';
+  const limit = Number(process.env.DEVICE_MEDIA_BENCHMARK_LIMIT ?? Number.MAX_SAFE_INTEGER);
+  if (!['photos', 'videos', 'all'].includes(mode) || !Number.isSafeInteger(limit) || limit < 1) {
+    throw new Error('Use photos, videos or all and a positive integer limit.');
+  }
+  let files;
+  try {
+    files = readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isFile() && /\.(jpe?g|mp4)$/i.test(entry.name))
+      .map(({ name }) => {
+        const path = join(root, name);
+        const { size, mtimeMs } = statSync(path);
+        return { path, size, date: Math.trunc(mtimeMs), video: /\.mp4$/i.test(name) };
+      })
+      .filter(({ video }) => mode === 'all' || video === (mode === 'videos'))
+      .sort((a, b) => b.date - a.date || a.path.localeCompare(b.path))
+      .slice(0, limit);
+  } catch {
+    throw new Error('Cannot read the fixture. Check DEVICE_MEDIA_BENCHMARK_DIR.');
+  }
+  if (!files.length) throw new Error('No matching JPEG or MP4 files in the fixture.');
+  return files.map(({ path, date, video, size }, index) => {
+    const id = String(index + 1);
+    const filename = 'sample-' + id + (video ? '.mp4' : '.jpg');
+    const uri = 'file:///storage/emulated/0/DCIM/Camera/' + filename;
+    sources.set(uri, path);
+    return {
+      size,
+      asset: { id, uri, filename, mediaType: video ? 'video' : 'photo', creationTime: date, modificationTime: date },
+    };
+  });
+}
+
+// Only the generated cache directory is writable. Camera URIs resolve to read-only sources.
+export class Directory {
+  constructor(root, ...parts) {
+    this.path = join(root, ...parts);
+  }
+  create() {
+    mkdirSync(this.path, { recursive: true });
+  }
+}
+
+export class File {
+  constructor(source, name) {
+    this.temporary = source instanceof Directory;
+    this.path = this.temporary ? join(source.path, name) : sources.get(source);
+  }
+  get exists() {
+    return existsSync(this.path);
+  }
+  info() {
+    return { exists: this.exists, size: statSync(this.path).size };
+  }
+  open() {
+    const fd = openSync(this.path, 'r');
+    return {
+      offset: 0,
+      readBytes(length) {
+        const bytes = Buffer.allocUnsafe(length);
+        const count = readSync(fd, bytes, 0, length, this.offset);
+        this.offset += count;
+        return bytes.subarray(0, count);
+      },
+      close: () => closeSync(fd),
+    };
+  }
+  write(bytes) {
+    if (!this.temporary) throw new Error('Read-only fixture');
+    writeFileSync(this.path, bytes);
+  }
+  delete() {
+    if (!this.temporary) throw new Error('Read-only fixture');
+    unlinkSync(this.path);
+  }
+}
+
+const nativeRequire = createRequire(new URL('../../native/package.json', import.meta.url));
+function stubModule(name, exports) {
+  const path = nativeRequire.resolve(name);
+  const original = nativeRequire.cache[path];
+  nativeRequire.cache[path] = Object.assign(new Module(path), { loaded: true, exports });
+  onTestFinished(() => {
+    if (original) nativeRequire.cache[path] = original;
+    else delete nativeRequire.cache[path];
+  });
+}
+
+export function mountDevice(dir, assets) {
+  Paths.document = Paths.cache = join(dir, 'device');
+  const db = new DatabaseSync(join(dir, 'ledger.db'));
+  onTestFinished(() => {
+    db.close();
+    sources.clear();
+  });
+  stubModule('expo-sqlite', {
+    openDatabaseAsync: async () => ({
+      execAsync: async (sql) => db.exec(sql),
+      getAllAsync: async (sql, ...args) => db.prepare(sql).all(...args),
+      runAsync: async (sql, ...args) => db.prepare(sql).run(...args),
+      closeAsync: async () => db.close(),
+    }),
+  });
+  stubModule('expo-media-library/legacy', {
+    MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
+    SortBy: { creationTime: 'creationTime' },
+    getPermissionsAsync: async () => ({ status: 'granted', accessPrivileges: 'all', granted: true }),
+    getAlbumAsync: async () => ({ id: 'camera' }),
+    getAssetsAsync: async ({ first, after }) => {
+      const start = Number(after ?? 0);
+      const end = start + first;
+      return { assets: assets.slice(start, end), hasNextPage: end < assets.length, endCursor: String(end) };
+    },
+  });
+}

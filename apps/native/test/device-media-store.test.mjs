@@ -3,7 +3,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
-import { hashDeviceMediaItem } from '../src/lib/device-media-library';
+import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
+import * as library from '../src/lib/device-media-library';
+import {
+  runDeviceMediaSync,
+  runDeviceMediaUploadBatch,
+  transferDeviceMediaItem,
+} from '../src/lib/device-media-sync-runner';
+import { createDefaultSyncProfile } from '../src/utils/device-media-sync-state';
 import { writeDeviceMediaChunk } from '../src/lib/device-media-upload';
 import {
   pruneDeviceMediaLedger,
@@ -13,6 +20,7 @@ import {
   writeDeviceMediaPlacements,
 } from '../src/lib/device-media-store';
 import {
+  cacheVerifiedDeviceMediaItems,
   loadDeviceMediaPlacedVersions,
   loadDeviceMediaStatusCache,
   loadRoutineDeviceMediaStatusCache,
@@ -57,6 +65,7 @@ vi.mock('expo-file-system', () => ({
   },
 }));
 
+const { hashDeviceMediaItem } = library;
 const directory = mkdtempSync(join(tmpdir(), 'spacesilo-ledger-'));
 const path = join(directory, 'ledger.db');
 const db = new DatabaseSync(path);
@@ -72,20 +81,20 @@ afterAll(() => {
   rmdirSync(directory);
 });
 
-const photo = ({ uri = 'file:///photo.jpg', size = 3, modificationTime = 42 } = {}) => {
+const photo = ({ id = 'photo', uri = `file:///${id}.jpg`, size = 3, modificationTime = 42 } = {}) => {
   const asset = {
-    platformAssetId: 'photo',
+    platformAssetId: id,
     platform: 'android',
     uri,
     size,
     modificationTime,
-    filename: 'photo.jpg',
+    filename: `${id}.jpg`,
     type: 'photo',
     creationTime: 1,
     sourceAlbums: [],
     availability: 'available',
   };
-  return { ...asset, id: 'media:android:photo', components: [{ ...asset, identity: 'android:photo', role: 'main' }] };
+  return { ...asset, id: `media:android:${id}`, components: [{ ...asset, identity: `android:${id}`, role: 'main' }] };
 };
 
 beforeEach(async () => {
@@ -95,6 +104,100 @@ beforeEach(async () => {
   bytesByUri.clear();
   await readDeviceMediaUploadQueue();
   db.exec('DELETE FROM hashes; DELETE FROM statuses; DELETE FROM upload_queue;');
+});
+
+it('records only the first positive upload progress and returns an independent snapshot', () => {
+  vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
+  const clock = vi.spyOn(performance, 'now').mockReturnValue(10);
+  try {
+    const baseline = startDeviceMediaBaseline();
+    baseline.progress(0);
+    clock.mockReturnValue(24);
+    baseline.progress(1);
+    clock.mockReturnValue(40);
+    baseline.progress(100);
+    const snapshot = baseline.finish();
+    baseline.inspect(1);
+    expect(snapshot).toStrictEqual({ inspected: 0, bytesHashed: 0, firstProgressMs: 14, elapsedMs: 30 });
+  } finally {
+    clock.mockRestore();
+    vi.unstubAllEnvs();
+  }
+});
+
+it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s', async (flag) => {
+  const items = Array.from({ length: 100 }, (_, index) => {
+    const item = photo({ id: String(index) });
+    bytesByUri.set(item.uri, Uint8Array.of(1, 2, index));
+    return item;
+  });
+  vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', flag);
+  const page = vi.spyOn(library, 'listDeviceMediaPage').mockResolvedValue({
+    items,
+    permission: { granted: true, accessPrivileges: 'all' },
+    hasMore: false,
+    nextCursor: null,
+  });
+  const gallery = {
+    checkDeviceMedia: vi.fn(async ({ assets }) => ({
+      results: assets.map(({ assetId, sourceId }) => ({ assetId, sourceId, status: 'local-only' })),
+    })),
+    startDeviceMediaUpload: vi.fn(async ({ assetId }) => ({
+      outcome: 'upload',
+      session: { id: assetId, components: [{ position: 0, id: 'main', bytesReceived: 0 }] },
+    })),
+    uploadDeviceMediaChunk: vi.fn(async (_session, _component, _offset, file, { onProgress }) => {
+      onProgress({ loaded: 0, total: 3 });
+      onProgress({ loaded: file.bytes.length, total: 3 });
+      return { bytesReceived: file.bytes.length };
+    }),
+    finalizeDeviceMediaUpload: vi.fn(async (id) => ({ outcome: 'committed', mediaId: `media-${id}` })),
+  };
+  const target = { serverId: 'server', accountId: 'account', personalGroupId: 'group' };
+  const options = { client: { gallery }, installationId: 'installation' };
+  try {
+    for (const cold of [true, false]) {
+      const baseline = startDeviceMediaBaseline();
+      const result = await runDeviceMediaSync({
+        ...options,
+        baseline,
+        profile: createDefaultSyncProfile(target),
+        runId: 'run',
+        shouldContinue: () => true,
+        canContinue: async () => true,
+        uploadBatch: (batch) =>
+          runDeviceMediaUploadBatch(batch, async (item) => {
+            const transfer = await transferDeviceMediaItem({ ...options, baseline, item, clientUploadId: item.id });
+            const { mediaId } = transfer;
+            await cacheVerifiedDeviceMediaItems([{ ...target, item: transfer.hashed.item, mediaId }]);
+            return { item, mediaId, status: 'uploaded', result: 'uploaded' };
+          }),
+      });
+      expect(result.completed).toBe(true);
+      expect(result.summary.uploaded).toBe(cold ? 100 : 0);
+      expect(page).toHaveBeenCalledTimes(1);
+      expect(readBytes).toHaveBeenCalledTimes(cold ? 100 : 0);
+      expect(gallery.checkDeviceMedia).toHaveBeenCalledTimes(cold ? 1 : 0);
+      if (cold) expect(gallery.checkDeviceMedia.mock.calls[0][0].assets).toHaveLength(100);
+      expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(cold ? 100 : 0);
+      expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledTimes(cold ? 100 : 0);
+      expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledTimes(cold ? 100 : 0);
+      if (flag) {
+        expect(baseline.finish()).toStrictEqual({
+          inspected: 100,
+          bytesHashed: cold ? 300 : 0,
+          firstProgressMs: cold ? expect.any(Number) : null,
+          elapsedMs: expect.any(Number),
+        });
+      } else {
+        expect(baseline).toBeUndefined();
+      }
+      vi.clearAllMocks();
+    }
+  } finally {
+    page.mockRestore();
+    vi.unstubAllEnvs();
+  }
 });
 
 it('never opens native SQLite on web or TV', async () => {

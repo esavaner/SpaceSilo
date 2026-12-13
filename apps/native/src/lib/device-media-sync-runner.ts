@@ -8,6 +8,7 @@ import {
   type UploadConflict,
 } from '@repo/shared/common';
 import type { CoreApiClient } from '../api/core.client';
+import type { DeviceMediaBaseline } from './device-media-baseline';
 import {
   getDeviceMediaManifestRole,
   getDeviceMediaSourceId,
@@ -39,6 +40,7 @@ type DeviceMediaTransferControl = 'continue' | 'suspend' | 'cancel';
 type DeviceMediaTransferState = 'hashing' | 'checking' | 'uploading';
 
 export type DeviceMediaTransferOptions = {
+  baseline?: DeviceMediaBaseline;
   client: CoreApiClient;
   item: DeviceMediaItem;
   hashed?: DeviceMediaItemHashResult;
@@ -81,6 +83,7 @@ const controlTransfer = async (options: DeviceMediaTransferOptions): Promise<Dev
 export async function transferDeviceMediaItem(options: DeviceMediaTransferOptions): Promise<DeviceMediaTransferResult> {
   options.onState?.('hashing');
   const hashed = options.hashed ?? (await hashDeviceMediaItem(options.item));
+  if (!options.hashed) options.baseline?.hashed(hashed);
   options.onHashed?.(hashed);
   if (!hashed.complete) throw new Error('errors.deviceMediaUploadLocal');
 
@@ -152,6 +155,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
           {
             signal: options.signal,
             onProgress: ({ loaded, total: uploadTotal }) => {
+              options.baseline?.progress(loaded);
               if (!uploadTotal) return;
               const partial = Math.min(length, Math.max(0, (loaded / uploadTotal) * length));
               options.onProgress?.(Math.round(((transferred + partial) / total) * 100));
@@ -225,6 +229,7 @@ export type DeviceMediaSyncUploadResult = DeviceMediaSyncBatchItem & {
 };
 
 export type DeviceMediaSyncRunnerOptions = {
+  baseline?: DeviceMediaBaseline;
   client: CoreApiClient;
   installationId: string;
   profile: DeviceMediaSyncProfile;
@@ -469,6 +474,7 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         completeRun = false;
       }
       const uniqueItems: DeviceMediaItem[] = [];
+      options.baseline?.inspect(page.items.length);
       const duplicateRecords: SeenDeviceMedia[] = [];
       for (const item of page.items) {
         scannedAssetIds.add(item.platformAssetId);
@@ -514,6 +520,7 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
       }
 
       const hashed = await hashDeviceMediaItems(needsHash);
+      if (options.baseline) hashed.forEach(options.baseline.hashed);
       const hashedByItem = new Map(hashed.map((result) => [result.itemId, result]));
       const toCheck: DeviceMediaItemHashResult[] = [];
       for (const item of needsHash) {

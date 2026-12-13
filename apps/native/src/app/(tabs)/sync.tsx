@@ -344,6 +344,14 @@ const SyncPage = () => {
                   </StatusCell>
                 ))}
               </Summary>
+              {canEnable && sync.baseline ? (
+                <SmallMuted>
+                  {t('deviceMedia.sync.baseline', {
+                    ...sync.baseline,
+                    firstProgressMs: sync.baseline.firstProgressMs ?? '—',
+                  })}
+                </SmallMuted>
+              ) : null}
             </Section>
           ) : null}
         </Page>

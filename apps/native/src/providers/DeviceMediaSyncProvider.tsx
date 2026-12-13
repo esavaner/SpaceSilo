@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AppState, Platform } from 'react-native';
 import { ClientStatus } from '@/api/_client';
 import { CoreApiClient } from '@/api/core.client';
+import { startDeviceMediaBaseline, type DeviceMediaBaseline } from '@/lib/device-media-baseline';
 import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
 import { createId } from '@/utils/common';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
@@ -82,6 +83,7 @@ type DeviceMediaSyncSettings = Pick<
 >;
 
 type DeviceMediaSyncContextType = {
+  baseline?: ReturnType<DeviceMediaBaseline['finish']>;
   profile: DeviceMediaSyncProfile;
   runtime: DeviceMediaSyncRuntime;
   restored: boolean;
@@ -470,6 +472,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   const [constraints] = useState(createSyncConstraintMonitor);
   const [profile, setProfileState] = useState<DeviceMediaSyncProfile>(() => readProfile());
   const [runtime, setRuntimeState] = useState<DeviceMediaSyncRuntime>(() => readRuntime());
+  const [baseline, setBaseline] = useState<DeviceMediaSyncContextType['baseline']>();
   const [restored, setRestored] = useState(false);
   const profileRef = useRef(profile);
   const runtimeRef = useRef(runtime);
@@ -556,8 +559,10 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         nextRunAt: advanced?.nextRunAt ?? current.nextRunAt ?? getNextSyncDeadline(now, current.intervalMinutes),
       };
       started = true;
+      const measurement = resumed ? undefined : startDeviceMediaBaseline();
+      setBaseline(undefined);
       setProfile(nextProfile);
-      uploads.resumeRun(runId);
+      uploads.resumeRun(runId, measurement);
       setRuntime(
         resumed
           ? { ...runtimeRef.current, status: 'running', error: null }
@@ -569,6 +574,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       let runnerResult;
       try {
         runnerResult = await runDeviceMediaSync({
+          baseline: measurement,
           client: server.client,
           installationId: await getDeviceMediaInstallationId(),
           profile: current,
@@ -659,6 +665,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         return false;
       }
       const failed = runnerResult.summary.failed > 0 || runnerResult.summary.attention > 0;
+      if (measurement && !failed && generation === stopGeneration.current) setBaseline(measurement.finish());
       syncProfile((value) => ({
         ...value,
         activeRunId: null,
@@ -707,6 +714,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             lastError: null,
           })),
     });
+    if (targetChanged) setBaseline(undefined);
     setProfile(changed);
     return true;
   };
@@ -933,6 +941,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   return (
     <DeviceMediaSyncContext.Provider
       value={{
+        baseline,
         profile,
         runtime,
         restored,

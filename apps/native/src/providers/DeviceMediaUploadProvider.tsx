@@ -5,6 +5,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useTranslation } from 'react-i18next';
 import { ApiError, ClientStatus } from '@/api/_client';
 import { useServerContext } from '@/providers/ServerProvider';
+import type { DeviceMediaBaseline } from '@/lib/device-media-baseline';
 import { getDeviceMediaItemSourceIdentity, type DeviceMediaItem } from '@/lib/device-media-library';
 import {
   isDeviceMediaVideo,
@@ -103,7 +104,7 @@ type DeviceMediaUploadContextType = {
   cancelRun: (runId: string) => void;
   cancelMapping: (mappingId: string) => void;
   cancelAutomatic: () => void;
-  resumeRun: (runId: string) => void;
+  resumeRun: (runId: string, baseline?: DeviceMediaBaseline) => void;
   refreshDeviceMediaStatuses: () => void;
   setAutomaticEligibility: (callback: ((item: DeviceMediaUploadItem) => Promise<boolean>) | null) => void;
   retryItem: (id: string) => void;
@@ -139,6 +140,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     >()
   );
   const automaticEligibility = useRef<((item: DeviceMediaUploadItem) => Promise<boolean>) | null>(null);
+  const measuredRun = useRef<{ runId: string; baseline: DeviceMediaBaseline } | null>(null);
   const settledBatches = useRef(new Map<string, Promise<DeviceMediaUploadItem[]>>());
   const durableItems = useRef(new Map<string, DeviceMediaUploadItem>());
   const persistedItems = useRef(new Map<string, DeviceMediaUploadItem>());
@@ -236,6 +238,10 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       if (!(await queueWrite.current)) throw new Error(t('errors.deviceMediaUploadPersist'));
       const installationId = await getDeviceMediaInstallationId();
       const transferOptions: Omit<DeviceMediaTransferOptions, 'allowDeletionOverride'> = {
+        baseline:
+          item.automatic && measuredRun.current?.runId === item.automatic.runId
+            ? measuredRun.current.baseline
+            : undefined,
         client: server.client,
         item: item.deviceItem,
         clientUploadId: item.clientUploadId,
@@ -553,7 +559,8 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       .forEach((item) => cancelItem(item.id));
   };
 
-  const resumeRun = (runId: string) => {
+  const resumeRun = (runId: string, baseline?: DeviceMediaBaseline) => {
+    measuredRun.current = baseline ? { runId, baseline } : null;
     const suspended = itemsRef.current.filter((item) => item.automatic?.runId === runId && item.status === 'suspended');
     if (!suspended.length) return;
     suspended.forEach((item) => settledBatches.current.delete(item.batchId));

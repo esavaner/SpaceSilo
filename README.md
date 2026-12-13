@@ -191,6 +191,8 @@ docker compose down
 
 ## Validation Commands
 
+Run `pnpm.cmd benchmark:device-media` for the [opt-in local device backup benchmark](apps/core/benchmark/README.md). It reads a separate fixture directory and runs with disposable storage and PostgreSQL.
+
 CI runs only on pushes to `master`, PR creation, and new commits pushed to an existing PR (`opened` / `synchronize`).
 
 Useful checks from the repo root:
