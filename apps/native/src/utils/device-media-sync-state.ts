@@ -13,7 +13,6 @@ export type SyncMapping = {
   status: DeviceMediaSyncMappingHealth;
   lastError: string | null;
   lastVerifiedAt: number | null;
-  placementSourceIds: string[];
 };
 
 export type SyncRunSummary = {
@@ -170,7 +169,6 @@ export const createSyncMapping = (
   status: input.status ?? 'pending',
   lastError: null,
   lastVerifiedAt: null,
-  placementSourceIds: [],
 });
 
 export const createDefaultSyncProfile = (bindings?: {
@@ -262,9 +260,6 @@ const parseMapping = (value: unknown, profileRevision: number): SyncMapping | nu
   }
   const state = isRecord(value.state) ? value.state : {};
   const lastError = value.lastError ?? state.lastError;
-  const placementSourceIds = Array.isArray(value.placementSourceIds)
-    ? value.placementSourceIds.filter(stableString)
-    : [];
   return {
     id: value.id,
     sourceAlbumId: value.sourceAlbumId,
@@ -275,7 +270,6 @@ const parseMapping = (value: unknown, profileRevision: number): SyncMapping | nu
     status: mappingStatus(value.status ?? state.status),
     lastError: typeof lastError === 'string' ? lastError : null,
     lastVerifiedAt: normalizeTimestamp(value.lastVerifiedAt ?? state.lastVerifiedAt),
-    placementSourceIds,
   };
 };
 

@@ -25,8 +25,7 @@ export type DeviceMediaSyncBatchResult = {
 export const recordDeviceMediaSyncScope = (
   profile: DeviceMediaSyncProfile,
   mappingId: string,
-  result: DeviceMediaSyncBatchResult,
-  placementSourceIds: string[]
+  result: DeviceMediaSyncBatchResult
 ): DeviceMediaSyncProfile => ({
   ...profile,
   mappings: profile.mappings.map((mapping) =>
@@ -36,7 +35,6 @@ export const recordDeviceMediaSyncScope = (
           status: result.health,
           lastError: result.error,
           lastVerifiedAt: result.completeScope ? Date.now() : mapping.lastVerifiedAt,
-          placementSourceIds: [...new Set([...mapping.placementSourceIds, ...placementSourceIds])],
         }
       : mapping
   ),

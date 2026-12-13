@@ -1,123 +1,98 @@
-import type { DeviceMediaItem } from '@/lib/device-media-library';
-import { deviceMediaResolvedStatuses, type DeviceMediaResolvedStatus } from '@repo/shared/common';
-import { Directory, File, Paths } from 'expo-file-system';
-import { Platform } from 'react-native';
+import {
+  buildDeviceMediaHashCacheKey,
+  resolveDeviceMediaItemVersionDetails,
+  type DeviceMediaItem,
+} from '../lib/device-media-library';
+import {
+  readDeviceMediaStatuses,
+  writeDeviceMediaStatuses,
+  type DeviceMediaStatusRow,
+} from '../lib/device-media-store';
 
-const CACHE_DIRECTORY = 'SpaceSilo';
-const CACHE_FILENAME = 'device-media-status-cache-v1.json';
+export const getDeviceMediaStatusVersion = (item: DeviceMediaItem) =>
+  JSON.stringify(item.components.map(buildDeviceMediaHashCacheKey).sort());
 
-export type DeviceMediaStatusCacheEntry = {
-  checkedAt: number;
-  mediaId?: string;
-  status: DeviceMediaResolvedStatus;
-};
+export async function loadDeviceMediaStatusCache(serverId: string, accountId: string, items: DeviceMediaItem[]) {
+  const rows = await readDeviceMediaStatuses(
+    serverId,
+    accountId,
+    items.map((item) => item.platformAssetId)
+  );
+  const cache = new Map<string, DeviceMediaStatusRow>();
+  await Promise.all(
+    items.map(async (item) => {
+      const row = rows.get(item.platformAssetId);
+      if (!row || row.modificationTime !== item.modificationTime) return;
+      const resolved = await resolveDeviceMediaItemVersionDetails(item);
+      if (row.version === getDeviceMediaStatusVersion(resolved)) cache.set(item.id, row);
+    })
+  );
+  return cache;
+}
 
-export type DeviceMediaStatusCache = {
-  entries: Record<string, DeviceMediaStatusCacheEntry>;
-  version: 1;
-};
-
-export const emptyDeviceMediaStatusCache = (): DeviceMediaStatusCache => ({ entries: {}, version: 1 });
-
-export const getDeviceMediaStatusCacheKey = (
+export async function loadDeviceMediaPlacedVersions(
   serverId: string,
   accountId: string,
-  item: Pick<DeviceMediaItem, 'id' | 'modificationTime'>
-) => JSON.stringify([serverId, accountId, item.id, item.modificationTime ?? null]);
+  mappingId: string,
+  items: DeviceMediaItem[]
+) {
+  const rows = await readDeviceMediaStatuses(
+    serverId,
+    accountId,
+    items.map((item) => item.platformAssetId)
+  );
+  return new Map(
+    items.flatMap(({ id, platformAssetId }) => {
+      const row = rows.get(platformAssetId);
+      return row?.placementMappingIds.includes(mappingId) ? [[id, row.version] as const] : [];
+    })
+  );
+}
 
-export const parseDeviceMediaStatusCache = (raw: string): DeviceMediaStatusCache => {
-  try {
-    const parsed = JSON.parse(raw) as { entries?: unknown; version?: unknown };
-    if (parsed.version !== 1 || !parsed.entries || typeof parsed.entries !== 'object') {
-      return emptyDeviceMediaStatusCache();
-    }
-    const entries: Record<string, DeviceMediaStatusCacheEntry> = {};
-    for (const [key, value] of Object.entries(parsed.entries)) {
-      if (!value || typeof value !== 'object') continue;
-      const candidate = value as Partial<DeviceMediaStatusCacheEntry>;
-      if (
-        typeof candidate.checkedAt !== 'number' ||
-        !Number.isFinite(candidate.checkedAt) ||
-        typeof candidate.status !== 'string' ||
-        !deviceMediaResolvedStatuses.includes(candidate.status as DeviceMediaResolvedStatus) ||
-        (candidate.mediaId !== undefined && typeof candidate.mediaId !== 'string')
-      ) {
-        continue;
-      }
-      entries[key] = {
-        checkedAt: candidate.checkedAt,
-        status: candidate.status as DeviceMediaResolvedStatus,
-        ...(candidate.mediaId ? { mediaId: candidate.mediaId } : {}),
-      };
-    }
-    return { entries, version: 1 };
-  } catch {
-    return emptyDeviceMediaStatusCache();
-  }
+type StatusRecord = Pick<DeviceMediaStatusRow, 'status' | 'mediaId' | 'receiptId'> & {
+  item: DeviceMediaItem;
+  placedAlbumIds?: string[];
+  placementMappingIds?: string[];
 };
 
-export const getCachedDeviceMediaStatus = (cache: DeviceMediaStatusCache, key: string, verifiedAfter: number) => {
-  const entry = cache.entries[key];
-  return entry && entry.checkedAt >= verifiedAfter ? entry : undefined;
+export const saveDeviceMediaStatusCache = (serverId: string, accountId: string, records: StatusRecord[]) => {
+  const lastVerifiedAt = Date.now();
+  return writeDeviceMediaStatuses(
+    serverId,
+    accountId,
+    records.map(({ item, placedAlbumIds = [], placementMappingIds = [], ...result }) => ({
+      ...result,
+      assetId: item.platformAssetId,
+      modificationTime: item.modificationTime,
+      version: getDeviceMediaStatusVersion(item),
+      placedAlbumIds,
+      placementMappingIds,
+      lastVerifiedAt,
+    }))
+  );
 };
 
-const getCacheFile = () => {
-  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return null;
-  try {
-    const directory = new Directory(Paths.document, CACHE_DIRECTORY);
-    return { directory, file: new File(directory, CACHE_FILENAME) };
-  } catch {
-    return null;
-  }
-};
-
-export const loadDeviceMediaStatusCache = async () => {
-  const target = getCacheFile();
-  if (!target) return emptyDeviceMediaStatusCache();
-  try {
-    return target.file.exists ? parseDeviceMediaStatusCache(await target.file.text()) : emptyDeviceMediaStatusCache();
-  } catch (error) {
-    console.warn('Failed to read device media status cache', error);
-    return emptyDeviceMediaStatusCache();
-  }
-};
-
-export const saveDeviceMediaStatusCache = (cache: DeviceMediaStatusCache) => {
-  const target = getCacheFile();
-  if (!target) return false;
-  try {
-    target.directory.create({ intermediates: true, idempotent: true });
-    target.file.write(JSON.stringify(cache));
-    return true;
-  } catch (error) {
-    console.warn('Failed to save device media status cache', error);
-    return false;
-  }
-};
-
-let statusCacheWrite = Promise.resolve(false);
-
-export const cacheVerifiedDeviceMediaItems = (
+export function cacheVerifiedDeviceMediaItems(
   records: Array<{
     accountId: string;
     item: DeviceMediaItem;
     mediaId: string;
+    receiptId?: string;
+    placedAlbumIds?: string[];
+    placementMappingIds?: string[];
     serverId: string;
   }>
-) => {
-  if (records.length === 0) return statusCacheWrite;
-  const checkedAt = Date.now();
-  statusCacheWrite = statusCacheWrite.then(async () => {
-    const cache = await loadDeviceMediaStatusCache();
-    const entries = { ...cache.entries };
-    for (const record of records) {
-      entries[getDeviceMediaStatusCacheKey(record.serverId, record.accountId, record.item)] = {
-        checkedAt,
-        mediaId: record.mediaId,
-        status: 'on-server',
-      };
-    }
-    return saveDeviceMediaStatusCache({ entries, version: 1 });
-  });
-  return statusCacheWrite;
-};
+) {
+  const byAccount = new Map<string, { serverId: string; accountId: string; records: StatusRecord[] }>();
+  for (const { accountId, serverId, ...record } of records) {
+    const key = JSON.stringify([serverId, accountId]);
+    const group = byAccount.get(key) ?? { serverId, accountId, records: [] };
+    group.records.push({ ...record, status: 'on-server' });
+    byAccount.set(key, group);
+  }
+  return Promise.all(
+    [...byAccount.values()].map(({ serverId, accountId, records }) =>
+      saveDeviceMediaStatusCache(serverId, accountId, records)
+    )
+  );
+}

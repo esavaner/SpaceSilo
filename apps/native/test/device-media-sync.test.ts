@@ -183,33 +183,30 @@ describe('device media sync state', () => {
     });
   });
 
-  it('round-trips acknowledged placements without reusing mapping identities', () => {
+  it('round-trips mapping settings without storing their placement history in the profile', () => {
     const mapping = createSyncMapping(albumBindings);
-    expect(mapping).toMatchObject({ ...albumBindings, placementSourceIds: [] });
-    const profile = {
-      ...createDefaultSyncProfile(profileBindings),
-      mappings: [{ ...mapping, placementSourceIds: ['ios:asset-a:10:100'] }],
-    };
+    const profile = { ...createDefaultSyncProfile(profileBindings), mappings: [mapping] };
     expect(parsePersistedSyncProfile(serialize(profile))).toEqual(profile);
 
+    const legacy = { ...profile, mappings: [{ ...mapping, placementSourceIds: ['ios:asset-a:10:100'] }] };
+    expect(parsePersistedSyncProfile(legacy)).toEqual(profile);
     const replacement = createSyncMapping(albumBindings);
     expect(replacement.id).not.toBe(mapping.id);
-    expect(replacement).toMatchObject({ ...albumBindings, placementSourceIds: [] });
+    expect(replacement).toMatchObject(albumBindings);
   });
 });
 
 describe('device media sync run results', () => {
-  it('records placements from an incomplete scan without advancing its verification time', () => {
+  it('records an incomplete scan without advancing its verification time', () => {
     const mapping = {
       ...createSyncMapping(albumBindings),
       lastVerifiedAt: 42,
-      placementSourceIds: ['previous'],
     };
     const profile = { ...createDefaultSyncProfile(), mappings: [mapping] };
     const result = summarizeDeviceMediaSyncBatch([{ status: 'failed', error: 'read failed' }], false);
 
-    expect(recordDeviceMediaSyncScope(profile, mapping.id, result, ['previous', 'new']).mappings).toEqual([
-      { ...mapping, status: 'attention', lastError: 'read failed', placementSourceIds: ['previous', 'new'] },
+    expect(recordDeviceMediaSyncScope(profile, mapping.id, result).mappings).toEqual([
+      { ...mapping, status: 'attention', lastError: 'read failed' },
     ]);
   });
 

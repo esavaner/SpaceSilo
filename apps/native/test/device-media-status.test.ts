@@ -8,11 +8,6 @@ import {
   shouldAutoRequestDeviceMediaPermission,
   shouldDisableDeviceMediaAfterPermission,
 } from '../src/utils/device-media-status';
-import {
-  getCachedDeviceMediaStatus,
-  getDeviceMediaStatusCacheKey,
-  parseDeviceMediaStatusCache,
-} from '../src/utils/device-media-status-cache';
 
 vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 vi.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: {} }));
@@ -63,23 +58,5 @@ describe('device media status', () => {
     expect(resolveDeviceMediaCheckStatus('local-only', false)).toBe('unknown');
     expect(resolveDeviceMediaCheckStatus(undefined)).toBe('unknown');
     expect(resolveDeviceMediaCheckStatus('on-server')).toBe('on-server');
-  });
-});
-
-describe('device media status cache', () => {
-  it('binds cached status to the account and local version', () => {
-    const item = { id: 'device:photo', modificationTime: 42 };
-    const key = getDeviceMediaStatusCacheKey('server-a', 'account-a', item);
-    expect(getDeviceMediaStatusCacheKey('server-a', 'account-b', item)).not.toBe(key);
-    expect(getDeviceMediaStatusCacheKey('server-a', 'account-a', { ...item, modificationTime: 43 })).not.toBe(key);
-  });
-
-  it('uses entries only when they are newer than the current sync run', () => {
-    const cache = parseDeviceMediaStatusCache(
-      JSON.stringify({ version: 1, entries: { photo: { checkedAt: 20, status: 'on-server', mediaId: 'media-1' } } })
-    );
-
-    expect(getCachedDeviceMediaStatus(cache, 'photo', 10)?.mediaId).toBe('media-1');
-    expect(getCachedDeviceMediaStatus(cache, 'photo', 21)).toBeUndefined();
   });
 });

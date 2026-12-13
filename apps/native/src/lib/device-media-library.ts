@@ -8,11 +8,10 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { getFileExtension as getSharedFileExtension, RAW_IMAGE_EXTENSIONS } from '@repo/shared/common';
 import { Platform } from 'react-native';
-import { getAppDocumentFile, writeAppDocumentText } from './document-store';
+import { readDeviceMediaHashes, supportsDeviceMediaStore, writeDeviceMediaHashes } from './device-media-store';
 
 export const DEVICE_MEDIA_HASH_CHUNK_SIZE = 1024 * 1024;
 
-const HASH_CACHE_FILENAME = 'device-media-hash-cache-v1.json';
 const ASSET_NORMALIZATION_CONCURRENCY = 12;
 type DeviceMediaLibrary = typeof import('expo-media-library/legacy');
 
@@ -71,12 +70,7 @@ export type DeviceMediaAsset = DeviceMediaBase & {
 };
 
 export type DeviceMediaComponentRole =
-  | 'main'
-  | 'live-photo-video'
-  | 'paired-video'
-  | 'xmp'
-  | 'raw'
-  | 'unknown-companion';
+  'main' | 'live-photo-video' | 'paired-video' | 'xmp' | 'raw' | 'unknown-companion';
 
 export type DeviceMediaComponent = Omit<DeviceMediaAsset, 'pairedAsset'> & {
   role: DeviceMediaComponentRole;
@@ -154,27 +148,7 @@ export type DeviceMediaItemHashResult = {
   componentResults: DeviceMediaComponentHashResult[];
 };
 
-export type DeviceMediaHashCacheEntry = {
-  assetIdentity: string;
-  uri: string | null;
-  size: number | null;
-  modificationTime: number | null;
-  sha256: string;
-};
-
-export type DeviceMediaHashCache = {
-  version: 1;
-  entries: Record<string, DeviceMediaHashCacheEntry>;
-};
-
-const emptyHashCache = (): DeviceMediaHashCache => ({
-  version: 1,
-  entries: {},
-});
-
-function isSupportedDevicePlatform(): boolean {
-  return !Platform.isTV && (Platform.OS === 'ios' || Platform.OS === 'android');
-}
+const isSupportedDevicePlatform = supportsDeviceMediaStore;
 
 function getDevicePlatform(): DeviceMediaPlatform {
   if (Platform.OS === 'ios') return 'ios';
@@ -445,7 +419,10 @@ function companionRole(candidate: DeviceMediaAsset): DeviceMediaComponentRole {
   return 'unknown-companion';
 }
 
-function toComponent({ pairedAsset: _pairedAsset, ...asset }: DeviceMediaAsset, role: DeviceMediaComponentRole): DeviceMediaComponent {
+function toComponent(
+  { pairedAsset: _pairedAsset, ...asset }: DeviceMediaAsset,
+  role: DeviceMediaComponentRole
+): DeviceMediaComponent {
   return {
     ...asset,
     sourceAlbums: [...asset.sourceAlbums],
@@ -560,108 +537,9 @@ export function appendDeviceMediaItems(current: DeviceMediaItem[], next: DeviceM
 }
 
 export function buildDeviceMediaHashCacheKey(
-  asset: Pick<DeviceMediaAsset, 'identity' | 'uri' | 'size' | 'modificationTime'>
+  asset: Pick<DeviceMediaAsset, 'platformAssetId' | 'size' | 'modificationTime'>
 ): string {
-  return JSON.stringify([asset.identity, asset.uri ?? null, asset.size ?? null, asset.modificationTime ?? null]);
-}
-
-export function parseDeviceMediaHashCache(raw: string): DeviceMediaHashCache {
-  try {
-    const parsed = JSON.parse(raw) as {
-      version?: unknown;
-      entries?: unknown;
-    };
-    if (parsed.version !== 1 || !parsed.entries || typeof parsed.entries !== 'object') {
-      return emptyHashCache();
-    }
-
-    const entries: Record<string, DeviceMediaHashCacheEntry> = {};
-    for (const [key, value] of Object.entries(parsed.entries)) {
-      if (!value || typeof value !== 'object') continue;
-      const candidate = value as Partial<DeviceMediaHashCacheEntry>;
-      if (
-        typeof candidate.assetIdentity !== 'string' ||
-        typeof candidate.sha256 !== 'string' ||
-        !/^[a-f0-9]{64}$/.test(candidate.sha256) ||
-        !(candidate.uri === null || typeof candidate.uri === 'string') ||
-        !(candidate.size === null || typeof candidate.size === 'number') ||
-        !(candidate.modificationTime === null || typeof candidate.modificationTime === 'number')
-      ) {
-        continue;
-      }
-      entries[key] = {
-        assetIdentity: candidate.assetIdentity,
-        uri: candidate.uri,
-        size: candidate.size,
-        modificationTime: candidate.modificationTime,
-        sha256: candidate.sha256,
-      };
-    }
-    return { version: 1, entries };
-  } catch {
-    return emptyHashCache();
-  }
-}
-
-export function serializeDeviceMediaHashCache(cache: DeviceMediaHashCache): string {
-  return JSON.stringify({
-    version: 1,
-    entries: cache.entries,
-  });
-}
-
-export function getDeviceMediaHashCacheEntry(
-  cache: DeviceMediaHashCache,
-  asset: DeviceMediaAsset
-): DeviceMediaHashCacheEntry | undefined {
-  const key = buildDeviceMediaHashCacheKey(asset);
-  const entry = cache.entries[key];
-  if (!entry) return undefined;
-  if (
-    entry.assetIdentity !== asset.identity ||
-    entry.uri !== (asset.uri ?? null) ||
-    entry.size !== (asset.size ?? null) ||
-    entry.modificationTime !== (asset.modificationTime ?? null)
-  ) {
-    return undefined;
-  }
-  return entry;
-}
-
-export function setDeviceMediaHashCacheEntry(
-  cache: DeviceMediaHashCache,
-  asset: DeviceMediaAsset,
-  sha256Hash: string
-): DeviceMediaHashCache {
-  const key = buildDeviceMediaHashCacheKey(asset);
-  return {
-    version: 1,
-    entries: {
-      ...cache.entries,
-      [key]: {
-        assetIdentity: asset.identity,
-        uri: asset.uri ?? null,
-        size: asset.size ?? null,
-        modificationTime: asset.modificationTime ?? null,
-        sha256: sha256Hash,
-      },
-    },
-  };
-}
-
-export async function loadDeviceMediaHashCache(): Promise<DeviceMediaHashCache> {
-  if (!isSupportedDevicePlatform()) return emptyHashCache();
-  try {
-    const { file } = getAppDocumentFile(HASH_CACHE_FILENAME);
-    if (!file.exists) return emptyHashCache();
-    return parseDeviceMediaHashCache(await file.text());
-  } catch {
-    return emptyHashCache();
-  }
-}
-
-export function saveDeviceMediaHashCache(cache: DeviceMediaHashCache): boolean {
-  return isSupportedDevicePlatform() && writeAppDocumentText(HASH_CACHE_FILENAME, serializeDeviceMediaHashCache(cache));
+  return JSON.stringify([asset.platformAssetId, asset.size, asset.modificationTime]);
 }
 
 function isLocalUri(uri: string): boolean {
@@ -900,41 +778,45 @@ export async function resolveDeviceMediaItemDetails(item: DeviceMediaItem): Prom
   return resolvedItem ? { ...resolvedItem, id: item.id } : item;
 }
 
+export async function resolveDeviceMediaItemVersionDetails(item: DeviceMediaItem): Promise<DeviceMediaItem> {
+  const resolved = await resolveDeviceMediaItemDetails(item);
+  if (resolved !== item) return resolved;
+  const components = resolved.components.map((component) =>
+    component.availability === 'available'
+      ? { ...component, size: inspectLocalFile(component.uri, component.inCloud).size }
+      : component
+  );
+  return { ...resolved, components, size: components.find((component) => component.role === 'main')?.size ?? null };
+}
+
 const hashOutcome = (
   asset: DeviceMediaAsset,
   status: DeviceMediaHashStatus,
-  cache: DeviceMediaHashCache,
   extra: Partial<Pick<DeviceMediaHashResult, 'sha256' | 'size' | 'reason'>> = {}
-) => ({
-  result: { status, cacheKey: buildDeviceMediaHashCacheKey(asset), ...extra },
-  cache,
-});
+): DeviceMediaHashResult => ({ status, cacheKey: buildDeviceMediaHashCacheKey(asset), ...extra });
 
-const cachedHashOutcome = (asset: DeviceMediaAsset, cache: DeviceMediaHashCache, size?: number) => {
-  const cached = getDeviceMediaHashCacheEntry(cache, asset);
-  return cached ? hashOutcome(asset, 'cached', cache, { sha256: cached.sha256, size }) : null;
+const cachedHashOutcome = (asset: DeviceMediaAsset, cache: Map<string, string>, size?: number) => {
+  const cached = cache.get(buildDeviceMediaHashCacheKey(asset));
+  return cached ? hashOutcome(asset, 'cached', { sha256: cached, size }) : null;
 };
 
-async function hashAssetWithCache(
-  asset: DeviceMediaAsset,
-  cache: DeviceMediaHashCache
-): Promise<{ result: DeviceMediaHashResult; cache: DeviceMediaHashCache }> {
+function hashAssetWithCache(asset: DeviceMediaAsset, cache: Map<string, string>): DeviceMediaHashResult {
   let resolvedAsset = asset;
   const uri = asset.uri;
 
-  if (!uri) return hashOutcome(asset, 'unresolvable', cache, { reason: 'no-uri' });
+  if (!uri) return hashOutcome(asset, 'unresolvable', { reason: 'no-uri' });
   if (asset.availability === 'unavailable') {
-    return hashOutcome(asset, 'unavailable', cache, { reason: asset.inCloud ? 'in-cloud' : 'missing-local-file' });
+    return hashOutcome(asset, 'unavailable', { reason: asset.inCloud ? 'in-cloud' : 'missing-local-file' });
   }
   if (asset.availability === 'unresolvable') {
-    return hashOutcome(asset, 'unresolvable', cache, { reason: 'file-info' });
+    return hashOutcome(asset, 'unresolvable', { reason: 'file-info' });
   }
 
   let file: File;
   try {
     file = new File(uri);
   } catch {
-    return hashOutcome(asset, 'unresolvable', cache, { reason: 'no-uri' });
+    return hashOutcome(asset, 'unresolvable', { reason: 'no-uri' });
   }
 
   let fileSize: number | null = resolvedAsset.size;
@@ -942,19 +824,19 @@ async function hashAssetWithCache(
   const hash = sha256.create();
 
   try {
-    if (!file.exists) return hashOutcome(resolvedAsset, 'unavailable', cache, { reason: 'missing-local-file' });
+    if (!file.exists) return hashOutcome(resolvedAsset, 'unavailable', { reason: 'missing-local-file' });
 
     let info;
     try {
       info = file.info();
     } catch {
-      return hashOutcome(resolvedAsset, 'unresolvable', cache, { reason: 'file-info' });
+      return hashOutcome(resolvedAsset, 'unresolvable', { reason: 'file-info' });
     }
-    if (!info.exists) return hashOutcome(resolvedAsset, 'unavailable', cache, { reason: 'missing-local-file' });
+    if (!info.exists) return hashOutcome(resolvedAsset, 'unavailable', { reason: 'missing-local-file' });
     if (typeof info.size === 'number' && info.size >= 0) {
       fileSize = info.size;
     } else if (fileSize === null) {
-      return hashOutcome(resolvedAsset, 'unresolvable', cache, { reason: 'file-info' });
+      return hashOutcome(resolvedAsset, 'unresolvable', { reason: 'file-info' });
     }
 
     resolvedAsset = { ...resolvedAsset, size: fileSize };
@@ -966,7 +848,7 @@ async function hashAssetWithCache(
       fileSize = handle.size;
       resolvedAsset = { ...resolvedAsset, size: fileSize };
     }
-    if (fileSize === null) return hashOutcome(resolvedAsset, 'unresolvable', cache, { reason: 'file-info' });
+    if (fileSize === null) return hashOutcome(resolvedAsset, 'unresolvable', { reason: 'file-info' });
 
     const postOpenCached = cachedHashOutcome(resolvedAsset, cache, fileSize);
     if (postOpenCached) return postOpenCached;
@@ -983,10 +865,9 @@ async function hashAssetWithCache(
     }
 
     const sha256Hash = bytesToHex(hash.digest());
-    const finalCache = setDeviceMediaHashCacheEntry(cache, resolvedAsset, sha256Hash);
-    return hashOutcome(resolvedAsset, 'hashed', finalCache, { sha256: sha256Hash, size: fileSize });
+    return hashOutcome(resolvedAsset, 'hashed', { sha256: sha256Hash, size: fileSize });
   } catch {
-    return hashOutcome(resolvedAsset, 'unresolvable', cache, { reason: 'read-error' });
+    return hashOutcome(resolvedAsset, 'unresolvable', { reason: 'read-error' });
   } finally {
     if (handle) {
       try {
@@ -1004,47 +885,48 @@ async function hashAssetWithCache(
 }
 
 export async function hashDeviceMediaItems(items: DeviceMediaItem[]): Promise<DeviceMediaItemHashResult[]> {
-  let cache = await loadDeviceMediaHashCache();
-  let cacheChanged = false;
   const results: DeviceMediaItemHashResult[] = [];
-
+  const resolvedItems: DeviceMediaItem[] = [];
   for (const item of items) {
-    const resolvedItem = await resolveDeviceMediaItemDetails(item);
+    resolvedItems.push(await resolveDeviceMediaItemDetails(item));
+  }
+  const cache = await readDeviceMediaHashes(
+    resolvedItems.flatMap((item) => item.components.map((component) => component.platformAssetId))
+  );
+  const changed: Parameters<typeof writeDeviceMediaHashes>[0] = [];
+  for (const resolvedItem of resolvedItems) {
     const componentResults: DeviceMediaComponentHashResult[] = [];
-    for (const component of resolvedItem.components) {
-      const hashed = await hashAssetWithCache(component, cache);
-      if (hashed.cache !== cache) {
-        cacheChanged = true;
-        cache = hashed.cache;
+    const components = resolvedItem.components.map((component) => {
+      const result = hashAssetWithCache(component, cache);
+      if (result.status === 'hashed' && result.sha256) {
+        cache.set(result.cacheKey, result.sha256);
+        changed.push({ key: result.cacheKey, assetId: component.platformAssetId, sha256: result.sha256 });
       }
       componentResults.push({
         componentId: component.identity,
         role: component.role,
-        result: hashed.result,
+        result,
       });
-    }
-
-    const componentAssets = resolvedItem.components.map((component) => ({
-      ...component,
-      pairedAsset: undefined,
-    }));
+      return result.size === undefined ? component : { ...component, size: result.size };
+    });
     results.push({
       itemId: resolvedItem.id,
-      item: resolvedItem,
+      item: {
+        ...resolvedItem,
+        components,
+        size: components.find((component) => component.role === 'main')?.size ?? null,
+      },
       complete:
         componentResults.length > 0 &&
         componentResults.every(
           (componentResult) => componentResult.result.status === 'hashed' || componentResult.result.status === 'cached'
         ),
-      availability: worstAvailability(componentAssets),
+      availability: worstAvailability(components),
       componentResults,
     });
   }
 
-  if (cacheChanged) {
-    saveDeviceMediaHashCache(cache);
-  }
-
+  await writeDeviceMediaHashes(changed);
   return results;
 }
 

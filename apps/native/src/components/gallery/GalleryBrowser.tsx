@@ -856,8 +856,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     openModal(
       <DeviceMediaUploadDestinationModal
         onSelect={(target) => {
-          startDeviceMediaUploads(selected, target);
-          setSelectedItemMap({});
+          if (startDeviceMediaUploads(selected, target)) setSelectedItemMap({});
         }}
       />
     );

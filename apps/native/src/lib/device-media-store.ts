@@ -1,0 +1,206 @@
+import type { DeviceMediaResolvedStatus } from '@repo/shared/common';
+import type { SQLiteDatabase } from 'expo-sqlite';
+import { Platform } from 'react-native';
+import { openDeviceMediaDatabase } from './device-media-sqlite';
+import { getAppDocumentFile } from './document-store';
+
+export const supportsDeviceMediaStore = () => !Platform.isTV && (Platform.OS === 'android' || Platform.OS === 'ios');
+
+let opening: Promise<SQLiteDatabase> | undefined;
+
+async function openStore() {
+  const db = await openDeviceMediaDatabase();
+  try {
+    await db.execAsync(`
+      PRAGMA busy_timeout = 5000;
+      PRAGMA journal_mode = WAL;
+      CREATE TABLE IF NOT EXISTS hashes (
+        key TEXT PRIMARY KEY NOT NULL, assetId TEXT NOT NULL, sha256 TEXT NOT NULL, writtenAt INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS hashes_asset ON hashes (assetId);
+      CREATE TABLE IF NOT EXISTS statuses (
+        serverId TEXT NOT NULL, accountId TEXT NOT NULL, assetId TEXT NOT NULL,
+        version TEXT NOT NULL, modificationTime REAL, status TEXT NOT NULL, mediaId TEXT, receiptId TEXT,
+        placedAlbumIds TEXT NOT NULL, placementMappingIds TEXT NOT NULL, lastVerifiedAt INTEGER NOT NULL,
+        PRIMARY KEY (serverId, accountId, assetId)
+      ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS upload_queue (id TEXT PRIMARY KEY NOT NULL, item TEXT NOT NULL);
+    `);
+    for (const filename of [
+      'device-media-hash-cache-v1.json',
+      'device-media-status-cache-v1.json',
+      'device-media-upload-queue-v1.json',
+    ]) {
+      try {
+        const { file } = getAppDocumentFile(filename);
+        if (file.exists) file.delete();
+      } catch (error) {
+        console.warn(`Failed to remove obsolete ${filename}`, error);
+      }
+    }
+    return db;
+  } catch (error) {
+    await db.closeAsync();
+    throw error;
+  }
+}
+
+const getStore = () => {
+  if (!supportsDeviceMediaStore()) return null;
+  return (opening ??= openStore().catch((error) => {
+    opening = undefined;
+    throw error;
+  }));
+};
+
+type HashRow = { key: string; assetId: string; sha256: string };
+
+export async function readDeviceMediaHashes(assetIds: string[]) {
+  const db = assetIds.length ? await getStore() : null;
+  const rows = db
+    ? await db.getAllAsync<HashRow>(
+        'SELECT key, sha256 FROM hashes WHERE assetId IN (SELECT value FROM json_each(?))',
+        JSON.stringify(assetIds)
+      )
+    : [];
+  return new Map(rows.map(({ key, sha256 }) => [key, sha256]));
+}
+
+export async function writeDeviceMediaHashes(rows: HashRow[]) {
+  const db = rows.length ? await getStore() : null;
+  await db?.runAsync(
+    `
+    INSERT OR IGNORE INTO hashes (key, assetId, sha256, writtenAt)
+    SELECT value->>'key', value->>'assetId', value->>'sha256', ? FROM json_each(?)
+  `,
+    Date.now(),
+    JSON.stringify(rows)
+  );
+}
+
+export type DeviceMediaStatusRow = {
+  assetId: string;
+  version: string;
+  modificationTime: number | null;
+  status: DeviceMediaResolvedStatus;
+  mediaId?: string | null;
+  receiptId?: string | null;
+  placedAlbumIds: string[];
+  placementMappingIds: string[];
+  lastVerifiedAt: number;
+};
+
+export async function readDeviceMediaStatuses(serverId: string, accountId: string, assetIds: string[]) {
+  const db = assetIds.length ? await getStore() : null;
+  const rows = await db?.getAllAsync<
+    Omit<DeviceMediaStatusRow, 'placedAlbumIds' | 'placementMappingIds'> & {
+      placedAlbumIds: string;
+      placementMappingIds: string;
+    }
+  >(
+    `
+    SELECT assetId, version, modificationTime, status, mediaId, receiptId, placedAlbumIds, placementMappingIds, lastVerifiedAt
+    FROM statuses WHERE serverId = ? AND accountId = ? AND assetId IN (SELECT value FROM json_each(?))
+  `,
+    serverId,
+    accountId,
+    JSON.stringify(assetIds)
+  );
+  return new Map(
+    rows?.map((row) => [
+      row.assetId,
+      {
+        ...row,
+        placedAlbumIds: JSON.parse(row.placedAlbumIds) as string[],
+        placementMappingIds: JSON.parse(row.placementMappingIds) as string[],
+      },
+    ])
+  );
+}
+
+export async function writeDeviceMediaStatuses(serverId: string, accountId: string, rows: DeviceMediaStatusRow[]) {
+  const db = rows.length ? await getStore() : null;
+  await db?.runAsync(
+    `
+    INSERT INTO statuses (serverId, accountId, assetId, version, modificationTime, status, mediaId, receiptId,
+                          placedAlbumIds, placementMappingIds, lastVerifiedAt)
+    SELECT ?, ?, value->>'assetId', value->>'version', value->>'modificationTime', value->>'status',
+           value->>'mediaId', value->>'receiptId', value->'placedAlbumIds', value->'placementMappingIds',
+           value->>'lastVerifiedAt'
+    FROM json_each(?) WHERE true
+    ON CONFLICT (serverId, accountId, assetId) DO UPDATE SET
+      version = excluded.version, modificationTime = excluded.modificationTime, status = excluded.status,
+      mediaId = excluded.mediaId,
+      receiptId = CASE WHEN excluded.status = 'on-server' AND statuses.version = excluded.version
+          AND statuses.mediaId = excluded.mediaId THEN coalesce(excluded.receiptId, statuses.receiptId)
+        ELSE excluded.receiptId END,
+      lastVerifiedAt = excluded.lastVerifiedAt,
+      placedAlbumIds = CASE
+        WHEN excluded.status = 'on-server' AND statuses.version = excluded.version
+          AND statuses.mediaId = excluded.mediaId THEN (
+            SELECT json_group_array(value) FROM (
+              SELECT value FROM json_each(statuses.placedAlbumIds)
+              UNION SELECT value FROM json_each(excluded.placedAlbumIds)
+            )
+          )
+        ELSE excluded.placedAlbumIds
+      END,
+      placementMappingIds = CASE
+        WHEN statuses.version = excluded.version THEN (
+          SELECT json_group_array(value) FROM (
+            SELECT value FROM json_each(statuses.placementMappingIds)
+            UNION SELECT value FROM json_each(excluded.placementMappingIds)
+          )
+        )
+        ELSE excluded.placementMappingIds
+      END
+    WHERE excluded.lastVerifiedAt >= statuses.lastVerifiedAt
+  `,
+    serverId,
+    accountId,
+    JSON.stringify(rows)
+  );
+}
+
+export async function pruneDeviceMediaLedger(assetIds: string[], scanStartedAt: number) {
+  const db = await getStore();
+  if (!db) return;
+  const ids = JSON.stringify(assetIds);
+  await db.runAsync(
+    'DELETE FROM hashes WHERE writtenAt < ? AND assetId NOT IN (SELECT value FROM json_each(?))',
+    scanStartedAt,
+    ids
+  );
+  await db.runAsync(
+    'DELETE FROM statuses WHERE lastVerifiedAt < ? AND assetId NOT IN (SELECT value FROM json_each(?))',
+    scanStartedAt,
+    ids
+  );
+}
+
+export async function readDeviceMediaUploadQueue<T>() {
+  const db = await getStore();
+  const rows = await db?.getAllAsync<{ item: string }>('SELECT item FROM upload_queue ORDER BY rowid');
+  return rows?.map(({ item }) => JSON.parse(item) as T) ?? [];
+}
+
+export async function writeDeviceMediaUploadQueue<T extends { id: string; progress: number }>(
+  changed: T[],
+  removed: string[]
+) {
+  const db = changed.length || removed.length ? await getStore() : null;
+  if (!db) return;
+  if (changed.length) {
+    await db.runAsync(
+      `
+      INSERT INTO upload_queue (id, item)
+      SELECT value->>'id', value FROM json_each(?) WHERE true
+      ON CONFLICT (id) DO UPDATE SET item = excluded.item
+    `,
+      JSON.stringify(changed, (key, value: unknown) => (key === 'progress' ? undefined : value))
+    );
+  }
+  if (removed.length) {
+    await db.runAsync('DELETE FROM upload_queue WHERE id IN (SELECT value FROM json_each(?))', JSON.stringify(removed));
+  }
+}
