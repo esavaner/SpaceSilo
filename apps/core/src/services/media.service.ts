@@ -745,47 +745,34 @@ export class MediaService {
     capturedAt: Date;
     files: DeviceMediaManifestFileInput[];
   }): Promise<PreparedDeviceMediaManifest> {
-    const prepared = [];
-    for (const component of input.files) {
-      const assets = isSupportedMedia(component.originalName)
-        ? await this.prepareDisplayableAssets(component.filePath, component.filePath, {
-            groupId: input.groupId,
-            hash: component.hash,
-            capturedAtHint: component.role === 'main' ? input.capturedAt : undefined,
-            fallbackCapturedAt: input.capturedAt,
-          })
-        : null;
-      prepared.push({
-        ...component,
-        storedPath: getStoredMediaPath(component.filePath),
-        assets,
-      });
-    }
-
-    const main =
-      prepared.find((component) => component.role === 'main' && component.assets?.thumbnailPath) ??
-      prepared.find((component) => component.role === 'main') ??
-      prepared.find((component) => component.assets !== null) ??
-      prepared[0];
+    const main = input.files.find((component) => component.role === 'main');
     if (!main) {
-      throw new Error('Device media manifest must contain a file.');
+      throw new Error('Device media manifest must contain a main file.');
     }
-    const capturedAt = main.assets?.resolvedCapturedAt ?? input.capturedAt;
+    const storedPath = getStoredMediaPath(main.filePath);
+    const assets = isSupportedMedia(main.originalName)
+      ? await this.prepareDisplayableAssets(main.filePath, main.filePath, {
+          groupId: input.groupId,
+          hash: main.hash,
+          capturedAtHint: input.capturedAt,
+          fallbackCapturedAt: input.capturedAt,
+        })
+      : null;
     return {
-      path: main.storedPath,
+      path: storedPath,
       hash: main.hash,
-      stemKey: getStemKeyForStoredPath(main.storedPath, input.groupId),
-      thumbnailPath: main.assets?.thumbnailPath ?? null,
-      capturedAt,
-      metadata: withAssetMetadata(null, main.assets?.capturedAt ?? input.capturedAt, main.assets?.metadata),
-      files: prepared.map((component) => ({
+      stemKey: getStemKeyForStoredPath(storedPath, input.groupId),
+      thumbnailPath: assets?.thumbnailPath ?? null,
+      capturedAt: assets?.resolvedCapturedAt ?? input.capturedAt,
+      metadata: withAssetMetadata(null, assets?.capturedAt ?? input.capturedAt, assets?.metadata),
+      files: input.files.map((component) => ({
         originalName: component.originalName,
-        path: component.storedPath,
+        path: getStoredMediaPath(component.filePath),
         hash: component.hash,
         size: component.size,
         modifiedAt: component.modifiedAt,
         available: true,
-        displayable: component.assets !== null,
+        displayable: component === main ? assets !== null : isSupportedMedia(component.originalName),
         role: component.role,
       })),
     };

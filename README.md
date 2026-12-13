@@ -147,6 +147,8 @@ The production compose file uses the three path variables from `.env` as host bi
 - `STORAGE_PATH`: host folder mounted into the container at `/data/storage`
 - `APPDATA_PATH`: host folder mounted into the container at `/data/appdata`
 
+Core owns device-media staging under `APPDATA_PATH/device-media-uploads`. It removes expired unfinished uploads and orphaned staging directories at startup and hourly. Committed media and backup receipts are not removed by this cleanup.
+
 The backend reads the in-container `/data/...` paths, not the original host path strings directly. On Windows, set these to absolute Windows paths like `C:\data\spacesilo\files`; on Linux, use absolute POSIX paths like `/srv/spacesilo/files`.
 
 ### 3. Build and start the production stack

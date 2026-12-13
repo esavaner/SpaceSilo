@@ -1,4 +1,4 @@
-import sharp, { type Metadata } from 'sharp';
+import sharp, { type Metadata, type Sharp } from 'sharp';
 import exifr from 'exifr';
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -400,25 +400,21 @@ async function createVideoFrame(sourcePath: string, targetPath: string, scale: s
   );
 }
 
-async function createStillThumbnail(source: Buffer | string, targetPath: string) {
-  await sharp(source)
-    .rotate()
-    .resize({ height: THUMBNAIL_HEIGHT })
-    .jpeg({ quality: THUMBNAIL_JPEG_QUALITY })
-    .toFile(targetPath);
+async function createStillThumbnail(image: Sharp, targetPath: string) {
+  await image.resize({ height: THUMBNAIL_HEIGHT }).jpeg({ quality: THUMBNAIL_JPEG_QUALITY }).toFile(targetPath);
+}
+
+function needsPreview(mediaPath: string, width: number, height: number) {
+  return (
+    requiresImageDerivative(mediaPath) || !width || !height || width > PREVIEW_MAX_WIDTH || height > PREVIEW_MAX_HEIGHT
+  );
 }
 
 async function createPreview(mediaPath: string, source: Buffer | string, targetPath: string) {
   const image = sharp(source).rotate();
   const { width, height } = getNormalizedDimensions(await image.metadata());
 
-  if (
-    !requiresImageDerivative(mediaPath) &&
-    width &&
-    height &&
-    width <= PREVIEW_MAX_WIDTH &&
-    height <= PREVIEW_MAX_HEIGHT
-  ) {
+  if (!needsPreview(mediaPath, width, height)) {
     await fs.promises.rm(targetPath, { force: true });
     return false;
   }
@@ -467,10 +463,36 @@ export async function prepareMediaDerivatives(input: {
   }
 
   return await withStillImageSource(mediaPath, source, async (resolvedSource) => {
-    await createStillThumbnail(resolvedSource, thumbnailPath);
-    const preparedPreviewPath = previewPath ? await ensurePreviewFile(mediaPath, previewPath, resolvedSource) : null;
+    const image = sharp(resolvedSource).rotate();
+    const existingPreview = previewPath && (await fileExists(previewPath)) ? previewPath : null;
+    if (!previewPath || existingPreview) {
+      await createStillThumbnail(image, thumbnailPath);
+      return { thumbnailPath, previewPath: existingPreview };
+    }
 
-    return { thumbnailPath, previewPath: preparedPreviewPath };
+    const { width, height } = getNormalizedDimensions(await image.metadata());
+    if (!needsPreview(mediaPath, width, height)) {
+      await createStillThumbnail(image, thumbnailPath);
+      return { thumbnailPath, previewPath: null };
+    }
+    if (!width || !height) throw new Error(`Missing image dimensions for ${path.basename(mediaPath)}.`);
+
+    // Decode the original once at the largest resolution either output needs.
+    const previewScale = Math.min(PREVIEW_MAX_WIDTH / width, PREVIEW_MAX_HEIGHT / height);
+    const scale = Math.min(1, Math.max(previewScale, THUMBNAIL_HEIGHT / height));
+    const { data, info } = await image
+      .resize({ width: Math.max(1, Math.round(width * scale)), withoutEnlargement: true })
+      .toColourspace('srgb')
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const decoded = () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+    await createStillThumbnail(decoded(), thumbnailPath);
+    await fs.promises.mkdir(path.dirname(previewPath), { recursive: true });
+    await decoded()
+      .resize({ width: PREVIEW_MAX_WIDTH, height: PREVIEW_MAX_HEIGHT, fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: PREVIEW_JPEG_QUALITY, progressive: true })
+      .toFile(previewPath);
+    return { thumbnailPath, previewPath };
   });
 }
 

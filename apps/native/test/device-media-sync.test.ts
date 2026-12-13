@@ -255,7 +255,7 @@ describe('device media sync run results', () => {
       placement: 'not-requested',
       mediaId: 'media-a',
     } as const;
-    expect(verifyDeviceMediaSyncPlacement(upload, ['media-b'], true).placement).toBe('not-in-target-album');
-    expect(verifyDeviceMediaSyncPlacement(upload, ['media-a'], true).placement).toBe('not-requested');
+    expect(verifyDeviceMediaSyncPlacement(upload, new Set(['media-b']), true).placement).toBe('not-in-target-album');
+    expect(verifyDeviceMediaSyncPlacement(upload, new Set(['media-a']), true).placement).toBe('not-requested');
   });
 });

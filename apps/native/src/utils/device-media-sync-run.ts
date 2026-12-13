@@ -44,12 +44,10 @@ export const recordDeviceMediaSyncScope = (
 
 export const verifyDeviceMediaSyncPlacement = (
   item: DeviceMediaSyncBatchItem & { mediaId?: string },
-  targetPhotoIds: readonly string[] | undefined,
+  targetPhotoIds: ReadonlySet<string>,
   alreadyAcknowledged: boolean
 ) =>
-  alreadyAcknowledged &&
-  item.placement === 'not-requested' &&
-  (!item.mediaId || !targetPhotoIds?.includes(item.mediaId))
+  alreadyAcknowledged && item.placement === 'not-requested' && (!item.mediaId || !targetPhotoIds.has(item.mediaId))
     ? { ...item, placement: 'not-in-target-album' as const }
     : item;
 

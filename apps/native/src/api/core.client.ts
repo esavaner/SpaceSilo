@@ -15,6 +15,8 @@ import {
   type AlbumBulkActionResponse,
   type AlbumResponse,
   type AlbumSearchResponse,
+  type SyncAlbumMembershipRequest,
+  type SyncAlbumMembershipResponse,
   type AuthResponse,
   type BackupResponse,
   type ChangePasswordRequest,
@@ -584,6 +586,11 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   public readonly album = {
     create: (dto: CreateAlbumRequest) => this.post<CreateAlbumRequest, AlbumResponse>(endpoints.album, dto),
     findAll: (dto?: FindAlbumsRequest) => this.get<AlbumResponse[]>(buildQuery(endpoints.album, { ...(dto ?? {}) })),
+    syncMembership: (id: string, dto: SyncAlbumMembershipRequest) =>
+      this.post<SyncAlbumMembershipRequest, SyncAlbumMembershipResponse>(
+        `${endpoints.album}/${encodeURIComponent(id)}/sync-membership`,
+        dto
+      ),
     search: (query: string, groupId?: string) =>
       this.get<AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query, groupId })),
     findOne: (id: string) => this.get<AlbumResponse>(`${endpoints.album}/${id}`),

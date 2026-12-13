@@ -107,7 +107,11 @@ export class DeviceMediaService {
     private readonly groupAccess: GroupAccessService
   ) {}
 
-  private async verifyCandidate(media: CandidateMedia, manifest: Manifest): Promise<CandidateVerification> {
+  private async verifyCandidate(
+    media: CandidateMedia,
+    manifest: Manifest,
+    strict = false
+  ): Promise<CandidateVerification> {
     const availableFiles = media.files.filter((file) => file.available);
     const matchedFiles = new Set<string>();
     let verifiedComponents = 0;
@@ -126,7 +130,7 @@ export class DeviceMediaService {
       try {
         const filePath = resolveStoredMediaPath(media.groupId, file.path);
         const stat = await fs.promises.stat(filePath);
-        if (!stat.isFile() || stat.size !== file.size || (await hashFile(filePath)) !== component.sha256) {
+        if (!stat.isFile() || stat.size !== file.size || (strict && (await hashFile(filePath)) !== component.sha256)) {
           uncertain = true;
           continue;
         }
@@ -484,7 +488,7 @@ export class DeviceMediaService {
       const verifications = await Promise.all(
         media
           .filter((candidate) => candidate.ownerId === receipt.userId)
-          .map((candidate) => this.verifyCandidate(candidate, manifest))
+          .map((candidate) => this.verifyCandidate(candidate, manifest, true))
       );
       const matches = verifications.filter((verification) => verification.complete);
       if (matches.length !== 1) {

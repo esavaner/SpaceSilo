@@ -8,6 +8,7 @@ import {
   FindAlbumsRequest,
   RemovePhotosFromAlbumRequest,
   SearchAlbumsRequest,
+  SyncAlbumMembershipRequest,
   type TokenPayload,
   UpdateAlbumRequest,
 } from '@repo/shared/server';
@@ -25,6 +26,11 @@ export class AlbumController {
   @Post(':id/photos')
   addPhotos(@Param('id') id: string, @Body() dto: AddPhotosToAlbumRequest, @User() user: TokenPayload) {
     return this.albumService.addPhotos(id, dto, user);
+  }
+
+  @Post(':id/sync-membership')
+  syncMembership(@Param('id') id: string, @Body() dto: SyncAlbumMembershipRequest, @User() user: TokenPayload) {
+    return this.albumService.syncMembership(id, dto.photoIds, user);
   }
 
   @Delete(':id/photos')

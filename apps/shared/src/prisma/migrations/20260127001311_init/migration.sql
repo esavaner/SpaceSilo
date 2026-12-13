@@ -326,6 +326,12 @@ CREATE UNIQUE INDEX "DeviceMediaUploadSession_userId_clientUploadId_key" ON "Dev
 CREATE INDEX "DeviceMediaUploadSession_userId_status_updatedAt_idx" ON "DeviceMediaUploadSession"("userId", "status", "updatedAt");
 
 -- CreateIndex
+CREATE INDEX "DeviceMediaUploadSession_resume_idx" ON "DeviceMediaUploadSession"("userId", "installationId", "sourceId", "assetId", "manifestKey", "status");
+
+-- CreateIndex
+CREATE INDEX "DeviceMediaUploadSession_status_expiresAt_idx" ON "DeviceMediaUploadSession"("status", "expiresAt");
+
+-- CreateIndex
 CREATE UNIQUE INDEX "DeviceMediaUploadComponent_sessionId_position_key" ON "DeviceMediaUploadComponent"("sessionId", "position");
 
 -- CreateIndex

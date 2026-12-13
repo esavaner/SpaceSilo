@@ -248,6 +248,8 @@ model DeviceMediaUploadSession {
 
   @@unique([userId, clientUploadId])
   @@index([userId, status, updatedAt])
+  @@index([userId, installationId, sourceId, assetId, manifestKey, status], map: "DeviceMediaUploadSession_resume_idx")
+  @@index([status, expiresAt])
 }
 
 model DeviceMediaUploadComponent {

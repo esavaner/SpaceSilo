@@ -1,6 +1,6 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
+import { DEVICE_MEDIA_CHECK_BATCH_MAX, DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { ClientStatus } from '@/api/_client';
@@ -54,6 +54,33 @@ import { useServerContext } from '@/providers/ServerProvider';
 const PROFILE_FILENAME = 'device-media-sync-profile-v1.json';
 const RUNTIME_FILENAME = 'device-media-sync-runtime-v1.json';
 const BACKGROUND_TASK = 'spacesilo-device-media-sync';
+
+async function verifySyncAlbumPlacement<T extends DeviceMediaSyncBatchItem & { mediaId?: string }>(
+  client: CoreApiClient,
+  albumId: string,
+  batch: T[],
+  alreadyAcknowledged: (item: T) => boolean
+) {
+  const ids = [
+    ...new Set(
+      batch.flatMap((item) =>
+        item.mediaId && item.placement === 'not-requested' && alreadyAcknowledged(item) ? [item.mediaId] : []
+      )
+    ),
+  ];
+  const placed = new Set<string>();
+  for (let offset = 0; offset < ids.length; offset += DEVICE_MEDIA_CHECK_BATCH_MAX) {
+    const membership = await client.album.syncMembership(albumId, {
+      photoIds: ids.slice(offset, offset + DEVICE_MEDIA_CHECK_BATCH_MAX),
+    });
+    if (!membership.available) {
+      placed.clear();
+      break;
+    }
+    for (const id of membership.photoIds) placed.add(id);
+  }
+  return batch.map((item) => verifyDeviceMediaSyncPlacement(item, placed, alreadyAcknowledged(item)));
+}
 
 const loadBackgroundTask = (): typeof import('expo-background-task') => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -289,8 +316,7 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
 
   const installationId = await getDeviceMediaInstallationId();
   let summary = runtime.summary;
-  const targetAlbums = await client.album.findAll({ groupId: personalGroupId });
-  const sourceAlbums = await listDeviceMediaAlbums();
+  const sourceAlbums = profile.mappings.length ? await listDeviceMediaAlbums() : null;
   const scopes = getDeviceMediaSyncScopes(profile.mappings);
 
   for (let index = runtime.mappingIndex; index < scopes.length; index += 1) {
@@ -325,9 +351,12 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
       await clearDeviceMediaSyncProgressNotification();
       return true;
     }
-    const targetAlbum = mapping ? targetAlbums.find((album) => album.id === mapping.targetAlbumId) : undefined;
-    if (mapping && (!sourceAlbums.albums.some((album) => album.id === mapping.sourceAlbumId) || !targetAlbum)) {
-      const error = !sourceAlbums.albums.some((album) => album.id === mapping.sourceAlbumId)
+    const hasSource = mapping && sourceAlbums?.albums.some((album) => album.id === mapping.sourceAlbumId);
+    if (
+      mapping &&
+      (!hasSource || !(await client.album.syncMembership(mapping.targetAlbumId, { photoIds: [] })).available)
+    ) {
+      const error = !hasSource
         ? 'errors.deviceMediaSyncSourceUnavailable'
         : 'errors.deviceMediaSyncTargetAlbumUnavailable';
       profile = markMappingAttention(profile, mapping.id, error);
@@ -514,16 +543,11 @@ async function runHeadlessDeviceMediaSync(): Promise<boolean> {
           : []
       )
     );
-    const verifiedBatch =
-      mapping && targetAlbum
-        ? batch.map((item) =>
-            verifyDeviceMediaSyncPlacement(
-              item,
-              targetAlbum.photoIds,
-              mapping.placementSourceIds.includes(item.sourceIdentity)
-            )
-          )
-        : batch;
+    const verifiedBatch = mapping
+      ? await verifySyncAlbumPlacement(client, mapping.targetAlbumId, batch, (item) =>
+          mapping.placementSourceIds.includes(item.sourceIdentity)
+        )
+      : batch;
     const result = summarizeDeviceMediaSyncBatch(verifiedBatch, completeScope);
     summary = accumulateSyncRunSummary(summary, result.summary);
     if (mapping) {
@@ -686,10 +710,13 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             continue;
           }
           const sourceLibrary = mapping ? await listDeviceMediaAlbums() : null;
-          const targetAlbums = await server.client.album.findAll({ groupId: current.personalGroupId });
-          const targetAlbum = mapping ? targetAlbums.find((album) => album.id === mapping.targetAlbumId) : undefined;
-          if (mapping && (!sourceLibrary?.albums.some((album) => album.id === mapping.sourceAlbumId) || !targetAlbum)) {
-            const error = !sourceLibrary?.albums.some((album) => album.id === mapping.sourceAlbumId)
+          const hasSource = mapping && sourceLibrary?.albums.some((album) => album.id === mapping.sourceAlbumId);
+          if (
+            mapping &&
+            (!hasSource ||
+              !(await server.client.album.syncMembership(mapping.targetAlbumId, { photoIds: [] })).available)
+          ) {
+            const error = !hasSource
               ? 'errors.deviceMediaSyncSourceUnavailable'
               : 'errors.deviceMediaSyncTargetAlbumUnavailable';
             syncProfile((value) => markMappingAttention(value, mapping.id, error));
@@ -730,12 +757,14 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             }));
             return false;
           }
-          const verifiedBatch =
-            mapping && targetAlbum
-              ? batch.map((item) =>
-                  verifyDeviceMediaSyncPlacement(item, targetAlbum.photoIds, item.automatic?.requestPlacement === false)
-                )
-              : batch;
+          const verifiedBatch = mapping
+            ? await verifySyncAlbumPlacement(
+                server.client,
+                mapping.targetAlbumId,
+                batch,
+                (item) => item.automatic?.requestPlacement === false
+              )
+            : batch;
           const result = summarizeDeviceMediaSyncBatch(verifiedBatch, completeScope);
           summary = accumulateSyncRunSummary(summary, result.summary);
           if (mapping) {

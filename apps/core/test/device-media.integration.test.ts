@@ -1,13 +1,16 @@
 import { JwtService } from '@nestjs/jwt';
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import fs from 'node:fs';
+import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { coreFixture, importBuilt } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService | undefined;
 let deviceMedia: import('../src/services/device-media.service').DeviceMediaService | undefined;
+let deviceMediaUpload: import('../src/services/device-media-upload.service').DeviceMediaUploadService;
 let tempDir: string | undefined;
 let baseUrl: string;
 let token: string;
@@ -23,6 +26,10 @@ function manifestFor(main: string, pairedVideo?: string) {
     { role: 'main', sha256: hash(main) },
     ...(pairedVideo === undefined ? [] : [{ role: 'paired-video', sha256: hash(pairedVideo) }]),
   ];
+}
+
+function stagingRoot(sessionId: string) {
+  return join(tempDir!, 'appdata', 'device-media-uploads', sessionId);
 }
 
 async function requestCheck(assets: unknown[], installationId = 'device-installation') {
@@ -190,13 +197,22 @@ async function createMedia({
 }
 
 beforeAll(async () => {
-  const fixture = await startCore({ http: true });
+  const fixture = await startCore({
+    http: true,
+    prepare: async (dir) => {
+      await mkdir(join(dir, 'appdata', 'device-media-uploads', 'startup-orphan'), { recursive: true });
+    },
+  });
   const { app } = fixture;
   ({ prisma, tempDir } = fixture);
   const { DeviceMediaService } = await importBuilt<typeof import('../src/services/device-media.service')>(
     'services/device-media.service'
   );
   deviceMedia = app.get(DeviceMediaService);
+  const { DeviceMediaUploadService } = await importBuilt<typeof import('../src/services/device-media-upload.service')>(
+    'services/device-media-upload.service'
+  );
+  deviceMediaUpload = app.get(DeviceMediaUploadService);
 
   const user = await prisma.user.create({
     data: { email: 'device-user@example.test', password: 'irrelevant', role: 'user', name: 'Device User' },
@@ -457,7 +473,7 @@ describe('device media backup checks', () => {
     expect(await ambiguous.json()).toMatchObject({ results: [{ status: 'unknown' }] });
   });
 
-  it('does not trust an old receipt when reused server IDs contain changed bytes', async () => {
+  it('trusts stored hashes for same-size files, but reports truncated and missing files as unknown', async () => {
     const main = 'same length old';
     const replacement = 'same length new';
     expect(Buffer.byteLength(main)).toBe(Buffer.byteLength(replacement));
@@ -470,12 +486,20 @@ describe('device media backup checks', () => {
       manifest: manifestFor(main),
       mediaId: media.id,
     });
-    await writeFile(join(tempDir!, 'storage', personalGroupId, `${media.stemKey}.jpg`), replacement);
-
-    const checked = await requestCheck([{ sourceId: 'camera', assetId: 'changed', components: manifestFor(main) }]);
-    expect(await checked.json()).toMatchObject({
-      results: [{ status: 'unknown', verifiedComponents: 0 }],
+    const storedPath = join(tempDir!, 'storage', personalGroupId, `${media.stemKey}.jpg`);
+    const check = () =>
+      requestCheck([{ sourceId: 'camera', assetId: 'changed', components: manifestFor(main) }], 'changed-device');
+    await writeFile(storedPath, replacement);
+    expect(await (await check()).json()).toMatchObject({
+      results: [{ status: 'on-server', verifiedComponents: 1 }],
     });
+    const started = await startUpload({ id: 'existing-stat-match', filename: 'same-size.jpg', content: main });
+    expect(await started.json()).toMatchObject({ outcome: 'committed', mediaId: media.id });
+
+    await writeFile(storedPath, replacement.slice(1));
+    expect(await (await check()).json()).toMatchObject({ results: [{ status: 'unknown', verifiedComponents: 0 }] });
+    await rm(storedPath);
+    expect(await (await check()).json()).toMatchObject({ results: [{ status: 'unknown', verifiedComponents: 0 }] });
   });
 
   it('reuses one verified physical manifest across duplicate source observations and installations', async () => {
@@ -515,10 +539,12 @@ describe('device media backup checks', () => {
     };
     expect(startedBody.outcome).toBe('upload');
     const firstChunk = main.slice(0, 5);
-    const first = await sendUploadChunk(startedBody.session.id, startedBody.session.components[0].id, 0, firstChunk);
-    expect(await first.json()).toMatchObject({ bytesReceived: firstChunk.length });
-    const retry = await sendUploadChunk(startedBody.session.id, startedBody.session.components[0].id, 0, firstChunk);
-    expect(await retry.json()).toMatchObject({ bytesReceived: firstChunk.length });
+    const componentId = startedBody.session.components[0].id;
+    const first = () => sendUploadChunk(startedBody.session.id, componentId, 0, firstChunk);
+    for (const response of await Promise.all([first(), first()])) {
+      expect(await response.json()).toMatchObject({ bytesReceived: firstChunk.length });
+    }
+    await appendFile(join(stagingRoot(startedBody.session.id), `0-${componentId}`), 'unacked');
     const second = await sendUploadChunk(
       startedBody.session.id,
       startedBody.session.components[0].id,
@@ -563,6 +589,20 @@ describe('device media backup checks', () => {
     expect(await prisma!.album.findUnique({ where: { id: album.id }, select: { media: true } })).toMatchObject({
       media: [{ id: committed.id }],
     });
+    const lookup = (photoIds: string[]) =>
+      fetch(`${baseUrl}/api/gallery/album/${album.id}/sync-membership`, {
+        method: 'POST',
+        headers: { ...jsonHeaders, Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ photoIds }),
+      });
+    expect(await (await lookup([])).json()).toEqual({ available: true, photoIds: [] });
+    expect(await (await lookup([committed.id, 'not-in-album'])).json()).toEqual({
+      available: true,
+      photoIds: [committed.id],
+    });
+    expect((await lookup(Array(101).fill(committed.id))).status).toBe(400);
+    await prisma!.album.update({ where: { id: album.id }, data: { deletedAt: new Date() } });
+    expect(await (await lookup([committed.id])).json()).toEqual({ available: false, photoIds: [] });
 
     const paired = await finishUpload(
       await startUpload({
@@ -648,6 +688,77 @@ describe('device media backup checks', () => {
     expect(replacement.files.map((file) => file.hash).sort()).toEqual(
       [hash('collision new'), hash('new motion')].sort()
     );
+  });
+
+  it.each(['rename', 'skip'] as const)(
+    'does not rehash or look up a verified manifest on %s collision retry',
+    async (conflict) => {
+      const filename = `retry-${conflict}.jpg`;
+      const capturedAt = '2024-06-07T12:00:00.000Z';
+      const original = `original ${conflict}`;
+      const changed = `changed ${conflict}`;
+      const { finalized } = await finishUpload(
+        await startUpload({ id: `retry-original-${conflict}`, filename, capturedAt, content: original }),
+        [original]
+      );
+      expect(await finalized.json()).toMatchObject({ outcome: 'committed' });
+
+      const check = vi.spyOn(deviceMedia!, 'check');
+      const readStream = vi.spyOn(fs, 'createReadStream');
+      syncBuiltinESMExports();
+      onTestFinished(() => {
+        check.mockRestore();
+        readStream.mockRestore();
+        syncBuiltinESMExports();
+      });
+      const staged = await finishUpload(
+        await startUpload({ id: `retry-new-${conflict}`, filename, capturedAt, content: changed }),
+        [changed]
+      );
+      expect(await staged.finalized.json()).toMatchObject({ outcome: 'collision' });
+      const stagingReads = () =>
+        readStream.mock.calls.filter(([file]) => String(file).startsWith(stagingRoot(staged.sessionId)));
+      expect(stagingReads()).toHaveLength(1);
+      check.mockClear();
+      readStream.mockClear();
+      const retried = await finalizeUpload(staged.sessionId, { conflict });
+      expect(await retried.json()).toMatchObject({ outcome: conflict === 'rename' ? 'committed' : 'skipped' });
+      expect(stagingReads()).toHaveLength(0);
+      expect(check).not.toHaveBeenCalled();
+    }
+  );
+
+  it('cleans up expired sessions and orphaned staging while preserving active uploads', async () => {
+    await expect(stat(stagingRoot('startup-orphan'))).rejects.toMatchObject({ code: 'ENOENT' });
+    const open = async (id: string) => {
+      const { session } = await (await startUpload({ id, filename: `${id}.jpg`, content: `${id} bytes` })).json();
+      expect((await sendUploadChunk(session.id, session.components[0].id, 0, id)).status).toBe(201);
+      return session.id as string;
+    };
+    const expired = await open('cleanup-expired');
+    const active = await open('cleanup-active');
+    const orphan = stagingRoot('cleanup-orphan');
+    await mkdir(orphan, { recursive: true });
+    await prisma!.deviceMediaUploadSession.update({ where: { id: expired }, data: { expiresAt: new Date(0) } });
+
+    await deviceMediaUpload.cleanupExpiredUploads();
+
+    expect(await prisma!.deviceMediaUploadSession.findUnique({ where: { id: expired } })).toBeNull();
+    await expect(stat(stagingRoot(expired))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(stat(orphan)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await prisma!.deviceMediaUploadSession.findUnique({ where: { id: active } })).toMatchObject({
+      status: 'open',
+    });
+    expect((await stat(stagingRoot(active))).isDirectory()).toBe(true);
+    const restarted = await startUpload({
+      id: 'cleanup-expired',
+      filename: 'cleanup-expired.jpg',
+      content: 'cleanup-expired bytes',
+    });
+    expect(await restarted.json()).toMatchObject({
+      outcome: 'upload',
+      session: { components: [{ bytesReceived: 0 }] },
+    });
   });
 
   it('requires explicit rebackup after purge and rejects invalid upload identities', async () => {

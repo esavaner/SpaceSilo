@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import {
   DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   DEVICE_MEDIA_UPLOAD_SESSION_HOURS,
@@ -31,6 +31,8 @@ import { AlbumService } from './album.service';
 import { MediaService } from './media.service';
 
 const UPLOAD_STAGING_DIRECTORY = 'device-media-uploads';
+const RESUMABLE_STATUSES = ['open', 'collision', 'expired'];
+const CLEANUP_INTERVAL_MS = 60 * 60 * 1000;
 
 type SessionWithComponents = Prisma.DeviceMediaUploadSessionGetPayload<{
   include: { components: true };
@@ -52,8 +54,10 @@ const committedResponse = (session: SessionWithComponents) => ({
 });
 
 @Injectable()
-export class DeviceMediaUploadService {
+export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(DeviceMediaUploadService.name);
+  private readonly sessionOperations = new Map<string, Promise<void>>();
+  private cleanupTimer?: NodeJS.Timeout;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -64,6 +68,63 @@ export class DeviceMediaUploadService {
     private readonly media: MediaService
   ) {}
 
+  async onApplicationBootstrap() {
+    const cleanup = () =>
+      this.cleanupExpiredUploads().catch((error) => this.logger.error('Device media upload cleanup failed', error));
+    await cleanup();
+    this.cleanupTimer = setInterval(() => void cleanup(), CLEANUP_INTERVAL_MS).unref();
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.cleanupTimer);
+  }
+
+  private async withSession<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
+    // The single core process owns staging; serialize changes without holding DB locks during disk I/O.
+    const result = (this.sessionOperations.get(sessionId) ?? Promise.resolve()).then(operation);
+    const tail = result.then(
+      () => undefined,
+      () => undefined
+    );
+    this.sessionOperations.set(sessionId, tail);
+    try {
+      return await result;
+    } finally {
+      if (this.sessionOperations.get(sessionId) === tail) this.sessionOperations.delete(sessionId);
+    }
+  }
+
+  async cleanupExpiredUploads(now = new Date()) {
+    const expired = await this.prisma.deviceMediaUploadSession.findMany({
+      where: { status: { in: RESUMABLE_STATUSES }, expiresAt: { lte: now } },
+      select: { id: true },
+    });
+    const root = path.resolve(environment.appDataPath, UPLOAD_STAGING_DIRECTORY);
+    const entries = await fs.promises.readdir(root, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    });
+    const ids = new Set([
+      ...expired.map(({ id }) => id),
+      ...entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
+    ]);
+    for (const id of ids) {
+      await this.withSession(id, async () => {
+        const session = await this.prisma.deviceMediaUploadSession.findUnique({
+          where: { id },
+          select: { status: true, expiresAt: true },
+        });
+        if (session && RESUMABLE_STATUSES.includes(session.status)) {
+          if (session.expiresAt > now) return;
+          await this.prisma.deviceMediaUploadSession.deleteMany({ where: { id } });
+        }
+        await fs.promises
+          .rm(this.sessionRoot(id).resolved, { recursive: true, force: true })
+          .catch((error) => this.logger.error('Failed to remove a device media staging directory', error));
+      });
+    }
+  }
+
   private sessionExpiry() {
     return new Date(Date.now() + DEVICE_MEDIA_UPLOAD_SESSION_HOURS * 60 * 60 * 1000);
   }
@@ -72,7 +133,7 @@ export class DeviceMediaUploadService {
     const root = path.resolve(environment.appDataPath, UPLOAD_STAGING_DIRECTORY);
     const resolved = path.resolve(root, sessionId);
     const relative = path.relative(root, resolved);
-    if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+    if (!relative || relative === '..' || relative.includes(path.sep) || path.isAbsolute(relative)) {
       throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
     }
     return { root, resolved };
@@ -223,7 +284,7 @@ export class DeviceMediaUploadService {
 
     const manifest = normalizeManifest(dto.components);
     const key = manifestKey(manifest);
-    let session = await this.prisma.deviceMediaUploadSession.findFirst({
+    const session = await this.prisma.deviceMediaUploadSession.findFirst({
       where: {
         userId: user.sub,
         OR: [
@@ -233,18 +294,29 @@ export class DeviceMediaUploadService {
             sourceId: dto.sourceId,
             assetId: dto.assetId,
             manifestKey: key,
-            status: { in: ['open', 'collision', 'expired'] },
+            status: { in: RESUMABLE_STATUSES },
           },
         ],
       },
       include: { components: true },
     });
     if (session) {
-      this.assertSameSession(session, dto);
-      if (session.expiresAt <= new Date() && !['committed', 'canceled'].includes(session.status)) {
-        await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
-        session = await this.prisma.deviceMediaUploadSession.update({
-          where: { id: session.id },
+      if (session.expiresAt > new Date() || !RESUMABLE_STATUSES.includes(session.status)) {
+        this.assertSameSession(session, dto);
+        return this.terminalResponse(session);
+      }
+      const { id } = session;
+      const resumed = await this.withSession(id, async () => {
+        const current = await this.prisma.deviceMediaUploadSession.findUnique({
+          where: { id },
+          include: { components: true },
+        });
+        if (!current) return null;
+        this.assertSameSession(current, dto);
+        if (current.expiresAt > new Date() || !RESUMABLE_STATUSES.includes(current.status)) return current;
+        await fs.promises.rm(this.sessionRoot(id).resolved, { recursive: true, force: true });
+        return this.prisma.deviceMediaUploadSession.update({
+          where: { id },
           data: {
             expiresAt: this.sessionExpiry(),
             status: 'open',
@@ -261,8 +333,8 @@ export class DeviceMediaUploadService {
           },
           include: { components: true },
         });
-      }
-      return this.terminalResponse(session);
+      });
+      if (resumed) return this.terminalResponse(resumed);
     }
 
     if (dto.albumId) {
@@ -281,7 +353,7 @@ export class DeviceMediaUploadService {
       return { outcome: 'committed', ...existing };
     }
 
-    session = await this.prisma.deviceMediaUploadSession.create({
+    const created = await this.prisma.deviceMediaUploadSession.create({
       data: {
         userId: user.sub,
         clientUploadId: dto.clientUploadId,
@@ -308,7 +380,7 @@ export class DeviceMediaUploadService {
       },
       include: { components: true },
     });
-    return { outcome: 'upload', session: this.sessionResponse(session) };
+    return { outcome: 'upload', session: this.sessionResponse(created) };
   }
 
   private async getOpenSession(sessionId: string, user: TokenPayload) {
@@ -318,7 +390,7 @@ export class DeviceMediaUploadService {
     });
     if (!session) throw Err.NotFound('api.deviceMediaUploadNotFound');
     if (session.status === 'canceled') throw Err.Conflict('api.deviceMediaUploadCanceled');
-    if (session.expiresAt <= new Date() && session.status !== 'committed') {
+    if (session.expiresAt <= new Date() && RESUMABLE_STATUSES.includes(session.status)) {
       await this.prisma.deviceMediaUploadSession.update({
         where: { id: session.id },
         data: { status: 'expired' },
@@ -342,17 +414,14 @@ export class DeviceMediaUploadService {
       throw Err.BadRequest('api.deviceMediaUploadChunkLimit');
     }
     const chunk = file.buffer;
-    const session = await this.getOpenSession(sessionId, user);
-    if (session.status !== 'open') throw Err.Conflict('api.deviceMediaUploadNotOpen');
-    const component = session.components.find((candidate) => candidate.id === componentId);
-    if (!component) throw Err.NotFound('api.deviceMediaUploadComponentNotFound');
-    const end = offset + chunk.length;
-    if (end > Number(component.size)) throw Err.BadRequest('api.deviceMediaUploadChunkRange');
-
-    return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT "id" FROM "DeviceMediaUploadComponent" WHERE "id" = ${componentId} FOR UPDATE`;
-      const current = await tx.deviceMediaUploadComponent.findUniqueOrThrow({ where: { id: componentId } });
-      const received = Number(current.bytesReceived);
+    return this.withSession(sessionId, async () => {
+      const session = await this.getOpenSession(sessionId, user);
+      if (session.status !== 'open') throw Err.Conflict('api.deviceMediaUploadNotOpen');
+      const component = session.components.find((candidate) => candidate.id === componentId);
+      if (!component) throw Err.NotFound('api.deviceMediaUploadComponentNotFound');
+      const end = offset + chunk.length;
+      if (end > Number(component.size)) throw Err.BadRequest('api.deviceMediaUploadChunkRange');
+      const received = Number(component.bytesReceived);
       if (offset < received) {
         if (end <= received) {
           return { componentId, bytesReceived: received, chunkSize: chunk.length };
@@ -371,19 +440,26 @@ export class DeviceMediaUploadService {
       if (!stagingPath.startsWith(`${stagingRoot}${path.sep}`)) {
         throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
       }
-      fs.mkdirSync(stagingRoot, { recursive: true });
-      const handle = await fs.promises.open(stagingPath, 'a+');
+      await fs.promises.mkdir(stagingRoot, { recursive: true });
+      const handle = await fs.promises.open(stagingPath, 'r+').catch((error: NodeJS.ErrnoException) => {
+        if (error.code !== 'ENOENT' || offset !== 0) throw error;
+        return fs.promises.open(stagingPath, 'wx');
+      });
       try {
-        await handle.write(chunk, 0, chunk.length, offset);
+        // A restart between write and acknowledgment must overwrite the unacknowledged bytes, not append.
+        for (let written = 0; written < chunk.length;) {
+          const { bytesWritten } = await handle.write(chunk, written, chunk.length - written, offset + written);
+          if (!bytesWritten) throw new Error('Device media staging write made no progress');
+          written += bytesWritten;
+        }
       } finally {
         await handle.close();
       }
-      const nextReceived = Math.max(received, end);
-      await tx.deviceMediaUploadComponent.update({
+      await this.prisma.deviceMediaUploadComponent.update({
         where: { id: component.id },
-        data: { bytesReceived: BigInt(nextReceived), stagingPath: relativePath },
+        data: { bytesReceived: BigInt(end), stagingPath: relativePath },
       });
-      return { componentId, bytesReceived: nextReceived, chunkSize: chunk.length };
+      return { componentId, bytesReceived: end, chunkSize: chunk.length };
     });
   }
 
@@ -483,7 +559,15 @@ export class DeviceMediaUploadService {
     };
   }
 
-  async finalize(
+  finalize(
+    sessionId: string,
+    dto: DeviceMediaUploadFinalizeRequest,
+    user: TokenPayload
+  ): Promise<DeviceMediaUploadFinalizeResponse> {
+    return this.withSession(sessionId, () => this.finalizeSession(sessionId, dto, user));
+  }
+
+  private async finalizeSession(
     sessionId: string,
     dto: DeviceMediaUploadFinalizeRequest,
     user: TokenPayload
@@ -493,53 +577,48 @@ export class DeviceMediaUploadService {
       return committedResponse(session);
     }
     if (session.status === 'skipped') return { outcome: 'skipped' };
-    await this.verifyComponents(session);
-
-    const startLike: DeviceMediaUploadStartRequest = {
-      clientUploadId: session.clientUploadId,
-      installationId: session.installationId,
-      sourceId: session.sourceId,
-      assetId: session.assetId,
-      components: session.components.map((component) => ({
-        role: component.role,
-        sha256: component.sha256,
-        filename: component.filename,
-        size: Number(component.size),
-        modifiedAt: component.modifiedAt ?? undefined,
-      })),
-      capturedAt: session.capturedAt ?? undefined,
-      albumId: session.albumId ?? undefined,
-      allowDeletionOverride: session.allowDeletionOverride,
-    };
-    const existingMatch = await this.commitExistingMatch(startLike, user, session.personalGroupId);
-    if (existingMatch && !('blocked' in existingMatch)) {
-      await this.prisma.deviceMediaUploadSession.update({
-        where: { id: session.id },
-        data: {
-          status: 'committed',
-          completedAt: new Date(),
-          mediaId: existingMatch.mediaId,
-          receiptId: existingMatch.receiptId,
-          placement: existingMatch.placement,
-        },
-      });
-      await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
-      return { outcome: 'committed', ...existingMatch };
+    const resolvingCollision = session.status === 'collision' && (dto.conflict === 'rename' || dto.conflict === 'skip');
+    if (!resolvingCollision) {
+      await this.verifyComponents(session);
+      const startLike: DeviceMediaUploadStartRequest = {
+        clientUploadId: session.clientUploadId,
+        installationId: session.installationId,
+        sourceId: session.sourceId,
+        assetId: session.assetId,
+        components: session.components.map((component) => ({
+          role: component.role,
+          sha256: component.sha256,
+          filename: component.filename,
+          size: Number(component.size),
+          modifiedAt: component.modifiedAt ?? undefined,
+        })),
+        capturedAt: session.capturedAt ?? undefined,
+        albumId: session.albumId ?? undefined,
+        allowDeletionOverride: session.allowDeletionOverride,
+      };
+      const existingMatch = await this.commitExistingMatch(startLike, user, session.personalGroupId);
+      if (existingMatch && !('blocked' in existingMatch)) {
+        await this.prisma.deviceMediaUploadSession.update({
+          where: { id: session.id },
+          data: {
+            status: 'committed',
+            completedAt: new Date(),
+            mediaId: existingMatch.mediaId,
+            receiptId: existingMatch.receiptId,
+            placement: existingMatch.placement,
+          },
+        });
+        await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+        return { outcome: 'committed', ...existingMatch };
+      }
+      if (
+        existingMatch &&
+        'blocked' in existingMatch &&
+        (existingMatch.errorKey === 'api.deviceMediaBackupUnverifiable' || !session.allowDeletionOverride)
+      ) {
+        throw Err.Conflict(existingMatch.errorKey);
+      }
     }
-    if (
-      existingMatch &&
-      'blocked' in existingMatch &&
-      (existingMatch.errorKey === 'api.deviceMediaBackupUnverifiable' || !session.allowDeletionOverride)
-    ) {
-      throw Err.Conflict(existingMatch.errorKey);
-    }
-
-    const main = session.components.find((component) => component.role === 'main') ?? session.components[0];
-    if (!main?.stagingPath) throw Err.Conflict('api.deviceMediaUploadIncomplete');
-    const mainPath = path.resolve(environment.appDataPath, ...main.stagingPath.split('/'));
-    const embeddedCapturedAt = isSupportedVideo(main.filename) ? null : await extractCapturedAt(mainPath);
-    const capturedAt = session.capturedAt ?? embeddedCapturedAt ?? new Date();
-    const target = await this.resolveTarget(session, capturedAt, main);
 
     if (dto.conflict === 'skip') {
       await this.prisma.deviceMediaUploadSession.update({
@@ -549,6 +628,13 @@ export class DeviceMediaUploadService {
       await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
       return { outcome: 'skipped' };
     }
+
+    const main = session.components.find((component) => component.role === 'main') ?? session.components[0];
+    if (!main?.stagingPath) throw Err.Conflict('api.deviceMediaUploadIncomplete');
+    const mainPath = path.resolve(environment.appDataPath, ...main.stagingPath.split('/'));
+    const capturedAt =
+      session.capturedAt ?? (isSupportedVideo(main.filename) ? null : await extractCapturedAt(mainPath)) ?? new Date();
+    const target = await this.resolveTarget(session, capturedAt, main);
 
     if (
       target.existing &&
@@ -785,15 +871,15 @@ export class DeviceMediaUploadService {
     }
   }
 
-  async cancel(sessionId: string, user: TokenPayload) {
-    const session = await this.getOpenSession(sessionId, user);
-    if (session.status === 'committed' || session.status === 'skipped') {
-      return;
-    }
-    await this.prisma.deviceMediaUploadSession.update({
-      where: { id: session.id },
-      data: { status: 'canceled', completedAt: new Date() },
+  cancel(sessionId: string, user: TokenPayload) {
+    return this.withSession(sessionId, async () => {
+      const session = await this.getOpenSession(sessionId, user);
+      if (session.status === 'committed' || session.status === 'skipped') return;
+      await this.prisma.deviceMediaUploadSession.update({
+        where: { id: session.id },
+        data: { status: 'canceled', completedAt: new Date() },
+      });
+      await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
     });
-    await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
   }
 }

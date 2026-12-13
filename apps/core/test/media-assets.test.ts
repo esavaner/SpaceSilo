@@ -67,6 +67,18 @@ describe('media derivatives', () => {
     expect(await readFile(paths.mediaPath)).toEqual(original);
   });
 
+  it('preserves rotated dimensions for both outputs', async () => {
+    const original = await sharp({ create: { width: 2400, height: 1600, channels: 3, background: 'red' } })
+      .jpeg()
+      .withMetadata({ orientation: 6 })
+      .toBuffer();
+    const paths = await createMediaFiles('rotated.jpg', original);
+    await prepareMediaDerivatives(paths);
+
+    await expect(sharp(paths.thumbnailPath).metadata()).resolves.toMatchObject({ width: 200, height: 300 });
+    await expect(sharp(paths.previewPath).metadata()).resolves.toMatchObject({ width: 720, height: 1080 });
+  });
+
   it('leaves a RAW original untouched when no embedded JPEG can be extracted', async () => {
     const original = Buffer.from('not a real raw file');
     const paths = await createMediaFiles('negative.dng', original);

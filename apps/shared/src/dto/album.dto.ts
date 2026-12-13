@@ -1,5 +1,6 @@
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsDate,
@@ -9,9 +10,11 @@ import {
   IsOptional,
   IsString,
   Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '../constants/device-media';
 
 export const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
 export type AlbumChildDeletionAction = (typeof albumChildDeletionActions)[number];
@@ -49,6 +52,17 @@ export class RemovePhotosFromAlbumRequest {
   @IsString({ each: true })
   photoIds!: string[];
 }
+
+export class SyncAlbumMembershipRequest {
+  @IsArray()
+  @ArrayMaxSize(DEVICE_MEDIA_CHECK_BATCH_MAX)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(128, { each: true })
+  photoIds!: string[];
+}
+
+export type SyncAlbumMembershipResponse = { available: boolean; photoIds: string[] };
 
 export class DeleteAlbumRequest {
   @IsIn(albumChildDeletionActions)

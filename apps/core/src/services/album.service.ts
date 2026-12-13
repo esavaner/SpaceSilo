@@ -14,6 +14,7 @@ import {
   Prisma,
   type RemovePhotosFromAlbumRequest,
   type SearchAlbumsRequest,
+  type SyncAlbumMembershipResponse,
   type TokenPayload,
   uniqueIds,
   type UpdateAlbumRequest,
@@ -479,6 +480,20 @@ export class AlbumService {
     }
 
     return this.findOne(album.id, user);
+  }
+
+  async syncMembership(id: string, photoIds: string[], user: TokenPayload): Promise<SyncAlbumMembershipResponse> {
+    const groupId = await this.groupAccess.resolveGroupId(user, undefined, GroupAccess.edit);
+    const album = await this.prisma.album.findFirst({
+      where: { id, groupId, deletedAt: null },
+      select: {
+        id: true,
+        ...(photoIds.length
+          ? { media: { where: { id: { in: photoIds }, groupId, deletedAt: null }, select: { id: true } } }
+          : {}),
+      },
+    });
+    return { available: Boolean(album), photoIds: album?.media?.map((media) => media.id) ?? [] };
   }
 
   async findAll(query: FindAlbumsRequest, user: TokenPayload) {
