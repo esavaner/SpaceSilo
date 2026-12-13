@@ -55,6 +55,7 @@ export type DeviceMediaTransferOptions = {
   allowDeletionOverride?: boolean;
   collisionPolicy?: 'rename' | 'skip';
   signal?: AbortSignal;
+  shouldContinueHash?: () => boolean;
   shouldContinue?: () => Promise<DeviceMediaTransferControl>;
   resolveCollision?: (collision: {
     kind: 'filename';
@@ -87,7 +88,12 @@ const controlTransfer = async (options: DeviceMediaTransferOptions): Promise<Dev
 
 export async function transferDeviceMediaItem(options: DeviceMediaTransferOptions): Promise<DeviceMediaTransferResult> {
   options.onState?.('hashing');
-  const hashed = options.hashed ?? (await hashDeviceMediaItem(options.item));
+  const hashed =
+    options.hashed ??
+    (await hashDeviceMediaItem(options.item, {
+      shouldContinue: options.signal ? () => !options.signal?.aborted : options.shouldContinueHash,
+      baseline: options.baseline,
+    }));
   if (!options.hashed) options.baseline?.hashed(hashed);
   options.onHashed?.(hashed);
   if (!hashed.complete) throw new Error('errors.deviceMediaUploadLocal');
@@ -242,6 +248,7 @@ export type DeviceMediaSyncRunnerOptions = {
   startScopeIndex?: number;
   initialSummary?: SyncRunSummary;
   shouldContinue: () => boolean;
+  shouldContinueHash?: () => boolean;
   canContinue: () => Promise<boolean>;
   uploadBatch: (items: DeviceMediaItem[], scope: DeviceMediaSyncScope) => Promise<DeviceMediaSyncUploadResult[]>;
   onScopeStart?: (scope: DeviceMediaSyncScope, index: number, total: number) => Promise<void> | void;
@@ -515,7 +522,11 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         }
       }
 
-      const hashed = await hashDeviceMediaItems(needsHash);
+      const hashed = await hashDeviceMediaItems(needsHash, {
+        shouldContinue: options.shouldContinueHash ?? options.shouldContinue,
+        baseline: options.baseline,
+      });
+      if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
       if (options.baseline) hashed.forEach(options.baseline.hashed);
       const hashedByItem = new Map(hashed.map((result) => [result.itemId, result]));
       const toCheck: DeviceMediaItemHashResult[] = [];
@@ -530,6 +541,7 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
       }
 
       const checked = await checkRunnerBatch(options, toCheck);
+      if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
       for (const hashedItem of toCheck) {
         const outcome = checked.outcomes.get(hashedItem.itemId) ?? failedResult(hashedItem.item);
         const status = checked.checked.get(hashedItem.itemId) as DeviceMediaResolvedStatus | undefined;
@@ -549,6 +561,7 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
 
       if (readyToUpload.length) {
         const uploadResults = await options.uploadBatch(readyToUpload, scope);
+        if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
         const resultsByItem = new Map(uploadResults.map((result) => [result.item.id, result]));
         for (const item of readyToUpload) {
           const result = resultsByItem.get(item.id) ?? failedResult(item);

@@ -100,6 +100,26 @@ export class File {
 }
 
 const nativeRequire = createRequire(new URL('../../native/package.json', import.meta.url));
+
+// Keep SPA-136's 1 MiB Noble workload comparable on Node. No mobile bridge runs here.
+const { sha256 } = nativeRequire('@noble/hashes/sha2.js');
+const { bytesToHex } = nativeRequire('@noble/hashes/utils.js');
+async function hash(_id, uri, size) {
+  const file = new File(uri).open();
+  const digest = sha256.create();
+  try {
+    while (file.offset < size) {
+      const bytes = file.readBytes(Math.min(1024 * 1024, size - file.offset));
+      if (!bytes.length) throw new Error('Unexpected end of fixture');
+      digest.update(bytes);
+    }
+    return bytesToHex(digest.digest());
+  } finally {
+    file.close();
+    digest.destroy();
+  }
+}
+
 function stubModule(name, exports) {
   const path = nativeRequire.resolve(name);
   const original = nativeRequire.cache[path];
@@ -116,6 +136,12 @@ export function mountDevice(dir, assets) {
   onTestFinished(() => {
     db.close();
     sources.clear();
+  });
+  stubModule('expo', {
+    requireNativeModule(name) {
+      if (name !== 'SpaceSiloMediaHash') throw new Error('Unexpected benchmark module');
+      return { hash };
+    },
   });
   stubModule('expo-sqlite', {
     openDatabaseAsync: async () => ({

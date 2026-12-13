@@ -732,7 +732,7 @@
       "noMappingsDescription": "Only the Camera Roll syncs to the personal Gallery by default. Add a Sync album to back up another phone album.",
       "disableToEdit": "Turn automatic sync off before changing its destination, schedule, constraints, collision policy, or albums.",
       "lastResult": "Last result",
-      "baseline": "Foreground baseline (ms) · First upload progress {{firstProgressMs}} · Completion {{elapsedMs}}\nItems inspected {{inspected}} · Bytes hashed {{bytesHashed}}",
+      "baseline": "Foreground baseline (ms) · First digest {{firstDigestMs}} · Hashing {{hashMs}} · First upload progress {{firstProgressMs}} · Completion {{elapsedMs}}\nItems inspected {{inspected}} · Bytes hashed {{bytesHashed}}",
       "mappedAlbum": "This Gallery album is connected to device sync",
       "progress": "Checking sync album {{current}} of {{total}}",
       "waiting": "Waiting for the configured sync conditions.",

@@ -107,6 +107,34 @@ beforeEach(() => {
 });
 
 describe('device media sync runner', () => {
+  it('discards a late hash batch when the run is canceled during a read', async () => {
+    let active = true;
+    const item = photo('asset');
+    mocks.listPage.mockResolvedValueOnce({ items: [item], hasMore: false, permission });
+    mocks.loadRoutineStatuses.mockResolvedValueOnce(new Map());
+    mocks.hashItems.mockImplementationOnce(async (_items, options) => {
+      expect(options.shouldContinue()).toBe(true);
+      active = false;
+      expect(options.shouldContinue()).toBe(false);
+      return [hashed(item)];
+    });
+    const checkDeviceMedia = vi.fn();
+    const uploadBatch = vi.fn();
+    const result = await runDeviceMediaSync({
+      client: { gallery: { checkDeviceMedia } } as never,
+      installationId: 'installation',
+      profile: createDefaultSyncProfile({ serverId: 'server', accountId: 'account', personalGroupId: 'group' }),
+      runId: 'run',
+      shouldContinue: () => active,
+      canContinue: async () => true,
+      uploadBatch,
+    });
+    expect(result).toMatchObject({ completed: false, waiting: false });
+    expect(checkDeviceMedia).not.toHaveBeenCalled();
+    expect(uploadBatch).not.toHaveBeenCalled();
+    expect(mocks.saveStatuses).not.toHaveBeenCalled();
+  });
+
   it('checks and uploads a mapped asset once across Camera Roll and multiple mappings', async () => {
     const item = photo('shared');
     const mappings = ['first', 'second'].map((id) =>

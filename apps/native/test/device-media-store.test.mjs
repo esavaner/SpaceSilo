@@ -1,4 +1,6 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmdirSync, unlinkSync } from 'node:fs';
+import { createRequire, Module } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -52,23 +54,16 @@ vi.mock('expo-file-system', () => ({
       return Boolean(this.bytes);
     }
     info() {
-      readInfo();
-      return { exists: this.exists, size: this.bytes?.length };
-    }
-    open() {
-      return {
-        size: this.bytes.length,
-        readBytes: (length) => {
-          readBytes(length);
-          return this.bytes.slice(0, length);
-        },
-        close() {},
-      };
+      return { exists: this.exists, size: this.bytes?.length, modificationTime: readInfo() };
     }
   },
 }));
 
 const { hashDeviceMediaItem } = library;
+const require = createRequire(import.meta.url);
+const nativeHash = vi.fn();
+const cancel = vi.fn();
+const contentSize = vi.fn();
 const directory = mkdtempSync(join(tmpdir(), 'spacesilo-ledger-'));
 const path = join(directory, 'ledger.db');
 const db = new DatabaseSync(path);
@@ -102,6 +97,29 @@ const photo = ({ id = 'photo', uri = `file:///${id}.jpg`, size = 3, modification
 };
 
 beforeEach(async () => {
+  const expo = require.resolve('expo');
+  const previous = require.cache[expo];
+  require.cache[expo] = Object.assign(new Module(expo), {
+    loaded: true,
+    exports: {
+      requireNativeModule(name) {
+        if (name !== 'SpaceSiloMediaHash') throw new Error('Unexpected native module');
+        return { hash: nativeHash, cancel, contentSize };
+      },
+    },
+  });
+  onTestFinished(() => {
+    if (previous) require.cache[expo] = previous;
+    else delete require.cache[expo];
+  });
+  nativeHash.mockReset().mockImplementation(async (_id, uri, size) => {
+    const bytes = bytesByUri.get(uri);
+    if (bytes?.length !== size) return null;
+    readBytes(size);
+    return createHash('sha256').update(bytes).digest('hex');
+  });
+  cancel.mockReset().mockResolvedValue(undefined);
+  contentSize.mockReset().mockImplementation(async (uri) => bytesByUri.get(uri)?.length ?? null);
   platform.OS = 'android';
   platform.isTV = false;
   readBytes.mockClear();
@@ -110,19 +128,30 @@ beforeEach(async () => {
   db.exec('DELETE FROM hashes; DELETE FROM statuses; DELETE FROM upload_queue;');
 });
 
-it('records only the first positive upload progress and returns an independent snapshot', () => {
+it('records first digest and upload progress once and sums hash durations in an independent snapshot', () => {
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(10);
   try {
     const baseline = startDeviceMediaBaseline();
     baseline.progress(0);
+    clock.mockReturnValue(15);
+    baseline.digest(11);
+    clock.mockReturnValue(20);
+    baseline.digest(17);
     clock.mockReturnValue(24);
     baseline.progress(1);
     clock.mockReturnValue(40);
     baseline.progress(100);
     const snapshot = baseline.finish();
     baseline.inspect(1);
-    expect(snapshot).toStrictEqual({ inspected: 0, bytesHashed: 0, firstProgressMs: 14, elapsedMs: 30 });
+    expect(snapshot).toStrictEqual({
+      inspected: 0,
+      bytesHashed: 0,
+      firstDigestMs: 5,
+      hashMs: 7,
+      firstProgressMs: 14,
+      elapsedMs: 30,
+    });
   } finally {
     clock.mockRestore();
     vi.unstubAllEnvs();
@@ -190,6 +219,8 @@ it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s
         expect(baseline.finish()).toStrictEqual({
           inspected: 100,
           bytesHashed: cold ? 300 : 0,
+          firstDigestMs: cold ? expect.any(Number) : null,
+          hashMs: cold ? expect.any(Number) : 0,
           firstProgressMs: cold ? expect.any(Number) : null,
           elapsedMs: expect.any(Number),
         });
@@ -204,13 +235,18 @@ it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s
   }
 });
 
-it('never opens native SQLite on web or TV', async () => {
+it('skips native hashes and SQLite on web and TV', async () => {
+  const item = photo();
+  bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
   openDatabase.mockClear();
   platform.OS = 'web';
   await expect(readDeviceMediaUploadQueue()).resolves.toEqual([]);
+  expect((await hashDeviceMediaItem(item)).complete).toBe(false);
   platform.OS = 'android';
   platform.isTV = true;
   await expect(readDeviceMediaUploadQueue()).resolves.toEqual([]);
+  expect((await hashDeviceMediaItem(item)).complete).toBe(false);
+  expect(nativeHash).not.toHaveBeenCalled();
   expect(openDatabase).not.toHaveBeenCalled();
 });
 
@@ -235,6 +271,97 @@ it('reuses hashes across path moves but not in-place edits', async () => {
     )
   ).toMatchObject({ status: 'hashed' });
   expect(readBytes).toHaveBeenCalledTimes(3);
+});
+
+it('rejects a stale Android observation before using a same-size cached digest', async () => {
+  const item = photo({ modificationTime: 3000 });
+  bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
+  readInfo.mockReturnValueOnce(3456).mockReturnValueOnce(4000);
+  expect((await hashDeviceMediaItem(item)).complete).toBe(true);
+  expect((await hashDeviceMediaItem(item)).complete).toBe(false);
+  expect(nativeHash).toHaveBeenCalledTimes(1);
+});
+
+it('uses provider metadata without opening content through JS, including empty and warm files', async () => {
+  const item = photo({ uri: 'content://media/1', size: null });
+  bytesByUri.set(item.uri, new Uint8Array());
+  readInfo.mockClear();
+  const hash = createHash('sha256').digest('hex');
+  for (const status of ['hashed', 'cached']) {
+    expect(await hashDeviceMediaItem(item)).toMatchObject({
+      complete: true,
+      componentResults: [{ result: { status, size: 0, sha256: hash } }],
+    });
+  }
+  expect(readInfo).not.toHaveBeenCalled();
+  expect(nativeHash).toHaveBeenCalledExactlyOnceWith(expect.any(Number), item.uri, 0, 'photo', 42);
+  contentSize.mockRejectedValueOnce(new Error('permission revoked'));
+  expect(await hashDeviceMediaItem(item)).toMatchObject({ complete: false });
+});
+
+it('rejects native failures and malformed digests without poisoning a retry', async () => {
+  const item = photo();
+  bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
+  nativeHash
+    .mockRejectedValueOnce(new Error('read failed'))
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce('a'.repeat(63))
+    .mockResolvedValueOnce('F'.repeat(64));
+  for (let i = 0; i < 4; i++) {
+    expect(await hashDeviceMediaItem(item)).toMatchObject({
+      complete: false,
+      componentResults: [{ result: { status: 'unresolvable', reason: 'read-error' } }],
+    });
+    expect(await readDeviceMediaHashes(['photo'])).toHaveProperty('size', 0);
+  }
+  expect(await hashDeviceMediaItem(item)).toMatchObject({ complete: true });
+});
+
+it('requires both local Live Photo components and reports progress per item', async () => {
+  platform.OS = 'ios';
+  const item = withCompanion('live-photo-video', 'one:live-photo-video');
+  const [main, video] = item.components;
+  bytesByUri.set(main.uri, Uint8Array.of(1, 2, 3));
+  const onProgress = vi.fn();
+  const incomplete = await hashDeviceMediaItem(item, { onProgress });
+  expect(incomplete.complete).toBe(false);
+  expect(onProgress).toHaveBeenCalledExactlyOnceWith(1);
+  bytesByUri.set(video.uri, Uint8Array.of(4, 5, 6, 7));
+  video.inCloud = true;
+  expect((await hashDeviceMediaItem(item)).componentResults[1].result.reason).toBe('in-cloud');
+  expect(nativeHash).toHaveBeenCalledTimes(1);
+  video.inCloud = false;
+  expect(await hashDeviceMediaItem(item)).toMatchObject({
+    complete: true,
+    componentResults: [
+      { role: 'main', result: { status: 'cached', size: 3 } },
+      { role: 'live-photo-video', result: { status: 'hashed', size: 4 } },
+    ],
+  });
+  expect(nativeHash).toHaveBeenLastCalledWith(expect.any(Number), video.uri, 4, 'one', 42);
+});
+
+it('cancels the active native read, discards late results and skips subsequent components', async () => {
+  const item = withCompanion('paired-video', 'video');
+  for (const component of item.components) bytesByUri.set(component.uri, new Uint8Array(component.size));
+  const controller = new AbortController();
+  const startDeviceMediaUpload = vi.fn();
+  nativeHash.mockImplementationOnce(async (id) => {
+    controller.abort();
+    await vi.waitFor(() => expect(cancel).toHaveBeenCalledExactlyOnceWith(id));
+    return 'a'.repeat(64);
+  });
+  await expect(
+    transferDeviceMediaItem({
+      item,
+      signal: controller.signal,
+      client: { gallery: { startDeviceMediaUpload } },
+    })
+  ).rejects.toMatchObject({ name: 'AbortError' });
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(nativeHash).toHaveBeenCalledTimes(1);
+  expect(await readDeviceMediaHashes(['one', 'video'])).toHaveProperty('size', 0);
+  expect(startDeviceMediaUpload).not.toHaveBeenCalled();
 });
 
 it('uses a single local file directly instead of creating a temporary upload chunk', () => {

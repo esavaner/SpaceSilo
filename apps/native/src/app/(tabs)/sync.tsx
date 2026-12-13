@@ -348,6 +348,7 @@ const SyncPage = () => {
                 <SmallMuted>
                   {t('deviceMedia.sync.baseline', {
                     ...sync.baseline,
+                    firstDigestMs: sync.baseline.firstDigestMs ?? '—',
                     firstProgressMs: sync.baseline.firstProgressMs ?? '—',
                   })}
                 </SmallMuted>

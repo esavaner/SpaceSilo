@@ -8,10 +8,16 @@ export function startDeviceMediaBaseline() {
   const elapsed = () => Math.round(performance.now() - started);
   let inspected = 0;
   let bytesHashed = 0;
+  let firstDigestMs: number | null = null;
+  let hashMs = 0;
   let firstProgressMs: number | null = null;
   return {
     inspect(count: number) {
       inspected += count;
+    },
+    digest(start: number) {
+      firstDigestMs ??= elapsed();
+      hashMs += performance.now() - start;
     },
     hashed({ componentResults }: DeviceMediaItemHashResult) {
       for (const { result } of componentResults) {
@@ -22,7 +28,14 @@ export function startDeviceMediaBaseline() {
       if (loaded > 0 && firstProgressMs === null) firstProgressMs = elapsed();
     },
     finish() {
-      return { inspected, bytesHashed, firstProgressMs, elapsedMs: elapsed() };
+      return {
+        inspected,
+        bytesHashed,
+        firstDigestMs,
+        hashMs: Math.round(hashMs),
+        firstProgressMs,
+        elapsedMs: elapsed(),
+      };
     },
   };
 }

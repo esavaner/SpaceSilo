@@ -309,6 +309,20 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
 
   const installationId = await getDeviceMediaInstallationId();
   const scopes = getDeviceMediaSyncScopes(profile.mappings);
+  const shouldContinue = () => {
+    const latest = readProfile();
+    return latest.enabled && latest.activeRunId === runId && latest.revision === profile.revision;
+  };
+  // The headless runtime reads the profile from disk. Sample it during hashing and
+  // always recheck at the runner's normal stage boundaries.
+  let nextProfileCheck = 0;
+  const shouldContinueHash = () => {
+    const now = performance.now();
+    if (now < nextProfileCheck) return true;
+    if (!shouldContinue()) return false;
+    nextProfileCheck = now + 100;
+    return true;
+  };
   let runnerResult;
   try {
     runnerResult = await runDeviceMediaSync({
@@ -318,10 +332,8 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
       runId,
       startScopeIndex: runtime.mappingIndex,
       initialSummary: runtime.summary,
-      shouldContinue: () => {
-        const latest = readProfile();
-        return latest.enabled && latest.activeRunId === runId && latest.revision === profile.revision;
-      },
+      shouldContinue,
+      shouldContinueHash,
       canContinue: () => constraints.allowed(profile),
       onScopeStart: async (_scope, index, total) => {
         runtime = { ...runtime, status: 'running', mappingIndex: index, batchId: null, error: null };
@@ -363,11 +375,9 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
               installationId,
               albumId: scope.mapping?.targetAlbumId,
               collisionPolicy: profile.collisionPolicy,
+              shouldContinueHash,
               shouldContinue: async () => {
-                const latest = readProfile();
-                if (!latest.enabled || latest.activeRunId !== runId || latest.revision !== profile.revision) {
-                  return 'cancel';
-                }
+                if (!shouldContinue()) return 'cancel';
                 return (await constraints.allowed(profile)) ? 'continue' : 'suspend';
               },
               onProgress: (progress) => {
@@ -414,6 +424,7 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
               collisionAction: transfer.collisionAction,
             };
           } catch (error) {
+            if (!shouldContinue()) return { item, status: 'canceled' };
             console.error('Headless device media upload failed', error);
             return { item, status: 'failed', error: 'errors.deviceMediaSyncFailed' };
           }

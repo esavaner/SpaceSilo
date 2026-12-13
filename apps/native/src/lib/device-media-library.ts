@@ -4,14 +4,25 @@ import type {
   AssetsOptions,
   PermissionResponse,
 } from 'expo-media-library/legacy';
-import { File, FileMode, type FileHandle } from 'expo-file-system';
-import { sha256 } from '@noble/hashes/sha2.js';
-import { bytesToHex } from '@noble/hashes/utils.js';
+import { File } from 'expo-file-system';
 import { getFileExtension as getSharedFileExtension, RAW_IMAGE_EXTENSIONS } from '@repo/shared/common';
 import { Platform } from 'react-native';
+import type { DeviceMediaBaseline } from './device-media-baseline';
 import { readDeviceMediaHashes, supportsDeviceMediaStore, writeDeviceMediaHashes } from './device-media-store';
 
-export const DEVICE_MEDIA_HASH_CHUNK_SIZE = 1024 * 1024;
+type MediaHashModule = {
+  contentSize(uri: string, modified: number | null): Promise<number | null>;
+  hash(id: number, uri: string, size: number, assetId: string, modified: number | null): Promise<string | null>;
+  cancel(id: number): Promise<void>;
+};
+
+function mediaHashModule() {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { requireNativeModule } = require('expo') as typeof import('expo');
+  return requireNativeModule<MediaHashModule>('SpaceSiloMediaHash');
+}
+
+let nextHashId = 0;
 
 const ASSET_NORMALIZATION_CONCURRENCY = 12;
 type DeviceMediaLibrary = typeof import('expo-media-library/legacy');
@@ -558,7 +569,8 @@ function chooseLocalAssetUri(nextUri: string, legacyLocalUri?: string | null): s
 
 function inspectLocalFile(
   uri: string | null,
-  inCloud: boolean
+  inCloud: boolean,
+  expectedModified?: number | null
 ): { size: number | null; availability: DeviceMediaAvailability } {
   if (!uri) {
     return { size: null, availability: 'unresolvable' };
@@ -575,6 +587,16 @@ function inspectLocalFile(
     const info = file.info();
     if (!info.exists) {
       return { size: null, availability: 'unavailable' };
+    }
+    // A queued Android item can still have old MediaStore metadata after an in-place edit.
+    // iOS uses PhotoKit dates, which can differ from the exported file's timestamp.
+    if (
+      Platform.OS === 'android' &&
+      expectedModified != null &&
+      info.modificationTime != null &&
+      Math.floor(info.modificationTime / 1000) !== Math.floor(expectedModified / 1000)
+    ) {
+      return { size: null, availability: 'unresolvable' };
     }
     if (typeof info.size === 'number' && info.size >= 0) {
       return { size: info.size, availability: 'available' };
@@ -845,13 +867,30 @@ export async function resolveDeviceMediaItemDetails(item: DeviceMediaItem): Prom
   return { ...resolvedItem, id: item.id };
 }
 
+async function inspectHashSource(asset: DeviceMediaAsset) {
+  if (!isSupportedDevicePlatform() || asset.inCloud) return { size: null, availability: 'unavailable' as const };
+  // Expo File.info() may read a whole content stream synchronously to determine its length.
+  if (Platform.OS === 'android' && asset.uri?.startsWith('content://')) {
+    try {
+      const size = await mediaHashModule().contentSize(asset.uri, asset.modificationTime);
+      if (size !== null && Number.isSafeInteger(size) && size >= 0) return { size, availability: 'available' as const };
+    } catch {
+      return { size: null, availability: 'unavailable' as const };
+    }
+    return { size: null, availability: 'unresolvable' as const };
+  }
+  return inspectLocalFile(asset.uri, asset.inCloud, asset.modificationTime);
+}
+
 export async function resolveDeviceMediaItemVersionDetails(item: DeviceMediaItem): Promise<DeviceMediaItem> {
   const resolved = await resolveDeviceMediaItemDetails(item);
   if (resolved !== item) return resolved;
-  const components = resolved.components.map((component) =>
-    component.availability === 'available'
-      ? { ...component, size: inspectLocalFile(component.uri, component.inCloud).size }
-      : component
+  const components = await Promise.all(
+    resolved.components.map(async (component) =>
+      component.availability === 'available'
+        ? { ...component, size: (await inspectHashSource(component)).size }
+        : component
+    )
   );
   return { ...resolved, components, size: components.find((component) => component.role === 'main')?.size ?? null };
 }
@@ -862,102 +901,71 @@ const hashOutcome = (
   extra: Partial<Pick<DeviceMediaHashResult, 'sha256' | 'size' | 'reason'>> = {}
 ): DeviceMediaHashResult => ({ status, cacheKey: buildDeviceMediaHashCacheKey(asset), ...extra });
 
-const cachedHashOutcome = (asset: DeviceMediaAsset, cache: Map<string, string>, size?: number) => {
-  if (!Number.isFinite(asset.modificationTime)) return null;
-  const cached = cache.get(buildDeviceMediaHashCacheKey(asset));
-  return cached ? hashOutcome(asset, 'cached', { sha256: cached, size }) : null;
+type HashOptions = {
+  shouldContinue?: () => boolean;
+  onProgress?: (completed: number) => void;
+  baseline?: DeviceMediaBaseline;
 };
 
-function hashAssetWithCache(asset: DeviceMediaAsset, cache: Map<string, string>): DeviceMediaHashResult {
-  let resolvedAsset = asset;
-  const uri = asset.uri;
-
-  if (asset.detailsResolved === false) return hashOutcome(asset, 'unresolvable', { reason: 'file-info' });
-  if (!uri) return hashOutcome(asset, 'unresolvable', { reason: 'no-uri' });
-  if (asset.availability === 'unavailable') {
-    return hashOutcome(asset, 'unavailable', { reason: asset.inCloud ? 'in-cloud' : 'missing-local-file' });
-  }
-  if (asset.availability === 'unresolvable') {
+async function hashAssetWithCache(
+  asset: DeviceMediaAsset,
+  cache: Map<string, string>,
+  { shouldContinue, baseline }: HashOptions
+): Promise<DeviceMediaHashResult> {
+  const { uri } = asset;
+  if (asset.inCloud) return hashOutcome(asset, 'unavailable', { reason: 'in-cloud' });
+  if (asset.availability === 'unavailable') return hashOutcome(asset, 'unavailable', { reason: 'missing-local-file' });
+  if (!isSupportedDevicePlatform() || asset.detailsResolved === false || asset.availability === 'unresolvable') {
     return hashOutcome(asset, 'unresolvable', { reason: 'file-info' });
   }
+  if (!uri || !isLocalUri(uri)) return hashOutcome(asset, 'unresolvable', { reason: 'no-uri' });
 
-  let file: File;
+  const { size, availability } = await inspectHashSource(asset);
+  if (availability === 'unavailable') return hashOutcome(asset, 'unavailable', { reason: 'missing-local-file' });
+  if (size === null || !Number.isSafeInteger(size)) return hashOutcome(asset, 'unresolvable', { reason: 'file-info' });
+
+  const resolved = { ...asset, size };
+  const cached = Number.isFinite(asset.modificationTime) && cache.get(buildDeviceMediaHashCacheKey(resolved));
+  if (cached && /^[a-f0-9]{64}$/.test(cached)) return hashOutcome(resolved, 'cached', { sha256: cached, size });
+
+  let timer: ReturnType<typeof setInterval> | undefined;
   try {
-    file = new File(uri);
+    const native = mediaHashModule();
+    const id = ++nextHashId;
+    if (shouldContinue) {
+      if (!shouldContinue()) return hashOutcome(resolved, 'unresolvable', { reason: 'read-error' });
+      // Existing Gallery generations and headless profile changes can invalidate a read mid-file.
+      timer = setInterval(() => {
+        if (shouldContinue()) return;
+        clearInterval(timer);
+        void native.cancel(id).catch(() => undefined);
+      }, 100);
+    }
+    const assetId = asset.platformAssetId.replace(/:live-photo-video$/, '');
+    const start = baseline ? performance.now() : 0;
+    const sha256 = await native.hash(id, uri, size, assetId, asset.modificationTime);
+    if (sha256 && /^[a-f0-9]{64}$/.test(sha256)) {
+      baseline?.digest(start);
+      return hashOutcome(resolved, 'hashed', { sha256, size });
+    }
   } catch {
-    return hashOutcome(asset, 'unresolvable', { reason: 'no-uri' });
-  }
-
-  let fileSize: number | null = resolvedAsset.size;
-  let handle: FileHandle | null = null;
-  const hash = sha256.create();
-
-  try {
-    if (!file.exists) return hashOutcome(resolvedAsset, 'unavailable', { reason: 'missing-local-file' });
-
-    let info;
-    try {
-      info = file.info();
-    } catch {
-      return hashOutcome(resolvedAsset, 'unresolvable', { reason: 'file-info' });
-    }
-    if (!info.exists) return hashOutcome(resolvedAsset, 'unavailable', { reason: 'missing-local-file' });
-    if (typeof info.size === 'number' && info.size >= 0) {
-      fileSize = info.size;
-    } else if (fileSize === null) {
-      return hashOutcome(resolvedAsset, 'unresolvable', { reason: 'file-info' });
-    }
-
-    resolvedAsset = { ...resolvedAsset, size: fileSize };
-    const preOpenCached = cachedHashOutcome(resolvedAsset, cache, fileSize ?? undefined);
-    if (preOpenCached) return preOpenCached;
-
-    handle = file.open(FileMode.ReadOnly);
-    if (typeof handle.size === 'number' && handle.size >= 0) {
-      fileSize = handle.size;
-      resolvedAsset = { ...resolvedAsset, size: fileSize };
-    }
-    if (fileSize === null) return hashOutcome(resolvedAsset, 'unresolvable', { reason: 'file-info' });
-
-    const postOpenCached = cachedHashOutcome(resolvedAsset, cache, fileSize);
-    if (postOpenCached) return postOpenCached;
-
-    let offset = 0;
-    while (offset < fileSize) {
-      const length = Math.min(DEVICE_MEDIA_HASH_CHUNK_SIZE, fileSize - offset);
-      handle.offset = offset;
-      const chunk = handle.readBytes(length);
-      if (chunk.byteLength === 0) throw new Error('Unexpected end of file');
-      const boundedChunk = chunk.byteLength > length ? chunk.subarray(0, length) : chunk;
-      hash.update(boundedChunk);
-      offset += boundedChunk.byteLength;
-    }
-
-    const sha256Hash = bytesToHex(hash.digest());
-    return hashOutcome(resolvedAsset, 'hashed', { sha256: sha256Hash, size: fileSize });
-  } catch {
-    return hashOutcome(resolvedAsset, 'unresolvable', { reason: 'read-error' });
+    // Surface a retryable result without exposing native paths or provider errors.
   } finally {
-    if (handle) {
-      try {
-        handle.close();
-      } catch {
-        // A close failure must not change the already resolved hash outcome.
-      }
-    }
-    try {
-      hash.destroy();
-    } catch {
-      // Hash destruction is defensive cleanup.
-    }
+    clearInterval(timer);
   }
+  return hashOutcome(resolved, 'unresolvable', { reason: 'read-error' });
 }
 
-export async function hashDeviceMediaItems(items: DeviceMediaItem[]): Promise<DeviceMediaItemHashResult[]> {
+export async function hashDeviceMediaItems(
+  items: DeviceMediaItem[],
+  options: HashOptions = {}
+): Promise<DeviceMediaItemHashResult[]> {
+  const { shouldContinue, onProgress } = options;
   const results: DeviceMediaItemHashResult[] = [];
   const resolvedItems: DeviceMediaItem[] = [];
   for (const item of items) {
-    resolvedItems.push(await resolveDeviceMediaItemDetails(item));
+    if (shouldContinue && !shouldContinue()) return [];
+    resolvedItems.push(isSupportedDevicePlatform() ? await resolveDeviceMediaItemDetails(item) : item);
   }
   const cache = await readDeviceMediaHashes(
     resolvedItems.flatMap((item) => item.components.map((component) => component.platformAssetId))
@@ -965,8 +973,11 @@ export async function hashDeviceMediaItems(items: DeviceMediaItem[]): Promise<De
   const changed: Parameters<typeof writeDeviceMediaHashes>[0] = [];
   for (const resolvedItem of resolvedItems) {
     const componentResults: DeviceMediaComponentHashResult[] = [];
-    const components = resolvedItem.components.map((component) => {
-      const result = hashAssetWithCache(component, cache);
+    const components: DeviceMediaComponent[] = [];
+    for (const component of resolvedItem.components) {
+      if (shouldContinue && !shouldContinue()) return [];
+      const result = await hashAssetWithCache(component, cache, options);
+      if (shouldContinue && !shouldContinue()) return [];
       if (result.status === 'hashed' && result.sha256 && Number.isFinite(component.modificationTime)) {
         cache.set(result.cacheKey, result.sha256);
         changed.push({ key: result.cacheKey, assetId: component.platformAssetId, sha256: result.sha256 });
@@ -976,8 +987,8 @@ export async function hashDeviceMediaItems(items: DeviceMediaItem[]): Promise<De
         role: component.role,
         result,
       });
-      return result.size === undefined ? component : { ...component, size: result.size };
-    });
+      components.push(result.size === undefined ? component : { ...component, size: result.size });
+    }
     results.push({
       itemId: resolvedItem.id,
       item: {
@@ -993,14 +1004,18 @@ export async function hashDeviceMediaItems(items: DeviceMediaItem[]): Promise<De
       availability: worstAvailability(components),
       componentResults,
     });
+    onProgress?.(results.length);
   }
 
   await writeDeviceMediaHashes(changed);
   return results;
 }
 
-export async function hashDeviceMediaItem(item: DeviceMediaItem): Promise<DeviceMediaItemHashResult> {
-  const [result] = await hashDeviceMediaItems([item]);
-  if (!result) throw new Error('Device media hash result missing');
+export async function hashDeviceMediaItem(
+  item: DeviceMediaItem,
+  options?: HashOptions
+): Promise<DeviceMediaItemHashResult> {
+  const [result] = await hashDeviceMediaItems([item], options);
+  if (!result) throw Object.assign(new Error('Hash canceled'), { name: 'AbortError' });
   return result;
 }

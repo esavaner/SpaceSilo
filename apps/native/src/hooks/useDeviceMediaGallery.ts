@@ -220,15 +220,18 @@ export const useDeviceMediaGallery = ({
         const results: Record<string, DeviceMediaCheckResult> = {};
         const unverifiedIds = new Set<string>();
         const requests: Array<{ localId: string; asset: DeviceMediaAssetCheckRequest }> = [];
-        const hashedItems = await hashDeviceMediaItems(eligible);
+        const hashedItems = await hashDeviceMediaItems(eligible, {
+          shouldContinue: () => operation === checkOperationRef.current,
+          onProgress: (current) => setCheckProgress({ current, total: eligible.length }),
+        });
 
         for (let index = 0; index < eligible.length; index += 1) {
           const item = eligible[index];
           const hashed = hashedItems[index];
           if (operation !== checkOperationRef.current) return;
-          setCheckProgress({ current: index, total: eligible.length });
           if (!hashed?.complete) {
             results[item.id] = { status: 'unknown' };
+            unverifiedIds.add(item.id);
             continue;
           }
           resolvedItems.set(item.id, hashed.item);
@@ -240,6 +243,7 @@ export const useDeviceMediaGallery = ({
           });
           if (components.length !== hashed.item.components.length) {
             results[item.id] = { status: 'unknown' };
+            unverifiedIds.add(item.id);
             continue;
           }
           requests.push({
@@ -414,6 +418,7 @@ export const useDeviceMediaGallery = ({
       if (nextState === 'active') void loadPage(true);
     });
     return () => {
+      checkOperationRef.current += 1;
       unsubscribe();
       appState.remove();
     };
