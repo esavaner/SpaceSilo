@@ -1,5 +1,7 @@
 # Mobile Device Sync - Working Refinement
 
+> **Implementation update, 2026-12-13** — See the [photo backup audit](mobile-device-sync-audit.md) for the code at `d157d81`, measurements and known gaps. The execution order below is historical. SPA-121, SPA-122, SPA-124 and SPA-126 are Done. SPA-123 and SPA-125 remain in Backlog. Gallery checks loaded photos without a profile, but broader startup checks and status freshness are tracked in [SPA-129](https://linear.app/space-silo/issue/SPA-129/keep-photo-status-current-without-a-scheduled-backup-profile).
+
 > Refined and applied to Linear on 2026-12-13 (superseding the 2026-12-07 v1 refinement). Linear is the canonical product specification; this file remains the readable working/design record.
 >
 > Reviewed sources:
