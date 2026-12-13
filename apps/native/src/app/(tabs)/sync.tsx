@@ -10,12 +10,9 @@ import { DeviceMediaSyncSettingsModal } from '@/components/modals/DeviceMediaSyn
 import { useGroupList } from '@/hooks/useGroupList';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useServerContext } from '@/providers/ServerProvider';
+import { formatSyncProgress, syncErrorText } from '@/utils/device-media-sync-text';
 import { type DeviceMediaSyncMappingHealth, type DeviceMediaSyncRunStatus } from '@/utils/device-media-sync-state';
-import {
-  canEnableDeviceMediaSync,
-  canRemoveDeviceMediaSyncMapping,
-  getDeviceMediaSyncScopes,
-} from '@/utils/device-media-sync-state';
+import { canEnableDeviceMediaSync, canRemoveDeviceMediaSyncMapping } from '@/utils/device-media-sync-state';
 
 const intervalLabelKeyByMinutes: Record<number, 'every6Hours' | 'every12Hours' | 'everyDay' | 'everyWeek'> = {
   360: 'every6Hours',
@@ -135,7 +132,10 @@ const SyncPage = () => {
   const runStatus: DeviceMediaSyncRunStatus =
     due && !active && sync.runtime.status !== 'failed' ? 'delayed' : sync.runtime.status;
   const canEnable = canEnableDeviceMediaSync(profile) && server?.client.account?.id === profile.accountId;
-  const visibleError = (error: string | null) => (error?.startsWith('deviceMedia.') ? t(error) : error);
+  const album =
+    sync.runtime.activity === 'placing' || sync.runtime.activity === 'scanning'
+      ? profile.mappings[sync.runtime.mappingIndex - 1]?.sourceAlbumTitle
+      : null;
   const configured = Boolean(profile.serverId && profile.accountId && profile.personalGroupId);
 
   const healthIcon = (health: DeviceMediaSyncMappingHealth) => {
@@ -149,13 +149,7 @@ const SyncPage = () => {
       );
     }
     if (health === 'attention') {
-      return (
-        <Icon.CloudAlert
-          color={colors.error.default}
-          size={22}
-          accessibilityLabel={t('needsAttention')}
-        />
-      );
+      return <Icon.CloudAlert color={colors.error.default} size={22} accessibilityLabel={t('needsAttention')} />;
     }
     if (health === 'pending') {
       return (
@@ -235,14 +229,12 @@ const SyncPage = () => {
             </StatusGrid>
 
             {sync.runtime.error ? (
-              <Text.S color={colors.error.default}>{visibleError(sync.runtime.error)}</Text.S>
+              <Text.S color={colors.error.default}>{syncErrorText(t, sync.runtime.error)}</Text.S>
             ) : null}
-            {active ? (
+            {active || sync.runtime.status === 'canceled' ? (
               <SmallMuted>
-                {t('deviceMedia.sync.progress', {
-                  current: Math.min(sync.runtime.mappingIndex + 1, getDeviceMediaSyncScopes(profile.mappings).length),
-                  total: getDeviceMediaSyncScopes(profile.mappings).length,
-                })}
+                {formatSyncProgress(t, sync.runtime, sync.runtime.status)}
+                {album && runStatus === 'running' ? ` · ${album}` : ''}
               </SmallMuted>
             ) : null}
 
@@ -305,7 +297,7 @@ const SyncPage = () => {
                       </SmallMuted>
                       <SmallMuted>{t(`deviceMedia.sync.health.${health}`)}</SmallMuted>
                       {mapping.lastError ? (
-                        <Text.S color={colors.error.default}>{visibleError(mapping.lastError)}</Text.S>
+                        <Text.S color={colors.error.default}>{syncErrorText(t, mapping.lastError)}</Text.S>
                       ) : null}
                     </MappingDetails>
                     <Button
@@ -324,7 +316,7 @@ const SyncPage = () => {
             )}
           </Section>
 
-          {profile.lastResult ? (
+          {!active && profile.lastResult && sync.runtime.status !== 'canceled' ? (
             <Section>
               <Text.H2>{t('deviceMedia.sync.lastResult')}</Text.H2>
               <Summary>
@@ -336,6 +328,11 @@ const SyncPage = () => {
                     ['collisionsSkipped', profile.lastResult.collisionsSkipped],
                     ['excluded', profile.lastResult.excluded],
                     ['failed', profile.lastResult.failed],
+                    ['uncertain', profile.lastResult.uncertain],
+                    ['canceled', profile.lastResult.canceled],
+                    ['pending', profile.lastResult.pending],
+                    ['missingPlacements', profile.lastResult.missingPlacements],
+                    ['incompleteScopes', profile.lastResult.incompleteScopes],
                   ] as const
                 ).map(([key, value]) => (
                   <StatusCell key={key}>

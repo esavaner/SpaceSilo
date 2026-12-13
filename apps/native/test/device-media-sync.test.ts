@@ -19,6 +19,7 @@ import {
   parsePersistedSyncProfile,
   resolveSyncMappingHealth,
   serialize,
+  startSyncRun,
 } from '../src/utils/device-media-sync-state';
 
 const profileBindings = { serverId: 'server-a', accountId: 'account-a', personalGroupId: 'group-a' };
@@ -31,6 +32,16 @@ const albumBindings = {
 const verified = { completeScope: true, requiredComponentsVerified: true, placementResolved: true };
 
 describe('device media sync state', () => {
+  it('keeps the original start and scheduled deadline on restore and advances only a new run', () => {
+    const first = startSyncRun({ ...createDefaultSyncProfile(profileBindings), nextRunAt: 10 }, 'first', 10, null);
+    const restored = parsePersistedSyncProfile(serialize(first))!;
+    const resumed = startSyncRun(restored, 'first', first.nextRunAt! + 1, 10);
+    expect(resumed).toMatchObject({ lastRunAt: 10, nextRunAt: first.nextRunAt });
+    expect(startSyncRun({ ...restored, lastRunAt: 15 }, 'first', 20, 10).lastRunAt).toBe(10);
+    const next = startSyncRun({ ...resumed, activeRunId: null }, 'second', first.nextRunAt! + 2, 10);
+    expect(next.lastRunAt).toBe(first.nextRunAt! + 2);
+    expect(next.nextRunAt).toBeGreaterThan(first.nextRunAt!);
+  });
   it('anchors and advances deadlines without creating missed schedule history', () => {
     const enabledAt = Date.UTC(2026, 11, 9, 10);
     const intervalMinutes = 60;
@@ -172,6 +183,7 @@ describe('device media sync state', () => {
       canceled: 1,
     });
     expect(accumulateSyncRunSummary(accumulated, { uploaded: 2, canceled: 1 })).toEqual({
+      ...createEmptySyncRunSummary(),
       uploaded: 25,
       deduplicated: 4,
       collisionsKept: 1,

@@ -7,7 +7,13 @@ import {
   requestDeviceMediaPermission,
   resolveDeviceMediaItemDetails,
 } from '../src/lib/device-media-library';
-import { ensureDeviceMediaSyncNotificationPermission } from '../src/lib/device-media-sync-notifications';
+import {
+  clearDeviceMediaSyncProgressNotification,
+  ensureDeviceMediaSyncNotificationPermission,
+  listenForSyncNotification,
+  updateDeviceMediaSyncProgressNotification,
+} from '../src/lib/device-media-sync-notifications';
+import { createEmptySyncRunSummary } from '../src/utils/device-media-sync-state';
 import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
 
 const { mockedPlatform } = vi.hoisted(() => ({
@@ -24,8 +30,8 @@ vi.mock('expo-file-system', () => ({
   FileMode: {},
   Paths: {},
 }));
-vi.mock('@/i18n', () => ({ default: { t: (key) => key } }));
-vi.mock('@/utils/storage', () => ({ storage: {} }));
+vi.mock('@/i18n', () => ({ default: { t: (key, options) => (options ? options.count + ' ' + key : key) } }));
+vi.mock('@/utils/storage', () => ({ storage: { get: vi.fn(), delete: vi.fn() } }));
 
 const require = createRequire(import.meta.url);
 
@@ -410,7 +416,9 @@ describe('device media library access', () => {
   });
 });
 
-it('requests sync notification permission using the bundled native module', async () => {
+it('coalesces updates under one quiet Android identifier, routes taps and cancels pending updates', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => vi.useRealTimers());
   mockedPlatform.OS = 'android';
   const notifications = {
     getPermissionsAsync: vi.fn().mockResolvedValue({ status: 'undetermined' }),
@@ -418,6 +426,12 @@ it('requests sync notification permission using the bundled native module', asyn
     setNotificationHandler: vi.fn(),
     setNotificationChannelAsync: vi.fn(),
     AndroidImportance: { LOW: 2 },
+    AndroidNotificationPriority: { LOW: 'low' },
+    scheduleNotificationAsync: vi.fn().mockResolvedValue('id'),
+    dismissNotificationAsync: vi.fn().mockResolvedValue(undefined),
+    getLastNotificationResponse: vi.fn(),
+    clearLastNotificationResponse: vi.fn(),
+    addNotificationResponseReceivedListener: vi.fn(() => ({ remove: vi.fn() })),
   };
   onTestFinished(stubNativeModule('expo-notifications', notifications));
 
@@ -425,4 +439,41 @@ it('requests sync notification permission using the bundled native module', asyn
   expect(notifications.setNotificationHandler).toHaveBeenCalledOnce();
   expect(notifications.setNotificationChannelAsync).toHaveBeenCalledOnce();
   expect(notifications.requestPermissionsAsync).toHaveBeenCalledOnce();
+  const post = notifications.scheduleNotificationAsync;
+  const update = (uploaded, activity = 'uploading') =>
+    updateDeviceMediaSyncProgressNotification({
+      activity,
+      summary: { ...createEmptySyncRunSummary(), uploaded },
+      privateValue: 'secret',
+    });
+  notifications.getPermissionsAsync.mockResolvedValue({ status: 'granted' });
+  await update(99);
+  await update(100);
+  await update(101);
+  expect(post).toHaveBeenCalledOnce();
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(post).toHaveBeenCalledTimes(2);
+  const first = post.mock.calls[0][0];
+  const last = post.mock.calls[1][0];
+  expect(last.identifier).toBe(first.identifier);
+  expect(last.content).toMatchObject({ sticky: true, sound: false, data: { url: '/sync' }, priority: 'low' });
+  expect(last.content.body).toContain('101 ');
+  expect(JSON.stringify(last)).not.toContain('secret');
+  const open = vi.fn();
+  const remove = listenForSyncNotification(open);
+  const handle = notifications.addNotificationResponseReceivedListener.mock.calls[0][0];
+  handle({ notification: { request: { ...first, identifier: 'other' } } });
+  handle({ notification: { request: first } });
+  expect(open).toHaveBeenCalledOnce();
+  remove();
+  await update(101, 'waiting');
+  expect(post.mock.calls.at(-1)[0].content.body).toContain('waiting');
+  expect(notifications.dismissNotificationAsync).not.toHaveBeenCalled();
+  await update(102);
+  await clearDeviceMediaSyncProgressNotification();
+  expect(notifications.dismissNotificationAsync).toHaveBeenCalledWith(first.identifier);
+  await vi.advanceTimersByTimeAsync(4000);
+  notifications.getPermissionsAsync.mockResolvedValue({ status: 'denied' });
+  await update(103);
+  expect(post).toHaveBeenCalledTimes(3);
 });

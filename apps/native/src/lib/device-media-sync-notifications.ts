@@ -1,19 +1,23 @@
 import { Platform } from 'react-native';
 import i18n from '@/i18n';
+import type { SyncProgress } from './device-media-sync-progress';
+import { formatSyncProgress } from '../utils/device-media-sync-text';
 import { storage } from '@/utils/storage';
 
 const CHANNEL_ID = 'device-media-sync-progress';
+const NOTIFICATION_ID = 'spacesilo-device-media-sync';
 const NOTIFICATION_ID_KEY = 'deviceMediaSyncProgressNotificationId';
 const NOTIFICATION_PROGRESS_KEY = 'deviceMediaSyncProgressNotificationKey';
-const NOTIFICATION_UPDATE_INTERVAL_MS = 1_000;
+const NOTIFICATION_UPDATE_INTERVAL_MS = 3_000;
+let lastBody: string | undefined;
 
 let updateQueue: Promise<void> = Promise.resolve();
 let notificationsModule: typeof import('expo-notifications') | null = null;
 let lastProgressUpdateAt = 0;
-let pendingProgress: DeviceMediaSyncNotificationProgress | null = null;
+let pendingProgress: SyncProgress | null = null;
 let progressTimer: ReturnType<typeof setTimeout> | null = null;
 
-const loadNotifications = async () => {
+const loadNotifications = () => {
   if (Platform.OS === 'web' || Platform.isTV) return null;
   if (!notificationsModule) {
     // Keep native loading lazy without Metro's async development-bundle loader.
@@ -23,7 +27,7 @@ const loadNotifications = async () => {
       handleNotification: async () => ({
         shouldPlaySound: false,
         shouldSetBadge: false,
-        shouldShowBanner: true,
+        shouldShowBanner: Platform.OS === 'android',
         shouldShowList: true,
       }),
     });
@@ -31,8 +35,22 @@ const loadNotifications = async () => {
   return notificationsModule;
 };
 
+export function listenForSyncNotification(openSync: () => void) {
+  const notifications = loadNotifications();
+  if (!notifications) return;
+  const handle = (response: import('expo-notifications').NotificationResponse | null) => {
+    const request = response?.notification.request;
+    if (request?.identifier !== NOTIFICATION_ID || request.content.data?.url !== '/sync') return;
+    notifications.clearLastNotificationResponse();
+    openSync();
+  };
+  const subscription = notifications.addNotificationResponseReceivedListener(handle);
+  handle(notifications.getLastNotificationResponse());
+  return () => subscription.remove();
+}
+
 const prepareChannel = async () => {
-  const Notifications = await loadNotifications();
+  const Notifications = loadNotifications();
   if (!Notifications || Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
     name: i18n.t('deviceMedia.sync.notifications.channel'),
@@ -45,7 +63,7 @@ const prepareChannel = async () => {
 
 export const ensureDeviceMediaSyncNotificationPermission = async () => {
   if (Platform.OS === 'web' || Platform.isTV) return false;
-  const Notifications = await loadNotifications();
+  const Notifications = loadNotifications();
   if (!Notifications) return false;
   await prepareChannel();
   const current = await Notifications.getPermissionsAsync();
@@ -54,19 +72,27 @@ export const ensureDeviceMediaSyncNotificationPermission = async () => {
   return requested.status === 'granted';
 };
 
-const dismissStoredNotification = async () => {
-  const Notifications = await loadNotifications();
-  if (!Notifications) return;
+const clearLegacyNotification = async (Notifications: typeof import('expo-notifications')) => {
   const notificationId = await storage.get(NOTIFICATION_ID_KEY);
-  if (notificationId) {
+  if (!notificationId) return;
+  if (notificationId && notificationId !== NOTIFICATION_ID) {
     await Notifications.dismissNotificationAsync(notificationId).catch(() => undefined);
   }
   await storage.delete(NOTIFICATION_ID_KEY);
   await storage.delete(NOTIFICATION_PROGRESS_KEY);
 };
 
+const dismissStoredNotification = async () => {
+  const Notifications = loadNotifications();
+  if (!Notifications) return;
+  lastBody = undefined;
+  await Notifications.dismissNotificationAsync(NOTIFICATION_ID).catch(() => undefined);
+  await clearLegacyNotification(Notifications);
+};
+
 export const clearDeviceMediaSyncProgressNotification = async () => {
   if (Platform.OS === 'web' || Platform.isTV) return;
+  lastProgressUpdateAt = 0;
   pendingProgress = null;
   if (progressTimer) clearTimeout(progressTimer);
   progressTimer = null;
@@ -77,11 +103,6 @@ export const clearDeviceMediaSyncProgressNotification = async () => {
   await updateQueue;
 };
 
-export type DeviceMediaSyncNotificationProgress =
-  | { phase: 'scanning'; scopeCurrent: number; scopeTotal: number }
-  | { phase: 'uploading'; current: number; total: number; scopeCurrent: number; scopeTotal: number }
-  | { phase: 'waiting' };
-
 const flushProgressNotification = () => {
   const progress = pendingProgress;
   pendingProgress = null;
@@ -89,29 +110,21 @@ const flushProgressNotification = () => {
   if (!progress) return updateQueue;
   lastProgressUpdateAt = Date.now();
   const update = async () => {
-    const Notifications = await loadNotifications();
+    const Notifications = loadNotifications();
     if (!Notifications) return;
     const permissions = await Notifications.getPermissionsAsync();
-    if (permissions.status !== 'granted') return;
-    const progressKey = JSON.stringify(progress);
-    const previousProgressKey = await storage.get(NOTIFICATION_PROGRESS_KEY);
-    const previousNotificationId = await storage.get(NOTIFICATION_ID_KEY);
-    if (previousProgressKey === progressKey && previousNotificationId) {
-      const presented = await Notifications.getPresentedNotificationsAsync();
-      if (presented.some((notification) => notification.request.identifier === previousNotificationId)) {
-        return;
-      }
+    if (permissions.status !== 'granted') {
+      if (lastBody) await dismissStoredNotification();
+      return;
     }
-    await prepareChannel();
-    await dismissStoredNotification();
-
-    const body =
-      progress.phase === 'uploading'
-        ? i18n.t('deviceMedia.sync.notifications.uploading', progress)
-        : progress.phase === 'scanning'
-          ? i18n.t('deviceMedia.sync.notifications.scanning', progress)
-          : i18n.t('deviceMedia.sync.notifications.waiting');
-    const notificationId = await Notifications.scheduleNotificationAsync({
+    const body = formatSyncProgress(i18n.t.bind(i18n), progress);
+    if (lastBody === body) return;
+    if (!lastBody) {
+      await prepareChannel();
+      await clearLegacyNotification(Notifications);
+    }
+    await Notifications.scheduleNotificationAsync({
+      identifier: NOTIFICATION_ID,
       content: {
         title: i18n.t('deviceMedia.sync.notifications.title'),
         body,
@@ -123,16 +136,19 @@ const flushProgressNotification = () => {
       },
       trigger: Platform.OS === 'android' ? { channelId: CHANNEL_ID } : null,
     });
-    await storage.set(NOTIFICATION_ID_KEY, notificationId);
-    await storage.set(NOTIFICATION_PROGRESS_KEY, progressKey);
+    lastBody = body;
   };
   updateQueue = updateQueue.catch(() => undefined).then(update);
   return updateQueue.catch((error) => console.warn('Failed to update device media sync notification', error));
 };
 
-export const updateDeviceMediaSyncProgressNotification = async (progress: DeviceMediaSyncNotificationProgress) => {
+export const updateDeviceMediaSyncProgressNotification = async (progress: SyncProgress) => {
   if (Platform.OS === 'web' || Platform.isTV) return;
   pendingProgress = progress;
+  if (progress.activity === 'waiting') {
+    if (progressTimer) clearTimeout(progressTimer);
+    return flushProgressNotification();
+  }
   if (progressTimer) return;
   const delay = Math.max(0, NOTIFICATION_UPDATE_INTERVAL_MS - (Date.now() - lastProgressUpdateAt));
   if (delay > 0) {

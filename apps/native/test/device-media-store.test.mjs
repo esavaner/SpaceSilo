@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
+import { openSyncProgress } from '../src/lib/device-media-sync-progress';
 import { createGalleryVerification } from '../src/lib/device-media-gallery';
 import { verifyDeviceMedia } from '../src/lib/device-media-verification';
 import * as library from '../src/lib/device-media-library';
@@ -132,12 +133,58 @@ beforeEach(async () => {
   readInfo.mockReset();
   bytesByUri.clear();
   await readDeviceMediaUploadQueue();
-  db.exec('DELETE FROM hashes; DELETE FROM statuses; DELETE FROM upload_queue;');
+  db.exec('DELETE FROM hashes; DELETE FROM statuses; DELETE FROM upload_queue; DELETE FROM sync_outcomes;');
   getAllAsync.mockClear();
   runAsync.mockClear();
 });
 
 const target = { serverId: 'server', accountId: 'account', installationId: 'installation' };
+
+it('restores per-version counts across handoff and retries without using them as verification evidence', async () => {
+  const profile = createDefaultSyncProfile(target);
+  const open = () => openSyncProgress(profile, target.installationId, 'run');
+  const items = Array.from({ length: 7 }, (_, id) => photo({ id: String(id) }));
+  const tracker = await open();
+  await tracker.record(items.map((item) => ({ item, status: 'queued' })));
+  await tracker.record([
+    { item: items[0], status: 'uploaded', result: 'uploaded', collisionAction: 'rename' },
+    { item: items[1], status: 'failed' },
+    { item: items[2], status: 'skipped', result: 'excluded' },
+    { item: items[3], status: 'canceled' },
+    { item: items[4], status: 'uncertain' },
+    { item: items[5], status: 'uploaded', result: 'deduplicated' },
+    { item: items[6], status: 'suspended' },
+  ]);
+  const restored = await open();
+  expect(restored.summary).toEqual(tracker.summary);
+  expect(restored.summary).toMatchObject({
+    uploaded: 1,
+    collisionsKept: 1,
+    failed: 1,
+    excluded: 1,
+    canceled: 1,
+    uncertain: 1,
+    deduplicated: 1,
+    pending: 1,
+  });
+  await restored.record([
+    { item: items[0], status: 'uploaded', result: 'deduplicated' },
+    { item: items[1], status: 'uploaded', result: 'uploaded' },
+    { item: items[6], status: 'uploaded', result: 'uploaded' },
+    { item: photo({ id: '0', modificationTime: 43 }), status: 'uploaded', result: 'deduplicated' },
+  ]);
+  await restored.scope('album', true, [{ item: items[0], placement: 'not-in-target-album' }]);
+  expect((await open()).summary).toMatchObject({
+    uploaded: 3,
+    deduplicated: 2,
+    pending: 0,
+    failed: 0,
+    missingPlacements: 1,
+  });
+  expect((await readDeviceMediaStatuses('server', 'account', ['0'])).size).toBe(0);
+  const other = await openSyncProgress({ ...profile, accountId: 'other' }, target.installationId, 'run');
+  expect(other.summary.uploaded).toBe(0);
+});
 const response = (assets, status = 'on-server') => ({
   results: assets.map(({ assetId, sourceId, components }) => ({
     assetId,

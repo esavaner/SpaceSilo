@@ -25,6 +25,9 @@ async function openStore() {
         PRIMARY KEY (serverId, accountId, assetId)
       ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS upload_queue (id TEXT PRIMARY KEY NOT NULL, item TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS sync_outcomes (
+        run TEXT NOT NULL, key TEXT NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY (run, key)
+      ) WITHOUT ROWID;
     `);
     const hasObservation = async () =>
       (await db.getAllAsync<{ name: string }>('PRAGMA table_info(statuses)')).some(
@@ -66,6 +69,28 @@ const getStore = () => {
 };
 
 type HashRow = { key: string; assetId: string; sha256: string };
+
+// Only one automatic profile can be active. Retain its latest run for resume and retries.
+export async function readSyncOutcomes(run: string) {
+  const db = await getStore();
+  await db?.runAsync('DELETE FROM sync_outcomes WHERE run <> ?', run);
+  return (
+    (await db?.getAllAsync<{ key: string; outcome: string }>(
+      'SELECT key, outcome FROM sync_outcomes WHERE run = ?',
+      run
+    )) ?? []
+  );
+}
+
+export async function writeSyncOutcomes(run: string, changes: Map<string, string>) {
+  const db = await getStore();
+  await db?.runAsync(
+    `INSERT OR REPLACE INTO sync_outcomes (run, key, outcome)
+     SELECT ?, key, value FROM json_each(?)`,
+    run,
+    JSON.stringify(Object.fromEntries(changes))
+  );
+}
 
 export async function readDeviceMediaHashes(assetIds: string[]) {
   const db = assetIds.length ? await getStore() : null;

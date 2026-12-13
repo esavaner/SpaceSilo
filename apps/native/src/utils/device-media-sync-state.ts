@@ -24,6 +24,10 @@ export type SyncRunSummary = {
   attention: number;
   excluded: number;
   canceled: number;
+  pending: number;
+  uncertain: number;
+  incompleteScopes: number;
+  missingPlacements: number;
 };
 
 export type DeviceMediaSyncProfile = {
@@ -110,6 +114,10 @@ export const createEmptySyncRunSummary = (): SyncRunSummary => ({
   attention: 0,
   excluded: 0,
   canceled: 0,
+  pending: 0,
+  uncertain: 0,
+  incompleteScopes: 0,
+  missingPlacements: 0,
 });
 
 const normalizeCount = (value: unknown) =>
@@ -126,6 +134,10 @@ const normalizeSummary = (value: unknown): SyncRunSummary => {
     attention: normalizeCount(value.attention),
     excluded: normalizeCount(value.excluded),
     canceled: normalizeCount(value.canceled),
+    pending: normalizeCount(value.pending),
+    uncertain: normalizeCount(value.uncertain),
+    incompleteScopes: normalizeCount(value.incompleteScopes),
+    missingPlacements: normalizeCount(value.missingPlacements),
   };
 };
 
@@ -144,6 +156,10 @@ export const accumulateSyncRunSummary = (
     attention: base.attention + increment.attention,
     excluded: base.excluded + increment.excluded,
     canceled: base.canceled + increment.canceled,
+    pending: base.pending + increment.pending,
+    uncertain: base.uncertain + increment.uncertain,
+    incompleteScopes: base.incompleteScopes + increment.incompleteScopes,
+    missingPlacements: base.missingPlacements + increment.missingPlacements,
   };
 };
 
@@ -234,6 +250,21 @@ export const advanceSyncDeadline = (
 export const coalesceSyncRequest = <T extends { pendingRequested?: boolean }>(
   profile: T
 ): T & { pendingRequested: true } => ({ ...profile, pendingRequested: true });
+
+export const startSyncRun = (profile: DeviceMediaSyncProfile, runId: string, now: number, startedAt: number | null) => {
+  const resumed = profile.activeRunId === runId;
+  const advanced =
+    !resumed && profile.nextRunAt && profile.nextRunAt <= now
+      ? advanceSyncDeadline(profile.nextRunAt, now, profile.intervalMinutes)
+      : null;
+  return {
+    ...profile,
+    activeRunId: runId,
+    lastRunAt: resumed ? (startedAt ?? profile.lastRunAt ?? now) : now,
+    pendingRequested: false,
+    nextRunAt: advanced?.nextRunAt ?? profile.nextRunAt ?? getNextSyncDeadline(now, profile.intervalMinutes),
+  };
+};
 
 export const bumpSyncProfileRevision = <T extends DeviceMediaSyncProfile>(profile: T): T => {
   const revision = profile.revision + 1;

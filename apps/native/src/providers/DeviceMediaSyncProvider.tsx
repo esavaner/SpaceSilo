@@ -2,6 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
+import { useRouter } from 'expo-router';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { ClientStatus } from '@/api/_client';
 import { CoreApiClient } from '@/api/core.client';
@@ -12,8 +13,7 @@ import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { cacheVerifiedDeviceMediaItems, reconcileUnconfirmedUploads } from '@/utils/device-media-status-cache';
 import { storage } from '@/utils/storage';
 import {
-  accumulateSyncRunSummary,
-  advanceSyncDeadline,
+  startSyncRun,
   bumpSyncProfileRevision,
   canEnableDeviceMediaSync,
   DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID,
@@ -21,20 +21,20 @@ import {
   createDefaultSyncProfile,
   createEmptySyncRunSummary,
   createSyncMapping,
-  getDeviceMediaSyncScopes,
   getNextSyncDeadline,
   parsePersistedSyncProfile,
   serializeSyncProfile,
   type DeviceMediaSyncProfile,
   type DeviceMediaSyncRunStatus,
   type SyncMapping,
-  type SyncRunSummary,
 } from '@/utils/device-media-sync-state';
 import {
   clearDeviceMediaSyncProgressNotification,
   ensureDeviceMediaSyncNotificationPermission,
+  listenForSyncNotification,
   updateDeviceMediaSyncProgressNotification,
 } from '@/lib/device-media-sync-notifications';
+import { openSyncProgress, type SyncProgress } from '@/lib/device-media-sync-progress';
 import { recordDeviceMediaSyncScope } from '@/utils/device-media-sync-run';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -69,12 +69,11 @@ const loadNetwork = (): typeof import('expo-network') => {
   return require('expo-network') as typeof import('expo-network');
 };
 
-type DeviceMediaSyncRuntime = {
+type DeviceMediaSyncRuntime = SyncProgress & {
   status: DeviceMediaSyncRunStatus;
   startedAt: number | null;
   mappingIndex: number;
-  batchId: string | null;
-  summary: SyncRunSummary;
+  runId: string | null;
   error: string | null;
 };
 
@@ -95,6 +94,7 @@ type DeviceMediaSyncContextType = {
   ) => Promise<boolean>;
   removeMapping: (mappingId: string) => Promise<boolean>;
   syncNow: () => Promise<void>;
+  retryUpload: (id: string) => void;
   cancelRun: () => void;
 };
 
@@ -119,10 +119,45 @@ const emptyRuntime = (status: DeviceMediaSyncRunStatus = 'complete'): DeviceMedi
   status,
   startedAt: null,
   mappingIndex: 0,
-  batchId: null,
+  runId: null,
+  activity: 'scanning',
   summary: createEmptySyncRunSummary(),
   error: null,
 });
+
+const waitingRuntime = (
+  profile: DeviceMediaSyncProfile,
+  runtime: DeviceMediaSyncRuntime,
+  error: string | null = null
+): DeviceMediaSyncRuntime => ({
+  ...(profile.activeRunId && runtime.runId === profile.activeRunId ? runtime : emptyRuntime()),
+  status: 'waiting',
+  activity: 'waiting',
+  error,
+});
+
+const beginRuntime = (profile: DeviceMediaSyncProfile, runtime: DeviceMediaSyncRuntime): DeviceMediaSyncRuntime => ({
+  ...(runtime.runId === profile.activeRunId ? runtime : emptyRuntime()),
+  runId: profile.activeRunId,
+  startedAt: profile.lastRunAt,
+  status: 'running',
+  activity: 'scanning',
+  error: null,
+});
+
+async function restoreWaitingProgress(
+  profile: DeviceMediaSyncProfile,
+  runtime: DeviceMediaSyncRuntime,
+  error?: string
+) {
+  const waiting = waitingRuntime(profile, runtime, error);
+  if (profile.activeRunId && runtime.status === 'interrupted') {
+    const progress = await openSyncProgress(profile, await getDeviceMediaInstallationId(), profile.activeRunId);
+    waiting.summary = progress.summary;
+    waiting.runId = profile.activeRunId;
+  }
+  return waiting;
+}
 
 const readProfile = () => {
   const raw = readAppDocumentTextSync(PROFILE_FILENAME);
@@ -139,7 +174,7 @@ const readRuntime = (): DeviceMediaSyncRuntime => {
       ...emptyRuntime(),
       ...value,
       status: value.status === 'running' || value.status === 'waiting' ? 'interrupted' : value.status,
-      summary: value.summary ?? createEmptySyncRunSummary(),
+      summary: { ...createEmptySyncRunSummary(), ...value.summary },
     };
   } catch (error) {
     console.error('Failed to restore device media sync runtime', error);
@@ -242,10 +277,13 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
     (profile.activeRunId !== null ||
       profile.pendingRequested ||
       (profile.nextRunAt !== null && profile.nextRunAt <= now));
-  if (!profile.enabled || !due) return true;
+  if (!profile.enabled || !due) {
+    await clearDeviceMediaSyncProgressNotification();
+    return true;
+  }
   if (!(await constraints.allowed(profile))) {
-    runtime = { ...runtime, status: 'waiting', error: null };
-    await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
+    runtime = await restoreWaitingProgress(profile, runtime);
+    await updateDeviceMediaSyncProgressNotification(runtime);
     return persistHeadlessState(profile, runtime);
   }
 
@@ -269,8 +307,8 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
     console.error('Failed to read the device sync server connection', error);
   }
   if (!connection) {
-    runtime = { ...runtime, status: 'waiting', error: 'errors.deviceMediaSyncTargetUnavailable' };
-    await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
+    runtime = await restoreWaitingProgress(profile, runtime, 'errors.deviceMediaSyncTargetUnavailable');
+    await updateDeviceMediaSyncProgressNotification(runtime);
     return persistHeadlessState(profile, runtime);
   }
 
@@ -287,29 +325,17 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
   });
   const personalGroupId = profile.personalGroupId;
   if (!(await client.reconnect()) || client.account?.id !== profile.accountId || !personalGroupId) {
-    runtime = { ...runtime, status: 'waiting', error: 'errors.deviceMediaSyncTargetUnavailable' };
-    await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
+    runtime = await restoreWaitingProgress(profile, runtime, 'errors.deviceMediaSyncTargetUnavailable');
+    await updateDeviceMediaSyncProgressNotification(runtime);
     return persistHeadlessState(profile, runtime);
   }
 
-  const resumed = Boolean(profile.activeRunId);
   const runId = profile.activeRunId ?? createId();
-  const advanced =
-    !resumed && profile.nextRunAt && profile.nextRunAt <= now
-      ? advanceSyncDeadline(profile.nextRunAt, now, profile.intervalMinutes)
-      : null;
-  profile = {
-    ...profile,
-    activeRunId: runId,
-    lastRunAt: now,
-    pendingRequested: false,
-    nextRunAt: advanced?.nextRunAt ?? profile.nextRunAt ?? getNextSyncDeadline(now, profile.intervalMinutes),
-  };
-  runtime = resumed ? { ...runtime, status: 'running', error: null } : { ...emptyRuntime('running'), startedAt: now };
+  profile = startSyncRun(profile, runId, now, runtime.runId && runtime.runId !== runId ? null : runtime.startedAt);
+  runtime = beginRuntime(profile, runtime);
   if (!persistHeadlessState(profile, runtime)) return false;
 
   const installationId = await getDeviceMediaInstallationId();
-  const scopes = getDeviceMediaSyncScopes(profile.mappings);
   const shouldContinue = () => {
     const latest = readProfile();
     return latest.enabled && latest.activeRunId === runId && latest.revision === profile.revision;
@@ -326,35 +352,27 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
   };
   let runnerResult;
   try {
+    const progress = await openSyncProgress(profile, installationId, runId, (value) => {
+      runtime = { ...runtime, ...value };
+      void updateDeviceMediaSyncProgressNotification(value);
+    });
+    runtime = { ...runtime, summary: progress.summary };
     runnerResult = await runDeviceMediaSync({
       client,
       installationId,
       profile,
       runId,
       startScopeIndex: runtime.mappingIndex,
-      initialSummary: runtime.summary,
+      progress,
       shouldContinue,
       shouldContinueHash,
       canContinue: () => constraints.allowed(profile),
-      onScopeStart: async (_scope, index, total) => {
-        runtime = { ...runtime, status: 'running', mappingIndex: index, batchId: null, error: null };
+      onScopeStart: (_scope, index) => {
+        runtime = { ...runtime, mappingIndex: index };
         if (!persistHeadlessState(profile, runtime)) throw new Error('errors.deviceMediaSyncPersist');
-        await updateDeviceMediaSyncProgressNotification({
-          phase: 'scanning',
-          scopeCurrent: index + 1,
-          scopeTotal: total,
-        });
       },
       uploadBatch: async (items, scope, prepared) => {
-        let completed = 0;
-        await updateDeviceMediaSyncProgressNotification({
-          phase: 'uploading',
-          current: 0,
-          total: items.length,
-          scopeCurrent: scopes.findIndex((candidate) => candidate.id === scope.id) + 1,
-          scopeTotal: scopes.length,
-        });
-        const batch = await runDeviceMediaUploadBatch(items, async (item): Promise<DeviceMediaSyncUploadResult> => {
+        const upload = async (item: (typeof items)[number]): Promise<DeviceMediaSyncUploadResult> => {
           const identity = bytesToHex(
             sha256(
               new TextEncoder().encode(
@@ -385,17 +403,6 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
                 if (!shouldContinue()) return 'cancel';
                 return (await constraints.allowed(profile)) ? 'continue' : 'suspend';
               },
-              onProgress: (progress) => {
-                void progress;
-              },
-            });
-            completed += 1;
-            await updateDeviceMediaSyncProgressNotification({
-              phase: 'uploading',
-              current: completed,
-              total: items.length,
-              scopeCurrent: scopes.findIndex((candidate) => candidate.id === scope.id) + 1,
-              scopeTotal: scopes.length,
             });
             if (transfer.outcome === 'committed') {
               if (!transfer.mediaId) throw new Error('errors.deviceMediaSyncFailed');
@@ -434,6 +441,11 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
             console.error('Headless device media upload failed', error);
             return { item, status: 'failed', error: 'errors.deviceMediaSyncFailed' };
           }
+        };
+        const batch = await runDeviceMediaUploadBatch(items, async (item) => {
+          const outcome = await upload(item);
+          if (shouldContinue()) await progress.record([outcome]);
+          return outcome;
         });
         const uncertain = batch.filter((entry) => entry.status !== 'uploaded').map((entry) => entry.item);
         if (uncertain.length) await reconcileUnconfirmedUploads(profile, uncertain);
@@ -444,7 +456,6 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
         runtime = {
           ...runtime,
           mappingIndex: index + 1,
-          summary: accumulateSyncRunSummary(runtime.summary, result.summary),
           error: result.error,
         };
         if (!persistHeadlessState(profile, runtime)) throw new Error('errors.deviceMediaSyncPersist');
@@ -452,20 +463,22 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
     });
   } catch (error) {
     console.error('Headless device media sync failed', error);
+    if (!shouldContinue()) return false;
     runtime = {
       ...runtime,
       status: 'failed',
       error: error instanceof Error ? error.message : 'errors.deviceMediaSyncFailed',
     };
-    profile = { ...profile, activeRunId: null };
+    profile = { ...profile, activeRunId: null, lastResult: runtime.summary };
     await clearDeviceMediaSyncProgressNotification();
     return persistHeadlessState(profile, runtime);
   }
 
+  if (!shouldContinue()) return false;
   if (!runnerResult.completed) {
     if (runnerResult.waiting) {
-      runtime = { ...runtime, status: 'waiting', error: null, summary: runnerResult.summary };
-      await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
+      runtime = waitingRuntime(profile, runtime);
+      await updateDeviceMediaSyncProgressNotification(runtime);
       return persistHeadlessState(profile, runtime);
     }
     await clearDeviceMediaSyncProgressNotification();
@@ -479,7 +492,7 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
     pendingRequested: readProfile().pendingRequested,
     lastResult: runnerResult.summary,
   };
-  runtime = { ...runtime, status: failed ? 'failed' : 'complete', mappingIndex: 0 };
+  runtime = { ...runtime, status: failed ? 'failed' : 'complete', summary: runnerResult.summary };
   await clearDeviceMediaSyncProgressNotification();
   return persistHeadlessState(profile, runtime);
 }
@@ -487,6 +500,8 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
 const DeviceMediaSyncContext = createContext<DeviceMediaSyncContextType | undefined>(undefined);
 
 export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) => {
+  const router = useRouter();
+  useEffect(() => listenForSyncNotification(() => router.navigate('/sync')), [router]);
   const { servers } = useServerContext();
   const uploads = useDeviceMediaUpload();
   const [constraints] = useState(createSyncConstraintMonitor);
@@ -498,7 +513,6 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   const runtimeRef = useRef(runtime);
   const running = useRef<Promise<boolean> | null>(null);
   const stopGeneration = useRef(0);
-  const notificationProgressKey = useRef('');
 
   const setProfile = useCallback((next: DeviceMediaSyncProfile) => {
     profileRef.current = next;
@@ -548,79 +562,72 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
     const operation = (async () => {
       const current = profileRef.current;
       if (!current.enabled || !uploads.restored) return false;
-      if (!boundServer()) {
-        setRuntime({
-          ...runtimeRef.current,
-          status: 'waiting',
-          error: 'errors.deviceMediaSyncTargetUnavailable',
-        });
-        await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
-        return false;
-      }
-      if (!(await constraintsAllowed())) {
-        setRuntime({ ...runtimeRef.current, status: 'waiting' });
-        await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
+      const server = boundServer();
+      const allowed = server && current.personalGroupId && (await constraintsAllowed());
+      if (current !== profileRef.current) return false;
+      if (!allowed) {
+        const waiting = await restoreWaitingProgress(
+          current,
+          runtimeRef.current,
+          server ? undefined : 'errors.deviceMediaSyncTargetUnavailable'
+        );
+        if (current !== profileRef.current) return false;
+        setRuntime(waiting);
+        await updateDeviceMediaSyncProgressNotification(waiting);
         return false;
       }
 
       const resumed = Boolean(current.activeRunId);
       const runId = current.activeRunId ?? createId();
       const now = Date.now();
-      const advanced =
-        !resumed && current.nextRunAt && current.nextRunAt <= now
-          ? advanceSyncDeadline(current.nextRunAt, now, current.intervalMinutes)
-          : null;
       const generation = ++stopGeneration.current;
-      const nextProfile: DeviceMediaSyncProfile = {
-        ...current,
-        activeRunId: runId,
-        lastRunAt: now,
-        pendingRequested: false,
-        nextRunAt: advanced?.nextRunAt ?? current.nextRunAt ?? getNextSyncDeadline(now, current.intervalMinutes),
-      };
+      const previous = runtimeRef.current;
+      const nextProfile = startSyncRun(
+        current,
+        runId,
+        now,
+        previous.runId && previous.runId !== runId ? null : previous.startedAt
+      );
       started = true;
       const measurement = resumed ? undefined : startDeviceMediaBaseline();
       setBaseline(undefined);
       setProfile(nextProfile);
-      uploads.resumeRun(runId, measurement);
-      setRuntime(
-        resumed
-          ? { ...runtimeRef.current, status: 'running', error: null }
-          : { ...emptyRuntime('running'), startedAt: now }
-      );
-
-      const server = boundServer();
-      if (!server || !current.personalGroupId) return false;
+      setRuntime(beginRuntime(nextProfile, runtimeRef.current));
+      const shouldContinue = () =>
+        generation === stopGeneration.current && profileRef.current.enabled && profileRef.current.activeRunId === runId;
       let runnerResult;
       try {
+        const installationId = await getDeviceMediaInstallationId();
+        if (!shouldContinue()) return false;
+        const progress = await openSyncProgress(nextProfile, installationId, runId, (value) => {
+          if (!shouldContinue()) return;
+          syncRuntime((runtime) => ({ ...runtime, ...value }));
+          void updateDeviceMediaSyncProgressNotification(value);
+        });
+        if (!shouldContinue()) return false;
+        syncRuntime((value) => ({ ...value, summary: progress.summary }));
+        const resumedUploads = await uploads.resumeRun(runId, progress, measurement);
+        if (!shouldContinue()) return false;
+        if (!resumedUploads) {
+          const waiting = waitingRuntime(profileRef.current, runtimeRef.current);
+          setRuntime(waiting);
+          await updateDeviceMediaSyncProgressNotification(waiting);
+          return false;
+        }
         runnerResult = await runDeviceMediaSync({
           baseline: measurement,
           client: server.client,
-          installationId: await getDeviceMediaInstallationId(),
-          profile: current,
+          installationId,
+          profile: nextProfile,
           runId,
           startScopeIndex: runtimeRef.current.mappingIndex,
-          initialSummary: runtimeRef.current.summary,
-          shouldContinue: () =>
-            generation === stopGeneration.current &&
-            profileRef.current.enabled &&
-            profileRef.current.activeRunId === runId,
+          progress,
+          shouldContinue,
           canContinue: constraintsAllowed,
           onStatusesUpdated: (ids) => publishDeviceMediaStatuses(current, ids),
           onPlacementChanged: () => uploads.refreshGallery(current),
-          onScopeStart: async (_scope, index, total) => {
-            syncRuntime((value) => ({
-              ...value,
-              mappingIndex: index,
-              batchId: null,
-              status: 'running',
-              error: null,
-            }));
-            await updateDeviceMediaSyncProgressNotification({
-              phase: 'scanning',
-              scopeCurrent: index + 1,
-              scopeTotal: total,
-            });
+          onScopeStart: (_scope, index) => {
+            if (shouldContinue()) syncRuntime((value) => ({ ...value, mappingIndex: index }));
           },
           uploadBatch: async (items, scope, prepared) => {
             const batchId = uploads.startUploads(
@@ -635,7 +642,6 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
                 collisionPolicy: current.collisionPolicy,
               }
             );
-            syncRuntime((value) => ({ ...value, batchId }));
             if (!batchId) return [];
             const batch = await uploads.waitForBatch(batchId);
             return batch.map((item): DeviceMediaSyncUploadResult => ({
@@ -650,40 +656,35 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             }));
           },
           onScopeComplete: (scope, index, result) => {
+            if (!shouldContinue()) return;
             const mapping = scope.mapping;
             if (mapping) syncProfile((value) => recordDeviceMediaSyncScope(value, mapping.id, result));
             syncRuntime((value) => ({
               ...value,
               mappingIndex: index + 1,
-              batchId: null,
-              summary: result.summary ? accumulateSyncRunSummary(value.summary, result.summary) : value.summary,
               error: result.error,
             }));
           },
         });
       } catch (error) {
+        if (!shouldContinue()) return false;
         const message = error instanceof Error ? error.message : 'errors.deviceMediaSyncFailed';
-        syncProfile((value) => ({ ...value, activeRunId: null }));
+        syncProfile((value) => ({ ...value, activeRunId: null, lastResult: runtimeRef.current.summary }));
         syncRuntime((value) => ({
           ...value,
           status: 'failed',
-          batchId: null,
           error: message,
-          summary: accumulateSyncRunSummary(value.summary, { failed: 1, attention: 1 }),
         }));
         await clearDeviceMediaSyncProgressNotification();
         return false;
       }
 
+      if (!shouldContinue()) return false;
       if (!runnerResult.completed) {
         if (runnerResult.waiting) {
-          syncRuntime((value) => ({
-            ...value,
-            status: 'waiting',
-            summary: runnerResult.summary,
-            error: 'errors.deviceMediaSyncTargetUnavailable',
-          }));
-          await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
+          const waiting = waitingRuntime(profileRef.current, runtimeRef.current);
+          setRuntime(waiting);
+          await updateDeviceMediaSyncProgressNotification(waiting);
         }
         return false;
       }
@@ -698,14 +699,13 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       syncRuntime((value) => ({
         ...value,
         status: failed ? 'failed' : 'complete',
-        mappingIndex: 0,
-        batchId: null,
         summary: runnerResult.summary,
       }));
       await clearDeviceMediaSyncProgressNotification();
       return true;
     })();
     running.current = operation.finally(() => {
+      uploads.releaseRun();
       running.current = null;
       if (started && profileRef.current.pendingRequested) {
         void runRef.current();
@@ -737,7 +737,12 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             lastError: null,
           })),
     });
-    if (targetChanged) setBaseline(undefined);
+    if (targetChanged) {
+      setBaseline(undefined);
+      changed.lastRunAt = null;
+      changed.lastResult = null;
+      setRuntime(emptyRuntime());
+    }
     setProfile(changed);
     return true;
   };
@@ -819,12 +824,37 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
     await runRef.current();
   };
 
+  const retryUpload = (id: string) => {
+    const item = uploads.items.find((entry) => entry.id === id);
+    const current = profileRef.current;
+    if (
+      !current.enabled ||
+      !item?.automatic ||
+      item.status !== 'failed' ||
+      item.automatic.runId !== runtimeRef.current.runId ||
+      item.automatic.profileRevision !== current.revision ||
+      item.serverId !== current.serverId ||
+      item.accountId !== current.accountId
+    )
+      return;
+    if (running.current) return;
+    const runId = item.automatic.runId;
+    uploads.retryItem(id, true);
+    syncProfile((value) => ({ ...value, activeRunId: runId }));
+    void runRef.current();
+  };
+
   const cancelRun = () => {
     const runId = profileRef.current.activeRunId;
     if (runId) uploads.cancelRun(runId);
     stopGeneration.current += 1;
     syncProfile((value) => ({ ...value, activeRunId: null, pendingRequested: false }));
-    setRuntime({ ...runtimeRef.current, status: 'canceled' });
+    const { summary } = runtimeRef.current;
+    setRuntime({
+      ...runtimeRef.current,
+      status: 'canceled',
+      summary: { ...summary, pending: 0, canceled: summary.canceled + summary.pending },
+    });
     void clearDeviceMediaSyncProgressNotification();
   };
 
@@ -893,29 +923,10 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   }, [boundServer, constraintsAllowed, uploads]);
 
   useEffect(() => {
-    if (runtime.status !== 'running' || !profile.activeRunId || !runtime.batchId) {
-      return;
+    if (!profile.enabled || (!profile.activeRunId && !profile.pendingRequested && !running.current)) {
+      void clearDeviceMediaSyncProgressNotification();
     }
-    const batch = uploads.items.filter((item) => item.batchId === runtime.batchId);
-    if (!batch.length) return;
-    const completed = batch.filter(
-      (item) =>
-        item.status === 'uploaded' ||
-        item.status === 'skipped' ||
-        item.status === 'canceled' ||
-        item.status === 'failed'
-    ).length;
-    const key = `${runtime.batchId}:${completed}:${batch.length}`;
-    if (notificationProgressKey.current === key) return;
-    notificationProgressKey.current = key;
-    void updateDeviceMediaSyncProgressNotification({
-      phase: 'uploading',
-      current: completed,
-      total: batch.length,
-      scopeCurrent: runtime.mappingIndex + 1,
-      scopeTotal: getDeviceMediaSyncScopes(profile.mappings).length,
-    });
-  }, [profile.activeRunId, profile.mappings, runtime.batchId, runtime.mappingIndex, runtime.status, uploads.items]);
+  }, [profile.enabled, profile.activeRunId, profile.pendingRequested]);
 
   useEffect(() => {
     if (!restored) return;
@@ -926,10 +937,10 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
 
   useEffect(() => {
     if (!restored) return;
-    if (!writeStore(RUNTIME_FILENAME, runtime)) {
+    if (!writeStore(RUNTIME_FILENAME, runtimeRef.current)) {
       console.error('Could not save device media sync runtime');
     }
-  }, [restored, runtime]);
+  }, [restored, runtime.status, runtime.runId, runtime.mappingIndex, runtime.error]);
 
   useEffect(() => {
     if (!restored || !profile.enabled) return;
@@ -953,6 +964,20 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       if (state === 'active') {
         constraints.reset();
         // A separate headless runtime may have committed while this one was suspended.
+        if (!running.current) {
+          const current = profileRef.current;
+          const stored = readProfile();
+          if (
+            stored.serverId === current.serverId &&
+            stored.accountId === current.accountId &&
+            stored.revision === current.revision &&
+            stored.enabled &&
+            (stored.lastRunAt ?? 0) >= (current.lastRunAt ?? 0)
+          ) {
+            setProfile(stored);
+            setRuntime(readRuntime());
+          }
+        }
         uploads.refreshGallery(profileRef.current);
       }
       if (state === 'active' && (profileRef.current.pendingRequested || Boolean(profileRef.current.activeRunId))) {
@@ -963,7 +988,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       clearInterval(timer);
       appState.remove();
     };
-  }, [constraints, profile.enabled, restored, syncProfile]);
+  }, [constraints, profile.enabled, restored, setProfile, setRuntime, syncProfile]);
 
   return (
     <DeviceMediaSyncContext.Provider
@@ -977,6 +1002,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         addMapping,
         removeMapping,
         syncNow,
+        retryUpload,
         cancelRun,
       }}
     >

@@ -8,44 +8,55 @@ import {
   partitionDeviceMediaUploadItems,
   prioritizeDeviceMediaUploadQueue,
 } from '@/utils/device-media-upload-state';
-import { getUploadSummary } from '@/utils/upload-summary';
+import { formatSyncProgress } from '@/utils/device-media-sync-text';
+import { useServerContext } from '@/providers/ServerProvider';
 
 export const DeviceMediaSyncQueueModal = () => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const sync = useDeviceMediaSync();
   const uploads = useDeviceMediaUpload();
-  const items = prioritizeDeviceMediaUploadQueue(partitionDeviceMediaUploadItems(uploads.items).automatic);
+  const { servers } = useServerContext();
+  const { profile, runtime } = sync;
+  const bound = servers.some(
+    (server) => server.id === profile.serverId && server.client.account?.id === profile.accountId
+  );
+  const items = prioritizeDeviceMediaUploadQueue(
+    partitionDeviceMediaUploadItems(uploads.items).automatic.filter(
+      (item) =>
+        bound &&
+        item.serverId === profile.serverId &&
+        item.accountId === profile.accountId &&
+        item.automatic?.runId === runtime.runId
+    )
+  );
   const active = items.some((item) => !isDeviceMediaUploadTerminal(item.status) && item.status !== 'failed');
-  const { completed, progress, total } = getUploadSummary(items);
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.sync.queue.title')}>
       <ModalTitle>{t('deviceMedia.sync.queue.title')}</ModalTitle>
+      {runtime.runId || runtime.status === 'waiting' ? (
+        <Text.S color={theme.colors.text.secondary}>{formatSyncProgress(t, runtime, runtime.status)}</Text.S>
+      ) : null}
       {items.length > 0 ? (
-        <>
-          <Text.S color={theme.colors.text.secondary}>
-            {t('deviceMedia.sync.queue.progress', { completed, total, progress })}
-          </Text.S>
-          <UploadQueue
-            kind="device"
-            items={items}
-            uploading={active}
-            pageSize={20}
-            onCancel={uploads.cancelItem}
-            onRetry={uploads.retryItem}
-          />
-        </>
+        <UploadQueue
+          kind="device"
+          items={items}
+          uploading={active || runtime.status === 'running'}
+          pageSize={20}
+          onCancel={uploads.cancelItem}
+          onRetry={sync.retryUpload}
+        />
       ) : (
         <Text.S color={theme.colors.text.secondary}>{t('deviceMedia.sync.queue.empty')}</Text.S>
       )}
       <ModalButtons>
-        {active ? (
+        {profile.activeRunId ? (
           <Button variant="destructive" onPress={sync.cancelRun}>
             {t('deviceMedia.sync.queue.cancelRun')}
           </Button>
         ) : null}
-        <Button variant={active ? 'secondary' : 'primary'} onPress={closeModal}>
+        <Button variant={profile.activeRunId ? 'secondary' : 'primary'} onPress={closeModal}>
           {t('close')}
         </Button>
       </ModalButtons>

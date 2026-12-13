@@ -5,6 +5,7 @@ import styled from 'styled-components/native';
 import type { DeviceMediaUploadItem } from '@/providers/DeviceMediaUploadProvider';
 import type { FileUploadItem } from '@/providers/FileUploadProvider';
 import { fileSize } from '@/utils/common';
+import { syncErrorText } from '@/utils/device-media-sync-text';
 
 type UploadQueueProps =
   | {
@@ -107,7 +108,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
           size: item.size,
           progress: item.progress,
           status: item.status,
-          error: item.error,
+          error: item.error && syncErrorText(t, item.error),
           note: item.placement === 'not-in-target-album' ? t('deviceMedia.upload.queue.notInTargetAlbum') : undefined,
           canCancel: ['queued', 'hashing', 'checking', 'collision', 'uploading', 'suspended'].includes(item.status),
           canRetry: item.status === 'failed',

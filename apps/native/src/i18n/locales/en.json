@@ -694,13 +694,20 @@
       "progress": "Upload progress for {{name}}",
       "cancel": "Cancel uploading {{name}}",
       "retry": "Retry uploading {{name}}",
+      "previous": "Previous",
+      "next": "Next",
+      "page": "Page {{current}} of {{total}}",
       "status": {
+        "queued": "Queued",
+        "uploaded": "Uploaded",
+        "failed": "Failed",
+        "canceled": "Canceled",
         "hashing": "Reading originals",
         "checking": "Checking destination",
         "collision": "Choose what to do",
         "uploading": "Uploading",
         "skipped": "Skipped",
-        "suspended": "Waiting for the original account"
+        "suspended": "Waiting to resume"
       }
     },
     "toasts": {
@@ -734,25 +741,55 @@
       "lastResult": "Last result",
       "baseline": "Foreground baseline (ms) · First digest {{firstDigestMs}} · Hashing {{hashMs}} · First upload progress {{firstProgressMs}} · Completion {{elapsedMs}}\nItems inspected {{inspected}} · Bytes hashed {{bytesHashed}}",
       "mappedAlbum": "This Gallery album is connected to device sync",
-      "progress": "Checking sync album {{current}} of {{total}}",
+      "progress": {
+        "uploaded_one": "{{count}} item backed up",
+        "uploaded_other": "{{count}} items backed up",
+        "deduplicated_one": "{{count}} already backed up",
+        "deduplicated_other": "{{count}} already backed up",
+        "excluded_one": "{{count}} excluded",
+        "excluded_other": "{{count}} excluded",
+        "collisionsSkipped_one": "{{count}} collision skipped",
+        "collisionsSkipped_other": "{{count}} collisions skipped",
+        "failed_one": "{{count}} failed",
+        "failed_other": "{{count}} failed",
+        "uncertain_one": "{{count}} unverified",
+        "uncertain_other": "{{count}} unverified",
+        "canceled_one": "{{count}} canceled",
+        "canceled_other": "{{count}} canceled",
+        "pending_one": "{{count}} pending",
+        "pending_other": "{{count}} pending",
+        "missingPlacements_one": "{{count}} missing album placement",
+        "missingPlacements_other": "{{count}} missing album placements",
+        "incompleteScopes_one": "{{count}} incomplete scan",
+        "incompleteScopes_other": "{{count}} incomplete scans"
+      },
+      "activity": {
+        "scanning": "Finding photos and videos",
+        "checking": "Checking originals",
+        "uploading": "Uploading",
+        "placing": "Checking album placement",
+        "waiting": "Waiting to resume"
+      },
       "waiting": "Waiting for the configured sync conditions.",
-      "excluded": "Previously trashed or deleted on the server; no automatic restore or upload was attempted.",
       "notifications": {
         "channel": "Photo sync progress",
-        "title": "Backing up phone photos",
-        "scanning": "Checking sync scope {{scopeCurrent}} of {{scopeTotal}}",
-        "uploading": "{{current}} of {{total}} items complete · Scope {{scopeCurrent}} of {{scopeTotal}}",
-        "waiting": "Waiting for the configured Wi-Fi or charging conditions"
+        "title": "Automatic photo backup"
       },
       "navigation": {
+        "running": "Running",
+        "canceled": "Canceled",
+        "waiting": "Waiting",
         "delayed": "Due",
         "interrupted": "Interrupted",
         "failed": "Attention"
       },
       "states": {
+        "running": "Running",
+        "failed": "Needs attention",
+        "canceled": "Canceled",
         "delayed": "Delayed by the device",
-        "waiting": "Waiting for configured conditions",
-        "interrupted": "Interrupted; checkpoints retained",
+        "waiting": "Waiting to resume",
+        "interrupted": "Interrupted with progress saved",
         "complete": "Complete"
       },
       "actions": {
@@ -762,7 +799,6 @@
       },
       "queue": {
         "title": "Background sync uploads",
-        "progress": "{{completed}} of {{total}} complete · {{progress}}%",
         "empty": "There are no background sync uploads to show.",
         "cancelRun": "Cancel current run"
       },
@@ -792,11 +828,19 @@
         "destinationLine": "Phone album → {{album}}"
       },
       "health": {
+        "attention": "Needs attention",
         "healthy": "Fully verified and in the target album",
         "pending": "Running, waiting, interrupted, or awaiting verification",
         "disabled": "Disabled or delayed"
       },
       "results": {
+        "uploaded": "Newly backed up",
+        "failed": "Failed",
+        "canceled": "Canceled",
+        "pending": "Pending",
+        "uncertain": "Unverified",
+        "incompleteScopes": "Incomplete scans",
+        "missingPlacements": "Missing album placements",
         "deduplicated": "Reused existing",
         "collisionsKept": "Kept both",
         "collisionsSkipped": "Skipped collisions",
@@ -846,6 +890,9 @@
       "unknown": "Backup status unknown"
     },
     "upload": {
+      "queue": {
+        "notInTargetAlbum": "Backed up, but missing from the destination album."
+      },
       "actions": {
         "uploadSelected": "Upload selected"
       },
@@ -857,6 +904,11 @@
         "loadAlbumsFailure": "Could not load albums."
       },
       "collision": {
+        "title": "Photo name already in use",
+        "keepName": "Suggested name",
+        "keepBoth": "Keep both",
+        "replace": "Replace",
+        "skip": "Skip",
         "description": "\"{{name}}\" already exists in this destination. Choose what to do with the photo.",
         "backUpAgainTitle": "Back up this photo again?",
         "backUpAgainDescription": "This exact photo was previously trashed or deleted on the server. Uploading it again will explicitly create a new backup.",
@@ -961,6 +1013,7 @@
     "deviceMediaLoad": "Could not load the local photo library",
     "deviceMediaPermission": "Could not update photo access",
     "deviceMediaSyncFailed": "Device sync could not finish.",
+    "deviceMediaSyncExcluded": "This item was trashed or deleted on the server. Automatic backup left it excluded.",
     "deviceMediaSyncPersist": "The sync profile could not be saved on this device.",
     "deviceMediaSyncSourceUnavailable": "The selected phone album is no longer available.",
     "deviceMediaSyncTargetAlbumUnavailable": "The selected Gallery album is no longer available.",

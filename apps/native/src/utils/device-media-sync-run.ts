@@ -58,7 +58,10 @@ export const summarizeDeviceMediaSyncBatch = (
   let incomplete = !completeScope;
 
   for (const item of items) {
-    if (item.status === 'failed' || item.status === 'suspended') {
+    if (item.status === 'uncertain') {
+      summary = accumulateSyncRunSummary(summary, { uncertain: 1, attention: 1 });
+      incomplete = true;
+    } else if (item.status === 'failed' || item.status === 'suspended') {
       summary = accumulateSyncRunSummary(summary, { failed: 1, attention: 1 });
       incomplete = true;
     } else if (item.status === 'canceled') {

@@ -19,6 +19,7 @@ import {
 } from './device-media-library';
 import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from './device-media-upload';
 import { verifyDeviceMedia } from './device-media-verification';
+import { createSyncProgress, type SyncProgressTracker } from './device-media-sync-progress';
 import { writeDeviceMediaPlacements } from './device-media-store';
 import {
   deviceMediaObservation,
@@ -28,8 +29,6 @@ import {
   loadRoutineDeviceMediaStatusCache,
 } from '../utils/device-media-status-cache';
 import {
-  accumulateSyncRunSummary,
-  createEmptySyncRunSummary,
   getDeviceMediaSyncScopes,
   type DeviceMediaSyncProfile,
   type DeviceMediaSyncScope,
@@ -284,7 +283,7 @@ export type DeviceMediaSyncRunnerOptions = {
   profile: DeviceMediaSyncProfile;
   runId: string;
   startScopeIndex?: number;
-  initialSummary?: SyncRunSummary;
+  progress?: SyncProgressTracker;
   shouldContinue: () => boolean;
   shouldContinueHash?: () => boolean;
   canContinue: () => Promise<boolean>;
@@ -338,7 +337,7 @@ const outcomeFromCheckedStatus = (
   if (suppressedStatuses.has(status)) {
     return { item, status: 'skipped', result: 'excluded', error: 'errors.deviceMediaSyncExcluded' };
   }
-  return failedResult(item);
+  return { ...failedResult(item), status: 'uncertain' };
 };
 
 async function ensureScopePlacements(
@@ -395,14 +394,15 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
   const sourceAlbums = options.profile.mappings.length ? await listDeviceMediaAlbums() : null;
   const sourceIds = new Set(sourceAlbums?.albums.map((album) => album.id));
   const seen = new Map<string, { version: string; record: SeenDeviceMedia }>();
-  let summary = options.initialSummary ?? createEmptySyncRunSummary();
+  const progress = options.progress ?? createSyncProgress();
 
   for (let index = options.startScopeIndex ?? 0; index < scopes.length; index += 1) {
-    if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
-    if (!(await options.canContinue())) return { summary, completed: false, waiting: true };
+    if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
+    if (!(await options.canContinue())) return { summary: progress.summary, completed: false, waiting: true };
     const scope = scopes[index];
     const mapping = scope.mapping;
     await options.onScopeStart?.(scope, index, scopes.length);
+    progress.activity('scanning');
 
     if (
       mapping &&
@@ -420,7 +420,7 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         ],
         false
       );
-      summary = accumulateSyncRunSummary(summary, result.summary);
+      await progress.scope(scope.id, false, []);
       await options.onScopeComplete?.(scope, index, result);
       continue;
     }
@@ -429,8 +429,9 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
     let completeScope = true;
     let cursor: string | undefined;
     do {
-      if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
-      if (!(await options.canContinue())) return { summary, completed: false, waiting: true };
+      if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
+      if (!(await options.canContinue())) return { summary: progress.summary, completed: false, waiting: true };
+      if (cursor) progress.activity('scanning');
       const page = await listDeviceMediaPage({
         scope: mapping ? { albumId: mapping.sourceAlbumId } : 'camera-roll',
         cursor,
@@ -494,18 +495,19 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         }
       }
 
+      if (needsHash.length) progress.activity('checking');
       const hashed = await hashDeviceMediaItems(needsHash, {
         shouldContinue: options.shouldContinueHash ?? options.shouldContinue,
         baseline: options.baseline,
       });
-      if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
+      if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
       if (options.baseline) hashed.forEach(options.baseline.hashed);
       const hashedByItem = new Map(hashed.map((result) => [result.itemId, result]));
       const toCheck: DeviceMediaItemHashResult[] = [];
       for (const item of needsHash) {
         const result = hashedByItem.get(item.id);
         if (!result || !result.complete) {
-          const record = { item, status: 'failed' as const, result: failedResult(item) };
+          const record = { item, status: 'failed' as const, result: { ...failedResult(item), status: 'uncertain' } };
           pageRecords.set(item.id, record);
           continue;
         }
@@ -523,13 +525,13 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         options.shouldContinue
       );
       if (checked.size) options.onStatusesUpdated?.([...checked.values()].map((row) => row.assetId));
-      if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
+      if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
       for (const hashedItem of toCheck) {
         const row = checked.get(hashedItem.itemId);
         const status = row?.status;
         const outcome = row
           ? outcomeFromCheckedStatus(hashedItem.item, row.status, row.mediaId ?? undefined, row.receiptId ?? undefined)
-          : failedResult(hashedItem.item);
+          : { ...failedResult(hashedItem.item), status: 'uncertain' };
         if (status === 'local-only' || status === 'partially-backed-up') {
           readyToUpload.push(hashedItem.item);
         } else {
@@ -544,12 +546,20 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         }
       }
 
+      await progress.record([
+        ...Array.from(pageRecords, ([id, record]) => ({ ...record.result, version: routineStatuses.get(id)?.version })),
+        ...readyToUpload.map((item) => ({ item, status: 'queued' })),
+      ]);
       if (readyToUpload.length) {
+        if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
+        progress.activity('uploading');
         const uploadResults = await options.uploadBatch(readyToUpload, scope, hashedByItem);
-        if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
+        if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
         const resultsByItem = new Map(uploadResults.map((result) => [result.item.id, result]));
-        for (const item of readyToUpload) {
-          const result = resultsByItem.get(item.id) ?? failedResult(item);
+        const results = readyToUpload.map((item) => resultsByItem.get(item.id) ?? failedResult(item));
+        await progress.record(results);
+        for (const result of results) {
+          const item = result.item;
           const completed = result.status === 'uploaded';
           const record: SeenDeviceMedia = {
             item: result.item,
@@ -560,7 +570,7 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
             result,
           };
           pageRecords.set(item.id, record);
-          if (result.status === 'suspended') return { summary, completed: false, waiting: true };
+          if (result.status === 'suspended') return { summary: progress.summary, completed: false, waiting: true };
         }
       }
 
@@ -581,18 +591,20 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
       const currentRecords = [...pageRecords.values(), ...duplicateRecords];
       let pageOutcomes = currentRecords.map((record) => record.result);
       if (mapping) {
+        progress.activity('placing');
         pageOutcomes = await ensureScopePlacements(options, mapping, currentRecords);
       }
+      if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
       scopeResults.push(...pageOutcomes);
       cursor = page.nextCursor ?? undefined;
     } while (cursor);
 
     const result = summarizeDeviceMediaSyncBatch(scopeResults, completeScope);
-    summary = accumulateSyncRunSummary(summary, result.summary);
+    await progress.scope(scope.id, completeScope, mapping ? scopeResults : []);
     await options.onScopeComplete?.(scope, index, result);
   }
 
-  return { summary, completed: true, waiting: false };
+  return { summary: await progress.finish(), completed: true, waiting: false };
 }
 
 export const isDeviceMediaVideo = (item: DeviceMediaItem) =>

@@ -13,6 +13,7 @@ import {
 } from '../../native/src/lib/device-media-sync-runner';
 import { cacheVerifiedDeviceMediaItems } from '../../native/src/utils/device-media-status-cache';
 import { createDefaultSyncProfile } from '../../native/src/utils/device-media-sync-state';
+import { openSyncProgress } from '../../native/src/lib/device-media-sync-progress';
 
 const startCore = coreFixture();
 const now = () => performance.now();
@@ -62,7 +63,7 @@ function measure(object, method, totals, key, include = () => true) {
   });
 }
 
-async function replay({ target, post }, manifests, totals) {
+async function replay({ target, post }, manifests, totals, runId) {
   const counts = { check: 0, start: 0, chunk: 0, finalize: 0 };
   const started = now();
   const baseline = startDeviceMediaBaseline();
@@ -101,10 +102,13 @@ async function replay({ target, post }, manifests, totals) {
     finalizeDeviceMediaUpload: (session, dto) => request('finalize', '/upload/' + session + '/finalize', dto),
   };
   const shared = { client: { gallery }, installationId: 'benchmark', baseline };
+  const profile = createDefaultSyncProfile(target);
+  const progress = await openSyncProgress(profile, shared.installationId, runId);
   const result = await runDeviceMediaSync({
     ...shared,
-    profile: createDefaultSyncProfile(target),
-    runId: 'benchmark',
+    profile,
+    progress,
+    runId,
     shouldContinue: () => true,
     canContinue: async () => true,
     uploadBatch: (items, _scope, prepared) =>
@@ -127,13 +131,15 @@ async function replay({ target, post }, manifests, totals) {
         await cacheVerifiedDeviceMediaItems([
           { ...target, installationId: shared.installationId, item: transfer.hashed.item, mediaId, receiptId },
         ]);
-        return {
+        const outcome = {
           item,
           mediaId,
           receiptId,
           status: 'uploaded',
           result: transfer.deduplicated ? 'deduplicated' : 'uploaded',
         };
+        await progress.record([outcome]);
+        return outcome;
       }),
   });
   const { inspected, bytesHashed, elapsedMs } = baseline.finish();
@@ -263,7 +269,7 @@ it('backs up local originals and repeats unchanged', async () => {
   const manifests = [];
   async function run(label) {
     for (const key of Object.keys(totals)) totals[key] = 0;
-    const result = await replay(client, manifests, totals);
+    const result = await replay(client, manifests, totals, label);
     report(label, result);
     return result;
   }

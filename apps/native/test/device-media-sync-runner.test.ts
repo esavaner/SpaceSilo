@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceMediaItem } from '../src/lib/device-media-library';
 import { runDeviceMediaSync, runDeviceMediaUploadBatch } from '../src/lib/device-media-sync-runner';
+import { createSyncProgress } from '../src/lib/device-media-sync-progress';
 import { createDefaultSyncProfile, createSyncMapping } from '../src/utils/device-media-sync-state';
 
 const mocks = vi.hoisted(() => ({
@@ -214,11 +215,83 @@ describe('device media sync runner', () => {
     });
 
     expect(result.completed).toBe(true);
+    expect(result.summary).toMatchObject({ deduplicated: 1, uploaded: 0 });
     expect(mocks.listPage).toHaveBeenCalledTimes(3);
     expect(check).not.toHaveBeenCalled();
     expect(uploadBatch).not.toHaveBeenCalled();
     expect(addPhotos).toHaveBeenCalledTimes(2);
     expect(mocks.writePlacements).toHaveBeenCalledTimes(2);
+  });
+
+  it('counts past 100 while the library grows, before reading the next page, and marks a limited scan', async () => {
+    const items = Array.from({ length: 205 }, (_, index) => photo(String(index)));
+    const counts: number[] = [];
+    const progress = createSyncProgress(({ summary }) => counts.push(summary.uploaded));
+    let remaining = 200;
+    mocks.listPage.mockImplementation(async ({ cursor = '0' }) => {
+      const start = Number(cursor);
+      expect(progress.summary.uploaded).toBe(start);
+      if (start === 100) remaining = 205;
+      return {
+        items: items.slice(start, start + 100),
+        permission: { ...permission, accessPrivileges: 'limited' },
+        hasMore: start + 100 < remaining,
+        nextCursor: start + 100 < remaining ? String(start + 100) : null,
+      };
+    });
+    mocks.loadRoutineStatuses.mockImplementation(
+      async (_server, _account, page: DeviceMediaItem[]) =>
+        new Map(page.map((item) => [item.id, { status: 'local-only' }]))
+    );
+    const run = await runDeviceMediaSync({
+      client: { gallery: {} } as never,
+      installationId: 'install',
+      runId: 'run',
+      profile: createDefaultSyncProfile(),
+      shouldContinue: () => true,
+      canContinue: async () => true,
+      progress,
+      uploadBatch: async (batch) => {
+        const results = batch.map((item) => ({
+          item,
+          status: 'uploaded',
+          result: 'uploaded' as const,
+          mediaId: item.id,
+        }));
+        for (const result of results) await progress.record([result]);
+        return results;
+      },
+    });
+    expect([...new Set(counts)]).toEqual(Array.from({ length: 206 }, (_, i) => i));
+    expect(run.summary).toMatchObject({ uploaded: 205, pending: 0, incompleteScopes: 1, attention: 1 });
+  });
+
+  it('retains the rest of a suspended page, including successes after the first paused item', async () => {
+    const items = ['waiting', 'committed', 'failed', 'canceled'].map(photo);
+    mocks.listPage.mockResolvedValueOnce({ items, permission, hasMore: false });
+    mocks.loadRoutineStatuses.mockResolvedValueOnce(new Map(items.map((item) => [item.id, { status: 'local-only' }])));
+    const progress = createSyncProgress();
+    const result = await runDeviceMediaSync({
+      client: { gallery: {} } as never,
+      installationId: 'install',
+      runId: 'run',
+      profile: createDefaultSyncProfile(),
+      shouldContinue: () => true,
+      canContinue: async () => true,
+      progress,
+      uploadBatch: async () => [
+        { item: items[0], status: 'suspended' },
+        { item: items[1], status: 'uploaded', result: 'uploaded', mediaId: 'media' },
+        { item: items[2], status: 'failed' },
+        { item: items[3], status: 'canceled' },
+      ],
+    });
+    expect(result).toMatchObject({
+      completed: false,
+      waiting: true,
+      summary: { pending: 1, uploaded: 1, failed: 1, canceled: 1 },
+    });
+    expect(await progress.finish()).toMatchObject({ pending: 0, uncertain: 1, uploaded: 1, failed: 1, canceled: 1 });
   });
 
   it('splits unverified checks into 100-item requests before uploading local-only media', async () => {
