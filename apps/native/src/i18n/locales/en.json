@@ -713,7 +713,7 @@
   "deviceMedia": {
     "sync": {
       "title": "Automatic device backup",
-      "description": "SpaceSilo periodically scans selected phone albums and backs up their photos and videos to one personal group.",
+      "description": "SpaceSilo periodically backs up the Camera Roll and any Sync albums you add to one personal group.",
       "setup": {
         "title": "Set up automatic sync",
         "description": "Choose the signed-in server account and personal group used for automatic device backup.",
@@ -729,7 +729,7 @@
       "mappings": "Sync albums",
       "mappingHelp": "Each phone album can send all of its media into one Gallery album. Device subfolders are flattened into that destination.",
       "noMappingsTitle": "No sync albums yet",
-      "noMappingsDescription": "All phone photos sync to the personal Gallery. Sync albums are optional and only group selected phone albums into Gallery albums.",
+      "noMappingsDescription": "Only the Camera Roll syncs to the personal Gallery by default. Add a Sync album to back up another phone album.",
       "disableToEdit": "Turn automatic sync off before changing its destination, schedule, constraints, collision policy, or albums.",
       "lastResult": "Last result",
       "mappedAlbum": "This Gallery album is connected to device sync",
@@ -802,7 +802,7 @@
         "excluded": "Excluded"
       }
     },
-    "toggle": "Show phone photos",
+    "toggle": "Show Camera Roll",
     "origin": "Phone",
     "unsupported": "This platform cannot expose the photo library to SpaceSilo.",
     "expoGo": {
@@ -818,27 +818,28 @@
       "denied": "Photo access is off. Open device settings to allow it.",
       "modal": {
         "title": "Photo access is needed",
-        "description": "Allow access to photos and videos in device settings to show the phone library in SpaceSilo. Nothing is uploaded just by turning this on."
+        "description": "Allow access to photos and videos in device settings to show the Camera Roll in SpaceSilo. Nothing is uploaded just by turning this on."
       }
     },
     "server": "Backup destination",
     "openSettings": "Open settings",
-    "check": "Check backup status",
-    "checkAgain": "Check again",
-    "refresh": "Refresh library",
-    "loading": "Loading device media...",
-    "noAssets": "No photos or videos are available in the current permission selection.",
+    "refresh": "Refresh Camera Roll",
+    "loading": "Loading Camera Roll...",
+    "noAssets": "No Camera Roll photos or videos are available with the current photo access.",
     "noServer": "Connect and sign in to a server before checking backup status.",
     "checking": "Checking {{current}} of {{total}}",
 
     "statuses": {
       "unchecked": "Unchecked",
       "checking": "Checking",
-      "local-only": "Local only",
+      "local-only": "On this device only",
       "partially-backed-up": "Partially backed up",
       "on-server": "On server",
       "in-server-trash": "In server Trash",
-      "deleted-on-server": "Deleted on server"
+      "deleted-on-server": "Deleted on server",
+      "uploading": "Backing up",
+      "failed": "Backup needs attention",
+      "unknown": "Backup status unknown"
     },
     "upload": {
       "actions": {

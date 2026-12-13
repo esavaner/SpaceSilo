@@ -33,8 +33,10 @@ import { useDeviceMediaGallery } from '@/hooks/useDeviceMediaGallery';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
 import {
   getDeviceMediaPermissionMode,
+  getDeviceMediaUploadBadgeStatus,
   shouldAutoRequestDeviceMediaPermission,
   shouldDisableDeviceMediaAfterPermission,
+  type DeviceMediaGalleryBadgeStatus,
 } from '@/utils/device-media-status';
 import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerQueries } from '@/hooks/useServerQueries';
@@ -202,7 +204,8 @@ const hydrateGalleryItem = (
 const hydrateDeviceGalleryItem = (
   item: DeviceMediaItem,
   status: DeviceMediaStatus,
-  label: string
+  label: string,
+  badgeStatus?: DeviceMediaGalleryBadgeStatus
 ): GalleryDevicePhotoItem => {
   const capturedAtMs = item.creationTime ?? item.modificationTime;
   const modifiedAtMs = item.modificationTime;
@@ -219,6 +222,7 @@ const hydrateDeviceGalleryItem = (
     createdAt: new Date(capturedAtMs ?? modifiedAtMs ?? 0),
     modifiedAt: modifiedAtMs === null ? null : new Date(modifiedAtMs),
     status,
+    badgeStatus,
     displayable: Boolean(item.uri),
     deviceItem: item,
   };
@@ -260,9 +264,13 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   if (isFocused) focusedServersRef.current = filteredServers;
   const galleryServers = focusedServersRef.current;
   const { openModal } = useModal();
-  const { profile: syncProfile } = useDeviceMediaSync();
-  const { startUploads: startDeviceMediaUploads, hasActiveUploads: hasActiveDeviceMediaUploads } =
-    useDeviceMediaUpload();
+  const { profile: syncProfile, runtime: syncRuntime } = useDeviceMediaSync();
+  const {
+    startUploads: startDeviceMediaUploads,
+    hasActiveUploads: hasActiveDeviceMediaUploads,
+    items: deviceUploads,
+    verifiedUploadsEpoch,
+  } = useDeviceMediaUpload();
   const { hasActiveUploads: hasActiveFileUploads } = useFileUpload();
   const {
     clearSearch,
@@ -319,8 +327,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       showDeviceMedia &&
       viewMode !== 'albums-only',
     server: deviceMediaServer,
-    syncing: syncTargetsDeviceServer && syncProfile.activeRunId !== null,
+    syncing: syncTargetsDeviceServer && syncRuntime.status === 'running',
     verificationEpoch: syncTargetsDeviceServer ? (syncProfile.lastRunAt ?? 0) : 0,
+    verifiedUploadsEpoch,
   });
   const deviceMediaPermissionMode = getDeviceMediaPermissionMode(
     deviceMedia.permission && {
@@ -626,13 +635,35 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     >()
   );
   const deviceOrigin = t('deviceMedia.origin');
+  const uploadsByAssetId = new Map(
+    (showDeviceItems ? deviceUploads : [])
+      .filter(
+        (upload) =>
+          upload.serverId === deviceMediaServer?.id && upload.accountId === deviceMediaServer.client.account?.id
+      )
+      .map((upload) => [upload.deviceItem.platformAssetId, upload])
+  );
   const deviceGalleryItems = showDeviceItems
     ? deviceMedia.items.map((item) => {
         const status = deviceMedia.statuses[item.id] ?? (item.availability === 'available' ? 'unchecked' : 'unknown');
+        const upload = uploadsByAssetId.get(item.platformAssetId);
+        const badgeStatus =
+          upload &&
+          upload.deviceItem.modificationTime === item.modificationTime &&
+          (upload.deviceItem.size === null || item.size === null || upload.deviceItem.size === item.size)
+            ? getDeviceMediaUploadBadgeStatus(upload.status)
+            : undefined;
         const label = deviceOrigin;
         const cached = deviceGalleryItemCacheRef.current.get(item.id);
-        if (cached?.item === item && cached.status === status && cached.label === label) return cached.hydrated;
-        const hydrated = hydrateDeviceGalleryItem(item, status, label);
+        if (
+          cached?.item === item &&
+          cached.status === status &&
+          cached.label === label &&
+          cached.hydrated.badgeStatus === badgeStatus
+        ) {
+          return cached.hydrated;
+        }
+        const hydrated = hydrateDeviceGalleryItem(item, status, label, badgeStatus);
         deviceGalleryItemCacheRef.current.set(item.id, { item, status, label, hydrated });
         return hydrated;
       })
@@ -665,7 +696,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     if (item.type === 'device-photo' && matches.duplicateDeviceIds.has(item.id)) return [];
     if (item.type !== 'photo') return [item];
     const localId = matches.deviceByServerKey.get(`${item.serverId}:${item.id}`);
-    return localId ? [{ ...item, deviceStatus: deviceMedia.statuses[localId] }] : [item];
+    const local = localId ? deviceGalleryItemCacheRef.current.get(localId)?.hydrated : undefined;
+    return local ? [{ ...item, deviceStatus: local.badgeStatus ?? local.status }] : [item];
   });
   const galleryPending = isPending || (showDeviceItems && deviceMedia.loading && deviceMedia.items.length === 0);
   const galleryLoadingMore = showDeviceItems ? isLoadingMore || deviceMedia.loadingMore : isLoadingMore;
@@ -1604,18 +1636,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
                   options={galleryServers.map((server) => ({ label: server.label, value: server.id }))}
                   value={deviceMediaServer?.id ?? ''}
                   onValueChange={setDeviceMediaServerId}
-                  disabled={deviceMedia.checking}
                 />
               ) : null}
 
               <DeviceMediaRow>
-                <Button
-                  onPress={() => void deviceMedia.checkBackupStatus()}
-                  loading={deviceMedia.checking}
-                  disabled={!deviceMediaServer || !deviceMedia.items.some((item) => item.availability === 'available')}
-                >
-                  {deviceMedia.checkProgress ? t('deviceMedia.checkAgain') : t('deviceMedia.check')}
-                </Button>
                 <Button variant="secondary" onPress={() => void deviceMedia.refresh()} loading={deviceMedia.loading}>
                   {t('deviceMedia.refresh')}
                 </Button>

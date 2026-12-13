@@ -1,6 +1,7 @@
 import type {
   Asset as LibraryAsset,
   AssetInfo as LibraryAssetInfo,
+  AssetsOptions,
   PermissionResponse,
 } from 'expo-media-library/legacy';
 import { File, FileMode, type FileHandle } from 'expo-file-system';
@@ -108,7 +109,7 @@ export const getDeviceMediaItemSourceIdentity = (item: DeviceMediaItem) =>
 export type ListDeviceMediaOptions = {
   cursor?: string;
   limit?: number;
-  albumId?: string;
+  scope?: { albumId: string } | 'camera-roll';
   resolveDetails?: boolean;
 };
 
@@ -685,6 +686,67 @@ async function normalizeDeviceMediaAsset(
   return normalized;
 }
 
+const isAndroidCameraAsset = (asset: LibraryAsset) =>
+  /^file:\/\/\/(?:storage\/(?:emulated\/\d+|[^/]+)|sdcard)\/DCIM\/Camera\/[^/]+$/i.test(asset.uri);
+
+async function fetchDeviceMediaPage(
+  { getAlbumAsync, getAlbumsAsync, getAssetsAsync, MediaType, SortBy }: DeviceMediaLibrary,
+  scope: ListDeviceMediaOptions['scope'],
+  limit: number,
+  cursor: string | null
+): Promise<{ assets: LibraryAsset[]; hasNextPage: boolean; endCursor?: string }> {
+  const query: AssetsOptions = {
+    first: limit,
+    ...(cursor ? { after: cursor } : {}),
+    mediaType: [MediaType.photo, MediaType.video, MediaType.unknown],
+    sortBy: [[SortBy.creationTime, false]],
+  };
+  if (scope !== 'camera-roll') {
+    return getAssetsAsync({ ...query, ...(scope ? { album: scope.albumId } : {}) });
+  }
+  if (Platform.OS === 'ios') {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { requireNativeModule } = require('expo') as typeof import('expo');
+    return requireNativeModule<{
+      getAssets: (
+        limit: number,
+        cursor: string | null
+      ) => Promise<{
+        assets: LibraryAsset[];
+        hasNextPage: boolean;
+        endCursor?: string;
+      }>;
+    }>('SpaceSiloCameraRoll').getAssets(limit, cursor);
+  }
+
+  const fetchCameraBucket = async (album: string, after?: string) => {
+    const page = await getAssetsAsync({ ...query, album, after });
+    return {
+      ...page,
+      assets: page.assets.filter(isAndroidCameraAsset),
+      endCursor: page.hasNextPage && page.endCursor ? `${album}:${page.endCursor}` : undefined,
+    };
+  };
+  if (cursor) {
+    const separator = cursor.indexOf(':');
+    if (separator <= 0 || separator === cursor.length - 1) throw new Error('Invalid Android Camera Roll cursor');
+    return fetchCameraBucket(cursor.slice(0, separator), cursor.slice(separator + 1));
+  }
+
+  const candidate = await getAlbumAsync('Camera');
+  if (candidate) {
+    const page = await fetchCameraBucket(candidate.id);
+    if (page.assets.length) return page;
+    // Bucket names are not unique; look for the real camera if the first match lives elsewhere.
+    for (const album of await getAlbumsAsync()) {
+      if (album.id === candidate.id || album.title !== 'Camera') continue;
+      const page = await fetchCameraBucket(album.id);
+      if (page.assets.length) return page;
+    }
+  }
+  return { assets: [], hasNextPage: false };
+}
+
 export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}): Promise<DeviceMediaPage> {
   const permission = await readDeviceMediaPermission();
   const cursor = options.cursor ?? null;
@@ -703,14 +765,7 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
   }
 
   try {
-    const { getAssetsAsync, MediaType, SortBy } = await loadDeviceMediaLibrary();
-    const page = await getAssetsAsync({
-      first: limit,
-      ...(cursor ? { after: cursor } : {}),
-      ...(options.albumId?.trim() ? { album: options.albumId.trim() } : {}),
-      mediaType: [MediaType.photo, MediaType.video, MediaType.unknown],
-      sortBy: [[SortBy.creationTime, false]],
-    });
+    const page = await fetchDeviceMediaPage(await loadDeviceMediaLibrary(), options.scope, limit, cursor);
     const normalizedAssets: DeviceMediaAsset[] = [];
     for (let index = 0; index < page.assets.length; index += ASSET_NORMALIZATION_CONCURRENCY) {
       normalizedAssets.push(
@@ -728,7 +783,7 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
       cursor,
       limit,
       hasMore: page.hasNextPage,
-      nextCursor: page.hasNextPage ? page.endCursor : null,
+      nextCursor: page.hasNextPage ? (page.endCursor ?? null) : null,
       permission,
     };
   } catch (error) {

@@ -90,6 +90,7 @@ export type DeviceMediaUploadItem = {
 
 type DeviceMediaUploadContextType = {
   items: DeviceMediaUploadItem[];
+  verifiedUploadsEpoch: number;
   restored: boolean;
   collision: DeviceMediaUploadCollision | null;
   hasActiveUploads: boolean;
@@ -121,6 +122,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   const { servers } = useServerContext();
   const queryClient = useQueryClient();
   const [items, setItems] = useState<DeviceMediaUploadItem[]>([]);
+  const [verifiedUploadsEpoch, setVerifiedUploadsEpoch] = useState(0);
   const [collision, setCollision] = useState<DeviceMediaUploadCollision | null>(null);
   const [restored, setRestored] = useState(false);
   const itemsRef = useRef(items);
@@ -670,23 +672,24 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       if (!settled || settledBatches.current.has(batchId)) {
         return;
       }
-      const cacheWrite = cacheVerifiedDeviceMediaItems(
-        batch.flatMap((item) =>
-          item.status === 'uploaded' && item.mediaId
-            ? [
-                {
-                  accountId: item.accountId,
-                  item: item.deviceItem,
-                  mediaId: item.mediaId,
-                  receiptId: item.receiptId,
-                  placedAlbumIds: item.albumId && item.placement === 'placed' ? [item.albumId] : [],
-                  placementMappingIds: item.automatic && item.placement === 'placed' ? [item.automatic.mappingId] : [],
-                  serverId: item.serverId,
-                },
-              ]
-            : []
-        )
+      const verifiedItems = batch.flatMap((item) =>
+        item.status === 'uploaded' && item.mediaId
+          ? [
+              {
+                accountId: item.accountId,
+                item: item.deviceItem,
+                mediaId: item.mediaId,
+                receiptId: item.receiptId,
+                placedAlbumIds: item.albumId && item.placement === 'placed' ? [item.albumId] : [],
+                placementMappingIds: item.automatic && item.placement === 'placed' ? [item.automatic.mappingId] : [],
+                serverId: item.serverId,
+              },
+            ]
+          : []
       );
+      const cacheWrite = cacheVerifiedDeviceMediaItems(verifiedItems).then(() => {
+        if (verifiedItems.length) setVerifiedUploadsEpoch((epoch) => epoch + 1);
+      });
       const completion = Promise.all([queueWrite.current, cacheWrite])
         .then(([persisted]) => {
           if (!persisted) throw new Error(t('errors.deviceMediaUploadPersist'));
@@ -737,6 +740,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     <DeviceMediaUploadContext.Provider
       value={{
         items,
+        verifiedUploadsEpoch,
         restored,
         collision,
         hasActiveUploads,

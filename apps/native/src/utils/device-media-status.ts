@@ -1,4 +1,5 @@
 import type { DeviceMediaResolvedStatus, DeviceMediaStatus } from '@repo/shared/common';
+import type { DeviceMediaUploadStatus } from './device-media-upload-state';
 
 export type DeviceMediaPermissionInput = {
   granted: boolean;
@@ -9,6 +10,22 @@ export type DeviceMediaPermissionInput = {
 export type DeviceMediaPermissionMode = 'ready' | 'limited' | 'request' | 'settings';
 export type DeviceMediaCapability = 'available' | 'expo-go' | 'unsupported';
 export type DeviceMediaGalleryStatusTone = 'healthy' | 'pending' | 'disabled' | 'attention';
+export type DeviceMediaGalleryBadgeStatus = DeviceMediaStatus | 'uploading' | 'failed';
+
+export const getDeviceMediaUploadBadgeStatus = (status: DeviceMediaUploadStatus) => {
+  switch (status) {
+    case 'queued':
+    case 'hashing':
+    case 'checking':
+    case 'uploading':
+      return 'uploading';
+    case 'failed':
+    case 'collision':
+      return 'failed';
+    default:
+      return undefined;
+  }
+};
 
 export const resolveDeviceMediaCapability = (
   platform: string,
@@ -48,9 +65,11 @@ export const resolveDeviceMediaCheckStatus = (
   return status;
 };
 
-export const getDeviceMediaGalleryStatusTone = (status: DeviceMediaStatus): DeviceMediaGalleryStatusTone => {
+export const getDeviceMediaGalleryStatusTone = (
+  status: DeviceMediaGalleryBadgeStatus
+): DeviceMediaGalleryStatusTone => {
   if (status === 'on-server') return 'healthy';
-  if (status === 'checking') return 'pending';
-  if (status === 'unchecked') return 'disabled';
+  if (status === 'checking' || status === 'uploading') return 'pending';
+  if (status === 'unchecked' || status === 'local-only') return 'disabled';
   return 'attention';
 };

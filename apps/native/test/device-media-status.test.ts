@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   getDeviceMediaGalleryStatusTone,
   getDeviceMediaPermissionMode,
+  getDeviceMediaUploadBadgeStatus,
   getInitialDeviceMediaStatus,
   resolveDeviceMediaCheckStatus,
   resolveDeviceMediaCapability,
@@ -16,9 +17,11 @@ describe('device media status', () => {
   it('maps every gallery backup status to a clear cloud tone', () => {
     expect(getDeviceMediaGalleryStatusTone('on-server')).toBe('healthy');
     expect(getDeviceMediaGalleryStatusTone('checking')).toBe('pending');
+    expect(getDeviceMediaGalleryStatusTone('uploading')).toBe('pending');
     expect(getDeviceMediaGalleryStatusTone('unchecked')).toBe('disabled');
+    expect(getDeviceMediaGalleryStatusTone('local-only')).toBe('disabled');
     for (const status of [
-      'local-only',
+      'failed',
       'partially-backed-up',
       'in-server-trash',
       'deleted-on-server',
@@ -26,6 +29,14 @@ describe('device media status', () => {
     ] as const) {
       expect(getDeviceMediaGalleryStatusTone(status), status).toBe('attention');
     }
+  });
+
+  it('shows active and failed uploads without treating a finished upload as a fresh verification', () => {
+    expect(getDeviceMediaUploadBadgeStatus('hashing')).toBe('uploading');
+    expect(getDeviceMediaUploadBadgeStatus('uploading')).toBe('uploading');
+    expect(getDeviceMediaUploadBadgeStatus('failed')).toBe('failed');
+    expect(getDeviceMediaUploadBadgeStatus('uploaded')).toBeUndefined();
+    expect(getDeviceMediaUploadBadgeStatus('suspended')).toBeUndefined();
   });
 
   it('does not request unsupported Expo Go photo access', () => {

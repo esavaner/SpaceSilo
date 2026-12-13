@@ -20,7 +20,7 @@ import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
 import { getGalleryRowWindow } from '@/utils/gallery-window';
-import { getDeviceMediaGalleryStatusTone } from '@/utils/device-media-status';
+import { getDeviceMediaGalleryStatusTone, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 
 const IMAGE_RADIUS = theme.radius[100];
 const SPACING = '1px';
@@ -161,7 +161,7 @@ export type GalleryPhotoItem = HydratedGalleryBase & {
   imagePath: string;
   previewPath: string;
   thumbnailPath: string;
-  deviceStatus?: DeviceMediaStatus;
+  deviceStatus?: DeviceMediaGalleryBadgeStatus;
 };
 
 export type GalleryDevicePhotoItem = {
@@ -177,6 +177,7 @@ export type GalleryDevicePhotoItem = {
   createdAt: Date;
   modifiedAt: Date | null;
   status: DeviceMediaStatus;
+  badgeStatus?: DeviceMediaGalleryBadgeStatus;
   displayable: boolean;
   deviceItem: DeviceMediaItem;
 };
@@ -315,7 +316,11 @@ const GalleryTile = memo(function GalleryTile({
   const [hovered, setHovered] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
-  const backupStatus = isDevicePhoto ? item.status : item.type === 'photo' ? item.deviceStatus : undefined;
+  const backupStatus = isDevicePhoto
+    ? (item.badgeStatus ?? item.status)
+    : item.type === 'photo'
+      ? item.deviceStatus
+      : undefined;
   const backupStatusTone = backupStatus ? getDeviceMediaGalleryStatusTone(backupStatus) : null;
   const isEmptyBox = item.type !== 'album' && (!imageUri || imageFailed);
 
@@ -508,13 +513,13 @@ const GalleryTile = memo(function GalleryTile({
                 <Icon.CloudUpload
                   color={colors.warning.default}
                   size={18}
-                  accessibilityLabel={t('deviceMedia.statuses.checking')}
+                  accessibilityLabel={t(`deviceMedia.statuses.${backupStatus}`)}
                 />
               ) : backupStatusTone === 'disabled' ? (
-                <Icon.CloudOff
-                  color={colors.text.inverted}
+                <Icon.Smartphone
+                  color={colors.text.muted}
                   size={18}
-                  accessibilityLabel={t('deviceMedia.statuses.unchecked')}
+                  accessibilityLabel={t(`deviceMedia.statuses.${backupStatus}`)}
                 />
               ) : (
                 <Icon.CloudAlert

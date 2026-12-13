@@ -43,6 +43,8 @@ const grantedPermission = { status: 'granted', accessPrivileges: 'all', canAskAg
 const getPermissionsAsync = vi.fn();
 const requestPermissionsAsync = vi.fn();
 const getAssetsAsync = vi.fn();
+const getAlbumAsync = vi.fn();
+const getAlbumsAsync = vi.fn();
 const getAssetInfoAsync = vi.fn();
 
 describe('device media upload request', () => {
@@ -91,11 +93,15 @@ describe('device media library access', () => {
     getPermissionsAsync.mockResolvedValue(grantedPermission);
     requestPermissionsAsync.mockResolvedValue(grantedPermission);
     getAssetsAsync.mockResolvedValue({ assets: [], hasNextPage: false });
+    getAlbumAsync.mockResolvedValue(null);
+    getAlbumsAsync.mockResolvedValue([]);
     getAssetInfoAsync.mockResolvedValue({});
     return stubNativeModule('expo-media-library/legacy', {
       getPermissionsAsync,
       requestPermissionsAsync,
       getAssetsAsync,
+      getAlbumAsync,
+      getAlbumsAsync,
       getAssetInfoAsync,
       MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
       SortBy: { creationTime: 'creationTime', modificationTime: 'modificationTime' },
@@ -145,6 +151,63 @@ describe('device media library access', () => {
 
     expect(page.error).toBeUndefined();
     expect(getAssetsAsync).toHaveBeenCalledWith(expect.objectContaining({ mediaType: ['photo', 'video', 'unknown'] }));
+  });
+
+  it('uses the DCIM camera bucket, not another album named Camera, and preserves the page cursor', async () => {
+    const photo = (id, folder) => ({
+      id,
+      uri: `file:///storage/emulated/0/${folder}/${id}.jpg`,
+      filename: `${id}.jpg`,
+      mediaType: 'photo',
+    });
+    getAlbumAsync.mockResolvedValue({ id: 'impostor', title: 'Camera' });
+    getAlbumsAsync.mockResolvedValue([
+      { id: 'screenshots', title: 'Screenshots' },
+      { id: 'impostor', title: 'Camera' },
+      { id: 'camera', title: 'Camera' },
+    ]);
+    getAssetsAsync
+      .mockResolvedValueOnce({ assets: [photo('app', 'Pictures/Camera')], hasNextPage: false })
+      .mockResolvedValueOnce({
+        assets: [photo('capture', 'DCIM/Camera'), photo('nested', 'Pictures/App/DCIM/Camera')],
+        hasNextPage: true,
+        endCursor: 'next',
+      })
+      .mockResolvedValueOnce({ assets: [photo('older', 'DCIM/Camera')], hasNextPage: false });
+
+    const page = await listDeviceMediaPage({ scope: 'camera-roll', limit: 2 });
+    expect(page.items.map((item) => item.platformAssetId)).toEqual(['capture']);
+    expect(page.hasMore).toBe(true);
+    const next = await listDeviceMediaPage({ scope: 'camera-roll', cursor: page.nextCursor });
+    expect(next.items.map((item) => item.platformAssetId)).toEqual(['older']);
+    expect(getAssetsAsync).toHaveBeenLastCalledWith(expect.objectContaining({ album: 'camera', after: 'next' }));
+    expect(getAlbumAsync).toHaveBeenCalledTimes(1);
+    expect(getAlbumsAsync).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns an empty Camera Roll without scanning other folders, which can still be mapped explicitly', async () => {
+    expect(await listDeviceMediaPage({ scope: 'camera-roll' })).toMatchObject({ items: [], hasMore: false });
+    expect(getAlbumAsync).toHaveBeenCalledWith('Camera');
+    expect(getAssetsAsync).not.toHaveBeenCalled();
+
+    await listDeviceMediaPage({ scope: { albumId: 'screenshots' } });
+    expect(getAssetsAsync).toHaveBeenCalledWith(expect.objectContaining({ album: 'screenshots' }));
+  });
+
+  it('routes limited iOS Camera Roll access through the PhotoKit module, not the legacy album API', async () => {
+    mockedPlatform.OS = 'ios';
+    getPermissionsAsync.mockResolvedValue({ ...grantedPermission, accessPrivileges: 'limited' });
+    const getAssets = vi.fn().mockResolvedValue({ assets: [], hasNextPage: false });
+    const requireNativeModule = vi.fn().mockReturnValue({ getAssets });
+    onTestFinished(stubNativeModule('expo', { requireNativeModule }));
+
+    const page = await listDeviceMediaPage({ scope: 'camera-roll', cursor: 'previous', limit: 40 });
+    expect(page.permission.status).toBe('limited');
+    expect(requireNativeModule).toHaveBeenCalledWith('SpaceSiloCameraRoll');
+    expect(getAssets).toHaveBeenCalledWith(40, 'previous');
+    expect(getAlbumAsync).not.toHaveBeenCalled();
+    expect(getAlbumsAsync).not.toHaveBeenCalled();
+    expect(getAssetsAsync).not.toHaveBeenCalled();
   });
 
   it('does not request per-asset metadata on Android', async () => {

@@ -14,7 +14,6 @@ import {
 } from '@/lib/device-media-library';
 import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from '@/lib/device-media-upload';
 import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
-import { pruneDeviceMediaLedger } from '@/lib/device-media-store';
 import { createId } from '@/utils/common';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import {
@@ -202,13 +201,16 @@ const collectSyncScopeItems = async (
   sourceAlbumId: string | undefined,
   shouldContinue: () => boolean
 ): Promise<{ items: DeviceMediaItem[]; completeScope: boolean; aborted: boolean }> => {
-  const scanStartedAt = Date.now();
   const items: DeviceMediaItem[] = [];
   let completeScope = true;
   let cursor: string | undefined;
   do {
     if (!shouldContinue()) return { items, completeScope: false, aborted: true };
-    const page = await listDeviceMediaPage({ albumId: sourceAlbumId, cursor, limit: 100 });
+    const page = await listDeviceMediaPage({
+      scope: sourceAlbumId ? { albumId: sourceAlbumId } : 'camera-roll',
+      cursor,
+      limit: 100,
+    });
     if (page.error) {
       completeScope = false;
       break;
@@ -225,15 +227,10 @@ const collectSyncScopeItems = async (
   } while (cursor);
   if (!shouldContinue()) return { items, completeScope: false, aborted: true };
   if (!sourceAlbumId && completeScope) {
+    // A Camera Roll scan cannot tell whether assets outside the scope were deleted.
     const permission = await readDeviceMediaPermission();
     completeScope = permission.granted && permission.accessPrivileges !== 'limited';
     if (!shouldContinue()) return { items, completeScope: false, aborted: true };
-    if (completeScope) {
-      const ids = new Set(
-        items.flatMap((item) => [item.platformAssetId, ...item.components.map((c) => c.platformAssetId)])
-      );
-      await pruneDeviceMediaLedger([...ids], scanStartedAt);
-    }
   }
   return { items, completeScope, aborted: false };
 };
