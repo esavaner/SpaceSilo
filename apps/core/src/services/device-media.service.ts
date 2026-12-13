@@ -32,6 +32,12 @@ type CandidateVerification = {
   uncertain: boolean;
 };
 
+async function verifyStoredFile(groupId: string, file: CandidateMedia['files'][number], strict: boolean) {
+  const filePath = resolveStoredMediaPath(groupId, file.path);
+  const stat = await fs.promises.stat(filePath);
+  return stat.isFile() && stat.size === file.size && (!strict || (await hashFile(filePath)) === file.hash);
+}
+
 type CommitReceiptInput = {
   userId: string;
   installationId: string;
@@ -110,7 +116,8 @@ export class DeviceMediaService {
   private async verifyCandidate(
     media: CandidateMedia,
     manifest: Manifest,
-    strict = false
+    strict = false,
+    fileChecks?: Map<string, Promise<boolean>>
   ): Promise<CandidateVerification> {
     const availableFiles = media.files.filter((file) => file.available);
     const matchedFiles = new Set<string>();
@@ -128,9 +135,12 @@ export class DeviceMediaService {
       matchedFiles.add(file.id);
 
       try {
-        const filePath = resolveStoredMediaPath(media.groupId, file.path);
-        const stat = await fs.promises.stat(filePath);
-        if (!stat.isFile() || stat.size !== file.size || (strict && (await hashFile(filePath)) !== component.sha256)) {
+        let check = fileChecks?.get(file.id);
+        if (!check) {
+          check = verifyStoredFile(media.groupId, file, strict);
+          fileChecks?.set(file.id, check);
+        }
+        if (!(await check)) {
           uncertain = true;
           continue;
         }
@@ -203,7 +213,14 @@ export class DeviceMediaService {
       return { asset, manifest, key: manifestKey(manifest) };
     });
     const keys = [...new Set(assets.map((entry) => entry.key))];
-    const hashes = [...new Set(assets.flatMap((entry) => entry.manifest.map((component) => component.sha256)))];
+    const keysByHash = new Map<string, Set<string>>();
+    for (const { key, manifest } of assets) {
+      for (const { sha256 } of manifest) {
+        const matchingKeys = keysByHash.get(sha256) ?? new Set<string>();
+        matchingKeys.add(key);
+        keysByHash.set(sha256, matchingKeys);
+      }
+    }
     const accessibleGroupIds = await this.groupAccess.findAccessibleGroupIds(user);
 
     const [markers, receipts, candidates] = await this.prisma.$transaction([
@@ -218,10 +235,10 @@ export class DeviceMediaService {
       this.prisma.media.findMany({
         where: {
           groupId: { in: accessibleGroupIds },
-          files: { some: { hash: { in: hashes } } },
+          files: { some: { hash: { in: [...keysByHash.keys()] } } },
         },
         include: { files: true },
-        orderBy: { updatedAt: 'desc' },
+        orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
       }),
     ]);
     const markerKeys = new Set(markers.map((marker) => marker.manifestKey));
@@ -229,17 +246,19 @@ export class DeviceMediaService {
     for (const receipt of receipts) {
       receiptsByKey.set(receipt.manifestKey, [...(receiptsByKey.get(receipt.manifestKey) ?? []), receipt]);
     }
-    const verificationCache = new Map<string, Promise<CandidateVerification>>();
-    const verifyCandidateOnce = (candidate: CandidateMedia, manifest: Manifest, key: string) => {
-      const cacheKey = `${candidate.id}\0${key}`;
-      let verification = verificationCache.get(cacheKey);
-      if (!verification) {
-        verification = this.verifyCandidate(candidate, manifest);
-        verificationCache.set(cacheKey, verification);
+    // Reproduce each single check's ordered candidates, including unavailable files.
+    const candidatesByKey = new Map(keys.map((key) => [key, new Set<CandidateMedia>()]));
+    for (const candidate of candidates) {
+      for (const file of candidate.files) {
+        for (const key of keysByHash.get(file.hash) ?? []) {
+          candidatesByKey.get(key)!.add(candidate);
+        }
       }
-      return verification;
-    };
+    }
 
+    const verificationCache = new Map<string, CandidateVerification[]>();
+    const fileChecks = new Map<string, Promise<boolean>>();
+    const verifiedBindings = new Map<string, string>();
     const results: DeviceMediaHashCheckResult[] = [];
     for (const { asset, manifest, key } of assets) {
       if (markerKeys.has(key)) {
@@ -254,17 +273,16 @@ export class DeviceMediaService {
         continue;
       }
 
-      const verifications = (
-        await Promise.all(
-          candidates.map(async (candidate) => {
-            const isPersonalCandidate = candidate.groupId === personalGroupId;
-            if (!receipt && !isPersonalCandidate) {
-              return null;
-            }
-            return verifyCandidateOnce(candidate, manifest, key);
-          })
-        )
-      ).filter((verification): verification is CandidateVerification => verification !== null);
+      let verifications = verificationCache.get(key);
+      if (!verifications) {
+        const relevant = [...candidatesByKey.get(key)!].filter(
+          (candidate) => receipt || candidate.groupId === personalGroupId
+        );
+        verifications = await Promise.all(
+          relevant.map((candidate) => this.verifyCandidate(candidate, manifest, false, fileChecks))
+        );
+        verificationCache.set(key, verifications);
+      }
       const complete = verifications.filter((verification) => verification.complete);
       const receiptMedia = verifications.find((verification) =>
         matchingReceipts.some((candidateReceipt) => candidateReceipt.mediaId === verification.media.id)
@@ -302,11 +320,13 @@ export class DeviceMediaService {
             selected,
             selected.media.deletedAt ? 'trashed' : 'active'
           );
-        } else if (receipt && selected.complete) {
+        } else if (receipt && selected.media.deletedAt) {
           await this.prisma.deviceMediaReceipt.update({
             where: { id: receipt.id },
-            data: { lastVerifiedAt: new Date(), state: selected.media.deletedAt ? 'trashed' : 'active' },
+            data: { lastVerifiedAt: new Date(), state: 'trashed' },
           });
+        } else if (receipt) {
+          verifiedBindings.set(receipt.id, selected.media.id);
         }
         continue;
       }
@@ -343,6 +363,17 @@ export class DeviceMediaService {
       );
     }
 
+    // A concurrent rebind, Trash or purge must win over a timestamp refresh.
+    if (verifiedBindings.size) {
+      await this.prisma.deviceMediaReceipt.updateMany({
+        where: {
+          userId: user.sub,
+          state: 'active',
+          OR: Array.from(verifiedBindings, ([id, mediaId]) => ({ id, mediaId })),
+        },
+        data: { lastVerifiedAt: new Date() },
+      });
+    }
     return { personalGroupId, results };
   }
 

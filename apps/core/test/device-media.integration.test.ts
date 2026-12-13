@@ -1,4 +1,5 @@
 import { JwtService } from '@nestjs/jwt';
+import type { DeviceMediaAssetCheckRequest, DeviceMediaHashCheckResult } from '@repo/shared/server';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -247,11 +248,116 @@ beforeAll(async () => {
   baseUrl = await app.getUrl();
 }, 180_000);
 
+async function expectIndependentChecks(
+  assets: DeviceMediaAssetCheckRequest[],
+  expected: Omit<DeviceMediaHashCheckResult, 'sourceId' | 'assetId' | 'requiredComponents'>[]
+) {
+  const results = assets.map(({ sourceId, assetId, components }, index) => ({
+    sourceId,
+    assetId,
+    requiredComponents: components.length,
+    ...expected[index],
+  }));
+  const check = async (batch: typeof assets) => {
+    const response = await requestCheck(batch);
+    expect(response.status).toBe(201);
+    const body = await response.json();
+    expect(body.personalGroupId).toBe(personalGroupId);
+    return body.results;
+  };
+  for (const [index, asset] of assets.entries()) {
+    expect(await check([asset])).toEqual([results[index]]);
+  }
+  expect(await check(assets)).toEqual(results);
+  expect(await check([...assets].reverse())).toEqual([...results].reverse());
+}
+
 describe('device media backup checks', () => {
+  it('refreshes only complete active bindings across repeated batch checks', async () => {
+    const prepare = async (main: string) => {
+      const media = await createMedia({ main });
+      const asset = { sourceId: 'camera', assetId: main, components: manifestFor(main) };
+      const receipt = await deviceMedia!.commitReceipt({
+        userId,
+        installationId: 'repeat',
+        sourceId: asset.sourceId,
+        assetId: asset.assetId,
+        manifest: asset.components,
+        mediaId: media.id,
+      });
+      return { asset, media, receipt };
+    };
+    const ready = [await prepare('ready one'), await prepare('ready two')];
+    const missing = await prepare('unavailable binding');
+    const trashed = await prepare('trashed binding');
+    await rm(join(tempDir!, 'storage', missing.media.path));
+    await deviceMedia!.markTrashed([trashed.media.id]);
+    const items = [...ready, missing, trashed];
+    const assets = items.map(({ asset }) => asset);
+    const where = { id: { in: items.map(({ receipt }) => receipt.id) } };
+    for (const batch of [assets, [...assets].reverse()]) {
+      const before = await prisma!.deviceMediaReceipt.findMany({ where });
+      const response = await requestCheck(batch);
+      expect(response.status).toBe(201);
+      const current = await prisma!.deviceMediaReceipt.findMany({ where });
+      for (const receipt of before) {
+        const row = current.find(({ id }) => id === receipt.id)!;
+        if (ready.some((item) => item.receipt.id === receipt.id)) {
+          expect(row).toMatchObject({ state: 'active', mediaId: receipt.mediaId, lifecycleAt: null });
+          expect(row.lastVerifiedAt!.getTime()).toBeGreaterThan(receipt.lastVerifiedAt!.getTime());
+        } else {
+          expect(row).toEqual(receipt);
+        }
+      }
+    }
+  });
+
+  it('keeps unavailable matches isolated from new photos in either order and across sources', async () => {
+    const media = await createMedia({ main: 'unavailable original' });
+    await prisma!.mediaFile.update({ where: { id: media.files[0].id }, data: { available: false } });
+    const a = { sourceId: 'camera', assetId: 'unavailable', components: manifestFor('unavailable original') };
+    const b = { sourceId: 'camera', assetId: 'unrelated', components: manifestFor('unrelated new photo') };
+    const duplicate = { ...a, sourceId: 'album' };
+    await expectIndependentChecks(
+      [a, duplicate, b],
+      [
+        { status: 'unknown', verifiedComponents: 0 },
+        { status: 'unknown', verifiedComponents: 0 },
+        { status: 'local-only', verifiedComponents: 0 },
+      ]
+    );
+    expect((await requestCheck([a, a])).status).toBe(400);
+    const started = await startUpload({ id: b.assetId, filename: 'unrelated.jpg', content: 'unrelated new photo' });
+    expect(await started.json()).toMatchObject({ outcome: 'upload' });
+  });
+
+  it('distinguishes overlapping manifests by role and requires the whole pair on one candidate', async () => {
+    const main = 'overlap main';
+    const video = 'overlap video';
+    const pair = await createMedia({ main, pairedVideo: video });
+    const exact = { sourceId: 'camera', assetId: 'pair', components: manifestFor(main, video) };
+    const repeated = { ...exact, sourceId: 'album', components: [...exact.components].reverse() };
+    const partial = { ...exact, assetId: 'partial', components: manifestFor('another photo', video) };
+    const wrongRole = { ...exact, assetId: 'wrong-role', components: manifestFor(video) };
+    const match = { status: 'on-server', verifiedComponents: 2, mediaId: pair.id } as const;
+    const incomplete = { status: 'partially-backed-up', verifiedComponents: 1, mediaId: pair.id } as const;
+    await expectIndependentChecks(
+      [partial, exact, wrongRole, repeated],
+      [incomplete, match, { status: 'local-only', verifiedComponents: 0 }, match]
+    );
+
+    const companion = pair.files.find((file) => file.role === 'paired-video')!;
+    const path = join(tempDir!, 'storage', companion.path);
+    await writeFile(path, video.slice(1));
+    await expectIndependentChecks([exact, partial], [incomplete, { status: 'unknown', verifiedComponents: 0 }]);
+    await rm(path);
+    await expectIndependentChecks([partial, exact], [{ status: 'unknown', verifiedComponents: 0 }, incomplete]);
+  });
+
   it('bounds batches and only matches complete manifests in the personal group without a receipt', async () => {
     const main = 'shared main bytes';
     const companion = 'shared companion bytes';
-    await createMedia({ main, pairedVideo: companion });
+    const personal = await createMedia({ main, pairedVideo: companion });
     const other = await prisma!.user.create({
       data: { email: 'other-shared@example.test', password: 'irrelevant', role: 'user' },
       select: { id: true },
@@ -264,32 +370,34 @@ describe('device media backup checks', () => {
       },
       select: { id: true },
     });
-    await createMedia({ groupId: shared.id, ownerId: other.id, main: 'shared-only', pairedVideo: 'shared-only-pair' });
-
-    const exact = await requestCheck([
-      { sourceId: 'camera', assetId: 'exact', components: manifestFor(main, companion) },
-    ]);
-    expect(exact.status).toBe(201);
-    expect(await exact.json()).toMatchObject({
-      personalGroupId,
-      results: [{ status: 'on-server', verifiedComponents: 2, requiredComponents: 2 }],
+    const sharedMedia = await createMedia({
+      groupId: shared.id,
+      ownerId: other.id,
+      main: 'shared-only',
+      pairedVideo: 'shared-only-pair',
+    });
+    const sharedManifest = manifestFor('shared-only', 'shared-only-pair');
+    await deviceMedia!.commitReceipt({
+      userId: other.id,
+      installationId: 'other',
+      sourceId: 'camera',
+      assetId: 'shared-only',
+      mediaId: sharedMedia.id,
+      manifest: sharedManifest,
     });
 
-    const partial = await requestCheck([
-      { sourceId: 'camera', assetId: 'partial', components: manifestFor(main, 'different companion') },
-    ]);
-    expect(await partial.json()).toMatchObject({
-      results: [{ status: 'partially-backed-up', verifiedComponents: 1, requiredComponents: 2 }],
-    });
-
-    const unrelated = await requestCheck([
-      {
-        sourceId: 'camera',
-        assetId: 'shared-only',
-        components: manifestFor('shared-only', 'shared-only-pair'),
-      },
-    ]);
-    expect(await unrelated.json()).toMatchObject({ results: [{ status: 'local-only', verifiedComponents: 0 }] });
+    await expectIndependentChecks(
+      [
+        { sourceId: 'camera', assetId: 'exact', components: manifestFor(main, companion) },
+        { sourceId: 'camera', assetId: 'partial', components: manifestFor(main, 'different companion') },
+        { sourceId: 'camera', assetId: 'shared-only', components: sharedManifest },
+      ],
+      [
+        { status: 'on-server', verifiedComponents: 2, mediaId: personal.id },
+        { status: 'partially-backed-up', verifiedComponents: 1, mediaId: personal.id },
+        { status: 'local-only', verifiedComponents: 0 },
+      ]
+    );
 
     const tooMany = await requestCheck(
       Array.from({ length: 101 }, (_, index) => ({
@@ -472,10 +580,42 @@ describe('device media backup checks', () => {
       data: { mediaId: 'missing-index-id' },
     });
     await createMedia({ main });
-    const ambiguous = await requestCheck([
-      { sourceId: 'camera', assetId: 'reset-safe', components: manifestFor(main) },
-    ]);
-    expect(await ambiguous.json()).toMatchObject({ results: [{ status: 'unknown' }] });
+    const ambiguous = { sourceId: 'camera', assetId: 'reset-safe', components: manifestFor(main) };
+    const fresh = { sourceId: 'camera', assetId: 'fresh', components: manifestFor('fresh after reset') };
+    await expectIndependentChecks(
+      [ambiguous, fresh],
+      [
+        { status: 'unknown', verifiedComponents: 0 },
+        { status: 'local-only', verifiedComponents: 0 },
+      ]
+    );
+    expect(await prisma!.deviceMediaReceipt.findUnique({ where: { id: receipt.id } })).toMatchObject({
+      mediaId: 'missing-index-id',
+    });
+  });
+
+  it('rehashes a recreated file before rebinding a trashed receipt after an index reset', async () => {
+    const main = 'strict original';
+    const original = await createMedia({ main });
+    const receipt = await deviceMedia!.commitReceipt({
+      userId,
+      installationId: 'strict-reset',
+      sourceId: 'camera',
+      assetId: 'strict',
+      manifest: manifestFor(main),
+      mediaId: original.id,
+    });
+    await deviceMedia!.markTrashed([original.id]);
+    await prisma!.media.delete({ where: { id: original.id } });
+    const recreated = await createMedia({ main });
+    const path = join(tempDir!, 'storage', recreated.path);
+    const binding = () => prisma!.deviceMediaReceipt.findUnique({ where: { id: receipt.id } });
+    await writeFile(path, 'x'.repeat(main.length));
+    await deviceMedia!.reconcileAfterIndexReset();
+    expect(await binding()).toMatchObject({ state: 'trashed', mediaId: original.id });
+    await writeFile(path, main);
+    await deviceMedia!.reconcileAfterIndexReset();
+    expect(await binding()).toMatchObject({ state: 'trashed', mediaId: recreated.id });
   });
 
   it('trusts stored hashes for same-size files, but reports truncated and missing files as unknown', async () => {
@@ -510,7 +650,7 @@ describe('device media backup checks', () => {
   it('reuses one verified physical manifest across duplicate source observations and installations', async () => {
     const main = 'one physical copy';
     const media = await createMedia({ main });
-    await deviceMedia!.commitReceipt({
+    const receipt = await deviceMedia!.commitReceipt({
       userId,
       installationId: 'first-installation',
       sourceId: 'camera',
@@ -518,13 +658,9 @@ describe('device media backup checks', () => {
       manifest: manifestFor(main),
       mediaId: media.id,
     });
-    const checked = await requestCheck(
-      [{ sourceId: 'downloads', assetId: 'second-location', components: manifestFor(main) }],
-      'second-installation'
-    );
-    expect(await checked.json()).toMatchObject({
-      results: [{ status: 'on-server', mediaId: media.id }],
-    });
+    const asset = { sourceId: 'downloads', assetId: 'second-location', components: manifestFor(main) };
+    const expected = { status: 'on-server', mediaId: media.id, receiptId: receipt.id, verifiedComponents: 1 } as const;
+    await expectIndependentChecks([asset, { ...asset, sourceId: 'camera' }], [expected, expected]);
     expect(await readFile(join(tempDir!, 'storage', personalGroupId, `${media.stemKey}.jpg`), 'utf8')).toBe(main);
   });
 
