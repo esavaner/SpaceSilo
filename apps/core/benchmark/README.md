@@ -1,6 +1,13 @@
-# Device backup benchmark · SPA-136
+# Device backup benchmark
 
-From the repository root, use the project's Node and pnpm versions with dependencies installed and Docker running. Have FFmpeg and ffprobe on PATH for video derivatives. Allow temporary disk space for a full copy plus staging, previews and the database.
+## Requirements
+
+- The project's [Node and pnpm versions](../../../README.md#prerequisites) and repository dependencies installed.
+- Docker running.
+- FFmpeg and ffprobe on `PATH` for video processing.
+- Enough free disk space for copied originals, staging, derivatives and PostgreSQL.
+
+## Run from the repository root
 
 ```powershell
 pnpm.cmd benchmark:device-media
@@ -27,7 +34,7 @@ Set `DEVICE_MEDIA_BENCHMARK_DIR` to an absolute directory to override the defaul
 ## Reading results
 
 - **Cold** starts with an empty SQLite ledger, test account and destination. Compare wall time (`elapsedMs`), time to dispatch the first chunk (`firstChunkMs`), first committed response (`firstCommitMs`), requests, bytes and first-pass uploads. Dispatch precedes actual receipt. OS file caches can already be warm.
-- **Recovery** appears only after failed finalizations matching server-side Prisma P2034 conflicts (SPA-137). Up to three additional runner passes reuse the same ledger and upload identities. File bytes must never be resent. These are explicit benchmark passes. A passing result with conflicts still indicates a production problem.
+- **Recovery** appears only after failed finalizations matching server-side Prisma P2034 conflicts. Up to three additional runner passes reuse the same ledger and upload identities. File bytes must never be resent. These are explicit benchmark passes. A passing result with conflicts still indicates a production problem.
 - **Unchanged** must inspect the same items with zero new hash bytes and zero status or transfer requests.
 - **Complete** includes summed cold and recovery run times and throughput. Independent source and stored SHA-256 checks, original sizes, receipt links and a fresh server manifest recheck run outside these timings. Thumbnail and preview counts show files present at verification. A video normally has a poster and no still-image preview.
 

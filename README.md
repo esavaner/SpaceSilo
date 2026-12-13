@@ -18,7 +18,7 @@ The production shape is:
 
 - Node.js 26
 - pnpm 10.28.1 (`npm install --global pnpm@10.28.1`; Node.js 26 does not bundle Corepack)
-- ffmpeg and ExifTool on `PATH` for local Gallery and Files derivative generation
+- FFmpeg, ffprobe and ExifTool on `PATH` for local media processing
 - Docker and Docker Compose for the provided dev/prod container flows
 - PostgreSQL for production
 
@@ -64,11 +64,11 @@ These paths are used by the backend for uploaded files, derived storage, preview
 
 ### 3. Initialize the database
 
+`pnpm.cmd reset` drops and recreates the schema at `DATABASE_URL`, rebuilds `@repo/shared` and seeds the development user. **Use it only with a disposable development database.**
+
 ```powershell
 pnpm.cmd reset
 ```
-
-That resets Prisma from the initial migration, rebuilds `@repo/shared`, and seeds the default development user.
 
 ### 4. Start the backend
 
@@ -78,7 +78,9 @@ pnpm.cmd --filter @repo/core dev
 
 The backend listens on `http://localhost:3100` and the API is available under `http://localhost:3100/api`.
 
-To test the bundled hosted web app locally, first run:
+#### Optional fresh-install check
+
+To test owner setup with the bundled web app, stop your local dev server and point `DATABASE_URL` at a disposable database. The following commands reset its schema without seeding a user.
 
 ```powershell
 pnpm.cmd --filter @repo/native export:web
@@ -87,7 +89,7 @@ pnpm.cmd --filter @repo/shared db:reset:dev
 pnpm.cmd --filter @repo/core dev
 ```
 
-Do not run the development seed for this fresh-setup check. Open `http://localhost:3100`; the first visit redirects to owner setup. Runtime `.env` files should set values directly rather than rebuilding the image.
+Open `http://localhost:3100`. The first visit redirects to owner setup.
 
 ### 5. Start the native app in web mode
 
@@ -99,14 +101,9 @@ pnpm.cmd --filter @repo/native dev
 
 Expo Web usually serves on `http://localhost:8081`.
 
-For real-device photo-library testing, do not use Expo Go: current Android Expo Go builds cannot grant SpaceSilo full library access. Build and install the local Expo development client using the commands in [apps/native/README.md](apps/native/README.md#native-photo-library-testing).
+For full photo-library access on Android, [build and install the local Expo development client](apps/native/README.md#native-photo-library-testing).
 
-When connecting the app to a server, you can now enter either:
-
-- `http://192.168.1.100`
-- `192.168.1.100`
-
-Bare hosts are normalized to `http://...` automatically before validation and storage.
+Enter the server's base URL without `/api`. Bare hosts such as `192.168.1.100` default to HTTP. Specify `https://` explicitly when using TLS.
 
 ### 6. Stop the development database
 
@@ -165,7 +162,7 @@ The stack will:
 
 The backend applies the Prisma migration before starting the compiled API. If it fails, the API does not start. The production image never runs the development seed.
 
-Until SpaceSilo reaches a working MVP, `apps/shared/src/prisma/migrations/20260127001311_init` is the only migration. Fold schema changes into it and reset pre-MVP databases; incremental migration history will begin only once the product is ready to preserve existing installations.
+Before MVP, database changes may require recreating existing databases. Persistent upgrade compatibility is not guaranteed.
 
 Env files are excluded from Docker build contexts. Supply runtime secrets through the compose environment, not the image. Image builds need no `DATABASE_URL`: Prisma client generation does not connect to a database, and the backend container reads `DATABASE_URL` from the compose environment at startup.
 
@@ -184,28 +181,15 @@ An external reverse proxy may forward the entire hostname at `/` to the mapped `
 docker compose down
 ```
 
-## Compose Files
-
-- [compose.dev.yml](compose.dev.yml): local development PostgreSQL + Adminer only
-- [compose.yml](compose.yml): one-container web + backend stack with external PostgreSQL via `DATABASE_URL`
-
 ## Validation Commands
 
-Run `pnpm.cmd benchmark:device-media` for the [opt-in local device backup benchmark](apps/core/benchmark/README.md). It reads a separate fixture directory and runs with disposable storage and PostgreSQL.
-
-CI runs only on pushes to `master`, PR creation, and new commits pushed to an existing PR (`opened` / `synchronize`).
-
-Useful checks from the repo root:
+Run these checks from the repository root. Core tests require Docker and use a disposable database.
 
 ```powershell
-pnpm.cmd lint
+pnpm.cmd check
 pnpm.cmd build
-pnpm.cmd --filter @repo/core typecheck
-pnpm.cmd --filter @repo/native exec eslint src/api/_client.ts src/api/core.client.ts src/hooks/useValidators.ts
+pnpm.cmd --filter @repo/core test
+pnpm.cmd --filter @repo/native test
 ```
 
-## Notes
-
-- `pnpm.cmd start:core` is not the preferred way to run the backend locally.
-- The backend requires `DATABASE_URL`, `FILES_PATH`, `STORAGE_PATH`, `APPDATA_PATH`, and `JWT_SECRET` (min 32 chars) at runtime.
-- The public API prefix is `/api` and is shared across backend and client code.
+Run `pnpm.cmd benchmark:device-media` for the [opt-in local device backup benchmark](apps/core/benchmark/README.md). It reads a separate fixture directory and runs with disposable storage and PostgreSQL.

@@ -1,63 +1,59 @@
 # `@repo/native`
 
-Expo Router client for mobile and web. It uses the shared native-first component library through react-native-web.
+See the [root README](../../README.md) for setup and server connections.
 
-Use the repository [README](../../README.md) for installation, server connection, and development setup.
-
-Useful commands from the repository root:
+On a fresh checkout, build `@repo/shared` before running the [native tests](./test/). Run these commands from the repository root.
 
 ```powershell
-pnpm.cmd --filter @repo/native dev
-pnpm.cmd --filter @repo/native dev-client
+pnpm.cmd --filter @repo/shared build
 pnpm.cmd --filter @repo/native check
 pnpm.cmd --filter @repo/native test
-pnpm.cmd --filter @repo/native export:web
 ```
-
-The [native tests](./test/) cover client connections, Gallery, device media, and TV behavior. Build `@repo/shared` before running them on a fresh checkout.
-
-Do not use `export:web` for routine UI validation. Build the shared package first when changing shared exports, and leave device/web visual checks to the user unless a browser reproduction is requested.
 
 ## Native photo-library testing
 
-Expo Go cannot provide full photo-library access on current Android versions. Use a development build; clearing Metro or restarting Expo Go does not change that native capability.
+Expo Go cannot provide full photo-library access on Android. Use a development build. Rebuild the client whenever a native dependency or Expo config plugin changes.
 
-On Windows with Android Studio / Android SDK configured:
+### Windows and Android
+
+With Android Studio and the Android SDK configured, build and install the development client.
 
 ```powershell
 pnpm.cmd --filter @repo/native android
 ```
 
-Windows build requirements:
+This creates the local native project if needed and starts the app.
 
-- Set `JAVA_HOME` to JDK 17 or 21. Newer JDKs, including Android Studio's bundled JDK 25, fail native CMake configuration with `A restricted method in java.lang.System has been called`.
-- The SDK's CMake 3.22.1 bundles ninja 1.10, which cannot read the long pnpm paths in this repository and fails with `manifest 'build.ninja' still dirty after 100 tries`. Replace `%LOCALAPPDATA%\Android\Sdk\cmake\3.22.1\bin\ninja.exe` with ninja 1.12 or newer, for example from the SDK's CMake 3.31.6 package, then delete the failed module's `android\.cxx` folder.
+If the build fails, check the following Windows toolchain settings.
 
-This creates the local native project if needed, builds and installs the development client, and starts the app. Keep the terminal open; after the build is installed, restart the bundler with:
+- **CMake reports `A restricted method in java.lang.System has been called`.** Set `JAVA_HOME` to JDK 17 or 21. Android Studio's bundled JDK 25 can trigger this error.
+- **Ninja reports `manifest 'build.ninja' still dirty after 100 tries`.** The SDK's CMake 3.22.1 bundles Ninja 1.10, which struggles with long pnpm paths. Replace `%LOCALAPPDATA%\Android\Sdk\cmake\3.22.1\bin\ninja.exe` with Ninja 1.12 or newer, for example from the SDK's CMake 3.31.6 package. Then delete the failed module's generated `android\.cxx` folder and rebuild.
 
-```powershell
-pnpm.cmd --filter @repo/native dev-client
+### macOS and iOS
+
+```sh
+pnpm --filter @repo/native ios
 ```
 
-On macOS:
+### Restart the bundler
 
-```powershell
-pnpm.cmd --filter @repo/native ios
-pnpm.cmd --filter @repo/native dev-client
-```
-
-Rebuild the development client whenever a native dependency or Expo config plugin changes. Starting `expo start --clear` inside Expo Go is not sufficient.
+With the development client installed, run `pnpm.cmd --filter @repo/native client` on Windows or `pnpm --filter @repo/native client` on macOS.
 
 ## Android TV / Google TV
 
-Android TV support uses `react-native-tvos` and the Expo TV config plugin. The TV fork also supports Android phones, and the TV plugin is inactive by default; set `EXPO_TV=1` only for TV prebuilds and runs.
+SpaceSilo uses `react-native-tvos` for both Android phones and TV. Set `EXPO_TV=1` only for TV builds and runs. A clean prebuild replaces the generated Android project.
+
+For a fresh TV build, regenerate the native project and install it on the target device.
 
 ```powershell
 $env:EXPO_TV='1'
-pnpm.cmd --filter @repo/native tv
+pnpm.cmd --filter @repo/native prebuild:android:tv
+pnpm.cmd --filter @repo/native android
 ```
 
-The TV prebuild replaces the generated Android project. Switching back to phone or web is not a hot edit: clear the variable and regenerate the phone project before a phone run.
+For subsequent runs with the TV build installed, keep `EXPO_TV=1` set and run `pnpm.cmd --filter @repo/native tv`.
+
+Clear `EXPO_TV` and regenerate the phone project before returning to Android phone development.
 
 ```powershell
 Remove-Item Env:EXPO_TV
