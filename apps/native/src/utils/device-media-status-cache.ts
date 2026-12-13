@@ -1,5 +1,6 @@
 import {
   buildDeviceMediaHashCacheKey,
+  getDeviceMediaManifestRole,
   resolveDeviceMediaItemVersionDetails,
   type DeviceMediaItem,
 } from '../lib/device-media-library';
@@ -9,37 +10,48 @@ import {
   type DeviceMediaStatusRow,
 } from '../lib/device-media-store';
 
-export const getDeviceMediaStatusVersion = (item: DeviceMediaItem) =>
-  JSON.stringify(item.components.map(buildDeviceMediaHashCacheKey).sort());
+export const getDeviceMediaStatusVersion = (item: DeviceMediaItem) => {
+  const keys = item.components.map(buildDeviceMediaHashCacheKey).sort();
+  if (keys.length === 1 && item.components[0].role === 'main') return JSON.stringify(keys);
+  const roles = item.components
+    .map((component) =>
+      JSON.stringify([component.platformAssetId, component.role, getDeviceMediaManifestRole(component)])
+    )
+    .sort();
+  return JSON.stringify({ keys, roles });
+};
 
 export const DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
-const parseStatusVersion = (version: string) => {
-  try {
-    const parsed: unknown = JSON.parse(version);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.flatMap((entry) => {
-      if (typeof entry !== 'string') return [];
-      try {
-        const key: unknown = JSON.parse(entry);
-        return Array.isArray(key) && key.length === 3 ? [key] : [];
-      } catch {
-        return [];
-      }
-    });
-  } catch {
-    return [];
+const hasComponentVersions = (item: DeviceMediaItem) =>
+  item.components.length > 0 &&
+  item.components.every(
+    (component) =>
+      component.availability === 'available' &&
+      Number.isFinite(component.size) &&
+      Number.isFinite(component.modificationTime)
+  );
+
+export async function isDeviceMediaStatusVersionCurrent(version: string, item: DeviceMediaItem, routine = true) {
+  const lightweight = item.components.some((component) => component.detailsResolved === false);
+  const singleOriginal = item.components.length === 1 && item.components[0].role === 'main';
+  if ((lightweight ? singleOriginal : routine) && hasComponentVersions(item)) {
+    return version === getDeviceMediaStatusVersion(item);
   }
-};
+  const resolved = await resolveDeviceMediaItemVersionDetails(item);
+  return (
+    !resolved.components.some((component) => component.detailsResolved === false) &&
+    hasComponentVersions(resolved) &&
+    version === getDeviceMediaStatusVersion(resolved)
+  );
+}
 
-export const isDeviceMediaStatusVersionCurrent = (row: DeviceMediaStatusRow, item: DeviceMediaItem) => {
-  if (row.modificationTime !== item.modificationTime) return false;
-  if (row.version === getDeviceMediaStatusVersion(item)) return true;
-  const mainKey = parseStatusVersion(row.version).find((key) => key[0] === item.platformAssetId);
-  return Boolean(mainKey && mainKey[1] === item.size && mainKey[2] === item.modificationTime);
-};
-
-export async function loadDeviceMediaStatusCache(serverId: string, accountId: string, items: DeviceMediaItem[]) {
+export async function loadDeviceMediaStatusCache(
+  serverId: string,
+  accountId: string,
+  items: DeviceMediaItem[],
+  routineAt?: number
+) {
   const rows = await readDeviceMediaStatuses(
     serverId,
     accountId,
@@ -49,46 +61,21 @@ export async function loadDeviceMediaStatusCache(serverId: string, accountId: st
   await Promise.all(
     items.map(async (item) => {
       const row = rows.get(item.platformAssetId);
-      if (!row) return;
-      const lightweight =
-        item.components.some((component) => component.detailsResolved === false) && item.size !== null;
-      if (lightweight && isDeviceMediaStatusVersionCurrent(row, item)) {
-        cache.set(item.id, row);
-        return;
-      }
-      const resolved = await resolveDeviceMediaItemVersionDetails(item);
-      if (row.version === getDeviceMediaStatusVersion(resolved)) cache.set(item.id, row);
+      if (!row || row.modificationTime !== item.modificationTime) return;
+      if (routineAt !== undefined && routineAt - row.lastVerifiedAt >= DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS) return;
+      if (await isDeviceMediaStatusVersionCurrent(row.version, item, routineAt !== undefined)) cache.set(item.id, row);
     })
   );
   return cache;
 }
 
-export async function loadRoutineDeviceMediaStatusCache(
+export function loadRoutineDeviceMediaStatusCache(
   serverId: string,
   accountId: string,
   items: DeviceMediaItem[],
   now = Date.now()
 ) {
-  const rows = await readDeviceMediaStatuses(
-    serverId,
-    accountId,
-    items.map((item) => item.platformAssetId)
-  );
-  const entries = await Promise.all(
-    items.map(async (item) => {
-      const row = rows.get(item.platformAssetId);
-      if (!row || now - row.lastVerifiedAt >= DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS) {
-        return null;
-      }
-      if (isDeviceMediaStatusVersionCurrent(row, item)) return [item.id, row] as const;
-      if (item.components.some((component) => component.platform === 'ios' && component.detailsResolved === false)) {
-        return null;
-      }
-      const resolved = await resolveDeviceMediaItemVersionDetails(item);
-      return row.version === getDeviceMediaStatusVersion(resolved) ? ([item.id, row] as const) : null;
-    })
-  );
-  return new Map(entries.filter((entry): entry is readonly [string, DeviceMediaStatusRow] => Boolean(entry)));
+  return loadDeviceMediaStatusCache(serverId, accountId, items, now);
 }
 
 export async function loadDeviceMediaPlacedVersions(

@@ -364,6 +364,40 @@ describe('device media library access', () => {
     await expect(resolveDeviceMediaItemDetails(item)).resolves.toBe(item);
   });
 
+  it('resolves a Live Photo from its parent without trusting a temporary video ID or dropping a missing pair', async () => {
+    mockedPlatform.OS = 'ios';
+    const item = {
+      ...deferredPhoto,
+      id: 'live-photo:ios:photo',
+      components: [
+        { ...deferredMain, mediaSubtypes: ['livePhoto'] },
+        { ...deferredMain, platformAssetId: 'photo:live-photo-video', role: 'live-photo-video' },
+      ],
+    };
+    const info = {
+      id: 'photo',
+      filename: 'photo.jpg',
+      mediaType: 'photo',
+      uri: 'ph://photo',
+      modificationTime: 2,
+    };
+    getAssetInfoAsync.mockResolvedValueOnce(info);
+    await expect(resolveDeviceMediaItemDetails(item)).resolves.toBe(item);
+    getAssetInfoAsync
+      .mockResolvedValueOnce({
+        ...info,
+        mediaSubtypes: ['livePhoto'],
+        pairedVideoAsset: { id: 'temporary', uri: 'file:///temporary.mov', modificationTime: 3 },
+      })
+      .mockRejectedValueOnce(new Error('not a library asset'));
+    await expect(resolveDeviceMediaItemDetails(item)).resolves.toMatchObject({
+      components: [
+        { platformAssetId: 'photo', detailsResolved: true },
+        { platformAssetId: 'photo:live-photo-video', modificationTime: 3, detailsResolved: true },
+      ],
+    });
+  });
+
   it('does not enumerate the library before permission is granted', async () => {
     getPermissionsAsync.mockResolvedValue({
       status: 'denied',

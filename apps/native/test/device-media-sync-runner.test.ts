@@ -9,12 +9,13 @@ const mocks = vi.hoisted(() => ({
   listAlbums: vi.fn(),
   listPage: vi.fn(),
   loadRoutineStatuses: vi.fn(),
-  prune: vi.fn(),
   saveStatuses: vi.fn(),
   writePlacements: vi.fn(),
 }));
 
 vi.mock('../src/lib/device-media-library', () => ({
+  buildDeviceMediaHashCacheKey: (component: DeviceMediaItem['components'][number]) =>
+    JSON.stringify([component.platformAssetId, component.size, component.modificationTime]),
   getDeviceMediaManifestRole: (component: { role: string }) => component.role,
   getDeviceMediaSourceId: (item: DeviceMediaItem) => `${item.platform}:library`,
   hashDeviceMediaItem: mocks.hashItem,
@@ -24,7 +25,6 @@ vi.mock('../src/lib/device-media-library', () => ({
 }));
 
 vi.mock('../src/lib/device-media-store', () => ({
-  pruneDeviceMediaLedger: mocks.prune,
   writeDeviceMediaPlacements: mocks.writePlacements,
 }));
 
@@ -33,7 +33,8 @@ vi.mock('../src/lib/device-media-upload', () => ({
   writeDeviceMediaChunk: vi.fn(),
 }));
 
-vi.mock('../src/utils/device-media-status-cache', () => ({
+vi.mock('../src/utils/device-media-status-cache', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/utils/device-media-status-cache')>()),
   loadRoutineDeviceMediaStatusCache: mocks.loadRoutineStatuses,
   saveDeviceMediaStatusCache: mocks.saveStatuses,
 }));
@@ -100,7 +101,6 @@ const hashed = (item: DeviceMediaItem) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.prune.mockResolvedValue(undefined);
   mocks.saveStatuses.mockResolvedValue(undefined);
   mocks.writePlacements.mockResolvedValue(undefined);
   mocks.hashItems.mockImplementation(async (items: DeviceMediaItem[]) => items.map(hashed));

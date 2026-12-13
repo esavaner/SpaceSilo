@@ -20,8 +20,13 @@ import {
   type DeviceMediaItemHashResult,
 } from './device-media-library';
 import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from './device-media-upload';
-import { pruneDeviceMediaLedger, writeDeviceMediaPlacements } from './device-media-store';
-import { loadRoutineDeviceMediaStatusCache, saveDeviceMediaStatusCache } from '../utils/device-media-status-cache';
+import { writeDeviceMediaPlacements } from './device-media-store';
+import {
+  getDeviceMediaStatusVersion,
+  isDeviceMediaStatusVersionCurrent,
+  loadRoutineDeviceMediaStatusCache,
+  saveDeviceMediaStatusCache,
+} from '../utils/device-media-status-cache';
 import {
   accumulateSyncRunSummary,
   createEmptySyncRunSummary,
@@ -263,7 +268,6 @@ type SeenDeviceMedia = {
   result: DeviceMediaSyncUploadResult;
 };
 
-const itemRunKey = (item: DeviceMediaItem) => JSON.stringify([item.platformAssetId, item.modificationTime]);
 const suppressedStatuses = new Set<DeviceMediaResolvedStatus>(['in-server-trash', 'deleted-on-server']);
 
 const failedResult = (item: DeviceMediaItem, error = 'errors.deviceMediaSyncFailed'): DeviceMediaSyncUploadResult => ({
@@ -410,14 +414,11 @@ async function checkRunnerBatch(options: DeviceMediaSyncRunnerOptions, hashedIte
 }
 
 export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions): Promise<DeviceMediaSyncRunnerResult> {
-  const startedAt = Date.now();
   const scopes = getDeviceMediaSyncScopes(options.profile.mappings);
   const sourceAlbums = options.profile.mappings.length ? await listDeviceMediaAlbums() : null;
   const sourceIds = new Set(sourceAlbums?.albums.map((album) => album.id));
-  const seen = new Map<string, SeenDeviceMedia>();
-  const scannedAssetIds = new Set<string>();
+  const seen = new Map<string, { version: string; record: SeenDeviceMedia }>();
   let summary = options.initialSummary ?? createEmptySyncRunSummary();
-  let completeRun = true;
 
   for (let index = options.startScopeIndex ?? 0; index < scopes.length; index += 1) {
     if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
@@ -443,7 +444,6 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         false
       );
       summary = accumulateSyncRunSummary(summary, result.summary);
-      completeRun = false;
       await options.onScopeComplete?.(scope, index, result);
       continue;
     }
@@ -462,7 +462,6 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
       });
       if (page.error) {
         completeScope = false;
-        completeRun = false;
         break;
       }
       if (
@@ -471,16 +470,17 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         (page.hasMore && !page.nextCursor)
       ) {
         completeScope = false;
-        completeRun = false;
       }
       const uniqueItems: DeviceMediaItem[] = [];
       options.baseline?.inspect(page.items.length);
       const duplicateRecords: SeenDeviceMedia[] = [];
       for (const item of page.items) {
-        scannedAssetIds.add(item.platformAssetId);
-        const existing = seen.get(itemRunKey(item));
-        if (existing) duplicateRecords.push(existing);
-        else uniqueItems.push(item);
+        const existing = seen.get(item.platformAssetId);
+        if (existing && (await isDeviceMediaStatusVersionCurrent(existing.version, item))) {
+          duplicateRecords.push(existing.record);
+        } else {
+          uniqueItems.push(item);
+        }
       }
 
       const routineStatuses = await loadRoutineDeviceMediaStatusCache(
@@ -508,10 +508,6 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
             result,
           };
           pageRecords.set(item.id, record);
-          seen.set(itemRunKey(item), {
-            ...record,
-            result: { ...record.result, result: 'deduplicated' },
-          });
         } else if (cached && (cached.status === 'local-only' || cached.status === 'partially-backed-up')) {
           readyToUpload.push(item);
         } else {
@@ -528,7 +524,6 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         if (!result || !result.complete) {
           const record = { item, status: 'failed' as const, result: failedResult(item) };
           pageRecords.set(item.id, record);
-          seen.set(itemRunKey(item), record);
           continue;
         }
         toCheck.push(result);
@@ -549,7 +544,6 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
             result: outcome,
           };
           pageRecords.set(hashedItem.itemId, record);
-          seen.set(itemRunKey(hashedItem.item), record);
         }
       }
 
@@ -568,17 +562,22 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
             result,
           };
           pageRecords.set(item.id, record);
-          seen.set(itemRunKey(item), {
-            ...record,
-            result:
-              record.result.status === 'uploaded'
-                ? { ...record.result, result: 'deduplicated' as const }
-                : record.result,
-          });
           if (result.status === 'suspended') return { summary, completed: false, waiting: true };
         }
       }
 
+      for (const [id, record] of pageRecords) {
+        const cached = routineStatuses.get(id);
+        const version =
+          cached && cached.status !== 'unknown' ? cached.version : getDeviceMediaStatusVersion(record.item);
+        seen.set(record.item.platformAssetId, {
+          version,
+          record:
+            record.result.status === 'uploaded'
+              ? { ...record, result: { ...record.result, result: 'deduplicated' } }
+              : record,
+        });
+      }
       const currentRecords = [...pageRecords.values(), ...duplicateRecords];
       let pageOutcomes = currentRecords.map((record) => record.result);
       if (mapping) {
@@ -593,9 +592,6 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
     await options.onScopeComplete?.(scope, index, result);
   }
 
-  if (completeRun && (options.startScopeIndex ?? 0) === 0) {
-    await pruneDeviceMediaLedger([...scannedAssetIds], startedAt);
-  }
   return { summary, completed: true, waiting: false };
 }
 

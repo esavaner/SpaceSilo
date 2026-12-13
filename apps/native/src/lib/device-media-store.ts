@@ -120,6 +120,11 @@ export async function readDeviceMediaStatuses(serverId: string, accountId: strin
 
 export async function writeDeviceMediaStatuses(serverId: string, accountId: string, rows: DeviceMediaStatusRow[]) {
   const db = rows.length ? await getStore() : null;
+  // A role-less legacy version can keep acknowledgements only after rechecking the same components and media.
+  const sameVersion = `(statuses.version = excluded.version OR (
+    excluded.status = 'on-server' AND statuses.mediaId = excluded.mediaId
+    AND statuses.version = (excluded.version->'keys')
+  ))`;
   await db?.runAsync(
     `
     INSERT INTO statuses (serverId, accountId, assetId, version, modificationTime, status, mediaId, receiptId,
@@ -131,12 +136,12 @@ export async function writeDeviceMediaStatuses(serverId: string, accountId: stri
     ON CONFLICT (serverId, accountId, assetId) DO UPDATE SET
       version = excluded.version, modificationTime = excluded.modificationTime, status = excluded.status,
       mediaId = excluded.mediaId,
-      receiptId = CASE WHEN excluded.status = 'on-server' AND statuses.version = excluded.version
+      receiptId = CASE WHEN excluded.status = 'on-server' AND ${sameVersion}
           AND statuses.mediaId = excluded.mediaId THEN coalesce(excluded.receiptId, statuses.receiptId)
         ELSE excluded.receiptId END,
       lastVerifiedAt = excluded.lastVerifiedAt,
       placedAlbumIds = CASE
-        WHEN excluded.status = 'on-server' AND statuses.version = excluded.version
+        WHEN excluded.status = 'on-server' AND ${sameVersion}
           AND statuses.mediaId = excluded.mediaId THEN (
             SELECT json_group_array(value) FROM (
               SELECT value FROM json_each(statuses.placedAlbumIds)
@@ -146,7 +151,7 @@ export async function writeDeviceMediaStatuses(serverId: string, accountId: stri
         ELSE excluded.placedAlbumIds
       END,
       placementMappingIds = CASE
-        WHEN statuses.version = excluded.version THEN (
+        WHEN ${sameVersion} THEN (
           SELECT json_group_array(value) FROM (
             SELECT value FROM json_each(statuses.placementMappingIds)
             UNION SELECT value FROM json_each(excluded.placementMappingIds)
@@ -201,22 +206,6 @@ export async function writeDeviceMediaPlacements(
     serverId,
     accountId,
     JSON.stringify(rows)
-  );
-}
-
-export async function pruneDeviceMediaLedger(assetIds: string[], scanStartedAt: number) {
-  const db = await getStore();
-  if (!db) return;
-  const ids = JSON.stringify(assetIds);
-  await db.runAsync(
-    'DELETE FROM hashes WHERE writtenAt < ? AND assetId NOT IN (SELECT value FROM json_each(?))',
-    scanStartedAt,
-    ids
-  );
-  await db.runAsync(
-    'DELETE FROM statuses WHERE lastVerifiedAt < ? AND assetId NOT IN (SELECT value FROM json_each(?))',
-    scanStartedAt,
-    ids
   );
 }
 

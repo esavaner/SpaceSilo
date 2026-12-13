@@ -677,12 +677,13 @@ async function normalizeDeviceMediaAsset(
     type: 'video',
     size: pairedLocalInfo.size,
     creationTime: pairedInfo?.creationTime ?? pairedVideoAsset?.creationTime ?? creationTime,
-    modificationTime: pairedInfo?.modificationTime ?? pairedVideoAsset?.modificationTime ?? modificationTime,
+    modificationTime: pairedInfo?.modificationTime ?? pairedVideoAsset?.modificationTime ?? null,
     sourceAlbums: [...sourceAlbums],
     availability: pairedLocalInfo.availability,
     inCloud: pairedInCloud,
     mediaSubtypes: [],
-    detailsResolved: pairedUri ? Boolean(pairedInfo) : Platform.OS !== 'ios' || Boolean(info),
+    // Expo exports the paired video under a temporary ID. Its details come from the parent asset.
+    detailsResolved: Platform.OS !== 'ios' || Boolean(info),
   };
 
   return normalized;
@@ -834,7 +835,14 @@ export async function resolveDeviceMediaItemDetails(item: DeviceMediaItem): Prom
   const resolvedItem = groupDeviceMediaAssets(resolvedAssets).find(
     (candidate) => candidate.platformAssetId === item.platformAssetId
   );
-  return resolvedItem ? { ...resolvedItem, id: item.id } : item;
+  if (
+    !resolvedItem ||
+    item.components.some(
+      (component) => !resolvedItem.components.some((resolved) => resolved.platformAssetId === component.platformAssetId)
+    )
+  )
+    return item;
+  return { ...resolvedItem, id: item.id };
 }
 
 export async function resolveDeviceMediaItemVersionDetails(item: DeviceMediaItem): Promise<DeviceMediaItem> {
@@ -855,6 +863,7 @@ const hashOutcome = (
 ): DeviceMediaHashResult => ({ status, cacheKey: buildDeviceMediaHashCacheKey(asset), ...extra });
 
 const cachedHashOutcome = (asset: DeviceMediaAsset, cache: Map<string, string>, size?: number) => {
+  if (!Number.isFinite(asset.modificationTime)) return null;
   const cached = cache.get(buildDeviceMediaHashCacheKey(asset));
   return cached ? hashOutcome(asset, 'cached', { sha256: cached, size }) : null;
 };
@@ -863,6 +872,7 @@ function hashAssetWithCache(asset: DeviceMediaAsset, cache: Map<string, string>)
   let resolvedAsset = asset;
   const uri = asset.uri;
 
+  if (asset.detailsResolved === false) return hashOutcome(asset, 'unresolvable', { reason: 'file-info' });
   if (!uri) return hashOutcome(asset, 'unresolvable', { reason: 'no-uri' });
   if (asset.availability === 'unavailable') {
     return hashOutcome(asset, 'unavailable', { reason: asset.inCloud ? 'in-cloud' : 'missing-local-file' });
@@ -957,7 +967,7 @@ export async function hashDeviceMediaItems(items: DeviceMediaItem[]): Promise<De
     const componentResults: DeviceMediaComponentHashResult[] = [];
     const components = resolvedItem.components.map((component) => {
       const result = hashAssetWithCache(component, cache);
-      if (result.status === 'hashed' && result.sha256) {
+      if (result.status === 'hashed' && result.sha256 && Number.isFinite(component.modificationTime)) {
         cache.set(result.cacheKey, result.sha256);
         changed.push({ key: result.cacheKey, assetId: component.platformAssetId, sha256: result.sha256 });
       }
