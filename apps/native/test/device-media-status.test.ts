@@ -16,11 +16,13 @@ vi.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths:
 describe('device media status', () => {
   it('maps every gallery backup status to a clear cloud tone', () => {
     expect(getDeviceMediaGalleryStatusTone('on-server')).toBe('healthy');
-    expect(getDeviceMediaGalleryStatusTone('checking')).toBe('pending');
-    expect(getDeviceMediaGalleryStatusTone('uploading')).toBe('pending');
-    expect(getDeviceMediaGalleryStatusTone('unchecked')).toBe('disabled');
-    expect(getDeviceMediaGalleryStatusTone('local-only')).toBe('disabled');
+    expect(getDeviceMediaGalleryStatusTone('checking')).toBe('checking');
+    expect(getDeviceMediaGalleryStatusTone('uploading')).toBe('uploading');
+    expect(getDeviceMediaGalleryStatusTone('unchecked')).toBe('unchecked');
+    expect(getDeviceMediaGalleryStatusTone('local-only')).toBe('local-only');
+    expect(getDeviceMediaGalleryStatusTone('stale')).toBe('stale');
     for (const status of [
+      'unavailable',
       'failed',
       'partially-backed-up',
       'in-server-trash',

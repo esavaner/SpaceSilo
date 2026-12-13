@@ -1,6 +1,7 @@
 import {
   buildDeviceMediaHashCacheKey,
   getDeviceMediaManifestRole,
+  getDeviceMediaSourceId,
   resolveDeviceMediaItemVersionDetails,
   type DeviceMediaItem,
 } from '../lib/device-media-library';
@@ -23,7 +24,15 @@ export const getDeviceMediaStatusVersion = (item: DeviceMediaItem) => {
 
 export const DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
 
-const hasComponentVersions = (item: DeviceMediaItem) =>
+export const deviceMediaObservation = (installationId: string, item: DeviceMediaItem) =>
+  JSON.stringify([installationId, getDeviceMediaSourceId(item), item.platformAssetId]);
+
+export const isFreshDeviceMediaStatus = (row: DeviceMediaStatusRow, now = Date.now()) =>
+  row.status !== 'unknown' &&
+  row.lastVerifiedAt <= now &&
+  now - row.lastVerifiedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS;
+
+export const hasComponentVersions = (item: DeviceMediaItem) =>
   item.components.length > 0 &&
   item.components.every(
     (component) =>
@@ -50,7 +59,8 @@ export async function loadDeviceMediaStatusCache(
   serverId: string,
   accountId: string,
   items: DeviceMediaItem[],
-  routineAt?: number
+  routineAt?: number,
+  installationId?: string
 ) {
   const rows = await readDeviceMediaStatuses(
     serverId,
@@ -62,7 +72,8 @@ export async function loadDeviceMediaStatusCache(
     items.map(async (item) => {
       const row = rows.get(item.platformAssetId);
       if (!row || row.modificationTime !== item.modificationTime) return;
-      if (routineAt !== undefined && routineAt - row.lastVerifiedAt >= DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS) return;
+      if (installationId && row.observation !== deviceMediaObservation(installationId, item)) return;
+      if (routineAt !== undefined && !isFreshDeviceMediaStatus(row, routineAt)) return;
       if (await isDeviceMediaStatusVersionCurrent(row.version, item, routineAt !== undefined)) cache.set(item.id, row);
     })
   );
@@ -73,9 +84,10 @@ export function loadRoutineDeviceMediaStatusCache(
   serverId: string,
   accountId: string,
   items: DeviceMediaItem[],
-  now = Date.now()
+  now = Date.now(),
+  installationId?: string
 ) {
-  return loadDeviceMediaStatusCache(serverId, accountId, items, now);
+  return loadDeviceMediaStatusCache(serverId, accountId, items, now, installationId);
 }
 
 export async function loadDeviceMediaPlacedVersions(
@@ -98,30 +110,39 @@ export async function loadDeviceMediaPlacedVersions(
 }
 
 type StatusRecord = Pick<DeviceMediaStatusRow, 'status' | 'mediaId' | 'receiptId'> & {
+  installationId?: string;
   item: DeviceMediaItem;
   placedAlbumIds?: string[];
   placementMappingIds?: string[];
 };
 
-export const saveDeviceMediaStatusCache = (serverId: string, accountId: string, records: StatusRecord[]) => {
-  const lastVerifiedAt = Date.now();
+export const saveDeviceMediaStatusCache = (
+  serverId: string,
+  accountId: string,
+  records: StatusRecord[],
+  checkedAt?: number
+) => {
+  const lastVerifiedAt = checkedAt ?? Date.now();
   return writeDeviceMediaStatuses(
     serverId,
     accountId,
-    records.map(({ item, placedAlbumIds = [], placementMappingIds = [], ...result }) => ({
+    records.map(({ item, installationId, placedAlbumIds = [], placementMappingIds = [], ...result }) => ({
       ...result,
+      observation: installationId ? deviceMediaObservation(installationId, item) : null,
       assetId: item.platformAssetId,
       modificationTime: item.modificationTime,
       version: getDeviceMediaStatusVersion(item),
       placedAlbumIds,
       placementMappingIds,
       lastVerifiedAt,
-    }))
+    })),
+    checkedAt !== undefined
   );
 };
 
 export function cacheVerifiedDeviceMediaItems(
   records: Array<{
+    installationId: string;
     accountId: string;
     item: DeviceMediaItem;
     mediaId: string;

@@ -396,6 +396,7 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
               if (!transfer.mediaId) throw new Error('errors.deviceMediaSyncFailed');
               await cacheVerifiedDeviceMediaItems([
                 {
+                  installationId,
                   accountId: profile.accountId,
                   serverId: profile.serverId,
                   item: transfer.hashed.item,

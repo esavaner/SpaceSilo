@@ -1,18 +1,11 @@
 import Constants from 'expo-constants';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import {
-  DEVICE_MEDIA_CHECK_BATCH_MAX,
-  deviceMediaObservationKey,
-  type DeviceMediaAssetCheckRequest,
-  type DeviceMediaResolvedStatus,
-  type DeviceMediaStatus,
-} from '@repo/shared/common';
+import type { DeviceMediaStatus, DeviceMediaResolvedStatus } from '@repo/shared/common';
+import { ClientStatus } from '@/api/_client';
+import { createGalleryVerification, type GalleryEvidence } from '@/lib/device-media-gallery';
 import {
   appendDeviceMediaItems,
-  getDeviceMediaManifestRole,
-  getDeviceMediaSourceId,
-  hashDeviceMediaItems,
   listDeviceMediaPage,
   openLimitedDeviceMediaPicker,
   readDeviceMediaPermission,
@@ -23,26 +16,13 @@ import {
 } from '@/lib/device-media-library';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
-import { loadDeviceMediaStatusCache, saveDeviceMediaStatusCache } from '@/utils/device-media-status-cache';
-import {
-  getInitialDeviceMediaStatus,
-  resolveDeviceMediaCapability,
-  type DeviceMediaCapability,
-} from '@/utils/device-media-status';
+import { resolveDeviceMediaCapability, type DeviceMediaCapability } from '@/utils/device-media-status';
 
 const LIBRARY_PAGE_SIZE = 40;
-
-type DeviceMediaCheckResult = {
-  mediaId?: string;
-  receiptId?: string;
-  status: DeviceMediaResolvedStatus;
-};
 
 type UseDeviceMediaGalleryOptions = {
   enabled: boolean;
   server?: ServerConnectionWithClient;
-  syncing?: boolean;
-  verificationEpoch?: number;
   verifiedUploadsEpoch?: number;
 };
 
@@ -52,8 +32,11 @@ export type DeviceMediaGalleryState = {
   items: DeviceMediaItem[];
   statuses: Record<string, DeviceMediaStatus>;
   mediaIds: Record<string, string | undefined>;
+  previous: Record<string, DeviceMediaResolvedStatus | undefined>;
+  onVisibleDeviceIds: (ids: string[]) => void;
   loading: boolean;
   loadingMore: boolean;
+  offline: boolean;
   checkProgress: { current: number; total: number } | null;
   error: 'load' | 'permission' | 'check' | null;
   hasMore: boolean;
@@ -67,8 +50,6 @@ export type DeviceMediaGalleryState = {
 export const useDeviceMediaGallery = ({
   enabled,
   server,
-  syncing = false,
-  verificationEpoch = 0,
   verifiedUploadsEpoch = 0,
 }: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
   const capability = resolveDeviceMediaCapability(Platform.OS, Constants.appOwnership, Platform.isTV);
@@ -77,238 +58,33 @@ export const useDeviceMediaGallery = ({
   const serverContextKey = serverId && accountId ? `${serverId}\0${accountId}` : null;
   const [permission, setPermission] = useState<DeviceMediaPermissionState | null>(null);
   const [items, setItems] = useState<DeviceMediaItem[]>([]);
-  const [statuses, setStatuses] = useState<Record<string, DeviceMediaStatus>>({});
-  const [mediaIds, setMediaIds] = useState<Record<string, string | undefined>>({});
+  const [visibleIds, setVisibleIds] = useState<string[]>([]);
+  const [badges, setBadges] = useState<{ target: string | null; entries: Record<string, GalleryEvidence> }>({
+    target: null,
+    entries: {},
+  });
+  const [online, setOnline] = useState<boolean | null>(null);
+  const [foreground, setForeground] = useState(AppState.currentState !== 'background');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [checking, setChecking] = useState(false);
-  const [cacheReady, setCacheReady] = useState(false);
   const [checkProgress, setCheckProgress] = useState<{ current: number; total: number } | null>(null);
   const [error, setError] = useState<'load' | 'permission' | 'check' | null>(null);
   const operationRef = useRef(0);
-  const checkOperationRef = useRef(0);
   const loadMoreInFlightRef = useRef(false);
-  const checkingRef = useRef(false);
   const itemsRef = useRef<DeviceMediaItem[]>([]);
-  const statusesRef = useRef<Record<string, DeviceMediaStatus>>({});
   const nextCursorRef = useRef<string | null>(null);
-  const serverContextRef = useRef(serverContextKey);
-  const syncingRef = useRef(syncing);
-  const verificationEpochRef = useRef(verificationEpoch);
-
-  serverContextRef.current = serverContextKey;
-  syncingRef.current = syncing;
-  verificationEpochRef.current = verificationEpoch;
-
-  const applyStatuses = useCallback((updates: Record<string, DeviceMediaStatus>, reset = false) => {
-    setStatuses((current) => {
-      const next = reset ? updates : { ...current, ...updates };
-      statusesRef.current = next;
-      return next;
-    });
+  const verifier = useRef<ReturnType<typeof createGalleryVerification> | null>(null);
+  const sessionRef = useRef<Promise<ReturnType<typeof createGalleryVerification> | void> | null>(null);
+  const force = useRef(new Set<string>());
+  useEffect(() => {
+    force.current.clear();
+  }, [serverContextKey]);
+  const onVisibleDeviceIds = useCallback((ids: string[]) => {
+    setVisibleIds((current) =>
+      current.length === ids.length && current.every((id, index) => id === ids[index]) ? current : ids
+    );
   }, []);
-
-  const applyStoredResults = useCallback(
-    async (targetItems: DeviceMediaItem[], reset = false) => {
-      const statusUpdates: Record<string, DeviceMediaStatus> = {};
-      const idUpdates: Record<string, string | undefined> = {};
-      const operation = checkOperationRef.current;
-      const cachedResults = serverContextKey
-        ? await loadDeviceMediaStatusCache(serverId, accountId, targetItems).catch((error) => {
-            console.error('Failed to load device media ledger status', error);
-            if (serverContextRef.current === serverContextKey) setError('check');
-            return null;
-          })
-        : null;
-      if (serverContextRef.current !== serverContextKey || operation !== checkOperationRef.current) return;
-      const currentItems = new Set(itemsRef.current);
-      for (const item of targetItems) {
-        if (!currentItems.has(item)) continue;
-        const stored = cachedResults?.get(item.id);
-        const cached = stored && (syncingRef.current || stored.lastVerifiedAt >= verificationEpochRef.current);
-        statusUpdates[item.id] = cached
-          ? stored.status
-          : stored
-            ? 'checking'
-            : getInitialDeviceMediaStatus(item.availability === 'available');
-        idUpdates[item.id] = stored?.mediaId ?? undefined;
-      }
-      const replace =
-        reset && targetItems.length === currentItems.size && targetItems.every((item) => currentItems.has(item));
-      setStatuses((current) => {
-        const next = replace ? statusUpdates : { ...current, ...statusUpdates };
-        statusesRef.current = next;
-        return next;
-      });
-      setMediaIds((current) => {
-        const next = replace ? {} : { ...current };
-        for (const [id, mediaId] of Object.entries(idUpdates)) {
-          if (mediaId) next[id] = mediaId;
-          else delete next[id];
-        }
-        return next;
-      });
-    },
-    [accountId, serverContextKey, serverId]
-  );
-
-  const applyCheckedResults = useCallback(
-    async (
-      results: Record<string, DeviceMediaCheckResult>,
-      resolvedItems: Map<string, DeviceMediaItem>,
-      unverifiedIds: ReadonlySet<string>
-    ) => {
-      if (!serverContextKey || !server) return;
-      const [serverId, currentAccountId] = serverContextKey.split('\0');
-      const statusUpdates: Record<string, DeviceMediaStatus> = {};
-      const idUpdates: Record<string, string | undefined> = {};
-      const originalItems = new Map(itemsRef.current.map((item) => [item.id, item]));
-      const records: Array<DeviceMediaCheckResult & { item: DeviceMediaItem }> = [];
-
-      for (const [localId, result] of Object.entries(results)) {
-        const original = originalItems.get(localId);
-        const resolved = resolvedItems.get(localId) ?? original;
-        statusUpdates[localId] = result.status;
-        idUpdates[localId] = result.mediaId;
-        if (resolved && !unverifiedIds.has(localId)) records.push({ ...result, item: resolved });
-      }
-
-      applyStatuses(statusUpdates);
-      setMediaIds((current) => {
-        const next = { ...current };
-        for (const [id, mediaId] of Object.entries(idUpdates)) {
-          if (mediaId) next[id] = mediaId;
-          else delete next[id];
-        }
-        return next;
-      });
-      if (resolvedItems.size > 0) {
-        const nextItems = itemsRef.current.map((item) => resolvedItems.get(item.id) ?? item);
-        itemsRef.current = nextItems;
-        setItems(nextItems);
-      }
-      await saveDeviceMediaStatusCache(serverId, currentAccountId, records).catch((error) => {
-        console.error('Failed to save device media ledger status', error);
-        if (serverContextRef.current === serverContextKey) setError('check');
-      });
-    },
-    [applyStatuses, server, serverContextKey]
-  );
-
-  const runBackupCheck = useCallback(
-    async (targetItems: DeviceMediaItem[]) => {
-      if (checkingRef.current || !server || !serverContextKey) return;
-      const eligible = targetItems
-        .filter(
-          (item) =>
-            item.availability === 'available' && ['unchecked', 'checking'].includes(statusesRef.current[item.id])
-        )
-        .slice(0, LIBRARY_PAGE_SIZE);
-      if (!eligible.length) return;
-
-      const operation = ++checkOperationRef.current;
-      checkingRef.current = true;
-      setChecking(true);
-      setError(null);
-      setCheckProgress({ current: 0, total: eligible.length });
-      applyStatuses(Object.fromEntries(eligible.map((item) => [item.id, 'checking' as const])));
-
-      try {
-        const installationId = await getDeviceMediaInstallationId();
-        const resolvedItems = new Map<string, DeviceMediaItem>();
-        const results: Record<string, DeviceMediaCheckResult> = {};
-        const unverifiedIds = new Set<string>();
-        const requests: Array<{ localId: string; asset: DeviceMediaAssetCheckRequest }> = [];
-        const hashedItems = await hashDeviceMediaItems(eligible, {
-          shouldContinue: () => operation === checkOperationRef.current,
-          onProgress: (current) => setCheckProgress({ current, total: eligible.length }),
-        });
-
-        for (let index = 0; index < eligible.length; index += 1) {
-          const item = eligible[index];
-          const hashed = hashedItems[index];
-          if (operation !== checkOperationRef.current) return;
-          if (!hashed?.complete) {
-            results[item.id] = { status: 'unknown' };
-            unverifiedIds.add(item.id);
-            continue;
-          }
-          resolvedItems.set(item.id, hashed.item);
-          const components = hashed.componentResults.flatMap((component) => {
-            const source = hashed.item.components.find((candidate) => candidate.identity === component.componentId);
-            return component.result.sha256 && source
-              ? [{ role: getDeviceMediaManifestRole(source), sha256: component.result.sha256 }]
-              : [];
-          });
-          if (components.length !== hashed.item.components.length) {
-            results[item.id] = { status: 'unknown' };
-            unverifiedIds.add(item.id);
-            continue;
-          }
-          requests.push({
-            localId: item.id,
-            asset: {
-              sourceId: getDeviceMediaSourceId(hashed.item),
-              assetId: hashed.item.platformAssetId,
-              components,
-            },
-          });
-        }
-
-        for (let index = 0; index < requests.length; index += DEVICE_MEDIA_CHECK_BATCH_MAX) {
-          if (operation !== checkOperationRef.current) return;
-          const batch = requests.slice(index, index + DEVICE_MEDIA_CHECK_BATCH_MAX);
-          try {
-            const response = await server.client.gallery.checkDeviceMedia({
-              installationId,
-              assets: batch.map(({ asset }) => asset),
-            });
-            const responseByObservation = new Map(
-              response.results.map((result) => [deviceMediaObservationKey(result), result])
-            );
-            for (const { localId, asset } of batch) {
-              const result = responseByObservation.get(deviceMediaObservationKey(asset));
-              results[localId] = {
-                status: result?.status ?? 'unknown',
-                ...(result?.mediaId ? { mediaId: result.mediaId } : {}),
-                ...(result?.receiptId ? { receiptId: result.receiptId } : {}),
-              };
-            }
-          } catch (error) {
-            if (operation !== checkOperationRef.current) return;
-            console.warn('Failed to check device media backup status', error);
-            for (const { localId } of batch) {
-              results[localId] = { status: 'unknown' };
-              unverifiedIds.add(localId);
-            }
-            setError('check');
-          }
-        }
-
-        if (operation === checkOperationRef.current) {
-          await applyCheckedResults(results, resolvedItems, unverifiedIds);
-        }
-      } catch (error) {
-        if (operation === checkOperationRef.current) {
-          console.error('Failed to verify device media backup status', error);
-          await applyCheckedResults(
-            Object.fromEntries(eligible.map((item) => [item.id, { status: 'unknown' as const }])),
-            new Map(),
-            new Set(eligible.map((item) => item.id))
-          );
-          setError('check');
-        }
-      } finally {
-        if (operation === checkOperationRef.current) {
-          checkingRef.current = false;
-          setChecking(false);
-          setCheckProgress(null);
-        }
-      }
-    },
-    [applyCheckedResults, applyStatuses, server, serverContextKey]
-  );
 
   const loadPage = useCallback(
     async (reset: boolean) => {
@@ -319,9 +95,8 @@ export const useDeviceMediaGallery = ({
       }
       const operation = ++operationRef.current;
       if (reset) {
-        checkOperationRef.current += 1;
-        checkingRef.current = false;
-        setChecking(false);
+        verifier.current?.update([]);
+        nextCursorRef.current = null;
         setCheckProgress(null);
       }
       setError(null);
@@ -345,7 +120,7 @@ export const useDeviceMediaGallery = ({
           if (reset) {
             itemsRef.current = [];
             setItems([]);
-            await applyStoredResults([], true);
+            setBadges({ target: null, entries: {} });
           }
           return;
         }
@@ -353,7 +128,7 @@ export const useDeviceMediaGallery = ({
         const nextItems = reset ? page.items : appendDeviceMediaItems(itemsRef.current, page.items);
         itemsRef.current = nextItems;
         setItems(nextItems);
-        await applyStoredResults(page.items, reset);
+        if (reset) setBadges({ target: null, entries: {} });
       } catch (error) {
         if (operation === operationRef.current) {
           console.error('Failed to read device media permissions', error);
@@ -367,93 +142,124 @@ export const useDeviceMediaGallery = ({
         }
       }
     },
-    [applyStoredResults, capability, enabled]
+    [capability, enabled]
   );
 
   useEffect(() => {
-    checkOperationRef.current += 1;
-    checkingRef.current = false;
-    setChecking(false);
-    setCheckProgress(null);
-    applyStatuses({}, true);
-    setMediaIds({});
-  }, [applyStatuses, serverContextKey]);
-
-  useEffect(() => {
-    if (!syncing) return;
-    checkOperationRef.current += 1;
-    checkingRef.current = false;
-    setChecking(false);
-    setCheckProgress(null);
-  }, [syncing]);
-
-  useEffect(() => {
-    let canceled = false;
-    setCacheReady(false);
-    void applyStoredResults(itemsRef.current, true).then(() => {
-      if (!canceled) setCacheReady(true);
-    });
-    return () => {
-      canceled = true;
-    };
-  }, [applyStoredResults, syncing, verificationEpoch, verifiedUploadsEpoch]);
-
-  useEffect(() => {
     if (!enabled || capability !== 'available') {
-      operationRef.current += 1;
-      checkOperationRef.current += 1;
       setLoading(false);
       setLoadingMore(false);
-      setChecking(false);
-      setCheckProgress(null);
-      checkingRef.current = false;
       return;
     }
-
     void loadPage(true);
-    const unsubscribe = subscribeDeviceMediaLibrary(() => {
+    const unsubscribe = subscribeDeviceMediaLibrary(({ updatedAssetIds }) => {
+      const updated = new Set(updatedAssetIds);
+      for (const item of itemsRef.current) {
+        if (item.components.some((component) => updated.has(component.platformAssetId))) force.current.add(item.id);
+      }
       void loadPage(true);
     });
-    const appState = AppState.addEventListener('change', (nextState) => {
-      if (nextState === 'active') void loadPage(true);
+    const appState = AppState.addEventListener('change', (state) => {
+      setForeground(state === 'active');
+      if (state === 'active') void loadPage(true);
     });
+    setForeground(AppState.currentState !== 'background');
+    // A LAN server can be reachable even without public Internet access.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const network = require('expo-network') as typeof import('expo-network');
+    let live = true;
+    let receivedUpdate = false;
+    const subscription = network.addNetworkStateListener((state) => {
+      receivedUpdate = true;
+      if (live) setOnline(state.isConnected !== false);
+    });
+    void network
+      .getNetworkStateAsync()
+      .then((state) => {
+        if (live && !receivedUpdate) setOnline(state.isConnected !== false);
+      })
+      .catch(() => {
+        if (live && !receivedUpdate) setOnline(true);
+      });
     return () => {
-      checkOperationRef.current += 1;
+      live = false;
+      operationRef.current++;
       unsubscribe();
       appState.remove();
+      subscription.remove();
     };
   }, [capability, enabled, loadPage]);
 
+  const client = server?.client;
+  const signedIn = client?.status === ClientStatus.LOGGED_IN;
+  const canCheck = enabled && foreground && !loading && capability === 'available' && permission?.granted;
   useEffect(() => {
-    if (
-      !enabled ||
-      capability !== 'available' ||
-      !cacheReady ||
-      !serverContextKey ||
-      loading ||
-      loadingMore ||
-      syncing ||
-      checking ||
-      !permission?.granted ||
-      !server
-    ) {
-      return;
-    }
-    void runBackupCheck(items);
-  }, [
-    cacheReady,
-    capability,
-    checking,
-    enabled,
-    items,
-    loading,
-    loadingMore,
-    permission?.granted,
-    runBackupCheck,
-    server,
-    serverContextKey,
-    syncing,
-  ]);
+    setCheckProgress(null);
+    if (!canCheck || !serverContextKey || !client || online === null) return;
+    setError((current) => (current === 'check' ? null : current));
+    let live = true;
+    const active = () => live && client.account?.id === accountId;
+    const failed = () => {
+      if (active()) setError('check');
+    };
+    const session = getDeviceMediaInstallationId()
+      .then((installationId) => {
+        if (!active()) return;
+        const check: typeof client.gallery.checkDeviceMedia = (request) => {
+          if (!active() || client.status !== ClientStatus.LOGGED_IN) throw new Error('Inactive Gallery');
+          return client.gallery.checkDeviceMedia(request);
+        };
+        verifier.current = createGalleryVerification(
+          { serverId, accountId, installationId, check },
+          online && signedIn,
+          (updates, progress) => {
+            if (!active()) return;
+            setCheckProgress(progress);
+            if (!Object.keys(updates).length) return;
+            setBadges((current) => ({
+              target: serverContextKey,
+              entries: { ...(current.target === serverContextKey ? current.entries : {}), ...updates },
+            }));
+          },
+          (ids) => {
+            if (!active()) return;
+            for (const id of ids) force.current.add(id);
+            failed();
+          }
+        );
+        return verifier.current;
+      })
+      .catch(failed);
+    sessionRef.current = session;
+    return () => {
+      live = false;
+      verifier.current?.update([]);
+      verifier.current = null;
+      sessionRef.current = null;
+    };
+  }, [accountId, canCheck, client, online, serverContextKey, serverId, signedIn]);
+
+  useEffect(() => {
+    if (!canCheck) return;
+    let live = true;
+    void sessionRef.current?.then((session) => {
+      if (!live || !session) return;
+      const byId = new Map(items.map((item) => [item.id, item]));
+      const visible = visibleIds.flatMap((id) => byId.get(id) ?? []);
+      session.update(visible, force.current);
+      if (online && signedIn) for (const item of visible) force.current.delete(item.id);
+    });
+    return () => {
+      live = false;
+    };
+  }, [canCheck, client, items, online, serverContextKey, signedIn, visibleIds]);
+
+  useEffect(() => {
+    const current = verifier.current;
+    void current?.reload().catch(() => {
+      if (verifier.current === current) setError('check');
+    });
+  }, [verifiedUploadsEpoch]);
 
   const requestPermission = useCallback(async () => {
     if (!enabled || capability !== 'available') return null;
@@ -500,10 +306,31 @@ export const useDeviceMediaGallery = ({
       setLoading(false);
     }
   };
-  const refresh = useCallback(() => loadPage(true), [loadPage]);
+  const refresh = useCallback(async () => {
+    if (!items.length || !permission?.granted) return loadPage(true);
+    setError(null);
+    const ids = new Set(visibleIds);
+    verifier.current?.update(
+      items.filter((item) => ids.has(item.id)),
+      ids
+    );
+  }, [items, loadPage, permission?.granted, visibleIds]);
   const loadMore = useCallback(() => loadPage(false), [loadPage]);
 
+  const statuses: Record<string, DeviceMediaStatus> = {};
+  const mediaIds: Record<string, string | undefined> = {};
+  const previous: Record<string, DeviceMediaResolvedStatus | undefined> = {};
+  if (badges.target === serverContextKey && permission?.granted) {
+    for (const [id, evidence] of Object.entries(badges.entries)) {
+      statuses[id] = evidence.status;
+      mediaIds[id] = evidence.mediaId;
+      previous[id] = evidence.previous;
+    }
+  }
+
   return {
+    onVisibleDeviceIds,
+    previous,
     capability,
     permission,
     items,
@@ -511,6 +338,7 @@ export const useDeviceMediaGallery = ({
     mediaIds,
     loading,
     loadingMore,
+    offline: online === false,
     checkProgress,
     error,
     hasMore: nextCursor !== null,

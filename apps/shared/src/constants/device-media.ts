@@ -9,7 +9,13 @@ export const deviceMediaResolvedStatuses = [
 
 export type DeviceMediaResolvedStatus = (typeof deviceMediaResolvedStatuses)[number];
 
-export const deviceMediaStatuses = ['unchecked', 'checking', ...deviceMediaResolvedStatuses] as const;
+export const deviceMediaStatuses = [
+  'unchecked',
+  'checking',
+  'stale',
+  'unavailable',
+  ...deviceMediaResolvedStatuses,
+] as const;
 
 export type DeviceMediaStatus = (typeof deviceMediaStatuses)[number];
 

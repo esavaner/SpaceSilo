@@ -1,8 +1,6 @@
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
-  deviceMediaObservationKey,
-  type DeviceMediaAssetCheckRequest,
   type DeviceMediaPlacementStatus,
   type DeviceMediaResolvedStatus,
   type UploadConflict,
@@ -10,8 +8,6 @@ import {
 import type { CoreApiClient } from '../api/core.client';
 import type { DeviceMediaBaseline } from './device-media-baseline';
 import {
-  getDeviceMediaManifestRole,
-  getDeviceMediaSourceId,
   hashDeviceMediaItem,
   hashDeviceMediaItems,
   listDeviceMediaAlbums,
@@ -20,12 +16,13 @@ import {
   type DeviceMediaItemHashResult,
 } from './device-media-library';
 import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from './device-media-upload';
+import { verifyDeviceMedia } from './device-media-verification';
 import { writeDeviceMediaPlacements } from './device-media-store';
 import {
+  deviceMediaObservation,
   getDeviceMediaStatusVersion,
   isDeviceMediaStatusVersionCurrent,
   loadRoutineDeviceMediaStatusCache,
-  saveDeviceMediaStatusCache,
 } from '../utils/device-media-status-cache';
 import {
   accumulateSyncRunSummary,
@@ -283,20 +280,6 @@ const failedResult = (item: DeviceMediaItem, error = 'errors.deviceMediaSyncFail
   error,
 });
 
-const toCheckAsset = (hashed: DeviceMediaItemHashResult): DeviceMediaAssetCheckRequest | null => {
-  const components = hashed.componentResults.flatMap(({ componentId, result }) => {
-    const component = hashed.item.components.find((candidate) => candidate.identity === componentId);
-    return component && result.sha256 ? [{ role: getDeviceMediaManifestRole(component), sha256: result.sha256 }] : [];
-  });
-  return components.length === hashed.item.components.length
-    ? {
-        sourceId: getDeviceMediaSourceId(hashed.item),
-        assetId: hashed.item.platformAssetId,
-        components,
-      }
-    : null;
-};
-
 const outcomeFromCheckedStatus = (
   item: DeviceMediaItem,
   status: DeviceMediaResolvedStatus,
@@ -361,65 +344,6 @@ async function ensureScopePlacements(
   );
 }
 
-async function checkRunnerBatch(options: DeviceMediaSyncRunnerOptions, hashedItems: DeviceMediaItemHashResult[]) {
-  const checks: Array<{
-    localId: string;
-    item: DeviceMediaItem;
-    asset: DeviceMediaAssetCheckRequest;
-  }> = [];
-  const checked = new Map<string, DeviceMediaResolvedStatus>();
-  const outcomes = new Map<string, DeviceMediaSyncUploadResult>();
-  for (const hashed of hashedItems) {
-    if (!hashed.complete) {
-      outcomes.set(hashed.itemId, failedResult(hashed.item));
-      continue;
-    }
-    const asset = toCheckAsset(hashed);
-    if (!asset) {
-      outcomes.set(hashed.itemId, failedResult(hashed.item));
-      continue;
-    }
-    checks.push({ localId: hashed.itemId, item: hashed.item, asset });
-  }
-
-  for (let offset = 0; offset < checks.length; offset += DEVICE_MEDIA_CHECK_BATCH_MAX) {
-    const batch = checks.slice(offset, offset + DEVICE_MEDIA_CHECK_BATCH_MAX);
-    const response = await options.client.gallery.checkDeviceMedia({
-      installationId: options.installationId,
-      assets: batch.map(({ asset }) => asset),
-    });
-    const results = new Map(response.results.map((result) => [deviceMediaObservationKey(result), result]));
-    await saveDeviceMediaStatusCache(
-      options.profile.serverId,
-      options.profile.accountId,
-      batch.flatMap(({ item, asset }) => {
-        const result = results.get(deviceMediaObservationKey(asset));
-        return result
-          ? [
-              {
-                item,
-                status: result.status,
-                mediaId: result.mediaId,
-                receiptId: result.receiptId,
-              },
-            ]
-          : [];
-      })
-    );
-    await options.onStatusesUpdated?.(batch.length);
-    for (const { localId, item, asset } of batch) {
-      const result = results.get(deviceMediaObservationKey(asset));
-      if (!result) {
-        outcomes.set(localId, failedResult(item));
-        continue;
-      }
-      outcomes.set(localId, outcomeFromCheckedStatus(item, result.status, result.mediaId, result.receiptId));
-      checked.set(localId, result.status);
-    }
-  }
-  return { outcomes, checked };
-}
-
 export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions): Promise<DeviceMediaSyncRunnerResult> {
   const scopes = getDeviceMediaSyncScopes(options.profile.mappings);
   const sourceAlbums = options.profile.mappings.length ? await listDeviceMediaAlbums() : null;
@@ -482,7 +406,7 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
       options.baseline?.inspect(page.items.length);
       const duplicateRecords: SeenDeviceMedia[] = [];
       for (const item of page.items) {
-        const existing = seen.get(item.platformAssetId);
+        const existing = seen.get(deviceMediaObservation(options.installationId, item));
         if (existing && (await isDeviceMediaStatusVersionCurrent(existing.version, item))) {
           duplicateRecords.push(existing.record);
         } else {
@@ -493,7 +417,9 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
       const routineStatuses = await loadRoutineDeviceMediaStatusCache(
         options.profile.serverId,
         options.profile.accountId,
-        uniqueItems
+        uniqueItems,
+        Date.now(),
+        options.installationId
       );
       const needsHash: DeviceMediaItem[] = [];
       const readyToUpload: DeviceMediaItem[] = [];
@@ -540,11 +466,24 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         toCheck.push(result);
       }
 
-      const checked = await checkRunnerBatch(options, toCheck);
+      const checked = await verifyDeviceMedia(
+        {
+          serverId: options.profile.serverId,
+          accountId: options.profile.accountId,
+          installationId: options.installationId,
+          check: options.client.gallery.checkDeviceMedia,
+        },
+        toCheck,
+        options.shouldContinue
+      );
+      if (checked.size) await options.onStatusesUpdated?.(checked.size);
       if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
       for (const hashedItem of toCheck) {
-        const outcome = checked.outcomes.get(hashedItem.itemId) ?? failedResult(hashedItem.item);
-        const status = checked.checked.get(hashedItem.itemId) as DeviceMediaResolvedStatus | undefined;
+        const row = checked.get(hashedItem.itemId);
+        const status = row?.status;
+        const outcome = row
+          ? outcomeFromCheckedStatus(hashedItem.item, row.status, row.mediaId ?? undefined, row.receiptId ?? undefined)
+          : failedResult(hashedItem.item);
         if (status === 'local-only' || status === 'partially-backed-up') {
           readyToUpload.push(hashedItem.item);
         } else {
@@ -583,7 +522,7 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         const cached = routineStatuses.get(id);
         const version =
           cached && cached.status !== 'unknown' ? cached.version : getDeviceMediaStatusVersion(record.item);
-        seen.set(record.item.platformAssetId, {
+        seen.set(deviceMediaObservation(options.installationId, record.item), {
           version,
           record:
             record.result.status === 'uploaded'

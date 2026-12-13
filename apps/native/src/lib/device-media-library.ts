@@ -907,10 +907,21 @@ type HashOptions = {
   baseline?: DeviceMediaBaseline;
 };
 
+// Hold completed digests until their batch reaches SQLite. A second consumer can
+// detach independently, including while the native reader is inside a large file.
+type HashRead = {
+  readers: Set<HashOptions>;
+  result: Promise<DeviceMediaHashResult>;
+};
+const hashReads = new Map<string, HashRead>();
+let hashWrites = 0;
+
 async function hashAssetWithCache(
   asset: DeviceMediaAsset,
   cache: Map<string, string>,
-  { shouldContinue, baseline }: HashOptions
+  options: HashOptions,
+  owned: Map<string, HashRead>,
+  snapshot: number
 ): Promise<DeviceMediaHashResult> {
   const { uri } = asset;
   if (asset.inCloud) return hashOutcome(asset, 'unavailable', { reason: 'in-cloud' });
@@ -925,9 +936,47 @@ async function hashAssetWithCache(
   if (size === null || !Number.isSafeInteger(size)) return hashOutcome(asset, 'unresolvable', { reason: 'file-info' });
 
   const resolved = { ...asset, size };
-  const cached = Number.isFinite(asset.modificationTime) && cache.get(buildDeviceMediaHashCacheKey(resolved));
+  const key = buildDeviceMediaHashCacheKey(resolved);
+  const versioned = Number.isFinite(asset.modificationTime);
+  if (versioned && snapshot !== hashWrites && !cache.has(key)) {
+    const saved = await readDeviceMediaHashes([asset.platformAssetId]);
+    if (saved.has(key)) cache.set(key, saved.get(key)!);
+  }
+  const cached = versioned && cache.get(key);
   if (cached && /^[a-f0-9]{64}$/.test(cached)) return hashOutcome(resolved, 'cached', { sha256: cached, size });
 
+  if (!versioned) return readDigest(resolved, uri, size, options);
+  const pending = hashReads.get(key);
+  if (pending) {
+    pending.readers.add(options);
+    const result = await pending.result;
+    return result.sha256 &&
+      [...pending.readers].some((reader) => reader !== options && reader.shouldContinue?.() !== false)
+      ? { ...result, status: 'cached' }
+      : result;
+  }
+
+  const readers = new Set([options]);
+  const shouldContinue = () => {
+    for (const reader of readers) if (reader.shouldContinue?.() !== false) return true;
+    if (hashReads.get(key)?.readers === readers) hashReads.delete(key);
+    return false;
+  };
+  if (!shouldContinue()) return hashOutcome(resolved, 'unresolvable', { reason: 'read-error' });
+  const read = { readers, result: readDigest(resolved, uri, size, { ...options, shouldContinue }) };
+  owned.set(key, read);
+  hashReads.set(key, read);
+  const result = await read.result;
+  if (!result.sha256 && hashReads.get(key) === read) hashReads.delete(key);
+  return result;
+}
+
+async function readDigest(
+  resolved: DeviceMediaAsset,
+  uri: string,
+  size: number,
+  { shouldContinue, baseline }: HashOptions
+): Promise<DeviceMediaHashResult> {
   let timer: ReturnType<typeof setInterval> | undefined;
   try {
     const native = mediaHashModule();
@@ -941,9 +990,9 @@ async function hashAssetWithCache(
         void native.cancel(id).catch(() => undefined);
       }, 100);
     }
-    const assetId = asset.platformAssetId.replace(/:live-photo-video$/, '');
+    const assetId = resolved.platformAssetId.replace(/:live-photo-video$/, '');
     const start = baseline ? performance.now() : 0;
-    const sha256 = await native.hash(id, uri, size, assetId, asset.modificationTime);
+    const sha256 = await native.hash(id, uri, size, assetId, resolved.modificationTime);
     if (sha256 && /^[a-f0-9]{64}$/.test(sha256)) {
       baseline?.digest(start);
       return hashOutcome(resolved, 'hashed', { sha256, size });
@@ -967,48 +1016,61 @@ export async function hashDeviceMediaItems(
     if (shouldContinue && !shouldContinue()) return [];
     resolvedItems.push(isSupportedDevicePlatform() ? await resolveDeviceMediaItemDetails(item) : item);
   }
+  const snapshot = hashWrites;
   const cache = await readDeviceMediaHashes(
     resolvedItems.flatMap((item) => item.components.map((component) => component.platformAssetId))
   );
   const changed: Parameters<typeof writeDeviceMediaHashes>[0] = [];
-  for (const resolvedItem of resolvedItems) {
-    const componentResults: DeviceMediaComponentHashResult[] = [];
-    const components: DeviceMediaComponent[] = [];
-    for (const component of resolvedItem.components) {
-      if (shouldContinue && !shouldContinue()) return [];
-      const result = await hashAssetWithCache(component, cache, options);
-      if (shouldContinue && !shouldContinue()) return [];
-      if (result.status === 'hashed' && result.sha256 && Number.isFinite(component.modificationTime)) {
-        cache.set(result.cacheKey, result.sha256);
-        changed.push({ key: result.cacheKey, assetId: component.platformAssetId, sha256: result.sha256 });
+  const owned = new Map<string, HashRead>();
+  try {
+    for (const resolvedItem of resolvedItems) {
+      const componentResults: DeviceMediaComponentHashResult[] = [];
+      const components: DeviceMediaComponent[] = [];
+      for (const component of resolvedItem.components) {
+        if (shouldContinue && !shouldContinue()) return [];
+        const result = await hashAssetWithCache(component, cache, options, owned, snapshot);
+        if (shouldContinue && !shouldContinue()) return [];
+        if (result.status === 'hashed' && result.sha256 && Number.isFinite(component.modificationTime)) {
+          cache.set(result.cacheKey, result.sha256);
+          changed.push({ key: result.cacheKey, assetId: component.platformAssetId, sha256: result.sha256 });
+        }
+        componentResults.push({
+          componentId: component.identity,
+          role: component.role,
+          result,
+        });
+        components.push(result.size === undefined ? component : { ...component, size: result.size });
       }
-      componentResults.push({
-        componentId: component.identity,
-        role: component.role,
-        result,
+      results.push({
+        itemId: resolvedItem.id,
+        item: {
+          ...resolvedItem,
+          components,
+          size: components.find((component) => component.role === 'main')?.size ?? null,
+        },
+        complete:
+          componentResults.length > 0 &&
+          componentResults.every(
+            (componentResult) =>
+              componentResult.result.status === 'hashed' || componentResult.result.status === 'cached'
+          ),
+        availability: worstAvailability(components),
+        componentResults,
       });
-      components.push(result.size === undefined ? component : { ...component, size: result.size });
+      onProgress?.(results.length);
     }
-    results.push({
-      itemId: resolvedItem.id,
-      item: {
-        ...resolvedItem,
-        components,
-        size: components.find((component) => component.role === 'main')?.size ?? null,
-      },
-      complete:
-        componentResults.length > 0 &&
-        componentResults.every(
-          (componentResult) => componentResult.result.status === 'hashed' || componentResult.result.status === 'cached'
-        ),
-      availability: worstAvailability(components),
-      componentResults,
-    });
-    onProgress?.(results.length);
-  }
 
-  await writeDeviceMediaHashes(changed);
-  return results;
+    return results;
+  } finally {
+    try {
+      if (changed.length) {
+        await writeDeviceMediaHashes(changed);
+        hashWrites++;
+      }
+    } finally {
+      for (const [key, read] of owned) if (hashReads.get(key) === read) hashReads.delete(key);
+    }
+  }
 }
 
 export async function hashDeviceMediaItem(

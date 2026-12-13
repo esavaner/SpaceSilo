@@ -200,10 +200,15 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     resolve?.(action);
   };
 
-  const persistVerifiedUpload = async (item: DeviceMediaUploadItem, transfer: DeviceMediaTransferResult) => {
+  const persistVerifiedUpload = async (
+    item: DeviceMediaUploadItem,
+    transfer: DeviceMediaTransferResult,
+    installationId: string
+  ) => {
     if (transfer.outcome !== 'committed' || !transfer.mediaId) return;
     await cacheVerifiedDeviceMediaItems([
       {
+        installationId,
         accountId: item.accountId,
         serverId: item.serverId,
         item: transfer.hashed.item,
@@ -342,7 +347,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         return;
       }
       item = itemsRef.current.find((candidate) => candidate.id === id) ?? item;
-      await persistVerifiedUpload(item, transfer);
+      await persistVerifiedUpload(item, transfer, installationId);
       updateItem(id, {
         status: transfer.outcome === 'committed' ? 'uploaded' : 'skipped',
         progress: 100,

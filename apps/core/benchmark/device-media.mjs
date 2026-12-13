@@ -118,7 +118,9 @@ async function replay({ target, post }, manifests, totals) {
         }
         if (transfer.outcome !== 'committed') throw new Error('Transfer did not commit');
         const { mediaId, receiptId } = transfer;
-        await cacheVerifiedDeviceMediaItems([{ ...target, item: transfer.hashed.item, mediaId, receiptId }]);
+        await cacheVerifiedDeviceMediaItems([
+          { ...target, installationId: shared.installationId, item: transfer.hashed.item, mediaId, receiptId },
+        ]);
         return {
           item,
           mediaId,

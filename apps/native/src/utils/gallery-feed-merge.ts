@@ -68,7 +68,7 @@ export const matchDeviceMediaToServerGallery = <T extends { id: string; serverId
 
   for (const item of deviceItems) {
     const mediaId = mediaIds[item.id];
-    if (!['checking', 'on-server'].includes(statuses[item.id]) || !mediaId) continue;
+    if (statuses[item.id] !== 'on-server' || !mediaId) continue;
     const serverKey = `${serverId}:${mediaId}`;
     if (!serverKeys.has(serverKey)) continue;
     duplicateDeviceIds.add(item.id);

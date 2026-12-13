@@ -20,12 +20,24 @@ async function openStore() {
       CREATE INDEX IF NOT EXISTS hashes_asset ON hashes (assetId);
       CREATE TABLE IF NOT EXISTS statuses (
         serverId TEXT NOT NULL, accountId TEXT NOT NULL, assetId TEXT NOT NULL,
-        version TEXT NOT NULL, modificationTime REAL, status TEXT NOT NULL, mediaId TEXT, receiptId TEXT,
+        version TEXT NOT NULL, observation TEXT, modificationTime REAL, status TEXT NOT NULL, mediaId TEXT, receiptId TEXT,
         placedAlbumIds TEXT NOT NULL, placementMappingIds TEXT NOT NULL, lastVerifiedAt INTEGER NOT NULL,
         PRIMARY KEY (serverId, accountId, assetId)
       ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS upload_queue (id TEXT PRIMARY KEY NOT NULL, item TEXT NOT NULL);
     `);
+    const hasObservation = async () =>
+      (await db.getAllAsync<{ name: string }>('PRAGMA table_info(statuses)')).some(
+        ({ name }) => name === 'observation'
+      );
+    if (!(await hasObservation())) {
+      try {
+        await db.execAsync('ALTER TABLE statuses ADD COLUMN observation TEXT');
+      } catch (error) {
+        // A foreground and headless runtime can open the same ledger concurrently.
+        if (!(await hasObservation())) throw error;
+      }
+    }
     for (const filename of [
       'device-media-hash-cache-v1.json',
       'device-media-status-cache-v1.json',
@@ -79,6 +91,7 @@ export async function writeDeviceMediaHashes(rows: HashRow[]) {
 }
 
 export type DeviceMediaStatusRow = {
+  observation?: string | null;
   assetId: string;
   version: string;
   modificationTime: number | null;
@@ -99,7 +112,7 @@ export async function readDeviceMediaStatuses(serverId: string, accountId: strin
     }
   >(
     `
-    SELECT assetId, version, modificationTime, status, mediaId, receiptId, placedAlbumIds, placementMappingIds, lastVerifiedAt
+    SELECT assetId, version, observation, modificationTime, status, mediaId, receiptId, placedAlbumIds, placementMappingIds, lastVerifiedAt
     FROM statuses WHERE serverId = ? AND accountId = ? AND assetId IN (SELECT value FROM json_each(?))
   `,
     serverId,
@@ -118,7 +131,27 @@ export async function readDeviceMediaStatuses(serverId: string, accountId: strin
   );
 }
 
-export async function writeDeviceMediaStatuses(serverId: string, accountId: string, rows: DeviceMediaStatusRow[]) {
+// Keep receipts and placement evidence. Only matching photos need another check.
+export async function invalidateDeviceMediaMatches(serverId: string, accountId: string, mediaIds: string[] | 'trash') {
+  const db = await getStore();
+  await db?.runAsync(
+    `UPDATE statuses SET observation = NULL, lastVerifiedAt = ?
+     WHERE serverId = ? AND accountId = ? AND
+       (mediaId IN (SELECT value FROM json_each(?)) OR (? AND status = 'in-server-trash'))`,
+    Date.now(),
+    serverId,
+    accountId,
+    JSON.stringify(mediaIds === 'trash' ? [] : mediaIds),
+    mediaIds === 'trash' ? 1 : 0
+  );
+}
+
+export async function writeDeviceMediaStatuses(
+  serverId: string,
+  accountId: string,
+  rows: DeviceMediaStatusRow[],
+  fromCheck = false
+) {
   const db = rows.length ? await getStore() : null;
   // A role-less legacy version can keep acknowledgements only after rechecking the same components and media.
   const sameVersion = `(statuses.version = excluded.version OR (
@@ -127,14 +160,14 @@ export async function writeDeviceMediaStatuses(serverId: string, accountId: stri
   ))`;
   await db?.runAsync(
     `
-    INSERT INTO statuses (serverId, accountId, assetId, version, modificationTime, status, mediaId, receiptId,
+    INSERT INTO statuses (serverId, accountId, assetId, version, observation, modificationTime, status, mediaId, receiptId,
                           placedAlbumIds, placementMappingIds, lastVerifiedAt)
-    SELECT ?, ?, value->>'assetId', value->>'version', value->>'modificationTime', value->>'status',
+    SELECT ?, ?, value->>'assetId', value->>'version', value->>'observation', value->>'modificationTime', value->>'status',
            value->>'mediaId', value->>'receiptId', value->'placedAlbumIds', value->'placementMappingIds',
            value->>'lastVerifiedAt'
     FROM json_each(?) WHERE true
     ON CONFLICT (serverId, accountId, assetId) DO UPDATE SET
-      version = excluded.version, modificationTime = excluded.modificationTime, status = excluded.status,
+      version = excluded.version, observation = excluded.observation, modificationTime = excluded.modificationTime, status = excluded.status,
       mediaId = excluded.mediaId,
       receiptId = CASE WHEN excluded.status = 'on-server' AND ${sameVersion}
           AND statuses.mediaId = excluded.mediaId THEN coalesce(excluded.receiptId, statuses.receiptId)
@@ -160,10 +193,13 @@ export async function writeDeviceMediaStatuses(serverId: string, accountId: stri
         ELSE excluded.placementMappingIds
       END
     WHERE excluded.lastVerifiedAt >= statuses.lastVerifiedAt
+      AND (? = 0 OR excluded.lastVerifiedAt > statuses.lastVerifiedAt OR statuses.status <> 'on-server'
+           OR statuses.version <> excluded.version OR statuses.observation IS NOT excluded.observation)
   `,
     serverId,
     accountId,
-    JSON.stringify(rows)
+    JSON.stringify(rows),
+    fromCheck ? 1 : 0
   );
 }
 

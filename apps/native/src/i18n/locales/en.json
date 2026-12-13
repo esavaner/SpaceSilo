@@ -830,7 +830,11 @@
     "noServer": "Connect and sign in to a server before checking backup status.",
     "checking": "Checking {{current}} of {{total}}",
 
+    "checkTarget": "Checking backups on {{server}} for {{account}}",
+    "staleStatus": "Out of date. Last result was {{status}}.",
     "statuses": {
+      "stale": "Backup status out of date",
+      "unavailable": "Original or companion unavailable",
       "unchecked": "Unchecked",
       "checking": "Checking",
       "local-only": "On this device only",

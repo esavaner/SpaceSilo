@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   listPage: vi.fn(),
   loadRoutineStatuses: vi.fn(),
   saveStatuses: vi.fn(),
+  statuses: new Map<string, unknown>(),
   writePlacements: vi.fn(),
 }));
 
@@ -26,6 +27,8 @@ vi.mock('../src/lib/device-media-library', () => ({
 
 vi.mock('../src/lib/device-media-store', () => ({
   writeDeviceMediaPlacements: mocks.writePlacements,
+  readDeviceMediaStatuses: async () => mocks.statuses,
+  writeDeviceMediaStatuses: mocks.saveStatuses,
 }));
 
 vi.mock('../src/lib/device-media-upload', () => ({
@@ -36,7 +39,6 @@ vi.mock('../src/lib/device-media-upload', () => ({
 vi.mock('../src/utils/device-media-status-cache', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/utils/device-media-status-cache')>()),
   loadRoutineDeviceMediaStatusCache: mocks.loadRoutineStatuses,
-  saveDeviceMediaStatusCache: mocks.saveStatuses,
 }));
 
 const permission = {
@@ -101,7 +103,10 @@ const hashed = (item: DeviceMediaItem) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  mocks.saveStatuses.mockResolvedValue(undefined);
+  mocks.statuses.clear();
+  mocks.saveStatuses.mockImplementation(async (_server, _account, rows: { assetId: string }[]) => {
+    for (const row of rows) mocks.statuses.set(row.assetId, row);
+  });
   mocks.writePlacements.mockResolvedValue(undefined);
   mocks.hashItems.mockImplementation(async (items: DeviceMediaItem[]) => items.map(hashed));
 });

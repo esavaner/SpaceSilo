@@ -9,7 +9,8 @@ export type DeviceMediaPermissionInput = {
 
 export type DeviceMediaPermissionMode = 'ready' | 'limited' | 'request' | 'settings';
 export type DeviceMediaCapability = 'available' | 'expo-go' | 'unsupported';
-export type DeviceMediaGalleryStatusTone = 'healthy' | 'pending' | 'disabled' | 'attention';
+export type DeviceMediaGalleryStatusTone =
+  'healthy' | 'checking' | 'uploading' | 'unchecked' | 'stale' | 'local-only' | 'attention';
 export type DeviceMediaGalleryBadgeStatus = DeviceMediaStatus | 'uploading' | 'failed';
 
 export const getDeviceMediaUploadBadgeStatus = (status: DeviceMediaUploadStatus) => {
@@ -69,7 +70,13 @@ export const getDeviceMediaGalleryStatusTone = (
   status: DeviceMediaGalleryBadgeStatus
 ): DeviceMediaGalleryStatusTone => {
   if (status === 'on-server') return 'healthy';
-  if (status === 'checking' || status === 'uploading') return 'pending';
-  if (status === 'unchecked' || status === 'local-only') return 'disabled';
+  if (
+    status === 'checking' ||
+    status === 'uploading' ||
+    status === 'unchecked' ||
+    status === 'stale' ||
+    status === 'local-only'
+  )
+    return status;
   return 'attention';
 };

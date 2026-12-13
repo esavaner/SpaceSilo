@@ -19,7 +19,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
-import { getGalleryRowWindow } from '@/utils/gallery-window';
+import { getGalleryRowWindow, getVisibleDeviceIds, type GalleryGroupLayout } from '@/utils/gallery-window';
 import { getDeviceMediaGalleryStatusTone, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 
 const IMAGE_RADIUS = theme.radius[100];
@@ -162,6 +162,7 @@ export type GalleryPhotoItem = HydratedGalleryBase & {
   previewPath: string;
   thumbnailPath: string;
   deviceStatus?: DeviceMediaGalleryBadgeStatus;
+  deviceId?: string;
 };
 
 export type GalleryDevicePhotoItem = {
@@ -178,6 +179,7 @@ export type GalleryDevicePhotoItem = {
   modifiedAt: Date | null;
   status: DeviceMediaStatus;
   badgeStatus?: DeviceMediaGalleryBadgeStatus;
+  previous?: DeviceMediaStatus;
   displayable: boolean;
   deviceItem: DeviceMediaItem;
 };
@@ -331,6 +333,26 @@ const GalleryTile = memo(function GalleryTile({
 
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const badgeLabel =
+    backupStatus === 'stale' && isDevicePhoto && item.previous
+      ? t('deviceMedia.staleStatus', { status: t(`deviceMedia.statuses.${item.previous}`) })
+      : backupStatus
+        ? t(`deviceMedia.statuses.${backupStatus}`)
+        : undefined;
+  const badge =
+    backupStatusTone &&
+    (
+      {
+        healthy: [Icon.Cloud, colors.success.default],
+        checking: [Icon.RefreshCw, colors.warning.default],
+        uploading: [Icon.CloudUpload, colors.warning.default],
+        unchecked: [Icon.Search, colors.text.muted],
+        'local-only': [Icon.Smartphone, colors.text.muted],
+        stale: [Icon.CloudOff, colors.warning.default],
+        attention: [Icon.CloudAlert, colors.error.default],
+      } as const
+    )[backupStatusTone];
+  const BadgeIcon = badge?.[0];
   const tileRef = useRef<View>(null);
   const itemRef = useRef(item);
   const suppressPressRef = useRef(false);
@@ -432,6 +454,9 @@ const GalleryTile = memo(function GalleryTile({
           $focused={focused}
           $selected={isSelected}
           accessibilityRole="button"
+          accessibilityLabel={
+            badgeLabel ? [item.type === 'device-photo' ? item.filename : item.label, badgeLabel].join(', ') : undefined
+          }
           accessibilityState={{ selected: isSelected }}
           focusable
           hasTVPreferredFocus={Platform.isTV && preferred}
@@ -501,33 +526,9 @@ const GalleryTile = memo(function GalleryTile({
             </Badge>
           ) : null}
 
-          {backupStatus ? (
+          {BadgeIcon && badge ? (
             <SyncBadge>
-              {backupStatusTone === 'healthy' ? (
-                <Icon.Cloud
-                  color={colors.success.default}
-                  size={18}
-                  accessibilityLabel={t('deviceMedia.statuses.on-server')}
-                />
-              ) : backupStatusTone === 'pending' ? (
-                <Icon.CloudUpload
-                  color={colors.warning.default}
-                  size={18}
-                  accessibilityLabel={t(`deviceMedia.statuses.${backupStatus}`)}
-                />
-              ) : backupStatusTone === 'disabled' ? (
-                <Icon.Smartphone
-                  color={colors.text.muted}
-                  size={18}
-                  accessibilityLabel={t(`deviceMedia.statuses.${backupStatus}`)}
-                />
-              ) : (
-                <Icon.CloudAlert
-                  color={colors.error.default}
-                  size={18}
-                  accessibilityLabel={t(`deviceMedia.statuses.${backupStatus}`)}
-                />
-              )}
+              <BadgeIcon color={badge[1]} size={18} aria-hidden />
             </SyncBadge>
           ) : null}
 
@@ -609,6 +610,7 @@ const GalleryTile = memo(function GalleryTile({
 export const GalleryGrid = memo(function GalleryGrid({
   ref,
   virtualize = false,
+  onVisibleDeviceIds,
   galleryGroups,
   columnCount,
   isSelectionMode,
@@ -625,6 +627,7 @@ export const GalleryGrid = memo(function GalleryGrid({
 }: {
   ref?: Ref<GalleryGridHandle>;
   virtualize?: boolean;
+  onVisibleDeviceIds: (ids: string[]) => void;
   galleryGroups: GalleryGroup[];
   columnCount: number;
   isSelectionMode: boolean;
@@ -640,11 +643,19 @@ export const GalleryGrid = memo(function GalleryGrid({
   preferredItemKey: string | null;
 }) {
   const groupsRef = useRef<View>(null);
-  const [originY, setOriginY] = useState(0);
-  const [groupLayouts, setGroupLayouts] = useState<Record<string, { y: number; gridY: number; width: number }>>({});
+  const [originY, setOriginY] = useState<number | null>(null);
+  const [groupLayouts, setGroupLayouts] = useState<Record<string, GalleryGroupLayout>>({});
   const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
   const windowed = virtualize && !isSelectionMode && Platform.OS !== 'web' && !Platform.isTV;
   const viewportStep = (groupLayouts[galleryGroups[0]?.key ?? '']?.width ?? 0) / columnCount || 1;
+
+  const reportVisible = useCallback(() => {
+    onVisibleDeviceIds(
+      virtualize ? getVisibleDeviceIds(galleryGroups, groupLayouts, columnCount, originY, scrollMetricsRef.current) : []
+    );
+  }, [columnCount, galleryGroups, groupLayouts, onVisibleDeviceIds, originY, scrollMetricsRef, virtualize]);
+
+  useEffect(reportVisible, [reportVisible]);
 
   useEffect(() => {
     if (windowed) setViewport({ ...scrollMetricsRef.current });
@@ -654,6 +665,8 @@ export const GalleryGrid = memo(function GalleryGrid({
     ref,
     () => ({
       updateViewport() {
+        // A partial row can enter demand before the overscanned render window moves.
+        reportVisible();
         if (!windowed) return;
         const next = scrollMetricsRef.current;
         setViewport((current) =>
@@ -664,13 +677,13 @@ export const GalleryGrid = memo(function GalleryGrid({
         );
       },
     }),
-    [scrollMetricsRef, viewportStep, windowed]
+    [reportVisible, scrollMetricsRef, viewportStep, windowed]
   );
 
   const updateGroupLayout = (key: string, update: Partial<{ y: number; gridY: number; width: number }>) => {
     if (!virtualize || Platform.OS === 'web' || Platform.isTV) return;
     setGroupLayouts((current) => {
-      const previous = current[key] ?? { y: 0, gridY: 0, width: 0 };
+      const previous = current[key] ?? { gridY: 0, width: 0 };
       const next = { ...previous, ...update };
       return previous.y === next.y && previous.gridY === next.gridY && previous.width === next.width
         ? current
@@ -992,7 +1005,7 @@ export const GalleryGrid = memo(function GalleryGrid({
               group.items.length,
               columnCount,
               rowHeight,
-              originY + (layout?.y ?? 0) + (layout?.gridY ?? 0),
+              (originY ?? 0) + (layout?.y ?? 0) + (layout?.gridY ?? 0),
               viewport.offsetY,
               viewport.viewportHeight
             )
