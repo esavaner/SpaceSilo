@@ -15,6 +15,7 @@ export const DEVICE_MEDIA_HASH_CHUNK_SIZE = 1024 * 1024;
 
 const ASSET_NORMALIZATION_CONCURRENCY = 12;
 type DeviceMediaLibrary = typeof import('expo-media-library/legacy');
+type DeviceMediaLibraryAsset = LibraryAsset & { size?: number | null };
 
 const loadDeviceMediaLibrary = async (): Promise<DeviceMediaLibrary> => {
   // Stay lazy for TV/web without invoking Metro's async development-bundle loader.
@@ -585,7 +586,7 @@ function inspectLocalFile(
 }
 
 async function normalizeDeviceMediaAsset(
-  asset: LibraryAsset,
+  asset: DeviceMediaLibraryAsset,
   resolveDetails = true,
   providedInfo?: LibraryAssetInfo
 ): Promise<DeviceMediaAsset> {
@@ -619,10 +620,11 @@ async function normalizeDeviceMediaAsset(
     },
   ];
   const identity = `${platform}:${asset.id}`;
+  const lightweightSize = typeof asset.size === 'number' && asset.size >= 0 ? asset.size : null;
   const localInfo =
     info || !uri
       ? inspectLocalFile(uri, inCloud && !isLocalUri(uri ?? ''))
-      : { size: null, availability: 'available' as const };
+      : { size: lightweightSize, availability: 'available' as const };
 
   const normalized: DeviceMediaAsset = {
     identity,
@@ -694,29 +696,31 @@ async function fetchDeviceMediaPage(
   scope: ListDeviceMediaOptions['scope'],
   limit: number,
   cursor: string | null
-): Promise<{ assets: LibraryAsset[]; hasNextPage: boolean; endCursor?: string }> {
+): Promise<{ assets: DeviceMediaLibraryAsset[]; hasNextPage: boolean; endCursor?: string }> {
   const query: AssetsOptions = {
     first: limit,
     ...(cursor ? { after: cursor } : {}),
     mediaType: [MediaType.photo, MediaType.video, MediaType.unknown],
     sortBy: [[SortBy.creationTime, false]],
   };
-  if (scope !== 'camera-roll') {
-    return getAssetsAsync({ ...query, ...(scope ? { album: scope.albumId } : {}) });
-  }
-  if (Platform.OS === 'ios') {
+  if (Platform.OS === 'ios' && scope) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { requireNativeModule } = require('expo') as typeof import('expo');
-    return requireNativeModule<{
+    const page = await requireNativeModule<{
       getAssets: (
         limit: number,
-        cursor: string | null
+        cursor: string | null,
+        albumId: string | null
       ) => Promise<{
         assets: LibraryAsset[];
         hasNextPage: boolean;
         endCursor?: string;
       }>;
-    }>('SpaceSiloCameraRoll').getAssets(limit, cursor);
+    }>('SpaceSiloCameraRoll').getAssets(limit, cursor, scope === 'camera-roll' ? null : (scope?.albumId ?? null));
+    return page;
+  }
+  if (scope !== 'camera-roll') {
+    return getAssetsAsync({ ...query, ...(scope ? { album: scope.albumId } : {}) });
   }
 
   const fetchCameraBucket = async (album: string, after?: string) => {

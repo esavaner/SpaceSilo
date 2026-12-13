@@ -4,15 +4,18 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { hashDeviceMediaItem } from '../src/lib/device-media-library';
+import { writeDeviceMediaChunk } from '../src/lib/device-media-upload';
 import {
   pruneDeviceMediaLedger,
   readDeviceMediaHashes,
   readDeviceMediaUploadQueue,
   writeDeviceMediaUploadQueue,
+  writeDeviceMediaPlacements,
 } from '../src/lib/device-media-store';
 import {
   loadDeviceMediaPlacedVersions,
   loadDeviceMediaStatusCache,
+  loadRoutineDeviceMediaStatusCache,
   saveDeviceMediaStatusCache,
 } from '../src/utils/device-media-status-cache';
 import { getDeviceMediaInstallationId } from '../src/utils/device-media-identity';
@@ -127,6 +130,23 @@ it('reuses hashes across path moves but not in-place edits', async () => {
   expect(readBytes).toHaveBeenCalledTimes(3);
 });
 
+it('uses a single local file directly instead of creating a temporary upload chunk', () => {
+  const item = photo();
+  bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
+  const chunk = writeDeviceMediaChunk(
+    item.components[0],
+    0,
+    item.components[0].size,
+    'device-upload-chunks',
+    'upload',
+    'unavailable'
+  );
+
+  expect(chunk.temporary).toBe(false);
+  expect(chunk.file.exists).toBe(true);
+  expect(readBytes).not.toHaveBeenCalled();
+});
+
 it('isolates accounts, merges acknowledgements, and invalidates verified status on size or timestamp changes', async () => {
   const item = photo();
   bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
@@ -138,13 +158,20 @@ it('isolates accounts, merges acknowledgements, and invalidates verified status 
   await saveDeviceMediaStatusCache('server', 'account', [
     { ...result, placedAlbumIds: ['b'], placementMappingIds: ['m-b'] },
   ]);
+  await writeDeviceMediaPlacements('server', 'account', [
+    {
+      assetId: item.platformAssetId,
+      placedAlbumIds: ['c'],
+      placementMappingIds: ['m-c'],
+    },
+  ]);
   const load = (asset, server = 'server', account = 'account') => loadDeviceMediaStatusCache(server, account, [asset]);
   expect((await load(photo({ uri: 'file:///new.jpg' }))).get(item.id)).toMatchObject({
     status: 'on-server',
     mediaId: 'media',
     receiptId: 'receipt',
-    placedAlbumIds: ['a', 'b'],
-    placementMappingIds: ['m-a', 'm-b'],
+    placedAlbumIds: ['a', 'b', 'c'],
+    placementMappingIds: ['m-a', 'm-b', 'm-c'],
     lastVerifiedAt: expect.any(Number),
   });
   expect((await load(item, 'another-server')).size).toBe(0);
@@ -185,6 +212,27 @@ it('keeps durable queue checkpoints across connections without storing transient
   } finally {
     other.close();
   }
+});
+
+it('reuses an unchanged lightweight iOS status without resolving per-asset details', async () => {
+  const item = photo();
+  await saveDeviceMediaStatusCache('server', 'account', [
+    { item, status: 'on-server', mediaId: 'media', receiptId: 'receipt' },
+  ]);
+  const lightweight = {
+    ...item,
+    platform: 'ios',
+    components: item.components.map((component) => ({
+      ...component,
+      platform: 'ios',
+      detailsResolved: false,
+    })),
+  };
+
+  await expect(loadRoutineDeviceMediaStatusCache('server', 'account', [lightweight])).resolves.toHaveProperty(
+    'size',
+    1
+  );
 });
 
 it('prunes missing asset observations, but not records written after scanning started', async () => {

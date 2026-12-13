@@ -1,26 +1,13 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { DEVICE_MEDIA_CHECK_BATCH_MAX, DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
 import { ClientStatus } from '@/api/_client';
 import { CoreApiClient } from '@/api/core.client';
-import {
-  hashDeviceMediaItem,
-  listDeviceMediaAlbums,
-  listDeviceMediaPage,
-  readDeviceMediaPermission,
-  type DeviceMediaItem,
-} from '@/lib/device-media-library';
-import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from '@/lib/device-media-upload';
 import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
 import { createId } from '@/utils/common';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
-import {
-  cacheVerifiedDeviceMediaItems,
-  getDeviceMediaStatusVersion,
-  loadDeviceMediaPlacedVersions,
-} from '@/utils/device-media-status-cache';
+import { cacheVerifiedDeviceMediaItems } from '@/utils/device-media-status-cache';
 import { storage } from '@/utils/storage';
 import {
   accumulateSyncRunSummary,
@@ -46,45 +33,19 @@ import {
   ensureDeviceMediaSyncNotificationPermission,
   updateDeviceMediaSyncProgressNotification,
 } from '@/lib/device-media-sync-notifications';
-import {
-  recordDeviceMediaSyncScope,
-  summarizeDeviceMediaSyncBatch,
-  verifyDeviceMediaSyncPlacement,
-  type DeviceMediaSyncBatchItem,
-} from '@/utils/device-media-sync-run';
+import { recordDeviceMediaSyncScope } from '@/utils/device-media-sync-run';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useServerContext } from '@/providers/ServerProvider';
+import {
+  runDeviceMediaSync,
+  runDeviceMediaUploadBatch,
+  transferDeviceMediaItem,
+  type DeviceMediaSyncUploadResult,
+} from '@/lib/device-media-sync-runner';
 
 const PROFILE_FILENAME = 'device-media-sync-profile-v1.json';
 const RUNTIME_FILENAME = 'device-media-sync-runtime-v1.json';
 const BACKGROUND_TASK = 'spacesilo-device-media-sync';
-
-async function verifySyncAlbumPlacement<T extends DeviceMediaSyncBatchItem & { mediaId?: string }>(
-  client: CoreApiClient,
-  albumId: string,
-  batch: T[],
-  alreadyAcknowledged: (item: T) => boolean
-) {
-  const ids = [
-    ...new Set(
-      batch.flatMap((item) =>
-        item.mediaId && item.placement === 'not-requested' && alreadyAcknowledged(item) ? [item.mediaId] : []
-      )
-    ),
-  ];
-  const placed = new Set<string>();
-  for (let offset = 0; offset < ids.length; offset += DEVICE_MEDIA_CHECK_BATCH_MAX) {
-    const membership = await client.album.syncMembership(albumId, {
-      photoIds: ids.slice(offset, offset + DEVICE_MEDIA_CHECK_BATCH_MAX),
-    });
-    if (!membership.available) {
-      placed.clear();
-      break;
-    }
-    for (const id of membership.photoIds) placed.add(id);
-  }
-  return batch.map((item) => verifyDeviceMediaSyncPlacement(item, placed, alreadyAcknowledged(item)));
-}
 
 const loadBackgroundTask = (): typeof import('expo-background-task') => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -185,55 +146,6 @@ const readRuntime = (): DeviceMediaSyncRuntime => {
 
 const writeStore = <T,>(filename: string, value: T, serialize: (value: T) => string = JSON.stringify) =>
   writeAppDocumentText(filename, serialize(value));
-
-const markMappingAttention = (
-  profile: DeviceMediaSyncProfile,
-  mappingId: string,
-  error: string
-): DeviceMediaSyncProfile => ({
-  ...profile,
-  mappings: profile.mappings.map((candidate) =>
-    candidate.id === mappingId ? { ...candidate, status: 'attention', lastError: error } : candidate
-  ),
-});
-
-const collectSyncScopeItems = async (
-  sourceAlbumId: string | undefined,
-  shouldContinue: () => boolean
-): Promise<{ items: DeviceMediaItem[]; completeScope: boolean; aborted: boolean }> => {
-  const items: DeviceMediaItem[] = [];
-  let completeScope = true;
-  let cursor: string | undefined;
-  do {
-    if (!shouldContinue()) return { items, completeScope: false, aborted: true };
-    const page = await listDeviceMediaPage({
-      scope: sourceAlbumId ? { albumId: sourceAlbumId } : 'camera-roll',
-      cursor,
-      limit: 100,
-    });
-    if (page.error) {
-      completeScope = false;
-      break;
-    }
-    if (
-      !page.permission.granted ||
-      page.permission.accessPrivileges === 'limited' ||
-      (page.hasMore && !page.nextCursor)
-    ) {
-      completeScope = false;
-    }
-    items.push(...page.items);
-    cursor = page.nextCursor ?? undefined;
-  } while (cursor);
-  if (!shouldContinue()) return { items, completeScope: false, aborted: true };
-  if (!sourceAlbumId && completeScope) {
-    // A Camera Roll scan cannot tell whether assets outside the scope were deleted.
-    const permission = await readDeviceMediaPermission();
-    completeScope = permission.granted && permission.accessPrivileges !== 'limited';
-    if (!shouldContinue()) return { items, completeScope: false, aborted: true };
-  }
-  return { items, completeScope, aborted: false };
-};
 
 const watchConstraint = (
   subscribe: (update: (allowed: boolean) => void) => { remove(): void },
@@ -394,271 +306,156 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
   if (!persistHeadlessState(profile, runtime)) return false;
 
   const installationId = await getDeviceMediaInstallationId();
-  let summary = runtime.summary;
-  const sourceAlbums = profile.mappings.length ? await listDeviceMediaAlbums() : null;
   const scopes = getDeviceMediaSyncScopes(profile.mappings);
-
-  for (let index = runtime.mappingIndex; index < scopes.length; index += 1) {
-    const scope = scopes[index];
-    const mapping = scope.mapping;
-    const latestScopeProfile = readProfile();
-    if (
-      !latestScopeProfile.enabled ||
-      latestScopeProfile.activeRunId !== runId ||
-      latestScopeProfile.revision !== profile.revision
-    ) {
-      await clearDeviceMediaSyncProgressNotification();
-      return true;
-    }
-    if (mapping && !latestScopeProfile.mappings.some((candidate) => candidate.id === mapping.id)) {
-      runtime = { ...runtime, mappingIndex: index + 1 };
-      if (!persistHeadlessState(profile, runtime)) return false;
-      continue;
-    }
-    runtime = { ...runtime, status: 'running', mappingIndex: index, batchId: null, error: null };
-    if (!persistHeadlessState(profile, runtime)) return false;
-    await updateDeviceMediaSyncProgressNotification({
-      phase: 'scanning',
-      scopeCurrent: index + 1,
-      scopeTotal: scopes.length,
-    });
-
-    if (!profile.enabled) {
-      await clearDeviceMediaSyncProgressNotification();
-      return true;
-    }
-    const hasSource = mapping && sourceAlbums?.albums.some((album) => album.id === mapping.sourceAlbumId);
-    if (
-      mapping &&
-      (!hasSource || !(await client.album.syncMembership(mapping.targetAlbumId, { photoIds: [] })).available)
-    ) {
-      const error = !hasSource
-        ? 'errors.deviceMediaSyncSourceUnavailable'
-        : 'errors.deviceMediaSyncTargetAlbumUnavailable';
-      profile = markMappingAttention(profile, mapping.id, error);
-      summary = { ...summary, failed: summary.failed + 1, attention: summary.attention + 1 };
-      runtime = { ...runtime, mappingIndex: index + 1, summary, error };
-      if (!persistHeadlessState(profile, runtime)) return false;
-      continue;
-    }
-
-    const { items, completeScope, aborted } = await collectSyncScopeItems(mapping?.sourceAlbumId, () => {
-      const latest = readProfile();
-      return latest.enabled && latest.activeRunId === runId && latest.revision === profile.revision;
-    });
-    if (aborted) {
-      await clearDeviceMediaSyncProgressNotification();
-      return true;
-    }
-
-    const placedVersions = mapping
-      ? await loadDeviceMediaPlacedVersions(profile.serverId, profile.accountId, mapping.id, items)
-      : null;
-    const batch: Array<
-      DeviceMediaSyncBatchItem & {
-        acknowledgedPlacement?: boolean;
-        verifiedItem?: DeviceMediaItem;
-        mediaId?: string;
-        receiptId?: string;
-      }
-    > = [];
-    for (let itemIndex = 0; itemIndex < items.length; itemIndex += 1) {
-      const item = items[itemIndex];
-      const latest = readProfile();
-      if (!latest.enabled || latest.activeRunId !== runId || latest.revision !== profile.revision) {
-        await clearDeviceMediaSyncProgressNotification();
-        return true;
-      }
-      if (!(await constraints.allowed(profile))) {
-        runtime = { ...runtime, status: 'waiting', error: null };
-        await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
-        persistHeadlessState(profile, runtime);
-        return true;
-      }
-      await updateDeviceMediaSyncProgressNotification({
-        phase: 'uploading',
-        current: itemIndex,
-        total: items.length,
-        scopeCurrent: index + 1,
-        scopeTotal: scopes.length,
-      });
-      const identity = bytesToHex(
-        sha256(
-          new TextEncoder().encode(
-            JSON.stringify([
-              runId,
-              profile.revision,
-              scope.id,
-              item.id,
-              item.components.map((component) => component.modificationTime ?? null),
-            ])
-          )
-        )
-      );
-      const clientUploadId = `sync-${identity.slice(0, 64)}`;
-      const hashed = await hashDeviceMediaItem(item);
-      const acknowledgedPlacement = placedVersions?.get(item.id) === getDeviceMediaStatusVersion(hashed.item);
-      const request = buildDeviceMediaUploadRequest(hashed.item, hashed, {
-        clientUploadId,
-        installationId,
-        albumId: mapping && !acknowledgedPlacement ? mapping.targetAlbumId : undefined,
-      });
-      if (!request) {
-        batch.push({
-          status: 'failed',
-          error: 'errors.deviceMediaSyncFailed',
+  let runnerResult;
+  try {
+    runnerResult = await runDeviceMediaSync({
+      client,
+      installationId,
+      profile,
+      runId,
+      startScopeIndex: runtime.mappingIndex,
+      initialSummary: runtime.summary,
+      shouldContinue: () => {
+        const latest = readProfile();
+        return latest.enabled && latest.activeRunId === runId && latest.revision === profile.revision;
+      },
+      canContinue: () => constraints.allowed(profile),
+      onScopeStart: async (_scope, index, total) => {
+        runtime = { ...runtime, status: 'running', mappingIndex: index, batchId: null, error: null };
+        if (!persistHeadlessState(profile, runtime)) throw new Error('errors.deviceMediaSyncPersist');
+        await updateDeviceMediaSyncProgressNotification({
+          phase: 'scanning',
+          scopeCurrent: index + 1,
+          scopeTotal: total,
         });
-        continue;
-      }
-
-      try {
-        const started = await client.gallery.startDeviceMediaUpload(request);
-        if (started.outcome === 'blocked') {
-          batch.push({ status: 'skipped', result: 'excluded' as const });
-          continue;
-        }
-        if (started.outcome === 'committed') {
-          batch.push({
-            status: 'uploaded',
-            result: 'deduplicated' as const,
-            placement: started.placement,
-            acknowledgedPlacement,
-            verifiedItem: hashed.item,
-            mediaId: started.mediaId,
-            receiptId: started.receiptId,
-          });
-          continue;
-        }
-        if (started.outcome === 'skipped') {
-          batch.push({
-            status: 'skipped',
-            result: 'excluded' as const,
-            collisionAction: profile.collisionPolicy === 'skip' ? ('skip' as const) : undefined,
-          });
-          continue;
-        }
-        if (!started.session) throw new Error('errors.deviceMediaSyncFailed');
-
-        for (const serverComponent of started.session.components) {
-          const localComponent = hashed.item.components[serverComponent.position];
-          const expected = request.components[serverComponent.position];
-          if (!localComponent || !expected) throw new Error('errors.deviceMediaSyncFailed');
-          let offset = serverComponent.bytesReceived;
-          while (offset < expected.size) {
-            if (!(await constraints.allowed(profile))) {
-              runtime = { ...runtime, status: 'waiting', error: null };
-              await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
-              persistHeadlessState(profile, runtime);
-              return true;
-            }
-            const latest = readProfile();
-            if (!latest.enabled || latest.activeRunId !== runId || latest.revision !== profile.revision) {
-              await client.gallery.cancelDeviceMediaUpload(started.session.id);
-              await clearDeviceMediaSyncProgressNotification();
-              return true;
-            }
-            const length = Math.min(DEVICE_MEDIA_UPLOAD_CHUNK_MAX, expected.size - offset);
-            const chunk = writeDeviceMediaChunk(
-              localComponent,
-              offset,
-              length,
-              'device-sync-chunks',
-              clientUploadId,
-              'errors.deviceMediaSyncFailed'
-            );
-            try {
-              const uploaded = await client.gallery.uploadDeviceMediaChunk(
-                started.session.id,
-                serverComponent.id,
-                offset,
-                chunk
-              );
-              offset = uploaded.bytesReceived;
-            } finally {
-              if (chunk.exists) chunk.delete();
-            }
-          }
-        }
-
-        let finalized = await client.gallery.finalizeDeviceMediaUpload(started.session.id, {});
-        let collisionAction: 'rename' | 'skip' | undefined;
-        while (finalized.outcome === 'collision' && finalized.collision) {
-          collisionAction = profile.collisionPolicy;
-          finalized = await client.gallery.finalizeDeviceMediaUpload(started.session.id, {
-            conflict: collisionAction,
-            collisionVersion: finalized.collision.version,
-          });
-        }
-        batch.push({
-          status: finalized.outcome === 'committed' ? 'uploaded' : 'skipped',
-          result: finalized.outcome === 'committed' ? ('uploaded' as const) : ('excluded' as const),
-          placement: finalized.placement,
-          collisionAction,
-          acknowledgedPlacement,
-          verifiedItem: hashed.item,
-          mediaId: finalized.mediaId,
-          receiptId: finalized.receiptId,
+      },
+      uploadBatch: async (items, scope) => {
+        let completed = 0;
+        await updateDeviceMediaSyncProgressNotification({
+          phase: 'uploading',
+          current: 0,
+          total: items.length,
+          scopeCurrent: scopes.findIndex((candidate) => candidate.id === scope.id) + 1,
+          scopeTotal: scopes.length,
         });
-      } catch (error) {
-        console.error('Headless device media upload failed', error);
-        batch.push({
-          status: 'failed',
-          error: 'errors.deviceMediaSyncFailed',
-        });
-      }
-    }
-    if (items.length > 0) {
-      await updateDeviceMediaSyncProgressNotification({
-        phase: 'uploading',
-        current: items.length,
-        total: items.length,
-        scopeCurrent: index + 1,
-        scopeTotal: scopes.length,
-      });
-    }
-
-    await cacheVerifiedDeviceMediaItems(
-      batch.flatMap((item) =>
-        item.status === 'uploaded' && item.mediaId && item.verifiedItem
-          ? [
-              {
-                accountId: profile.accountId,
-                item: item.verifiedItem,
-                mediaId: item.mediaId,
-                receiptId: item.receiptId,
-                placedAlbumIds: mapping && item.placement === 'placed' ? [mapping.targetAlbumId] : [],
-                placementMappingIds: mapping && item.placement === 'placed' ? [mapping.id] : [],
-                serverId: profile.serverId,
+        return runDeviceMediaUploadBatch(items, async (item): Promise<DeviceMediaSyncUploadResult> => {
+          const identity = bytesToHex(
+            sha256(
+              new TextEncoder().encode(
+                JSON.stringify([
+                  runId,
+                  profile.revision,
+                  scope.id,
+                  item.id,
+                  item.components.map((component) => [component.modificationTime ?? null, component.size ?? null]),
+                ])
+              )
+            )
+          );
+          try {
+            const transfer = await transferDeviceMediaItem({
+              client,
+              item,
+              clientUploadId: `sync-${identity.slice(0, 64)}`,
+              installationId,
+              albumId: scope.mapping?.targetAlbumId,
+              collisionPolicy: profile.collisionPolicy,
+              shouldContinue: async () => {
+                const latest = readProfile();
+                if (!latest.enabled || latest.activeRunId !== runId || latest.revision !== profile.revision) {
+                  return 'cancel';
+                }
+                return (await constraints.allowed(profile)) ? 'continue' : 'suspend';
               },
-            ]
-          : []
-      )
-    );
-    const verifiedBatch = mapping
-      ? await verifySyncAlbumPlacement(client, mapping.targetAlbumId, batch, (item) =>
-          Boolean(item.acknowledgedPlacement)
-        )
-      : batch;
-    const result = summarizeDeviceMediaSyncBatch(verifiedBatch, completeScope);
-    summary = accumulateSyncRunSummary(summary, result.summary);
-    if (mapping) {
-      profile = recordDeviceMediaSyncScope(profile, mapping.id, result);
-    }
+              onProgress: (progress) => {
+                void progress;
+              },
+            });
+            completed += 1;
+            await updateDeviceMediaSyncProgressNotification({
+              phase: 'uploading',
+              current: completed,
+              total: items.length,
+              scopeCurrent: scopes.findIndex((candidate) => candidate.id === scope.id) + 1,
+              scopeTotal: scopes.length,
+            });
+            if (transfer.outcome === 'committed') {
+              if (!transfer.mediaId) throw new Error('errors.deviceMediaSyncFailed');
+              await cacheVerifiedDeviceMediaItems([
+                {
+                  accountId: profile.accountId,
+                  serverId: profile.serverId,
+                  item: transfer.hashed.item,
+                  mediaId: transfer.mediaId,
+                  receiptId: transfer.receiptId,
+                  placedAlbumIds: scope.mapping && transfer.placement === 'placed' ? [scope.mapping.targetAlbumId] : [],
+                  placementMappingIds: scope.mapping && transfer.placement === 'placed' ? [scope.mapping.id] : [],
+                },
+              ]);
+              return {
+                item: transfer.hashed.item,
+                status: 'uploaded',
+                result: transfer.deduplicated ? 'deduplicated' : 'uploaded',
+                placement: transfer.placement,
+                collisionAction: transfer.collisionAction,
+                mediaId: transfer.mediaId,
+                receiptId: transfer.receiptId,
+              };
+            }
+            if (transfer.outcome === 'suspended') return { item, status: 'suspended' };
+            if (transfer.outcome === 'canceled') return { item, status: 'canceled' };
+            return {
+              item,
+              status: 'skipped',
+              result: 'excluded',
+              collisionAction: transfer.collisionAction,
+            };
+          } catch (error) {
+            console.error('Headless device media upload failed', error);
+            return { item, status: 'failed', error: 'errors.deviceMediaSyncFailed' };
+          }
+        });
+      },
+      onScopeComplete: async (scope, index, result) => {
+        if (scope.mapping) profile = recordDeviceMediaSyncScope(profile, scope.mapping.id, result);
+        runtime = {
+          ...runtime,
+          mappingIndex: index + 1,
+          summary: accumulateSyncRunSummary(runtime.summary, result.summary),
+          error: result.error,
+        };
+        if (!persistHeadlessState(profile, runtime)) throw new Error('errors.deviceMediaSyncPersist');
+      },
+    });
+  } catch (error) {
+    console.error('Headless device media sync failed', error);
     runtime = {
       ...runtime,
-      mappingIndex: index + 1,
-      summary,
-      error: result.error,
+      status: 'failed',
+      error: error instanceof Error ? error.message : 'errors.deviceMediaSyncFailed',
     };
-    if (!persistHeadlessState(profile, runtime)) return false;
+    profile = { ...profile, activeRunId: null };
+    await clearDeviceMediaSyncProgressNotification();
+    return persistHeadlessState(profile, runtime);
   }
 
-  const failed = summary.failed > 0 || summary.attention > 0;
+  if (!runnerResult.completed) {
+    if (runnerResult.waiting) {
+      runtime = { ...runtime, status: 'waiting', error: null, summary: runnerResult.summary };
+      await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
+      return persistHeadlessState(profile, runtime);
+    }
+    await clearDeviceMediaSyncProgressNotification();
+    return true;
+  }
+
+  const failed = runnerResult.summary.failed > 0 || runnerResult.summary.attention > 0;
   profile = {
     ...profile,
     activeRunId: null,
     pendingRequested: readProfile().pendingRequested,
-    lastResult: summary,
+    lastResult: runnerResult.summary,
   };
   runtime = { ...runtime, status: failed ? 'failed' : 'complete', mappingIndex: 0 };
   await clearDeviceMediaSyncProgressNotification();
@@ -767,138 +564,114 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
           : { ...emptyRuntime('running'), startedAt: now }
       );
 
-      let summary = runtimeRef.current.summary;
-      const scopes = getDeviceMediaSyncScopes(current.mappings);
-      for (let index = runtimeRef.current.mappingIndex; index < scopes.length; index += 1) {
-        if (generation !== stopGeneration.current || !profileRef.current.enabled) break;
-        if (!(await constraintsAllowed())) {
-          setRuntime({ ...runtimeRef.current, status: 'waiting' });
-          await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
-          return false;
-        }
-
-        const scope = scopes[index];
-        const mapping = scope.mapping;
-        syncRuntime((value) => ({ ...value, mappingIndex: index, status: 'running', error: null }));
-        await updateDeviceMediaSyncProgressNotification({
-          phase: 'scanning',
-          scopeCurrent: index + 1,
-          scopeTotal: scopes.length,
-        });
-        const server = boundServer();
-        if (!server || !current.personalGroupId) {
-          syncRuntime((value) => ({
-            ...value,
-            status: 'interrupted',
-            error: 'errors.deviceMediaSyncTargetUnavailable',
-          }));
-          return false;
-        }
-
-        try {
-          if (mapping && !profileRef.current.mappings.some((candidate) => candidate.id === mapping.id)) {
-            syncRuntime((value) => ({ ...value, mappingIndex: index + 1 }));
-            continue;
-          }
-          const sourceLibrary = mapping ? await listDeviceMediaAlbums() : null;
-          const hasSource = mapping && sourceLibrary?.albums.some((album) => album.id === mapping.sourceAlbumId);
-          if (
-            mapping &&
-            (!hasSource ||
-              !(await server.client.album.syncMembership(mapping.targetAlbumId, { photoIds: [] })).available)
-          ) {
-            const error = !hasSource
-              ? 'errors.deviceMediaSyncSourceUnavailable'
-              : 'errors.deviceMediaSyncTargetAlbumUnavailable';
-            syncProfile((value) => markMappingAttention(value, mapping.id, error));
-            summary.failed += 1;
-            summary.attention += 1;
-            syncRuntime((value) => ({ ...value, summary, mappingIndex: index + 1 }));
-            continue;
-          }
-
-          const { items, completeScope, aborted } = await collectSyncScopeItems(
-            mapping?.sourceAlbumId,
-            () => generation === stopGeneration.current && profileRef.current.enabled
-          );
-
-          if (aborted || generation !== stopGeneration.current || !profileRef.current.enabled) break;
-          let batchId = runtimeRef.current.batchId;
-          if (!resumed || (batchId && !uploads.hasBatch(batchId))) batchId = null;
-          if (items.length > 0 && !batchId) {
-            const placedVersions = mapping
-              ? await loadDeviceMediaPlacedVersions(current.serverId, current.accountId, mapping.id, items)
-              : undefined;
-            if (generation !== stopGeneration.current || !profileRef.current.enabled) break;
-            batchId = uploads.startUploads(
+      const server = boundServer();
+      if (!server || !current.personalGroupId) return false;
+      let runnerResult;
+      try {
+        runnerResult = await runDeviceMediaSync({
+          client: server.client,
+          installationId: await getDeviceMediaInstallationId(),
+          profile: current,
+          runId,
+          startScopeIndex: runtimeRef.current.mappingIndex,
+          initialSummary: runtimeRef.current.summary,
+          shouldContinue: () =>
+            generation === stopGeneration.current &&
+            profileRef.current.enabled &&
+            profileRef.current.activeRunId === runId,
+          canContinue: constraintsAllowed,
+          onStatusesUpdated: uploads.refreshDeviceMediaStatuses,
+          onScopeStart: async (_scope, index, total) => {
+            syncRuntime((value) => ({
+              ...value,
+              mappingIndex: index,
+              batchId: null,
+              status: 'running',
+              error: null,
+            }));
+            await updateDeviceMediaSyncProgressNotification({
+              phase: 'scanning',
+              scopeCurrent: index + 1,
+              scopeTotal: total,
+            });
+          },
+          uploadBatch: async (items, scope) => {
+            const batchId = uploads.startUploads(
               items,
-              { serverId: current.serverId, albumId: mapping?.targetAlbumId },
+              { serverId: current.serverId, albumId: scope.mapping?.targetAlbumId },
               {
                 runId,
                 mappingId: scope.id,
                 profileRevision: current.revision,
                 collisionPolicy: current.collisionPolicy,
-                placedVersions,
               }
             );
-          }
-
-          syncRuntime((value) => ({ ...value, batchId }));
-          const batch = batchId ? await uploads.waitForBatch(batchId) : [];
-          if (batch.some((item) => item.status === 'suspended')) {
+            syncRuntime((value) => ({ ...value, batchId }));
+            if (!batchId) return [];
+            const batch = await uploads.waitForBatch(batchId);
+            return batch.map((item): DeviceMediaSyncUploadResult => ({
+              item: item.deviceItem,
+              status: item.status,
+              error: item.error,
+              placement: item.placement,
+              collisionAction: item.collisionAction,
+              result: item.result,
+              mediaId: item.mediaId,
+              receiptId: item.receiptId,
+            }));
+          },
+          onScopeComplete: (scope, index, result) => {
+            const mapping = scope.mapping;
+            if (mapping) syncProfile((value) => recordDeviceMediaSyncScope(value, mapping.id, result));
             syncRuntime((value) => ({
               ...value,
-              status: 'waiting',
-              error: 'errors.deviceMediaSyncTargetUnavailable',
+              mappingIndex: index + 1,
+              batchId: null,
+              summary: result.summary ? accumulateSyncRunSummary(value.summary, result.summary) : value.summary,
+              error: result.error,
             }));
-            return false;
-          }
-          const verifiedBatch = mapping
-            ? await verifySyncAlbumPlacement(
-                server.client,
-                mapping.targetAlbumId,
-                batch,
-                (item) => item.automatic?.requestPlacement === false
-              )
-            : batch;
-          const result = summarizeDeviceMediaSyncBatch(verifiedBatch, completeScope);
-          summary = accumulateSyncRunSummary(summary, result.summary);
-          if (mapping) {
-            syncProfile((value) => recordDeviceMediaSyncScope(value, mapping.id, result));
-          }
-          syncRuntime((value) => ({
-            ...value,
-            summary,
-            mappingIndex: index + 1,
-            batchId: null,
-            error: result.error,
-          }));
-        } catch (error) {
-          const message = error instanceof Error ? error.message : 'errors.deviceMediaSyncFailed';
-          if (mapping) {
-            syncProfile((value) => markMappingAttention(value, mapping.id, message));
-          }
-          summary.failed += 1;
-          summary.attention += 1;
-          syncRuntime((value) => ({
-            ...value,
-            summary,
-            mappingIndex: index + 1,
-            batchId: null,
-            error: message,
-          }));
-        }
+          },
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'errors.deviceMediaSyncFailed';
+        syncProfile((value) => ({ ...value, activeRunId: null }));
+        syncRuntime((value) => ({
+          ...value,
+          status: 'failed',
+          batchId: null,
+          error: message,
+          summary: accumulateSyncRunSummary(value.summary, { failed: 1, attention: 1 }),
+        }));
+        await clearDeviceMediaSyncProgressNotification();
+        return false;
       }
 
-      if (generation !== stopGeneration.current || !profileRef.current.enabled) return false;
-      const failed = summary.failed > 0 || summary.attention > 0;
+      if (!runnerResult.completed) {
+        if (runnerResult.waiting) {
+          syncRuntime((value) => ({
+            ...value,
+            status: 'waiting',
+            summary: runnerResult.summary,
+            error: 'errors.deviceMediaSyncTargetUnavailable',
+          }));
+          await updateDeviceMediaSyncProgressNotification({ phase: 'waiting' });
+        }
+        return false;
+      }
+      const failed = runnerResult.summary.failed > 0 || runnerResult.summary.attention > 0;
       syncProfile((value) => ({
         ...value,
         activeRunId: null,
         pendingRequested: value.pendingRequested,
-        lastResult: summary,
+        lastResult: runnerResult.summary,
       }));
-      syncRuntime((value) => ({ ...value, status: failed ? 'failed' : 'complete', mappingIndex: 0 }));
+      syncRuntime((value) => ({
+        ...value,
+        status: failed ? 'failed' : 'complete',
+        mappingIndex: 0,
+        batchId: null,
+        summary: runnerResult.summary,
+      }));
       await clearDeviceMediaSyncProgressNotification();
       return true;
     })();
@@ -1039,7 +812,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, [uploads.restored]);
+  }, [boundServer, uploads.restored]);
 
   useEffect(() => () => constraints.reset(), [constraints]);
 

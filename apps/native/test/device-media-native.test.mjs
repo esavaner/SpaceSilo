@@ -204,10 +204,13 @@ describe('device media library access', () => {
     const page = await listDeviceMediaPage({ scope: 'camera-roll', cursor: 'previous', limit: 40 });
     expect(page.permission.status).toBe('limited');
     expect(requireNativeModule).toHaveBeenCalledWith('SpaceSiloCameraRoll');
-    expect(getAssets).toHaveBeenCalledWith(40, 'previous');
+    expect(getAssets).toHaveBeenCalledWith(40, 'previous', null);
     expect(getAlbumAsync).not.toHaveBeenCalled();
     expect(getAlbumsAsync).not.toHaveBeenCalled();
     expect(getAssetsAsync).not.toHaveBeenCalled();
+
+    await listDeviceMediaPage({ scope: { albumId: 'favorites' }, cursor: 'album-cursor', limit: 25 });
+    expect(getAssets).toHaveBeenLastCalledWith(25, 'album-cursor', 'favorites');
   });
 
   it('does not request per-asset metadata on Android', async () => {

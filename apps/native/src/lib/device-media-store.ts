@@ -162,6 +162,48 @@ export async function writeDeviceMediaStatuses(serverId: string, accountId: stri
   );
 }
 
+export async function writeDeviceMediaPlacements(
+  serverId: string,
+  accountId: string,
+  rows: Array<{
+    assetId: string;
+    placedAlbumIds: string[];
+    placementMappingIds: string[];
+  }>
+) {
+  const db = rows.length ? await getStore() : null;
+  await db?.runAsync(
+    `
+    UPDATE statuses
+    SET placedAlbumIds = (
+          SELECT json_group_array(value) FROM (
+            SELECT value FROM json_each(statuses.placedAlbumIds)
+            UNION SELECT value FROM json_each((
+              SELECT value->'placedAlbumIds' FROM json_each(?) incoming
+              WHERE incoming.value->>'assetId' = statuses.assetId
+            ))
+          )
+        ),
+        placementMappingIds = (
+          SELECT json_group_array(value) FROM (
+            SELECT value FROM json_each(statuses.placementMappingIds)
+            UNION SELECT value FROM json_each((
+              SELECT value->'placementMappingIds' FROM json_each(?) incoming
+              WHERE incoming.value->>'assetId' = statuses.assetId
+            ))
+          )
+        )
+    WHERE serverId = ? AND accountId = ?
+      AND assetId IN (SELECT value->>'assetId' FROM json_each(?))
+  `,
+    JSON.stringify(rows),
+    JSON.stringify(rows),
+    serverId,
+    accountId,
+    JSON.stringify(rows)
+  );
+}
+
 export async function pruneDeviceMediaLedger(assetIds: string[], scanStartedAt: number) {
   const db = await getStore();
   if (!db) return;

@@ -1,4 +1,4 @@
-import { type DeviceMediaUploadStartRequest } from '@repo/shared/common';
+import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX, type DeviceMediaUploadStartRequest } from '@repo/shared/common';
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import {
   getDeviceMediaManifestRole,
@@ -46,6 +46,15 @@ export const writeDeviceMediaChunk = (
   errorMessage: string
 ) => {
   if (!component.uri) throw new Error(errorMessage);
+  if (
+    component.uri.startsWith('file://') &&
+    offset === 0 &&
+    length === component.size &&
+    component.size !== null &&
+    component.size <= DEVICE_MEDIA_UPLOAD_CHUNK_MAX
+  ) {
+    return { file: new File(component.uri), temporary: false };
+  }
   const directory = new Directory(Paths.cache, 'SpaceSilo', directoryName);
   const identity = component.identity.replace(/[^a-z0-9_-]/gi, '_');
   const file = new File(directory, `${uploadId}-${identity}.chunk`);
@@ -56,7 +65,7 @@ export const writeDeviceMediaChunk = (
     const bytes = handle.readBytes(length);
     if (!bytes.byteLength) throw new Error(errorMessage);
     file.write(bytes);
-    return file;
+    return { file, temporary: true };
   } finally {
     handle.close();
   }

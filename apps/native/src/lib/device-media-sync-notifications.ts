@@ -5,9 +5,13 @@ import { storage } from '@/utils/storage';
 const CHANNEL_ID = 'device-media-sync-progress';
 const NOTIFICATION_ID_KEY = 'deviceMediaSyncProgressNotificationId';
 const NOTIFICATION_PROGRESS_KEY = 'deviceMediaSyncProgressNotificationKey';
+const NOTIFICATION_UPDATE_INTERVAL_MS = 1_000;
 
 let updateQueue: Promise<void> = Promise.resolve();
 let notificationsModule: typeof import('expo-notifications') | null = null;
+let lastProgressUpdateAt = 0;
+let pendingProgress: DeviceMediaSyncNotificationProgress | null = null;
+let progressTimer: ReturnType<typeof setTimeout> | null = null;
 
 const loadNotifications = async () => {
   if (Platform.OS === 'web' || Platform.isTV) return null;
@@ -63,6 +67,9 @@ const dismissStoredNotification = async () => {
 
 export const clearDeviceMediaSyncProgressNotification = async () => {
   if (Platform.OS === 'web' || Platform.isTV) return;
+  pendingProgress = null;
+  if (progressTimer) clearTimeout(progressTimer);
+  progressTimer = null;
   updateQueue = updateQueue
     .catch(() => undefined)
     .then(dismissStoredNotification)
@@ -75,8 +82,12 @@ export type DeviceMediaSyncNotificationProgress =
   | { phase: 'uploading'; current: number; total: number; scopeCurrent: number; scopeTotal: number }
   | { phase: 'waiting' };
 
-export const updateDeviceMediaSyncProgressNotification = async (progress: DeviceMediaSyncNotificationProgress) => {
-  if (Platform.OS === 'web' || Platform.isTV) return;
+const flushProgressNotification = () => {
+  const progress = pendingProgress;
+  pendingProgress = null;
+  progressTimer = null;
+  if (!progress) return updateQueue;
+  lastProgressUpdateAt = Date.now();
   const update = async () => {
     const Notifications = await loadNotifications();
     if (!Notifications) return;
@@ -115,7 +126,18 @@ export const updateDeviceMediaSyncProgressNotification = async (progress: Device
     await storage.set(NOTIFICATION_ID_KEY, notificationId);
     await storage.set(NOTIFICATION_PROGRESS_KEY, progressKey);
   };
-
   updateQueue = updateQueue.catch(() => undefined).then(update);
-  await updateQueue.catch((error) => console.warn('Failed to update device media sync notification', error));
+  return updateQueue.catch((error) => console.warn('Failed to update device media sync notification', error));
+};
+
+export const updateDeviceMediaSyncProgressNotification = async (progress: DeviceMediaSyncNotificationProgress) => {
+  if (Platform.OS === 'web' || Platform.isTV) return;
+  pendingProgress = progress;
+  if (progressTimer) return;
+  const delay = Math.max(0, NOTIFICATION_UPDATE_INTERVAL_MS - (Date.now() - lastProgressUpdateAt));
+  if (delay > 0) {
+    progressTimer = setTimeout(() => void flushProgressNotification(), delay);
+    return;
+  }
+  await flushProgressNotification();
 };

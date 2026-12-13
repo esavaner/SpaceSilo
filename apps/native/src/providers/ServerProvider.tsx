@@ -306,6 +306,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       return { ...server, client };
     });
     activeClients.current = new Map(newServers.map((server) => [server.id, server.client]));
+    setServers(newServers);
     await Promise.all(newServers.map(async (server) => await server.client.reconnect()));
     setServers(
       newServers.map((server) => ({

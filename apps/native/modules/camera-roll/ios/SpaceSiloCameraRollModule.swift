@@ -6,19 +6,25 @@ public class SpaceSiloCameraRollModule: Module {
     Name("SpaceSiloCameraRoll")
 
     // The legacy Expo album API rejects limited access and only exposes localized album titles.
-    AsyncFunction("getAssets") { (limit: Int, cursor: String?) -> [String: Any] in
+    AsyncFunction("getAssets") { (limit: Int, cursor: String?, albumId: String?) -> [String: Any] in
       let authorization = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+      let collection: PHAssetCollection?
+      if let albumId {
+        collection = PHAssetCollection.fetchAssetCollections(withLocalIdentifiers: [albumId], options: nil).firstObject
+      } else {
+        collection = PHAssetCollection.fetchAssetCollections(
+          with: .smartAlbum, subtype: .smartAlbumUserLibrary, options: nil
+        ).firstObject
+      }
       guard authorization == .authorized || authorization == .limited,
-            let roll = PHAssetCollection.fetchAssetCollections(
-              with: .smartAlbum, subtype: .smartAlbumUserLibrary, options: nil
-            ).firstObject else {
+            let collection else {
         return ["assets": [], "hasNextPage": false]
       }
 
       let options = PHFetchOptions()
       options.includeAssetSourceTypes = .typeUserLibrary
       options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
-      let assets = PHAsset.fetchAssets(in: roll, options: options)
+      let assets = PHAsset.fetchAssets(in: collection, options: options)
       var index = 0
       if let cursor,
          let previous = PHAsset.fetchAssets(withLocalIdentifiers: [cursor], options: nil).firstObject {
@@ -32,7 +38,7 @@ public class SpaceSiloCameraRollModule: Module {
       while index < assets.count && page.count < limit {
         let asset = assets.object(at: index)
         index += 1
-        if asset.mediaSubtypes.contains(.photoScreenshot) { continue }
+        if albumId == nil && asset.mediaSubtypes.contains(.photoScreenshot) { continue }
         let mediaType: String
         switch asset.mediaType {
         case .image: mediaType = "photo"
@@ -40,16 +46,20 @@ public class SpaceSiloCameraRollModule: Module {
         case .unknown: mediaType = "unknown"
         default: continue
         }
+        let resources = PHAssetResource.assetResources(for: asset)
         var entry: [String: Any] = [
           "id": asset.localIdentifier,
           "uri": "ph://\(asset.localIdentifier)",
-          "filename": PHAssetResource.assetResources(for: asset).first?.originalFilename ?? "",
+          "filename": resources.first?.originalFilename ?? "",
           "mediaType": mediaType,
           "mediaSubtypes": asset.mediaSubtypes.contains(.photoLive) ? ["livePhoto"] : [],
           "width": asset.pixelWidth,
           "height": asset.pixelHeight,
           "duration": asset.duration
         ]
+        if let size = resources.first?.value(forKey: "fileSize") as? NSNumber {
+          entry["size"] = size.doubleValue
+        }
         entry["creationTime"] = asset.creationDate.map { $0.timeIntervalSince1970 * 1000 }
         entry["modificationTime"] = asset.modificationDate.map { $0.timeIntervalSince1970 * 1000 }
         page.append(entry)
