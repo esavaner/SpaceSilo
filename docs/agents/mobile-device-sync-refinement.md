@@ -1,19 +1,23 @@
 # Mobile Device Sync - Working Refinement
 
-> Refined and applied to Linear on 2026-12-07. Linear is the canonical product specification; this file remains the readable working/design record.
+> Refined and applied to Linear on 2026-12-13 (superseding the 2026-12-07 v1 refinement). Linear is the canonical product specification; this file remains the readable working/design record.
 >
 > Reviewed sources:
 >
 > - [Mobile Device Sync project](https://linear.app/space-silo/project/mobile-device-sync-615505895f9b)
-> - [SPA-77](https://linear.app/space-silo/issue/SPA-77/browse-device-photos-with-backed-up-status)
-> - [SPA-73](https://linear.app/space-silo/issue/SPA-73/upload-selected-device-photos-manually)
-> - [SPA-72](https://linear.app/space-silo/issue/SPA-72/local-file-access-upload-from-device-saveshare-to-device)
-> - [SPA-104](https://linear.app/space-silo/issue/SPA-104/polish-shared-native-manual-upload-status-and-platform-behavior)
-> - [SPA-110](https://linear.app/space-silo/issue/SPA-110/free-device-storage-after-verified-backup)
-> - [SPA-111](https://linear.app/space-silo/issue/SPA-111/back-up-device-photos-on-a-schedule)
-> - [SPA-36](https://linear.app/space-silo/issue/SPA-36/group-scoped-gallery-storage-media-and-albums)
-> - [SPA-17](https://linear.app/space-silo/issue/SPA-17/safe-uploads-with-progress-limits-and-collision-handling)
-> - [SPA-112](https://linear.app/space-silo/issue/SPA-112/automatically-purge-gallery-trash-after-an-optional-retention-period) - future optional Trash retention
+> - Shipped v1 foundation (Done):
+>   - [SPA-77](https://linear.app/space-silo/issue/SPA-77/browse-device-photos-with-backed-up-status), [SPA-73](https://linear.app/space-silo/issue/SPA-73/upload-selected-device-photos-manually), [SPA-111](https://linear.app/space-silo/issue/SPA-111/back-up-device-photos-on-a-schedule), [SPA-117](https://linear.app/space-silo/issue/SPA-117/enable-phone-photo-access-by-default-with-permission-recovery), [SPA-118](https://linear.app/space-silo/issue/SPA-118/open-automatic-sync-upload-queue-from-sync), [SPA-119](https://linear.app/space-silo/issue/SPA-119/keep-device-photo-loading-fast-and-stable), [SPA-120](https://linear.app/space-silo/issue/SPA-120/deduplicate-local-and-server-gallery-media-tiles)
+> - Next phase — performance, Camera Roll default & always-on Gallery status:
+>   - [SPA-124](https://linear.app/space-silo/issue/SPA-124/make-server-device-media-verification-and-upload-finalization-fast)
+>   - [SPA-121](https://linear.app/space-silo/issue/SPA-121/replace-device-media-json-caches-and-queue-with-local-sqlite-ledger)
+>   - [SPA-126](https://linear.app/space-silo/issue/SPA-126/default-gallery-and-sync-to-camera-roll-with-automatic-status-icons)
+>   - [SPA-122](https://linear.app/space-silo/issue/SPA-122/optimize-device-sync-pipeline-with-batch-dedup-streaming-batches-and)
+>   - [SPA-125](https://linear.app/space-silo/issue/SPA-125/generate-uploaded-media-thumbnails-and-previews-asynchronously)
+>   - [SPA-123](https://linear.app/space-silo/issue/SPA-123/use-native-streaming-sha-256-hashing-for-device-media)
+> - Related / future:
+>   - [SPA-110](https://linear.app/space-silo/issue/SPA-110/free-device-storage-after-verified-backup) — free device storage after strict verified backup
+>   - [SPA-72](https://linear.app/space-silo/issue/SPA-72/local-file-access-upload-from-device-saveshare-to-device) — Files picker / save / share
+>   - [SPA-112](https://linear.app/space-silo/issue/SPA-112/automatically-purge-gallery-trash-after-an-optional-retention-period) — optional Gallery Trash retention
 
 ## Product decision summary
 
@@ -23,12 +27,15 @@ Mobile device photo backup is one-way:
 - The selected server is the backup destination.
 - The backup always belongs to the signed-in user's personal group on that server.
 - Several users on one server back up to separate personal groups.
+- **Camera Roll only by default:** Gallery device browsing and automatic sync target the device's **Camera Roll** by default. Other folders/albums (such as Screenshots, Downloads, or third-party app folders) are skipped by default and only synced when the user explicitly adds them as a **Sync album** mapping.
+- **Always-on per-photo sync status in Gallery:** Gallery automatically checks and displays single-photo sync status for visible device media against the active server **even when automatic sync is disabled**. The manual **Check backup status** button is removed.
+- **Immutability-trusting fast verification:** Assume media bytes are immutable once captured on device (only path/URI can change) and immutable once stored on server (stored hashes never change). On device, key cached hashes and sync state by `(platformAssetId)` while `(size, modificationTime)` still matches — ignoring path/URI changes. On server, trust `MediaFile.hash` + `stat(size)` during routine `check()`/`start()` verification rather than re-hashing every stored file from disk on every sync. Reserve strict cryptographic disk verification for periodic integrity scrubs and destructive local cleanup (`SPA-110`).
 - Device-side deletion, server-side trash, and server-side reorganization do not silently cause actions in the other direction.
 - Server Trash counts as previously uploaded, not as a healthy backup or permission to delete the device original. Automatic sync never restores or reuploads intentionally trashed/purged content.
 - Permanent server deletion leaves an account-owned deletion marker. Backing up the same logical content again requires an explicit `Back up again` action.
 - Moving an uploaded item to another group later must not make the device think it has never been uploaded.
 - One device has one automatic backup sync configuration.
-- Automatic sync is schedule-based. Each run scans every configured source location and reconciles anything missing on the server.
+- Automatic sync is schedule-based with fast incremental skipping via a local SQLite ledger, plus periodic full reconciliation.
 - Automatic sync status is shown in the app, not as routine OS device notifications.
 - Sync configuration is device-local. Server Gallery albums and media are separate server entities.
 
@@ -65,15 +72,36 @@ Use these terms consistently:
 
 | Entity | Lives on | Meaning |
 | --- | --- | --- |
-| Device source album/folder | Device | An OS-provided local collection. SpaceSilo reads from it but does not own it |
+| Default Camera Roll | Device | The OS camera photo/video collection (Android `Camera` / `DCIM/Camera`; iOS primary Camera Roll / `Recents` excluding screenshots/non-camera albums where distinguishable). Displayed in Gallery and backed up automatically by default |
+| Device source album/folder | Device | Any additional OS-provided local collection (Screenshots, Downloads, app folders). Excluded by default; opted in by adding a Sync album |
 | Sync profile | Device | The one automatic backup configuration stored by this app installation |
-| Sync album | Device | A local configuration record pairing one source root with one target server Gallery album |
-| Local queue/cache | Device | Durable run state, hashes, progress, and receipt references |
+| Sync album | Device | A local configuration record pairing one opted-in source root with one target server Gallery album |
+| Local SQLite ledger (`expo-sqlite`) | Device | Durable per-asset hashes, per-`(serverId, accountId)` verified sync status, upload queue checkpoints, and album placement acknowledgements (replaces v1 flat JSON files) |
 | Server Gallery album | Server | An ordinary Gallery album record that groups server media for display |
 | Server media file | Server | The uploaded original and any related files |
 | Server upload receipt/session | Server | Records commit identity or resumable transfer state for an account |
 
 Unless a section explicitly says `Server`, sync configuration and sync-album status in this document are device-local. The server never owns a `Sync album` entity and deleting one never means deleting a server Gallery album.
+
+### Gallery media tile status icons
+
+Gallery always displays single-photo sync status on local/matched tiles (even when automatic sync is disabled), with no manual **Check backup status** button:
+
+| Gallery tile icon | Color | State |
+| --- | --- | --- |
+| `Icon.Smartphone` | Gray (`colors.text.secondary`) | On device only (`local-only`) |
+| `Icon.Cloud` | Green (`colors.success.default`) | Successfully backed up (`on-server`) |
+| `Icon.CloudUpload` | Yellow (`colors.warning.default`) | Actively syncing, uploading, or checking (`queued`, `hashing`, `checking`, `uploading`) |
+| `Icon.CloudAlert` | Red (`colors.error.default`) | Failed sync or needs attention (`failed`, `collision`, `partially-backed-up`, `in-server-trash`, `deleted-on-server`, `unknown`) |
+| *(no icon)* | — | On server only (server media with no matched local device copy) |
+
+### Immutability & fast verification model
+
+To keep syncing and always-on Gallery badges fast on libraries of thousands of photos:
+
+- **Device side (`SPA-121`, `SPA-123`):** Assume captured media bytes are immutable unless edited in place. Key cached SHA-256 hashes and sync ledger entries by `platformAssetId` and validate against `(size, modificationTime)` — **never** include `uri`/path in the cache key. Path/container moves cause zero re-hashing, while genuine in-place edits (which change `modificationTime` or `size`) automatically invalidate the cached hash and trigger re-verification.
+- **Server side (`SPA-124`):** SpaceSilo never mutates stored media files under `_media/YYYY/MM/`. During routine `POST /gallery/device-media/check` and `POST /gallery/device-media/upload` deduplication, `DeviceMediaService.verifyCandidate()` trusts `MediaFile.hash` + `fs.promises.stat()` (`isFile()` and `size === file.size`) instead of reading and SHA-256 hashing gigabytes of stored files on every run.
+- **Safety boundary:** Strict cryptographic disk re-hashing is reserved for an optional/scheduled integrity scrub and for destructive local storage cleanup (`SPA-110`).
 
 ### Sync profile
 
@@ -81,8 +109,8 @@ The sync profile is stored on one device and belongs to one server connection an
 
 - target server connection;
 - the user's personal group, resolved from the signed-in account;
-- included device albums/folders;
-- album mappings;
+- implicit default scope: Camera Roll only;
+- optional user-configured Sync album mappings (to opt in additional device folders/albums and/or link items to target server Gallery albums);
 - network rule;
 - charging-only rule;
 - sync interval, defaulting to one day;
@@ -95,16 +123,16 @@ The target group is not user-selectable in the automatic device backup flow. Man
 
 ### Sync album
 
-A sync album is an arbitrary device-side mapping, not an owner of files and not a server entity. It pairs one local source album/folder root with one target server Gallery album.
+A sync album is an arbitrary device-side mapping, not an owner of files and not a server entity. It pairs one opted-in local source album/folder root (such as Screenshots, Downloads, or a specific camera album) with one target server Gallery album.
 
 The Sync page displays one status icon per sync album. The icon and its text are local to this device's sync profile; the target server Gallery album does not gain a global `sync` status.
 
-| Device UI icon | Sync album state |
+| Sync page icon | Sync album state |
 | --- | --- |
-| Green cloud | Synced: a complete scan of the configured permission/source scope freshly verified all required components and resolved requested album placement |
-| Red cloud with exclamation | Needs attention: incomplete verification, missing/skipped components, trashed/purged content, unresolved album placement, or an unavailable source, target, permission, or session |
-| Grey cloud off | Disabled or Delayed |
-| Yellow cloud backup | Running, Waiting, Interrupted, or awaiting the first complete verification |
+| Green cloud (`Icon.Cloud`) | Synced: a complete scan of the configured permission/source scope freshly verified all required components and resolved requested album placement |
+| Red cloud with exclamation (`Icon.CloudAlert`) | Needs attention: incomplete verification, missing/skipped components, trashed/purged content, unresolved album placement, or an unavailable source, target, permission, or session |
+| Grey cloud off (`Icon.CloudOff`) | Disabled or Delayed |
+| Yellow cloud upload (`Icon.CloudUpload`) | Running, Waiting, Interrupted, or awaiting the first complete verification |
 
 The next scheduled run is separate text, not an icon override: a healthy album remains green while its next run is scheduled. Narrowed/limited permissions, unreadable originals, unavailable pair components, and skipped collisions cannot produce green merely because the queue is empty. A completed run can report exclusions or unresolved work without being a successful healthy backup. Intentional server deletions remain visible, but are not repeatedly retried or announced as new failures each run.
 
@@ -314,29 +342,27 @@ No server action is required until the user selects a server connection and star
 
 The server returns the user's personal group identity. It does not require the client to nominate a group for future sync requests.
 
-## 3. Browse local media and check backup status
+## 3. Browse local media and automatic backup status
 
 ### Device
 
-1. Enumerate visible local assets.
-2. Read the original bytes required for hashing.
-3. Calculate and cache a content hash for every component.
-4. Batch the hashes for the selected server.
-5. Display the verified backup state, including `On server`, `Partially backed up`, `In server Trash`, `Deleted on server`, or `Local only`.
-6. Use `Unknown` when the check is unavailable.
-
-The cache may be reused only while asset size and modification information still match.
+1. Enumerate visible **Camera Roll** assets by default (Android `Camera` / `DCIM/Camera`; iOS Camera Roll / `Recents` excluding screenshots/non-camera albums where distinguishable).
+2. Look up cached hashes and per-`(serverId, accountId)` status in the local SQLite ledger (`expo-sqlite`), validating by `(platformAssetId, size, modificationTime)` without requiring a matching `uri`.
+3. For assets without a cached hash, hash each component (moving to native streaming SHA-256 in `SPA-123`) and persist in SQLite.
+4. Automatically batch-check unchecked assets via `POST /gallery/device-media/check` (up to 100 assets per request) whenever a server connection is active — **even when automatic sync is disabled**. Do not require or display a manual **Check backup status** button.
+5. Display per-tile status icons (`Smartphone` gray for `local-only`, `Cloud` green for `on-server`, `CloudUpload` yellow for active sync/upload/check, `CloudAlert` red for failure/trash/purge/partial/unknown; no icon for server-only items) and deduplicate verified local + server items into one tile.
 
 ### Server
 
 1. Resolve the signed-in user's personal group.
 2. Resolve account-owned deletion markers and receipt state before checking matching content in the personal group.
 3. Resolve the user's durable upload receipts even when a previously uploaded media item has moved.
-4. Return existence/status only. Do not return the location of an inaccessible group.
-5. Distinguish active, trashed, intentionally purged, physically missing, and index-reset/unresolved content. A missing row is not proof of permanent deletion.
-6. If a receipt resolves to an inaccessible item, return `unverifiable`, not `absent`.
+4. Verify candidate stored files via DB `MediaFile.hash` + `fs.promises.stat()` (`isFile()` and `size === file.size`) — do not re-hash entire stored files from disk during routine status checks.
+5. Return existence/status only. Do not return the location of an inaccessible group.
+6. Distinguish active, trashed, intentionally purged, physically missing, and index-reset/unresolved content. A missing row is not proof of permanent deletion.
+7. If a receipt resolves to an inaccessible item, return `unverifiable`, not `absent`.
 
-This prevents a moved item from immediately entering `Local only`.
+This prevents a moved item from immediately entering `Local only` while keeping routine checks fast.
 
 ## 4. Create device sync albums for server Gallery albums
 
@@ -419,8 +445,8 @@ Automatic backup starts from a device-only settings profile:
 
 - selected server connection;
 - fixed personal group;
-- selected source device albums;
-- device source-to-target server Gallery album mappings;
+- implicit default Camera Roll scope (other folders/albums skipped by default);
+- optional device source-to-target server Gallery album mappings (`Sync albums`);
 - Wi-Fi-only setting;
 - charging-only setting;
 - sync interval, defaulting to one day;
@@ -429,7 +455,7 @@ Automatic backup starts from a device-only settings profile:
 
 The user can have only one automatic backup sync configuration. The profile must be disabled before its target, interval, charging/network rules, collision policy, or mappings can be edited.
 
-Automatic sync does not subscribe to immediate file-change events. Every run starts from a full scan of all configured source albums/folders and reconciles the resulting logical assets against durable upload receipts and the server.
+Automatic sync is schedule-based. Routine runs scan the Camera Roll and configured Sync albums in streaming pages, skip unchanged already-verified items via the local SQLite ledger, batch-check unverified items against the server, and upload only what is missing or unplaced. Full reconciliation against the server runs on a slower periodic cadence (e.g., weekly) or on explicit user action.
 
 Saving an enabled configuration or re-enabling it requests a scan now, at the earliest permitted opportunity. `Sync now` has the same meaning and never bypasses configured network/charging constraints. Saving a disabled profile only saves configuration.
 
@@ -448,29 +474,29 @@ The policy applies to filename collisions, not to exact hashes.
 
 No server-side phone configuration is necessary. Automatic and manual requests use the same upload API and produce the same Gallery records.
 
-## 8. Automatic backup run
+## 8. Automatic backup run (v2 fast pipeline)
 
 ### Device
 
-1. At the scheduled time, scan all configured device source albums/folders, including every supported descendant of a selected folder.
-2. Resolve one logical asset per photo/video pair.
-3. Compare every discovered asset's complete required-component manifest with durable upload receipts, intentional-deletion markers, and the server.
-4. Queue only components that are not already safely committed and are not suppressed by server Trash/purge intent.
-5. Deduplicate identical content found in multiple source locations.
-6. Apply each eligible mapping's not-yet-acknowledged album placement to existing or newly uploaded media. Honor later server unlinks and report cross-group placement separately. Do not create nested target albums from device subfolders.
-7. Wait while a configured network or charging condition is not satisfied.
-8. Resume interrupted work from the next acknowledged chunk.
+1. Run through one unified sync engine shared by both foreground (`DeviceMediaSyncProvider`) and headless background (`expo-background-task`) execution.
+2. Resolve active scopes: **Camera Roll** by default plus each explicitly configured **Sync album** mapping. Merge overlapping scopes into a single per-asset plan so a photo in both Camera Roll and a mapped album is processed **once**, not twice.
+3. Stream discovery in pages of 50–100 items so uploading starts immediately on page 1 instead of scanning the entire library first. Skip per-asset iOS `getAssetInfoAsync` when unchanged metadata is already recorded in the local SQLite ledger.
+4. Consult the local SQLite ledger first: during routine runs, skip assets already verified as `on-server` (or suppressed as `deleted-on-server` / `in-server-trash`) whose `(size, modificationTime)` has not changed and whose target album placement is already acknowledged. Reserve full reconciliation for a slower cadence (e.g., weekly) or explicit verification.
+5. For remaining unverified assets, hash missing components (reusing cached hashes by `(platformAssetId, size, modificationTime)`), then batch-check via `POST /gallery/device-media/check` (up to 100 assets/request).
+6. Call `POST /gallery/device-media/upload` **only** for `local-only` assets or assets needing new album placement — never send already-synced, unchanged photos through `/upload` one-by-one.
+7. Process uploads with bounded concurrency (2–3 concurrent photos, 1 for large videos) so hashing item N+1 overlaps with uploading item N. Skip temporary `.chunk` file creation when a local `file://` component fits in a single ≤ 4 MiB chunk.
+8. Monitor Wi-Fi and charging constraints via event listeners (stopping cleanly at safe chunk checkpoints when conditions fail) instead of polling native bridges before every chunk.
 9. Apply the configured Keep both/Skip collision policy without opening a modal.
-10. Write committed server IDs to the local receipts.
-11. Record a terminal summary on the Sync page, including trashed/purged exclusions, incomplete source visibility, and unresolved placement where applicable. These are not healthy-backup successes. For example:
-
-```text
-23 photos synced, 2 failures, 1 collision kept both, 3 collisions skipped
-```
+10. Persist only durable queue transitions and verified receipts/statuses to SQLite (never transient progress ticks); update Gallery state incrementally rather than waiting for the entire run to finish, and throttle progress notifications to at most once every 1–2s.
+11. Record a terminal summary on the Sync page, including trashed/purged exclusions, incomplete source visibility, and unresolved placement where applicable.
 
 ### Server
 
-Treat this identically to manual upload. The automatic-vs-manual distinction belongs to the device and its progress UX, not to the upload data.
+1. Treat automatic and manual uploads identically.
+2. In `POST /upload` and `POST /check`, verify existing candidates with DB `MediaFile.hash` + `stat(size)` instead of full-file disk hashing (`SPA-124`).
+3. In `POST /chunks`, perform staging file writes without holding the Postgres `FOR UPDATE` row lock across disk I/O (`SPA-124`).
+4. In `POST /finalize`, skip redundant `extractCapturedAt` when `session.capturedAt` is present, avoid repeating `verifyComponents`/`commitExistingMatch` on collision retries (`SPA-124`), and commit immediately while generating thumbnails, previews, HEIC conversions, and FFmpeg video frames in a bounded in-process background queue (`SPA-125`).
+5. Validate target albums and check placement membership through a lightweight endpoint rather than returning every `photoId` of every album on each scope (`SPA-124`), and periodically clean up expired upload sessions and orphaned staging directories.
 
 If the run cannot start at its planned time:
 
@@ -718,115 +744,56 @@ This desktop feature depends on:
 
 ## Applied Linear structure
 
-### Project description
+### Project description (`P-SPA-4`)
 
-The Mobile Device Sync project now says:
+The [Mobile Device Sync](https://linear.app/space-silo/project/mobile-device-sync-615505895f9b) project now reflects:
 
-> Back up local phone media one-way into the current user's server personal group. Browse status, manually upload, map device source roots to target server Gallery albums, and run scheduled reconciliation of all configured sources.
+> One-way device photo backup into the user's personal group: Camera Roll by default, optional Sync album mappings, always-on Gallery status, and fast incremental sync.
 
-Free-up-space was removed from the upload stories and moved to its own high-risk issue.
+### Shipped foundation (Done)
 
-### SPA-77 - Browse device photos with backed-up status
+- **SPA-77** — Browse device photos with backed-up status (manifests, receipts, deletion markers, check endpoint).
+- **SPA-73** — Upload selected device photos manually (resumable chunked uploads, collision modal, receipts).
+- **SPA-111** — Back up device photos on a schedule (Sync page, mappings, scheduling, foreground + headless runners).
+- **SPA-117** — Enable phone photo access by default with permission recovery.
+- **SPA-118** — Open automatic sync upload queue from Sync.
+- **SPA-119** — Keep device photo loading fast and stable.
+- **SPA-120** — Deduplicate local and server Gallery media tiles.
 
-Keep:
+### Next phase — Performance, Camera Roll default & always-on Gallery status
 
-- permission explanation;
-- local library browsing;
-- content hashes and cache;
-- `On server` / `Local only` / `Partially backed up`;
-- native-only visibility.
+Recommended execution order (enforced via Linear `blocked by` links):
 
-Add:
+1. **[SPA-124](https://linear.app/space-silo/issue/SPA-124/make-server-device-media-verification-and-upload-finalization-fast) (`Todo`, High, Backend + Shared)** — Make server device-media verification and upload finalization fast:
+   - Replace full-file `hashFile()` in `verifyCandidate()` with DB `MediaFile.hash` + `stat(size)`.
+   - Skip discarded `extractCapturedAt` when `session.capturedAt` is present; avoid re-hashing/re-checking on collision retry.
+   - Move `writeChunk` disk I/O out of the Postgres `FOR UPDATE` lock; avoid companion derivatives and double Sharp decode.
+   - Add `DeviceMediaUploadSession` lookup index, expired-session staging cleanup, and lightweight target-album lookup.
+2. **[SPA-121](https://linear.app/space-silo/issue/SPA-121/replace-device-media-json-caches-and-queue-with-local-sqlite-ledger) (`Todo`, High, Client)** — Replace device media JSON caches and queue with local SQLite ledger:
+   - Replace all 4 flat JSON stores (`hash-cache`, `status-cache`, `upload-queue`, `placementSourceIds`) with `expo-sqlite` (WAL mode shared safely by foreground and background task).
+   - Key hashes by `(platformAssetId)` validated on `(size, modificationTime)` (ignoring path/URI changes).
+   - Stop persisting transient per-tick upload `progress`; cache `installationId` and network/battery listeners in memory; prune removed device assets.
+3. **[SPA-126](https://linear.app/space-silo/issue/SPA-126/default-gallery-and-sync-to-camera-roll-with-automatic-status-icons) (`Todo`, High, Client + Shared, blocked by `SPA-121`, `SPA-124`)** — Default Gallery and sync to Camera Roll with automatic status icons:
+   - Target Camera Roll only by default in Gallery and automatic sync Scope 0 (Screenshots/Downloads/etc. opted in via Sync albums).
+   - Automatically check and show single-photo status in Gallery even when automatic sync is disabled; remove the **Check backup status** button.
+   - Export `Smartphone` in `apps/shared/src/assets/icons.ts` and update Gallery tile badges (gray `Smartphone` / green `Cloud` / yellow `CloudUpload` / red `CloudAlert` / no icon for server-only).
+4. **[SPA-122](https://linear.app/space-silo/issue/SPA-122/optimize-device-sync-pipeline-with-batch-dedup-streaming-batches-and) (`Todo`, High, Client, blocked by `SPA-121`, `SPA-124`, `SPA-126`)** — Optimize device sync pipeline with batch dedup, streaming batches, and unified runner:
+   - Unify foreground and headless runners; eliminate mapped-album double-processing; skip already-verified unchanged items locally; batch-check unverified items (100/request) before `/upload`.
+   - Stream discovery in 50–100 item pages with bounded concurrency (2–3 photos, 1 large video); skip `.chunk` temp copy for ≤ 4 MiB single-chunk files; throttle notifications and refresh Gallery incrementally.
+5. **[SPA-125](https://linear.app/space-silo/issue/SPA-125/generate-uploaded-media-thumbnails-and-previews-asynchronously) (`Backlog`, High, Backend + Client, blocked by `SPA-124`)** — Generate uploaded media thumbnails and previews asynchronously:
+   - Return `committed` from `finalize` immediately and process thumbnails/previews/HEIC/FFmpeg in a bounded in-process background queue with startup recovery.
+6. **[SPA-123](https://linear.app/space-silo/issue/SPA-123/use-native-streaming-sha-256-hashing-for-device-media) (`Backlog`, Medium, Client, blocked by `SPA-121`)** — Use native streaming SHA-256 hashing for device media:
+   - Replace pure-JS `@noble/hashes` file reads with native streaming Android `MessageDigest` / iOS `CryptoKit` off the JS thread.
 
-- upload receipts;
-- moved-media verification;
-- `Unknown` state;
-- personal-group-only status scope;
-- complete-manifest identity, version verification, reset-safe receipts, and persistent account-owned deletion markers;
-- separate active/Trash/purged/unknown states and backup health versus album placement.
+### Future / independent stories
 
-### SPA-73 - Upload selected device photos manually
-
-The existing issue now covers only manual upload:
-
-- personal group target;
-- optional target server Gallery album;
-- resumable queue;
-- navigation progress;
-- manual collision popup;
-- restart-safe batch state;
-- stable receipts and exact-content deduplication;
-- complete-manifest deduplication and idempotent receipt/album placement even when byte transfer is skipped;
-- explicit restore/rebackup decisions for intentionally deleted content.
-
-### SPA-111 - Back up device photos on a schedule
-
-This new issue owns automatic backup:
-
-- source album/folder selection;
-- recursive folder scanning flattened into one target server Gallery album per sync album;
-- one device-wide sync profile, editable only while disabled;
-- device-side sync-album mappings to target server Gallery albums with green/yellow/red/grey status icons;
-- configurable schedule with a one-day default;
-- immediate scan request after enabling/saving, subject to configured and OS constraints;
-- constraint-respecting, coalesced scheduling and destination-bound queue lifecycle;
-- Keep both/Skip collision policy;
-- Wi-Fi/charging rules;
-- persistent queue;
-- in-app Sync page and delayed-run state;
-- no routine automatic-sync OS notifications;
-- separate last verified health from next scheduled work, with no green state for incomplete verification;
-- honor server Trash/purge and acknowledged server album unlinks without repair loops.
-
-### SPA-110 - Free device storage after verified backup
-
-This new issue owns all destructive cleanup:
-
-- separate opt-in behavior;
-- fresh verification of every component;
-- current-local-version verification and a durable server protection handoff across the OS deletion step;
-- explicit confirmation;
-- OS-mediated deletion;
-- abort-on-uncertainty;
-- extensive automated and real-device testing;
-- no deletion of iCloud-synced library assets masquerading as device-only storage cleanup.
-
-### SPA-104 - Polish shared native manual upload status and platform behavior
-
-SPA-73 owns the complete native photo-batch navigation progress needed to ship manual uploads. The existing Notifications issue owns only remaining shared photo/file presentation and platform polish:
-
-- Consolidate existing manual photo/file queue presentation without reimplementing SPA-73 or creating a second queue.
-- The dedicated Sync page owns automatic scan, run, delay, and result status.
-- A minimal Android foreground-service notification is acceptable only when the OS requires it.
-- No routine automatic progress, success, failure, or missed-schedule OS notification.
-- Do not create durable per-step progress events.
-- SPA-104 depends on SPA-73 and SPA-17, not SPA-111; manual progress must not wait for automatic scheduling.
-
-### SPA-112 - Future Gallery Trash retention
-
-[SPA-112](https://linear.app/space-silo/issue/SPA-112/automatically-purge-gallery-trash-after-an-optional-retention-period) tracks optional age-based permanent purge, such as 30 days in Trash, as separate Backlog Gallery work. Retention uses current `deletedAt`, rechecks restore/deletion state immediately before purge, honors Free Up Space protection, and preserves account-owned deletion markers so automatic device sync does not recreate intentionally deleted content. Restore removes eligibility; trashing again starts a new age window. This may remove the last server copy after completed device cleanup, so the setting must warn about permanent loss rather than imply archival retention.
-
-### SPA-72 - Local file access: upload from device, save/share to device
-
-This remains independent:
-
-- document picker upload;
-- save/export with the OS;
-- share sheet;
-- offline pinning as stretch work.
-
-### New future project
-
-`Desktop File Sync` remains a proposal for:
-
-- watched sync folder;
-- desktop conflict handling;
-- offline state;
-- Windows Cloud Files provider / placeholders;
-- File Explorer Free up space.
+- **[SPA-110](https://linear.app/space-silo/issue/SPA-110/free-device-storage-after-verified-backup) (`Backlog`, Low)** — Free device storage after verified backup (explicitly requires strict server-side verification before OS deletion, not routine fast stat-based sync checks).
+- **[SPA-72](https://linear.app/space-silo/issue/SPA-72/local-file-access-upload-from-device-saveshare-to-device) (`Backlog`, Low)** — Local file access: upload from device, save/share to device.
+- **[SPA-112](https://linear.app/space-silo/issue/SPA-112/automatically-purge-gallery-trash-after-an-optional-retention-period) (`Backlog`)** — Optional Gallery Trash retention.
+- **Desktop File Sync (future project proposal)** — Watched sync folder, offline pinning, and Windows Cloud Files / Files On-Demand.
 
 ## Open questions
 
-1. Which sync intervals should the UI offer in addition to the one-day default?
+1. On iOS, since `Recents` (`smartAlbumUserLibrary`) includes saved images/downloads alongside camera photos, should Camera Roll filtering exclude only `Screenshots` (`mediaSubtypes.includes('screenshot')` / `Screenshots` smart album) or also attempt to exclude non-camera downloads/saved images? (Verify exact `expo-media-library` smart-album metadata on a physical iOS device during `SPA-126`.)
 2. If the user moves an uploaded item into a group they later cannot access, which explicit recovery choices should accompany `Unknown`? It must never become `Local only` or trigger automatic reupload.
 3. Which desktop platform ships first: Windows basic sync folder or Windows Cloud Files placeholders?
