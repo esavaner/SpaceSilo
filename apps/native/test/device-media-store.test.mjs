@@ -30,6 +30,7 @@ import {
   loadDeviceMediaPlacedVersions,
   loadDeviceMediaStatusCache,
   loadRoutineDeviceMediaStatusCache,
+  reconcileUnconfirmedUploads,
   saveDeviceMediaStatusCache,
 } from '../src/utils/device-media-status-cache';
 import { getDeviceMediaInstallationId } from '../src/utils/device-media-identity';
@@ -71,9 +72,11 @@ const directory = mkdtempSync(join(tmpdir(), 'spacesilo-ledger-'));
 const path = join(directory, 'ledger.db');
 const db = new DatabaseSync(path);
 const runAsync = vi.fn(async (sql, ...params) => db.prepare(sql).run(...params));
+const getAllAsync = vi.fn(async (sql, ...params) => db.prepare(sql).all(...params));
+const readsOf = (table) => getAllAsync.mock.calls.filter(([sql]) => sql.includes('FROM ' + table));
 openDatabase.mockResolvedValue({
   execAsync: async (sql) => db.exec(sql),
-  getAllAsync: async (sql, ...params) => db.prepare(sql).all(...params),
+  getAllAsync,
   runAsync,
   closeAsync: async () => db.close(),
 });
@@ -126,9 +129,12 @@ beforeEach(async () => {
   platform.OS = 'android';
   platform.isTV = false;
   readBytes.mockClear();
+  readInfo.mockReset();
   bytesByUri.clear();
   await readDeviceMediaUploadQueue();
   db.exec('DELETE FROM hashes; DELETE FROM statuses; DELETE FROM upload_queue;');
+  getAllAsync.mockClear();
+  runAsync.mockClear();
 });
 
 const target = { serverId: 'server', accountId: 'account', installationId: 'installation' };
@@ -210,6 +216,51 @@ it('publishes small ready batches ahead of a delayed file, drops a fling and reo
   expect(warm.check).not.toHaveBeenCalled();
 });
 
+it('keeps fresh lightweight badges during repeated reverse scroll and checks changed companions', async () => {
+  const [one, two, companion] = galleryFixture(3);
+  const item = { ...one, components: [...one.components, { ...companion.components[0], role: 'raw', size: null }] };
+  const session = gallerySession();
+  session.update([item, two]);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(session.updates[item.id].status).toBe('on-server');
+  const calls = session.check.mock.calls.length;
+  for (let i = 0; i < 5; i++) {
+    session.update([two]);
+    session.update([structuredClone(item)]);
+    await vi.advanceTimersByTimeAsync(10);
+    expect(session.updates[item.id].status).toBe('on-server');
+    await vi.advanceTimersByTimeAsync(90);
+    expect(session.updates[item.id].status).toBe('on-server');
+  }
+  expect(session.check).toHaveBeenCalledTimes(calls);
+  expect(nativeHash).toHaveBeenCalledTimes(3);
+  session.update([]);
+  bytesByUri.set(companion.uri, Uint8Array.of(1, 2, 3, 4));
+  session.check.mockImplementationOnce(async ({ assets }) => response(assets, 'local-only'));
+  session.update([item]);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(session.updates[item.id].status).toBe('local-only');
+  expect(nativeHash).toHaveBeenCalledTimes(4);
+});
+
+it('reads only affected visible assets for a burst and drops a delayed check after a commit', async () => {
+  const items = galleryFixture(100);
+  const session = gallerySession();
+  const slow = Promise.withResolvers();
+  session.check.mockReturnValueOnce(slow.promise);
+  session.update(items.slice(0, 4));
+  await vi.advanceTimersByTimeAsync(100);
+  getAllAsync.mockClear();
+  for (const item of items) {
+    await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'new-' + item.id }]);
+    await session.reload([item.platformAssetId]);
+  }
+  expect(readsOf('statuses').map((args) => JSON.parse(args.at(-1)))).toEqual([['0'], ['1'], ['2'], ['3']]);
+  slow.resolve(response(session.check.mock.calls[0][0].assets, 'local-only'));
+  await vi.advanceTimersByTimeAsync(100);
+  expect(session.updates[items[0].id]).toEqual({ status: 'on-server', mediaId: 'new-' + items[0].id });
+});
+
 it('shows provisional evidence before detail reads, keeps stale reasons offline and retries only visible items', async () => {
   const [item, other] = galleryFixture(2);
   await saveDeviceMediaStatusCache('server', 'account', [
@@ -287,6 +338,29 @@ it('refreshes only affected matches on Trash, preserving unrelated accounts and 
   expect(session.updates[two.id].status).toBe('in-server-trash');
   expect(session.check.mock.calls.map(([{ assets }]) => assets.length)).toEqual([2, 2, 1]);
   expect(nativeHash).toHaveBeenCalledTimes(2);
+});
+
+it('reconciles an interrupted batch without invalidating concurrent commits, edits, Trash or another account', async () => {
+  const [partial, success, changed, trash] = galleryFixture(4);
+  const records = [
+    { item: partial, status: 'partially-backed-up' },
+    { item: success, status: 'on-server', mediaId: 'committed', receiptId: 'receipt' },
+    { item: changed, status: 'local-only' },
+    { item: trash, status: 'in-server-trash' },
+  ].map((row) => ({ ...row, installationId: target.installationId }));
+  await saveDeviceMediaStatusCache(target.serverId, target.accountId, records);
+  await saveDeviceMediaStatusCache(target.serverId, 'other', records);
+  const ids = await reconcileUnconfirmedUploads(target, [partial, success, photo({ id: '2', size: 4 }), trash]);
+  expect(ids).toEqual(['0']);
+  const rows = await readDeviceMediaStatuses('server', 'account', ['0', '1', '2', '3']);
+  expect(rows.get('0').observation).toBeNull();
+  expect(rows.get('1').receiptId).toBe('receipt');
+  for (const id of ['1', '2', '3']) expect(rows.get(id).observation).toBeTruthy();
+  expect((await readDeviceMediaStatuses('server', 'other', ['0'])).get('0').observation).toBeTruthy();
+  const session = gallerySession();
+  session.update([partial, success, changed, trash]);
+  await vi.advanceTimersByTimeAsync(100);
+  expect(session.check.mock.calls.flatMap(([body]) => body.assets.map((asset) => asset.assetId))).toEqual(['0']);
 });
 
 it('expires visible answers independently, even if the earliest deadline leaves the viewport', async () => {
@@ -441,6 +515,7 @@ it('records first digest and upload progress once and sums hash durations in an 
 });
 
 it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s', async (flag) => {
+  readInfo.mockReturnValue(42);
   const items = Array.from({ length: 100 }, (_, index) => {
     const item = photo({ id: String(index) });
     bytesByUri.set(item.uri, Uint8Array.of(1, 2, index));
@@ -486,9 +561,15 @@ it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s
         runId: 'run',
         shouldContinue: () => true,
         canContinue: async () => true,
-        uploadBatch: (batch) =>
+        uploadBatch: (batch, _scope, prepared) =>
           runDeviceMediaUploadBatch(batch, async (item) => {
-            const transfer = await transferDeviceMediaItem({ ...options, baseline, item, clientUploadId: item.id });
+            const transfer = await transferDeviceMediaItem({
+              ...options,
+              baseline,
+              item,
+              hashed: prepared.get(item.id),
+              clientUploadId: item.id,
+            });
             const { mediaId } = transfer;
             await cacheVerifiedDeviceMediaItems([
               { ...target, installationId: options.installationId, item: transfer.hashed.item, mediaId },
@@ -499,6 +580,10 @@ it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s
       expect(result.completed).toBe(true);
       expect(result.summary.uploaded).toBe(cold ? 100 : 0);
       expect(page).toHaveBeenCalledTimes(1);
+      expect(readsOf('hashes')).toHaveLength(cold ? 1 : 0);
+      expect(readsOf('statuses')).toHaveLength(cold ? 3 : 1);
+      expect(runAsync).toHaveBeenCalledTimes(cold ? 102 : 0);
+      expect(readInfo).toHaveBeenCalledTimes(cold ? 200 : 0);
       expect(readBytes).toHaveBeenCalledTimes(cold ? 100 : 0);
       expect(gallery.checkDeviceMedia).toHaveBeenCalledTimes(cold ? 1 : 0);
       if (cold) expect(gallery.checkDeviceMedia.mock.calls[0][0].assets).toHaveLength(100);
@@ -523,6 +608,69 @@ it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s
     page.mockRestore();
     vi.unstubAllEnvs();
   }
+});
+
+it('validates prepared components before transfer and resolves edits, manual uploads and restarts safely', async () => {
+  const [main, companion] = galleryFixture(2);
+  const item = { ...main, components: [...main.components, { ...companion.components[0], role: 'raw' }] };
+  readInfo.mockReturnValue(42);
+  const hashed = await hashDeviceMediaItem(item);
+  const start = vi.fn(async () => ({ outcome: 'committed', mediaId: 'id', receiptId: 'receipt' }));
+  const options = {
+    client: { gallery: { startDeviceMediaUpload: start } },
+    installationId: 'test',
+    clientUploadId: 'same',
+  };
+  getAllAsync.mockClear();
+  const prepared = { ...options, item: hashed.item, hashed };
+  expect(await transferDeviceMediaItem(prepared)).toMatchObject({ receiptId: 'receipt', mediaId: 'id' });
+  expect(readsOf('hashes')).toHaveLength(0);
+  bytesByUri.set(companion.uri, Uint8Array.of(5, 6, 7, 8));
+  await transferDeviceMediaItem(prepared);
+  expect(readsOf('hashes')).toHaveLength(1);
+  expect(start.mock.calls[1][0].components[1].size).toBe(4);
+  expect(start.mock.calls[1][0].components[1].sha256).not.toBe(start.mock.calls[0][0].components[1].sha256);
+  await transferDeviceMediaItem({ ...options, item: structuredClone(item) });
+  expect(readsOf('hashes')).toHaveLength(2);
+  expect(start.mock.calls[2][0]).toEqual(start.mock.calls[1][0]);
+  readInfo.mockReturnValue(3000);
+  await expect(transferDeviceMediaItem(prepared)).rejects.toThrow('errors.deviceMediaUploadLocal');
+  expect(start).toHaveBeenCalledTimes(3);
+});
+
+it('resumes at the server offset after a lost response and keeps the collision choice without a prepared hash', async () => {
+  const [item] = galleryFixture(1);
+  readInfo.mockReturnValue(42);
+  const hashed = await hashDeviceMediaItem(item);
+  const gallery = {
+    startDeviceMediaUpload: vi.fn(async () => ({
+      outcome: 'upload',
+      session: { id: 'existing', components: [{ position: 0, id: 'main', bytesReceived: 3 }] },
+    })),
+    uploadDeviceMediaChunk: vi.fn(),
+    finalizeDeviceMediaUpload: vi
+      .fn()
+      .mockRejectedValueOnce(new Error('interrupted'))
+      .mockResolvedValueOnce({ outcome: 'collision', collision: { version: 'v1' } })
+      .mockResolvedValueOnce({ outcome: 'committed', mediaId: 'media', receiptId: 'receipt' }),
+  };
+  const options = {
+    client: { gallery },
+    item,
+    clientUploadId: 'stable',
+    installationId: 'installation',
+    collisionPolicy: 'rename',
+  };
+  await expect(transferDeviceMediaItem({ ...options, hashed })).rejects.toThrow('interrupted');
+  const result = await transferDeviceMediaItem({ ...options, item: structuredClone(item) });
+  expect(result).toMatchObject({ outcome: 'committed', collisionAction: 'rename', receiptId: 'receipt' });
+  expect(gallery.startDeviceMediaUpload.mock.calls[0]).toEqual(gallery.startDeviceMediaUpload.mock.calls[1]);
+  expect(gallery.uploadDeviceMediaChunk).not.toHaveBeenCalled();
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenLastCalledWith('existing', {
+    conflict: 'rename',
+    collisionVersion: 'v1',
+  });
+  expect(nativeHash).toHaveBeenCalledOnce();
 });
 
 it('skips native hashes and SQLite on web and TV', async () => {

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import type { DeviceMediaStatus, DeviceMediaResolvedStatus } from '@repo/shared/common';
 import { ClientStatus } from '@/api/_client';
+import { subscribeDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { createGalleryVerification, type GalleryEvidence } from '@/lib/device-media-gallery';
 import {
   appendDeviceMediaItems,
@@ -23,7 +24,6 @@ const LIBRARY_PAGE_SIZE = 40;
 type UseDeviceMediaGalleryOptions = {
   enabled: boolean;
   server?: ServerConnectionWithClient;
-  verifiedUploadsEpoch?: number;
 };
 
 export type DeviceMediaGalleryState = {
@@ -37,7 +37,6 @@ export type DeviceMediaGalleryState = {
   loading: boolean;
   loadingMore: boolean;
   offline: boolean;
-  checkProgress: { current: number; total: number } | null;
   error: 'load' | 'permission' | 'check' | null;
   hasMore: boolean;
   requestPermission: () => Promise<DeviceMediaPermissionState | null>;
@@ -47,11 +46,7 @@ export type DeviceMediaGalleryState = {
   loadMore: () => Promise<void>;
 };
 
-export const useDeviceMediaGallery = ({
-  enabled,
-  server,
-  verifiedUploadsEpoch = 0,
-}: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
+export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
   const capability = resolveDeviceMediaCapability(Platform.OS, Constants.appOwnership, Platform.isTV);
   const serverId = server?.id ?? '';
   const accountId = server?.client.account?.id ?? '';
@@ -68,7 +63,6 @@ export const useDeviceMediaGallery = ({
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [checkProgress, setCheckProgress] = useState<{ current: number; total: number } | null>(null);
   const [error, setError] = useState<'load' | 'permission' | 'check' | null>(null);
   const operationRef = useRef(0);
   const loadMoreInFlightRef = useRef(false);
@@ -97,7 +91,6 @@ export const useDeviceMediaGallery = ({
       if (reset) {
         verifier.current?.update([]);
         nextCursorRef.current = null;
-        setCheckProgress(null);
       }
       setError(null);
       if (reset) setLoading(true);
@@ -194,7 +187,6 @@ export const useDeviceMediaGallery = ({
   const signedIn = client?.status === ClientStatus.LOGGED_IN;
   const canCheck = enabled && foreground && !loading && capability === 'available' && permission?.granted;
   useEffect(() => {
-    setCheckProgress(null);
     if (!canCheck || !serverContextKey || !client || online === null) return;
     setError((current) => (current === 'check' ? null : current));
     let live = true;
@@ -212,14 +204,19 @@ export const useDeviceMediaGallery = ({
         verifier.current = createGalleryVerification(
           { serverId, accountId, installationId, check },
           online && signedIn,
-          (updates, progress) => {
+          (updates) => {
             if (!active()) return;
-            setCheckProgress(progress);
-            if (!Object.keys(updates).length) return;
-            setBadges((current) => ({
-              target: serverContextKey,
-              entries: { ...(current.target === serverContextKey ? current.entries : {}), ...updates },
-            }));
+            setBadges((current) => {
+              const entries = current.target === serverContextKey ? current.entries : {};
+              if (
+                Object.entries(updates).every(([id, next]) => {
+                  const old = entries[id];
+                  return old?.status === next.status && old.mediaId === next.mediaId && old.previous === next.previous;
+                })
+              )
+                return current;
+              return { target: serverContextKey, entries: { ...entries, ...updates } };
+            });
           },
           (ids) => {
             if (!active()) return;
@@ -231,7 +228,11 @@ export const useDeviceMediaGallery = ({
       })
       .catch(failed);
     sessionRef.current = session;
+    const unsubscribe = subscribeDeviceMediaStatuses({ serverId, accountId }, (ids) => {
+      if (active()) void verifier.current?.reload(ids).catch(failed);
+    });
     return () => {
+      unsubscribe();
       live = false;
       verifier.current?.update([]);
       verifier.current = null;
@@ -253,13 +254,6 @@ export const useDeviceMediaGallery = ({
       live = false;
     };
   }, [canCheck, client, items, online, serverContextKey, signedIn, visibleIds]);
-
-  useEffect(() => {
-    const current = verifier.current;
-    void current?.reload().catch(() => {
-      if (verifier.current === current) setError('check');
-    });
-  }, [verifiedUploadsEpoch]);
 
   const requestPermission = useCallback(async () => {
     if (!enabled || capability !== 'available') return null;
@@ -339,7 +333,6 @@ export const useDeviceMediaGallery = ({
     loading,
     loadingMore,
     offline: online === false,
-    checkProgress,
     error,
     hasMore: nextCursor !== null,
     requestPermission,

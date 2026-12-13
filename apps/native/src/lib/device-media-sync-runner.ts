@@ -8,10 +8,12 @@ import {
 import type { CoreApiClient } from '../api/core.client';
 import type { DeviceMediaBaseline } from './device-media-baseline';
 import {
+  buildDeviceMediaHashCacheKey,
   hashDeviceMediaItem,
   hashDeviceMediaItems,
   listDeviceMediaAlbums,
   listDeviceMediaPage,
+  resolveDeviceMediaItemVersionDetails,
   type DeviceMediaItem,
   type DeviceMediaItemHashResult,
 } from './device-media-library';
@@ -21,6 +23,7 @@ import { writeDeviceMediaPlacements } from './device-media-store';
 import {
   deviceMediaObservation,
   getDeviceMediaStatusVersion,
+  hasComponentVersions,
   isDeviceMediaStatusVersionCurrent,
   loadRoutineDeviceMediaStatusCache,
 } from '../utils/device-media-status-cache';
@@ -83,15 +86,53 @@ const controlTransfer = async (options: DeviceMediaTransferOptions): Promise<Dev
   return options.shouldContinue ? await options.shouldContinue() : 'continue';
 };
 
+async function resolveTransferHash(options: DeviceMediaTransferOptions) {
+  // Queue entries may outlive PhotoKit's exported URLs. Resolve from the parent again.
+  const source =
+    options.item.platform === 'ios'
+      ? { ...options.item, components: options.item.components.map((c) => ({ ...c, detailsResolved: false })) }
+      : options.item;
+  const prepared = options.hashed;
+  if (
+    prepared?.complete &&
+    prepared.itemId === source.id &&
+    prepared.componentResults.length === source.components.length
+  ) {
+    // Still inspect every source just before start, even for an in-memory handoff.
+    const current = await resolveDeviceMediaItemVersionDetails(source, true);
+    if (
+      hasComponentVersions(current) &&
+      current.components.length === prepared.componentResults.length &&
+      deviceMediaObservation(options.installationId, current) ===
+        deviceMediaObservation(options.installationId, prepared.item) &&
+      getDeviceMediaStatusVersion(current) === getDeviceMediaStatusVersion(prepared.item) &&
+      current.components.every((component, index) => {
+        const { componentId, role, result } = prepared.componentResults[index];
+        return (
+          component.detailsResolved !== false &&
+          !component.inCloud &&
+          component.uri &&
+          component.identity === componentId &&
+          component.role === role &&
+          result.size === component.size &&
+          result.cacheKey === buildDeviceMediaHashCacheKey(component) &&
+          result.sha256
+        );
+      })
+    )
+      return { ...prepared, item: current };
+  }
+  const hashed = await hashDeviceMediaItem(source, {
+    shouldContinue: options.signal ? () => !options.signal?.aborted : options.shouldContinueHash,
+    baseline: options.baseline,
+  });
+  options.baseline?.hashed(hashed);
+  return hashed;
+}
+
 export async function transferDeviceMediaItem(options: DeviceMediaTransferOptions): Promise<DeviceMediaTransferResult> {
   options.onState?.('hashing');
-  const hashed =
-    options.hashed ??
-    (await hashDeviceMediaItem(options.item, {
-      shouldContinue: options.signal ? () => !options.signal?.aborted : options.shouldContinueHash,
-      baseline: options.baseline,
-    }));
-  if (!options.hashed) options.baseline?.hashed(hashed);
+  const hashed = await resolveTransferHash(options);
   options.onHashed?.(hashed);
   if (!hashed.complete) throw new Error('errors.deviceMediaUploadLocal');
 
@@ -247,14 +288,19 @@ export type DeviceMediaSyncRunnerOptions = {
   shouldContinue: () => boolean;
   shouldContinueHash?: () => boolean;
   canContinue: () => Promise<boolean>;
-  uploadBatch: (items: DeviceMediaItem[], scope: DeviceMediaSyncScope) => Promise<DeviceMediaSyncUploadResult[]>;
+  uploadBatch: (
+    items: DeviceMediaItem[],
+    scope: DeviceMediaSyncScope,
+    prepared: ReadonlyMap<string, DeviceMediaItemHashResult>
+  ) => Promise<DeviceMediaSyncUploadResult[]>;
   onScopeStart?: (scope: DeviceMediaSyncScope, index: number, total: number) => Promise<void> | void;
   onScopeComplete?: (
     scope: DeviceMediaSyncScope,
     index: number,
     result: DeviceMediaSyncBatchResult
   ) => Promise<void> | void;
-  onStatusesUpdated?: (count: number) => Promise<void> | void;
+  onStatusesUpdated?: (assetIds: string[]) => void;
+  onPlacementChanged?: () => void;
 };
 
 export type DeviceMediaSyncRunnerResult = {
@@ -318,6 +364,7 @@ async function ensureScopePlacements(
     await options.client.album.addPhotos(mapping.targetAlbumId, {
       photoIds: missing.map((record) => record.mediaId),
     });
+    options.onPlacementChanged?.();
   }
   if (eligible.length) {
     await writeDeviceMediaPlacements(
@@ -329,7 +376,6 @@ async function ensureScopePlacements(
         placementMappingIds: [mapping.id],
       }))
     );
-    await options.onStatusesUpdated?.(eligible.length);
   }
   const eligibleByItem = new Set(eligible.map((record) => record.item.id));
   return records.map((record) =>
@@ -476,7 +522,7 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         toCheck,
         options.shouldContinue
       );
-      if (checked.size) await options.onStatusesUpdated?.(checked.size);
+      if (checked.size) options.onStatusesUpdated?.([...checked.values()].map((row) => row.assetId));
       if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
       for (const hashedItem of toCheck) {
         const row = checked.get(hashedItem.itemId);
@@ -499,14 +545,14 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
       }
 
       if (readyToUpload.length) {
-        const uploadResults = await options.uploadBatch(readyToUpload, scope);
+        const uploadResults = await options.uploadBatch(readyToUpload, scope, hashedByItem);
         if (!options.shouldContinue()) return { summary, completed: false, waiting: false };
         const resultsByItem = new Map(uploadResults.map((result) => [result.item.id, result]));
         for (const item of readyToUpload) {
           const result = resultsByItem.get(item.id) ?? failedResult(item);
           const completed = result.status === 'uploaded';
           const record: SeenDeviceMedia = {
-            item,
+            item: result.item,
             status: completed ? 'on-server' : result.status === 'suspended' ? undefined : 'failed',
             mediaId: result.mediaId,
             receiptId: result.receiptId,
@@ -521,7 +567,9 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
       for (const [id, record] of pageRecords) {
         const cached = routineStatuses.get(id);
         const version =
-          cached && cached.status !== 'unknown' ? cached.version : getDeviceMediaStatusVersion(record.item);
+          cached && (cached.status === 'on-server' || suppressedStatuses.has(cached.status))
+            ? cached.version
+            : getDeviceMediaStatusVersion(record.item);
         seen.set(deviceMediaObservation(options.installationId, record.item), {
           version,
           record:

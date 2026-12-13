@@ -74,7 +74,8 @@ export class File {
     return existsSync(this.path);
   }
   info() {
-    return { exists: this.exists, size: statSync(this.path).size };
+    const { size, mtimeMs } = statSync(this.path);
+    return { exists: this.exists, size, modificationTime: Math.trunc(mtimeMs) };
   }
   open() {
     const fd = openSync(this.path, 'r');

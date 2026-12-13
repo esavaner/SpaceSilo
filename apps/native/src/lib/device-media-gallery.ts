@@ -9,6 +9,8 @@ import { readDeviceMediaStatuses, type DeviceMediaStatusRow } from './device-med
 import { matchesObservation, verifyDeviceMedia, type VerificationTarget } from './device-media-verification';
 import {
   DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS,
+  deviceMediaObservation,
+  getDeviceMediaStatusVersion,
   hasComponentVersions,
   isFreshDeviceMediaStatus,
 } from '../utils/device-media-status-cache';
@@ -34,10 +36,19 @@ const stale = (row?: DeviceMediaStatusRow): GalleryEvidence =>
 export function createGalleryVerification(
   target: VerificationTarget,
   online: boolean,
-  publish: (updates: Record<string, GalleryEvidence>, progress: { current: number; total: number } | null) => void,
+  publish: (updates: Record<string, GalleryEvidence>) => void,
   onError: (retry: string[]) => void
 ) {
   const jobs = new Map<string, Job>();
+  // Keep the last four library pages of resolved evidence, never the work itself.
+  const recent = new Map<string, { input: string; row: DeviceMediaStatusRow }>();
+  const inputKey = (item: DeviceMediaItem) =>
+    JSON.stringify([
+      deviceMediaObservation(target.installationId, item),
+      item.modificationTime,
+      getDeviceMediaStatusVersion(item),
+      item.components.map((c) => [c.uri, c.availability, c.inCloud, c.detailsResolved]),
+    ]);
   let queue: Job[] = [];
   let ready: { job: Job; hash: DeviceMediaItemHashResult }[] = [];
   let reading = 0;
@@ -46,7 +57,6 @@ export function createGalleryVerification(
   let expiry: ReturnType<typeof setTimeout> | undefined;
   const active = (job: Job) => jobs.get(job.item.id) === job;
   const report = (updates: Record<string, GalleryEvidence>) => {
-    const total = jobs.size;
     const finished = [...jobs.values()].filter((job) => job.done);
     clearTimeout(expiry);
     const now = Date.now();
@@ -60,11 +70,14 @@ export function createGalleryVerification(
         update([...jobs.values()].map(({ item }) => item));
       }, due - now);
     }
-    publish(updates, finished.length === total ? null : { current: finished.length, total });
+    if (Object.keys(updates).length) publish(updates);
   };
   const accept = (job: Job, row: DeviceMediaStatusRow): GalleryEvidence => {
     job.done = true;
     job.row = row;
+    recent.delete(job.item.id);
+    recent.set(job.item.id, { input: inputKey(job.item), row });
+    if (recent.size > 160) recent.delete(recent.keys().next().value!);
     return { status: row.status, mediaId: row.status === 'on-server' ? (row.mediaId ?? undefined) : undefined };
   };
 
@@ -124,6 +137,7 @@ export function createGalleryVerification(
           report({ [item.id]: accept(job, row) });
           return;
         }
+        if (recent.delete(item.id)) report({ [item.id]: stale(row) });
       }
       const hash = await hashDeviceMediaItem(resolved, { shouldContinue: () => active(job) });
       if (!active(job)) return;
@@ -159,7 +173,7 @@ export function createGalleryVerification(
   }
 
   async function hydrate(added: Job[]) {
-    const rows = await readDeviceMediaStatuses(
+    const stored = await readDeviceMediaStatuses(
       target.serverId,
       target.accountId,
       added.map(({ item }) => item.platformAssetId)
@@ -169,7 +183,7 @@ export function createGalleryVerification(
     for (const job of added) {
       if (!active(job)) continue;
       const { item } = job;
-      const row = rows.get(item.platformAssetId);
+      const row = stored.get(item.platformAssetId);
       job.row = row;
       if (item.availability !== 'available') {
         job.done = true;
@@ -187,7 +201,21 @@ export function createGalleryVerification(
       ) {
         updates[item.id] = accept(job, row);
       } else {
-        updates[item.id] = row ? stale(row) : { status: 'checking' };
+        const last = recent.get(item.id);
+        // Revalidate lightweight observations without flashing a stale badge on reverse scroll.
+        if (
+          job.force ||
+          !row ||
+          !isFreshDeviceMediaStatus(row) ||
+          !last ||
+          last.input !== inputKey(item) ||
+          last.row.observation !== row.observation ||
+          last.row.version !== row.version ||
+          (last.row.status === 'on-server' && row.status !== 'on-server')
+        ) {
+          recent.delete(item.id);
+          updates[item.id] = row ? stale(row) : { status: 'checking' };
+        }
         pending.push(job);
       }
     }
@@ -234,29 +262,19 @@ export function createGalleryVerification(
     else report({});
   }
 
-  async function reload() {
-    const snapshot = [...jobs.values()];
-    const rows = await readDeviceMediaStatuses(
-      target.serverId,
-      target.accountId,
-      snapshot.map(({ item }) => item.platformAssetId)
-    );
-    const changed = snapshot.filter((job) => {
-      const row = rows.get(job.item.platformAssetId);
-      return (
-        active(job) &&
-        row &&
-        (row.observation !== job.row?.observation ||
-          row.version !== job.row?.version ||
-          row.lastVerifiedAt !== job.row?.lastVerifiedAt ||
-          row.status !== job.row?.status ||
-          row.mediaId !== job.row?.mediaId)
-      );
-    });
-    if (!changed.length) return;
-    const items = [...jobs.values()].map(({ item }) => item);
-    for (const job of changed) jobs.delete(job.item.id);
-    update(items);
+  async function reload(assetIds?: string[]) {
+    const ids = assetIds && new Set(assetIds);
+    const replacements: Job[] = [];
+    for (const { item } of jobs.values()) {
+      if (ids && !ids.has(item.platformAssetId)) continue;
+      const job = { item, done: false, force: false };
+      jobs.set(item.id, job);
+      replacements.push(job);
+    }
+    if (!replacements.length) return;
+    if (checking && !checking.some(active)) checking = undefined;
+    await hydrate(replacements);
+    pump();
   }
 
   return { update, reload };

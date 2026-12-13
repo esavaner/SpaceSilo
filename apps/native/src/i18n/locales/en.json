@@ -828,7 +828,6 @@
     "loading": "Loading Camera Roll...",
     "noAssets": "No Camera Roll photos or videos are available with the current photo access.",
     "noServer": "Connect and sign in to a server before checking backup status.",
-    "checking": "Checking {{current}} of {{total}}",
 
     "checkTarget": "Checking backups on {{server}} for {{account}}",
     "staleStatus": "Out of date. Last result was {{status}}.",

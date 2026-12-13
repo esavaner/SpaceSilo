@@ -25,6 +25,51 @@ export function getGalleryRowWindow(
 
 export type GalleryGroupLayout = { y?: number; gridY: number; width: number };
 
+type AnchorTile = { id: string; serverId: string; type: string; deviceId?: string };
+export type GalleryLayout = {
+  groups: { key: string; items: AnchorTile[] }[];
+  layouts: Record<string, GalleryGroupLayout>;
+  origin: number | null;
+  columns: number;
+};
+
+const deviceId = (tile: AnchorTile) => (tile.type === 'device-photo' ? tile.id : tile.deviceId);
+
+// Follow the first visible row through both data changes and subsequent native layout events.
+export function getAnchoredGalleryOffset(before: GalleryLayout, after: GalleryLayout, offset: number) {
+  if (before.origin === null || after.origin === null || offset <= before.origin) return offset;
+  for (const group of before.groups) {
+    const layout = before.layouts[group.key];
+    if (layout?.y === undefined || !layout.width) continue;
+    const height = layout.width / before.columns;
+    const top = before.origin + layout.y + layout.gridY;
+    const row = Math.max(0, Math.floor((offset - top) / height));
+    if (row * before.columns >= group.items.length) continue;
+    const withinRow = offset - (top + row * height);
+    for (const tile of group.items.slice(row * before.columns, (row + 1) * before.columns)) {
+      const local = deviceId(tile);
+      for (const next of after.groups) {
+        const index = next.items.findIndex(
+          (item) =>
+            (tile.serverId === item.serverId && tile.id === item.id) ||
+            (local !== undefined && local === deviceId(item))
+        );
+        if (index < 0) continue;
+        const measured = after.layouts[next.key];
+        if (measured?.y === undefined || !measured.width) return offset;
+        const nextTop =
+          after.origin +
+          measured.y +
+          measured.gridY +
+          Math.floor(index / after.columns) * (measured.width / after.columns);
+        return Math.max(0, nextTop + withinRow);
+      }
+    }
+    return offset;
+  }
+  return offset;
+}
+
 export function getVisibleDeviceIds(
   groups: { key: string; items: { type: string; id: string; deviceId?: string }[] }[],
   layouts: Record<string, GalleryGroupLayout>,

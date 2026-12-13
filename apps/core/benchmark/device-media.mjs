@@ -49,9 +49,10 @@ async function createTarget(app, prisma) {
   return { target, post };
 }
 
-function measure(object, method, totals, key) {
+function measure(object, method, totals, key, include = () => true) {
   const original = object[method].bind(object);
   vi.spyOn(object, method).mockImplementation(async (...args) => {
+    if (!include(...args)) return original(...args);
     const start = now();
     try {
       return await original(...args);
@@ -106,11 +107,16 @@ async function replay({ target, post }, manifests, totals) {
     runId: 'benchmark',
     shouldContinue: () => true,
     canContinue: async () => true,
-    uploadBatch: (items) =>
+    uploadBatch: (items, _scope, prepared) =>
       runDeviceMediaUploadBatch(items, async (item) => {
         let transfer;
         try {
-          transfer = await transferDeviceMediaItem({ ...shared, item, clientUploadId: item.platformAssetId });
+          transfer = await transferDeviceMediaItem({
+            ...shared,
+            item,
+            hashed: prepared.get(item.id),
+            clientUploadId: item.platformAssetId,
+          });
         } catch (error) {
           // Finish the batch just like the queue. Only confirmed transaction conflicts can enter recovery.
           if (error.stage === 'finalize' && error.status === 500) return { item, status: 'failed' };
@@ -244,6 +250,14 @@ it('backs up local originals and repeats unchanged', async () => {
   };
   measure(library, 'hashDeviceMediaItems', totals, 'hash');
   measure(library, 'hashDeviceMediaItem', totals, 'hash');
+  // Count transfer source checks, excluding routine status-cache metadata reads as before.
+  measure(
+    library,
+    'resolveDeviceMediaItemVersionDetails',
+    totals,
+    'hash',
+    (_item, requireTimestamp) => requireTimestamp
+  );
   measure(app.get(MediaService), 'prepareDeviceMediaManifest', totals, 'prepareManifest');
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
   const manifests = [];

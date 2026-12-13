@@ -570,7 +570,8 @@ function chooseLocalAssetUri(nextUri: string, legacyLocalUri?: string | null): s
 function inspectLocalFile(
   uri: string | null,
   inCloud: boolean,
-  expectedModified?: number | null
+  expectedModified?: number | null,
+  requireTimestamp = false
 ): { size: number | null; availability: DeviceMediaAvailability } {
   if (!uri) {
     return { size: null, availability: 'unresolvable' };
@@ -593,8 +594,9 @@ function inspectLocalFile(
     if (
       Platform.OS === 'android' &&
       expectedModified != null &&
-      info.modificationTime != null &&
-      Math.floor(info.modificationTime / 1000) !== Math.floor(expectedModified / 1000)
+      (info.modificationTime == null
+        ? requireTimestamp
+        : Math.floor(info.modificationTime / 1000) !== Math.floor(expectedModified / 1000))
     ) {
       return { size: null, availability: 'unresolvable' };
     }
@@ -867,7 +869,7 @@ export async function resolveDeviceMediaItemDetails(item: DeviceMediaItem): Prom
   return { ...resolvedItem, id: item.id };
 }
 
-async function inspectHashSource(asset: DeviceMediaAsset) {
+async function inspectHashSource(asset: DeviceMediaAsset, requireTimestamp = false) {
   if (!isSupportedDevicePlatform() || asset.inCloud) return { size: null, availability: 'unavailable' as const };
   // Expo File.info() may read a whole content stream synchronously to determine its length.
   if (Platform.OS === 'android' && asset.uri?.startsWith('content://')) {
@@ -879,16 +881,19 @@ async function inspectHashSource(asset: DeviceMediaAsset) {
     }
     return { size: null, availability: 'unresolvable' as const };
   }
-  return inspectLocalFile(asset.uri, asset.inCloud, asset.modificationTime);
+  return inspectLocalFile(asset.uri, asset.inCloud, asset.modificationTime, requireTimestamp);
 }
 
-export async function resolveDeviceMediaItemVersionDetails(item: DeviceMediaItem): Promise<DeviceMediaItem> {
+export async function resolveDeviceMediaItemVersionDetails(
+  item: DeviceMediaItem,
+  requireTimestamp = false
+): Promise<DeviceMediaItem> {
   const resolved = await resolveDeviceMediaItemDetails(item);
   if (resolved !== item) return resolved;
   const components = await Promise.all(
     resolved.components.map(async (component) =>
       component.availability === 'available'
-        ? { ...component, size: (await inspectHashSource(component)).size }
+        ? { ...component, size: (await inspectHashSource(component, requireTimestamp)).size }
         : component
     )
   );

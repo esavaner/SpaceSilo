@@ -1,7 +1,18 @@
-import { describe, expect, it } from 'vitest';
-import { matchDeviceMediaToServerGallery, mergeGalleryFeedSources } from '../src/utils/gallery-feed-merge';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import {
+  createDeviceMediaRefresh,
+  publishDeviceMediaStatuses,
+  subscribeDeviceMediaStatuses,
+} from '../src/lib/device-media-refresh';
+import {
+  indexGalleryPhotos,
+  matchDeviceMediaToServerGallery,
+  mergeGalleryFeedSources,
+  mergeGalleryPairs,
+} from '../src/utils/gallery-feed-merge';
 import { getGalleryUploadEntry } from '../src/utils/gallery-upload';
-import { getGalleryRowWindow, getVisibleDeviceIds } from '../src/utils/gallery-window';
+import { getAnchoredGalleryOffset, getGalleryRowWindow, getVisibleDeviceIds } from '../src/utils/gallery-window';
 
 const item = (id: string, date: number, serverId = 'server') => ({
   id,
@@ -11,6 +22,41 @@ const item = (id: string, date: number, serverId = 'server') => ({
 });
 
 describe('mixed gallery feed merge', () => {
+  it('detaches an old account and filters unrelated server and account changes', () => {
+    const first = { serverId: 's', accountId: 'one' };
+    const next = { ...first, accountId: 'two' };
+    const update = vi.fn();
+    const leave = subscribeDeviceMediaStatuses(first, update);
+    publishDeviceMediaStatuses(next, ['other']);
+    publishDeviceMediaStatuses({ ...first, serverId: 'second' }, ['other']);
+    leave();
+    const close = subscribeDeviceMediaStatuses(next, update);
+    publishDeviceMediaStatuses(first, ['late']);
+    publishDeviceMediaStatuses(next, ['current']);
+    close();
+    publishDeviceMediaStatuses(next, ['closed']);
+    expect(update).toHaveBeenCalledExactlyOnceWith(['current']);
+  });
+
+  it('retains the device date and slot when the confirmed server copy enters a later page', () => {
+    const local = { ...item('local', 300, 'device'), type: 'device-photo' };
+    const other = { ...item('other', 200), type: 'photo' };
+    const remote = { ...item('match', 100), type: 'photo' };
+    const merge = (rows: (typeof local)[]) =>
+      mergeGalleryPairs(rows, 'server', { local: 'on-server' }, { local: 'match' }, (server, device) => ({
+        ...server,
+        capturedAt: device.capturedAt,
+      }));
+    expect(merge([local, other])).toEqual([local, other]);
+    expect(merge([local, other, remote])).toEqual([{ ...remote, capturedAt: local.capturedAt }, other]);
+    expect(merge([remote, local, other])).toEqual([{ ...remote, capturedAt: local.capturedAt }, other]);
+    expect(merge([remote, other])).toEqual([remote, other]);
+    const indices = indexGalleryPhotos([other, { ...remote, deviceId: local.id }]);
+    expect(indices.get('device:local')).toBe(1);
+    expect(indices.get('server:match')).toBe(1);
+    expect(indices.has('other:match')).toBe(false);
+  });
+
   it('advances the source with the newer oldest loaded item before revealing older media', () => {
     const result = mergeGalleryFeedSources([
       {
@@ -73,6 +119,24 @@ describe('mixed gallery feed merge', () => {
 });
 
 describe('native gallery row window', () => {
+  it('anchors by device or server identity after merges, pagination and date group remeasurement', () => {
+    const rows = Array.from({ length: 10 }, (_, index) => ({ type: 'photo', id: String(index), serverId: 's' }));
+    const local = { type: 'device-photo', id: 'local', serverId: 'device' };
+    const pair = { ...rows[0], deviceId: local.id };
+    const layout = (items: typeof rows, y = 100) => ({
+      origin: 50,
+      columns: 3,
+      layouts: { day: { y, gridY: 20, width: 300 } },
+      groups: [{ key: 'day', items }],
+    });
+    const before = layout([...rows.slice(0, 3), local, ...rows.slice(3)]);
+    const merged = layout([rows[1], rows[2], pair, ...rows.slice(3)]);
+    expect(getAnchoredGalleryOffset(before, merged, 285)).toBe(185);
+    expect(getAnchoredGalleryOffset(merged, layout([rows[1], rows[2], pair], 80), 185)).toBe(165);
+    expect(getAnchoredGalleryOffset(before, layout([...rows.slice(4), ...before.groups[0].items]), 285)).toBe(485);
+    expect(getAnchoredGalleryOffset(before, merged, 0)).toBe(0);
+    expect(getAnchoredGalleryOffset(layout(rows), layout([rows[1], rows[2], rows[3], pair]), 180)).toBe(280);
+  });
   const items = Array.from({ length: 100 }, (_, index) => ({ type: 'device-photo', id: String(index) }));
   it.each([3, 4])('checks exactly seven visible rows at %i columns without rendering overscan', (columns) => {
     const groups = [{ key: 'day', items }];
@@ -128,6 +192,58 @@ describe('native gallery row window', () => {
     expect(getGalleryRowWindow(100, 2, 0, 0, 0, 1000)).toEqual({ start: 0, end: 0, height: 0 });
     expect(getGalleryRowWindow(100, 2, 100, 0, 0, 0)).toEqual({ start: 0, end: 0, height: 5000 });
   });
+});
+
+it('coalesces 100 commits, settlement and simultaneous uploads, isolating switched accounts and inactive feeds', async () => {
+  vi.useFakeTimers();
+  const client = new QueryClient();
+  const target = { serverId: 'server', accountId: 'one' };
+  let account = target.accountId;
+  const refresh = createDeviceMediaRefresh(client, () => account);
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  let count = 0;
+  const fetch = vi.fn(async () => ({ count, cover: count }));
+  const observe = (resource: string, id = 'server', owner = 'one') =>
+    new QueryObserver(client, {
+      queryKey: resource === 'gallery' ? [resource, id, owner] : [resource, id],
+      queryFn: fetch,
+      initialData: { count: 0, cover: 0 },
+      staleTime: Infinity,
+    }).subscribe(() => {});
+  const closed = observe('gallery');
+  const albums = observe('albums');
+  const other = observe('gallery', 'other');
+  const switched = observe('gallery', 'server', 'two');
+  onTestFinished(() => {
+    closed();
+    albums();
+    other();
+    switched();
+    refresh.clear();
+    client.clear();
+    vi.useRealTimers();
+  });
+  for (let i = 0; i < 100; i++) {
+    count++;
+    refresh.schedule(target);
+    await vi.advanceTimersByTimeAsync(10);
+  }
+  refresh.schedule(target);
+  await vi.advanceTimersByTimeAsync(500);
+  expect(invalidate).toHaveBeenCalledTimes(3);
+  expect(fetch).toHaveBeenCalledTimes(2);
+  expect(client.getQueryData(['albums', 'server'])).toEqual({ count: 100, cover: 100 });
+  expect(client.getQueryData(['gallery', 'other', 'one'])).toEqual({ count: 0, cover: 0 });
+  expect(client.getQueryData(['gallery', 'server', 'two'])).toEqual({ count: 0, cover: 0 });
+  closed();
+  refresh.schedule(target);
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(fetch).toHaveBeenCalledTimes(3);
+  expect(client.getQueryState(['gallery', 'server', 'one'])?.isInvalidated).toBe(true);
+  refresh.schedule(target);
+  account = 'two';
+  await vi.advanceTimersByTimeAsync(1500);
+  expect(invalidate).toHaveBeenCalledTimes(6);
 });
 
 it('uses the Gallery upload shortcut only for selected phone photos', () => {

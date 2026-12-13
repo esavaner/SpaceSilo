@@ -134,16 +134,40 @@ export async function readDeviceMediaStatuses(serverId: string, accountId: strin
 // Keep receipts and placement evidence. Only matching photos need another check.
 export async function invalidateDeviceMediaMatches(serverId: string, accountId: string, mediaIds: string[] | 'trash') {
   const db = await getStore();
-  await db?.runAsync(
+  const rows = await db?.getAllAsync<{ assetId: string }>(
     `UPDATE statuses SET observation = NULL, lastVerifiedAt = ?
      WHERE serverId = ? AND accountId = ? AND
-       (mediaId IN (SELECT value FROM json_each(?)) OR (? AND status = 'in-server-trash'))`,
+       (mediaId IN (SELECT value FROM json_each(?)) OR (? AND status = 'in-server-trash'))
+     RETURNING assetId`,
     Date.now(),
     serverId,
     accountId,
     JSON.stringify(mediaIds === 'trash' ? [] : mediaIds),
     mediaIds === 'trash' ? 1 : 0
   );
+  return rows?.map(({ assetId }) => assetId) ?? [];
+}
+
+// A lost commit response makes an earlier negative answer uncertain. Never displace
+// a concurrent success, a deletion marker or evidence for a different version.
+export async function invalidateUnconfirmedUploads(
+  serverId: string,
+  accountId: string,
+  versions: { assetId: string; version: string }[]
+) {
+  const db = versions.length ? await getStore() : null;
+  const rows = await db?.getAllAsync<{ assetId: string }>(
+    `UPDATE statuses SET observation = NULL, lastVerifiedAt = ?
+     WHERE serverId = ? AND accountId = ? AND observation IS NOT NULL
+       AND status IN ('local-only', 'partially-backed-up')
+       AND (assetId, version) IN (SELECT value->>'assetId', value->>'version' FROM json_each(?))
+     RETURNING assetId`,
+    Date.now(),
+    serverId,
+    accountId,
+    JSON.stringify(versions)
+  );
+  return rows?.map(({ assetId }) => assetId) ?? [];
 }
 
 export async function writeDeviceMediaStatuses(

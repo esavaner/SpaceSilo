@@ -2,13 +2,14 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { AppState, Platform } from 'react-native';
+import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { ClientStatus } from '@/api/_client';
 import { CoreApiClient } from '@/api/core.client';
 import { startDeviceMediaBaseline, type DeviceMediaBaseline } from '@/lib/device-media-baseline';
 import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
 import { createId } from '@/utils/common';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
-import { cacheVerifiedDeviceMediaItems } from '@/utils/device-media-status-cache';
+import { cacheVerifiedDeviceMediaItems, reconcileUnconfirmedUploads } from '@/utils/device-media-status-cache';
 import { storage } from '@/utils/storage';
 import {
   accumulateSyncRunSummary,
@@ -344,7 +345,7 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
           scopeTotal: total,
         });
       },
-      uploadBatch: async (items, scope) => {
+      uploadBatch: async (items, scope, prepared) => {
         let completed = 0;
         await updateDeviceMediaSyncProgressNotification({
           phase: 'uploading',
@@ -353,7 +354,7 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
           scopeCurrent: scopes.findIndex((candidate) => candidate.id === scope.id) + 1,
           scopeTotal: scopes.length,
         });
-        return runDeviceMediaUploadBatch(items, async (item): Promise<DeviceMediaSyncUploadResult> => {
+        const batch = await runDeviceMediaUploadBatch(items, async (item): Promise<DeviceMediaSyncUploadResult> => {
           const identity = bytesToHex(
             sha256(
               new TextEncoder().encode(
@@ -371,6 +372,10 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
             const transfer = await transferDeviceMediaItem({
               client,
               item,
+              hashed: prepared.get(item.id),
+              onHashed: (result) => {
+                item = result.item;
+              },
               clientUploadId: `sync-${identity.slice(0, 64)}`,
               installationId,
               albumId: scope.mapping?.targetAlbumId,
@@ -430,6 +435,9 @@ async function syncHeadless(constraints: ReturnType<typeof createSyncConstraintM
             return { item, status: 'failed', error: 'errors.deviceMediaSyncFailed' };
           }
         });
+        const uncertain = batch.filter((entry) => entry.status !== 'uploaded').map((entry) => entry.item);
+        if (uncertain.length) await reconcileUnconfirmedUploads(profile, uncertain);
+        return batch;
       },
       onScopeComplete: async (scope, index, result) => {
         if (scope.mapping) profile = recordDeviceMediaSyncScope(profile, scope.mapping.id, result);
@@ -598,7 +606,8 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             profileRef.current.enabled &&
             profileRef.current.activeRunId === runId,
           canContinue: constraintsAllowed,
-          onStatusesUpdated: uploads.refreshDeviceMediaStatuses,
+          onStatusesUpdated: (ids) => publishDeviceMediaStatuses(current, ids),
+          onPlacementChanged: () => uploads.refreshGallery(current),
           onScopeStart: async (_scope, index, total) => {
             syncRuntime((value) => ({
               ...value,
@@ -613,13 +622,15 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
               scopeTotal: total,
             });
           },
-          uploadBatch: async (items, scope) => {
+          uploadBatch: async (items, scope, prepared) => {
             const batchId = uploads.startUploads(
               items,
               { serverId: current.serverId, albumId: scope.mapping?.targetAlbumId },
               {
                 runId,
                 mappingId: scope.id,
+                accountId: current.accountId,
+                prepared,
                 profileRevision: current.revision,
                 collisionPolicy: current.collisionPolicy,
               }
@@ -939,7 +950,11 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       }
     }, 30_000);
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') constraints.reset();
+      if (state === 'active') {
+        constraints.reset();
+        // A separate headless runtime may have committed while this one was suspended.
+        uploads.refreshGallery(profileRef.current);
+      }
       if (state === 'active' && (profileRef.current.pendingRequested || Boolean(profileRef.current.activeRunId))) {
         void runRef.current();
       }

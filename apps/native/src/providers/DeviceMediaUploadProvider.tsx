@@ -1,12 +1,17 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type DeviceMediaPlacementStatus, type UploadConflict } from '@repo/shared/common';
 import { toast } from '@repo/shared/native/toast';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createDeviceMediaRefresh, publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { useTranslation } from 'react-i18next';
 import { ApiError, ClientStatus } from '@/api/_client';
 import { useServerContext } from '@/providers/ServerProvider';
 import type { DeviceMediaBaseline } from '@/lib/device-media-baseline';
-import { getDeviceMediaItemSourceIdentity, type DeviceMediaItem } from '@/lib/device-media-library';
+import {
+  getDeviceMediaItemSourceIdentity,
+  type DeviceMediaItem,
+  type DeviceMediaItemHashResult,
+} from '@/lib/device-media-library';
 import {
   isDeviceMediaVideo,
   transferDeviceMediaItem,
@@ -21,7 +26,11 @@ import {
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { createId } from '@/utils/common';
 import { tApiErr } from '@/i18n/translate';
-import { cacheVerifiedDeviceMediaItems, getDeviceMediaStatusVersion } from '@/utils/device-media-status-cache';
+import {
+  cacheVerifiedDeviceMediaItems,
+  getDeviceMediaStatusVersion,
+  reconcileUnconfirmedUploads,
+} from '@/utils/device-media-status-cache';
 import {
   canRunDeviceMediaUpload,
   cancelDeviceMediaUploadItem,
@@ -38,6 +47,8 @@ export type DeviceMediaUploadTarget = {
 };
 
 export type DeviceMediaAutomaticUploadOptions = {
+  accountId: string;
+  prepared: ReadonlyMap<string, DeviceMediaItemHashResult>;
   runId: string;
   mappingId: string;
   profileRevision: number;
@@ -45,7 +56,10 @@ export type DeviceMediaAutomaticUploadOptions = {
   placedVersions?: ReadonlyMap<string, string>;
 };
 
-type DeviceMediaAutomaticUploadBinding = Omit<DeviceMediaAutomaticUploadOptions, 'placedVersions'> & {
+type DeviceMediaAutomaticUploadBinding = Omit<
+  DeviceMediaAutomaticUploadOptions,
+  'placedVersions' | 'prepared' | 'accountId'
+> & {
   placedVersion?: string;
   requestPlacement?: boolean;
 };
@@ -88,7 +102,7 @@ export type DeviceMediaUploadItem = {
 
 type DeviceMediaUploadContextType = {
   items: DeviceMediaUploadItem[];
-  verifiedUploadsEpoch: number;
+  refreshGallery: ReturnType<typeof createDeviceMediaRefresh>['schedule'];
   restored: boolean;
   collision: DeviceMediaUploadCollision | null;
   hasActiveUploads: boolean;
@@ -105,7 +119,6 @@ type DeviceMediaUploadContextType = {
   cancelMapping: (mappingId: string) => void;
   cancelAutomatic: () => void;
   resumeRun: (runId: string, baseline?: DeviceMediaBaseline) => void;
-  refreshDeviceMediaStatuses: () => void;
   setAutomaticEligibility: (callback: ((item: DeviceMediaUploadItem) => Promise<boolean>) | null) => void;
   retryItem: (id: string) => void;
   resolveCollision: (id: string, action: UploadConflict | 'cancel') => void;
@@ -121,7 +134,17 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   const { servers } = useServerContext();
   const queryClient = useQueryClient();
   const [items, setItems] = useState<DeviceMediaUploadItem[]>([]);
-  const [verifiedUploadsEpoch, setVerifiedUploadsEpoch] = useState(0);
+  const serversRef = useRef(servers);
+  serversRef.current = servers;
+  const refresh = useMemo(
+    () =>
+      createDeviceMediaRefresh(
+        queryClient,
+        (id) => serversRef.current.find((server) => server.id === id)?.client.account?.id
+      ),
+    [queryClient]
+  );
+  useEffect(() => refresh.clear, [refresh]);
   const [collision, setCollision] = useState<DeviceMediaUploadCollision | null>(null);
   const [restored, setRestored] = useState(false);
   const itemsRef = useRef(items);
@@ -129,6 +152,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   const processing = useRef<Promise<void> | null>(null);
   const drainRef = useRef<() => Promise<void>>(async () => {});
   const controllers = useRef(new Map<string, AbortController>());
+  const prepared = useRef(new Map<string, DeviceMediaItemHashResult>());
   const collisionResolvers = useRef(new Map<string, (action: UploadConflict | 'cancel') => void>());
   const batchWaiters = useRef(
     new Map<
@@ -218,15 +242,16 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         placementMappingIds: item.automatic && transfer.placement === 'placed' ? [item.automatic.mappingId] : [],
       },
     ]);
-    setVerifiedUploadsEpoch((epoch) => epoch + 1);
-    void queryClient.invalidateQueries({ queryKey: ['gallery'] });
-    void queryClient.invalidateQueries({ queryKey: ['albums'] });
+    publishDeviceMediaStatuses(item, [transfer.hashed.item.platformAssetId]);
+    refresh.schedule(item);
   };
 
   const uploadItem = async (id: string) => {
     let item = itemsRef.current.find((candidate) => candidate.id === id);
     if (!item || !canRunDeviceMediaUpload(item.status)) return;
     const queuedItem = item;
+    const hashed = prepared.current.get(id);
+    prepared.current.delete(id);
     const server = servers.find((candidate) => candidate.id === queuedItem.serverId);
     if (
       !server ||
@@ -249,6 +274,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
             : undefined,
         client: server.client,
         item: item.deviceItem,
+        hashed,
         clientUploadId: item.clientUploadId,
         installationId,
         albumId: item.automatic?.requestPlacement === false ? undefined : item.albumId,
@@ -432,7 +458,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     }
     const server = servers.find((candidate) => candidate.id === target.serverId);
     const accountId = server?.client.account?.id;
-    if (!server || !accountId) {
+    if (!server || !accountId || (automatic && automatic.accountId !== accountId)) {
       if (!automatic) toast.error(t('errors.deviceMediaUploadTarget'));
       return null;
     }
@@ -505,6 +531,10 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       ];
     });
     if (!next.length) return null;
+    for (const entry of next) {
+      const hash = automatic?.prepared.get(entry.deviceItem.id);
+      if (hash?.complete) prepared.current.set(entry.id, hash);
+    }
     updateItems((current) => [
       ...(current.some((item) => !isDeviceMediaUploadTerminal(item.status)) ? current : []),
       ...next,
@@ -525,6 +555,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   };
 
   const cancelItem = (id: string) => {
+    prepared.current.delete(id);
     const item = itemsRef.current.find((candidate) => candidate.id === id);
     if (!item || isDeviceMediaUploadTerminal(item.status)) return;
     controllers.current.get(id)?.abort();
@@ -629,6 +660,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         const server = servers.find((candidate) => candidate.id === item.serverId);
         const bound = server?.client.status === ClientStatus.LOGGED_IN && server.client.account?.id === item.accountId;
         if (!isDeviceMediaUploadTerminal(item.status) && item.status !== 'failed' && !bound) {
+          prepared.current.delete(item.id);
           controllers.current.get(item.id)?.abort();
           return { ...item, status: 'suspended' as const, error: t('errors.deviceMediaUploadSuspended') };
         }
@@ -660,13 +692,17 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         return;
       }
       const completion = queueWrite.current
-        .then((persisted) => {
+        .then(async (persisted) => {
           if (!persisted) throw new Error(t('errors.deviceMediaUploadPersist'));
+          const uncertain = batch.filter((entry) => entry.status !== 'uploaded').map((entry) => entry.deviceItem);
+          if (uncertain.length) {
+            const ids = await reconcileUnconfirmedUploads(batch[0], uncertain);
+            publishDeviceMediaStatuses(batch[0], ids);
+          }
           return batch;
         })
         .finally(() => {
-          void queryClient.invalidateQueries({ queryKey: ['gallery'] });
-          void queryClient.invalidateQueries({ queryKey: ['albums'] });
+          refresh.schedule(batch[0]);
         });
       settledBatches.current.set(batchId, completion);
       const waiters = batchWaiters.current.get(batchId);
@@ -690,7 +726,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         toast.success(t('deviceMedia.upload.toasts.summary', { uploaded, skipped, failed, canceled }));
       }
     });
-  }, [items, queryClient, t]);
+  }, [items, refresh, t]);
 
   useEffect(
     () => () => {
@@ -709,7 +745,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     <DeviceMediaUploadContext.Provider
       value={{
         items,
-        verifiedUploadsEpoch,
+        refreshGallery: refresh.schedule,
         restored,
         collision,
         hasActiveUploads,
@@ -722,7 +758,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         cancelMapping,
         cancelAutomatic,
         resumeRun,
-        refreshDeviceMediaStatuses: () => setVerifiedUploadsEpoch((epoch) => epoch + 1),
         setAutomaticEligibility,
         retryItem,
         resolveCollision,

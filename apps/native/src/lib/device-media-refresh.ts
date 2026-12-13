@@ -1,0 +1,49 @@
+import type { QueryClient } from '@tanstack/react-query';
+
+type Target = { serverId: string; accountId: string };
+type Listener = (target: Target, assetIds: string[]) => void;
+const listeners = new Set<Listener>();
+
+export function subscribeDeviceMediaStatuses(target: Target, reload: (assetIds: string[]) => void) {
+  const listener: Listener = (change, ids) => {
+    if (target.serverId === change.serverId && target.accountId === change.accountId) reload(ids);
+  };
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
+}
+
+// Only signal durable writes. Subscribers read the winning version from SQLite.
+export const publishDeviceMediaStatuses: Listener = (target, assetIds) => {
+  if (!assetIds.length) return;
+  for (const listener of listeners) listener(target, assetIds);
+};
+
+// A fixed window bounds refetches during a long run without starving the final update.
+export function createDeviceMediaRefresh(
+  client: QueryClient,
+  currentAccount: (serverId: string) => string | undefined
+) {
+  const pending = new Map<string, ReturnType<typeof setTimeout>>();
+  function schedule({ serverId, accountId }: Target) {
+    const key = JSON.stringify([serverId, accountId]);
+    if (pending.has(key)) return;
+    pending.set(
+      key,
+      setTimeout(() => {
+        pending.delete(key);
+        if (currentAccount(serverId) !== accountId) return;
+        void client.invalidateQueries({ queryKey: ['gallery', serverId, accountId] });
+        for (const resource of ['albums', 'album-search']) {
+          void client.invalidateQueries({ queryKey: [resource, serverId] });
+        }
+      }, 1500)
+    );
+  }
+  function clear() {
+    for (const timer of pending.values()) clearTimeout(timer);
+    pending.clear();
+  }
+  return { schedule, clear };
+}

@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -19,7 +20,13 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
-import { getGalleryRowWindow, getVisibleDeviceIds, type GalleryGroupLayout } from '@/utils/gallery-window';
+import {
+  getAnchoredGalleryOffset,
+  getGalleryRowWindow,
+  getVisibleDeviceIds,
+  type GalleryGroupLayout,
+  type GalleryLayout,
+} from '@/utils/gallery-window';
 import { getDeviceMediaGalleryStatusTone, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 
 const IMAGE_RADIUS = theme.radius[100];
@@ -163,6 +170,7 @@ export type GalleryPhotoItem = HydratedGalleryBase & {
   thumbnailPath: string;
   deviceStatus?: DeviceMediaGalleryBadgeStatus;
   deviceId?: string;
+  deviceUri?: string | null;
 };
 
 export type GalleryDevicePhotoItem = {
@@ -308,11 +316,16 @@ const GalleryTile = memo(function GalleryTile({
 }) {
   const isDevicePhoto = item.type === 'device-photo';
   const isSelectable = !Platform.isTV;
-  const imageUri = isDevicePhoto
-    ? item.localUri
-    : item.thumbnailPath && item.displayable !== false
-      ? `${item.baseUrl}${item.thumbnailPath}`
-      : null;
+  const [failedLocalUri, setFailedLocalUri] = useState<string | null>(null);
+  const localUri = isDevicePhoto ? item.localUri : item.type === 'photo' ? item.deviceUri : null;
+  const deviceUri = localUri === failedLocalUri ? null : localUri;
+  const imageUri =
+    deviceUri ??
+    (isDevicePhoto
+      ? null
+      : item.thumbnailPath && item.displayable !== false
+        ? `${item.baseUrl}${item.thumbnailPath}`
+        : null);
   const supportsHoverSelection = useSupportsHoverSelection();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -356,7 +369,7 @@ const GalleryTile = memo(function GalleryTile({
   const tileRef = useRef<View>(null);
   const itemRef = useRef(item);
   const suppressPressRef = useRef(false);
-  const authorization = item.type === 'device-photo' ? undefined : item.headers?.Authorization;
+  const authorization = deviceUri || item.type === 'device-photo' ? undefined : item.headers?.Authorization;
   const imageSource = useMemo(
     () =>
       imageUri
@@ -391,6 +404,13 @@ const GalleryTile = memo(function GalleryTile({
       () => onUnregisterTile(itemKey)
     );
   }, [itemKey, onRegisterTile, onUnregisterTile, rootRef]);
+
+  // A pair keeps its mounted image and may change selection identity without a layout event.
+  const previousKey = useRef(itemKey);
+  useEffect(() => {
+    if (previousKey.current !== itemKey) measureTile();
+    previousKey.current = itemKey;
+  }, [itemKey, measureTile]);
 
   const selectionGesture = useMemo(
     () =>
@@ -486,12 +506,12 @@ const GalleryTile = memo(function GalleryTile({
           {imageSource && !imageFailed ? (
             <Image
               source={imageSource}
-              onError={() => setImageFailed(true)}
+              onError={() => (deviceUri ? setFailedLocalUri(deviceUri) : setImageFailed(true))}
               onLoad={() => setImageLoaded(true)}
-              cachePolicy={isDevicePhoto ? 'memory' : 'memory-disk'}
+              cachePolicy={deviceUri ? 'memory' : 'memory-disk'}
               allowDownscaling
-              enforceEarlyResizing={isDevicePhoto}
-              recyclingKey={item.id}
+              enforceEarlyResizing={Boolean(deviceUri)}
+              recyclingKey={item.type === 'photo' ? (item.deviceId ?? item.id) : item.id}
               contentFit="cover"
               transition={0}
               style={{ width: '100%', height: '100%' }}
@@ -648,6 +668,19 @@ export const GalleryGrid = memo(function GalleryGrid({
   const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
   const windowed = virtualize && !isSelectionMode && Platform.OS !== 'web' && !Platform.isTV;
   const viewportStep = (groupLayouts[galleryGroups[0]?.key ?? '']?.width ?? 0) / columnCount || 1;
+  const previousLayout = useRef<GalleryLayout | null>(null);
+  useLayoutEffect(() => {
+    const before = previousLayout.current;
+    const after = { groups: galleryGroups, layouts: groupLayouts, columns: columnCount, origin: originY };
+    previousLayout.current = virtualize ? after : null;
+    if (!before || !virtualize) return;
+    const metrics = scrollMetricsRef.current;
+    const offset = getAnchoredGalleryOffset(before, after, metrics.offsetY);
+    if (Math.abs(offset - metrics.offsetY) < 0.5) return;
+    metrics.offsetY = offset;
+    setViewport({ ...metrics });
+    onScrollToOffset(offset);
+  }, [columnCount, galleryGroups, groupLayouts, onScrollToOffset, originY, scrollMetricsRef, virtualize]);
 
   const reportVisible = useCallback(() => {
     onVisibleDeviceIds(
@@ -1043,7 +1076,7 @@ export const GalleryGrid = memo(function GalleryGrid({
                 const itemKey = `${item.serverId}:${item.id}`;
                 return (
                   <GalleryTile
-                    key={itemKey}
+                    key={item.type === 'photo' && item.deviceId ? `device:${item.deviceId}` : itemKey}
                     item={item}
                     itemKey={itemKey}
                     columnCount={columnCount}

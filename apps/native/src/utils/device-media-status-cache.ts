@@ -6,6 +6,7 @@ import {
   type DeviceMediaItem,
 } from '../lib/device-media-library';
 import {
+  invalidateUnconfirmedUploads,
   readDeviceMediaStatuses,
   writeDeviceMediaStatuses,
   type DeviceMediaStatusRow,
@@ -23,6 +24,14 @@ export const getDeviceMediaStatusVersion = (item: DeviceMediaItem) => {
 };
 
 export const DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
+
+export async function reconcileUnconfirmedUploads(
+  target: { serverId: string; accountId: string },
+  items: DeviceMediaItem[]
+) {
+  const versions = items.map((item) => ({ assetId: item.platformAssetId, version: getDeviceMediaStatusVersion(item) }));
+  return invalidateUnconfirmedUploads(target.serverId, target.accountId, versions);
+}
 
 export const deviceMediaObservation = (installationId: string, item: DeviceMediaItem) =>
   JSON.stringify([installationId, getDeviceMediaSourceId(item), item.platformAssetId]);

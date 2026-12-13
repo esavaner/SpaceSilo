@@ -15,6 +15,16 @@ export type GalleryFeedSource<T extends DatedGalleryItem> = {
 
 export const compareGalleryItems = compareNewest;
 
+// A selection or open viewer can predate the match. Both keys must reach the same photo.
+export function indexGalleryPhotos(photos: { id: string; serverId: string; deviceId?: string }[]) {
+  const index = new Map<string, number>();
+  photos.forEach((photo, position) => {
+    index.set(`${photo.serverId}:${photo.id}`, position);
+    if (photo.deviceId) index.set(`device:${photo.deviceId}`, position);
+  });
+  return index;
+}
+
 export const mergeGalleryFeedSources = <T extends DatedGalleryItem & { serverId: string }>(
   sources: Array<GalleryFeedSource<T>>
 ) => {
@@ -77,3 +87,35 @@ export const matchDeviceMediaToServerGallery = <T extends { id: string; serverId
 
   return { deviceByServerKey, duplicateDeviceIds };
 };
+
+// Keep the device slot, date and thumbnail when the server sorts its copy elsewhere.
+// Only collapse rows inside the current pagination watermark.
+export function mergeGalleryPairs<T extends DatedGalleryItem & { serverId: string; type: string }>(
+  items: T[],
+  serverId: string,
+  statuses: Record<string, string>,
+  mediaIds: Record<string, string | undefined>,
+  merge: (server: T, device: T) => T
+) {
+  const devices = items.filter((item) => item.type === 'device-photo');
+  if (!devices.length) return items;
+  const photos = items.filter((item) => item.type === 'photo');
+  const { deviceByServerKey, duplicateDeviceIds } = matchDeviceMediaToServerGallery(
+    photos,
+    devices,
+    serverId,
+    statuses,
+    mediaIds
+  );
+  const byDevice = new Map<string, T>();
+  for (const photo of photos) {
+    const id = deviceByServerKey.get(`${photo.serverId}:${photo.id}`);
+    if (id) byDevice.set(id, photo);
+  }
+  return items.flatMap((item) => {
+    if (item.type === 'photo' && deviceByServerKey.has(`${item.serverId}:${item.id}`)) return [];
+    if (item.type !== 'device-photo' || !duplicateDeviceIds.has(item.id)) return [item];
+    const server = byDevice.get(item.id);
+    return server ? [merge(server, item)] : [];
+  });
+}

@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { type FindGalleryImagesRequest, type GalleryImageResponse } from '@repo/shared/common';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type ServerQueryError } from './useServerQueries';
@@ -23,22 +23,27 @@ export { compareGalleryItems };
 /**
  * Merges per-server gallery pages into one chronological feed.
  *
- * Every server is paged independently with fixed-size pages keyed `['gallery', serverId, request, page]`.
+ * Every server is paged independently with fixed-size pages keyed `['gallery', serverId, accountId, request, page]`.
  * Items are only shown up to the "watermark": the oldest loaded item of each server that still has more
  * pages. Anything older could still be preceded by an unloaded item from that server, so it waits.
  * A failed server is dropped from the watermark so it never blocks the others.
  */
 export const useGalleryFeed = ({
   enabled = true,
+  preserveWindow = false,
   servers,
   getRequest,
 }: {
   enabled?: boolean;
+  preserveWindow?: boolean;
   servers: ServerConnectionWithClient[];
   getRequest: (server: ServerConnectionWithClient) => GalleryFeedRequest;
 }) => {
   const requests = servers.map((server) => ({ server, request: getRequest(server) }));
-  const feedKey = JSON.stringify(requests.map(({ server, request }) => [server.id, request]));
+  const feedKey = JSON.stringify(
+    requests.map(({ server, request }) => [server.id, server.client.account?.id, request])
+  );
+  const settled = useRef<{ feedKey: string; items: GalleryFeedItem[] } | null>(null);
   const [storedState, setState] = useState<FeedState>({ feedKey, pageCounts: {}, targetCount: GALLERY_PAGE_SIZE });
   const state =
     storedState.feedKey === feedKey ? storedState : { feedKey, pageCounts: {}, targetCount: GALLERY_PAGE_SIZE };
@@ -49,7 +54,7 @@ export const useGalleryFeed = ({
   );
   const results = useQueries({
     queries: entries.map(({ server, request, page }) => ({
-      queryKey: ['gallery', server.id, request, page],
+      queryKey: ['gallery', server.id, server.client.account?.id, request, page],
       queryFn: () =>
         server.client.gallery.findAll({ ...request, skip: page * GALLERY_PAGE_SIZE, take: GALLERY_PAGE_SIZE }),
       enabled,
@@ -108,7 +113,19 @@ export const useGalleryFeed = ({
 
   const hasMore = blockers.length > 0;
   const isFetching = feeds.some((feed) => feed.isFetching);
-  const needsMore = hasMore && items.length < state.targetCount;
+  // Offset pages can finish out of order. Publish a coherent replacement after inserts
+  // have pushed the previous window's last requested row into the next page.
+  const previous =
+    preserveWindow && settled.current?.feedKey === feedKey && !feeds.some((feed) => feed.isError)
+      ? settled.current.items
+      : undefined;
+  const boundary = previous?.[Math.min(state.targetCount, previous.length) - 1];
+  const shifted = Boolean(boundary && watermark && compareGalleryItems(watermark, boundary) < 0);
+  const needsMore = hasMore && (items.length < state.targetCount || shifted);
+  const holding = enabled && previous?.length && (isFetching || shifted);
+  useEffect(() => {
+    if (!holding) settled.current = preserveWindow ? { feedKey, items } : null;
+  }, [feedKey, holding, items, preserveWindow]);
   const nextServerId =
     enabled && needsMore && !isFetching && !isBlockedByPending
       ? blockers.find((feed) => feed.items[feed.items.length - 1] === watermark)?.server.id
@@ -135,7 +152,7 @@ export const useGalleryFeed = ({
   );
 
   return {
-    items,
+    items: holding ? previous : items,
     errors,
     hasMore,
     isPending: items.length === 0 && feeds.some((feed) => feed.isPending),
