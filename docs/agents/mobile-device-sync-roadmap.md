@@ -15,44 +15,44 @@ Work on one issue per session. The “Needs” column lists open prerequisites a
 
 ### Phase 1 — Fast, reliable Gallery status
 
-| # | Issue | Needs | Outcome | Source entry points |
-| --- | --- | --- | --- | --- |
-| 1 | [SPA-130](https://linear.app/space-silo/issue/SPA-130) | — | Capture a lightweight baseline before changing behavior. | `hooks/useDeviceMediaGallery.ts`, `lib/device-media-sync-runner.ts`, `core/device-media-upload.service.ts` |
-| 2 | [SPA-127](https://linear.app/space-silo/issue/SPA-127) | — | Isolate server candidates. Compare single and batched answers. | `core/device-media.service.ts`, `apps/core/test/device-media.integration.test.ts` |
-| 3 | [SPA-128](https://linear.app/space-silo/issue/SPA-128) | — | Protect scoped cache entries and complete component versions. | `lib/device-media-store.ts`, `lib/device-media-sync-runner.ts`, `utils/device-media-status-cache.ts` |
-| 4 | [SPA-123](https://linear.app/space-silo/issue/SPA-123) | 130 | Stream native hashes off the JS thread. | `lib/device-media-library.ts`, `apps/native/modules/camera-roll/` (module example), `apps/native/test/device-media-native.test.mjs` |
-| 5 | [SPA-129](https://linear.app/space-silo/issue/SPA-129) | 127, 128 | Verify visible tiles progressively and share compatible checks. | `components/gallery/GalleryBrowser.tsx`, `components/gallery/GalleryBrowserGrid.tsx`, `utils/gallery-window.ts`, `utils/gallery-feed-merge.ts`, `hooks/useDeviceMediaGallery.ts`, `utils/device-media-status.ts` |
+| #   | Issue                                                  | Needs    | Outcome                                                         | Source entry points                                                                                                                                                                                              |
+| --- | ------------------------------------------------------ | -------- | --------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | [SPA-130](https://linear.app/space-silo/issue/SPA-130) | —        | Capture a lightweight baseline before changing behavior.        | `hooks/useDeviceMediaGallery.ts`, `lib/device-media-sync-runner.ts`, `core/device-media-upload.service.ts`                                                                                                       |
+| 2   | [SPA-127](https://linear.app/space-silo/issue/SPA-127) | —        | Isolate server candidates. Compare single and batched answers.  | `core/device-media.service.ts`, `apps/core/test/device-media.integration.test.ts`                                                                                                                                |
+| 3   | [SPA-128](https://linear.app/space-silo/issue/SPA-128) | —        | Protect scoped cache entries and complete component versions.   | `lib/device-media-store.ts`, `lib/device-media-sync-runner.ts`, `utils/device-media-status-cache.ts`                                                                                                             |
+| 4   | [SPA-123](https://linear.app/space-silo/issue/SPA-123) | 130      | Stream native hashes off the JS thread.                         | `lib/device-media-library.ts`, `apps/native/modules/camera-roll/` (module example), `apps/native/test/device-media-native.test.mjs`                                                                              |
+| 5   | [SPA-129](https://linear.app/space-silo/issue/SPA-129) | 127, 128 | Verify visible tiles progressively and share compatible checks. | `components/gallery/GalleryBrowser.tsx`, `components/gallery/GalleryBrowserGrid.tsx`, `utils/gallery-window.ts`, `utils/gallery-feed-merge.ts`, `hooks/useDeviceMediaGallery.ts`, `utils/device-media-status.ts` |
 
 **Device check after SPA-129.** Compare first-screen badges and scrolling with the baseline. Confirm the warm screen does no new hashing or status requests and that browsing works with backup off.
 
 ### Phase 2 — Faster automatic backup
 
-| # | Issue | Needs | Outcome | Source entry points |
-| --- | --- | --- | --- | --- |
-| 6 | [SPA-131](https://linear.app/space-silo/issue/SPA-131) | 128, 130 | Pass resolved hashes to transfer and coalesce UI updates. | `lib/device-media-sync-runner.ts`, `providers/DeviceMediaUploadProvider.tsx`, `providers/DeviceMediaSyncProvider.tsx` |
-| 7 | [SPA-125](https://linear.app/space-silo/issue/SPA-125) | 130 | Commit originals before generating recoverable derivatives. | `core/device-media-upload.service.ts`, `core/media.service.ts`, `apps/core/src/common/media-assets.ts`, `components/gallery/GalleryBrowserGrid.tsx` |
-| 8 | [SPA-132](https://linear.app/space-silo/issue/SPA-132) | 123, 129, 131 | Overlap automatic stages with bounded queues and resumable work. | `lib/device-media-sync-runner.ts`, `lib/device-media-upload.ts`, `api/core.client.ts`, `apps/native/test/device-media-sync-runner.test.ts` |
-| 9 | [SPA-133](https://linear.app/space-silo/issue/SPA-133) | 128, 130 | Reconcile membership once per target and honor acknowledged unlinks. | `lib/device-media-sync-runner.ts`, `utils/device-media-sync-run.ts`, `utils/device-media-status-cache.ts`, `core/album.service.ts` |
+| #   | Issue                                                  | Needs         | Outcome                                                              | Source entry points                                                                                                                                 |
+| --- | ------------------------------------------------------ | ------------- | -------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6   | [SPA-131](https://linear.app/space-silo/issue/SPA-131) | 128, 130      | Pass resolved hashes to transfer and coalesce UI updates.            | `lib/device-media-sync-runner.ts`, `providers/DeviceMediaUploadProvider.tsx`, `providers/DeviceMediaSyncProvider.tsx`                               |
+| 7   | [SPA-125](https://linear.app/space-silo/issue/SPA-125) | 130           | Commit originals before generating recoverable derivatives.          | `core/device-media-upload.service.ts`, `core/media.service.ts`, `apps/core/src/common/media-assets.ts`, `components/gallery/GalleryBrowserGrid.tsx` |
+| 8   | [SPA-132](https://linear.app/space-silo/issue/SPA-132) | 123, 129, 131 | Overlap automatic stages with bounded queues and resumable work.     | `lib/device-media-sync-runner.ts`, `lib/device-media-upload.ts`, `api/core.client.ts`, `apps/native/test/device-media-sync-runner.test.ts`          |
+| 9   | [SPA-133](https://linear.app/space-silo/issue/SPA-133) | 128, 130      | Reconcile membership once per target and honor acknowledged unlinks. | `lib/device-media-sync-runner.ts`, `utils/device-media-sync-run.ts`, `utils/device-media-status-cache.ts`, `core/album.service.ts`                  |
 
 **Device check after SPA-133.** Repeat the 100-photo backup and warm run. Check interruption, restart and remote album unlink. Measure how much time an unchanged large library spends in discovery before choosing the simplest approach for SPA-134.
 
 ### Phase 3 — Large libraries and final validation
 
-| # | Issue | Needs | Outcome | Source entry points |
-| --- | --- | --- | --- | --- |
-| 10 | [SPA-134](https://linear.app/space-silo/issue/SPA-134) | 132, 133 | Discover changes incrementally with safe fallback scans. | `lib/device-media-library.ts`, `lib/device-media-store.ts`, `lib/device-media-sync-runner.ts`, `apps/native/modules/camera-roll/ios/SpaceSiloCameraRollModule.swift` |
-| 11 | [SPA-135](https://linear.app/space-silo/issue/SPA-135) | 125, 134 | Compare matched releases and document remaining risks. | SPA-130 probes, `apps/native/test/gallery.test.ts`, `apps/native/test/device-media-sync-runner.test.ts`, `apps/core/test/device-media.integration.test.ts`, `apps/core/test/gallery.integration.test.ts` |
+| #   | Issue                                                  | Needs    | Outcome                                                  | Source entry points                                                                                                                                                                                      |
+| --- | ------------------------------------------------------ | -------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 10  | [SPA-134](https://linear.app/space-silo/issue/SPA-134) | 132, 133 | Discover changes incrementally with safe fallback scans. | `lib/device-media-library.ts`, `lib/device-media-store.ts`, `lib/device-media-sync-runner.ts`, `apps/native/modules/camera-roll/ios/SpaceSiloCameraRollModule.swift`                                     |
+| 11  | [SPA-135](https://linear.app/space-silo/issue/SPA-135) | 125, 134 | Compare matched releases and document remaining risks.   | SPA-130 probes, `apps/native/test/gallery.test.ts`, `apps/native/test/device-media-sync-runner.test.ts`, `apps/core/test/device-media.integration.test.ts`, `apps/core/test/gallery.integration.test.ts` |
 
 ## Measurements
 
 **SPA-130** saves a runnable baseline revision and replay instructions. Use existing tools and small, opt-in, privacy-safe probes. Keep the first comparison focused.
 
-| Scenario | What to record |
-| --- | --- |
+| Scenario                             | What to record                                                                                 |
+| ------------------------------------ | ---------------------------------------------------------------------------------------------- |
 | First Gallery screen with backup off | Time to first fresh badge and all visible results, scrolling stalls and zero automatic uploads |
-| Warm Gallery reopen | Time to cached badges |
-| Foreground backup of 100 local JPEGs | Time to first upload byte and completion, with server finalize time separated where available |
-| Unchanged repeat | Assets inspected, bytes hashed, status checks and upload requests |
+| Warm Gallery reopen                  | Time to cached badges                                                                          |
+| Foreground backup of 100 local JPEGs | Time to first upload byte and completion, with server finalize time separated where available  |
+| Unchanged repeat                     | Assets inspected, bytes hashed, status checks and upload requests                              |
 
 Each later issue measures its own additional metrics. If a counter was absent from SPA-130, run the same focused probe on the saved revision and the changed build. Match hardware, release configuration, fixture, network and cache state. Record sample counts and ranges for small samples. Separate physical device results from simulations and estimates. Reserve the complete Android and iOS comparison for SPA-135.
 
@@ -94,6 +94,17 @@ I will test on physical devices.
 Update Linear with results, unmeasured items and manual checks. Tick only
 verified criteria. Move completed implementation to In Review. Leave Done
 to me. Edit the roadmap only if architecture, dependencies or order change.
+
+For issues affecting backup performance, verification, hashing, transfer
+or finalization, consult apps/core/benchmark/README.md and use the existing
+local benchmark when relevant. The reusable fixture is available at
+C:\Users\Filip\Documents\sample_photos. Keep it unchanged.
+
+Compare relevant aggregate metrics against SPA-136 and subsequent
+benchmark results. Use the same workload and configuration. Run only
+the scenarios relevant to the change. Distinguish workstation benchmarks
+from physical-device measurements. Never reset the development database
+for benchmarking. Keep benchmark output compact and privacy-safe.
 
 Finish with changes, validation, manual checks, remaining risks and the next
 recommended issue. Include the phase checkpoint when applicable. Stop there.
