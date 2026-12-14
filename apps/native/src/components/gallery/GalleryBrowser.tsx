@@ -1423,6 +1423,9 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     if (!showDeviceItems || serverPaused) loadMore();
   };
 
+  // Android can throttle the last scroll sample. Use the unthrottled end
+  // events for both the tile window and the next page threshold.
+  const androidGrid = showDeviceItems && Platform.OS === 'android';
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     galleryScrollMetricsRef.current = {
@@ -1447,7 +1450,15 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   };
 
   const handleScrollContentSizeChange = (_contentWidth: number, contentHeight: number) => {
-    galleryScrollMetricsRef.current.contentHeight = contentHeight;
+    const metrics = galleryScrollMetricsRef.current;
+    metrics.contentHeight = contentHeight;
+    // Android clamps the scroll position when a merge shortens the feed.
+    // Its corresponding scroll event can fall inside the throttle interval.
+    const maxOffset = Math.max(0, contentHeight - metrics.viewportHeight);
+    if (androidGrid && metrics.offsetY > maxOffset) {
+      metrics.offsetY = maxOffset;
+      galleryGridRef.current?.updateViewport();
+    }
   };
 
   const handleScrollToOffset = (offsetY: number) => {
@@ -1647,6 +1658,8 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   return (
     <BaseLayout
       onScroll={handleScroll}
+      onScrollEndDrag={androidGrid ? handleScroll : undefined}
+      onMomentumScrollEnd={androidGrid ? handleScroll : undefined}
       onLayout={handleScrollLayout}
       onContentSizeChange={handleScrollContentSizeChange}
       scrollEventThrottle={32}

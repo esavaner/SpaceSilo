@@ -1,5 +1,5 @@
 import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
-import { Badge, Icon, outlineOffset, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Badge, Button, Icon, outlineOffset, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
 import {
   memo,
@@ -72,7 +72,7 @@ const Tile = styled.Pressable<{
   }
 `;
 
-const EmptyTile = styled.View`
+const TileCenter = styled.View`
   position: absolute;
   top: 0;
   right: 0;
@@ -80,6 +80,9 @@ const EmptyTile = styled.View`
   left: 0;
   align-items: center;
   justify-content: center;
+`;
+
+const EmptyTile = styled(TileCenter)`
   background-color: ${theme.colors.surface.stronger};
 `;
 
@@ -334,28 +337,34 @@ function useGalleryThumbnail(item: GalleryItem) {
   // An error arriving after a credential or thumbnail change only applies to
   // the request that failed. A local failure can still use a verified pair.
   const [failedThumbnail, setFailedThumbnail] = useState<typeof source>();
-  if (!source || failedThumbnail === source) {
-    if (server?.thumbnailPending) return null;
-    return (
+  const failed = source ? failedThumbnail === source : localKey && failedLocal === localKey;
+  const retry =
+    failed && Platform.OS === 'android' && !Platform.isTV && item.type !== 'album'
+      ? () => {
+          setFailedLocal(undefined);
+          setFailedThumbnail(undefined);
+        }
+      : undefined;
+  const image =
+    source && !failed ? (
+      <Image
+        key={source.cacheKey}
+        source={source}
+        onError={() => (local ? setFailedLocal(source.cacheKey) : setFailedThumbnail(source))}
+        cachePolicy={local ? 'memory' : 'memory-disk'}
+        allowDownscaling
+        enforceEarlyResizing={Boolean(local)}
+        recyclingKey={source.cacheKey}
+        contentFit="cover"
+        transition={0}
+        style={{ width: '100%', height: '100%' }}
+      />
+    ) : server?.thumbnailPending ? null : (
       <EmptyTile>
         {item.type === 'album' ? <Icon.Folder size={36} aria-hidden /> : <Icon.FileText size={36} aria-hidden />}
       </EmptyTile>
     );
-  }
-  return (
-    <Image
-      key={source.cacheKey}
-      source={source}
-      onError={() => (local ? setFailedLocal(source.cacheKey) : setFailedThumbnail(source))}
-      cachePolicy={local ? 'memory' : 'memory-disk'}
-      allowDownscaling
-      enforceEarlyResizing={Boolean(local)}
-      recyclingKey={source.cacheKey}
-      contentFit="cover"
-      transition={0}
-      style={{ width: '100%', height: '100%' }}
-    />
-  );
+  return { image, retry };
 }
 
 function GalleryTileContent({
@@ -394,7 +403,8 @@ function GalleryTileContent({
   preferred: boolean;
 }) {
   const isDevicePhoto = item.type === 'device-photo';
-  const thumbnail = useGalleryThumbnail(item);
+  const { image, retry } = useGalleryThumbnail(item);
+  const retryThumbnail = !isSelectionMode && retry;
   const isSelectable = !Platform.isTV;
   const supportsHoverSelection = useSupportsHoverSelection();
   const [focused, setFocused] = useState(false);
@@ -543,7 +553,7 @@ function GalleryTileContent({
           }}
           onPress={handlePress}
         >
-          {thumbnail}
+          {!retryThumbnail && image}
 
           {!isDevicePhoto ? (
             <ServerBadgeOverlay pointerEvents="none">
@@ -615,6 +625,14 @@ function GalleryTileContent({
             </AlbumCaption>
           ) : null}
         </Tile>
+
+        {retryThumbnail && (
+          <TileCenter pointerEvents="box-none">
+            <Button size="small" variant="secondary" onPress={retryThumbnail}>
+              {t('retry')}
+            </Button>
+          </TileCenter>
+        )}
 
         {isSelectable && (isSelected || isSelectionMode || supportsHoverSelection) ? (
           <SelectionButton

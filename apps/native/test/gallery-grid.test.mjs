@@ -42,11 +42,14 @@ async function mountGrid(os = 'android') {
   });
 
   const images = new Map();
+  const retry = vi.fn(() => null);
   const placeholders = new Set();
   const counts = { mounts: 0, loads: 0, covers: 0, badges: 0, missing: 0 };
   let measure;
+  const headings = [];
   const Container = ({ children, onLayout, pointerEvents, style }) => {
-    if (onLayout) measure = onLayout;
+    if (onLayout && style) headings.push(onLayout);
+    else if (onLayout) measure = onLayout;
     useLayoutEffect(() => {
       if (pointerEvents !== 'none' || !Array.isArray(children)) return;
       const cells = children.map(({ props }) => [style.top + props.style.top, props.style.start]);
@@ -76,7 +79,7 @@ async function mountGrid(os = 'android') {
       return null;
     };
   const Pressable = ({ children }) => children;
-  const styled = { View: () => Container, Pressable: () => Pressable };
+  const styled = Object.assign(() => () => Container, { View: () => Container, Pressable: () => Pressable });
   const gesture = new Proxy({}, { get: () => () => gesture });
   vi.doMock('styled-components/native', () => ({ default: styled, css: () => '' }));
   vi.doMock('react-native', () => ({
@@ -96,6 +99,8 @@ async function mountGrid(os = 'android') {
     },
     useThemeColors: () => ({ success: {}, text: {}, warning: {}, error: {}, surface: { medium: '#ccc' } }),
     outlineOffset: () => '',
+    Text: () => null,
+    Button: retry,
     Icon: { Cloud: counter('badges'), Smartphone: counter('badges'), FileText: counter('missing') },
   }));
   vi.doMock('@/components/ServerBadge', () => ({ ServerBadge: () => null }));
@@ -131,16 +136,22 @@ async function mountGrid(os = 'android') {
     onVisibleDeviceIds: vi.fn(),
     onScrollToOffset: vi.fn(),
   };
+  function renderGroups(galleryGroups, key) {
+    act(() => root.render(createElement(GalleryGrid, { ...props, key, galleryGroups })));
+    act(() => {
+      measure({ nativeEvent: { layout: { width: 300, y: 0 } } });
+      for (const heading of headings.splice(0)) heading({ nativeEvent: { layout: { y: 24 } } });
+    });
+  }
   return {
     images,
+    retry,
     placeholders,
     counts,
     props,
+    renderGroups,
     render(items, key) {
-      act(() =>
-        root.render(createElement(GalleryGrid, { ...props, key, galleryGroups: [{ key: 'all', label: '', items }] }))
-      );
-      act(() => measure({ nativeEvent: { layout: { width: 300, y: 0 } } }));
+      renderGroups([{ key: 'all', label: '', items }], key);
     },
     scroll(offsetY) {
       scrollMetricsRef.current.offsetY = offsetY;
@@ -148,6 +159,35 @@ async function mountGrid(os = 'android') {
     },
   };
 }
+
+it('replaces Android placeholders with warm pairs across pages and dates without a follow-up scroll', async () => {
+  const { renderGroups, scroll, images, props, counts } = await mountGrid();
+  const items = Array.from({ length: 127 }, (_, i) => pair(String(i)));
+  const page = (end) => {
+    renderGroups([
+      { key: 'today', label: 'Today', items: items.slice(0, 60) },
+      { key: 'yesterday', label: 'Yesterday', items: items.slice(60, end) },
+    ]);
+  };
+  page(80);
+  scroll(1200);
+  page(127);
+  // Two 24px headings and a 16px gap. Only the final offset arrives for each fling.
+  for (const [offset, first] of [
+    [1764, 51],
+    [3364, 99],
+    [1764, 51],
+    [124, 3],
+  ]) {
+    scroll(offset);
+    const ids = items.slice(first, first + 21).map((item) => item.deviceId);
+    expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(ids);
+    expect(ids.every((id) => images.has('content://' + id))).toBe(true);
+    expect(images.size).toBeLessThanOrEqual(45);
+    expect(counts.badges).toBe(images.size);
+  }
+  expect(props.onScrollToOffset).not.toHaveBeenCalled();
+});
 
 it('covers a fast Android fling and reversal before JS moves the warm paired image window', async () => {
   const { render, scroll, images, placeholders, counts, props } = await mountGrid();
@@ -211,7 +251,7 @@ it('reveals cached images without a JS load event on rapid reversal and warm reo
 });
 
 it('keeps the mounted local photo through verification and isolates fallback errors by source and account', async () => {
-  const { render, images, counts } = await mountGrid();
+  const { render, images, counts, retry } = await mountGrid();
   render([local('one')]);
   const original = images.get('content://one');
   render([{ ...pair('one'), thumbnailPending: true }]);
@@ -231,15 +271,21 @@ it('keeps the mounted local photo through verification and isolates fallback err
   expect(current.source.cacheKey).not.toBe(thumbnail.source.cacheKey);
   expect(current.recyclingKey).not.toBe(thumbnail.recyclingKey);
   expect(current.source.cacheKey).not.toContain('second');
+  retry.mockClear();
   act(() => current.onError());
-  expect(counts.missing).toBe(1);
+  expect(retry.mock.lastCall[0].children).toBe('retry');
+  expect(images.size).toBe(0);
   render([{ ...pair('one'), accountId: 'b', headers: { Authorization: 'renewed' } }]);
   expect(images.get('https://test/copy-one').source.headers.Authorization).toBe('renewed');
   expect(counts.missing).toBe(0);
+  retry.mockClear();
   render([local('two')]);
   act(() => images.get('content://two').onError());
-  expect(counts.missing).toBe(1);
   expect(images.size).toBe(0);
+  act(() => retry.mock.lastCall[0].onPress());
+  expect(images.has('content://two')).toBe(true);
+  render([{ ...local('missing'), deviceItem: { id: 'missing', uri: null } }]);
+  expect(counts.missing).toBe(1);
 });
 
 it('resets the recycled image and ignores a late local failure after an edit at the same URI', async () => {

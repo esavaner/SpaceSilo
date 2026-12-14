@@ -79,7 +79,8 @@ async function setupGallery() {
       t: (key, params) => (key === 'deviceMedia.checkTarget' ? `${params.server} / ${params.account}` : key),
     }),
   }));
-  vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
+  const layout = vi.fn(Container);
+  vi.doMock('@/components/base-layout', () => ({ BaseLayout: layout }));
   const grid = vi.fn(() => null);
   vi.doMock('@/components/gallery/GalleryBrowserGrid', () => ({ GalleryGrid: grid }));
   vi.doMock('@/providers/ServerProvider', () => ({
@@ -130,8 +131,41 @@ async function setupGallery() {
   vi.doMock('date-fns', () => ({ format: () => 'day' }));
   const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
   const show = (key) => act(() => root.render(createElement(GalleryBrowser, { key })));
-  return { appState, device, grid, labels, screen, server, show, startUploads };
+  return { appState, device, grid, labels, layout, screen, server, show, startUploads };
 }
+
+it('updates the Android grid and pages from the settled offset even when the last scroll event was skipped', async () => {
+  const { device, grid, layout, show, startUploads } = await setupGallery();
+  device.hasMore = true;
+  device.loadMore = vi.fn(() => {
+    device.loadingMore = true;
+  });
+  device.items = Array.from({ length: 60 }, (_, i) => ({ ...device.items[0], id: String(i), creationTime: 100 - i }));
+  show();
+  const { ref, scrollMetricsRef } = grid.mock.lastCall[0];
+  const offsets = [];
+  ref.current = { updateViewport: () => offsets.push(scrollMetricsRef.current.offsetY) };
+  const send = (name, y, height = 2700) =>
+    act(() => {
+      layout.mock.lastCall[0][name]?.({
+        nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 700 } },
+      });
+    });
+  send('onScroll', 200);
+  send('onScrollEndDrag', 400);
+  expect(device.loadMore).not.toHaveBeenCalled();
+  send('onMomentumScrollEnd', 1900);
+  expect(offsets.at(-1)).toBe(1900);
+  expect(device.loadMore).toHaveBeenCalledOnce();
+  send('onMomentumScrollEnd', 3300, 4400);
+  expect(offsets.at(-1)).toBe(3300);
+  expect(device.loadMore).toHaveBeenCalledOnce();
+  // A shorter merged feed clamps the native viewport without a further gesture.
+  act(() => layout.mock.lastCall[0].onContentSizeChange(300, 2400));
+  send('onScrollEndDrag', 300, 2400);
+  expect(offsets).toEqual([200, 400, 1900, 3300, 1700, 300]);
+  expect(startUploads).not.toHaveBeenCalled();
+});
 
 it('asks once in the foreground Gallery and never starts an upload when access is granted', async () => {
   const { appState, device, screen, show, startUploads } = await setupGallery();
