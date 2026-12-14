@@ -40,6 +40,7 @@ The [Pixel 10 checkpoint](https://linear.app/space-silo/issue/SPA-145#comment-67
 | 7     | [SPA-155](https://linear.app/space-silo/issue/SPA-155) | Keep Gallery rows visible during fast reverse scrolling on Android.       |
 | 8     | [SPA-156](https://linear.app/space-silo/issue/SPA-156) | Load Gallery photos after repeated fast forward scrolls on Android.       |
 | 9     | [SPA-157](https://linear.app/space-silo/issue/SPA-157) | Keep the visible photo in place when a later page merges after a fling.   |
+| 10    | [SPA-158](https://linear.app/space-silo/issue/SPA-158) | Keep Gallery rows visible when a later page merges after a forward fling. |
 
 #### Retest checkpoint
 

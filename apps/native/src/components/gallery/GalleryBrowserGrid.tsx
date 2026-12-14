@@ -178,20 +178,42 @@ function useAndroidPlaceholders(enabled: boolean, columns: number, size: number)
         }}
       />
     ));
-    const rows = (start: number, end: number, itemCount: number) =>
-      end > start ? (
+    const block = (top: number, height: number, first: number, end: number) =>
+      height > 0 ? (
         <View
           pointerEvents="none"
-          style={{ position: 'absolute', start: 0, top: start * size, width: '100%', height: (end - start) * size }}
+          style={{
+            position: 'absolute',
+            start: 0,
+            top,
+            width: '100%',
+            height,
+            overflow: 'hidden',
+          }}
         >
-          {cells.slice(0, Math.min(end * columns, itemCount) - start * columns)}
+          {cells.slice(first, end)}
         </View>
       ) : null;
-    return function renderPlaceholders(tiles: RowWindow, bounds: RowWindow, itemCount: number) {
+    return function renderPlaceholders(
+      tiles: RowWindow,
+      bounds: RowWindow,
+      itemCount: number,
+      previous: RowWindow | null,
+      tail: number
+    ) {
+      const rows = (start: number, end: number) =>
+        block(start * size, (end - start) * size, 0, Math.min(end * columns, itemCount) - start * columns);
+      // Complete a partial last row before filling the reserved height below it.
+      const tailTop = Math.floor(itemCount / columns) * size;
+      const tailHeight = tiles.height - tailTop + tail;
       return (
         <>
-          {rows(bounds.start, tiles.start, itemCount)}
-          {rows(tiles.end, bounds.end, itemCount)}
+          {rows(bounds.start, tiles.start)}
+          {rows(tiles.end, bounds.end)}
+          {/* A cross-day move can exceed the fling buffer before Android applies scrollTo. */}
+          {previous && rows(previous.start, Math.min(previous.end, bounds.start))}
+          {previous && rows(Math.max(previous.start, bounds.end), previous.end)}
+          {tail > 0 && block(tailTop, tailHeight, itemCount % columns, Math.ceil(tailHeight / size) * columns)}
         </>
       );
     };
@@ -250,6 +272,7 @@ export type GalleryGroup = {
 export type GalleryScrollMetrics = {
   contentHeight: number;
   offsetY: number;
+  beforeScrollY?: number;
   viewportHeight: number;
 };
 
@@ -668,6 +691,7 @@ const GalleryTile = memo(GalleryTileContent, sameGalleryTileProps);
 export const GalleryGrid = memo(function GalleryGrid({
   ref,
   virtualize = false,
+  onFillViewport,
   onVisibleDeviceIds,
   galleryGroups,
   columnCount,
@@ -684,6 +708,7 @@ export const GalleryGrid = memo(function GalleryGrid({
 }: {
   ref?: Ref<GalleryGridHandle>;
   virtualize?: boolean;
+  onFillViewport?: () => void;
   onVisibleDeviceIds: (ids: string[]) => void;
   galleryGroups: GalleryGroup[];
   columnCount: number;
@@ -736,6 +761,10 @@ export const GalleryGrid = memo(function GalleryGrid({
     const moved = Math.abs(anchoredOffset - offset) >= 0.5;
     minHeight = moved || height < before.height ? bottom : Math.min(bottom, before.minHeight);
   }
+  // Android can clamp the previous viewport to the shorter grid before applying the move.
+  const lastOffset = Math.max(0, (originY ?? 0) + Math.max(height, minHeight) - viewport.viewportHeight);
+  const nativeOffset = Math.min(scrollMetricsRef.current.beforeScrollY ?? offset, lastOffset);
+
   useLayoutEffect(() => {
     previousLayout.current = virtualize
       ? {
@@ -748,10 +777,18 @@ export const GalleryGrid = memo(function GalleryGrid({
       : null;
     const metrics = scrollMetricsRef.current;
     if (!virtualize || metrics.offsetY !== offset || Math.abs(anchoredOffset - offset) < 0.5) return;
+    // Keep the last observed position across batches until a native scroll replaces the metrics.
+    if (placeholders) metrics.beforeScrollY ??= offset;
     metrics.offsetY = anchoredOffset;
     setViewport({ ...metrics });
     onScrollToOffset(anchoredOffset);
   });
+
+  // A shorter page can leave space below the anchor without another scroll event.
+  const tail = placeholders && onFillViewport ? Math.max(0, minHeight - height) : 0;
+  useEffect(() => {
+    if (tail > 0) onFillViewport?.();
+  }, [onFillViewport, tail]);
 
   const reportVisible = useCallback(() => {
     onVisibleDeviceIds(
@@ -775,6 +812,7 @@ export const GalleryGrid = memo(function GalleryGrid({
         const next = scrollMetricsRef.current;
         setViewport((current) =>
           current.viewportHeight === next.viewportHeight &&
+          current.beforeScrollY === next.beforeScrollY &&
           Math.floor(current.offsetY / viewportStep) === Math.floor(next.offsetY / viewportStep)
             ? current
             : { ...next }
@@ -1101,16 +1139,17 @@ export const GalleryGrid = memo(function GalleryGrid({
           : undefined
       }
     >
-      {galleryGroups.map((group) => {
+      {galleryGroups.map((group, index) => {
         const layout = groupLayouts[group.key];
         const rowHeight = layout ? layout.width / columnCount : 0;
-        const rowWindow = (overscan?: number) =>
+        const extraHeight = index === galleryGroups.length - 1 ? tail : 0;
+        const rowWindow = (overscan?: number, offsetY = anchoredOffset) =>
           getGalleryRowWindow(
             group.items.length,
             columnCount,
             rowHeight,
             (originY ?? 0) + (layout?.y ?? 0) + (layout?.gridY ?? 0),
-            anchoredOffset,
+            offsetY,
             viewport.viewportHeight,
             overscan
           );
@@ -1135,9 +1174,16 @@ export const GalleryGrid = memo(function GalleryGrid({
                       )
                   : undefined
               }
-              style={window ? { height: window.height, alignContent: 'flex-start' } : undefined}
+              style={window ? { height: window.height + extraHeight, alignContent: 'flex-start' } : undefined}
             >
-              {window && placeholders?.(window, rowWindow(ANDROID_PLACEHOLDER_ROWS), group.items.length)}
+              {window &&
+                placeholders?.(
+                  window,
+                  rowWindow(ANDROID_PLACEHOLDER_ROWS),
+                  group.items.length,
+                  nativeOffset === anchoredOffset ? null : rowWindow(0, nativeOffset),
+                  extraHeight
+                )}
               {window && window.start > 0 ? <View style={{ width: '100%', height: window.start * rowHeight }} /> : null}
               {visibleItems.map((item) => {
                 const itemKey = `${item.serverId}:${item.id}`;

@@ -1466,6 +1466,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     // Its corresponding scroll event can fall inside the throttle interval.
     if (androidGrid && metrics.offsetY > maxOffset) {
       metrics.offsetY = maxOffset;
+      metrics.beforeScrollY = undefined;
       galleryGridRef.current?.updateViewport();
     }
   };
@@ -1855,6 +1856,13 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       <GalleryGrid
         ref={galleryGridRef}
         virtualize={showDeviceItems}
+        onFillViewport={
+          androidGrid && isFocused && mixedFeed.hasMore && !deviceInterrupted && (!paused || galleryLoadingMore)
+            ? () => {
+                if (windowFull) requestMore();
+              }
+            : undefined
+        }
         onVisibleDeviceIds={deviceMedia.onVisibleDeviceIds}
         galleryGroups={galleryGroups}
         columnCount={columnCount}

@@ -160,7 +160,8 @@ async function mountGrid(os = 'android') {
       renderGroups([{ key: 'all', label: '', items }], key);
     },
     scroll(offsetY) {
-      scrollMetricsRef.current.offsetY = offsetY;
+      const { contentHeight, viewportHeight } = scrollMetricsRef.current;
+      scrollMetricsRef.current = { offsetY, contentHeight, viewportHeight };
       act(() => ref.current.updateViewport());
     },
   };
@@ -210,6 +211,70 @@ it('keeps the partially visible server photo in place when a delayed page moves 
   expect(props.onScrollToOffset).toHaveBeenCalledOnce();
 });
 
+it('covers both Android viewports while a delayed page moves a verified photo across days', async () => {
+  const { renderGroups, scroll, props, images, placeholders } = await mountGrid();
+  const today = Array.from({ length: 27 }, (_, i) => pair(String(101 + i)));
+  const older = Array.from({ length: 100 }, (_, i) => String(100 - i));
+  const server = ['18', ...older.filter((id) => id !== '18')];
+  const page = (count) => {
+    const unmatched = server.filter((id) => Number(id) <= 100 - count).map((id) => remote('copy-' + id));
+    renderGroups([
+      { key: 'today', label: 'Today', items: [...today, ...unmatched] },
+      { key: 'yesterday', label: 'Yesterday', items: older.slice(0, count).map(pair) },
+    ]);
+  };
+  const cells = () => Array.from(placeholders, ([y, x]) => Math.floor(y / 100) * 3 + Math.floor(x / 100));
+  const rows = (start, count) => Array.from({ length: count * 3 }, (_, i) => start * 3 + i);
+  props.scrollMetricsRef.current.viewportHeight = 570;
+  props.onFillViewport = vi.fn();
+  page(53);
+  scroll(24 + 900 + 15);
+  expect(images.has('https://test/copy-18')).toBe(true);
+
+  // With 120 of 127 pairs restored, 7 server copies still sort ahead of the older day.
+  page(93);
+  const target = 64 + (12 + 27) * 100 + 15;
+  expect(props.onScrollToOffset).toHaveBeenCalledExactlyOnceWith(target);
+  expect(images.has('content://18')).toBe(true);
+  expect(images.has('https://test/copy-18')).toBe(false);
+  expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(older.slice(81, 93));
+  // Until Android applies the scroll, the previous viewport spans both days.
+  // Positions are relative to each day. Seven cells in today's last three rows
+  // share coordinates with yesterday's normal placeholder buffer.
+  expect(cells()).toEqual(expect.arrayContaining(rows(0, 3)));
+  for (const cell of rows(9, 3).slice(0, 7)) expect(cells().filter((index) => index === cell)).toHaveLength(2);
+  // The target has only four rows. Cover the rest until the last page arrives.
+  expect(cells()).toEqual(expect.arrayContaining(rows(31, 2)));
+  expect(props.onFillViewport).toHaveBeenCalledOnce();
+  scroll(target);
+  expect(cells()).not.toContain(0);
+  expect(cells()).toEqual(expect.arrayContaining(rows(31, 2)));
+
+  props.onFillViewport = undefined;
+  page(100);
+  expect(props.onScrollToOffset).toHaveBeenLastCalledWith(64 + (9 + 27) * 100 + 15);
+  expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(older.slice(81, 99));
+  expect(images.has('content://18')).toBe(true);
+  expect(cells()).not.toContain(31 * 3);
+});
+
+it('covers the old position until Android scrolls back to a photo that moved up', async () => {
+  const { render, scroll, props, images, placeholders } = await mountGrid();
+  const items = Array.from({ length: 127 }, (_, i) => pair(String(i)));
+  render(items);
+  scroll(3500);
+  // Seven fewer tiles clamp the native offset to 3300 before the scroll to zero.
+  const moved = [...items.slice(105), ...items.slice(0, 98)];
+  render(moved);
+  expect(props.onScrollToOffset).toHaveBeenCalledExactlyOnceWith(0);
+  expect(images.has('content://105')).toBe(true);
+  expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(moved.slice(0, 21).map((item) => item.deviceId));
+  const previous = () => [...placeholders].filter(([y]) => y >= 3300);
+  expect(previous()).toHaveLength(21);
+  scroll(0);
+  expect(previous()).toHaveLength(0);
+});
+
 it('keeps the settled row while the loaded tail shrinks and releases the space as pages fill it', async () => {
   const grid = await mountGrid();
   const { render, scroll, props } = grid;
@@ -217,16 +282,26 @@ it('keeps the settled row while the loaded tail shrinks and releases the space a
   render(items);
   scroll(2200);
   scroll(1715);
+  props.onFillViewport = vi.fn();
+  const tail = () => [...grid.placeholders].filter(([y]) => y >= 2000 && y < 2415);
   // Only the rows below the anchor collapse. No scroll command should be necessary.
   render(items.slice(0, 60));
   expect(grid.minHeight).toBe(2415);
+  expect(tail()).toHaveLength(15);
+  expect(props.onFillViewport).toHaveBeenCalledOnce();
   expect(props.onVisibleDeviceIds.mock.lastCall[0][0]).toBe('51');
-  render(items.slice(0, 69));
+  render(items.slice(0, 68));
   expect(grid.minHeight).toBe(2415);
+  expect(tail()).toHaveLength(7);
   render(items);
   expect(grid.minHeight).toBe(0);
+  expect(tail()).toHaveLength(0);
   expect(props.onVisibleDeviceIds.mock.lastCall[0][0]).toBe('51');
   expect(props.onScrollToOffset).not.toHaveBeenCalled();
+  // The actual end of the library must not look like a pending page.
+  props.onFillViewport = undefined;
+  render(items.slice(0, 60));
+  expect(tail()).toHaveLength(0);
 });
 
 it('replaces Android placeholders with warm pairs across pages and dates without a follow-up scroll', async () => {

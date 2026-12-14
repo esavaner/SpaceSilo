@@ -56,7 +56,7 @@ async function setupGallery() {
       spacing: {},
       radius: {},
       borderWeight: {},
-      colors: { text: {}, surface: {}, neutral: {} },
+      colors: { text: {}, surface: {}, neutral: {}, error: {} },
       breakpointNumbers: {},
     },
     outlineOffset: () => '',
@@ -164,6 +164,32 @@ it('updates the Android grid and pages from the settled offset even when the las
   act(() => layout.mock.lastCall[0].onContentSizeChange(300, 2400));
   send('onScrollEndDrag', 300, 2400);
   expect(offsets).toEqual([200, 400, 1900, 3300, 1700, 300]);
+  expect(startUploads).not.toHaveBeenCalled();
+});
+
+it('fills space below a merged Android row without another gesture or repeated page requests', async () => {
+  const { device, grid, show, startUploads } = await setupGallery();
+  device.hasMore = true;
+  device.items = Array.from({ length: 60 }, (_, i) => ({ ...device.items[0], id: String(i), creationTime: 100 - i }));
+  device.loadMore = vi.fn(() => {
+    device.loadingMore = true;
+  });
+  show();
+  const currentGrid = () => grid.mock.lastCall[0];
+  expect(device.loadMore).not.toHaveBeenCalled();
+  act(currentGrid().onFillViewport);
+  expect(device.loadMore).toHaveBeenCalledOnce();
+  show();
+  act(currentGrid().onFillViewport);
+  expect(device.loadMore).toHaveBeenCalledOnce();
+  device.loadingMore = false;
+  device.error = 'load';
+  show();
+  expect(currentGrid().onFillViewport).toBeUndefined();
+  device.error = undefined;
+  device.hasMore = false;
+  show();
+  expect(currentGrid().onFillViewport).toBeUndefined();
   expect(startUploads).not.toHaveBeenCalled();
 });
 
