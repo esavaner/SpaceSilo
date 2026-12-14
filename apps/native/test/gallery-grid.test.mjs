@@ -26,7 +26,7 @@ const pair = (id) => ({
   badgeStatus: 'on-server',
 });
 
-async function mountGrid() {
+async function mountGrid(os = 'android') {
   vi.resetModules();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('window', { HTMLIFrameElement: class {} });
@@ -42,10 +42,19 @@ async function mountGrid() {
   });
 
   const images = new Map();
+  const placeholders = new Set();
   const counts = { mounts: 0, loads: 0, covers: 0, badges: 0, missing: 0 };
   let measure;
-  const Container = ({ children, onLayout, pointerEvents }) => {
+  const Container = ({ children, onLayout, pointerEvents, style }) => {
     if (onLayout) measure = onLayout;
+    useLayoutEffect(() => {
+      if (pointerEvents !== 'none' || !Array.isArray(children)) return;
+      const cells = children.map(({ props }) => [style.top + props.style.top, props.style.start]);
+      for (const cell of cells) placeholders.add(cell);
+      return () => {
+        for (const cell of cells) placeholders.delete(cell);
+      };
+    }, [children, pointerEvents, style]);
     const cover = !children && pointerEvents === 'none';
     useLayoutEffect(() => {
       if (!cover) return;
@@ -72,20 +81,20 @@ async function mountGrid() {
   vi.doMock('styled-components/native', () => ({ default: styled, css: () => '' }));
   vi.doMock('react-native', () => ({
     AppState: { addEventListener: () => ({ remove() {} }) },
-    Platform: { OS: 'android' },
+    Platform: { OS: os },
     View: Container,
   }));
   vi.doMock('react-native-gesture-handler', () => ({ Gesture: gesture, GestureDetector: Container }));
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
   vi.doMock('@repo/shared/native', () => ({
     theme: {
-      radius: {},
+      radius: { 100: '4px' },
       spacing: { 400: '16px' },
       zIndex: {},
       borderWeight: {},
       colors: { surface: {}, primary: {}, neutral: {} },
     },
-    useThemeColors: () => ({ success: {}, text: {}, warning: {}, error: {} }),
+    useThemeColors: () => ({ success: {}, text: {}, warning: {}, error: {}, surface: { medium: '#ccc' } }),
     outlineOffset: () => '',
     Icon: { Cloud: counter('badges'), Smartphone: counter('badges'), FileText: counter('missing') },
   }));
@@ -124,6 +133,7 @@ async function mountGrid() {
   };
   return {
     images,
+    placeholders,
     counts,
     props,
     render(items, key) {
@@ -138,6 +148,41 @@ async function mountGrid() {
     },
   };
 }
+
+it('covers a fast Android fling and reversal before JS moves the warm paired image window', async () => {
+  const { render, scroll, images, placeholders, counts, props } = await mountGrid();
+  const items = Array.from({ length: 127 }, (_, i) => pair(String(127 - i)));
+  props.scrollMetricsRef.current.contentHeight = 4300;
+  render(items);
+  scroll(1300);
+  for (const row of [33, 13]) {
+    // The native viewport can travel 20 rows before the next React commit.
+    const visible = items.slice(row * 3, (row + 7) * 3).map((item) => item.deviceId);
+    const cells = Array.from(placeholders, ([y, x]) => Math.floor(y / 100) * 3 + Math.floor(x / 100));
+    expect(cells.every((index) => index < items.length)).toBe(true);
+    expect(cells.every((index) => !images.has('content://' + items[index].deviceId))).toBe(true);
+    for (let i = 0; i < visible.length; i++) {
+      expect(cells).toContain(row * 3 + i);
+      expect(images.has('content://' + visible[i])).toBe(false);
+    }
+    scroll(row * 100);
+    expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(visible);
+    expect(visible.every((id) => images.has('content://' + id))).toBe(true);
+    expect(images.size).toBeLessThanOrEqual(45);
+    expect(counts.badges).toBe(images.size);
+  }
+  expect(props.onScrollToOffset).not.toHaveBeenCalled();
+});
+
+it.each(['android', 'ios'])('bounds decorative rows independently of loaded photos on %s', async (os) => {
+  const { render, scroll, images, placeholders, props } = await mountGrid(os);
+  props.scrollMetricsRef.current.contentHeight = 100000;
+  render(Array.from({ length: 3000 }, (_, i) => pair(String(i))));
+  scroll(50000);
+  expect(placeholders.size).toBe(os === 'android' ? 2 * 20 * 3 : 0);
+  expect(images.size).toBe(45);
+  expect(props.onVisibleDeviceIds.mock.lastCall[0]).toHaveLength(21);
+});
 
 it('reveals cached images without a JS load event on rapid reversal and warm reopen', async () => {
   const { render, scroll, images, counts, props } = await mountGrid();

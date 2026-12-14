@@ -149,6 +149,52 @@ const Grid = styled.View`
   flex-wrap: wrap;
 `;
 
+// The recorded Android reversal spanned 20 rows. Keep four more in reserve
+// without mounting images, badges or gestures outside the normal window.
+const ANDROID_PLACEHOLDER_ROWS = 24;
+type RowWindow = ReturnType<typeof getGalleryRowWindow>;
+
+function useAndroidPlaceholders(enabled: boolean, columns: number, size: number) {
+  const backgroundColor = useThemeColors().surface.medium;
+  return useMemo(() => {
+    if (!enabled || Platform.OS !== 'android' || !size) return null;
+    const gap = parseFloat(SPACING);
+    const side = size - 2 * gap;
+    // Reuse the same cells above and below the window, including across dates.
+    const cells = Array.from({ length: ANDROID_PLACEHOLDER_ROWS * columns }, (_, index) => (
+      <View
+        key={index}
+        style={{
+          position: 'absolute',
+          start: (index % columns) * size + gap,
+          top: Math.floor(index / columns) * size + gap,
+          width: side,
+          height: side,
+          borderRadius: parseFloat(IMAGE_RADIUS),
+          backgroundColor,
+        }}
+      />
+    ));
+    const rows = (start: number, end: number, itemCount: number) =>
+      end > start ? (
+        <View
+          pointerEvents="none"
+          style={{ position: 'absolute', start: 0, top: start * size, width: '100%', height: (end - start) * size }}
+        >
+          {cells.slice(0, Math.min(end * columns, itemCount) - start * columns)}
+        </View>
+      ) : null;
+    return function renderPlaceholders(tiles: RowWindow, bounds: RowWindow, itemCount: number) {
+      return (
+        <>
+          {rows(bounds.start, tiles.start, itemCount)}
+          {rows(tiles.end, bounds.end, itemCount)}
+        </>
+      );
+    };
+  }, [backgroundColor, columns, enabled, size]);
+}
+
 type HydratedGalleryBase = GalleryImageResponse & {
   serverId: string;
   accountId?: string;
@@ -644,6 +690,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   );
   const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
   const windowed = virtualize && !isSelectionMode && Platform.OS !== 'web' && !Platform.isTV;
+  const placeholders = useAndroidPlaceholders(windowed, columnCount, width / columnCount);
   const viewportStep = width / columnCount || 1;
   const previousLayout = useRef<{
     layout: GalleryLayout;
@@ -1020,16 +1067,17 @@ export const GalleryGrid = memo(function GalleryGrid({
       {galleryGroups.map((group) => {
         const layout = groupLayouts[group.key];
         const rowHeight = layout ? layout.width / columnCount : 0;
-        const window = windowed
-          ? getGalleryRowWindow(
-              group.items.length,
-              columnCount,
-              rowHeight,
-              (originY ?? 0) + (layout?.y ?? 0) + (layout?.gridY ?? 0),
-              anchoredOffset,
-              viewport.viewportHeight
-            )
-          : null;
+        const rowWindow = (overscan?: number) =>
+          getGalleryRowWindow(
+            group.items.length,
+            columnCount,
+            rowHeight,
+            (originY ?? 0) + (layout?.y ?? 0) + (layout?.gridY ?? 0),
+            anchoredOffset,
+            viewport.viewportHeight,
+            overscan
+          );
+        const window = windowed ? rowWindow() : null;
         const visibleItems = window
           ? group.items.slice(window.start * columnCount, window.end * columnCount)
           : group.items;
@@ -1052,6 +1100,7 @@ export const GalleryGrid = memo(function GalleryGrid({
               }
               style={window ? { height: window.height, alignContent: 'flex-start' } : undefined}
             >
+              {window && placeholders?.(window, rowWindow(ANDROID_PLACEHOLDER_ROWS), group.items.length)}
               {window && window.start > 0 ? <View style={{ width: '100%', height: window.start * rowHeight }} /> : null}
               {visibleItems.map((item) => {
                 const itemKey = `${item.serverId}:${item.id}`;
