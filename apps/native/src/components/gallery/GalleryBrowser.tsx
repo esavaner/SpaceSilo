@@ -283,7 +283,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   const { width } = useWindowDimensions();
   const galleryScrollViewRef = useRef<ScrollView>(null);
   const galleryGridRef = useRef<GalleryGridHandle>(null);
-  const galleryScrollMetricsRef = useRef<GalleryScrollMetrics>({
+  const galleryScrollMetricsRef = useRef<GalleryScrollMetrics & { pendingAnchorFeed?: string }>({
     contentHeight: 0,
     offsetY: 0,
     viewportHeight: 0,
@@ -1452,9 +1452,18 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   const handleScrollContentSizeChange = (_contentWidth: number, contentHeight: number) => {
     const metrics = galleryScrollMetricsRef.current;
     metrics.contentHeight = contentHeight;
+    const maxOffset = Math.max(0, contentHeight - metrics.viewportHeight);
+    if (metrics.pendingAnchorFeed !== undefined) {
+      const current = androidGrid && metrics.pendingAnchorFeed === feedKey;
+      if (current && metrics.offsetY > maxOffset + 0.5) return;
+      metrics.pendingAnchorFeed = undefined;
+      if (current) {
+        galleryScrollViewRef.current?.scrollTo({ y: metrics.offsetY, animated: false });
+        return;
+      }
+    }
     // Android clamps the scroll position when a merge shortens the feed.
     // Its corresponding scroll event can fall inside the throttle interval.
-    const maxOffset = Math.max(0, contentHeight - metrics.viewportHeight);
     if (androidGrid && metrics.offsetY > maxOffset) {
       metrics.offsetY = maxOffset;
       galleryGridRef.current?.updateViewport();
@@ -1462,6 +1471,14 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   };
 
   const handleScrollToOffset = (offsetY: number) => {
+    // A scroll command against the previous page's bounds would be clamped.
+    // A new native scroll replaces these metrics and cancels the pending move.
+    const metrics = galleryScrollMetricsRef.current;
+    metrics.pendingAnchorFeed = undefined;
+    if (androidGrid && offsetY > metrics.contentHeight - metrics.viewportHeight + 0.5) {
+      metrics.pendingAnchorFeed = feedKey;
+      return;
+    }
     galleryScrollViewRef.current?.scrollTo({ y: offsetY, animated: false });
   };
 

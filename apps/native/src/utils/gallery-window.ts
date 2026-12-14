@@ -52,7 +52,7 @@ export function layoutGalleryGroups(
     layouts[key] = { y, gridY, width };
     y += gridY + Math.ceil(items.length / columns) * (width / columns) + gap;
   }
-  return layouts;
+  return { layouts, height: Math.max(0, y - gap) };
 }
 
 export function getGalleryAnchor(before: GalleryLayout, offset: number) {
@@ -96,7 +96,8 @@ export function getAnchoredGalleryOffset(
       return Math.max(0, nextTop + anchor.withinRow);
     }
   }
-  return offset;
+  // The old row may have disappeared entirely, e.g. after changing accounts.
+  return undefined;
 }
 
 export function getVisibleDeviceIds(

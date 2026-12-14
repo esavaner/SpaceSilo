@@ -47,9 +47,12 @@ async function mountGrid(os = 'android') {
   const counts = { mounts: 0, loads: 0, covers: 0, badges: 0, missing: 0 };
   let measure;
   const headings = [];
-  const Container = ({ children, onLayout, pointerEvents, style }) => {
-    if (onLayout && style) headings.push(onLayout);
-    else if (onLayout) measure = onLayout;
+  let minHeight;
+  const Container = ({ children, onLayout, pointerEvents, style, collapsable }) => {
+    if (collapsable === false && onLayout) {
+      measure = onLayout;
+      minHeight = style?.minHeight ?? 0;
+    } else if (onLayout && style) headings.push(onLayout);
     useLayoutEffect(() => {
       if (pointerEvents !== 'none' || !Array.isArray(children)) return;
       const cells = children.map(({ props }) => [style.top + props.style.top, props.style.start]);
@@ -144,6 +147,9 @@ async function mountGrid(os = 'android') {
     });
   }
   return {
+    get minHeight() {
+      return minHeight;
+    },
     images,
     retry,
     placeholders,
@@ -159,6 +165,69 @@ async function mountGrid(os = 'android') {
     },
   };
 }
+
+it('keeps the partially visible server photo in place when a delayed page moves it to the previous day', async () => {
+  const grid = await mountGrid();
+  const { renderGroups, scroll, props, images } = grid;
+  const { groupGalleryItems, mergeGalleryPairs } = await import('../src/utils/gallery-feed-merge');
+  const today = new Date(2026, 11, 14);
+  const yesterday = new Date(2026, 11, 13);
+  const ids = Array.from({ length: 100 }, (_, i) => String(i + 1));
+  const server = ids.map((id) => ({ ...remote('copy-' + id), createdAt: today }));
+  const recent = Array.from({ length: 27 }, (_, i) => ({ ...pair(String(101 + i)), createdAt: today }));
+  const groups = (items) => groupGalleryItems(items, (date) => ({ key: String(date.getDate()), label: 'Day' }));
+  props.scrollMetricsRef.current.contentHeight = 4324;
+  renderGroups(groups([...recent, ...server]));
+  // The final momentum sample leaves photo 16 partially visible above 19, 20, 21.
+  scroll(24 + 14 * 100 + 15);
+  expect(images.has('https://test/copy-16')).toBe(true);
+
+  const devices = ids.toReversed().map((id) => ({ ...local(id), createdAt: yesterday }));
+  const merged = mergeGalleryPairs(
+    [...recent, ...server, ...devices],
+    'server',
+    Object.fromEntries(ids.map((id) => [id, 'on-server'])),
+    Object.fromEntries(ids.map((id) => [id, 'copy-' + id])),
+    (photo, device) => ({ ...photo, ...pair(device.id), createdAt: device.createdAt })
+  );
+  const page = groups(merged);
+  expect(page.map((day) => day.items.length)).toEqual([27, 100]);
+  renderGroups(page);
+  // Two headings, a gap and 37 rows before photo 16. Only six rows remain.
+  const target = 64 + 37 * 100 + 15;
+  expect(props.onScrollToOffset).toHaveBeenCalledExactlyOnceWith(target);
+  const maxOffset = () => Math.max(4364, grid.minHeight) - 700;
+  expect(Math.min(target, maxOffset())).toBe(target);
+  expect(props.onVisibleDeviceIds.mock.lastCall[0].slice(0, 3)).toEqual(['16', '15', '14']);
+  expect(images.has('content://16')).toBe(true);
+  expect(images.has('https://test/copy-16')).toBe(false);
+  // A native echo or badge render must not drop the extra space or keep growing it.
+  scroll(target);
+  renderGroups([...page]);
+  expect(maxOffset()).toBe(target);
+  scroll(target - 300);
+  expect(maxOffset()).toBe(3664);
+  expect(props.onScrollToOffset).toHaveBeenCalledOnce();
+});
+
+it('keeps the settled row while the loaded tail shrinks and releases the space as pages fill it', async () => {
+  const grid = await mountGrid();
+  const { render, scroll, props } = grid;
+  const items = Array.from({ length: 90 }, (_, i) => pair(String(i)));
+  render(items);
+  scroll(2200);
+  scroll(1715);
+  // Only the rows below the anchor collapse. No scroll command should be necessary.
+  render(items.slice(0, 60));
+  expect(grid.minHeight).toBe(2415);
+  expect(props.onVisibleDeviceIds.mock.lastCall[0][0]).toBe('51');
+  render(items.slice(0, 69));
+  expect(grid.minHeight).toBe(2415);
+  render(items);
+  expect(grid.minHeight).toBe(0);
+  expect(props.onVisibleDeviceIds.mock.lastCall[0][0]).toBe('51');
+  expect(props.onScrollToOffset).not.toHaveBeenCalled();
+});
 
 it('replaces Android placeholders with warm pairs across pages and dates without a follow-up scroll', async () => {
   const { renderGroups, scroll, images, props, counts } = await mountGrid();

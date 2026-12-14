@@ -702,7 +702,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   const [originY, setOriginY] = useState<number | null>(null);
   const [width, setWidth] = useState(0);
   const [headings, setHeadings] = useState<Record<string, number>>({});
-  const groupLayouts = useMemo(
+  const { layouts: groupLayouts, height } = useMemo(
     () => layoutGalleryGroups(galleryGroups, width, columnCount, headings, parseFloat(theme.spacing[400])),
     [galleryGroups, width, columnCount, headings]
   );
@@ -713,6 +713,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   const previousLayout = useRef<{
     layout: GalleryLayout;
     offset: number;
+    height: number;
+    minHeight: number;
     anchor: ReturnType<typeof getGalleryAnchor>;
   } | null>(null);
   const before = virtualize ? previousLayout.current : null;
@@ -723,10 +725,26 @@ export const GalleryGrid = memo(function GalleryGrid({
     before && (Math.abs(before.offset - offset) < 0.5 ? before.anchor : getGalleryAnchor(before.layout, offset));
   // Ordinary scroll events move the window without changing the layout.
   const reflow = before && (before.layout.layouts !== groupLayouts || before.layout.origin !== originY);
-  const anchoredOffset = reflow && anchor ? getAnchoredGalleryOffset(before.layout, after, offset, anchor) : offset;
+  const restored = reflow && anchor ? getAnchoredGalleryOffset(before.layout, after, offset, anchor) : undefined;
+  const anchoredOffset = restored ?? offset;
+  // A match can move to the last few rows of an older day. Make the target
+  // reachable in this commit, before native scrolling clamps it to a different row.
+  const bottom = anchoredOffset + viewport.viewportHeight - (originY ?? 0);
+  let minHeight = 0;
+  if (windowed && before && bottom > height && (!reflow || restored !== undefined)) {
+    // Scrolling can release space, but only a layout change can add it.
+    const moved = Math.abs(anchoredOffset - offset) >= 0.5;
+    minHeight = moved || height < before.height ? bottom : Math.min(bottom, before.minHeight);
+  }
   useLayoutEffect(() => {
     previousLayout.current = virtualize
-      ? { layout: after, offset: anchoredOffset, anchor: anchor ?? getGalleryAnchor(after, anchoredOffset) }
+      ? {
+          layout: after,
+          offset: anchoredOffset,
+          height,
+          minHeight,
+          anchor: anchor ?? getGalleryAnchor(after, anchoredOffset),
+        }
       : null;
     const metrics = scrollMetricsRef.current;
     if (!virtualize || metrics.offsetY !== offset || Math.abs(anchoredOffset - offset) < 0.5) return;
@@ -1073,6 +1091,7 @@ export const GalleryGrid = memo(function GalleryGrid({
     <Groups
       ref={groupsRef}
       collapsable={false}
+      style={minHeight ? { minHeight } : undefined}
       onLayout={
         virtualize
           ? ({ nativeEvent: { layout } }) => {

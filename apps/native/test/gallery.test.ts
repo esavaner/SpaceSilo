@@ -1,5 +1,5 @@
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
-import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { assert, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   createDeviceMediaRefresh,
   publishDeviceMediaStatuses,
@@ -250,7 +250,7 @@ describe('native gallery row window', () => {
       groups,
       columns,
       origin: 50,
-      layouts: layoutGalleryGroups(groups, 300, columns, { today: 24, yesterday: 20 }, 16),
+      layouts: layoutGalleryGroups(groups, 300, columns, { today: 24, yesterday: 20 }, 16).layouts,
     });
     const today = day('today', [remote('A'), remote('B'), remote('C'), remote('D')]);
     const yesterday = day('yesterday', [
@@ -278,6 +278,7 @@ describe('native gallery row window', () => {
     expect(merged.map((photo) => photo.id)).toEqual(['C', 'D', 'stay', 'F', 'A', 'B', 'E', 'f', 'd']);
     const first = layout([day('today', merged.slice(0, 2)), day('yesterday', merged.slice(2))]);
     const next = getAnchoredGalleryOffset(before, first, offset, anchor);
+    assert.isDefined(next);
     expect(next).toBe(offset - 200);
     // Upload refresh inserts a new date and a tile before the anchor, pushing it across a row boundary.
     const refreshed = layout([
@@ -286,6 +287,7 @@ describe('native gallery row window', () => {
       day('yesterday', [remote('insert'), ...first.groups[1].items]),
     ]);
     const adjusted = getAnchoredGalleryOffset(first, refreshed, next, anchor);
+    assert.isDefined(adjusted);
     expect(adjusted).toBe(next + 140 + 100);
     expect(
       getVisibleDeviceIds(refreshed.groups, refreshed.layouts, 3, 50, { offsetY: adjusted, viewportHeight: 60 })
@@ -312,6 +314,7 @@ describe('native gallery row window', () => {
     expect(getAnchoredGalleryOffset(merged, layout([rows[1], rows[2], pair], 80), 185)).toBe(165);
     expect(getAnchoredGalleryOffset(before, layout([...rows.slice(4), ...before.groups[0].items]), 285)).toBe(485);
     expect(getAnchoredGalleryOffset(before, merged, 0)).toBe(0);
+    expect(getAnchoredGalleryOffset(before, layout([rows[9]]), 285)).toBeUndefined();
     expect(getAnchoredGalleryOffset(layout(rows), layout([rows[1], rows[2], rows[3], pair]), 180)).toBe(280);
   });
   const items = Array.from({ length: 100 }, (_, index) => ({ type: 'device-photo', id: String(index) }));

@@ -96,7 +96,7 @@ async function setupGallery() {
   vi.doMock('@/hooks/useAlbumSearch', () => ({ useAlbumSearch: () => ({ results: [] }) }));
   vi.doMock('@/hooks/useGalleryFeed', () => ({
     GALLERY_PAGE_SIZE: 60,
-    useGalleryFeed: () => ({ items: [photo], errors: [] }),
+    useGalleryFeed: () => ({ feedKey: server.client.account.id, items: [photo], errors: [] }),
   }));
   vi.doMock('@/hooks/useDeviceMediaGallery', () => ({ useDeviceMediaGallery: () => device }));
   vi.doMock('@/hooks/useGroupList', () => ({
@@ -164,6 +164,42 @@ it('updates the Android grid and pages from the settled offset even when the las
   act(() => layout.mock.lastCall[0].onContentSizeChange(300, 2400));
   send('onScrollEndDrag', 300, 2400);
   expect(offsets).toEqual([200, 400, 1900, 3300, 1700, 300]);
+  expect(startUploads).not.toHaveBeenCalled();
+});
+
+it('waits for Android to measure the merged page after momentum ends and respects a new gesture', async () => {
+  const { grid, layout, server, show, startUploads } = await setupGallery();
+  show();
+  const { scrollMetricsRef, onScrollToOffset, scrollViewRef } = grid.mock.lastCall[0];
+  const { onMomentumScrollEnd, onContentSizeChange, onScroll } = layout.mock.lastCall[0];
+  const scrollTo = vi.fn();
+  scrollViewRef.current = { scrollTo };
+  const event = (y, height) => ({
+    nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 700 } },
+  });
+  onMomentumScrollEnd(event(1439, 4324));
+  // The grid resolves the server photo in its new local day before native layout catches up.
+  scrollMetricsRef.current.offsetY = 3779;
+  onScrollToOffset(3779);
+  onContentSizeChange(300, 4364);
+  expect(scrollTo).not.toHaveBeenCalled();
+  onContentSizeChange(300, 4479);
+  expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 3779, animated: false });
+  scrollMetricsRef.current.offsetY = 4000;
+  onScrollToOffset(4000);
+  onScroll(event(3000, 4479));
+  onContentSizeChange(300, 4700);
+  expect(scrollTo).toHaveBeenCalledOnce();
+  expect(scrollMetricsRef.current.offsetY).toBe(3000);
+  scrollMetricsRef.current.offsetY = 4100;
+  onScrollToOffset(4100);
+  server.client.account = { id: 'b' };
+  show();
+  layout.mock.lastCall[0].onContentSizeChange(300, 4800);
+  server.client.account = { id: 'a' };
+  show();
+  layout.mock.lastCall[0].onContentSizeChange(300, 4900);
+  expect(scrollTo).toHaveBeenCalledOnce();
   expect(startUploads).not.toHaveBeenCalled();
 });
 
