@@ -38,6 +38,7 @@ The [Pixel 10 checkpoint](https://linear.app/space-silo/issue/SPA-145#comment-67
 | 5     | [SPA-153](https://linear.app/space-silo/issue/SPA-153) | Keep Gallery rows in place when the account message changes.              |
 | 6     | [SPA-154](https://linear.app/space-silo/issue/SPA-154) | Offer photo access on first use before sending Android users to settings. |
 | 7     | [SPA-155](https://linear.app/space-silo/issue/SPA-155) | Keep Gallery rows visible during fast reverse scrolling on Android.       |
+| 8     | [SPA-156](https://linear.app/space-silo/issue/SPA-156) | Load Gallery photos after repeated fast forward scrolls on Android.       |
 
 #### Retest checkpoint
 
