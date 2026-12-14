@@ -2,7 +2,7 @@ import { Redirect } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@repo/shared/native/toast';
-import { getApiErrorDetails } from '@/i18n/translate';
+import { getApiErrorDetails, translateDescriptor } from '@/i18n/translate';
 import { requestHomeSetup, useBundledHome } from '@/lib/home';
 import { useServerContext } from '@/providers/ServerProvider';
 import { OnboardingAuthForm, type OnboardingFormValues } from '@/components/onboarding/auth-form';
@@ -14,7 +14,7 @@ export default function SetupScreen() {
   const { adoptHomeAuthResponse } = useServerContext();
   const { mutate, isPending } = useMutation({
     mutationFn: async (values: OnboardingFormValues) => {
-      if (!home) throw new Error(t('errors.onboardingNotBundled'));
+      if (!home) throw new Error(t('auth.hostedOnly'));
       try {
         const response = await requestHomeSetup(home.baseUrl, values);
         await adoptHomeAuthResponse(response, home.baseUrl);
@@ -27,7 +27,7 @@ export default function SetupScreen() {
         throw error;
       }
     },
-    onError: (error) => toast.error(getApiErrorDetails(error) ? t(getApiErrorDetails(error)!) : t('genericError')),
+    onError: (error) => toast.error(translateDescriptor(t, getApiErrorDetails(error))),
   });
 
   if (home === undefined) return null;
@@ -38,8 +38,8 @@ export default function SetupScreen() {
       <OnboardingAuthForm
         includeName
         includeServerName
-        title={t('onboarding.setup.title')}
-        submitLabel={t('onboarding.setup.submit')}
+        title={t('auth.setup')}
+        submitLabel={t('auth.create')}
         submitting={isPending}
         onSubmit={mutate}
       />

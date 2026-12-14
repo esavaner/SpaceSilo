@@ -132,16 +132,16 @@ export default function FilesPage() {
               </Button>
               {toggleAllCheckbox}
               <Text.S color={theme.colors.text.secondary}>
-                {selectedItems.length} {t('common.nouns.items')}
+                {selectedItems.length} {t('count.items')}
               </Text.S>
               <Button
                 onPress={() => openModal(<FileMoveCopyModal path={currentPath} selectedItems={selectedItems} />)}
                 variant="tertiary"
                 disabled={!canEditSelection}
-                accessibilityLabel={t('files.moveCopy.title')}
+                accessibilityLabel={t('files.moveCopy')}
               >
                 <Icon.Copy size={18} />
-                {t('files.moveCopy.title')}
+                {t('files.moveCopy')}
               </Button>
               <Button
                 onPress={() => openModal(<FileRemoveModal files={selectedItems} />)}
@@ -160,14 +160,14 @@ export default function FilesPage() {
                   options={searchOptions}
                   value={query}
                   onChangeText={searchFiles}
-                  placeholder={t('files.searchPlaceholder')}
+                  placeholder={t('files.search')}
                 />
               </SearchField>
               <PageOptionsDropdown groupFilter={{ groups, servers, isGroupIncluded, handleToggleIncludedGroup }}>
                 {({ close }) => (
                   <OptionSection
                     label={t('files.sort')}
-                    options={fileSortFields.map((value) => ({ value, label: t(`sort.${value}`) }))}
+                    options={fileSortFields.map((value) => ({ value, label: t(value) }))}
                     value={comparator.sort}
                     onChange={handleSort}
                     close={close}

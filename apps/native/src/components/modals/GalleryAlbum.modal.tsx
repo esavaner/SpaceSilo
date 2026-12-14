@@ -76,18 +76,18 @@ const SubalbumActionField = ({
   return (
     <CompactStack>
       <Select
-        label={t('gallery.albumModal.subalbumAction')}
-        placeholder={t('gallery.albumModal.selectSubalbumAction')}
+        label={t('albums.subalbums')}
+        placeholder={t('albums.chooseAction')}
         closeLabel={t('close')}
         value={value}
         disabled={disabled}
         options={[
-          { label: t('gallery.albumModal.moveSubalbums'), value: 'move-to-parent' },
-          { label: t('gallery.albumModal.deleteSubalbums'), value: 'delete-recursively' },
+          { label: t('albums.moveSubs'), value: 'move-to-parent' },
+          { label: t('albums.deleteSubs'), value: 'delete-recursively' },
         ]}
         onValueChange={(next) => onChange(next as AlbumChildDeletionAction)}
       />
-      <SecondaryText>{t('gallery.albumModal.photoDeleteSafety')}</SecondaryText>
+      <SecondaryText>{t('albums.photoSafety')}</SecondaryText>
     </CompactStack>
   );
 };
@@ -194,19 +194,19 @@ export const GalleryCreateAlbumModal = ({
   const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
   const createAlbumCopy = selectionCount
     ? {
-        title: t('gallery.albumModal.createFromSelectionTitle'),
-        description: t('gallery.albumModal.createFromSelectionDescription', {
+        title: t('albums.fromSelection'),
+        description: t('albums.selectionHelp', {
           itemCount: selectionCount,
         }),
       }
     : parentAlbum
       ? {
-          title: t('createSubalbum'),
-          description: t('gallery.albumModal.createSubalbumDescription', { name: parentAlbum.name }),
+          title: t('albums.createSub'),
+          description: t('albums.subHelp', { name: parentAlbum.name }),
         }
       : {
-          title: t('createAlbum'),
-          description: t('gallery.albumModal.createDescription'),
+          title: t('albums.create'),
+          description: t('albums.createHelp'),
         };
 
   const selectedGroup = selectableGroups.find((group) => getGroupKey(group) === selectedGroupKey) ?? null;
@@ -260,14 +260,14 @@ export const GalleryCreateAlbumModal = ({
       const trimmedName = name.trim();
 
       if (!trimmedName) {
-        throw new Error(t('gallery.albumModal.nameRequired'));
+        throw new Error(t('albums.nameRequired'));
       }
 
       if (!selectedServer) {
-        throw new Error(t('common.messages.selectServerFirst'));
+        throw new Error(t('connections.selectFirst'));
       }
       if (!selectedGroup) {
-        throw new Error(t('gallery.albumModal.groupRequired'));
+        throw new Error(t('albums.groupRequired'));
       }
 
       const server = selectedServer;
@@ -297,16 +297,16 @@ export const GalleryCreateAlbumModal = ({
       const completedCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
       toast.success(
         completedCount
-          ? t('gallery.toasts.createAlbumWithSelectionSuccess', { name: album.name, itemCount: completedCount })
+          ? t('albums.createdWithItems', { name: album.name, itemCount: completedCount })
           : parentAlbum
-            ? t('gallery.albumModal.subalbumCreated')
-            : t('gallery.toasts.createAlbumSuccess')
+            ? t('albums.subCreated')
+            : t('albums.created')
       );
 
       reportSelectionFailure(
         t,
         result,
-        'gallery.toasts.organizeSelectionFailure',
+        'gallery.organizeFailed',
         selectedGroup?.name ?? '',
         selectedServer?.label ?? ''
       );
@@ -315,7 +315,7 @@ export const GalleryCreateAlbumModal = ({
       closeModal();
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'gallery.toasts.createAlbumFailure'));
+      toast.error(tApiErr(t, error, 'albums.createFailed'));
     },
   });
 
@@ -329,8 +329,8 @@ export const GalleryCreateAlbumModal = ({
       <CompactStack>
         {selectableGroups.length ? (
           <Select
-            label={t('common.labels.belongsTo')}
-            placeholder={t('selectGroup')}
+            label={t('belongsTo')}
+            placeholder={t('groups.select')}
             closeLabel={t('close')}
             options={selectableGroups.map((group) => ({
               value: getGroupKey(group),
@@ -341,37 +341,37 @@ export const GalleryCreateAlbumModal = ({
             disabled={Boolean(parentAlbum) || selectedItemGroupKeys.size === 1}
           />
         ) : (
-          <SecondaryText>{t('gallery.albumModal.noWritableGroups')}</SecondaryText>
+          <SecondaryText>{t('albums.noGroups')}</SecondaryText>
         )}
       </CompactStack>
 
       <CompactStack>
         <Input
-          label={t('common.labels.albumName')}
+          label={t('albums.name')}
           value={name}
           onChangeText={setName}
-          placeholder={parentAlbum ? t('gallery.albumModal.subalbumName') : t('common.labels.albumName')}
+          placeholder={parentAlbum ? t('albums.subName') : t('albums.name')}
           autoFocus
         />
       </CompactStack>
 
       <CompactStack>
         {albumsError ? (
-          <SecondaryText>{tApiErr(t, albumsError, 'gallery.albumModal.loadDestinationsFailure')}</SecondaryText>
+          <SecondaryText>{tApiErr(t, albumsError, 'albums.loadFailed')}</SecondaryText>
         ) : (
           <GalleryAlbumTreePicker
             albums={albums}
-            label={t('common.labels.parentAlbum')}
+            label={t('albums.parent')}
             value={validSelectedParentId}
             onValueChange={setSelectedParentId}
             disabledAlbumIds={selectedAlbumIds}
             rootOption={{
-              label: selectionCount ? t('gallery.albumModal.topLevelAlbum') : t('gallery.albumModal.noParent'),
-              description: t('gallery.albumModal.rootLevelDescription'),
+              label: selectionCount ? t('albums.topLevel') : t('albums.noParent'),
+              description: t('albums.rootHelp'),
             }}
             loading={isLoadingAlbums}
             disabled={isPending || !selectedGroup}
-            emptyLabel={t('gallery.albumModal.noAlbumsInGroup')}
+            emptyLabel={t('albums.none')}
             maxHeight={256}
             accessibilityContext={albumContext}
           />
@@ -383,7 +383,7 @@ export const GalleryCreateAlbumModal = ({
           {t('cancel')}
         </Button>
         <Button onPress={() => createAlbum()} loading={isPending} disabled={submitDisabled}>
-          {parentAlbum ? t('createSubalbum') : t('createAlbum')}
+          {parentAlbum ? t('albums.createSub') : t('albums.create')}
         </Button>
       </ModalButtons>
     </Modal>
@@ -415,7 +415,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
   const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, album.groupId, !isRename);
   const { mutate: updateAlbum, isPending } = useMutation({
     mutationFn: async () => {
-      if (isRename && !trimmedName) throw new Error(t('gallery.albumModal.nameRequired'));
+      if (isRename && !trimmedName) throw new Error(t('albums.nameRequired'));
       const updated = await server.client.album.update(
         album.id,
         isRename ? { name: trimmedName } : { parentId: selectedParentId }
@@ -425,18 +425,16 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
     onSuccess: ({ updated, parentPath }) => {
       if (isRename) onRenamed?.(updated);
       else onMoved?.(updated, parentPath);
-      toast.success(
-        t(isRename ? 'gallery.toasts.renameAlbumSuccess' : 'gallery.toasts.moveAlbumSuccess', { name: updated.name })
-      );
+      toast.success(t(isRename ? 'albums.renamed' : 'albums.moved', { name: updated.name }));
       closeModal();
     },
     onError: (error) => {
-      const fallbackKey = isRename ? 'gallery.toasts.renameAlbumFailure' : 'gallery.toasts.moveAlbumFailure';
+      const fallbackKey = isRename ? 'albums.renameFailed' : 'albums.moveFailed';
       toast.error(tApiErr(t, error, fallbackKey));
     },
   });
-  const title = isRename ? t('renameAlbum') : t('moveAlbum');
-  const description = t(isRename ? 'gallery.albumModal.renameDescription' : 'gallery.albumModal.moveDescription', {
+  const title = isRename ? t('albums.rename') : t('albums.move');
+  const description = t(isRename ? 'albums.renameHelp' : 'albums.moveHelp', {
     name: album.name,
   });
   const submitDisabled = isRename
@@ -451,11 +449,11 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
       {isRename ? (
         <CompactStack>
           <Input
-            label={t('common.labels.albumName')}
+            label={t('albums.name')}
             value={name}
             onChangeText={setName}
-            placeholder={t('common.labels.albumName')}
-            error={trimmedName ? undefined : t('gallery.albumModal.nameRequired')}
+            placeholder={t('albums.name')}
+            error={trimmedName ? undefined : t('albums.nameRequired')}
             onSubmitEditing={() => {
               if (!submitDisabled) updateAlbum();
             }}
@@ -465,21 +463,21 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
       ) : (
         <CompactStack>
           {albumsError ? (
-            <SecondaryText>{tApiErr(t, albumsError, 'gallery.albumModal.loadDestinationsFailure')}</SecondaryText>
+            <SecondaryText>{tApiErr(t, albumsError, 'albums.loadFailed')}</SecondaryText>
           ) : (
             <GalleryAlbumTreePicker
               albums={albums}
-              label={t('common.labels.parentAlbum')}
+              label={t('albums.parent')}
               value={selectedParentId}
               onValueChange={setSelectedParentId}
               excludedAlbumIds={[album.id]}
               rootOption={{
-                label: t('gallery.albumModal.moveRootLevel'),
-                description: t('gallery.albumModal.moveRootLevelDescription'),
+                label: t('albums.root'),
+                description: t('albums.moveRoot'),
               }}
               loading={isLoadingAlbums}
               disabled={isPending}
-              emptyLabel={t('gallery.albumModal.noAlbumsInGroup')}
+              emptyLabel={t('albums.none')}
               maxHeight={320}
               accessibilityContext={`${album.groupName} · ${server.label}`}
             />
@@ -550,33 +548,32 @@ export const GalleryAddToAlbumModal = ({
     onSuccess: ({ albumId, result }) => {
       invalidateGalleryQueries(queryClient, ['albums', server.id, groupId]);
       const completedCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
-      const destinationName =
-        albums.find((album) => album.id === albumId)?.name ?? t('gallery.albumModal.destinationAlbum');
+      const destinationName = albums.find((album) => album.id === albumId)?.name ?? t('albums.destination');
 
       if (completedCount) {
         toast.success(
-          t('gallery.toasts.addToAlbumSuccess', {
+          t('albums.added', {
             itemCount: completedCount,
             albumName: destinationName,
           })
         );
       }
 
-      reportSelectionFailure(t, result, 'gallery.toasts.organizeSelectionFailure', groupName, server.label);
+      reportSelectionFailure(t, result, 'gallery.organizeFailed', groupName, server.label);
 
       onAdded?.(result);
       closeModal();
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'gallery.albumModal.addToAlbumFailure'));
+      toast.error(tApiErr(t, error, 'albums.addFailed'));
     },
   });
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('addToAlbum')} disableClickOutside={isPending}>
-      <ModalTitle>{t('addToAlbum')}</ModalTitle>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('albums.add')} disableClickOutside={isPending}>
+      <ModalTitle>{t('albums.add')}</ModalTitle>
       <SecondaryText>
-        {t('gallery.albumModal.selectedInGroupOnServer', {
+        {t('albums.selected', {
           itemCount: selectionCount,
           group: groupName,
           server: server.label,
@@ -584,7 +581,7 @@ export const GalleryAddToAlbumModal = ({
       </SecondaryText>
 
       {albumsError ? (
-        <SecondaryText>{tApiErr(t, albumsError, 'gallery.albumModal.loadDestinationsFailure')}</SecondaryText>
+        <SecondaryText>{tApiErr(t, albumsError, 'albums.loadFailed')}</SecondaryText>
       ) : (
         <GalleryAlbumTreePicker
           albums={albums}
@@ -594,7 +591,7 @@ export const GalleryAddToAlbumModal = ({
           disabledAlbumIds={selectedAlbums.map((album) => album.id)}
           loading={isLoadingAlbums}
           disabled={isPending}
-          emptyLabel={t('gallery.albumModal.emptyState')}
+          emptyLabel={t('albums.noDestinations')}
           maxHeight={320}
           accessibilityContext={`${groupName} · ${server.label}`}
         />
@@ -684,16 +681,16 @@ export const GalleryTrashSelectionModal = ({
 
       const completedCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
       if (completedCount) {
-        toast.success(t('gallery.toasts.trashSelectionSuccess', { itemCount: completedCount }));
+        toast.success(t('gallery.selectionTrashed', { itemCount: completedCount }));
       }
 
-      reportSelectionFailure(t, result, 'gallery.toasts.trashSelectionFailure', groupName, server.label);
+      reportSelectionFailure(t, result, 'gallery.trashGroupFailed', groupName, server.label);
 
       onCompleted(result);
       closeModal();
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'gallery.toasts.trashSelectionActionFailure'));
+      toast.error(tApiErr(t, error, 'gallery.selectionFailed'));
     },
   });
 
@@ -701,21 +698,17 @@ export const GalleryTrashSelectionModal = ({
   const submitDisabled = !childAction || isPending || isLoadingAlbums || Boolean(albumsError);
 
   return (
-    <Modal
-      closeLabel={t('close')}
-      accessibilityLabel={t('gallery.albumModal.trashSelectionTitle')}
-      disableClickOutside={isPending}
-    >
-      <ModalTitle>{t('gallery.albumModal.trashSelectionTitle')}</ModalTitle>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('albums.trashSelection')} disableClickOutside={isPending}>
+      <ModalTitle>{t('albums.trashSelection')}</ModalTitle>
       <SecondaryText>
-        {t('gallery.albumModal.trashSelectionDescription', {
+        {t('albums.trashHelp', {
           itemCount: selectionCount,
           group: groupName,
           server: server.label,
         })}
       </SecondaryText>
       {albumsError ? (
-        <SecondaryText>{tApiErr(t, albumsError, 'gallery.albumModal.loadDestinationsFailure')}</SecondaryText>
+        <SecondaryText>{tApiErr(t, albumsError, 'albums.loadFailed')}</SecondaryText>
       ) : (
         <SubalbumActionField value={childAction} disabled={isPending} onChange={setChildAction} />
       )}
@@ -759,19 +752,19 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
       }),
     onSuccess: () => {
       invalidateGalleryQueries(queryClient, ['albums'], false);
-      toast.success(t('gallery.toasts.deleteAlbumSuccess', { name: album.name }));
+      toast.success(t('albums.trashed', { name: album.name }));
       onDeleted?.();
       closeModal();
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'gallery.toasts.deleteAlbumFailure'));
+      toast.error(tApiErr(t, error, 'albums.deleteFailed'));
     },
   });
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('deleteAlbum')} disableClickOutside={isPending}>
-      <ModalTitle>{t('deleteAlbum')}</ModalTitle>
-      <SecondaryText>{t('gallery.albumModal.deleteDescription', { name: album.name })}</SecondaryText>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('albums.delete')} disableClickOutside={isPending}>
+      <ModalTitle>{t('albums.delete')}</ModalTitle>
+      <SecondaryText>{t('albums.deleteHelp', { name: album.name })}</SecondaryText>
       <SubalbumActionField value={childAction} disabled={isPending} onChange={setChildAction} />
       <Actions>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
@@ -785,7 +778,7 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
           loading={isPending}
           disabled={!childAction}
         >
-          {t('gallery.albumModal.deleteAlbum')}
+          {t('albums.trash')}
         </Button>
       </Actions>
     </Modal>

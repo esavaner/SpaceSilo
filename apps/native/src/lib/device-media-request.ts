@@ -2,7 +2,7 @@
 // start with the same identity and let the server supply the next offset.
 export class DeviceMediaUnavailable extends Error {
   constructor() {
-    super('errors.deviceMediaSyncTargetUnavailable');
+    super('sync.signIn');
   }
 }
 

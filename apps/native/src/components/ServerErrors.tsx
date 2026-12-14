@@ -29,7 +29,7 @@ export const ServerErrors = ({ errors }: { errors: ServerQueryError[] }) => {
       <Banner key={serverId} accessibilityRole="alert">
         <Icon.TriangleExclamationPoint color={colors.text.light} size={18} aria-hidden />
         <Message color={colors.text.light}>
-          {t(serverDisabled ? 'common.messages.serverDisabled' : 'common.messages.serverLoadFailed', { server: label })}
+          {t(serverDisabled ? 'connections.unavailable' : 'connections.loadFailed', { server: label })}
         </Message>
         <Button variant="tertiary" size="small" onPress={refetch}>
           {t('retry')}

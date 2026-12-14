@@ -8,9 +8,9 @@ export default function NotFoundScreen() {
   return (
     <FullScreenPage>
       <FullScreenPageContent>
-        <Text center>{t('Err.NotFound.description')}</Text>
+        <Text center>{t('notFound.help')}</Text>
         <Link href="/files" asChild>
-          <Button variant="link">{t('Err.NotFound.cta')}</Button>
+          <Button variant="link">{t('notFound.home')}</Button>
         </Link>
       </FullScreenPageContent>
     </FullScreenPage>

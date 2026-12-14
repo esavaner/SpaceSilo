@@ -19,21 +19,19 @@ type UploadCollisionModalProps = {
   onResolve: (action: UploadConflict | 'cancel') => void;
 };
 
-const getTranslationPrefix = (collision: UploadCollision) => {
-  if (collision.kind === 'file' || collision.kind === 'gallery') {
-    return collision.kind === 'gallery' ? 'gallery.uploadModal.collision' : 'files.upload.collision';
-  }
-  return 'deviceMedia.upload.collision';
-};
+const messages = {
+  deleted: ['collision.againTitle', 'collision.againHelp'],
+  file: ['collision.fileTitle', 'collision.file'],
+  filename: ['collision.photoTitle', 'collision.photo'],
+  gallery: ['collision.photoTitle', 'collision.gallery'],
+} as const;
 
 export const UploadCollisionModal = ({ collision, onResolve }: UploadCollisionModalProps) => {
   const { t } = useTranslation();
   const deleted = collision.kind === 'deleted';
-  const translationPrefix = getTranslationPrefix(collision);
-  const title = t(deleted ? `${translationPrefix}.backUpAgainTitle` : `${translationPrefix}.title`);
-  const description = t(deleted ? `${translationPrefix}.backUpAgainDescription` : `${translationPrefix}.description`, {
-    name: collision.name,
-  });
+  const [titleKey, descriptionKey] = messages[collision.kind];
+  const title = t(titleKey);
+  const description = t(descriptionKey, { name: collision.name });
 
   return (
     <Modal
@@ -46,21 +44,21 @@ export const UploadCollisionModal = ({ collision, onResolve }: UploadCollisionMo
       <Text.S color={theme.colors.text.secondary}>{description}</Text.S>
       {!deleted ? (
         <Details>
-          <Text.Label>{t(`${translationPrefix}.keepName`)}</Text.Label>
+          <Text.Label>{t('collision.suggestion')}</Text.Label>
           <Text.S>{collision.suggestedName}</Text.S>
         </Details>
       ) : null}
       <ModalButtons>
         {deleted ? (
-          <Button onPress={() => onResolve('replace')}>{t(`${translationPrefix}.backUpAgain`)}</Button>
+          <Button onPress={() => onResolve('replace')}>{t('collision.again')}</Button>
         ) : (
           <>
-            <Button onPress={() => onResolve('rename')}>{t(`${translationPrefix}.keepBoth`)}</Button>
+            <Button onPress={() => onResolve('rename')}>{t('keepBoth')}</Button>
             <Button variant="destructive" disabled={!collision.canReplace} onPress={() => onResolve('replace')}>
-              {t(`${translationPrefix}.replace`)}
+              {t('replace')}
             </Button>
             <Button variant="secondary" onPress={() => onResolve('skip')}>
-              {t(`${translationPrefix}.skip`)}
+              {t('skip')}
             </Button>
           </>
         )}

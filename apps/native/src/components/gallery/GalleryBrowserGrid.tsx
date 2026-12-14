@@ -435,9 +435,9 @@ function GalleryTileContent({
   const photoLabel = isDevicePhoto ? item.filename : item.label;
   const badgeLabel =
     backupStatus === 'stale' && isDevicePhoto && item.previous
-      ? t('deviceMedia.staleStatus', { status: t(`deviceMedia.statuses.${item.previous}`) })
+      ? t('phone.staleStatus', { status: t(`phone.status.${item.previous}`) })
       : backupStatus
-        ? t(`deviceMedia.statuses.${backupStatus}`)
+        ? t(`phone.status.${backupStatus}`)
         : undefined;
   const badge =
     backupStatusTone &&
@@ -523,11 +523,11 @@ function GalleryTileContent({
 
   const selectionAccessibilityLabel = isSelected
     ? item.type === 'album'
-      ? t('gallery.a11y.deselectAlbum', { name: item.name })
-      : t('gallery.a11y.deselectPhoto')
+      ? t('gallery.deselectAlbum', { name: item.name })
+      : t('gallery.deselectPhoto')
     : item.type === 'album'
-      ? t('gallery.a11y.selectAlbum', { name: item.name })
-      : t('gallery.a11y.selectPhoto');
+      ? t('gallery.selectAlbum', { name: item.name })
+      : t('gallery.selectPhoto');
 
   return (
     <GestureDetector gesture={selectionGesture} touchAction="pan-y" userSelect="auto">
@@ -600,11 +600,7 @@ function GalleryTileContent({
 
           {item.type === 'album' && item.syncMapped ? (
             <SyncBadge>
-              <Icon.RefreshCw
-                color={colors.warning.default}
-                size={18}
-                accessibilityLabel={t('deviceMedia.sync.mappedAlbum')}
-              />
+              <Icon.RefreshCw color={colors.warning.default} size={18} accessibilityLabel={t('sync.mapped')} />
             </SyncBadge>
           ) : null}
 
@@ -634,11 +630,11 @@ function GalleryTileContent({
               </Row>
               <Text.Caption color={theme.colors.text.default}>
                 {[
-                  item.subalbumCount ? `${item.subalbumCount} ${t('common.nouns.albums')}` : '',
-                  item.photoCount ? `${item.photoCount} ${t('common.nouns.photos')}` : '',
+                  item.subalbumCount ? `${item.subalbumCount} ${t('count.albums')}` : '',
+                  item.photoCount ? `${item.photoCount} ${t('count.photos')}` : '',
                 ]
                   .filter(Boolean)
-                  .join(' / ') || t('gallery.albumModal.emptyAlbum')}
+                  .join(' / ') || t('albums.emptyLabel')}
               </Text.Caption>
             </AlbumCaption>
           ) : null}

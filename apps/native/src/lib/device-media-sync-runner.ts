@@ -146,7 +146,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   options.onState?.('hashing');
   const hashed = await resolveTransferHash(options);
   options.onHashed?.(hashed);
-  if (!hashed.complete) throw new Error('errors.deviceMediaUploadLocal');
+  if (!hashed.complete) throw new Error('phone.upload.missing');
 
   const initialControl = await controlTransfer(options);
   if (initialControl !== 'continue') {
@@ -162,7 +162,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
         : options.albumId,
     allowDeletionOverride: options.allowDeletionOverride,
   });
-  if (!request) throw new Error('errors.deviceMediaUploadLocal');
+  if (!request) throw new Error('phone.upload.missing');
   const creationKey = options.runId && syncCreationKey(options.runId, getDeviceMediaStatusVersion(hashed.item));
 
   options.onState?.('checking');
@@ -201,7 +201,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   for (const serverComponent of started.session.components) {
     const localComponent = hashed.item.components[serverComponent.position];
     const expected = request.components[serverComponent.position];
-    if (!localComponent || !expected) throw new Error('errors.deviceMediaUploadLocal');
+    if (!localComponent || !expected) throw new Error('phone.upload.missing');
     let offset = serverComponent.bytesReceived;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > expected.size) throw new DeviceMediaUnavailable();
     options.baseline?.observeOffset(serverComponent.id, offset, expected.size);
@@ -220,7 +220,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
         length,
         'device-upload-chunks',
         options.clientUploadId,
-        'errors.deviceMediaUploadLocal'
+        'phone.upload.missing'
       );
       try {
         const chunkDone = options.baseline?.time('chunk');
@@ -275,7 +275,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   let collisions = 0;
   let collisionAction: 'rename' | 'skip' | undefined;
   while (finalized?.outcome === 'collision' && finalized.collision) {
-    if (options.collisionPolicy && ++collisions > 3) throw new Error('errors.deviceMediaUploadSingle');
+    if (options.collisionPolicy && ++collisions > 3) throw new Error('phone.upload.failed');
     const collision = {
       kind: 'filename' as const,
       suggestedName: finalized.collision.suggestedName,
@@ -287,7 +287,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
       (options.resolveCollision
         ? await options.resolveCollision(collision)
         : (() => {
-            throw new Error('errors.deviceMediaUploadSingle');
+            throw new Error('phone.upload.failed');
           })());
     if (action === 'cancel') {
       await cancel();
@@ -373,7 +373,7 @@ type SeenDeviceMedia = PlacementRecord & { item: DeviceMediaItem; result: Device
 
 const suppressedStatuses = new Set<DeviceMediaResolvedStatus>(['in-server-trash', 'deleted-on-server']);
 
-const failedResult = (item: DeviceMediaItem, error = 'errors.deviceMediaSyncFailed'): DeviceMediaSyncUploadResult => ({
+const failedResult = (item: DeviceMediaItem, error = 'sync.failed'): DeviceMediaSyncUploadResult => ({
   item,
   status: 'failed',
   error,
@@ -399,9 +399,9 @@ const outcomeFromCheckedStatus = <T extends ScopeOutcome['item']>(
     };
   }
   if (suppressedStatuses.has(status)) {
-    return { item, status: 'skipped', result: 'excluded', error: 'errors.deviceMediaSyncExcluded' };
+    return { item, status: 'skipped', result: 'excluded', error: 'sync.excluded' };
   }
-  return { item, status: 'uncertain', error: 'errors.deviceMediaSyncFailed' };
+  return { item, status: 'uncertain', error: 'sync.failed' };
 };
 
 // One status read per page. Publish verified versions while slower metadata reads are still outstanding.
@@ -770,7 +770,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
     summary: progress.summary,
     completed: false,
     waiting: true,
-    waitingError: 'deviceMedia.permission.denied',
+    waitingError: 'phone.permission.denied',
   });
   if (sourceAlbums && !sourceAlbums.permission.granted) return permissionDenied();
   const sourceIds = new Set(sourceAlbums?.albums.map((album) => album.id));
@@ -787,10 +787,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
     const target: AlbumTarget = (mapping && targets.get(mapping.targetAlbumId)) ?? { membership: new Map() };
     if (mapping) targets.set(mapping.targetAlbumId, target);
     if (mapping && !sourceIds.has(mapping.sourceAlbumId)) {
-      const result = summarizeDeviceMediaSyncBatch(
-        [{ status: 'failed', error: 'errors.deviceMediaSyncSourceUnavailable' }],
-        false
-      );
+      const result = summarizeDeviceMediaSyncBatch([{ status: 'failed', error: 'sync.sourceMissing' }], false);
       await progress.scope(scope.id, false, []);
       await options.onScopeComplete?.(scope, index, result);
       continue;
@@ -939,7 +936,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
     if (discovery)
       completeScope = await discovery.finish(completeScope).finally(options.baseline?.time('discovery') ?? untimed);
     const result = summarizeDeviceMediaSyncBatch(scopeResults, completeScope);
-    if (target.available === false) result.error = 'errors.deviceMediaSyncTargetAlbumUnavailable';
+    if (target.available === false) result.error = 'sync.albumMissing';
     await progress.scope(scope.id, completeScope, mapping ? scopeResults : []);
     await options.onScopeComplete?.(scope, index, result);
   }

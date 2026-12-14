@@ -312,7 +312,7 @@ async function syncHeadless(
     console.error('Failed to read the device sync server connection', error);
   }
   if (!connection) {
-    runtime = await restoreWaitingProgress(profile, runtime, 'errors.deviceMediaSyncTargetUnavailable');
+    runtime = await restoreWaitingProgress(profile, runtime, 'sync.signIn');
     await updateDeviceMediaSyncProgressNotification(runtime);
     return persist();
   }
@@ -331,7 +331,7 @@ async function syncHeadless(
   const personalGroupId = profile.personalGroupId;
   const connected = await deviceMediaRequest(() => client.reconnect(), controller.signal).catch(() => false);
   if (!connected || client.account?.id !== profile.accountId || !personalGroupId) {
-    runtime = await restoreWaitingProgress(profile, runtime, 'errors.deviceMediaSyncTargetUnavailable');
+    runtime = await restoreWaitingProgress(profile, runtime, 'sync.signIn');
     await updateDeviceMediaSyncProgressNotification(runtime);
     return persist();
   }
@@ -375,7 +375,7 @@ async function syncHeadless(
       onScopeStart: (scope, index) => {
         if (scope.mapping) profile = recordDeviceMediaSyncScope(profile, scope.id);
         runtime = { ...runtime, mappingIndex: index };
-        if (!persist()) throw new Error('errors.deviceMediaSyncPersist');
+        if (!persist()) throw new Error('sync.saveFailed');
       },
       uploadBatch: async (items, scope, prepared, workers, placedVersions) => {
         const upload = async (item: (typeof items)[number]): Promise<DeviceMediaSyncUploadResult> => {
@@ -405,7 +405,7 @@ async function syncHeadless(
               },
             });
             if (transfer.outcome === 'committed') {
-              if (!transfer.mediaId) throw new Error('errors.deviceMediaSyncFailed');
+              if (!transfer.mediaId) throw new Error('sync.failed');
               await cacheVerifiedDeviceMediaItems([
                 {
                   installationId,
@@ -446,7 +446,7 @@ async function syncHeadless(
               controller.abort();
               return { item, status: 'suspended' };
             }
-            return { item, status: 'failed', error: 'errors.deviceMediaSyncFailed' };
+            return { item, status: 'failed', error: 'sync.failed' };
           }
         };
         const batch = await runDeviceMediaUploadBatch(
@@ -469,7 +469,7 @@ async function syncHeadless(
           mappingIndex: index + 1,
           error: result.error,
         };
-        if (!persist()) throw new Error('errors.deviceMediaSyncPersist');
+        if (!persist()) throw new Error('sync.saveFailed');
       },
     });
   } catch (error) {
@@ -482,10 +482,7 @@ async function syncHeadless(
     runtime = {
       ...runtime,
       status: 'failed',
-      error:
-        error instanceof Error && error.message === 'errors.deviceMediaSyncPersist'
-          ? 'errors.deviceMediaSyncPersist'
-          : 'errors.deviceMediaSyncFailed',
+      error: error instanceof Error && error.message === 'sync.saveFailed' ? 'sync.saveFailed' : 'sync.failed',
     };
     profile = { ...profile, activeRunId: null, lastResult: runtime.summary };
     await clearDeviceMediaSyncProgressNotification();
@@ -560,7 +557,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         previous.error !== next.error) &&
       !writeStore(RUNTIME_FILENAME, next)
     )
-      next = { ...next, error: 'errors.deviceMediaSyncPersist' };
+      next = { ...next, error: 'sync.saveFailed' };
     runtimeRef.current = next;
     setRuntimeState(next);
   }, []);
@@ -568,7 +565,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   const setProfile = useCallback(
     (next: DeviceMediaSyncProfile) => {
       if (!writeStore(PROFILE_FILENAME, next, serializeSyncProfile)) {
-        setRuntime({ ...runtimeRef.current, error: 'errors.deviceMediaSyncPersist' });
+        setRuntime({ ...runtimeRef.current, error: 'sync.saveFailed' });
         attempt.current?.abort();
         return;
       }
@@ -648,7 +645,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             ...runtimeRef.current,
             status: 'interrupted',
             activity: 'waiting',
-            error: 'deviceMedia.sync.executionPaused',
+            error: 'sync.paused',
           });
         }
       });
@@ -677,7 +674,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         const waiting = await restoreWaitingProgress(
           current,
           runtimeRef.current,
-          server || target?.client.status === ClientStatus.ERROR ? undefined : 'errors.deviceMediaSyncTargetUnavailable'
+          server || target?.client.status === ClientStatus.ERROR ? undefined : 'sync.signIn'
         );
         if (current !== profileRef.current) return false;
         setRuntime(waiting);
@@ -823,7 +820,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         syncRuntime((value) => ({
           ...value,
           status: 'failed',
-          error: 'errors.deviceMediaSyncFailed',
+          error: 'sync.failed',
         }));
         await clearDeviceMediaSyncProgressNotification();
         return false;
@@ -921,7 +918,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         const permission = await readDeviceMediaPermission();
         if (shouldAutoRequestDeviceMediaPermission(permission)) await requestDeviceMediaPermission();
       } catch {
-        syncRuntime((runtime) => ({ ...runtime, error: 'errors.deviceMediaPermission' }));
+        syncRuntime((runtime) => ({ ...runtime, error: 'phone.accessFailed' }));
         return;
       }
       await ensureDeviceMediaSyncNotificationPermission();

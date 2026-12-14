@@ -25,11 +25,11 @@ export default function GroupsPage() {
   const [filter, setFilter] = useState<GroupFilter>('all');
 
   const filters: LabelledOption<GroupFilter>[] = [
-    { label: t('groups.filters.all'), value: 'all' },
-    { label: t('groups.filters.owned'), value: 'owned' },
+    { label: t('groups.filter.all'), value: 'all' },
+    { label: t('groups.filter.owned'), value: 'owned' },
     { label: t('personal'), value: 'personal' },
     { label: t('shared'), value: 'shared' },
-    { label: t('groups.filters.withMembers'), value: 'with-members' },
+    { label: t('groups.filter.members'), value: 'with-members' },
   ];
 
   const viewerIds = servers
@@ -79,16 +79,16 @@ export default function GroupsPage() {
             <Input
               value={query}
               onChangeText={setQuery}
-              label={t('groups.searchPlaceholder')}
+              label={t('groups.search')}
               hideLabel
-              placeholder={t('groups.searchPlaceholder')}
+              placeholder={t('groups.search')}
               leftIcon={<Icon.Search color={colors.text.secondary} size={16} aria-hidden />}
             />
           </SearchField>
           <PageOptionsDropdown>
             {({ close }) => (
               <OptionSection
-                label={t('groups.filters.trigger')}
+                label={t('groups.filter.title')}
                 options={filters}
                 value={filter}
                 onChange={setFilter}
@@ -113,7 +113,7 @@ export default function GroupsPage() {
         loading={listState === 'loading'}
         viewerIds={viewerIds}
         scrollable={false}
-        emptyText={t('groups.emptyFiltered')}
+        emptyText={t('groups.empty')}
         emptyAction={
           !normalizedQuery && filter === 'all' && groups.length === 0 ? (
             <Button onPress={() => openModal(<GroupFormModal />)} style={{ alignSelf: 'flex-start' }}>

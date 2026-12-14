@@ -16,14 +16,12 @@ export const UploadDetailsModal = () => {
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('uploadProgress')}>
-      <ModalTitle>{t('uploadProgress')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>
-        {t('uploads.summary.progress', { completed, total, progress })}
-      </Text.S>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('uploads.title')}>
+      <ModalTitle>{t('uploads.title')}</ModalTitle>
+      <Text.S color={theme.colors.text.secondary}>{t('uploads.progress', { completed, total, progress })}</Text.S>
       {files.items.length > 0 ? (
         <>
-          <Text.Label>{t('uploads.details.filesAndPhotos')}</Text.Label>
+          <Text.Label>{t('uploads.files')}</Text.Label>
           <UploadQueue
             kind="file"
             items={files.items}
@@ -35,7 +33,7 @@ export const UploadDetailsModal = () => {
       ) : null}
       {deviceItems.length > 0 ? (
         <>
-          <Text.Label>{t('uploads.details.phonePhotos')}</Text.Label>
+          <Text.Label>{t('uploads.phone')}</Text.Label>
           <UploadQueue
             kind="device"
             items={deviceItems}
@@ -54,7 +52,7 @@ export const UploadDetailsModal = () => {
               device.cancelRemaining();
             }}
           >
-            {t('uploads.details.cancelRemaining')}
+            {t('uploads.cancelAll')}
           </Button>
         ) : null}
         <Button variant={hasActiveUploads ? 'secondary' : 'primary'} onPress={closeModal}>

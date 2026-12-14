@@ -161,7 +161,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
               {({ close, closeAndRun }) => (
                 <>
                   <OptionSection
-                    label={t('gallery.viewModes.label')}
+                    label={t('gallery.view.title')}
                     options={viewModeOptions}
                     value={viewMode}
                     onChange={onViewModeChange}
@@ -169,7 +169,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   />
                   <PageOptionsSeparator />
                   <OptionSection
-                    label={t('gallery.groupBy.label')}
+                    label={t('gallery.groupBy.title')}
                     options={groupByOptions}
                     value={groupBy}
                     onChange={onGroupByChange}
@@ -180,7 +180,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                       <PageOptionsSeparator />
                       <PageOptionsSection>
                         <Switch
-                          label={t('deviceMedia.toggle')}
+                          label={t('phone.toggle')}
                           checked={showDeviceMedia}
                           onValueChange={(show) => closeAndRun(() => onShowDeviceMediaChange?.(show))}
                         />
@@ -192,23 +192,23 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                     <>
                       <PageOptionsSeparator />
                       <PageOptionsSection>
-                        <PageOptionsLabel>{t('gallery.menu.albumActions')}</PageOptionsLabel>
+                        <PageOptionsLabel>{t('albums.actions')}</PageOptionsLabel>
                         <ActionOption
-                          label={t('renameAlbum')}
+                          label={t('albums.rename')}
                           icon={<Icon.Pencil size={18} aria-hidden />}
                           onPress={onRenameAlbum}
                           close={closeAndRun}
                           disabled={!canEditAlbum}
                         />
                         <ActionOption
-                          label={t('moveAlbum')}
+                          label={t('albums.move')}
                           icon={<Icon.FolderInput size={18} aria-hidden />}
                           onPress={onMoveAlbum}
                           close={closeAndRun}
                           disabled={!canEditAlbum}
                         />
                         <ActionOption
-                          label={t('deleteAlbum')}
+                          label={t('albums.delete')}
                           icon={<Icon.Trash size={18} color={colors.error.default} aria-hidden />}
                           onPress={onDeleteAlbum}
                           close={closeAndRun}
@@ -233,7 +233,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   disabled={noServers || !canRestoreAll || actionPending || !showAllTrashActions}
                 >
                   <Icon.Check size={18} aria-hidden />
-                  {t('gallery.actions.restoreAll')}
+                  {t('gallery.restoreAll')}
                 </Button>
                 <Button
                   variant="destructive"
@@ -242,14 +242,14 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
                   disabled={noServers || !canDeleteAll || actionPending || !showAllTrashActions}
                 >
                   <Icon.Trash size={18} aria-hidden />
-                  {t('deleteEverythingPermanently')}
+                  {t('gallery.clearTrash')}
                 </Button>
               </>
             ) : !readOnly ? (
               <>
                 <Button variant="secondary" onPress={onCreateAlbum} disabled={noServers || !canCreateAlbum}>
                   <Icon.Folder size={18} aria-hidden />
-                  {breadcrumbItems.length > 0 ? t('gallery.actions.newSubalbum') : t('gallery.actions.newAlbum')}
+                  {breadcrumbItems.length > 0 ? t('albums.newSub') : t('albums.new')}
                 </Button>
                 <Button onPress={onUpload} loading={isUploading} disabled={!canUpload}>
                   <Icon.Plus size={18} aria-hidden />

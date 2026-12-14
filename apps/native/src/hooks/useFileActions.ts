@@ -41,18 +41,18 @@ export const useFileActions = () => {
     mutationKey: ['copyFiles'],
     mutationFn: ({ serverId, ...data }: RequestWithServerId<CopyFileRequest>) =>
       getServerClient(serverId).files.copy(data),
-    onSuccess: onSuccess('fileCopied'),
-    onError: onError('errors.filesCopy'),
+    onSuccess: onSuccess('api.file.copied'),
+    onError: onError('files.copyFailed'),
   });
 
   const { mutate: create, isPending: isCreatePending } = useMutation({
     mutationKey: ['createFolder'],
     mutationFn: ({ serverId, ...data }: RequestWithServerId<CreateFolderRequest>) =>
       getServerClient(serverId).files.createFolder(data),
-    onSuccess: onSuccess('files.toasts.createFolderSuccess'),
+    onSuccess: onSuccess('files.folderCreated'),
     onError: (error, { name }) => {
       const message = tApiErr(t, error);
-      toast.error(message === t('genericError') ? t('errors.filesCreateFolder', { name }) : message);
+      toast.error(message === t('genericError') ? t('files.folderFailed', { name }) : message);
     },
   });
 
@@ -60,24 +60,24 @@ export const useFileActions = () => {
     mutationKey: ['moveFiles'],
     mutationFn: ({ serverId, ...data }: RequestWithServerId<MoveFileRequest>) =>
       getServerClient(serverId).files.move(data),
-    onSuccess: onSuccess('fileMoved'),
-    onError: onError('errors.filesMove'),
+    onSuccess: onSuccess('api.file.moved'),
+    onError: onError('files.moveFailed'),
   });
 
   const { mutate: remove, isPending: isRemovePending } = useMutation({
     mutationKey: ['removeFiles'],
     mutationFn: ({ serverId, ...data }: RequestWithServerId<RemoveFileRequest>) =>
       getServerClient(serverId).files.remove(data),
-    onSuccess: onSuccess('fileRemoved'),
-    onError: onError('errors.filesRemove'),
+    onSuccess: onSuccess('api.file.removed'),
+    onError: onError('files.removeFailed'),
   });
 
   const { mutate: rename, isPending: isRenamePending } = useMutation({
     mutationKey: ['renameFiles'],
     mutationFn: ({ serverId, ...data }: RequestWithServerId<MoveFileRequest>) =>
       getServerClient(serverId).files.move(data),
-    onSuccess: onSuccess('files.toasts.renameSuccess'),
-    onError: onError('errors.filesRename'),
+    onSuccess: onSuccess('files.renamed'),
+    onError: onError('files.renameFailed'),
   });
 
   return {

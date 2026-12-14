@@ -25,7 +25,7 @@ export default function LoginScreen() {
     mutationFn: async (values: OnboardingFormValues) => {
       if (home === null) {
         const serverUrl = normalizeServerUrl(values.serverUrl);
-        if (!serverUrl) throw new Error(t('errors.serverUrlRequired'));
+        if (!serverUrl) throw new Error(t('form.urlRequired'));
         await loginAndSaveServer({
           type: ServerType.CORE,
           baseUrl: serverUrl,
@@ -34,7 +34,7 @@ export default function LoginScreen() {
         });
         router.replace('/gallery');
       } else {
-        if (!home) throw new Error(t('errors.onboardingNotBundled'));
+        if (!home) throw new Error(t('auth.hostedOnly'));
         await loginAndSaveHomeServer(values.email, values.password, home.baseUrl);
         router.replace('/');
       }
@@ -70,8 +70,8 @@ export default function LoginScreen() {
     return (
       <FullScreenPage>
         <FullScreenPageContent>
-          <Text.H1>{t('onboarding.connectionError.title')}</Text.H1>
-          <Text.M>{t('onboarding.connectionError.description')}</Text.M>
+          <Text.H1>{t('auth.failed')}</Text.H1>
+          <Text.M>{t('auth.retryHelp')}</Text.M>
           <Button onPress={retry} loading={isRetrying}>
             {t('retry')}
           </Button>
@@ -83,11 +83,11 @@ export default function LoginScreen() {
   return (
     <FullScreenPage>
       <FullScreenPageContent>
-        {isServerDisabled && <Text.M>{t('onboarding.connectionError.disabledDescription')}</Text.M>}
+        {isServerDisabled && <Text.M>{t('auth.disabledHelp')}</Text.M>}
         <OnboardingAuthForm
           includeServerUrl={home === null}
-          title={t(isServerDisabled ? 'serverDisabled' : 'onboarding.login.title')}
-          submitLabel={t('onboarding.login.submit')}
+          title={t(isServerDisabled ? 'availability.disabled' : 'auth.title')}
+          submitLabel={t('auth.login')}
           submitting={isPending}
           onSubmit={mutate}
         />

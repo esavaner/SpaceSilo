@@ -73,7 +73,7 @@ export const NoteDetailsModal = ({
   const { openModal } = useModal();
   const { updateNote, isPending } = useNoteActions();
   const [currentNote, setCurrentNote] = useState(note);
-  const title = getTitle(currentNote, t('notes.details.untitled'));
+  const title = getTitle(currentNote, t('notes.untitled'));
 
   const handleTaskPress = ({ index, checked }: TaskListItemPressEvent) => {
     if (!canEdit || isPending) return;
@@ -102,15 +102,13 @@ export const NoteDetailsModal = ({
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={title}>
       <ModalTitle>{title}</ModalTitle>
-      <Text.S color={colors.text.secondary}>
-        {t('notes.details.sharedVia', { group: groupName, server: serverLabel })}
-      </Text.S>
+      <Text.S color={colors.text.secondary}>{t('notes.sharedVia', { group: groupName, server: serverLabel })}</Text.S>
       <ActionRow>
-        <Badge>{t('notes.details.updated', { value: formatDate(currentNote.updatedAt, i18n.language) })}</Badge>
-        <Badge>{t('notes.details.created', { value: formatDate(currentNote.createdAt, i18n.language) })}</Badge>
-        {currentNote.pinned ? <Badge>{t('notes.badges.pinned')}</Badge> : null}
+        <Badge>{t('notes.updatedAt', { value: formatDate(currentNote.updatedAt, i18n.language) })}</Badge>
+        <Badge>{t('notes.createdAt', { value: formatDate(currentNote.createdAt, i18n.language) })}</Badge>
+        {currentNote.pinned ? <Badge>{t('notes.pinned')}</Badge> : null}
         {currentNote.color ? (
-          <Badge accessibilityLabel={t('notes.details.color', { value: currentNote.color })}>
+          <Badge accessibilityLabel={t('notes.colorLabel', { value: currentNote.color })}>
             <ColorSwatch aria-hidden style={{ backgroundColor: currentNote.color }} />
           </Badge>
         ) : null}

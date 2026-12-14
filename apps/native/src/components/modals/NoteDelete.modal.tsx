@@ -29,7 +29,7 @@ export const NoteDeleteModal = ({ note }: NoteDeleteModalProps) => {
       closeOnConfirm={false}
       onConfirm={() => removeNote({ id: note.id, serverId: note.serverId })}
     >
-      <Text>{getNoteLabel(note, t('notes.details.untitled'))}</Text>
+      <Text>{getNoteLabel(note, t('notes.untitled'))}</Text>
       <Text.S color={theme.colors.text.secondary}>This action cannot be undone.</Text.S>
     </ConfirmModal>
   );

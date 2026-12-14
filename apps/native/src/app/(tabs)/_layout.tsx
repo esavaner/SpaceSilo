@@ -70,7 +70,7 @@ function RegularTabLayout() {
 
   return (
     <SideDrawer
-      accessibilityLabel={t('navigation.title')}
+      accessibilityLabel={t('nav.title')}
       open={open}
       mode={wide ? 'push' : 'overlay'}
       onClose={closeNarrowDrawer}
@@ -138,7 +138,7 @@ function TvTabLayout() {
 
   return (
     <SideDrawer
-      accessibilityLabel={t('navigation.title')}
+      accessibilityLabel={t('nav.title')}
       open={navigationOpen}
       mode="overlay"
       width={320}

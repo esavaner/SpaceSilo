@@ -58,48 +58,48 @@ export const DeviceMediaSyncAlbumModal = () => {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('addSyncAlbum')}>
-      <ModalTitle>{t('addSyncAlbum')}</ModalTitle>
-      <SecondaryText>{t('deviceMedia.sync.mapping.description')}</SecondaryText>
-      {!destinationBound ? <SecondaryText>{t('deviceMedia.sync.mapping.originalAccount')}</SecondaryText> : null}
+    <Modal closeLabel={t('close')} accessibilityLabel={t('sync.addAlbum')}>
+      <ModalTitle>{t('sync.addAlbum')}</ModalTitle>
+      <SecondaryText>{t('sync.album.help')}</SecondaryText>
+      {!destinationBound ? <SecondaryText>{t('sync.album.signIn')}</SecondaryText> : null}
       {!permissionGranted && !loadingAlbums ? (
         <>
-          <SecondaryText>{t('deviceMedia.sync.mapping.permission')}</SecondaryText>
+          <SecondaryText>{t('sync.album.permission')}</SecondaryText>
           <Button
             onPress={() => {
               void requestDeviceMediaPermission().then(loadAlbums);
             }}
           >
-            {t('deviceMedia.permission.allow')}
+            {t('phone.permission.allow')}
           </Button>
         </>
       ) : (
         <Select
-          label={t('deviceMedia.sync.mapping.source')}
+          label={t('sync.album.source')}
           closeLabel={t('close')}
           value={sourceAlbumId}
           onValueChange={setSourceAlbumId}
-          placeholder={loadingAlbums ? t('common.status.loading') : t('deviceMedia.sync.mapping.chooseSource')}
+          placeholder={loadingAlbums ? t('loading') : t('sync.album.choose')}
           options={sourceAlbums.map((album) => ({
             value: album.id,
             label: album.assetCount
-              ? t('deviceMedia.sync.mapping.sourceWithCount', { album: album.title, count: album.assetCount })
+              ? t('sync.album.count', { album: album.title, count: album.assetCount })
               : album.title,
           }))}
           disabled={loadingAlbums || sourceAlbums.length === 0}
         />
       )}
       {!destination.isAlbumsPending && destination.albums.length === 0 ? (
-        <SecondaryText>{t('deviceMedia.sync.mapping.noTargetAlbums')}</SecondaryText>
+        <SecondaryText>{t('sync.album.empty')}</SecondaryText>
       ) : null}
       <GalleryAlbumTreePicker
         albums={destination.albums}
-        label={t('deviceMedia.sync.mapping.target')}
+        label={t('sync.album.target')}
         value={destination.requestedAlbumId}
         onValueChange={(albumId) => destination.setRequestedAlbumId(albumId ?? '')}
         loading={destination.isAlbumsPending}
         disabled={!destinationBound}
-        emptyLabel={t('deviceMedia.sync.mapping.noTargetAlbums')}
+        emptyLabel={t('sync.album.empty')}
         maxHeight={280}
       />
       <ModalButtons>
@@ -110,7 +110,7 @@ export const DeviceMediaSyncAlbumModal = () => {
           disabled={!destinationBound || !sourceAlbumId || !destination.requestedAlbumId || loadingAlbums}
           onPress={() => void save()}
         >
-          {t('deviceMedia.sync.mapping.add')}
+          {t('sync.album.add')}
         </Button>
       </ModalButtons>
     </Modal>

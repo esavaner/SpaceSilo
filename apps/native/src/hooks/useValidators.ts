@@ -21,9 +21,9 @@ export const useValidators = () => {
     serverUrl: yup
       .string()
       .transform((value) => normalizeServerUrl(value))
-      .test('is-valid-server-url', t('errors.serverUrlInvalid'), isValidServerUrl)
-      .required(t('errors.serverUrlRequired')),
-    email: yup.string().email(t('errors.emailInvalid')).required(t('errors.emailRequired')),
-    password: yup.string().required(t('errors.passwordRequired')),
+      .test('is-valid-server-url', t('form.urlInvalid'), isValidServerUrl)
+      .required(t('form.urlRequired')),
+    email: yup.string().email(t('form.emailInvalid')).required(t('form.emailRequired')),
+    password: yup.string().required(t('form.passwordRequired')),
   };
 };

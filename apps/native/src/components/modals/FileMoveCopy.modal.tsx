@@ -94,20 +94,20 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy.title')}>
-      <ModalTitle>{t('files.moveCopy.title')}</ModalTitle>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')}>
+      <ModalTitle>{t('files.moveCopy')}</ModalTitle>
       <ScopeNotice>
         <Icon.Info size={18} color={colors.primary.default} aria-hidden />
         <Text.S color={colors.text.secondary}>
           {hasSingleSourceServer
-            ? t('files.moveCopy.serverScope', {
-                server: sourceServer?.label ?? t('common.messages.connectedServer'),
+            ? t('files.serverScope', {
+                server: sourceServer?.label ?? t('connections.current'),
               })
-            : t('files.moveCopy.singleServerRequired')}
+            : t('files.oneServer')}
         </Text.S>
       </ScopeNotice>
       <Text>
-        {selectedItems.length} {t('common.nouns.items')} {t('files.moveCopy.selected')}
+        {selectedItems.length} {t('count.items')} {t('files.selected')}
       </Text>
       {hasSingleSourceServer ? (
         <>
@@ -119,7 +119,7 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
           <Folders>
             <ServerErrors errors={serverErrors} />
             {!isLoading && !serverErrors.length && !directoryItems.length ? (
-              <EmptyState description={t('files.moveCopy.empty')} />
+              <EmptyState description={t('files.noFolders')} />
             ) : null}
             {directoryItems.map((item) => (
               <FolderTarget key={getFileKey(item)} onPress={() => handleItemClick(item)}>
@@ -127,10 +127,10 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
                 <Text.L>{item.name}</Text.L>
               </FolderTarget>
             ))}
-            {isLoading ? <Text.S>{t('common.status.loading')}</Text.S> : null}
+            {isLoading ? <Text.S>{t('loading')}</Text.S> : null}
             {hasMore ? (
               <Button variant="secondary" onPress={loadMore}>
-                {t('files.loadMoreFolders')}
+                {t('files.moreFolders')}
               </Button>
             ) : null}
           </Folders>
@@ -141,10 +141,10 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
           {t('cancel')}
         </Button>
         <Button onPress={() => applyToSelection(copy)} disabled={isPending || !canEditSelection}>
-          {t('files.moveCopy.copyHere')}
+          {t('files.copyHere')}
         </Button>
         <Button onPress={() => applyToSelection(move)} disabled={isPending || !canEditSelection}>
-          {t('files.moveCopy.moveHere')}
+          {t('files.moveHere')}
         </Button>
       </ModalButtons>
     </Modal>

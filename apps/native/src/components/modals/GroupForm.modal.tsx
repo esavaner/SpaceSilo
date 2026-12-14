@@ -11,11 +11,11 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const { createGroup, updateGroup, isPending } = useGroupActions();
-  const title = t(group ? 'groups.details.editGroup' : 'groups.createModal.title');
-  const name = yup.string().required(t('groups.createModal.validation.nameRequired'));
+  const title = t(group ? 'groups.edit' : 'groups.create');
+  const name = yup.string().required(t('groups.nameRequired'));
   const schema = yup.object().shape({
     name: group ? name.trim() : name,
-    id: group ? yup.string().defined() : yup.string().required(t('groups.createModal.validation.groupIdRequired')),
+    id: group ? yup.string().defined() : yup.string().required(t('groups.idRequired')),
     color: yup.string(),
   });
 
@@ -40,7 +40,7 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
         name="color"
         render={({ field }) => (
           <ColorPicker
-            label={t('groups.details.color')}
+            label={t('groups.color')}
             closeLabel={t('close')}
             value={field.value || baseColors.base.white}
             onValueChange={field.onChange}

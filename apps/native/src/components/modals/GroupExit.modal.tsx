@@ -15,12 +15,12 @@ export const GroupExitModal = ({ group, action, onSuccess }: Props) => {
   const { leaveGroup, removeGroup, isLeavingGroup, isPending } = useGroupActions();
   const leaving = action === 'leave';
   const confirm = leaving ? leaveGroup : removeGroup;
-  const title = t(leaving ? 'groups.details.leaveGroup' : 'groups.details.removeGroup');
+  const title = t(leaving ? 'groups.leave' : 'groups.remove');
 
   return (
     <ConfirmModal
       title={title}
-      message={t(leaving ? 'groups.leaveModal.description' : 'groups.removeModal.description')}
+      message={t(leaving ? 'groups.leaveHelp' : 'groups.removeHelp')}
       confirmLabel={leaving ? title : t('remove')}
       destructive
       loading={leaving ? isLeavingGroup : isPending}

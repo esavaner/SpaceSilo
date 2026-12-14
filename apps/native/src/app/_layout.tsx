@@ -49,12 +49,7 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
   }, [destination, route, router]);
 
   if (home === undefined || isLoading) {
-    return (
-      <LoadingState
-        label={t('common.status.loading')}
-        style={{ marginVertical: 'auto', alignSelf: 'center', maxWidth: 520 }}
-      />
-    );
+    return <LoadingState label={t('loading')} style={{ marginVertical: 'auto', alignSelf: 'center', maxWidth: 520 }} />;
   }
   if (route === destination || !destination) return children;
   return null;

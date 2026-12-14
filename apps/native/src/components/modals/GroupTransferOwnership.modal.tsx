@@ -58,25 +58,25 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
   return (
     <Modal
       closeLabel={t('close')}
-      accessibilityLabel={t('transferOwnership')}
+      accessibilityLabel={t('groups.transfer')}
     >
-      <ModalTitle>{t('transferOwnership')}</ModalTitle>
+      <ModalTitle>{t('groups.transfer')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>
-        {t('groups.transferModal.description', { name: group.name })}
+        {t('groups.transferHelp', { name: group.name })}
       </Text.S>
       {candidates.length === 0 ? (
         <EmptyState
-          description={t('groups.transferModal.noMembers')}
+          description={t('groups.noCandidates')}
         />
       ) : (
         <Select
-          label={t('groups.transferModal.member')}
+          label={t('groups.newOwner')}
           value={selectedUserId}
           options={options}
           closeLabel={t('close')}
           disabled={isTransferringOwnership}
           onOptionChange={(option) => setSelectedUserId(option.value)}
-          noOptionsLabel={t('groups.transferModal.noMembers')}
+          noOptionsLabel={t('groups.noCandidates')}
         />
       )}
       <ModalButtons>
@@ -89,7 +89,7 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
           loading={isTransferringOwnership}
           disabled={isTransferringOwnership || !selectedUserId}
         >
-          {t('transferOwnership')}
+          {t('groups.transfer')}
         </Button>
       </ModalButtons>
     </Modal>

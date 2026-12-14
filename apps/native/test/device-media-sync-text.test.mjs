@@ -15,15 +15,18 @@ it('renders English fallback, plural counts, placement and exclusion notes and a
     formatSyncProgress(t, { activity: 'uploading', status: 'retrying', summary: createEmptySyncRunSummary() })
   ).toBe('0 items backed up · Retrying backup');
   for (const count of [99, 100, 101, 205]) expect(text(count)).toBe(count + ' items backed up · Uploading');
-  expect(syncErrorText(t, 'errors.deviceMediaSyncExcluded')).toContain('trashed or deleted');
-  expect(t('deviceMedia.upload.queue.notInTargetAlbum')).toContain('destination album');
+  expect(syncErrorText(t, 'sync.excluded')).toContain('trashed or deleted');
+  expect(syncErrorText(t, 'errors.deviceMediaSyncExcluded')).toBe(t('sync.excluded'));
+  expect(syncErrorText(t, 'deviceMedia.permission.denied')).toBe(t('phone.permission.denied'));
+  expect(syncErrorText(t, 'api.deviceMediaUploadExpired')).toBe(t('api.upload.expired'));
+  expect(t('phone.upload.missingAlbum')).toContain('destination album');
   const keys = {
-    'uploads.queue.status': 'queued hashing checking uploading collision uploaded skipped failed canceled suspended',
-    'deviceMedia.sync.states': 'running retrying waiting interrupted delayed failed canceled complete',
-    'deviceMedia.sync.navigation': 'running retrying waiting interrupted delayed failed canceled',
-    'deviceMedia.sync.health': 'healthy attention disabled pending',
-    'deviceMedia.sync.activity': 'scanning hashing checking uploading placing waiting',
-    'deviceMedia.sync.results': Object.keys(createEmptySyncRunSummary())
+    'uploads.status': 'queued hashing checking uploading collision uploaded skipped failed canceled suspended',
+    'sync.status': 'running retrying waiting interrupted delayed failed canceled complete',
+    'sync.nav': 'running retrying waiting interrupted delayed failed canceled',
+    'sync.health': 'healthy attention disabled pending',
+    'sync.activity': 'scanning hashing checking uploading placing waiting',
+    'sync.result': Object.keys(createEmptySyncRunSummary())
       .filter((key) => key !== 'attention')
       .join(' '),
   };

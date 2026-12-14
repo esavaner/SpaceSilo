@@ -39,17 +39,13 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
     queryFn: () => server.client.settings.get(),
   });
   const schema = yup.object({
-    serverName: yup.string().trim().required(t('serverNameRequired')),
+    serverName: yup.string().trim().required(t('api.server.name')),
     maxUploadSizeMb: yup
       .string()
-      .required(t('connections.details.serverSettings.validation.required'))
-      .matches(/^\d+$/, t('connections.details.serverSettings.validation.integer'))
-      .test('positive', t('connections.details.serverSettings.validation.positive'), (value) => Number(value) > 0)
-      .test(
-        'safe',
-        t('connections.details.serverSettings.validation.tooLarge'),
-        (value) => Number(value) <= MAX_MEBIBYTES
-      ),
+      .required(t('limits.required'))
+      .matches(/^\d+$/, t('limits.integer'))
+      .test('positive', t('limits.positive'), (value) => Number(value) > 0)
+      .test('safe', t('limits.tooLarge'), (value) => Number(value) <= MAX_MEBIBYTES),
   });
   const { control, handleSubmit, reset } = useForm<SettingsForm>({
     resolver: yupResolver(schema),
@@ -73,35 +69,35 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
       }),
     onSuccess: (settings) => {
       queryClient.setQueryData(queryKey, settings);
-      toast.success(t('connections.details.serverSettings.saved'));
+      toast.success(t('limits.saved'));
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'connections.details.serverSettings.saveFailed')),
+    onError: (error) => toast.error(tApiErr(t, error, 'limits.saveFailed')),
   });
 
   const submit = handleSubmit((values) => mutate(values));
   return (
     <Panel>
-      <Text.H3>{t('serverSettings')}</Text.H3>
-      <Text.S color={theme.colors.text.secondary}>{t('connections.details.serverSettings.description')}</Text.S>
+      <Text.H3>{t('limits.title')}</Text.H3>
+      <Text.S color={theme.colors.text.secondary}>{t('limits.help')}</Text.S>
       {isPending ? (
-        <LoadingState label={t('common.status.loading')} />
+        <LoadingState label={t('loading')} />
       ) : isError ? (
-        <Text.S color={theme.colors.error.default}>{t('connections.details.serverSettings.loadFailed')}</Text.S>
+        <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>
       ) : (
         <>
           <FormInput
             control={control}
             name="serverName"
-            label={t('inputs.serverName')}
-            placeholder={t('placeholders.serverName')}
+            label={t('form.server')}
+            placeholder={t('form.serverHint')}
             disabled={isSaving}
             onSubmitEditing={submit}
           />
           <FormInput
             control={control}
             name="maxUploadSizeMb"
-            label={t('connections.details.serverSettings.maxUploadSize')}
-            info={t('connections.details.serverSettings.maxUploadSizeInfo')}
+            label={t('limits.upload')}
+            info={t('limits.uploadHelp')}
             keyboardType="number-pad"
             disabled={isSaving}
             onSubmitEditing={submit}

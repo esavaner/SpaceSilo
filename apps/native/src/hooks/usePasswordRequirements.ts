@@ -7,7 +7,7 @@ export function usePasswordRequirements(value: string) {
   const passwordRequirements = useMemo(
     () =>
       defaultPasswordRequirements.map((requirement) => {
-        const label = t(`connections.details.profile.password.requirements.${requirement.id}`);
+        const label = t(`password.rule.${requirement.id}`);
         return { ...requirement, label, errorMessage: label };
       }),
     [t]
@@ -17,11 +17,11 @@ export function usePasswordRequirements(value: string) {
     passwordError,
     passwordProps: {
       requirements: passwordRequirements,
-      requirementsLabel: t('connections.details.profile.password.requirementsLabel'),
+      requirementsLabel: t('password.rules'),
       requirementStatusLabel: (requirement: string, met: boolean) =>
-        t(`connections.details.profile.password.${met ? 'requirementMet' : 'requirementUnmet'}`, { requirement }),
-      showPasswordLabel: t('connections.details.profile.password.show'),
-      hidePasswordLabel: t('connections.details.profile.password.hide'),
+        t(met ? 'password.met' : 'password.unmet', { requirement }),
+      showPasswordLabel: t('password.show'),
+      hidePasswordLabel: t('password.hide'),
     },
   };
 }

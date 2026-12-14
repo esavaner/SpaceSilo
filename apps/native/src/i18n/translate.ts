@@ -1,9 +1,10 @@
-import { ApiError } from '@/api/_client';
+import { messageKey } from './message-key';
+import { ApiError } from '../api/_client';
 import { type ApiErrorResponse } from '@repo/shared/common';
 import { type TFunction } from 'i18next';
 
 export const translateDescriptor = (t: TFunction, message?: string, fallbackKey = 'genericError') =>
-  message ? t(message) : t(fallbackKey);
+  message ? t(messageKey(message), { defaultValue: t(fallbackKey) }) : t(fallbackKey);
 
 export const tApiErr = (t: TFunction, error: unknown, fallbackKey = 'genericError') => {
   if (error instanceof ApiError) {

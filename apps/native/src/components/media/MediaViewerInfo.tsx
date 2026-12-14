@@ -107,26 +107,26 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
           ]
         : []),
       { label: t('size'), value: fileSize(fileInfo.size ?? 0) },
-      { label: t('files.infoModal.labels.modified'), value: formatDate(fileInfo.modificationTime) },
-      { label: t('files.infoModal.labels.created'), value: formatDate(fileInfo.createdAt) },
+      { label: t('files.info.modified'), value: formatDate(fileInfo.modificationTime) },
+      { label: t('files.info.created'), value: formatDate(fileInfo.createdAt) },
       { label: t('path'), value: `/${fileInfo.uri}` },
-      ...(fileInfo.md5 ? [{ label: t('files.infoModal.labels.checksum'), value: fileInfo.md5 }] : []),
+      ...(fileInfo.md5 ? [{ label: t('files.info.checksum'), value: fileInfo.md5 }] : []),
       { label: t('group'), value: fileInfo.group.name },
       { label: t('groupId'), value: fileInfo.group.id },
       {
-        label: t('files.infoModal.labels.groupOwner'),
+        label: t('files.info.owner'),
         value: fileInfo.group.owner.name || fileInfo.group.owner.email,
       },
       ...(fileInfo.group.access
         ? [
             {
-              label: t('files.infoModal.labels.groupAccess'),
-              value: t(`files.infoModal.access.${fileInfo.group.access}`),
+              label: t('files.info.access'),
+              value: t(`files.access.${fileInfo.group.access}`),
             },
           ]
         : []),
       { label: t('server'), value: server?.label ?? '' },
-      { label: t('files.infoModal.labels.serverAddress'), value: server?.baseUrl ?? '' },
+      { label: t('files.info.server'), value: server?.baseUrl ?? '' },
     ];
     return rows;
   };
@@ -144,10 +144,10 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
       { label: t('name'), value: source.name },
       { label: t('type'), value: source.mimeType },
       { label: t('size'), value: fileSize(source.size) },
-      { label: t('gallery.info.labels.added'), value: formatDate(source.createdAt) }
+      { label: t('gallery.info.added'), value: formatDate(source.createdAt) }
     );
     if (source.modifiedAt) {
-      rows.push({ label: t('files.infoModal.labels.modified'), value: formatDate(source.modifiedAt) });
+      rows.push({ label: t('files.info.modified'), value: formatDate(source.modifiedAt) });
     }
   } else if (mediaInfo && selectedFile) {
     rows.push(
@@ -167,71 +167,69 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
     rows.push(
       { label: t('size'), value: fileSize(selectedFile.size) },
       {
-        label: t('gallery.info.labels.preview'),
+        label: t('gallery.info.preview'),
         value: selectedFile.displayable ? t('yes') : t('no'),
       },
-      { label: t('gallery.info.labels.added'), value: formatDate(selectedFile.createdAt) }
+      { label: t('gallery.info.added'), value: formatDate(selectedFile.createdAt) }
     );
 
     if (selectedFile.width && selectedFile.height) {
       rows.push({
-        label: t('gallery.info.labels.dimensions'),
+        label: t('gallery.info.dimensions'),
         value: `${selectedFile.width} × ${selectedFile.height}`,
       });
     }
-    if (selectedFile.camera) rows.push({ label: t('gallery.info.labels.camera'), value: selectedFile.camera });
-    if (selectedFile.lens) rows.push({ label: t('gallery.info.labels.lens'), value: selectedFile.lens });
+    if (selectedFile.camera) rows.push({ label: t('gallery.info.camera'), value: selectedFile.camera });
+    if (selectedFile.lens) rows.push({ label: t('gallery.info.lens'), value: selectedFile.lens });
     if (selectedFile.iso != null) {
-      rows.push({ label: t('gallery.info.labels.iso'), value: String(selectedFile.iso) });
+      rows.push({ label: t('gallery.info.iso'), value: String(selectedFile.iso) });
     }
     if (selectedFile.aperture != null) {
-      rows.push({ label: t('gallery.info.labels.aperture'), value: `f/${selectedFile.aperture}` });
+      rows.push({ label: t('gallery.info.aperture'), value: `f/${selectedFile.aperture}` });
     }
     if (selectedFile.exposureTime != null) {
       rows.push({
-        label: t('gallery.info.labels.exposureTime'),
+        label: t('gallery.info.exposure'),
         value: formatExposureTime(selectedFile.exposureTime),
       });
     }
     if (selectedFile.focalLength != null) {
       rows.push({
-        label: t('gallery.info.labels.focalLength'),
+        label: t('gallery.info.focalLength'),
         value: `${selectedFile.focalLength} mm`,
       });
     }
     const location = formatMediaLocation(selectedFile.latitude, selectedFile.longitude);
-    if (location) rows.push({ label: t('gallery.info.labels.location'), value: location });
+    if (location) rows.push({ label: t('gallery.info.location'), value: location });
 
     rows.push(
       { label: t('path'), value: selectedFile.path },
-      { label: t('gallery.info.labels.checksum'), value: selectedFile.hash }
+      { label: t('gallery.info.checksum'), value: selectedFile.hash }
     );
 
     if (mediaInfo.capturedAt) {
-      rows.push({ label: t('gallery.info.labels.captured'), value: formatDate(mediaInfo.capturedAt) });
+      rows.push({ label: t('gallery.info.captured'), value: formatDate(mediaInfo.capturedAt) });
     }
     if (mediaInfo.deletedAt) {
-      rows.push({ label: t('gallery.info.labels.status'), value: t('gallery.info.inTrash') });
+      rows.push({ label: t('gallery.info.status'), value: t('gallery.info.inTrash') });
     }
   }
 
   return (
     <Panel>
       <PanelHeader>
-        <Text.H3>{source.kind === 'file' ? t('files.infoModal.title') : t('details')}</Text.H3>
+        <Text.H3>{source.kind === 'file' ? t('files.info.title') : t('details')}</Text.H3>
         <Button variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('viewer.close')}>
           <Icon.X size={18} aria-hidden />
         </Button>
       </PanelHeader>
 
-      {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loadingDetails')}</Text>}
-      {(isError || (!local && !server)) && (
-        <Text color={theme.colors.error.default}>{t('viewer.detailsUnavailable')}</Text>
-      )}
+      {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loading')}</Text>}
+      {(isError || (!local && !server)) && <Text color={theme.colors.error.default}>{t('viewer.noDetails')}</Text>}
 
       {source.kind === 'media' && mediaFiles.length > 1 && (
         <CompactStack>
-          <Text.S color={theme.colors.text.secondary}>{t('filesLabel')}</Text.S>
+          <Text.S color={theme.colors.text.secondary}>{t('nav.files')}</Text.S>
           {mediaFiles.map((file) => {
             const selected = file.id === selectedFile?.id;
             return (

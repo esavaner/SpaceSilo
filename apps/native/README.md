@@ -10,6 +10,12 @@ pnpm.cmd --filter @repo/native check
 pnpm.cmd --filter @repo/native test
 ```
 
+## Translation keys
+
+Keep shared words like `save` at the root of [en.json](src/i18n/locales/en.json). Use `feature.key` for most text, such as `notes.created` and `notes.createFailed`. Add one more level for a related set like `sync.status.running` or `api.user.credentials`. Use the feature name once and skip wrappers like `labels`, `messages` and `toasts`.
+
+Use camelCase unless a key follows a runtime value or i18next plural suffix. Sort words first, then groups, alphabetically within each. New API messages can use their `api` key directly. [message-key.ts](src/i18n/message-key.ts) translates existing server and saved error identifiers.
+
 ## Native photo-library testing
 
 Expo Go cannot provide full photo-library access on Android. Use a development build. Rebuild the client whenever a native dependency or Expo config plugin changes.

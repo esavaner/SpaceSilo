@@ -21,18 +21,18 @@ import * as yup from 'yup';
 
 const providerMeta = {
   coreNas: {
-    titleKey: 'connections.providers.coreNas.title',
-    descriptionKey: 'connections.providers.coreNas.desc',
+    titleKey: 'connections.nas',
+    descriptionKey: 'connections.nasHelp',
     icon: <ServerLogo.Core size={30} />,
   },
   googleDrive: {
-    titleKey: 'connections.providers.googleDrive.title',
-    descriptionKey: 'connections.providers.googleDrive.desc',
+    titleKey: 'connections.drive',
+    descriptionKey: 'connections.driveHelp',
     icon: <ServerLogo.GoogleDrive size={30} />,
   },
   dropbox: {
-    titleKey: 'connections.providers.dropbox.title',
-    descriptionKey: 'connections.providers.dropbox.desc',
+    titleKey: 'connections.dropbox',
+    descriptionKey: 'connections.dropboxHelp',
     icon: <ServerLogo.Dropbox size={30} />,
   },
 } as const;
@@ -161,8 +161,8 @@ export default function ConnectionsPage() {
       });
 
       toast.success(
-        t('connections.messages.connected', {
-          provider: t('connections.providers.coreNas.title'),
+        t('connections.added', {
+          provider: t('connections.nas'),
           name: savedServer.label,
         })
       );
@@ -170,7 +170,7 @@ export default function ConnectionsPage() {
       setSelectedProvider(null);
       if (isTv) router.replace('/gallery');
     } catch (error) {
-      toast.error(tApiErr(t, error, 'connections.messages.failed'));
+      toast.error(tApiErr(t, error, 'connections.failed'));
     } finally {
       setIsSavingCoreNas(false);
     }
@@ -179,9 +179,9 @@ export default function ConnectionsPage() {
   const onRemoveCoreServer = async (serverId: string) => {
     setBusyServerId(serverId);
     try {
-      if (await removeServer(serverId)) toast.info(t('connections.messages.removed'));
+      if (await removeServer(serverId)) toast.info(t('connections.removed'));
     } catch {
-      toast.error(t('connections.messages.removeFailed'));
+      toast.error(t('connections.removeFailed'));
     } finally {
       setBusyServerId(null);
     }
@@ -190,8 +190,8 @@ export default function ConnectionsPage() {
   const confirmRemoveCoreServer = (serverId: string, serverLabel: string) => {
     openModal(
       <ConfirmModal
-        title={t('connections.messages.removeConfirmTitle')}
-        message={t('connections.messages.removeConfirmDescription', { name: serverLabel })}
+        title={t('connections.remove')}
+        message={t('connections.removeHelp', { name: serverLabel })}
         confirmLabel={t('remove')}
         destructive
         onConfirm={() => onRemoveCoreServer(serverId)}
@@ -205,8 +205,8 @@ export default function ConnectionsPage() {
         <FormInput
           control={control}
           name="serverUrl"
-          label={t('inputs.serverUrl')}
-          placeholder={t('placeholders.serverUrl')}
+          label={t('form.url')}
+          placeholder={t('form.urlHint')}
           autoFocus={isTv}
           autoCapitalize="none"
           autoCorrect={false}
@@ -215,10 +215,10 @@ export default function ConnectionsPage() {
         <EmailPasswordFields control={control} />
         <FormActions>
           <Button variant="secondary" onPress={() => setSelectedProvider(null)}>
-            {t('connections.actions.chooseOther')}
+            {t('connections.chooseOther')}
           </Button>
           <Button onPress={handleSubmit(onConnectCoreNas)} loading={isSavingCoreNas}>
-            {t('connections.actions.addCoreNas')}
+            {t('connections.addNas')}
           </Button>
         </FormActions>
       </ProviderConfig>
@@ -230,7 +230,7 @@ export default function ConnectionsPage() {
           })}
         </Text.S>
         <Button onPress={() => null}>
-          {t('connections.actions.connectWith', {
+          {t('connections.connect', {
             provider: t(providerMeta[selectedProvider].titleKey),
           })}
         </Button>
@@ -239,7 +239,7 @@ export default function ConnectionsPage() {
   ) : null;
 
   return (
-    <BaseLayout refresh={{ page: 'connections' }} header={<Text.H1>{t('connectionsLabel')}</Text.H1>}>
+    <BaseLayout refresh={{ page: 'connections' }} header={<Text.H1>{t('nav.connections')}</Text.H1>}>
       <AddPanel>
         <PanelContent>
           <Text.H2>{t('connections.add')}</Text.H2>
@@ -307,7 +307,7 @@ export default function ConnectionsPage() {
                       router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })
                     }
                   >
-                    {t(signedOut ? 'connections.actions.relogin' : 'details')}
+                    {t(signedOut ? 'connections.login' : 'details')}
                   </Button>
                 ) : null}
                 <Button

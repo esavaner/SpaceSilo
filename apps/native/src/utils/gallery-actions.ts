@@ -2,11 +2,11 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 
 export const formatSelectionCount = (t: TFunction, photoCount: number, albumCount: number) => {
-  const photoLabel = photoCount ? t('common.counts.photo', { count: photoCount }) : '';
-  const albumLabel = albumCount ? t('common.counts.album', { count: albumCount }) : '';
+  const photoLabel = photoCount ? t('count.photo', { count: photoCount }) : '';
+  const albumLabel = albumCount ? t('count.album', { count: albumCount }) : '';
 
   if (photoLabel && albumLabel) {
-    return t('gallery.selectionCountMixed', { photoCount: photoLabel, albumCount: albumLabel });
+    return t('gallery.mixed', { photoCount: photoLabel, albumCount: albumLabel });
   }
 
   return photoLabel || albumLabel;

@@ -119,7 +119,7 @@ export const useServerClient = () => {
   const { allServers } = useServerContext();
   return (serverId: string) => {
     const server = allServers.find((item) => item.id === serverId);
-    if (!server) throw new Error(t('common.messages.serverConnectionErr.NotFound', { serverId }));
+    if (!server) throw new Error(t('connections.missing', { serverId }));
     return server.client;
   };
 };

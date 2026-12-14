@@ -1,10 +1,11 @@
+import { messageKey } from '../i18n/message-key';
 import type { TFunction } from 'i18next';
 import type { SyncProgress } from '../lib/device-media-sync-progress';
 import type { DeviceMediaSyncRunStatus } from './device-media-sync-state';
 
 export function formatSyncProgress(t: TFunction, progress: SyncProgress & { status?: DeviceMediaSyncRunStatus }) {
   const { summary, activity, status = 'running' } = progress;
-  const parts = [t('deviceMedia.sync.progress.uploaded', { count: summary.uploaded })];
+  const parts = [t('sync.progress.uploaded', { count: summary.uploaded })];
   for (const key of [
     'deduplicated',
     'excluded',
@@ -16,13 +17,13 @@ export function formatSyncProgress(t: TFunction, progress: SyncProgress & { stat
     'incompleteScopes',
     'pending',
   ] as const) {
-    if (summary[key]) parts.push(t(`deviceMedia.sync.progress.${key}`, { count: summary[key] }));
+    if (summary[key]) parts.push(t(`sync.progress.${key}`, { count: summary[key] }));
   }
-  parts.push(
-    status === 'running' ? t(`deviceMedia.sync.activity.${activity}`) : t(`deviceMedia.sync.states.${status}`)
-  );
+  parts.push(status === 'running' ? t(`sync.activity.${activity}`) : t(`sync.status.${status}`));
   return parts.join(' · ');
 }
 
 export const syncErrorText = (t: TFunction, error: string) =>
-  /^(errors|api|deviceMedia)\./.test(error) ? t(error, { defaultValue: t('errors.deviceMediaSyncFailed') }) : error;
+  /^(errors|api|deviceMedia|phone|sync)\./.test(error)
+    ? t(messageKey(error), { defaultValue: t('sync.failed') })
+    : error;

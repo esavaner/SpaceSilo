@@ -98,7 +98,7 @@ export const UploadPickerModal = ({
   const filesRef = useRef(files);
   filesRef.current = files;
   const gallery = kind === 'gallery';
-  const translationPrefix = gallery ? 'gallery.uploadModal' : 'files.upload';
+  const translationPrefix = gallery ? 'gallery.upload' : 'files.upload';
   const destination = useUploadDestination({
     initialAlbumId,
     initialGroupId,
@@ -146,7 +146,7 @@ export const UploadPickerModal = ({
       });
       if (!result.canceled) addFiles(result.result);
     } catch {
-      toast.error(t(gallery ? 'gallery.uploadModal.pickFailed' : 'errors.filesUploadPick'));
+      toast.error(t(gallery ? 'gallery.upload.pickFailed' : 'files.upload.pickFailed'));
     }
   };
 
@@ -179,16 +179,16 @@ export const UploadPickerModal = ({
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t(`${translationPrefix}.title`)}>
       <ModalTitle>{t(`${translationPrefix}.title`)}</ModalTitle>
-      <SecondaryText>{t(`${translationPrefix}.description`)}</SecondaryText>
+      <SecondaryText>{t(`${translationPrefix}.help`)}</SecondaryText>
       <UploadDestinationFields
         destination={destination}
-        groupRequired={t('noWritableGroups')}
-        groupPlaceholder={t(`${translationPrefix}.selectGroup`)}
+        groupRequired={t('groups.noWritable')}
+        groupPlaceholder={t('groups.select')}
         includeAlbums={gallery}
         albumLabel={gallery ? t('album') : undefined}
-        noAlbum={gallery ? t('noAlbum') : undefined}
-        noAlbumDescription={gallery ? t('gallery.uploadModal.noAlbumDescription') : undefined}
-        albumLoadFailed={gallery ? t('gallery.uploadModal.albumLoadFailed') : undefined}
+        noAlbum={gallery ? t('albums.noneSelected') : undefined}
+        noAlbumDescription={gallery ? t('gallery.upload.noAlbum') : undefined}
+        albumLoadFailed={gallery ? t('gallery.upload.loadFailed') : undefined}
       />
 
       {!gallery ? (
@@ -201,7 +201,7 @@ export const UploadPickerModal = ({
       <Dropzone
         disabled={!destination.targetGroup || destination.isGroupsLoading}
         accessibilityRole="button"
-        accessibilityLabel={t(`${translationPrefix}.chooseFiles`)}
+        accessibilityLabel={t('uploads.choose')}
         onPress={() => void chooseFiles()}
         onFilesDrop={addFiles}
       >
@@ -213,17 +213,17 @@ export const UploadPickerModal = ({
         <Text.L center>
           {t(
             files.length > 0
-              ? `${translationPrefix}.addMore`
+              ? `${translationPrefix}.more`
               : Platform.OS === 'web'
-                ? `${translationPrefix}.dropFiles`
-                : `${translationPrefix}.chooseFiles`
+                ? `${translationPrefix}.drop`
+                : 'uploads.choose'
           )}
         </Text.L>
-        <SecondaryText center>{t(`${translationPrefix}.multipleHint`)}</SecondaryText>
+        <SecondaryText center>{t(`${translationPrefix}.hint`)}</SecondaryText>
       </Dropzone>
 
       {files.length > 0 ? (
-        <CompactStack accessibilityLabel={t(`${translationPrefix}.selectedFiles`)}>
+        <CompactStack accessibilityLabel={t(`${translationPrefix}.selected`)}>
           {files.map((file) => (
             <SelectionItem key={file.id}>
               {gallery ? (
@@ -251,7 +251,7 @@ export const UploadPickerModal = ({
               <Button
                 variant="tertiary"
                 size="small"
-                accessibilityLabel={t(`${translationPrefix}.removeFile`, { name: file.name })}
+                accessibilityLabel={t('uploads.remove', { name: file.name })}
                 onPress={() => removeFile(file)}
               >
                 <Icon.X size={16} aria-hidden />
@@ -283,7 +283,7 @@ export const UploadPickerModal = ({
           onPress={upload}
           disabled={files.length === 0 || !destination.targetGroup || destination.isGroupsLoading}
         >
-          {t(`${translationPrefix}.uploadCount`, { count: files.length })}
+          {t(`${translationPrefix}.count`, { count: files.length })}
         </Button>
       </ModalButtons>
     </Modal>

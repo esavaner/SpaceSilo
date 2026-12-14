@@ -43,73 +43,73 @@ export const useGroupActions = () => {
     mutationKey: ['addMembers'],
     mutationFn: ({ id, serverId, ...dto }: GroupTarget & AddGroupMembersRequest) =>
       getServerClient(serverId).groups.addMembers(id, dto),
-    ...feedback('groups.toasts.addMembersSuccess', 'errors.groupsAddMembers'),
+    ...feedback('invites.sent', 'invites.sendFailed'),
   });
 
   const { mutate: createGroup, isPending: isCreatingGroup } = useMutation({
     mutationKey: ['createGroup'],
     mutationFn: async (data: CreateGroupRequest) => {
       const server = servers[0] ?? allServers[0];
-      if (!server) throw new Error(t('noActiveServerConnections'));
+      if (!server) throw new Error(t('connections.empty'));
       return server.client.groups.create(data);
     },
-    onSuccess: (_, { name }) => success(t('groups.toasts.createSuccess', { name })),
+    onSuccess: (_, { name }) => success(t('groups.created', { name })),
     onError: (error, { name }) => {
       const message = tApiErr(t, error);
-      toast.error(message === t('genericError') ? t('errors.groupsCreate', { name }) : message);
+      toast.error(message === t('genericError') ? t('groups.createFailed', { name }) : message);
     },
   });
 
   const { mutate: removeGroup, isPending: isRemovingGroup } = useMutation({
     mutationKey: ['removeGroup'],
     mutationFn: ({ id, serverId }: GroupTarget) => getServerClient(serverId).groups.remove(id),
-    ...feedback('groups.toasts.removeSuccess', 'errors.groupsRemove'),
+    ...feedback('groups.removed', 'groups.removeFailed'),
   });
 
   const { mutate: updateGroup, isPending: isUpdatingGroup } = useMutation({
     mutationKey: ['updateGroup'],
     mutationFn: ({ id, serverId, ...dto }: GroupTarget & UpdateGroupRequest) =>
       getServerClient(serverId).groups.update(id, dto),
-    ...feedback('groups.toasts.updateSuccess', 'errors.groupsUpdate'),
+    ...feedback('groups.updated', 'groups.updateFailed'),
   });
 
   const { mutate: removeMember, isPending: isRemovingMember } = useMutation({
     mutationKey: ['removeMember'],
     mutationFn: ({ id, serverId, ...dto }: GroupTarget & RemoveGroupMemberRequest) =>
       getServerClient(serverId).groups.removeMember(id, dto),
-    ...feedback('groups.toasts.removeMemberSuccess', 'errors.groupsRemoveMember'),
+    ...feedback('groups.memberRemoved', 'groups.memberRemoveFailed'),
   });
 
   const { mutate: updateMember, isPending: isUpdatingMember } = useMutation({
     mutationKey: ['updateMember'],
     mutationFn: ({ id, serverId, ...dto }: GroupTarget & UpdateGroupMemberRequest) =>
       getServerClient(serverId).groups.updateMember(id, dto),
-    ...feedback('groups.toasts.updateMemberSuccess', 'errors.groupsUpdateMember'),
+    ...feedback('groups.memberUpdated', 'groups.memberUpdateFailed'),
   });
 
   const { mutate: acceptInvite, isPending: isAcceptingInvite } = useMutation({
     mutationKey: ['acceptGroupInvite'],
     mutationFn: ({ inviteId, serverId }: InviteTarget) => getServerClient(serverId).groups.acceptInvite(inviteId),
-    ...feedback('groups.invites.toasts.acceptSuccess', 'errors.groupsInvitesAccept'),
+    ...feedback('invites.accepted', 'invites.acceptFailed'),
   });
 
   const { mutate: declineInvite, isPending: isDecliningInvite } = useMutation({
     mutationKey: ['declineGroupInvite'],
     mutationFn: ({ inviteId, serverId }: InviteTarget) => getServerClient(serverId).groups.declineInvite(inviteId),
-    ...feedback('groups.invites.toasts.declineSuccess', 'errors.groupsInvitesDecline'),
+    ...feedback('invites.declined', 'invites.declineFailed'),
   });
 
   const { mutate: leaveGroup, isPending: isLeavingGroup } = useMutation({
     mutationKey: ['leaveGroup'],
     mutationFn: ({ id, serverId }: GroupTarget) => getServerClient(serverId).groups.leave(id),
-    ...feedback('groups.toasts.leaveSuccess', 'errors.groupsLeave'),
+    ...feedback('groups.left', 'groups.leaveFailed'),
   });
 
   const { mutate: transferOwnership, isPending: isTransferringOwnership } = useMutation({
     mutationKey: ['transferGroupOwnership'],
     mutationFn: ({ id, serverId, ...dto }: GroupTarget & TransferGroupOwnershipRequest) =>
       getServerClient(serverId).groups.transferOwnership(id, dto),
-    ...feedback('groups.toasts.transferOwnershipSuccess', 'errors.groupsTransferOwnership'),
+    ...feedback('groups.transferred', 'groups.transferFailed'),
   });
 
   return {

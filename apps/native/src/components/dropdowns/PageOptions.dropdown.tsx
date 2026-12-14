@@ -116,11 +116,11 @@ const GroupFilterSection = ({
 
   return (
     <PageOptionsSection>
-      <PageOptionsLabel>{t('includedGroups')}</PageOptionsLabel>
+      <PageOptionsLabel>{t('groups.included')}</PageOptionsLabel>
       {[...serverGroups].map(([serverId, items]) => (
         <Fragment key={serverId}>
           <ServerLabel color={colors.text.secondary}>
-            {servers.find((server) => server.id === serverId)?.label ?? t('common.messages.connectedServer')}
+            {servers.find((server) => server.id === serverId)?.label ?? t('connections.current')}
           </ServerLabel>
           {items.map((group) => (
             <SwitchWrapper key={getGroupKey(group)}>
@@ -134,14 +134,14 @@ const GroupFilterSection = ({
           ))}
         </Fragment>
       ))}
-      {!groups.length && <Text color={colors.text.secondary}>{t('noGroupsAvailable')}</Text>}
+      {!groups.length && <Text color={colors.text.secondary}>{t('groups.none')}</Text>}
     </PageOptionsSection>
   );
 };
 
 export const PageOptionsDropdown = ({ children, disabled, groupFilter, label }: Props) => {
   const { t } = useTranslation();
-  const menuLabel = label ?? t('common.labels.options');
+  const menuLabel = label ?? t('options');
   const pendingAction = useRef<(() => void) | null>(null);
 
   return (

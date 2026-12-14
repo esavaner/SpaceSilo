@@ -24,19 +24,19 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
   const destination = useGroupDestination();
   const { targetGroup, isGroupsLoading } = destination;
   const schema = yup.object().shape({
-    folder: yup.string().required(t('files.createFolder.validation.folderRequired')),
+    folder: yup.string().required(t('files.folderRequired')),
   });
 
   const { handleSubmit, control } = useForm<CreateFolderForm>({
     resolver: yupResolver(schema),
     defaultValues: {
-      folder: t('files.createFolder.defaultName'),
+      folder: t('files.newFolder'),
     },
   });
 
   const onSubmit = (values: CreateFolderForm) => {
     if (!targetGroup) {
-      toast.error(t('noWritableGroups'));
+      toast.error(t('groups.noWritable'));
       return;
     }
 
@@ -49,20 +49,20 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('createFolder')}>
-      <ModalTitle>{t('createFolder')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>{t('files.createFolder.description')}</Text.S>
-      <GroupDestinationFields destination={destination} groupPlaceholder={t('selectGroup')} />
+    <Modal closeLabel={t('close')} accessibilityLabel={t('files.createFolder')}>
+      <ModalTitle>{t('files.createFolder')}</ModalTitle>
+      <Text.S color={theme.colors.text.secondary}>{t('files.folderHelp')}</Text.S>
+      <GroupDestinationFields destination={destination} groupPlaceholder={t('groups.select')} />
       {!targetGroup &&
         (isGroupsLoading ? (
-          <Text.S color={theme.colors.text.secondary}>{t('common.status.loading')}</Text.S>
+          <Text.S color={theme.colors.text.secondary}>{t('loading')}</Text.S>
         ) : (
-          <EmptyState description={t('noWritableGroups')} />
+          <EmptyState description={t('groups.noWritable')} />
         ))}
       <FormInput
         control={control}
         name="folder"
-        label={t('common.labels.folderName')}
+        label={t('files.folderName')}
         onSubmitEditing={handleSubmit(onSubmit)}
       />
       <ModalButtons>

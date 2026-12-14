@@ -23,7 +23,7 @@ export const FileRemoveModal = ({ files }: FileRemoveModalProps) => {
 
   return (
     <ConfirmModal
-      title={t('removeItem')}
+      title={t('files.remove')}
       confirmLabel={t('remove')}
       destructive
       loading={isPending}

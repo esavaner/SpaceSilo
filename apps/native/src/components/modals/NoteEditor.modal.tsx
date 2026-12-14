@@ -63,12 +63,12 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
     const trimmedContent = content.trim();
 
     if (!selectedGroup) {
-      toast.error(t('errors.notesGroupRequired'));
+      toast.error(t('notes.groupRequired'));
       return;
     }
 
     if (!trimmedContent) {
-      toast.error(t('api.notesContentRequired'));
+      toast.error(t('api.note.empty'));
       return;
     }
 
@@ -85,60 +85,55 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   };
 
   return (
-    <Modal
-      closeLabel={t('close')}
-      accessibilityLabel={isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}
-    >
-      <ModalTitle>{isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}</ModalTitle>
-      <SecondaryText>
-        {isEditing ? t('notes.editor.descriptionEdit') : t('notes.editor.descriptionCreate')}
-      </SecondaryText>
+    <Modal closeLabel={t('close')} accessibilityLabel={isEditing ? t('notes.edit') : t('notes.create')}>
+      <ModalTitle>{isEditing ? t('notes.edit') : t('notes.create')}</ModalTitle>
+      <SecondaryText>{isEditing ? t('notes.editHelp') : t('notes.createHelp')}</SecondaryText>
 
       <CompactStack>
         <Input
-          label={t('common.labels.title')}
+          label={t('title')}
           value={title}
           onChangeText={setTitle}
-          placeholder={t('notes.editor.optionalTitle')}
+          placeholder={t('notes.title')}
           autoFocus={!isEditing}
         />
       </CompactStack>
 
       <CompactStack>
-        <GroupDestinationFields destination={destination} groupPlaceholder={t('selectGroup')} />
+        <GroupDestinationFields destination={destination} groupPlaceholder={t('groups.select')} />
         {!selectedGroup && (
           <NoGroups>
             {!isEditing && isGroupsLoading ? (
-              <SecondaryText>{t('common.status.loading')}</SecondaryText>
+              <SecondaryText>{t('loading')}</SecondaryText>
             ) : (
-              <EmptyState description={t('notes.editor.noAccessibleGroups')} />
+              <EmptyState description={t('notes.noGroups')} />
             )}
           </NoGroups>
         )}
       </CompactStack>
 
       <CompactStack>
-        <Switch checked={pinned} onValueChange={setPinned} label={t('notes.editor.pinned')} />
+        <Switch checked={pinned} onValueChange={setPinned} label={t('notes.pin')} />
       </CompactStack>
 
       <ColorRow>
         <ColorPicker
-          label={t('notes.editor.color')}
+          label={t('notes.color')}
           closeLabel={t('close')}
           value={color || colors.surface.brandPrimary}
           onValueChange={setColor}
         />
         <Button variant="tertiary" onPress={() => setColor('')} disabled={!color} style={{ alignSelf: 'flex-end' }}>
-          {t('notes.editor.clearColor')}
+          {t('notes.clearColor')}
         </Button>
       </ColorRow>
 
       <CompactStack>
         <NoteTextarea
-          label={t('common.labels.content')}
+          label={t('content')}
           value={content}
           onChangeText={setContent}
-          placeholder={t('notes.editor.writeHere')}
+          placeholder={t('notes.body')}
           numberOfLines={10}
         />
       </CompactStack>

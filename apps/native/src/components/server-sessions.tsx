@@ -46,22 +46,20 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
     mutationFn: (session: SessionResponse) =>
       session.isCurrent ? server.client.logout() : server.client.auth.revokeSession(session.id),
     onSuccess: () => {
-      toast.success(t('connections.details.sessions.revoked'));
+      toast.success(t('sessions.revoked'));
       void queryClient.invalidateQueries({ queryKey: ['sessions'] });
     },
-    onError: (mutationError) => toast.error(errorMessage(mutationError, 'connections.details.sessions.revokeFailed')),
+    onError: (mutationError) => toast.error(errorMessage(mutationError, 'sessions.revokeFailed')),
   });
 
   const confirmRevoke = (session: SessionResponse) => {
-    const title = t('connections.details.sessions.confirmTitle');
-    const message = t(
-      session.isCurrent ? 'connections.details.sessions.confirmCurrent' : 'connections.details.sessions.confirmOther'
-    );
+    const title = t('sessions.confirm');
+    const message = t(session.isCurrent ? 'sessions.confirmCurrent' : 'sessions.confirmOther');
     openModal(
       <ConfirmModal
         title={title}
         message={message}
-        confirmLabel={t('connections.details.sessions.revoke')}
+        confirmLabel={t('sessions.revoke')}
         destructive
         onConfirm={() => revoke(session)}
       />
@@ -73,26 +71,26 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
 
   return (
     <Panel>
-      <Text.H3>{t('connections.details.sessions.title')}</Text.H3>
-      <Text.S color={theme.colors.text.secondary}>{t('connections.details.sessions.description')}</Text.S>
-      {isError && <Text.S>{errorMessage(error, 'connections.details.sessions.loadFailed')}</Text.S>}
+      <Text.H3>{t('sessions.title')}</Text.H3>
+      <Text.S color={theme.colors.text.secondary}>{t('sessions.help')}</Text.S>
+      {isError && <Text.S>{errorMessage(error, 'sessions.loadFailed')}</Text.S>}
       {listState === 'loading' ? (
-        <LoadingState label={t('common.status.loading')} />
+        <LoadingState label={t('loading')} />
       ) : !isError && listState === 'empty' ? (
-        <EmptyState description={t('connections.details.sessions.empty')} />
+        <EmptyState description={t('sessions.empty')} />
       ) : (
         sessions.map((session) => (
           <SessionCard key={session.id}>
-            <Text.M>{session.deviceLabel || t('connections.details.sessions.unknownDevice')}</Text.M>
-            {session.isCurrent && <Text.S>{t('connections.details.sessions.current')}</Text.S>}
+            <Text.M>{session.deviceLabel || t('sessions.unknown')}</Text.M>
+            {session.isCurrent && <Text.S>{t('sessions.current')}</Text.S>}
             <Text.S color={theme.colors.text.secondary}>
-              {t('connections.details.sessions.created', { date: formatDate(session.createdAt) })}
+              {t('sessions.created', { date: formatDate(session.createdAt) })}
             </Text.S>
             <Text.S color={theme.colors.text.secondary}>
-              {t('connections.details.sessions.lastUsed', { date: formatDate(session.lastUsedAt) })}
+              {t('sessions.lastUsed', { date: formatDate(session.lastUsedAt) })}
             </Text.S>
             <Text.S color={theme.colors.text.secondary}>
-              {t('connections.details.sessions.expires', { date: formatDate(session.expiresAt) })}
+              {t('sessions.expires', { date: formatDate(session.expiresAt) })}
             </Text.S>
             <SessionActions>
               <Button
@@ -101,7 +99,7 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
                 disabled={isRevoking}
                 loading={isRevoking && variables?.id === session.id}
               >
-                {t('connections.details.sessions.revoke')}
+                {t('sessions.revoke')}
               </Button>
             </SessionActions>
           </SessionCard>

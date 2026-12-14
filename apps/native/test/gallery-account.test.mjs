@@ -66,7 +66,7 @@ async function setupGallery() {
   vi.doMock('react-i18next', () => ({
     useTranslation: () => ({
       i18n: { language: 'en' },
-      t: (key, params) => (key === 'deviceMedia.checkTarget' ? `${params.server} / ${params.account}` : key),
+      t: (key, params) => (key === 'phone.checkTarget' ? `${params.server} / ${params.account}` : key),
     }),
   }));
   const layout = vi.fn(Container);

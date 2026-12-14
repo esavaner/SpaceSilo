@@ -46,7 +46,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   const accessOptions = [
     { label: t('admin'), value: 'admin' },
     { label: t('edit'), value: 'edit' },
-    { label: t('groups.membersModal.levels.read'), value: 'read' },
+    { label: t('read'), value: 'read' },
   ] as const satisfies { label: string; value: AccessLevel }[];
 
   const handleSelect = (user: UserSearchResponse) => {
@@ -81,12 +81,10 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   }
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('addMembers')}>
-      <ModalTitle>{t('addMembers')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>{t('groups.membersModal.invitationDescription')}</Text.S>
-      {selectedMembers.length > 0 && (
-        <Text.S>{t('groups.membersModal.selectedCount', { count: selectedMembers.length })}</Text.S>
-      )}
+    <Modal closeLabel={t('close')} accessibilityLabel={t('invites.add')}>
+      <ModalTitle>{t('invites.add')}</ModalTitle>
+      <Text.S color={theme.colors.text.secondary}>{t('invites.help')}</Text.S>
+      {selectedMembers.length > 0 && <Text.S>{t('invites.count', { count: selectedMembers.length })}</Text.S>}
       {selectedMembers.map((member) => (
         <ListRow
           key={member.id}
@@ -97,7 +95,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
             <Row>
               <AccessField>
                 <Select
-                  label={t('groups.membersModal.access')}
+                  label={t('invites.level')}
                   hideLabel
                   closeLabel={t('close')}
                   value={member.access}
@@ -117,7 +115,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
                 variant="tertiary"
                 size="small"
                 disabled={isPending}
-                accessibilityLabel={t('groups.details.removeMember', { name: member.name ?? member.email })}
+                accessibilityLabel={t('groups.removeMember', { name: member.name ?? member.email })}
                 onPress={() => setSelectedMembers((current) => current.filter((item) => item.id !== member.id))}
               >
                 <Icon.X size={18} color={isPending ? colors.text.disabled : colors.primary.default} aria-hidden />
@@ -128,18 +126,18 @@ export const GroupAddMembersModal = ({ group }: Props) => {
       ))}
       <Select
         hideLabel
-        label={t('groups.membersModal.search')}
-        placeholder={t('groups.membersModal.searchPlaceholder')}
+        label={t('invites.search')}
+        placeholder={t('invites.searchHint')}
         searchable
-        searchPlaceholder={t('groups.membersModal.searchPlaceholder')}
+        searchPlaceholder={t('invites.searchHint')}
         noOptionsLabel={
           searchError
             ? t('genericError')
             : isSearchLoading
-              ? t('common.status.loading')
+              ? t('loading')
               : query.trim()
-                ? t('groups.membersModal.noSearchResults')
-                : t('groups.membersModal.searchPlaceholder')
+                ? t('invites.empty')
+                : t('invites.searchHint')
         }
         closeLabel={t('close')}
         value=""
@@ -156,7 +154,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
           {t('cancel')}
         </Button>
         <Button onPress={handleSubmit} loading={isPending} disabled={selectedMembers.length === 0 || isPending}>
-          {t('groups.membersModal.inviteButton')}
+          {t('invites.send')}
         </Button>
       </ModalButtons>
     </Modal>

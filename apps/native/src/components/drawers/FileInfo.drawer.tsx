@@ -16,7 +16,7 @@ export const FileInfoDrawer = ({ file, open, onClose }: FileInfoDrawerProps) => 
 
   return (
     <SideDrawer
-      accessibilityLabel={t('files.infoModal.title')}
+      accessibilityLabel={t('files.info.title')}
       open={open}
       side="right"
       mode="overlay"

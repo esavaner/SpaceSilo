@@ -367,8 +367,8 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
 
   const appLanguage = resolveAppLanguage(i18n.language);
   const dateLocale = appLanguage === 'pl' ? pl : enUS;
-  const formatPhotoCount = (count: number) => t('common.counts.photo', { count });
-  const formatServerCount = (count: number) => t('common.counts.server', { count });
+  const formatPhotoCount = (count: number) => t('count.photo', { count });
+  const formatServerCount = (count: number) => t('count.server', { count });
   const groupByOptions: LabelledOption<GroupBy>[] = [
     { label: t('gallery.groupBy.day'), value: 'day' },
     { label: t('gallery.groupBy.week'), value: 'week' },
@@ -377,10 +377,10 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     { label: t('gallery.groupBy.none'), value: 'none' },
   ];
   const galleryViewModeOptions: LabelledOption<GalleryViewMode>[] = [
-    { label: t('gallery.viewModes.photosAndAlbums'), value: 'photos-and-albums' },
-    { label: t('gallery.viewModes.photosOnly'), value: 'photos-only' },
-    { label: t('gallery.viewModes.albumsOnly'), value: 'albums-only' },
-    { label: t('gallery.viewModes.photosNotInAlbumsOnly'), value: 'photos-not-in-albums-only' },
+    { label: t('gallery.view.all'), value: 'photos-and-albums' },
+    { label: t('gallery.view.photos'), value: 'photos-only' },
+    { label: t('gallery.view.albums'), value: 'albums-only' },
+    { label: t('gallery.view.loose'), value: 'photos-not-in-albums-only' },
   ];
   const groupFormatters: Record<Exclude<GroupBy, 'none'>, (date: Date) => GalleryGroupMeta> = {
     day: (date) => ({
@@ -416,27 +416,27 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   > = {
     trash: {
       run: (server, photoIds) => server.client.photo.trashMany({ photoIds }),
-      success: (count) => t('gallery.toasts.trashSuccess', { photoCount: formatPhotoCount(count) }),
-      failure: (count) => t('gallery.toasts.trashFailure', { serverCount: formatServerCount(count) }),
+      success: (count) => t('gallery.trashed', { photoCount: formatPhotoCount(count) }),
+      failure: (count) => t('gallery.trashFailed', { serverCount: formatServerCount(count) }),
     },
     restore: {
       run: (server, photoIds) => server.client.photo.restoreMany({ photoIds }),
-      success: (count) => t('restoredPhotos', { photoCount: formatPhotoCount(count) }),
-      failure: (count) => t('gallery.toasts.restoreFailure', { serverCount: formatServerCount(count) }),
+      success: (count) => t('gallery.restored', { photoCount: formatPhotoCount(count) }),
+      failure: (count) => t('gallery.restoreFailed', { serverCount: formatServerCount(count) }),
     },
     'remove-from-album': {
       run: async (server, photoIds) => {
         if (!currentAlbum) {
-          throw new Error(t('noActiveServerConnections'));
+          throw new Error(t('connections.empty'));
         }
         await server.client.album.removePhotos(currentAlbum.id, { photoIds });
         return { count: photoIds.length };
       },
-      success: (count) => t('gallery.toasts.removeFromAlbumSuccess', { photoCount: formatPhotoCount(count) }),
-      failure: (count) => t('gallery.toasts.removeFromAlbumFailure', { serverCount: formatServerCount(count) }),
+      success: (count) => t('albums.removed', { photoCount: formatPhotoCount(count) }),
+      failure: (count) => t('albums.removeFailed', { serverCount: formatServerCount(count) }),
       confirm: (count) => ({
-        title: t('removeFromAlbum'),
-        message: t('gallery.confirmations.removeFromAlbumMessage', {
+        title: t('albums.remove'),
+        message: t('albums.confirmRemove', {
           photoCount: formatPhotoCount(count),
           albumName: currentAlbum?.name ?? '',
         }),
@@ -444,11 +444,11 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     },
     'delete-permanently': {
       run: (server, photoIds) => server.client.photo.removeManyPermanently({ photoIds }),
-      success: (count) => t('gallery.toasts.deleteSuccess', { photoCount: formatPhotoCount(count) }),
-      failure: (count) => t('gallery.toasts.deleteFailure', { serverCount: formatServerCount(count) }),
+      success: (count) => t('gallery.deleted', { photoCount: formatPhotoCount(count) }),
+      failure: (count) => t('gallery.deleteFailed', { serverCount: formatServerCount(count) }),
       confirm: (count) => ({
-        title: t('deletePermanently'),
-        message: t('gallery.confirmations.deletePermanentMessage', { photoCount: formatPhotoCount(count) }),
+        title: t('gallery.delete'),
+        message: t('gallery.confirmDelete', { photoCount: formatPhotoCount(count) }),
       }),
     },
   };
@@ -464,21 +464,21 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   > = {
     'restore-all': {
       run: (server, groupIds) => server.client.photo.restoreAll({ groupIds }),
-      success: (count) => t('restoredPhotos', { photoCount: formatPhotoCount(count) }),
-      failure: (count) => t('gallery.toasts.allRestoreFailure', { serverCount: formatServerCount(count) }),
-      empty: t('gallery.toasts.allRestoreEmpty'),
+      success: (count) => t('gallery.restored', { photoCount: formatPhotoCount(count) }),
+      failure: (count) => t('gallery.restoreAllFailed', { serverCount: formatServerCount(count) }),
+      empty: t('gallery.nothingToRestore'),
     },
     'delete-all': {
       run: (server, groupIds) => server.client.photo.removeAllTrashed({ groupIds }),
       success: (_count, { photoCount, albumCount }) =>
-        t('gallery.toasts.allDeleteSuccess', {
+        t('gallery.cleared', {
           itemCount: formatSelectionCount(t, photoCount, albumCount),
         }),
-      failure: (count) => t('gallery.toasts.allDeleteFailure', { serverCount: formatServerCount(count) }),
-      empty: t('gallery.toasts.allDeleteEmpty'),
+      failure: (count) => t('gallery.clearFailed', { serverCount: formatServerCount(count) }),
+      empty: t('gallery.nothingToDelete'),
       confirm: {
-        title: t('deleteEverythingPermanently'),
-        message: t('gallery.confirmations.deleteAllMessage'),
+        title: t('gallery.clearTrash'),
+        message: t('gallery.confirmClear'),
       },
     },
   };
@@ -588,7 +588,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     effectiveViewMode !== 'albums-only' &&
     Platform.OS !== 'web';
   const deviceGalleryItemCacheRef = useRef(new Map<string, GalleryDevicePhotoItem>());
-  const deviceOrigin = t('deviceMedia.origin');
+  const deviceOrigin = t('phone.origin');
   const uploadsByAssetId = new Map<string, (typeof deviceUploads)[number]>();
   for (const upload of showDeviceItems ? deviceUploads : []) {
     if (upload.serverId !== deviceMediaServer?.id || upload.accountId !== deviceMediaServer.client.account?.id)
@@ -859,11 +859,11 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     mutationFn: ({ album, server }: { album: TrashedAlbum; server: ServerConnectionWithClient }) =>
       server.client.album.restore(album.id),
     onSuccess: (_, { album }) => {
-      toast.success(t('gallery.toasts.restoreAlbumSuccess', { name: album.name }));
+      toast.success(t('albums.restored', { name: album.name }));
       invalidateGalleryQueries(queryClient);
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'gallery.toasts.restoreAlbumFailure'));
+      toast.error(tApiErr(t, error, 'albums.restoreFailed'));
     },
   });
 
@@ -973,7 +973,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   const handleRestoreAlbum = (album: TrashedAlbum) => {
     const server = serversById.get(album.serverId);
     if (!server) {
-      toast.error(t('noActiveServerConnections'));
+      toast.error(t('connections.empty'));
       return;
     }
 
@@ -1078,7 +1078,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     if (!accountId) return;
     void invalidateDeviceMediaMatches(serverId, accountId, mediaIds)
       .then((ids) => publishDeviceMediaStatuses({ serverId, accountId }, ids))
-      .catch(() => toast.error(t('errors.deviceMediaCheck')));
+      .catch(() => toast.error(t('phone.checkFailed')));
   };
 
   const runServerTasks = async ({
@@ -1138,7 +1138,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
         '; '
       );
       toast.error(
-        t('gallery.toasts.serverActionFailure', {
+        t('gallery.serverFailed', {
           actionFailure: messages.failure(failedServerCount),
           server: serverLabels,
           reason,
@@ -1155,7 +1155,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
         return;
       }
       if (!canRemoveFromAlbum) {
-        toast.error(t('gallery.singleGroupRequired'));
+        toast.error(t('gallery.oneGroup'));
         return;
       }
     } else {
@@ -1163,7 +1163,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
         return;
       }
       if (action === 'delete-permanently' ? !canAdminSelection : !canEditSelection) {
-        toast.error(t('gallery.singleGroupRequired'));
+        toast.error(t('gallery.oneGroup'));
         return;
       }
     }
@@ -1271,7 +1271,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     ? [
         {
           key: 'gallery-root',
-          label: t('navigation.gallery'),
+          label: t('nav.gallery'),
           onPress: handleNavigateToRoot,
         },
         ...albumPath.map((album, index) => ({
@@ -1284,7 +1284,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
 
   const handleOpenCreateAlbumModal = () => {
     if (selectedItems.length > 0 && (!selectedServer || !selectedGroup || !canEditSelection)) {
-      toast.error(t('errors.galleryCreateAlbumDifferentGroup'));
+      toast.error(t('albums.createGroup'));
       return;
     }
 
@@ -1292,7 +1292,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       selectedItems.length > 0 && selectedServer ? [selectedServer] : currentAlbum ? scopedServers : galleryServers;
 
     if (!candidateServers.length) {
-      toast.error(t('noActiveServerConnections'));
+      toast.error(t('connections.empty'));
     } else
       openModal(
         <GalleryCreateAlbumModal
@@ -1327,7 +1327,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     }
 
     if (!selectedServer || !selectedGroup || !canEditSelection) {
-      toast.error(t('errors.galleryAddToAlbumDifferentGroup'));
+      toast.error(t('albums.addGroup'));
       return;
     }
 
@@ -1354,7 +1354,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     }
 
     if (!selectedServer || !selectedGroup || !canTrashSelection) {
-      toast.error(t('gallery.singleGroupRequired'));
+      toast.error(t('gallery.oneGroup'));
       return;
     }
 
@@ -1445,7 +1445,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       return;
     }
     if (!servers.length) {
-      toast.error(t('noActiveServerConnections'));
+      toast.error(t('connections.empty'));
       return;
     }
 
@@ -1488,7 +1488,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       <Button variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('clearSelection')}>
         <Icon.X size={18} aria-hidden />
       </Button>
-      <Text.S color={theme.colors.text.secondary}>{t('gallery.selectionCount', { itemCount: selectionCount })}</Text.S>
+      <Text.S color={theme.colors.text.secondary}>{t('gallery.selected', { itemCount: selectionCount })}</Text.S>
 
       {selectedDevicePhotos.length > 0 ? null : isTrashMode ? (
         <>
@@ -1503,7 +1503,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
               color={!canEditSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
-            {t('gallery.actions.restoreSelected')}
+            {t('gallery.restoreSelected')}
           </Button>
           <Button
             variant="destructive"
@@ -1516,7 +1516,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
               color={!canAdminSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
-            {t('deletePermanently')}
+            {t('gallery.delete')}
           </Button>
         </>
       ) : (
@@ -1531,7 +1531,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
               color={!selectedGroup || !canEditSelection || actionPending ? colors.text.disabled : undefined}
               aria-hidden
             />
-            {t('addToAlbum')}
+            {t('albums.add')}
           </Button>
           {currentAlbum && selectedPhotos.length > 0 ? (
             <Button
@@ -1544,7 +1544,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                 color={!canRemoveFromAlbum || actionPending ? colors.text.disabled : undefined}
                 aria-hidden
               />
-              {t('removeFromAlbum')}
+              {t('albums.remove')}
             </Button>
           ) : null}
           <Button variant="destructive" onPress={handleTrashSelected} disabled={!canTrashSelection || actionPending}>
@@ -1558,7 +1558,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
         </>
       )}
       {!isTrashMode && selectedDevicePhotos.length === 0 && (!selectedGroup || !canEditSelection) ? (
-        <Text.S color={theme.colors.text.secondary}>{t('gallery.singleGroupRequired')}</Text.S>
+        <Text.S color={theme.colors.text.secondary}>{t('gallery.oneGroup')}</Text.S>
       ) : null}
     </>
   ) : null;
@@ -1568,7 +1568,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       refreshButton={refreshButton}
       isTrashMode={isTrashMode}
       readOnly={isTv}
-      title={isTrashMode ? t('trash') : currentAlbum ? currentAlbum.name : t('navigation.gallery')}
+      title={isTrashMode ? t('trash') : currentAlbum ? currentAlbum.name : t('nav.gallery')}
       breadcrumbItems={albumBreadcrumbItems}
       showBreadcrumb={!isTrashMode && !isSelectionMode}
       albumSearch={
@@ -1578,7 +1578,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
               value: albumSearchQuery,
               options: albumSearchOptions,
               onChangeText: searchAlbums,
-              placeholder: t('gallery.searchAlbumsPlaceholder'),
+              placeholder: t('albums.search'),
             }
       }
       viewModeOptions={galleryViewModeOptions}
@@ -1607,11 +1607,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       pendingAction={pendingAction}
       serverCount={isTrashMode ? scopedServers.length : galleryServers.length}
       isUploading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
-      uploadLabel={
-        Platform.OS !== 'web' && selectedDevicePhotos.length > 0
-          ? t('deviceMedia.upload.actions.uploadSelected')
-          : t('upload')
-      }
+      uploadLabel={Platform.OS !== 'web' && selectedDevicePhotos.length > 0 ? t('phone.upload.selected') : t('upload')}
       onCreateAlbum={handleOpenCreateAlbumModal}
       onDeleteAlbum={handleOpenDeleteAlbumModal}
       onRenameAlbum={() => handleOpenManageAlbumModal('rename')}
@@ -1646,21 +1642,19 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
         <DeviceMediaControls>
           {deviceMedia.capability === 'expo-go' ? (
             <>
-              <Text.H3>{t('deviceMedia.expoGo.title')}</Text.H3>
-              <Text.S color={theme.colors.text.secondary}>{t('deviceMedia.expoGo.description')}</Text.S>
+              <Text.H3>{t('phone.expoGo.title')}</Text.H3>
+              <Text.S color={theme.colors.text.secondary}>{t('phone.expoGo.help')}</Text.S>
             </>
           ) : deviceMedia.capability === 'unsupported' ? (
-            <DeviceMediaMessage>{t('deviceMedia.unsupported')}</DeviceMediaMessage>
+            <DeviceMediaMessage>{t('phone.unsupported')}</DeviceMediaMessage>
           ) : deviceMediaPermissionMode === 'request' || deviceMediaPermissionMode === 'settings' ? (
             <>
-              <Text.H3>{t('deviceMedia.permission.title')}</Text.H3>
+              <Text.H3>{t('phone.permission.title')}</Text.H3>
               <DeviceMediaMessage>
-                {deviceMediaPermissionMode === 'request'
-                  ? t('deviceMedia.permission.description')
-                  : t('deviceMedia.permission.denied')}
+                {deviceMediaPermissionMode === 'request' ? t('phone.permission.help') : t('phone.permission.denied')}
               </DeviceMediaMessage>
               <WrappingRow>
-                {!deviceMediaServer ? <DeviceMediaMessage>{t('deviceMedia.noServer')}</DeviceMediaMessage> : null}
+                {!deviceMediaServer ? <DeviceMediaMessage>{t('phone.noServer')}</DeviceMediaMessage> : null}
                 <Button
                   onPress={
                     deviceMediaPermissionMode === 'request'
@@ -1669,13 +1663,11 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                   }
                   loading={deviceMedia.loading}
                 >
-                  {deviceMediaPermissionMode === 'request'
-                    ? t('deviceMedia.permission.allow')
-                    : t('deviceMedia.openSettings')}
+                  {deviceMediaPermissionMode === 'request' ? t('phone.permission.allow') : t('phone.openSettings')}
                 </Button>
                 {deviceMediaPermissionMode === 'settings' ? (
                   <Button variant="secondary" onPress={() => void deviceMedia.refresh()} loading={deviceMedia.loading}>
-                    {t('deviceMedia.refresh')}
+                    {t('phone.refresh')}
                   </Button>
                 ) : null}
               </WrappingRow>
@@ -1684,13 +1676,13 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
             <>
               {deviceMediaPermissionMode === 'limited' ? (
                 <WrappingRow>
-                  <DeviceMediaMessage>{t('deviceMedia.permission.limited')}</DeviceMediaMessage>
+                  <DeviceMediaMessage>{t('phone.permission.limited')}</DeviceMediaMessage>
                   <Button
                     variant="secondary"
                     onPress={() => void deviceMedia.changeLimitedSelection()}
                     loading={deviceMedia.loading}
                   >
-                    {t('deviceMedia.permission.manage')}
+                    {t('phone.permission.manage')}
                   </Button>
                 </WrappingRow>
               ) : null}
@@ -1698,15 +1690,15 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
               {/* Let the account label measure its full height as the grid below it grows. */}
               <Text.S color={theme.colors.text.secondary}>
                 {deviceMediaServer?.client.account
-                  ? t('deviceMedia.checkTarget', {
+                  ? t('phone.checkTarget', {
                       server: deviceMediaServer.label,
                       account: deviceMediaServer.client.account.email,
                     })
-                  : t('deviceMedia.noServer')}
+                  : t('phone.noServer')}
               </Text.S>
               {deviceTargets.length > 1 ? (
                 <Select
-                  label={t('deviceMedia.server')}
+                  label={t('phone.server')}
                   closeLabel={t('close')}
                   options={deviceTargets.map((server) => ({ label: server.label, value: server.id }))}
                   value={deviceMediaServer?.id ?? ''}
@@ -1716,34 +1708,28 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
 
               <WrappingRow>
                 <Button variant="secondary" onPress={() => void deviceMedia.refresh()} loading={deviceMedia.loading}>
-                  {t('deviceMedia.refresh')}
+                  {t('phone.refresh')}
                 </Button>
               </WrappingRow>
 
               {!deviceMedia.items.length && !deviceMedia.loading && !deviceMedia.error ? (
-                <EmptyState description={t('deviceMedia.noAssets')} />
+                <EmptyState description={t('phone.noAssets')} />
               ) : null}
             </>
           )}
           {deviceMedia.error && deviceMedia.error !== 'check' ? (
             <Text.S color={theme.colors.error.default}>
-              {t(deviceMedia.error === 'load' ? 'errors.deviceMediaLoad' : 'errors.deviceMediaPermission')}
+              {t(deviceMedia.error === 'load' ? 'phone.loadFailed' : 'phone.accessFailed')}
             </Text.S>
           ) : null}
         </DeviceMediaControls>
       ) : null}
 
       {listState === 'loading' ? (
-        <LoadingState label={t(devicePending ? 'deviceMedia.loading' : 'gallery.loading')} />
+        <LoadingState label={t(devicePending ? 'phone.loading' : 'gallery.loading')} />
       ) : listState === 'empty' ? (
         <EmptyState
-          description={
-            isTrashMode
-              ? t('gallery.empty.trash')
-              : currentAlbum
-                ? t('gallery.empty.album')
-                : t('gallery.empty.library')
-          }
+          description={isTrashMode ? t('gallery.emptyTrash') : currentAlbum ? t('albums.empty') : t('gallery.empty')}
           action={
             !isTrashMode ? (
               <Button
@@ -1753,11 +1739,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
               >
                 <Icon.Plus size={18} />
                 <Text.S>
-                  {currentAlbum
-                    ? t('gallery.actions.newSubalbum')
-                    : Platform.OS === 'web'
-                      ? t('upload')
-                      : t('gallery.actions.newAlbum')}
+                  {currentAlbum ? t('albums.newSub') : Platform.OS === 'web' ? t('upload') : t('albums.new')}
                 </Text.S>
               </Button>
             ) : undefined
@@ -1767,7 +1749,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
 
       {isTrashMode && visibleTrashedAlbums.length > 0 ? (
         <CompactStack>
-          <Text.H3>{t('gallery.trashAlbums.title')}</Text.H3>
+          <Text.H3>{t('albums.title')}</Text.H3>
           {visibleTrashedAlbums.map((album) => {
             const server = serversById.get(album.serverId);
             const group = groups.find(
@@ -1795,7 +1777,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                   disabled={isRestoringAlbum || !server || !group || !canEditGroup(group)}
                 >
                   <Icon.Check size={16} aria-hidden />
-                  {t('gallery.actions.restoreAlbum')}
+                  {t('albums.restore')}
                 </Button>
               </TrashAlbumCard>
             );
@@ -1835,12 +1817,12 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
           </Button>
         ) : (
           <Text center color={theme.colors.text.secondary}>
-            {t('gallery.scrollToLoadMore')}
+            {t('gallery.scroll')}
           </Text>
         )
       ) : null}
       {showDeviceItems && deviceMedia.error === 'check' ? (
-        <Text.S color={theme.colors.error.default}>{t('errors.deviceMediaCheck')}</Text.S>
+        <Text.S color={theme.colors.error.default}>{t('phone.checkFailed')}</Text.S>
       ) : null}
       {listState === 'loadingMore' ? (
         <Text center color={theme.colors.text.secondary}>

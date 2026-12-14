@@ -94,7 +94,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
           progress: item.progress,
           status: item.status,
           error: item.error && syncErrorText(t, item.error),
-          note: item.placement === 'not-in-target-album' ? t('deviceMedia.upload.queue.notInTargetAlbum') : undefined,
+          note: item.placement === 'not-in-target-album' ? t('phone.upload.missingAlbum') : undefined,
           canCancel: ['queued', 'hashing', 'checking', 'collision', 'uploading', 'suspended'].includes(item.status),
           canRetry: item.status === 'failed',
         }));
@@ -107,7 +107,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
 
   return (
     <>
-      <CompactStack accessibilityLabel={t('uploadQueue')}>
+      <CompactStack accessibilityLabel={t('uploads.queue')}>
         {items.map((item) => {
           const progress = Math.max(0, Math.min(100, item.progress));
           const color = statusColor(item.status);
@@ -129,12 +129,12 @@ export const UploadQueue = (props: UploadQueueProps) => {
                   <Text.M numberOfLines={1}>{item.name}</Text.M>
                   <Text.Caption color={color}>
                     {typeof item.size === 'number' ? `${fileSize(item.size)} · ` : ''}
-                    {t(`uploads.queue.status.${item.status}`)}
+                    {t(`uploads.status.${item.status}`)}
                     {item.status === 'uploading' ? ` · ${progress}%` : ''}
                   </Text.Caption>
                 </ItemDetails>
               </Row>
-              <ProgressBar label={t('uploads.queue.progress', { name: item.name })} value={progress} />
+              <ProgressBar label={t('uploads.itemProgress', { name: item.name })} value={progress} />
               {item.error ? <Text.Caption color={colors.error.default}>{item.error}</Text.Caption> : null}
               {item.note ? <Text.Caption color={colors.text.secondary}>{item.note}</Text.Caption> : null}
               {(item.canCancel || item.canRetry) && (
@@ -143,7 +143,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
                     <Button
                       variant="secondary"
                       size="small"
-                      accessibilityLabel={t('uploads.queue.cancel', { name: item.name })}
+                      accessibilityLabel={t('uploads.cancel', { name: item.name })}
                       onPress={() => props.onCancel(item.id)}
                     >
                       {t('cancel')}
@@ -154,7 +154,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
                       variant="secondary"
                       size="small"
                       disabled={props.uploading}
-                      accessibilityLabel={t('uploads.queue.retry', { name: item.name })}
+                      accessibilityLabel={t('uploads.retry', { name: item.name })}
                       onPress={() => props.onRetry(item.id)}
                     >
                       {t('retry')}
@@ -174,10 +174,10 @@ export const UploadQueue = (props: UploadQueueProps) => {
             disabled={currentPage === 0}
             onPress={() => setPage(Math.max(0, currentPage - 1))}
           >
-            {t('uploads.queue.previous')}
+            {t('uploads.previous')}
           </Button>
           <Text.Caption color={theme.colors.text.secondary}>
-            {t('uploads.queue.page', { current: currentPage + 1, total: pageCount })}
+            {t('uploads.page', { current: currentPage + 1, total: pageCount })}
           </Text.Caption>
           <Button
             variant="secondary"
@@ -185,7 +185,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
             disabled={currentPage === pageCount - 1}
             onPress={() => setPage(Math.min(pageCount - 1, currentPage + 1))}
           >
-            {t('uploads.queue.next')}
+            {t('uploads.next')}
           </Button>
         </PageActions>
       ) : null}

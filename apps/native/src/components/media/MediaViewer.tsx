@@ -387,13 +387,13 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
       const Sharing = await import('expo-sharing');
       const available = await Sharing.isAvailableAsync();
       if (!available) {
-        toast.error(t('viewer.openUnavailable'));
+        toast.error(t('viewer.noSharing'));
         return;
       }
       const file = await downloadNative(true);
       await Sharing.shareAsync(file.uri, {
         mimeType: media.mimeType,
-        dialogTitle: t('viewer.openWith', { name: media.name }),
+        dialogTitle: t('viewer.openNamed', { name: media.name }),
       });
     } catch (error) {
       console.error('Failed to open viewer file', error);
@@ -445,7 +445,7 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
         {Platform.OS !== 'web' && !Platform.isTV ? (
           <Button variant="secondary" onPress={shareNative} loading={pending === 'share'} disabled={Boolean(pending)}>
             <Icon.Share size={18} aria-hidden />
-            {t('viewer.openWithAction')}
+            {t('viewer.openWith')}
           </Button>
         ) : null}
       </ActionRow>
@@ -475,7 +475,7 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
   if (failed) {
     return (
       <Centered>
-        <FileActions media={media} reason={t('viewer.imageUnavailable')} />
+        <FileActions media={media} reason={t('viewer.imageFailed')} />
       </Centered>
     );
   }
@@ -542,7 +542,7 @@ function PlaybackRenderer({
   if (playback.status === 'error') {
     return (
       <Centered>
-        <FileActions media={media} reason={t('viewer.playbackUnavailable')} />
+        <FileActions media={media} reason={t('viewer.playbackFailed')} />
       </Centered>
     );
   }
@@ -586,14 +586,14 @@ function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markd
   if (text.isLoading) {
     return (
       <Centered>
-        <LoadingState label={t('common.status.loading')} style={{ maxWidth: 520 }} />
+        <LoadingState label={t('loading')} style={{ maxWidth: 520 }} />
       </Centered>
     );
   }
   if (text.isError) {
     return (
       <Centered>
-        <FileActions media={media} reason={t('viewer.textUnavailable')} />
+        <FileActions media={media} reason={t('viewer.textFailed')} />
       </Centered>
     );
   }
@@ -619,7 +619,7 @@ function PdfRenderer({ media }: { media: ResolvedMedia }) {
   if (Platform.OS !== 'web') {
     return (
       <Centered>
-        <FileActions media={media} reason={t('viewer.pdfNative')} />
+        <FileActions media={media} reason={t('viewer.pdf')} />
       </Centered>
     );
   }
@@ -643,14 +643,14 @@ function ViewerContent({
   if (serverUnavailable) {
     return (
       <Centered>
-        <ViewerMessage title={t('viewer.unavailable')} message={t('viewer.serverUnavailable')} />
+        <ViewerMessage title={t('viewer.unavailable')} message={t('viewer.noServer')} />
       </Centered>
     );
   }
   if (isLoading) {
     return (
       <Centered>
-        <LoadingState label={t('common.status.loading')} style={{ maxWidth: 520 }} />
+        <LoadingState label={t('loading')} style={{ maxWidth: 520 }} />
       </Centered>
     );
   }
@@ -876,7 +876,7 @@ const MediaViewerShell = forwardRef<
       ? source.name
       : source.kind === 'file'
         ? source.fileUri.split('/').pop() || source.fileUri
-        : t('viewerLabel'));
+        : t('nav.viewer'));
 
   const exitFullscreen = useCallback(() => {
     if (Platform.OS !== 'web' || !document.fullscreenElement) return;
@@ -1076,7 +1076,7 @@ const MediaViewerShell = forwardRef<
             size="small"
             focusable={Platform.isTV ? controlsFocused : undefined}
             onPress={slideshowActive ? stopSlideshow : startSlideshow}
-            accessibilityLabel={t(slideshowActive ? 'viewer.pauseSlideshow' : 'viewer.playSlideshow')}
+            accessibilityLabel={t(slideshowActive ? 'viewer.pause' : 'viewer.play')}
             accessibilityState={{ selected: slideshowActive }}
             hasTVPreferredFocus={Platform.isTV && controlsFocused && !canPrevious && !canNext}
           >
@@ -1162,7 +1162,7 @@ const MediaViewerShell = forwardRef<
       )}
 
       <SideDrawer
-        accessibilityLabel={source.kind === 'file' ? t('files.infoModal.title') : t('details')}
+        accessibilityLabel={source.kind === 'file' ? t('files.info.title') : t('details')}
         open={infoOpen}
         side="right"
         mode="overlay"

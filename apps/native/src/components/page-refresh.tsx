@@ -35,9 +35,7 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
     busy.current = true;
     setManualRefresh(true);
     try {
-      await refreshPage(client, allServers, target, (server) =>
-        toast.error(t('common.messages.serverLoadFailed', { server }))
-      );
+      await refreshPage(client, allServers, target, (server) => toast.error(t('connections.loadFailed', { server })));
     } finally {
       busy.current = false;
       setManualRefresh(false);
@@ -49,7 +47,7 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
     refreshButton: (
       <Button
         variant="tertiary"
-        accessibilityLabel={t(target.page === 'server' ? 'connections.details.refresh' : 'common.labels.refresh')}
+        accessibilityLabel={t(target.page === 'server' ? 'connections.refresh' : 'refresh')}
         accessibilityState={{ busy: refreshing }}
         disabled={refreshing}
         onPress={onRefresh}

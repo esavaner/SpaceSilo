@@ -31,27 +31,27 @@ export const useNoteActions = () => {
   const { mutate: createNote, isPending: isCreatingNote } = useMutation<NoteResponse, Error, CreateNoteMutation>({
     mutationKey: ['createNote'],
     mutationFn: async ({ serverId, ...dto }) => getServerClient(serverId).notes.create(dto),
-    onSuccess: () => success(t('notes.toasts.createSuccess')),
+    onSuccess: () => success(t('notes.created')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.notesCreate'));
+      toast.error(tApiErr(t, error, 'notes.createFailed'));
     },
   });
 
   const { mutate: updateNote, isPending: isUpdatingNote } = useMutation<NoteResponse, Error, UpdateNoteMutation>({
     mutationKey: ['updateNote'],
     mutationFn: async ({ id, serverId, quiet: _quiet, ...dto }) => getServerClient(serverId).notes.update(id, dto),
-    onSuccess: (_note, variables) => success(t('notes.toasts.updateSuccess'), variables.quiet),
+    onSuccess: (_note, variables) => success(t('notes.updated'), variables.quiet),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.notesUpdate'));
+      toast.error(tApiErr(t, error, 'notes.updateFailed'));
     },
   });
 
   const { mutate: removeNote, isPending: isRemovingNote } = useMutation<NoteResponse, Error, RemoveNoteMutation>({
     mutationKey: ['removeNote'],
     mutationFn: async ({ id, serverId }) => getServerClient(serverId).notes.remove(id),
-    onSuccess: () => success(t('notes.toasts.removeSuccess')),
+    onSuccess: () => success(t('notes.deleted')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.notesRemove'));
+      toast.error(tApiErr(t, error, 'notes.deleteFailed'));
     },
   });
 

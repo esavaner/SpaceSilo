@@ -33,16 +33,16 @@ export const isTvRoute = (pathname: string) =>
   });
 
 export const routeLabels: Record<keyof typeof routes, string> = {
-  [routes.components]: 'navigation.components',
-  [routes.gallery]: 'navigation.gallery',
+  [routes.components]: 'nav.components',
+  [routes.gallery]: 'nav.gallery',
   [routes.trash]: 'trash',
-  [routes.files]: 'filesLabel',
-  [routes.notes]: 'notesLabel',
-  [routes.groups]: 'navigation.groups',
-  [routes.sync]: 'navigation.sync',
-  [routes.backups]: 'navigation.backups',
-  [routes.settings]: 'settingsLabel',
-  [routes.connections]: 'connectionsLabel',
+  [routes.files]: 'nav.files',
+  [routes.notes]: 'nav.notes',
+  [routes.groups]: 'nav.groups',
+  [routes.sync]: 'nav.sync',
+  [routes.backups]: 'nav.backups',
+  [routes.settings]: 'nav.settings',
+  [routes.connections]: 'nav.connections',
 };
 
 export const routeIcons: Record<keyof typeof routes, LucideIcon> = {

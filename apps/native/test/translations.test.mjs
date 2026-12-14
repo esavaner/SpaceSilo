@@ -1,0 +1,51 @@
+import { fileSortFields, galleryScanPhases, galleryScanStatuses, SERVER_DISABLED_MESSAGE } from '@repo/shared/common';
+import { createInstance } from 'i18next';
+import { expect, it } from 'vitest';
+import { ApiError, ConnectionStatus } from '../src/api/_client';
+import en from '../src/i18n/locales/en.json';
+import { tApiErr, translateDescriptor } from '../src/i18n/translate';
+
+const i18n = createInstance();
+await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
+const t = i18n.t.bind(i18n);
+
+it('translates existing server responses and accepts new keys directly', () => {
+  const error = new ApiError(403, 'Forbidden', '', { message: 'api.usersSelfCredentialsFlowRequired' });
+  expect(tApiErr(t, error)).toBe('Email and password must be changed through account settings');
+  expect(tApiErr(t, error)).toBe(t('api.user.credentials'));
+  expect(translateDescriptor(t, SERVER_DISABLED_MESSAGE)).toBe('This server is temporarily disabled');
+  expect(translateDescriptor(t, 'api.filesCopySuccess')).toBe('File copied');
+  expect(translateDescriptor(t, 'api.user.notFound')).toBe('User not found');
+  expect(translateDescriptor(t, 'api.unknown', 'scan.error')).toBe(t('scan.error'));
+});
+
+it('resolves labels selected by file, connection and scan state', () => {
+  for (const key of [
+    ...fileSortFields,
+    ...Object.values(ConnectionStatus).map((status) => `connections.status.${status}`),
+    ...galleryScanStatuses.map((status) => `scan.${status}`),
+    ...galleryScanPhases.map((phase) => `scan.stage.${phase}`),
+    'files.access.admin',
+    'files.access.edit',
+    'files.access.read',
+    'admin',
+    'edit',
+    'read',
+  ]) {
+    expect(i18n.exists(key), key).toBe(true);
+  }
+});
+
+it('translates both upload pickers with plural counts and shared actions', () => {
+  for (const [prefix, noun] of [
+    ['files.upload', 'file'],
+    ['gallery.upload', 'photo'],
+  ]) {
+    for (const key of ['title', 'help', 'more', 'drop', 'hint', 'selected']) {
+      expect(i18n.exists(`${prefix}.${key}`), key).toBe(true);
+    }
+    expect(t(`${prefix}.count`, { count: 1 })).toBe(`Upload 1 ${noun}`);
+    expect(t(`${prefix}.count`, { count: 2 })).toBe(`Upload 2 ${noun}s`);
+  }
+  expect(t('uploads.remove', { name: 'photo.jpg' })).toBe('Remove photo.jpg');
+});

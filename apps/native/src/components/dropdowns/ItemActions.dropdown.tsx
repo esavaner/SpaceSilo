@@ -15,7 +15,7 @@ export const ItemActionsDropdown = ({
   const { t } = useTranslation();
   const colors = useThemeColors();
   const pendingAction = useRef<(() => void) | null>(null);
-  const label = t('common.labels.actions');
+  const label = t('actions');
 
   return (
     <DropdownMenu

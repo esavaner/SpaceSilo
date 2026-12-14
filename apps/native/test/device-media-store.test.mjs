@@ -1123,7 +1123,7 @@ it('validates prepared components before transfer and resolves edits, manual upl
   expect(readsOf('hashes')).toHaveLength(2);
   expect(start.mock.calls[2][0]).toEqual(start.mock.calls[1][0]);
   readInfo.mockReturnValue(3000);
-  await expect(transferDeviceMediaItem(prepared)).rejects.toThrow('errors.deviceMediaUploadLocal');
+  await expect(transferDeviceMediaItem(prepared)).rejects.toThrow('phone.upload.missing');
   expect(start).toHaveBeenCalledTimes(3);
 });
 
@@ -1150,9 +1150,7 @@ it('resumes at the server offset after a lost response and keeps the collision c
     installationId: 'installation',
     collisionPolicy: 'rename',
   };
-  await expect(transferDeviceMediaItem({ ...options, hashed })).rejects.toThrow(
-    'errors.deviceMediaSyncTargetUnavailable'
-  );
+  await expect(transferDeviceMediaItem({ ...options, hashed })).rejects.toThrow('sync.signIn');
   const result = await transferDeviceMediaItem({ ...options, item: structuredClone(item) });
   expect(result).toMatchObject({ outcome: 'committed', collisionAction: 'rename', receiptId: 'receipt' });
   expect(gallery.startDeviceMediaUpload.mock.calls[0][0]).toEqual(gallery.startDeviceMediaUpload.mock.calls[1][0]);
@@ -2008,9 +2006,9 @@ it('checks empty targets once and reports missing sources, deleted targets and r
   expect(result.summary.incompleteScopes).toBe(3);
   expect(syncMembership.mock.calls.map(([id]) => id)).toEqual(['gone', 'denied', 'target']);
   expect(onScopeComplete.mock.calls.slice(1).map(([, , outcome]) => outcome.error)).toEqual([
-    'errors.deviceMediaSyncSourceUnavailable',
-    'errors.deviceMediaSyncTargetAlbumUnavailable',
-    'errors.deviceMediaSyncTargetAlbumUnavailable',
+    'sync.sourceMissing',
+    'sync.albumMissing',
+    'sync.albumMissing',
     null,
     null,
   ]);
@@ -2300,7 +2298,7 @@ it.each(['start', 'chunk', 'finalize'])(
     };
     const controller = new AbortController();
     const interrupted = expect(transferDeviceMediaItem({ ...options, signal: controller.signal })).rejects.toThrow(
-      'errors.deviceMediaSyncTargetUnavailable'
+      'sync.signIn'
     );
     await vi.advanceTimersByTimeAsync(1);
     expect(lost).toBe(true);
@@ -2749,9 +2747,9 @@ async function syncRoute(sync, view) {
   const Container = ({ children }) => children;
   const Text = ({ children }) => {
     const text = [children].flat().join('');
-    if (text.startsWith('deviceMedia.sync.progress.uploaded')) view.progress = text;
-    if (text.startsWith('deviceMedia.sync.states.')) view.status = text;
-    if (text === 'deviceMedia.sync.queue.empty') view.emptyQueue = true;
+    if (text.startsWith('sync.progress.uploaded')) view.progress = text;
+    if (text.startsWith('sync.status.')) view.status = text;
+    if (text === 'sync.queue.empty') view.emptyQueue = true;
     return null;
   };
   const styled = (component) => () => component;
@@ -2910,7 +2908,7 @@ it('waits after denial and resumes the same backup once on return from settings'
   page.mockResolvedValueOnce({ permission: denied, items: [], error: 'permission-denied' });
   await act(async () => view.state.setEnabled(true));
   await advance(10);
-  expect(view.state.runtime).toMatchObject({ status: 'waiting', error: 'deviceMedia.permission.denied' });
+  expect(view.state.runtime).toMatchObject({ status: 'waiting', error: 'phone.permission.denied' });
   expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
   const runId = profile().activeRunId;
   const resume = listener.mock.lastCall[1];
@@ -2938,7 +2936,7 @@ it.each([
   if (permission.granted) {
     expect(view.state.runtime.summary).toMatchObject({ incompleteScopes: 1, attention: 1 });
   } else {
-    expect(view.state.runtime).toMatchObject({ status: 'waiting', error: 'deviceMedia.permission.denied' });
+    expect(view.state.runtime).toMatchObject({ status: 'waiting', error: 'phone.permission.denied' });
   }
 });
 
@@ -2969,9 +2967,9 @@ it('keeps a newly saved disabled profile idle and its queue empty across relaunc
   await reopen();
   await act(async () => view.state.saveSettings(syncSettings));
   expect(view.state.profile).toMatchObject({ enabled: false, lastRunAt: null, lastResult: null });
-  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  expect(view.status).toBe('sync.status.idle');
   await reopen();
-  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  expect(view.status).toBe('sync.status.idle');
   view.showQueue = true;
   await render();
   expect(view.emptyQueue).toBe(true);
@@ -2980,7 +2978,7 @@ it('keeps a newly saved disabled profile idle and its queue empty across relaunc
   // Older versions wrote an empty completion when disabling or switching destinations.
   files.set('device-media-sync-runtime-v1.json', JSON.stringify({ status: 'complete', runId: null }));
   await reopen();
-  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  expect(view.status).toBe('sync.status.idle');
   expect(page).not.toHaveBeenCalled();
 });
 
@@ -2988,24 +2986,24 @@ it('returns to idle if disabled while waiting for the first run to start', async
   const { view, setWifi, render, reopen, page } = await mountInterruptedRun({ fresh: true });
   setWifi(false, false);
   await render();
-  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  expect(view.status).toBe('sync.status.waiting');
   await act(async () => view.state.setEnabled(false));
   await reopen();
-  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  expect(view.status).toBe('sync.status.idle');
   expect(page).not.toHaveBeenCalled();
 });
 
 it('clears the previous account’s completion when saving a new destination', async () => {
   const { view, render, reopen } = await mountInterruptedRun({ fresh: true });
   await render();
-  expect(view.status).toBe('deviceMedia.sync.states.complete');
+  expect(view.status).toBe('sync.status.complete');
   await act(async () => view.state.setEnabled(false));
   await act(async () => view.state.saveSettings({ ...syncSettings, accountId: 'other' }));
-  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  expect(view.status).toBe('sync.status.idle');
   await reopen();
   expect(view.state.profile).toMatchObject({ accountId: 'other', lastRunAt: null, lastResult: null });
   expect(view.state.runtime.runId).toBeNull();
-  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  expect(view.status).toBe('sync.status.idle');
 });
 
 it.each(['complete', 'failed', 'canceled'])('preserves a %s run across disable and relaunch', async (status) => {
@@ -3015,16 +3013,16 @@ it.each(['complete', 'failed', 'canceled'])('preserves a %s run across disable a
   await render();
   expect(view.state.profile.lastRunAt).toBeTruthy();
   if (status === 'canceled') await act(async () => view.state.cancelRun());
-  expect(view.status).toBe('deviceMedia.sync.states.' + status);
+  expect(view.status).toBe('sync.status.' + status);
   view.showQueue = true;
   await reopen();
-  expect(view.progress).toContain('deviceMedia.sync.states.' + status);
+  expect(view.progress).toContain('sync.status.' + status);
   view.showQueue = false;
   await render();
   await act(async () => view.state.setEnabled(false));
-  expect(view.status).toBe('deviceMedia.sync.states.' + status);
+  expect(view.status).toBe('sync.status.' + status);
   await reopen();
-  expect(view.status).toBe('deviceMedia.sync.states.' + status);
+  expect(view.status).toBe('sync.status.' + status);
   expect(page).toHaveBeenCalledOnce();
 });
 
@@ -3067,7 +3065,7 @@ it('resumes the mounted Sync queue when Wi-Fi comes back before the server', asy
   expect(gallery.checkDeviceMedia).toHaveBeenCalledOnce();
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
   await act(async () => setWifi(false));
-  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  expect(view.status).toBe('sync.status.waiting');
   expect(view.uploads.items[0].status).toBe('suspended');
   expect(gallery.uploadDeviceMediaChunk.mock.calls[0][4].signal.aborted).toBe(true);
   await advance(35000);
@@ -3079,7 +3077,7 @@ it('resumes the mounted Sync queue when Wi-Fi comes back before the server', asy
   await advance(200);
   expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(2);
   expect(view.progress).toContain('uploaded=0');
-  expect(view.status).toBe('deviceMedia.sync.states.retrying');
+  expect(view.status).toBe('sync.status.retrying');
   await act(async () => unavailable.reject(new TypeError('offline')));
   await advance(999);
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
@@ -3087,7 +3085,7 @@ it('resumes the mounted Sync queue when Wi-Fi comes back before the server', asy
   expect(acknowledgedAt - reconnectedAt).toBe(1200);
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledTimes(2);
   expect(view.uploads.items[0].checkpoint.bytesReceived).toBe(3);
-  expect(view.status).toBe('deviceMedia.sync.states.running');
+  expect(view.status).toBe('sync.status.running');
   expect(view.progress).toContain('uploaded=0');
   expect(profile()).toMatchObject({ activeRunId: original.activeRunId, lastRunAt: original.lastRunAt });
   const scan = Promise.withResolvers();
@@ -3098,7 +3096,7 @@ it('resumes the mounted Sync queue when Wi-Fi comes back before the server', asy
   expect(view.progress).toContain('activity.scanning');
   await act(async () => scan.resolve({ items: [completed, item], permission: { granted: true }, hasMore: false }));
   await act(async () => stalled.resolve({ bytesReceived: 3 }));
-  expect(view.status).toBe('deviceMedia.sync.states.complete');
+  expect(view.status).toBe('sync.status.complete');
   expect(profile().lastResult).toMatchObject({ uploaded: 1, deduplicated: 1, pending: 0 });
   expect(gallery.checkDeviceMedia).toHaveBeenCalledOnce();
   expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(3);
@@ -3123,7 +3121,7 @@ it('bounds a stalled start and ignores unrelated connection updates during backo
   setWifi(true);
   await advance(30200);
   expect(gallery.startDeviceMediaUpload.mock.calls[1][1].aborted).toBe(true);
-  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  expect(view.status).toBe('sync.status.waiting');
   await advance(1000);
   connections.servers = [...connections.servers];
   await render();
@@ -3132,7 +3130,7 @@ it('bounds a stalled start and ignores unrelated connection updates during backo
   await advance(1);
   expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(4);
   expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
-  expect(view.status).toBe('deviceMedia.sync.states.complete');
+  expect(view.status).toBe('sync.status.complete');
 });
 
 it('rechecks after Wi-Fi loss during verification only when charging also resumes', async () => {
@@ -3149,13 +3147,13 @@ it('rechecks after Wi-Fi loss during verification only when charging also resume
     setWifi(true);
   });
   await advance(2000);
-  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  expect(view.status).toBe('sync.status.waiting');
   expect(gallery.checkDeviceMedia.mock.calls[0][1].aborted).toBe(true);
   expect(gallery.checkDeviceMedia).toHaveBeenCalledOnce();
   expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
   setCharging(true);
   await advance(200);
-  expect(view.status).toBe('deviceMedia.sync.states.complete');
+  expect(view.status).toBe('sync.status.complete');
   expect(gallery.checkDeviceMedia).toHaveBeenCalledTimes(2);
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
   expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
@@ -3168,11 +3166,11 @@ it('samples a missed Wi-Fi return and reconciles a lost finalize reply without r
   expect(view.uploads.items[0].checkpoint.bytesReceived).toBe(3);
   await act(async () => setWifi(false));
   await advance(2000);
-  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  expect(view.status).toBe('sync.status.waiting');
   gallery.startDeviceMediaUpload.mockResolvedValueOnce({ outcome: 'committed', mediaId: 'media', receiptId: 'found' });
   setWifi(true, false);
   await advance(28000);
-  expect(view.status).toBe('deviceMedia.sync.states.complete');
+  expect(view.status).toBe('sync.status.complete');
   expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(2);
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
   expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
@@ -3202,7 +3200,7 @@ it.each(['cancel', 'disable', 'switch account'])(
     const { gallery, render, view, setWifi, server, connections } = await suspendUpload();
     if (action === 'cancel') await act(async () => view.state.cancelRun());
     if (action === 'disable') await act(async () => view.state.setEnabled(false));
-    if (action !== 'switch account') expect(view.status).toBe('deviceMedia.sync.states.canceled');
+    if (action !== 'switch account') expect(view.status).toBe('sync.status.canceled');
     if (action === 'switch account') {
       server.client.account = { id: 'other' };
       connections.servers = [server];
@@ -3274,7 +3272,7 @@ it('retries a failed launch connection, waits for access and reconciles a lost c
   await render();
   expect(view.state.runtime).toMatchObject({
     status: 'waiting',
-    error: 'deviceMedia.permission.denied',
+    error: 'phone.permission.denied',
     mappingIndex: 0,
   });
   expect(profile().activeRunId).toBe(prior.activeRunId);

@@ -163,12 +163,12 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
       contentContainerStyle={{ paddingBottom: 80 }}
       ListFooterComponent={
         listState === 'loadingMore' ? (
-          <ActivityIndicator color={colors.primary.default} accessibilityLabel={t('common.status.loading')} />
+          <ActivityIndicator color={colors.primary.default} accessibilityLabel={t('loading')} />
         ) : null
       }
       ListEmptyComponent={
         listState === 'loading' ? (
-          <LoadingState label={t('common.status.loading')} />
+          <LoadingState label={t('loading')} />
         ) : !serverErrors.length ? (
           <EmptyState
             description={t('files.empty')}
@@ -184,7 +184,7 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
                     onPress={() => openModal(<FileCreateFolderModal currentPath={currentPath} />)}
                   >
                     <Icon.Folder size={18} />
-                    {t('createFolder')}
+                    {t('files.createFolder')}
                   </Button>
                 </EmptyActions>
               )
@@ -203,7 +203,7 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
                 {hasSelectedItems && (
                   <SelectionToggle
                     checked={isSelected}
-                    label={t('files.selectItem', { name: item.name })}
+                    label={t('files.select', { name: item.name })}
                     onPress={() => handleSelectItem(item)}
                   />
                 )}

@@ -271,7 +271,7 @@ export const GalleryAlbumTreePicker = ({
 
   const formatCount = (count: number, label: 'album' | 'photo') => {
     const nounKey = label === 'album' ? 'albums' : 'photos';
-    return `${count} ${t(`common.nouns.${nounKey}`)}`;
+    return `${count} ${t(`count.${nounKey}`)}`;
   };
 
   const describeAlbum = (album: AlbumResponse) => {
@@ -402,7 +402,7 @@ export const GalleryAlbumTreePicker = ({
               </AlbumRow>
             );
           })}
-          {loading ? <SecondaryText>{t('gallery.albumModal.loadingAlbums')}</SecondaryText> : null}
+          {loading ? <SecondaryText>{t('albums.loading')}</SecondaryText> : null}
         </AlbumRows>
       </AlbumList>
     </Container>

@@ -74,20 +74,19 @@ const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (valu
   const accessOptions = [
     { label: t('admin'), value: 'admin' },
     { label: t('edit'), value: 'edit' },
-    { label: t('groups.membersModal.levels.read'), value: 'read' },
+    { label: t('read'), value: 'read' },
   ] as const satisfies { label: string; value: AccessLevel }[];
-  const selectedLabel =
-    accessOptions.find((option) => option.value === value)?.label ?? t('groups.membersModal.levels.read');
+  const selectedLabel = accessOptions.find((option) => option.value === value)?.label ?? t('read');
 
   return (
     <DropdownMenu
-      label={t('groups.membersModal.access')}
+      label={t('invites.level')}
       closeLabel={t('close')}
       trigger={({ isOpen, toggle, menuId }) => (
         <Button
           variant="secondary"
           size="small"
-          accessibilityLabel={`${t('groups.membersModal.access')}: ${selectedLabel}`}
+          accessibilityLabel={`${t('invites.level')}: ${selectedLabel}`}
           accessibilityState={{ expanded: isOpen }}
           aria-haspopup="listbox"
           aria-expanded={isOpen}
@@ -103,7 +102,7 @@ const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (valu
         <View
           nativeID={menuId}
           role={(Platform.OS === 'web' ? 'listbox' : 'list') as ViewProps['role']}
-          accessibilityLabel={t('groups.membersModal.access')}
+          accessibilityLabel={t('invites.level')}
         >
           {accessOptions.map((option) => (
             <DropdownOption
@@ -200,7 +199,7 @@ export default function SingleGroupPage() {
   if (!group && isFetching) {
     return (
       <BaseLayout refresh={refresh}>
-        <LoadingState label={t('groups.details.loading')} />
+        <LoadingState label={t('groups.loading')} />
       </BaseLayout>
     );
   }
@@ -209,10 +208,10 @@ export default function SingleGroupPage() {
     return (
       <BaseLayout refresh={refresh}>
         <Stack>
-          <Text.H2>{t('groupNotFound')}</Text.H2>
+          <Text.H2>{t('api.group.notFound')}</Text.H2>
           <Button variant="secondary" onPress={() => router.replace('/groups')}>
             <Icon.ArrowLeft size={18} aria-hidden />
-            {t('groups.details.backToGroups')}
+            {t('groups.back')}
           </Button>
         </Stack>
       </BaseLayout>
@@ -226,7 +225,7 @@ export default function SingleGroupPage() {
       header={
         <Button variant="tertiary" onPress={() => router.replace('/groups')}>
           <Icon.ArrowLeft size={18} color={colors.primary.default} aria-hidden />
-          {t('groups.details.backToGroups')}
+          {t('groups.back')}
         </Button>
       }
     >
@@ -237,7 +236,7 @@ export default function SingleGroupPage() {
           <Heading>
             <WrappingRow>
               <Text.H2>{group.name}</Text.H2>
-              {isOwner ? <Badge variant="info">{t('groups.details.ownedByYou')}</Badge> : null}
+              {isOwner ? <Badge variant="info">{t('groups.yours')}</Badge> : null}
               {group.personal ? <Badge>{t('personal')}</Badge> : <Badge>{t('shared')}</Badge>}
             </WrappingRow>
 
@@ -246,12 +245,12 @@ export default function SingleGroupPage() {
         </HeaderRow>
 
         <WrappingRow>
-          <Badge>{`${group.members.length} ${t('common.nouns.members')}`}</Badge>
-          <Badge>{`${group.albumIds?.length ?? 0} ${t('common.nouns.albums')}`}</Badge>
-          <Badge>{`${group.photoIds?.length ?? 0} ${t('common.nouns.photos')}`}</Badge>
+          <Badge>{`${group.members.length} ${t('count.members')}`}</Badge>
+          <Badge>{`${group.albumIds?.length ?? 0} ${t('count.albums')}`}</Badge>
+          <Badge>{`${group.photoIds?.length ?? 0} ${t('count.photos')}`}</Badge>
           <Badge>
             <ColorSwatch $color={group.color ?? 'transparent'} />
-            <Text.S>{t('groups.details.color')}</Text.S>
+            <Text.S>{t('groups.color')}</Text.S>
           </Badge>
         </WrappingRow>
 
@@ -259,7 +258,7 @@ export default function SingleGroupPage() {
           <WrappingRow>
             <Button onPress={() => openModal(<GroupAddMembersModal group={group} />)}>
               <Icon.Plus size={18} aria-hidden />
-              {t('addMembers')}
+              {t('invites.add')}
             </Button>
           </WrappingRow>
         ) : null}
@@ -268,12 +267,12 @@ export default function SingleGroupPage() {
           <WrappingRow>
             <Button variant="secondary" onPress={() => openModal(<GroupFormModal group={group} />)}>
               <Icon.PenLine size={18} aria-hidden />
-              {t('groups.details.editGroup')}
+              {t('groups.edit')}
             </Button>
             {!group.personal && transferCandidates.length > 0 ? (
               <Button variant="secondary" onPress={() => openModal(<GroupTransferOwnershipModal group={group} />)}>
                 <Icon.Users size={18} aria-hidden />
-                {t('transferOwnership')}
+                {t('groups.transfer')}
               </Button>
             ) : null}
             <Button
@@ -283,7 +282,7 @@ export default function SingleGroupPage() {
               }
             >
               <Icon.Trash size={18} aria-hidden />
-              {t('groups.details.removeGroup')}
+              {t('groups.remove')}
             </Button>
           </WrappingRow>
         ) : null}
@@ -296,7 +295,7 @@ export default function SingleGroupPage() {
                 openModal(<GroupExitModal action="leave" group={group} onSuccess={() => router.replace('/groups')} />)
               }
             >
-              {t('groups.details.leaveGroup')}
+              {t('groups.leave')}
             </Button>
           </WrappingRow>
         ) : null}
@@ -304,13 +303,13 @@ export default function SingleGroupPage() {
 
       <Section>
         <SectionHeader>
-          <Text.H3>{t('groups.details.members')}</Text.H3>
+          <Text.H3>{t('groups.members')}</Text.H3>
           <Text color={theme.colors.text.secondary}>{group.members.length}</Text>
         </SectionHeader>
 
         {group.members.length === 0 ? (
           <EmptyState
-            description={t('groups.details.emptyMembers')}
+            description={t('groups.noMembers')}
             action={
               canAdminGroup && !group.personal ? (
                 <Button
@@ -318,7 +317,7 @@ export default function SingleGroupPage() {
                   style={{ alignSelf: 'flex-start' }}
                 >
                   <Icon.Plus size={18} />
-                  {t('addMembers')}
+                  {t('invites.add')}
                 </Button>
               ) : undefined
             }
@@ -348,7 +347,7 @@ export default function SingleGroupPage() {
                           variant="tertiary"
                           size="small"
                           disabled={isPending}
-                          accessibilityLabel={t('groups.details.removeMember', {
+                          accessibilityLabel={t('groups.removeMember', {
                             name: member.user.name ?? member.user.email,
                           })}
                           onPress={() => handleRemoveMember(member)}
@@ -362,7 +361,7 @@ export default function SingleGroupPage() {
                       </WrappingRow>
                     ) : (
                       <Badge variant={memberIsOwner ? 'success' : 'neutral'}>
-                        {memberIsOwner ? t('groups.details.fullAccess') : member.access}
+                        {memberIsOwner ? t('groups.fullAccess') : member.access}
                       </Badge>
                     )
                   }

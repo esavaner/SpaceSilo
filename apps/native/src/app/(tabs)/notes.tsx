@@ -114,8 +114,8 @@ export default function NotesPage() {
     const group = groupLookup.get(getGroupKey(note));
     const serverLabel = serverLookup.get(note.serverId)?.label ?? '';
 
-    return [getNoteTitle(note, t('notes.details.untitled')), note.content, group?.name ?? '', serverLabel].some(
-      (value) => value.toLowerCase().includes(normalizedQuery)
+    return [getNoteTitle(note, t('notes.untitled')), note.content, group?.name ?? '', serverLabel].some((value) =>
+      value.toLowerCase().includes(normalizedQuery)
     );
   });
 
@@ -127,13 +127,13 @@ export default function NotesPage() {
 
   const openDetailsModal = (note: NoteListItem) => {
     const group = groupLookup.get(getGroupKey(note));
-    const serverLabel = serverLookup.get(note.serverId)?.label ?? t('common.messages.connectedServer');
+    const serverLabel = serverLookup.get(note.serverId)?.label ?? t('connections.current');
 
     openModal(
       <NoteDetailsModal
         note={note}
         groups={groups}
-        groupName={group?.name ?? t('common.messages.unknownGroup')}
+        groupName={group?.name ?? t('groups.unknown')}
         serverLabel={serverLabel}
         canEdit={Boolean(group && canEditGroup(group))}
         canDelete={Boolean(group && canAdminGroup(group))}
@@ -159,7 +159,7 @@ export default function NotesPage() {
             <Input
               value={query}
               onChangeText={setQuery}
-              placeholder={t('notes.searchPlaceholder')}
+              placeholder={t('notes.search')}
               leftIcon={<Icon.Search size={16} color={colors.text.secondary} />}
               hideLabel
             />
@@ -171,7 +171,7 @@ export default function NotesPage() {
             {refreshButton}
             <Button onPress={openCreateModal}>
               <Icon.Plus size={18} />
-              <Text.S>{t('notes.actions.create')}</Text.S>
+              <Text.S>{t('notes.new')}</Text.S>
             </Button>
           </BaseLayoutHeaderActions>
           <ServerErrors errors={serverErrors} />
@@ -179,16 +179,16 @@ export default function NotesPage() {
       )}
     >
       {listState === 'loading' ? (
-        <LoadingState label={t('notes.loadingAll')} />
+        <LoadingState label={t('notes.loading')} />
       ) : listState === 'empty' ? (
         <EmptyState
-          title={query.trim() ? t('notes.empty.noMatchesTitle') : t('notes.empty.noneTitle')}
-          description={query.trim() ? t('notes.empty.noMatchesDescription') : t('notes.empty.noneDescription')}
+          title={query.trim() ? t('notes.noMatches') : t('notes.empty')}
+          description={query.trim() ? t('notes.searchHelp') : t('notes.emptyHelp')}
           action={
             !query.trim() ? (
               <Button onPress={openCreateModal} style={{ alignSelf: 'flex-start' }}>
                 <Icon.Plus size={18} />
-                <Text.S>{t('notes.actions.createFirst')}</Text.S>
+                <Text.S>{t('notes.first')}</Text.S>
               </Button>
             ) : undefined
           }
@@ -210,10 +210,10 @@ export default function NotesPage() {
                   <NoteContent onPress={() => openDetailsModal(note)}>
                     <CompactStack>
                       <WrappingRow>
-                        <Text.L weight={700}>{getNoteTitle(note, t('notes.details.untitled'))}</Text.L>
-                        <Badge>{t('common.messages.unknownGroup')}</Badge>
+                        <Text.L weight={700}>{getNoteTitle(note, t('notes.untitled'))}</Text.L>
+                        <Badge>{t('groups.unknown')}</Badge>
                         <ServerBadge serverId={note.serverId} />
-                        {note.pinned ? <Badge>{t('notes.badges.pinned')}</Badge> : null}
+                        {note.pinned ? <Badge>{t('notes.pinned')}</Badge> : null}
                       </WrappingRow>
 
                       <Text.S color={colors.text.secondary} numberOfLines={3}>
@@ -222,7 +222,7 @@ export default function NotesPage() {
                     </CompactStack>
 
                     <Text.Caption color={colors.text.secondary}>
-                      {t('notes.details.updated', { value: formatUpdatedAt(note.updatedAt, i18n.language) })}
+                      {t('notes.updatedAt', { value: formatUpdatedAt(note.updatedAt, i18n.language) })}
                     </Text.Caption>
                   </NoteContent>
 

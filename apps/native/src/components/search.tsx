@@ -38,7 +38,7 @@ export const Search = ({ options, ...rest }: Props) => {
 
   return (
     <SearchContainer $open={isDropdownOpen}>
-      <Input {...rest} hideLabel label={rest.placeholder || t('common.labels.search')} />
+      <Input {...rest} hideLabel label={rest.placeholder || t('search')} />
       {isDropdownOpen && <Results keyboardShouldPersistTaps="handled">{options}</Results>}
     </SearchContainer>
   );

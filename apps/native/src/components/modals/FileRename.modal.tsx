@@ -23,7 +23,7 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
   const group = groups.find((candidate) => candidate.serverId === file.serverId && candidate.id === file.groupId);
   const canRename = Boolean(group && canEditGroup(group));
   const schema = yup.object().shape({
-    newName: yup.string().required(t('files.renameRequired')),
+    newName: yup.string().required(t('files.nameRequired')),
   });
 
   const { handleSubmit, control } = useForm<RenameForm>({
@@ -41,9 +41,9 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('renameItem')}>
-      <ModalTitle>{t('renameItem')}</ModalTitle>
-      <FormInput control={control} name="newName" label={t('newName')} onSubmitEditing={handleSubmit(onSubmit)} />
+    <Modal closeLabel={t('close')} accessibilityLabel={t('files.rename')}>
+      <ModalTitle>{t('files.rename')}</ModalTitle>
+      <FormInput control={control} name="newName" label={t('files.newName')} onSubmitEditing={handleSubmit(onSubmit)} />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}

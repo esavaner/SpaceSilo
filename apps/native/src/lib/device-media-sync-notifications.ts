@@ -55,7 +55,7 @@ const prepareChannel = async () => {
   const Notifications = loadNotifications();
   if (!Notifications || Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-    name: i18n.t('deviceMedia.sync.notifications.channel'),
+    name: i18n.t('sync.channel'),
     importance: Notifications.AndroidImportance.LOW,
     sound: null,
     vibrationPattern: [],
@@ -69,12 +69,7 @@ export async function beginSyncExecution(execution: SyncExecution, progress: Syn
     await clearDeviceMediaSyncProgressNotification();
     await prepareChannel();
   }
-  const started = await execution.begin(
-    CHANNEL_ID,
-    i18n.t('deviceMedia.sync.notifications.title'),
-    body,
-    i18n.t('deviceMedia.sync.actions.cancelRun')
-  );
+  const started = await execution.begin(CHANNEL_ID, i18n.t('sync.notification'), body, i18n.t('sync.cancel'));
   if (started && Platform.OS === 'android') {
     service = execution;
     lastBody = body;
@@ -161,7 +156,7 @@ const flushProgressNotification = () => {
     await Notifications.scheduleNotificationAsync({
       identifier: NOTIFICATION_ID,
       content: {
-        title: i18n.t('deviceMedia.sync.notifications.title'),
+        title: i18n.t('sync.notification'),
         body,
         sound: false,
         sticky: Platform.OS === 'android',

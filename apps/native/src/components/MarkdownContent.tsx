@@ -21,13 +21,13 @@ export function MarkdownContent({
   const openLink = async (url: string) => {
     try {
       if (!(await Linking.canOpenURL(url))) {
-        toast.error(t('common.messages.linkOpenFailed'));
+        toast.error(t('linkFailed'));
         return;
       }
       await Linking.openURL(url);
     } catch (error) {
       console.error('Failed to open Markdown link', error);
-      toast.error(t('common.messages.linkOpenFailed'));
+      toast.error(t('linkFailed'));
     }
   };
 

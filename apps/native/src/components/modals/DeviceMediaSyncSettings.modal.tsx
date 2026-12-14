@@ -30,7 +30,7 @@ export const DeviceMediaSyncSettingsModal = () => {
     const server = destination.selectedServer;
     const group = destination.targetGroup;
     if (!server?.client.account?.id || !group?.id) {
-      toast.error(t('deviceMedia.sync.settings.saveFailed'));
+      toast.error(t('sync.settings.saveFailed'));
       return;
     }
     setSaving(true);
@@ -45,43 +45,43 @@ export const DeviceMediaSyncSettingsModal = () => {
         collisionPolicy: draftCollisionPolicy,
       });
       if (!saved) {
-        toast.error(t('deviceMedia.sync.settings.saveFailed'));
+        toast.error(t('sync.settings.saveFailed'));
         return;
       }
       closeModal();
     } catch (error) {
       console.error('Failed to save device sync settings', error);
-      toast.error(t('deviceMedia.sync.settings.saveFailed'));
+      toast.error(t('sync.settings.saveFailed'));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('settingsLabel')}>
-      <ModalTitle>{t('settingsLabel')}</ModalTitle>
-      <SecondaryText>{t('deviceMedia.sync.settings.description')}</SecondaryText>
-      <SecondaryText>{t('deviceMedia.sync.settings.accountChangeWarning')}</SecondaryText>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('nav.settings')}>
+      <ModalTitle>{t('nav.settings')}</ModalTitle>
+      <SecondaryText>{t('sync.settings.help')}</SecondaryText>
+      <SecondaryText>{t('sync.settings.accountHelp')}</SecondaryText>
       <Section>
         <UploadDestinationFields
           destination={destination}
-          groupRequired={t('deviceMedia.sync.settings.noPersonalGroup')}
+          groupRequired={t('sync.settings.noGroup')}
           showGroupSelect={false}
         />
         <Select
-          label={t('deviceMedia.sync.settings.interval')}
+          label={t('sync.settings.interval')}
           closeLabel={t('close')}
           value={draftInterval}
           onValueChange={setDraftInterval}
           options={[
-            { value: '360', label: t('every6Hours') },
-            { value: '720', label: t('every12Hours') },
-            { value: '1440', label: t('everyDay') },
-            { value: '10080', label: t('everyWeek') },
+            { value: '360', label: t('sync.sixHours') },
+            { value: '720', label: t('sync.twelveHours') },
+            { value: '1440', label: t('sync.daily') },
+            { value: '10080', label: t('sync.weekly') },
           ]}
         />
         <Select
-          label={t('deviceMedia.sync.settings.collisionPolicy')}
+          label={t('sync.settings.collisions')}
           closeLabel={t('close')}
           value={draftCollisionPolicy}
           onValueChange={(value) => setDraftCollisionPolicy(value as 'rename' | 'skip')}
@@ -90,16 +90,8 @@ export const DeviceMediaSyncSettingsModal = () => {
             { value: 'skip', label: t('skip') },
           ]}
         />
-        <Switch
-          checked={draftWifiOnly}
-          onValueChange={setDraftWifiOnly}
-          label={t('deviceMedia.sync.settings.wifiOnly')}
-        />
-        <Switch
-          checked={draftChargingOnly}
-          onValueChange={setDraftChargingOnly}
-          label={t('deviceMedia.sync.settings.chargingOnly')}
-        />
+        <Switch checked={draftWifiOnly} onValueChange={setDraftWifiOnly} label={t('sync.settings.wifi')} />
+        <Switch checked={draftChargingOnly} onValueChange={setDraftChargingOnly} label={t('sync.settings.charging')} />
       </Section>
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal}>

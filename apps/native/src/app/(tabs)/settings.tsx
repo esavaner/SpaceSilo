@@ -50,7 +50,7 @@ export default function SettingsPage() {
     } catch (error) {
       console.error('Failed to save slideshow duration', error);
       setSlideshowDuration(previous);
-      toast.error(t('settings.viewer.saveFailed'));
+      toast.error(t('settings.saveFailed'));
     }
   };
 
@@ -59,22 +59,22 @@ export default function SettingsPage() {
   };
 
   return (
-    <BaseLayout refresh={{ page: 'connections' }} header={<Text.H1>{t('settingsLabel')}</Text.H1>}>
+    <BaseLayout refresh={{ page: 'connections' }} header={<Text.H1>{t('nav.settings')}</Text.H1>}>
       <Section>
-        <Text.H2>{t('settings.appearance.title')}</Text.H2>
+        <Text.H2>{t('settings.appearance')}</Text.H2>
         <Select
-          label={t('settings.appearance.theme')}
-          options={THEME_MODES.map((value) => ({ value, label: t(`settings.appearance.modes.${value}`) }))}
+          label={t('settings.theme')}
+          options={THEME_MODES.map((value) => ({ value, label: t(`settings.mode.${value}`) }))}
           value={mode}
           onValueChange={(value) => setMode(value as ThemeMode)}
         />
       </Section>
 
       <Section>
-        <Text.H2>{t('settings.language.title')}</Text.H2>
+        <Text.H2>{t('settings.language')}</Text.H2>
         <Select
-          label={t('settings.language.label')}
-          options={AVAILABLE_LANGUAGES.map((value) => ({ value, label: t(`settings.language.names.${value}`) }))}
+          label={t('settings.appLanguage')}
+          options={AVAILABLE_LANGUAGES.map((value) => ({ value, label: t(`settings.languages.${value}`) }))}
           value={resolveAppLanguage(i18n.language)}
           onValueChange={(value) => void setAppLanguage(resolveAppLanguage(value))}
         />
@@ -82,14 +82,14 @@ export default function SettingsPage() {
 
       <Section>
         <SectionHeader>
-          <Text.H2>{t('viewerLabel')}</Text.H2>
-          <Text.S color={theme.colors.text.secondary}>{t('settings.viewer.description')}</Text.S>
+          <Text.H2>{t('nav.viewer')}</Text.H2>
+          <Text.S color={theme.colors.text.secondary}>{t('settings.viewer')}</Text.S>
         </SectionHeader>
         <Select
-          label={t('settings.viewer.duration')}
+          label={t('settings.duration')}
           options={SLIDESHOW_DURATION_OPTIONS.map((seconds) => ({
             value: String(seconds),
-            label: `${seconds} ${t('settings.viewer.seconds')}`,
+            label: `${seconds} ${t('settings.seconds')}`,
           }))}
           value={String(slideshowDuration)}
           onValueChange={(value) => void handleSlideshowDurationChange(value)}
@@ -98,8 +98,8 @@ export default function SettingsPage() {
 
       <Section>
         <SectionHeader>
-          <Text.H2>{t('serverSettings')}</Text.H2>
-          <Text.S color={theme.colors.text.secondary}>{t('settings.servers.description')}</Text.S>
+          <Text.H2>{t('limits.title')}</Text.H2>
+          <Text.S color={theme.colors.text.secondary}>{t('settings.servers')}</Text.S>
         </SectionHeader>
         <CompactStack>
           {allServers.map((server) => (
@@ -116,15 +116,15 @@ export default function SettingsPage() {
         </CompactStack>
         <SectionActions>
           <Button variant="secondary" onPress={() => router.push('/connections')}>
-            {t('settings.servers.manage')}
+            {t('settings.manage')}
           </Button>
         </SectionActions>
       </Section>
 
       <Section>
-        <Text.H2>{t('settings.about.title')}</Text.H2>
+        <Text.H2>{t('settings.about')}</Text.H2>
         <Text.S color={theme.colors.text.secondary}>
-          {t('settings.about.version', { version: Constants.expoConfig?.version ?? '-' })}
+          {t('settings.version', { version: Constants.expoConfig?.version ?? '-' })}
         </Text.S>
       </Section>
     </BaseLayout>

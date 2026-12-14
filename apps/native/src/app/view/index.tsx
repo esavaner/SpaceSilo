@@ -95,7 +95,7 @@ export default function ViewPage() {
     router.setParams({ serverId: next.serverId, groupId: next.groupId, fileUri: next.fileUri, mediaId: undefined });
   };
   useEffect(() => {
-    if (siblings.isError) toast.error(t('viewer.navigationFailed'));
+    if (siblings.isError) toast.error(t('viewer.navFailed'));
   }, [siblings.isError, t]);
 
   return (
@@ -110,7 +110,7 @@ export default function ViewPage() {
         <MediaViewer items={items} index={activeIndex} onIndexChange={handleIndexChange} onClose={handleBack} />
       ) : (
         <InvalidRoute>
-          <Text color={theme.colors.text.inverted}>{t('viewer.invalidRoute')}</Text>
+          <Text color={theme.colors.text.inverted}>{t('viewer.invalidLink')}</Text>
         </InvalidRoute>
       )}
     </Page>

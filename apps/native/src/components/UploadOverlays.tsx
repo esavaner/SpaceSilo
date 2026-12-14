@@ -44,11 +44,11 @@ export const UploadStatusBanner = () => {
   return (
     <Banner accessibilityLiveRegion="polite">
       <ItemDetails>
-        <Text.M weight={600}>{t('uploads.summary.progress', { completed, total, progress })}</Text.M>
-        <ProgressBar label={t('uploadProgress')} value={progress} />
+        <Text.M weight={600}>{t('uploads.progress', { completed, total, progress })}</Text.M>
+        <ProgressBar label={t('uploads.title')} value={progress} />
       </ItemDetails>
       <Button size="small" variant="secondary" onPress={() => openModal(<UploadDetailsModal />)}>
-        {t('uploads.summary.details')}
+        {t('uploads.details')}
       </Button>
     </Banner>
   );

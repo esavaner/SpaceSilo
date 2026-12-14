@@ -99,7 +99,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
 
   const getClient = (serverId: string) => {
     const server = servers.find((candidate) => candidate.id === serverId);
-    if (!server) throw new Error(t('errors.uploadsTarget'));
+    if (!server) throw new Error(t('uploads.noTarget'));
     return server.client;
   };
 
@@ -147,8 +147,8 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
           } catch (error) {
             warning =
               error instanceof ApiError
-                ? tApiErr(t, error, 'gallery.uploadModal.albumPlacementFailed')
-                : t('gallery.uploadModal.albumPlacementFailed');
+                ? tApiErr(t, error, 'gallery.upload.placeFailed')
+                : t('gallery.upload.placeFailed');
           }
         }
         updateItem(id, {
@@ -199,7 +199,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
       } else {
         updateItem(id, {
           status: 'failed',
-          error: error instanceof ApiError ? tApiErr(t, error, 'errors.uploadsSingle') : t('errors.uploadsSingle'),
+          error: error instanceof ApiError ? tApiErr(t, error, 'uploads.failed') : t('uploads.failed'),
         });
       }
     } finally {
@@ -245,7 +245,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
       status: 'queued',
     }));
     updateItems((current) => (hasPreviousActive ? [...current, ...next] : next));
-    toast.info(t('uploads.toasts.started', { count: files.length }));
+    toast.info(t('uploads.started', { count: files.length }));
     void drainQueue();
   };
 
@@ -290,11 +290,11 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
       }
       const counts = countUploadResults(batch);
       if (counts.canceled === batch.length) {
-        toast.info(t('uploads.toasts.canceled'));
+        toast.info(t('uploads.canceled'));
       } else if (counts.failed || counts.skipped || counts.canceled) {
-        toast.warning(t('uploads.toasts.summary', counts));
+        toast.warning(t('uploads.summary', counts));
       } else {
-        toast.success(t('uploads.toasts.summary', counts));
+        toast.success(t('uploads.summary', counts));
       }
     });
   }, [items, queryClient, t]);

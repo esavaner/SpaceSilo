@@ -85,7 +85,7 @@ function SyncBadge() {
   const quiet = runtime.status === 'idle' || runtime.status === 'complete';
   if (quiet && !delayed) return null;
   const status = quiet ? 'delayed' : runtime.status;
-  return <Badge>{t(`deviceMedia.sync.navigation.${status}`)}</Badge>;
+  return <Badge>{t(`sync.nav.${status}`)}</Badge>;
 }
 
 const NavigationRoute = ({
@@ -141,7 +141,7 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
 
   return (
     <>
-      <AppTitle>{t('navigation.app')}</AppTitle>
+      <AppTitle>{t('nav.app')}</AppTitle>
       {onClose && (
         <MenuItem
           onPress={onClose}
@@ -170,9 +170,7 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
               <ServerItem key={server.id}>
                 <ServerTarget
                   accessibilityRole="button"
-                  accessibilityLabel={
-                    isDefault ? t('navigation.defaultServerNamed', { server: server.label }) : server.label
-                  }
+                  accessibilityLabel={isDefault ? t('nav.defaultServer', { server: server.label }) : server.label}
                   onPress={() => {
                     router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } });
                     onClose?.();
@@ -191,9 +189,7 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
                     hideLabel
                     checked={!server.hidden}
                     onValueChange={(visible) => {
-                      void setServerVisible(server.id, visible).catch(() =>
-                        toast.error(t('navigation.serverVisibilitySaveFailed'))
-                      );
+                      void setServerVisible(server.id, visible).catch(() => toast.error(t('nav.saveFailed')));
                     }}
                   />
                 ) : (

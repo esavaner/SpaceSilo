@@ -20,7 +20,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
-import { tApiErr } from '@/i18n/translate';
+import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import * as yup from 'yup';
 import { ServerUsers } from '@/components/server-users';
 
@@ -35,21 +35,10 @@ const scanRequestByOption: Record<GalleryScanOption, { mode: GalleryScanMode; re
 };
 
 const scanOperationKeyByOption: Record<GalleryScanOption, string> = {
-  index: 'indexNewFiles',
-  'index-and-organize': 'indexAndOrganizeNewFiles',
-  'reset-index': 'resetAndIndexAllFiles',
-  'reset-index-and-organize': 'resetAndIndexAndOrganizeAllFiles',
-};
-
-const scanPhaseKeys: Record<GalleryScanResponse['phase'], string> = {
-  idle: 'phaseIdle',
-  resetting: 'phaseResetting',
-  discovering: 'phaseDiscovering',
-  hashing: 'phaseHashing',
-  reconciling: 'phaseReconciling',
-  organizing: 'phaseOrganizing',
-  completed: 'phaseCompleted',
-  failed: 'phaseFailed',
+  index: 'scan.index',
+  'index-and-organize': 'scan.organize',
+  'reset-index': 'scan.reset',
+  'reset-index-and-organize': 'scan.rebuild',
 };
 
 const ServerIcon = styled.View`
@@ -154,9 +143,9 @@ export default function ConnectionDetailsPage() {
     mutationFn: (disabled: boolean) => server!.client.serverState.update({ disabled }),
     onSuccess: (state) => {
       queryClient.setQueryData(['server-state', serverId], state);
-      toast.success(t(state.disabled ? 'serverDisabled' : 'connections.details.availability.enabled'));
+      toast.success(t(state.disabled ? 'availability.disabled' : 'availability.enabled'));
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'connections.details.availability.updateFailed')),
+    onError: (error) => toast.error(tApiErr(t, error, 'availability.saveFailed')),
   });
 
   const { data: scanStatus } = useQuery({
@@ -186,40 +175,25 @@ export default function ConnectionDetailsPage() {
       queryClient.setQueryData<GalleryScanResponse>(['server-gallery-scan-status', serverId], result);
 
       if (result.status === 'running') {
-        toast.info(
-          t(
-            variables.reset
-              ? 'connections.details.scanStatus.resetStarted'
-              : 'connections.details.scanStatus.scanStarted'
-          )
-        );
+        toast.info(t(variables.reset ? 'scan.resetStarted' : 'scan.started'));
       } else if (result.status === 'failed') {
-        toast.error(
-          t(result.errorKey ?? 'connections.details.scanStatus.errorFallback', {
-            defaultValue: t('connections.details.scanStatus.errorFallback'),
-          })
-        );
+        toast.error(translateDescriptor(t, result.errorKey, 'scan.error'));
       } else {
         toast.success(
-          t(
-            variables.reset
-              ? 'connections.details.messages.resetAndScanSuccess'
-              : 'connections.details.messages.scanSuccess',
-            {
-              scanned: result.filesSeen,
-              added: result.indexedFiles,
-            }
-          )
+          t(variables.reset ? 'scan.resetDone' : 'scan.done', {
+            scanned: result.filesSeen,
+            added: result.indexedFiles,
+          })
         );
 
         const skippedCount = result.reservedRoots.length + result.unknownRoots.length || result.skippedFiles || 0;
         const failedCount = result.failures.length;
 
         if (skippedCount) {
-          toast.info(t('connections.details.messages.scanSkipped', { pathCount: skippedCount }));
+          toast.info(t('scan.skipped', { pathCount: skippedCount }));
         }
         if (failedCount) {
-          toast.error(t('connections.details.messages.scanItemsFailed', { pathCount: failedCount }));
+          toast.error(t('scan.itemsFailed', { pathCount: failedCount }));
         }
       }
 
@@ -228,28 +202,26 @@ export default function ConnectionDetailsPage() {
       queryClient.invalidateQueries({ queryKey: ['gallery'] });
     },
     onError: (error, variables) => {
-      toast.error(
-        tApiErr(t, error, variables.reset ? 'connections.details.messages.resetAndScanFailed' : 'scanFailed')
-      );
+      toast.error(tApiErr(t, error, variables.reset ? 'scan.resetFailed' : 'scan.failed'));
     },
   });
 
   const { mutate: logout, isPending: isLoggingOut } = useMutation({
     mutationFn: () => server!.client.logout(),
-    onSuccess: () => toast.success(t('connections.details.session.loggedOut')),
-    onError: (error) => toast.error(authErrorMessage(error, 'connections.details.session.logoutFailed')),
+    onSuccess: () => toast.success(t('connections.loggedOut')),
+    onError: (error) => toast.error(authErrorMessage(error, 'connections.logoutFailed')),
   });
 
   const { mutate: retryConnection, isPending: isReconnecting } = useMutation({
     mutationFn: async () => {
       if (!(await server!.client.reconnect())) {
-        throw server!.client.loginError ?? new Error(t('connections.details.session.reconnectFailed'));
+        throw server!.client.loginError ?? new Error(t('connections.retryFailed'));
       }
     },
     onSuccess: () => {
-      toast.success(t('connections.details.session.reconnected'));
+      toast.success(t('connections.restored'));
     },
-    onError: (error) => toast.error(authErrorMessage(error, 'connections.details.session.reconnectFailed')),
+    onError: (error) => toast.error(authErrorMessage(error, 'connections.retryFailed')),
   });
 
   const { mutate: login, isPending: isLoggingIn } = useMutation({
@@ -262,11 +234,11 @@ export default function ConnectionDetailsPage() {
       }),
     onSuccess: (_, values) => {
       reset({ email: values.email, password: '' });
-      toast.success(t('connections.details.session.reconnected'));
+      toast.success(t('connections.restored'));
     },
     onError: (error) => {
       if (isServerDisabledError(error) && server) server.client.setServerDisabled(true);
-      toast.error(authErrorMessage(error, 'connections.details.session.loginFailed'));
+      toast.error(authErrorMessage(error, 'connections.loginFailed'));
     },
   });
 
@@ -279,18 +251,10 @@ export default function ConnectionDetailsPage() {
     }
 
     const title = t(
-      reset
-        ? mode === 'index-and-organize'
-          ? 'connections.details.messages.resetAndOrganizeScanTitle'
-          : 'connections.details.messages.resetAndScanTitle'
-        : 'connections.details.messages.organizeScanTitle'
+      reset ? (mode === 'index-and-organize' ? 'scan.confirmRebuild' : 'scan.confirmReset') : 'scan.confirmOrganize'
     );
     const message = t(
-      reset
-        ? mode === 'index-and-organize'
-          ? 'connections.details.messages.resetAndOrganizeScanDescription'
-          : 'connections.details.messages.resetAndScanDescription'
-        : 'connections.details.messages.organizeScanDescription'
+      reset ? (mode === 'index-and-organize' ? 'scan.rebuildHelp' : 'scan.resetHelp') : 'scan.organizeHelp'
     );
 
     openModal(
@@ -308,19 +272,9 @@ export default function ConnectionDetailsPage() {
     const disabled = !availabilityDisabled;
     openModal(
       <ConfirmModal
-        title={t(
-          disabled
-            ? 'connections.details.availability.confirmDisableTitle'
-            : 'connections.details.availability.confirmEnableTitle'
-        )}
-        message={t(
-          disabled
-            ? 'connections.details.availability.confirmDisableDescription'
-            : 'connections.details.availability.confirmEnableDescription'
-        )}
-        confirmLabel={t(
-          disabled ? 'connections.details.availability.disable' : 'connections.details.availability.enable'
-        )}
+        title={t(disabled ? 'availability.confirmDisable' : 'availability.confirmEnable')}
+        message={t(disabled ? 'availability.disableHelp' : 'availability.enableHelp')}
+        confirmLabel={t(disabled ? 'availability.disable' : 'availability.enable')}
         destructive={disabled}
         onConfirm={() => updateServerState(disabled)}
       />
@@ -329,8 +283,8 @@ export default function ConnectionDetailsPage() {
 
   if (!server) {
     return (
-      <BaseLayout header={<Text.H1>{t('navigation.connection')}</Text.H1>}>
-        <SecondaryText>{t('connections.details.messages.Err.NotFound')}</SecondaryText>
+      <BaseLayout header={<Text.H1>{t('nav.connection')}</Text.H1>}>
+        <SecondaryText>{t('connections.notFound')}</SecondaryText>
       </BaseLayout>
     );
   }
@@ -343,13 +297,7 @@ export default function ConnectionDetailsPage() {
     groups: [],
   };
 
-  const scanPhaseKey =
-    (scanStatus?.phase && scanPhaseKeys[scanStatus.phase]) ??
-    (scanStatusKind === 'completed'
-      ? scanPhaseKeys.completed
-      : scanStatusKind === 'failed'
-        ? scanPhaseKeys.failed
-        : scanPhaseKeys.idle);
+  const scanPhase = scanStatus?.phase ?? (scanStatusKind === 'running' ? 'idle' : scanStatusKind);
   const currentScanMode = scanStatus?.mode ?? selectedScanRequest.mode;
   const currentScanReset = scanStatus?.reset ?? selectedScanRequest.reset;
   const currentScanOption: GalleryScanOption = currentScanReset
@@ -378,29 +326,29 @@ export default function ConnectionDetailsPage() {
   const unknownRoots = scanStatus?.unknownRoots ?? [];
   const scanFailures = scanStatus?.failures ?? [];
   const finalCounters = [
-    [t('connections.details.scanStatus.totalFiles'), totalFiles],
-    [t('connections.details.scanStatus.processedFiles'), processedFiles],
-    [t('connections.details.scanStatus.filesSeen'), filesSeen],
-    [t('imageFiles'), imageFiles],
-    [t('connections.details.scanStatus.sidecarFiles'), sidecarFiles],
-    [t('connections.details.scanStatus.otherFiles'), otherFiles],
-    [t('connections.details.scanStatus.indexedFiles'), indexedFiles],
-    [t('connections.details.scanStatus.movedFiles'), movedFiles],
-    [t('connections.details.scanStatus.movedItems'), movedItems],
-    [t('connections.details.scanStatus.collisionRenamedItems'), collisionRenamedItems],
-    [t('connections.details.scanStatus.skippedFiles'), skippedFiles],
-    [t('connections.details.scanStatus.skippedItems'), skippedItems],
-    [t('connections.details.scanStatus.failedFiles'), failedFiles],
-    [t('connections.details.scanStatus.failedItems'), failedItems],
-    [t('connections.details.scanStatus.reservedRoots'), reservedRoots.length],
-    [t('connections.details.scanStatus.unknownRoots'), unknownRoots.length],
+    [t('scan.totalFiles'), totalFiles],
+    [t('scan.processedFiles'), processedFiles],
+    [t('scan.seen'), filesSeen],
+    [t('files.images'), imageFiles],
+    [t('scan.sidecars'), sidecarFiles],
+    [t('scan.other'), otherFiles],
+    [t('scan.indexed'), indexedFiles],
+    [t('scan.movedFiles'), movedFiles],
+    [t('scan.movedItems'), movedItems],
+    [t('scan.renamed'), collisionRenamedItems],
+    [t('scan.skippedFiles'), skippedFiles],
+    [t('scan.skippedItems'), skippedItems],
+    [t('scan.failedFiles'), failedFiles],
+    [t('scan.failedItems'), failedItems],
+    [t('scan.reserved'), reservedRoots.length],
+    [t('scan.unknown'), unknownRoots.length],
   ];
   const loginForm = (
     <>
       <EmailPasswordFields control={control} />
       <ActionButtons>
         <Button onPress={handleSubmit((values) => login(values))} loading={isLoggingIn}>
-          {t('connections.actions.relogin')}
+          {t('connections.login')}
         </Button>
       </ActionButtons>
     </>
@@ -411,18 +359,16 @@ export default function ConnectionDetailsPage() {
       {server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner) ? (
         <ActionButtons>
           <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
-            {t('connections.details.session.logout')}
+            {t('connections.logout')}
           </Button>
         </ActionButtons>
       ) : isServerDisabled ? (
         <>
-          <Text.S color={theme.colors.text.secondary}>
-            {t('connections.details.messages.serverDisabledDescription')}
-          </Text.S>
+          <Text.S color={theme.colors.text.secondary}>{t('connections.disabledHelp')}</Text.S>
           {isOwner ? (
             <ActionButtons>
               <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
-                {t('connections.details.session.retry')}
+                {t('connections.retry')}
               </Button>
             </ActionButtons>
           ) : (
@@ -431,15 +377,15 @@ export default function ConnectionDetailsPage() {
         </>
       ) : connectionStatus === ConnectionStatus.SIGNED_OUT ? (
         <>
-          <Text.S color={theme.colors.text.secondary}>{t('connections.details.session.signedOutDescription')}</Text.S>
+          <Text.S color={theme.colors.text.secondary}>{t('connections.signedOutHelp')}</Text.S>
           {loginForm}
         </>
       ) : (
         <>
-          <Text.S color={theme.colors.text.secondary}>{t('connections.details.session.offlineDescription')}</Text.S>
+          <Text.S color={theme.colors.text.secondary}>{t('connections.offlineHelp')}</Text.S>
           <ActionButtons>
             <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
-              {t('connections.details.session.retry')}
+              {t('connections.retry')}
             </Button>
           </ActionButtons>
         </>
@@ -447,10 +393,10 @@ export default function ConnectionDetailsPage() {
     </Panel>
   );
   const tabItems = [
-    { label: t('connections.details.tabs.overview'), value: 'overview' },
-    ...(canManageUsers ? [{ label: t('connections.details.tabs.users'), value: 'users' }] : []),
+    { label: t('connections.overview'), value: 'overview' },
+    ...(canManageUsers ? [{ label: t('users.title'), value: 'users' }] : []),
     { label: t('account'), value: 'account' },
-    ...(canManageServerSettings ? [{ label: t('settingsLabel'), value: 'settings' }] : []),
+    ...(canManageServerSettings ? [{ label: t('nav.settings'), value: 'settings' }] : []),
   ];
   const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
   const header = (
@@ -471,7 +417,7 @@ export default function ConnectionDetailsPage() {
   return (
     <BaseLayout header={header} refresh={{ page: 'server', serverId }}>
       <Tabs
-        accessibilityLabel={t('connections.details.tabs.label')}
+        accessibilityLabel={t('connections.tabs')}
         items={tabItems}
         value={selectedTab}
         onValueChange={setActiveTab}
@@ -480,36 +426,36 @@ export default function ConnectionDetailsPage() {
       {selectedTab === 'overview' && (
         <>
           {isStatsPending ? (
-            <LoadingState label={t('common.status.loading')} />
+            <LoadingState label={t('loading')} />
           ) : isStatsError ? (
-            <SecondaryText>{t('connections.details.messages.statsLoadFailed')}</SecondaryText>
+            <SecondaryText>{t('connections.statsFailed')}</SecondaryText>
           ) : (
             <WrappingGrid>
-              <StatCard label={t('connections.details.stats.storedFiles')} value={String(statValues.totalFiles)} />
-              <StatCard label={t('imageFiles')} value={String(statValues.totalImages)} />
-              <StatCard label={t('connections.details.stats.indexedImages')} value={String(statValues.indexedImages)} />
-              <StatCard label={t('connections.details.stats.storageSize')} value={fileSize(statValues.storageSize)} />
+              <StatCard label={t('connections.files')} value={String(statValues.totalFiles)} />
+              <StatCard label={t('files.images')} value={String(statValues.totalImages)} />
+              <StatCard label={t('connections.images')} value={String(statValues.indexedImages)} />
+              <StatCard label={t('connections.storage')} value={fileSize(statValues.storageSize)} />
             </WrappingGrid>
           )}
 
           {canManageScan && scanStatus && (
             <ScanStatusPanel>
-              <Text.H3>{t('connections.details.scanStatus.title')}</Text.H3>
-              <Text.S>{t(`connections.details.scanStatus.${scanStatusKind}`)}</Text.S>
+              <Text.H3>{t('scan.title')}</Text.H3>
+              <Text.S>{t(`scan.${scanStatusKind}`)}</Text.S>
               <Text.S>
-                {t('connections.details.scanStatus.operation')}: {t(scanOperationKeyByOption[currentScanOption])}
+                {t('scan.operation')}: {t(scanOperationKeyByOption[currentScanOption])}
               </Text.S>
 
               {scanStatusKind === 'running' ? (
                 <>
                   <Text.S>
-                    {t('connections.details.scanStatus.phase')}: {t(`connections.details.scanStatus.${scanPhaseKey}`)}
+                    {t('scan.phase')}: {t(`scan.stage.${scanPhase}`)}
                   </Text.S>
                   <Text.S>
-                    {t('connections.details.scanStatus.progress')}: {scanProgress}%
+                    {t('scan.progress')}: {scanProgress}%
                   </Text.S>
                   <Text.S>
-                    {t('connections.details.scanStatus.processedProgress', {
+                    {t('scan.processed', {
                       processed: processedFiles,
                       total: totalFiles,
                     })}
@@ -519,20 +465,16 @@ export default function ConnectionDetailsPage() {
                 <>
                   {scanStatusKind === 'failed' && (
                     <Text.S color={theme.colors.text.secondary}>
-                      {scanStatus.errorKey
-                        ? t(scanStatus.errorKey, {
-                            defaultValue: t('connections.details.scanStatus.errorFallback'),
-                          })
-                        : t('connections.details.scanStatus.errorFallback')}
+                      {translateDescriptor(t, scanStatus.errorKey, 'scan.error')}
                     </Text.S>
                   )}
                   <Text.S>
-                    {t('connections.details.scanStatus.phase')}: {t(`connections.details.scanStatus.${scanPhaseKey}`)}
+                    {t('scan.phase')}: {t(`scan.stage.${scanPhase}`)}
                   </Text.S>
                   <Text.S>
-                    {t('connections.details.scanStatus.progress')}: {scanProgress}%
+                    {t('scan.progress')}: {scanProgress}%
                   </Text.S>
-                  <Text.H3>{t('connections.details.scanStatus.finalCounters')}</Text.H3>
+                  <Text.H3>{t('scan.totals')}</Text.H3>
                   <WrappingGrid>
                     {finalCounters.map(([label, value]) => (
                       <StatCard key={String(label)} label={String(label)} value={String(value)} />
@@ -540,12 +482,12 @@ export default function ConnectionDetailsPage() {
                   </WrappingGrid>
                   {reservedRoots.length > 0 && (
                     <Text.S color={theme.colors.text.secondary}>
-                      {t('connections.details.scanStatus.reservedRoots')}: {reservedRoots.join(', ')}
+                      {t('scan.reserved')}: {reservedRoots.join(', ')}
                     </Text.S>
                   )}
                   {unknownRoots.length > 0 && (
                     <Text.S color={theme.colors.text.secondary}>
-                      {t('connections.details.scanStatus.unknownRoots')}: {unknownRoots.join(', ')}
+                      {t('scan.unknown')}: {unknownRoots.join(', ')}
                     </Text.S>
                   )}
                 </>
@@ -553,14 +495,12 @@ export default function ConnectionDetailsPage() {
 
               {scanFailures.length > 0 && (
                 <CompactStack>
-                  <Text.H3>{t('connections.details.scanStatus.failures')}</Text.H3>
+                  <Text.H3>{t('scan.failures')}</Text.H3>
                   {scanFailures.map((failure, index) => (
                     <ScanFailureItem key={`${failure.path}-${index}`}>
                       <Text.S>{failure.path}</Text.S>
                       <Text.S color={theme.colors.text.secondary}>
-                        {t(failure.messageKey, {
-                          defaultValue: t('connections.details.scanStatus.fileFailure'),
-                        })}
+                        {translateDescriptor(t, failure.messageKey, 'scan.fileFailed')}
                       </Text.S>
                     </ScanFailureItem>
                   ))}
@@ -571,19 +511,19 @@ export default function ConnectionDetailsPage() {
 
           {canManageScan && (
             <Panel>
-              <Text.H3>{t('common.labels.actions')}</Text.H3>
-              <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
+              <Text.H3>{t('actions')}</Text.H3>
+              <Text.S color={theme.colors.text.secondary}>{t('scan.help')}</Text.S>
               <Select
-                label={t('connections.details.scanMode.label')}
+                label={t('scan.mode')}
                 options={[
-                  { label: t('indexNewFiles'), value: 'index' },
+                  { label: t('scan.index'), value: 'index' },
                   {
-                    label: t('indexAndOrganizeNewFiles'),
+                    label: t('scan.organize'),
                     value: 'index-and-organize',
                   },
-                  { label: t('resetAndIndexAllFiles'), value: 'reset-index' },
+                  { label: t('scan.reset'), value: 'reset-index' },
                   {
-                    label: t('resetAndIndexAndOrganizeAllFiles'),
+                    label: t('scan.rebuild'),
                     value: 'reset-index-and-organize',
                   },
                 ]}
@@ -602,7 +542,7 @@ export default function ConnectionDetailsPage() {
                       : undefined
                   }
                 >
-                  {t('scan')}
+                  {t('scan.start')}
                 </Button>
               </ActionButtons>
             </Panel>
@@ -623,15 +563,9 @@ export default function ConnectionDetailsPage() {
       {selectedTab === 'settings' && canManageServerSettings && (
         <>
           <Panel>
-            <Text.H3>{t('connections.details.availability.title')}</Text.H3>
-            <Text.S color={theme.colors.text.secondary}>{t('connections.details.availability.description')}</Text.S>
-            <Text.S>
-              {t(
-                availabilityDisabled
-                  ? 'connections.details.availability.currentDisabled'
-                  : 'connections.details.availability.currentEnabled'
-              )}
-            </Text.S>
+            <Text.H3>{t('availability.title')}</Text.H3>
+            <Text.S color={theme.colors.text.secondary}>{t('availability.help')}</Text.S>
+            <Text.S>{t(availabilityDisabled ? 'availability.isDisabled' : 'availability.isEnabled')}</Text.S>
             <ActionButtons>
               <Button
                 variant={availabilityDisabled ? undefined : 'destructive'}
@@ -639,11 +573,7 @@ export default function ConnectionDetailsPage() {
                 loading={isUpdatingServerState}
                 disabled={isServerStatePending || isUpdatingServerState}
               >
-                {t(
-                  availabilityDisabled
-                    ? 'connections.details.availability.enable'
-                    : 'connections.details.availability.disable'
-                )}
+                {t(availabilityDisabled ? 'availability.enable' : 'availability.disable')}
               </Button>
             </ActionButtons>
           </Panel>

@@ -58,7 +58,7 @@ export const UploadDestinationFields = ({
 
       {!destination.targetGroup ? (
         destination.isGroupsLoading ? (
-          <SecondaryText>{t('common.status.loading')}</SecondaryText>
+          <SecondaryText>{t('loading')}</SecondaryText>
         ) : (
           <EmptyState description={groupRequired} />
         )

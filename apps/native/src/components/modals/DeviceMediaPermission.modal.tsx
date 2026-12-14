@@ -6,9 +6,9 @@ export const DeviceMediaPermissionModal = ({ onOpenSettings }: { onOpenSettings:
   const { closeModal } = useModal();
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.permission.modal.title')}>
-      <ModalTitle>{t('deviceMedia.permission.modal.title')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>{t('deviceMedia.permission.modal.description')}</Text.S>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('phone.permission.required')}>
+      <ModalTitle>{t('phone.permission.required')}</ModalTitle>
+      <Text.S color={theme.colors.text.secondary}>{t('phone.permission.settingsHelp')}</Text.S>
       <ModalButtons>
         <Button
           onPress={() => {
@@ -16,7 +16,7 @@ export const DeviceMediaPermissionModal = ({ onOpenSettings }: { onOpenSettings:
             onOpenSettings();
           }}
         >
-          {t('deviceMedia.openSettings')}
+          {t('phone.openSettings')}
         </Button>
         <Button variant="secondary" onPress={closeModal}>
           {t('cancel')}

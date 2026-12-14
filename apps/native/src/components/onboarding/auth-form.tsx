@@ -28,8 +28,8 @@ export function EmailPasswordFields<T extends CredentialValues>({
         control={control}
         name={'email' as Path<T>}
         rules={emailRules}
-        label={t('inputs.email')}
-        placeholder={t('placeholders.email')}
+        label={t('form.email')}
+        placeholder={t('form.emailHint')}
         keyboardType="email-address"
         autoCapitalize="none"
         autoCorrect={false}
@@ -39,8 +39,8 @@ export function EmailPasswordFields<T extends CredentialValues>({
         control={control}
         name={'password' as Path<T>}
         rules={passwordRules}
-        label={t('inputs.password')}
-        placeholder={t('placeholders.password')}
+        label={t('form.password')}
+        placeholder={t('form.passwordHint')}
         secureTextEntry
         autoComplete={passwordAutoComplete}
       />
@@ -98,12 +98,12 @@ export function OnboardingAuthForm({
                 await validators.serverUrl.validate(value);
                 return true;
               } catch (error) {
-                return error instanceof Error ? error.message : t('errors.serverUrlInvalid');
+                return error instanceof Error ? error.message : t('form.urlInvalid');
               }
             },
           }}
-          label={t('inputs.serverUrl')}
-          placeholder={t('placeholders.serverUrl')}
+          label={t('form.url')}
+          placeholder={t('form.urlHint')}
           keyboardType="url"
           autoCapitalize="none"
           autoCorrect={false}
@@ -115,30 +115,23 @@ export function OnboardingAuthForm({
           control={control}
           name="serverName"
           rules={{
-            required: t('serverNameRequired'),
-            validate: (value) => value.trim().length > 0 || t('serverNameRequired'),
+            required: t('api.server.name'),
+            validate: (value) => value.trim().length > 0 || t('api.server.name'),
           }}
-          label={t('inputs.serverName')}
-          placeholder={t('placeholders.serverName')}
+          label={t('form.server')}
+          placeholder={t('form.serverHint')}
           autoFocus
         />
       )}
-      {includeName && (
-        <FormInput
-          control={control}
-          name="name"
-          label={t('inputs.displayName')}
-          placeholder={t('onboarding.setup.namePlaceholder')}
-        />
-      )}
+      {includeName && <FormInput control={control} name="name" label={t('form.name')} placeholder={t('auth.name')} />}
       <EmailPasswordFields
         control={control}
         passwordAutoComplete={includeName ? 'new-password' : 'current-password'}
         emailRules={{
-          required: t('errors.emailRequired'),
-          pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: t('errors.emailInvalid') },
+          required: t('form.emailRequired'),
+          pattern: { value: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: t('form.emailInvalid') },
         }}
-        passwordRules={{ required: t('errors.passwordRequired') }}
+        passwordRules={{ required: t('form.passwordRequired') }}
       />
       <Button onPress={handleSubmit(onSubmit)} loading={submitting}>
         {submitLabel}

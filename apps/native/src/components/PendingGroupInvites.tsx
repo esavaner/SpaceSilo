@@ -43,9 +43,9 @@ export const PendingGroupInvites = () => {
   return (
     <Invites>
       <SectionHeader>
-        <Text.H3>{t('groups.invites.title')}</Text.H3>
+        <Text.H3>{t('invites.title')}</Text.H3>
         {isLoading && invites.length === 0 ? (
-          <Text.S color={theme.colors.text.secondary}>{t('groups.invites.loading')}</Text.S>
+          <Text.S color={theme.colors.text.secondary}>{t('invites.loading')}</Text.S>
         ) : null}
       </SectionHeader>
 
@@ -53,11 +53,11 @@ export const PendingGroupInvites = () => {
         const inviterName = invite.inviter.name ?? invite.inviter.email;
         const serverLabel = allServers.find((server) => server.id === invite.serverId)?.label;
         const description = [
-          t('groups.invites.invitedBy', { name: inviterName }),
-          t('groups.invites.access', {
-            access: t(`groups.membersModal.levels.${invite.access}`),
+          t('invites.by', { name: inviterName }),
+          t('invites.access', {
+            access: t(invite.access),
           }),
-          serverLabel ? t('groups.invites.server', { server: serverLabel }) : undefined,
+          serverLabel ? t('invites.server', { server: serverLabel }) : undefined,
         ]
           .filter(Boolean)
           .join(' · ');

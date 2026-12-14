@@ -96,9 +96,9 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   await act(async () => button.onPress());
   expect(drawer.open).toBe(true);
   expect(button.accessibilityState.expanded).toBe(true);
-  expect(badge).toBe('deviceMedia.sync.navigation.running');
+  expect(badge).toBe('sync.nav.running');
   await act(async () => publishProgress('waiting'));
-  expect(badge).toBe('deviceMedia.sync.navigation.waiting');
+  expect(badge).toBe('sync.nav.waiting');
   badge = undefined;
   await act(async () => publishProgress('idle'));
   expect(badge).toBeUndefined();

@@ -85,7 +85,7 @@ export const BaseLayout = ({
           {navigation ? (
             <Button
               variant="tertiary"
-              accessibilityLabel={t('navigation.toggle')}
+              accessibilityLabel={t('nav.toggle')}
               accessibilityState={{ expanded: navigation.open }}
               onPress={navigation.toggle}
             >

@@ -25,11 +25,11 @@ import { formatSyncProgress, syncErrorText } from '@/utils/device-media-sync-tex
 import { type DeviceMediaSyncMappingHealth, type DeviceMediaSyncRunStatus } from '@/utils/device-media-sync-state';
 import { canEnableDeviceMediaSync, canRemoveDeviceMediaSyncMapping } from '@/utils/device-media-sync-state';
 
-const intervalLabelKeyByMinutes: Record<number, 'every6Hours' | 'every12Hours' | 'everyDay' | 'everyWeek'> = {
-  360: 'every6Hours',
-  720: 'every12Hours',
-  1440: 'everyDay',
-  10080: 'everyWeek',
+const intervalLabelKeyByMinutes: Record<number, 'sync.sixHours' | 'sync.twelveHours' | 'sync.daily' | 'sync.weekly'> = {
+  360: 'sync.sixHours',
+  720: 'sync.twelveHours',
+  1440: 'sync.daily',
+  10080: 'sync.weekly',
 };
 
 const Page = styled.View`
@@ -117,64 +117,44 @@ const SyncPage = () => {
 
   const healthIcon = (health: DeviceMediaSyncMappingHealth) => {
     if (health === 'healthy') {
-      return (
-        <Icon.Cloud
-          color={colors.success.default}
-          size={22}
-          accessibilityLabel={t('deviceMedia.sync.health.healthy')}
-        />
-      );
+      return <Icon.Cloud color={colors.success.default} size={22} accessibilityLabel={t('sync.health.healthy')} />;
     }
     if (health === 'attention') {
       return <Icon.CloudAlert color={colors.error.default} size={22} accessibilityLabel={t('needsAttention')} />;
     }
     if (health === 'pending') {
       return (
-        <Icon.CloudUpload
-          color={colors.warning.default}
-          size={22}
-          accessibilityLabel={t('deviceMedia.sync.health.pending')}
-        />
+        <Icon.CloudUpload color={colors.warning.default} size={22} accessibilityLabel={t('sync.health.pending')} />
       );
     }
-    return (
-      <Icon.CloudOff
-        color={colors.text.secondary}
-        size={22}
-        accessibilityLabel={t('deviceMedia.sync.health.disabled')}
-      />
-    );
+    return <Icon.CloudOff color={colors.text.secondary} size={22} accessibilityLabel={t('sync.health.disabled')} />;
   };
 
   return (
     <BaseLayout
       refresh={profile.serverId ? { page: 'sync', serverId: profile.serverId } : { page: 'connections' }}
       refreshing={isGroupsFetching && Boolean(personalGroup || profile.mappings.length)}
-      header={<Text.H1>{t('navigation.sync')}</Text.H1>}
+      header={<Text.H1>{t('nav.sync')}</Text.H1>}
     >
       {loadingTarget && profile.mappings.length === 0 ? (
-        <LoadingState label={t('common.status.loading')} />
+        <LoadingState label={t('loading')} />
       ) : !configured ? (
         <EmptyState
-          title={t('deviceMedia.sync.setup.title')}
-          description={t('deviceMedia.sync.setup.description')}
-          action={
-            <Button onPress={() => openModal(<DeviceMediaSyncSettingsModal />)}>
-              {t('deviceMedia.sync.setup.action')}
-            </Button>
-          }
+          title={t('sync.setup.title')}
+          description={t('sync.setup.help')}
+          action={<Button onPress={() => openModal(<DeviceMediaSyncSettingsModal />)}>{t('sync.setup.action')}</Button>}
         />
       ) : (
         <Page>
           <Hero>
             <HeaderRow>
               <TitleBlock>
-                <Text.H2>{t('deviceMedia.sync.title')}</Text.H2>
-                <Muted>{t('deviceMedia.sync.description')}</Muted>
+                <Text.H2>{t('sync.title')}</Text.H2>
+                <Muted>{t('sync.help')}</Muted>
               </TitleBlock>
               <Switch
                 hideLabel
-                label={t('deviceMedia.sync.enabled')}
+                label={t('sync.enabled')}
                 checked={profile.enabled}
                 disabled={!profile.enabled && !canEnable}
                 onValueChange={(enabled) => void sync.setEnabled(enabled)}
@@ -183,24 +163,24 @@ const SyncPage = () => {
 
             <WrappingGrid>
               <StatusCell>
-                <SecondaryText>{t('deviceMedia.sync.target')}</SecondaryText>
+                <SecondaryText>{t('sync.target')}</SecondaryText>
                 <Text.M numberOfLines={2}>
                   {server?.label && personalGroup
-                    ? t('deviceMedia.sync.targetValue', {
+                    ? t('sync.targetValue', {
                         server: server.label,
                         group: personalGroup.name,
                       })
                     : loadingTarget
-                      ? t('common.status.loading')
-                      : t('deviceMedia.sync.notConfigured')}
+                      ? t('loading')
+                      : t('sync.chooseTarget')}
                 </Text.M>
               </StatusCell>
               <StatusCell>
-                <SecondaryText>{t('deviceMedia.sync.nextRun')}</SecondaryText>
-                <Text.M>{formatTimestamp(profile.nextRunAt, t('notScheduled'))}</Text.M>
+                <SecondaryText>{t('sync.nextRun')}</SecondaryText>
+                <Text.M>{formatTimestamp(profile.nextRunAt, t('sync.unscheduled'))}</Text.M>
               </StatusCell>
               <StatusCell>
-                <SecondaryText>{t('deviceMedia.sync.lastRun')}</SecondaryText>
+                <SecondaryText>{t('sync.lastRun')}</SecondaryText>
                 <Text.M>{formatTimestamp(profile.lastRunAt, t('never'))}</Text.M>
               </StatusCell>
               <StatusCell>
@@ -208,13 +188,13 @@ const SyncPage = () => {
                 <Text.M>{t(intervalLabelKeyByMinutes[profile.intervalMinutes] ?? 'schedule')}</Text.M>
               </StatusCell>
               <StatusCell>
-                <SecondaryText>{t('deviceMedia.sync.runState')}</SecondaryText>
-                <Text.M>{t(`deviceMedia.sync.states.${runStatus}`)}</Text.M>
+                <SecondaryText>{t('sync.state')}</SecondaryText>
+                <Text.M>{t(`sync.status.${runStatus}`)}</Text.M>
               </StatusCell>
             </WrappingGrid>
 
             {['running', 'retrying'].includes(sync.runtime.status) && sync.runtime.limitedExecution ? (
-              <SecondaryText>{t('deviceMedia.sync.limitedExecution')}</SecondaryText>
+              <SecondaryText>{t('sync.limited')}</SecondaryText>
             ) : null}
             {sync.runtime.error ? (
               <Text.S color={colors.error.default}>{syncErrorText(t, sync.runtime.error)}</Text.S>
@@ -232,42 +212,42 @@ const SyncPage = () => {
                 disabled={profile.enabled}
                 onPress={() => openModal(<DeviceMediaSyncSettingsModal />)}
               >
-                {t('settingsLabel')}
+                {t('nav.settings')}
               </Button>
               <Button onPress={() => void sync.syncNow()} disabled={!profile.enabled || active}>
-                {t('deviceMedia.sync.actions.syncNow')}
+                {t('sync.now')}
               </Button>
               <Button variant="secondary" onPress={() => openModal(<DeviceMediaSyncQueueModal />)}>
-                {t('deviceMedia.sync.actions.viewQueue')}
+                {t('sync.viewQueue')}
               </Button>
               {active ? (
                 <Button variant="secondary" onPress={sync.cancelRun}>
-                  {t('deviceMedia.sync.actions.cancelRun')}
+                  {t('sync.cancel')}
                 </Button>
               ) : null}
             </ActionRow>
-            {profile.enabled ? <SecondaryText>{t('deviceMedia.sync.disableToEdit')}</SecondaryText> : null}
+            {profile.enabled ? <SecondaryText>{t('sync.disableToEdit')}</SecondaryText> : null}
           </Hero>
 
           <Section>
             <SectionHeader>
               <TitleBlock>
-                <Text.H2>{t('deviceMedia.sync.mappings')}</Text.H2>
-                <SecondaryText>{t('deviceMedia.sync.mappingHelp')}</SecondaryText>
+                <Text.H2>{t('sync.albums')}</Text.H2>
+                <SecondaryText>{t('sync.albumHelp')}</SecondaryText>
               </TitleBlock>
               <Button
                 variant="secondary"
                 disabled={profile.enabled || !profile.personalGroupId}
                 onPress={() => openModal(<DeviceMediaSyncAlbumModal />)}
               >
-                {t('addSyncAlbum')}
+                {t('sync.addAlbum')}
               </Button>
             </SectionHeader>
 
             {profile.mappings.length === 0 ? (
               <EmptyPanel>
-                <Text.M weight={600}>{t('deviceMedia.sync.noMappingsTitle')}</Text.M>
-                <SecondaryText>{t('deviceMedia.sync.noMappingsDescription')}</SecondaryText>
+                <Text.M weight={600}>{t('sync.empty')}</Text.M>
+                <SecondaryText>{t('sync.emptyHelp')}</SecondaryText>
               </EmptyPanel>
             ) : (
               profile.mappings.map((mapping) => {
@@ -281,9 +261,9 @@ const SyncPage = () => {
                         {mapping.sourceAlbumTitle}
                       </Text.M>
                       <SecondaryText numberOfLines={2}>
-                        {t('deviceMedia.sync.mapping.destinationLine', { album: mapping.targetAlbumName })}
+                        {t('sync.album.destination', { album: mapping.targetAlbumName })}
                       </SecondaryText>
-                      <SecondaryText>{t(`deviceMedia.sync.health.${health}`)}</SecondaryText>
+                      <SecondaryText>{t(`sync.health.${health}`)}</SecondaryText>
                       {mapping.lastError ? (
                         <Text.S color={colors.error.default}>{syncErrorText(t, mapping.lastError)}</Text.S>
                       ) : null}
@@ -291,7 +271,7 @@ const SyncPage = () => {
                     <Button
                       variant="tertiary"
                       disabled={!canRemoveDeviceMediaSyncMapping(profile.enabled, mapping.status)}
-                      accessibilityLabel={t('deviceMedia.sync.mapping.removeLabel', {
+                      accessibilityLabel={t('sync.album.remove', {
                         album: mapping.sourceAlbumTitle,
                       })}
                       onPress={() => void sync.removeMapping(mapping.id)}
@@ -306,7 +286,7 @@ const SyncPage = () => {
 
           {!active && profile.lastResult && sync.runtime.status !== 'canceled' ? (
             <Section>
-              <Text.H2>{t('deviceMedia.sync.lastResult')}</Text.H2>
+              <Text.H2>{t('sync.lastResult')}</Text.H2>
               <WrappingGrid>
                 {(
                   [
@@ -324,19 +304,19 @@ const SyncPage = () => {
                   ] as const
                 ).map(([key, value]) => (
                   <StatusCell key={key}>
-                    <SecondaryText>{t(`deviceMedia.sync.results.${key}`)}</SecondaryText>
+                    <SecondaryText>{t(`sync.result.${key}`)}</SecondaryText>
                     <Text.M>{value}</Text.M>
                   </StatusCell>
                 ))}
               </WrappingGrid>
               {canEnable && sync.baseline ? (
                 <SecondaryText>
-                  {t('deviceMedia.sync.baseline', {
+                  {t('sync.baseline', {
                     ...sync.baseline,
                     firstDigestMs: sync.baseline.firstDigestMs ?? '—',
                     firstProgressMs: sync.baseline.firstProgressMs ?? '—',
                   })}
-                  {sync.baseline.windows.map((window) => '\n' + t('deviceMedia.sync.baselineWindow', window))}
+                  {sync.baseline.windows.map((window) => '\n' + t('sync.baselineWindow', window))}
                 </SecondaryText>
               ) : null}
             </Section>

@@ -107,31 +107,31 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
       }),
     onSuccess: () => {
       closeModal();
-      toast.success(t('connections.details.users.created'));
+      toast.success(t('users.created'));
       onCreated();
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'connections.details.users.createFailed')),
+    onError: (error) => toast.error(tApiErr(t, error, 'users.createFailed')),
   });
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('addUser')} disableClickOutside={isPending}>
-      <ModalTitle>{t('addUser')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.create.description')}</Text.S>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('users.add')} disableClickOutside={isPending}>
+      <ModalTitle>{t('users.add')}</ModalTitle>
+      <Text.S color={theme.colors.text.secondary}>{t('users.createHelp')}</Text.S>
       <FormInput
         control={control}
         name="email"
-        label={t('inputs.email')}
+        label={t('form.email')}
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="email-address"
       />
-      <FormInput control={control} name="name" label={t('connections.details.users.create.name')} />
+      <FormInput control={control} name="name" label={t('users.name')} />
       <Controller
         control={control}
         name="password"
         render={({ field }) => (
           <SetPasswordInput
-            label={t('connections.details.users.create.password')}
+            label={t('users.password')}
             value={field.value}
             onChangeText={field.onChange}
             onBlur={field.onBlur}
@@ -187,34 +187,30 @@ const DeleteUserModal = ({
     mutationFn: () => server.client.users.remove(user.id, { personalGroupAction }),
     onSuccess: () => {
       closeModal();
-      toast.success(t('connections.details.users.deleted'));
+      toast.success(t('users.deleted'));
       onDeleted();
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'connections.details.users.deleteFailed')),
+    onError: (error) => toast.error(tApiErr(t, error, 'users.deleteFailed')),
   });
   const actionOptions = [
-    { label: t('connections.details.users.delete.transfer'), value: 'transfer' },
-    { label: t('connections.details.users.delete.removeData'), value: 'delete' },
+    { label: t('users.transfer'), value: 'transfer' },
+    { label: t('users.removeData'), value: 'delete' },
   ];
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('deleteUser')} disableClickOutside={isPending}>
-      <ModalTitle>{t('deleteUser')}</ModalTitle>
-      <Text.S>{t('connections.details.users.delete.description', { name: user.name || user.email })}</Text.S>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('users.delete')} disableClickOutside={isPending}>
+      <ModalTitle>{t('users.delete')}</ModalTitle>
+      <Text.S>{t('users.deleteHelp', { name: user.name || user.email })}</Text.S>
       <CompactStack>
         <Select
-          label={t('connections.details.users.delete.dataAction')}
+          label={t('users.data')}
           value={personalGroupAction}
           options={actionOptions}
           onValueChange={(value) => setPersonalGroupAction(value as PersonalGroupDeleteAction)}
           closeLabel={t('close')}
         />
         <Text.S color={theme.colors.text.secondary}>
-          {t(
-            personalGroupAction === 'transfer'
-              ? 'connections.details.users.delete.transferHelp'
-              : 'connections.details.users.delete.removeDataHelp'
-          )}
+          {t(personalGroupAction === 'transfer' ? 'users.transferHelp' : 'users.removeDataHelp')}
         </Text.S>
       </CompactStack>
       <ModalButtons>
@@ -222,7 +218,7 @@ const DeleteUserModal = ({
           {t('cancel')}
         </Button>
         <Button variant="destructive" onPress={() => remove()} loading={isPending}>
-          {t('deleteUser')}
+          {t('users.delete')}
         </Button>
       </ModalButtons>
     </Modal>
@@ -255,12 +251,12 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
       );
       toast.success(t(variables.successKey));
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'connections.details.users.updateFailed')),
+    onError: (error) => toast.error(tApiErr(t, error, 'users.updateFailed')),
   });
   const refreshUsers = () => void queryClient.invalidateQueries({ queryKey: usersQueryKey });
 
   if (!canManage) {
-    return <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.accessDenied')}</Text.S>;
+    return <Text.S color={theme.colors.text.secondary}>{t('users.denied')}</Text.S>;
   }
 
   const isOwner = accountRole === 'owner';
@@ -272,18 +268,18 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
 
   return (
     <>
-      <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.description')}</Text.S>
+      <Text.S color={theme.colors.text.secondary}>{t('users.help')}</Text.S>
       <ActionRow>
         <Button onPress={() => openModal(<CreateUserModal server={server} onCreated={refreshUsers} />)}>
-          {t('addUser')}
+          {t('users.add')}
         </Button>
       </ActionRow>
 
-      {isError && <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.loadFailed')}</Text.S>}
+      {isError && <Text.S color={theme.colors.text.secondary}>{t('users.loadFailed')}</Text.S>}
       {listState === 'loading' ? (
-        <LoadingState label={t('common.status.loading')} />
+        <LoadingState label={t('loading')} />
       ) : !isError && listState === 'empty' ? (
-        <EmptyState description={t('connections.details.users.empty')} />
+        <EmptyState description={t('users.empty')} />
       ) : (
         <Section>
           {users.map((user) => {
@@ -292,7 +288,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
             const isDisabled = !!user.disabledAt;
             const displayName = user.name || user.email;
             const roleLabel = t(user.role);
-            const stateLabel = t(isDisabled ? 'disabled' : 'connections.details.users.states.active');
+            const stateLabel = t(isDisabled ? 'disabled' : 'users.active');
 
             return (
               <UserCard key={user.id}>
@@ -301,7 +297,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
                   <UserDetails>
                     <Text.M weight={600}>{displayName}</Text.M>
                     <Text.S color={theme.colors.text.secondary}>
-                      {t('connections.details.users.summary', {
+                      {t('users.summary', {
                         email: user.email,
                         role: roleLabel,
                         state: stateLabel,
@@ -322,7 +318,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
                             updateUser({
                               id: user.id,
                               dto: { role: value as ManagedRole },
-                              successKey: 'connections.details.users.updated',
+                              successKey: 'users.updated',
                             })
                           }
                           disabled={isUpdating}
@@ -338,9 +334,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
                         updateUser({
                           id: user.id,
                           dto: { disabled: !isDisabled },
-                          successKey: isDisabled
-                            ? 'connections.details.users.enabled'
-                            : 'connections.details.users.disabled',
+                          successKey: isDisabled ? 'users.enabled' : 'users.disabled',
                         })
                       }
                     >

@@ -72,9 +72,9 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
     onSuccess: (updated) => {
       queryClient.setQueryData(queryKey, updated);
       if (server.client.account) server.client.account = { ...server.client.account, ...updated };
-      toast.success(t('connections.details.profile.saved'));
+      toast.success(t('profile.saved'));
     },
-    onError: (mutationError) => toast.error(tApiErr(t, mutationError, 'connections.details.profile.saveFailed')),
+    onError: (mutationError) => toast.error(tApiErr(t, mutationError, 'profile.saveFailed')),
   });
 
   const { mutate: changePassword, isPending: isChangingPassword } = useMutation({
@@ -82,10 +82,9 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
     onSuccess: () => {
       setCurrentPassword('');
       setNewPassword('');
-      toast.success(t('connections.details.profile.password.changed'));
+      toast.success(t('password.changed'));
     },
-    onError: (mutationError) =>
-      toast.error(tApiErr(t, mutationError, 'connections.details.profile.password.changeFailed')),
+    onError: (mutationError) => toast.error(tApiErr(t, mutationError, 'password.changeFailed')),
   });
 
   const { passwordError, passwordProps } = usePasswordRequirements(newPassword);
@@ -93,19 +92,19 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
 
   return (
     <Panel>
-      <Text.H3>{t('connections.details.profile.title')}</Text.H3>
-      <Text.S color={theme.colors.text.secondary}>{t('connections.details.profile.description')}</Text.S>
+      <Text.H3>{t('profile.title')}</Text.H3>
+      <Text.S color={theme.colors.text.secondary}>{t('profile.help')}</Text.S>
       {!userId || isPending ? (
-        <LoadingState label={t('common.status.loading')} />
+        <LoadingState label={t('loading')} />
       ) : isError ? (
-        <Text.S>{tApiErr(t, error, 'connections.details.profile.loadFailed')}</Text.S>
+        <Text.S>{tApiErr(t, error, 'profile.loadFailed')}</Text.S>
       ) : profile ? (
         <>
           <CompactStack>
-            <Input label={t('inputs.email')} value={profile.email} editable={false} />
+            <Input label={t('form.email')} value={profile.email} editable={false} />
             <Input
               label={t('name')}
-              placeholder={t('connections.details.profile.namePlaceholder')}
+              placeholder={t('profile.name')}
               value={name}
               onChangeText={setName}
               onSubmitEditing={() => {
@@ -114,12 +113,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
             />
             <ProfilePreview>
               <Avatar alt={trimmedName || profile.email} size="lg" color={color} />
-              <ColorPicker
-                label={t('connections.details.profile.color')}
-                closeLabel={t('close')}
-                value={color}
-                onValueChange={setColor}
-              />
+              <ColorPicker label={t('profile.color')} closeLabel={t('close')} value={color} onValueChange={setColor} />
             </ProfilePreview>
             <Actions>
               <Button
@@ -135,18 +129,18 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
           </CompactStack>
 
           <PasswordSection>
-            <Text.H3>{t('changePassword')}</Text.H3>
-            <Text.S color={theme.colors.text.secondary}>{t('connections.details.profile.password.description')}</Text.S>
+            <Text.H3>{t('password.change')}</Text.H3>
+            <Text.S color={theme.colors.text.secondary}>{t('password.help')}</Text.S>
             <PasswordInput
-              label={t('connections.details.profile.password.current')}
+              label={t('password.current')}
               value={currentPassword}
               onChangeText={setCurrentPassword}
               autoComplete="current-password"
-              showPasswordLabel={t('connections.details.profile.password.show')}
-              hidePasswordLabel={t('connections.details.profile.password.hide')}
+              showPasswordLabel={t('password.show')}
+              hidePasswordLabel={t('password.hide')}
             />
             <SetPasswordInput
-              label={t('connections.details.profile.password.new')}
+              label={t('password.new')}
               value={newPassword}
               onChangeText={setNewPassword}
               {...passwordProps}
@@ -158,13 +152,13 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
                 loading={isChangingPassword}
                 disabled={isChangingPassword || !currentPassword || !newPassword || !!passwordError}
               >
-                {t('changePassword')}
+                {t('password.change')}
               </Button>
             </Actions>
           </PasswordSection>
         </>
       ) : (
-        <Text.S>{t('connections.details.profile.loadFailed')}</Text.S>
+        <Text.S>{t('profile.loadFailed')}</Text.S>
       )}
     </Panel>
   );

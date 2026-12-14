@@ -36,8 +36,8 @@ export const DeviceMediaSyncQueueModal = () => {
   );
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.sync.queue.title')}>
-      <ModalTitle>{t('deviceMedia.sync.queue.title')}</ModalTitle>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('sync.queue.title')}>
+      <ModalTitle>{t('sync.queue.title')}</ModalTitle>
       {runtime.runId || runtime.status === 'waiting' ? (
         <Text.S color={theme.colors.text.secondary}>{formatSyncProgress(t, runtime)}</Text.S>
       ) : null}
@@ -51,12 +51,12 @@ export const DeviceMediaSyncQueueModal = () => {
           onRetry={sync.retryUpload}
         />
       ) : (
-        <Text.S color={theme.colors.text.secondary}>{t('deviceMedia.sync.queue.empty')}</Text.S>
+        <Text.S color={theme.colors.text.secondary}>{t('sync.queue.empty')}</Text.S>
       )}
       <ModalButtons>
         {profile.activeRunId ? (
           <Button variant="destructive" onPress={sync.cancelRun}>
-            {t('deviceMedia.sync.queue.cancelRun')}
+            {t('sync.queue.cancel')}
           </Button>
         ) : null}
         <Button variant={profile.activeRunId ? 'secondary' : 'primary'} onPress={closeModal}>

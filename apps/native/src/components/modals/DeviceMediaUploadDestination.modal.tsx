@@ -27,18 +27,18 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.upload.destination.title')}>
-      <ModalTitle>{t('deviceMedia.upload.destination.title')}</ModalTitle>
-      <SecondaryText>{t('deviceMedia.upload.destination.description')}</SecondaryText>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('phone.upload.title')}>
+      <ModalTitle>{t('phone.upload.title')}</ModalTitle>
+      <SecondaryText>{t('phone.upload.help')}</SecondaryText>
       <UploadDestinationFields
         destination={destination}
-        groupRequired={t('deviceMedia.upload.destination.noPersonalGroup')}
+        groupRequired={t('phone.upload.noGroup')}
         includeAlbums
         showGroupSelect={false}
         albumLabel={t('album')}
-        noAlbum={t('noAlbum')}
-        noAlbumDescription={t('deviceMedia.upload.destination.noAlbumDescription')}
-        albumLoadFailed={t('deviceMedia.upload.destination.loadAlbumsFailure')}
+        noAlbum={t('albums.noneSelected')}
+        noAlbumDescription={t('phone.upload.noAlbum')}
+        albumLoadFailed={t('phone.upload.loadFailed')}
         albumMaxHeight={260}
       />
 

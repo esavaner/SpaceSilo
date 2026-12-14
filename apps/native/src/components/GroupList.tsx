@@ -84,7 +84,7 @@ export const GroupList = ({ groups, loading, emptyAction, emptyText, scrollable 
 
   const formatCount = (value: number, label: 'member' | 'album' | 'photo') => {
     const nounKey = { album: 'albums', member: 'members', photo: 'photos' }[label];
-    return `${value} ${t(`common.nouns.${nounKey}`)}`;
+    return `${value} ${t(`count.${nounKey}`)}`;
   };
 
   const content =
@@ -112,7 +112,7 @@ export const GroupList = ({ groups, loading, emptyAction, emptyText, scrollable 
                     <Avatar alt={group.name} color={group.color ?? undefined} />
                     <CardHeading>
                       <Text.L style={{ flexShrink: 1 }}>{group.name}</Text.L>
-                      {isOwnedByViewer && <Badge variant="info">{t('groups.badges.owned')}</Badge>}
+                      {isOwnedByViewer && <Badge variant="info">{t('groups.owned')}</Badge>}
                     </CardHeading>
                   </Row>
                   <ActionRow>
@@ -135,9 +135,9 @@ export const GroupList = ({ groups, loading, emptyAction, emptyText, scrollable 
         })}
       </Grid>
     ) : loading ? (
-      <LoadingState label={t('common.status.loading')} />
+      <LoadingState label={t('loading')} />
     ) : (
-      <EmptyState action={emptyAction} description={emptyText ?? t('groups.emptyFiltered')} style={{ width: '100%' }} />
+      <EmptyState action={emptyAction} description={emptyText ?? t('groups.empty')} style={{ width: '100%' }} />
     );
 
   return scrollable ? <ListScroller>{content}</ListScroller> : content;

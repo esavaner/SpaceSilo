@@ -21,21 +21,21 @@ export const GroupOptionsDropdown = ({ group, canManage, onOpenChange }: Props) 
 
   const items = [
     {
-      label: t('groups.details.editGroup'),
+      label: t('groups.edit'),
       icon: <Icon.PenLine size={18} aria-hidden />,
       onPress: () => openModal(<GroupFormModal group={group} />),
     },
     ...(!group.personal
       ? [
           {
-            label: t('addMembers'),
+            label: t('invites.add'),
             icon: <Icon.Plus size={18} aria-hidden />,
             onPress: () => openModal(<GroupAddMembersModal group={group} />),
           },
         ]
       : []),
     {
-      label: t('groups.details.removeGroup'),
+      label: t('groups.remove'),
       icon: <Icon.Trash size={18} color={colors.error.default} aria-hidden />,
       color: colors.error.default,
       onPress: () => openModal(<GroupExitModal action="remove" group={group} />),
