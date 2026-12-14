@@ -19,14 +19,14 @@ const coverThumbnailPath = (mediaId: string) => `/api/gallery/photo/${mediaId}/t
 let mediaCounter = 0;
 
 async function createMedia({
-  albumIds,
+  albumId,
   capturedAt,
   createdAt,
   deletedAt,
   id,
   thumbnail = true,
 }: {
-  albumIds: string[];
+  albumId: string;
   capturedAt: string;
   createdAt?: string;
   deletedAt?: string;
@@ -38,7 +38,7 @@ async function createMedia({
 
   return prisma.media.create({
     data: {
-      ...(id ? { id } : {}),
+      id,
       url: `/api/gallery/photo/${name}`,
       path: `${name}.jpg`,
       thumbnailPath: thumbnail ? `thumbnails/${name}.jpg` : null,
@@ -49,7 +49,7 @@ async function createMedia({
       ...(deletedAt ? { deletedAt: new Date(deletedAt) } : {}),
       ownerId: user.sub,
       groupId,
-      albums: { connect: albumIds.map((albumId) => ({ id: albumId })) },
+      albums: { connect: { id: albumId } },
     },
     select: { id: true },
   });
@@ -61,7 +61,7 @@ async function createAlbum({ name, parentId, deletedAt }: { name: string; parent
       name,
       ownerId: user.sub,
       groupId,
-      ...(parentId ? { parentId } : {}),
+      parentId,
       ...(deletedAt ? { deletedAt: new Date(deletedAt) } : {}),
     },
     select: { id: true },
@@ -139,15 +139,15 @@ describe('automatic album covers', () => {
   it('prefers the newest eligible direct photo over newer ineligible and descendant photos', async () => {
     const album = await createAlbum({ name: 'direct' });
     const child = await createAlbum({ name: 'newer-child', parentId: album.id });
-    await createMedia({ albumIds: [album.id], capturedAt: '2024-01-01T00:00:00Z' });
-    const newest = await createMedia({ albumIds: [album.id], capturedAt: '2024-06-01T00:00:00Z' });
-    await createMedia({ albumIds: [album.id], capturedAt: '2024-12-01T00:00:00Z', thumbnail: false });
+    await createMedia({ albumId: album.id, capturedAt: '2024-01-01T00:00:00Z' });
+    const newest = await createMedia({ albumId: album.id, capturedAt: '2024-06-01T00:00:00Z' });
+    await createMedia({ albumId: album.id, capturedAt: '2024-12-01T00:00:00Z', thumbnail: false });
     await createMedia({
-      albumIds: [album.id],
+      albumId: album.id,
       capturedAt: '2024-12-02T00:00:00Z',
       deletedAt: '2025-01-01T00:00:00Z',
     });
-    await createMedia({ albumIds: [child.id], capturedAt: '2025-01-01T00:00:00Z' });
+    await createMedia({ albumId: child.id, capturedAt: '2025-01-01T00:00:00Z' });
 
     const covers = await findCovers(null);
     expect(covers.get(album.id)).toBe(coverThumbnailPath(newest.id));
@@ -164,16 +164,16 @@ describe('automatic album covers', () => {
     });
 
     await createMedia({
-      albumIds: [grandchild.id],
+      albumId: grandchild.id,
       capturedAt: '2024-03-01T00:00:00Z',
     });
     const newestGrandchildPhoto = await createMedia({
-      albumIds: [grandchild.id],
+      albumId: grandchild.id,
       capturedAt: '2024-05-01T00:00:00Z',
     });
     // Newer photos that are ineligible or live in a trashed descendant must not win.
-    await createMedia({ albumIds: [grandchild.id], capturedAt: '2024-09-01T00:00:00Z', thumbnail: false });
-    await createMedia({ albumIds: [trashedChild.id], capturedAt: '2025-06-01T00:00:00Z' });
+    await createMedia({ albumId: grandchild.id, capturedAt: '2024-09-01T00:00:00Z', thumbnail: false });
+    await createMedia({ albumId: trashedChild.id, capturedAt: '2025-06-01T00:00:00Z' });
 
     const rootCovers = await findCovers(null);
     expect(rootCovers.get(parent.id)).toBe(coverThumbnailPath(newestGrandchildPhoto.id));
@@ -185,8 +185,8 @@ describe('automatic album covers', () => {
   it('breaks capture-date ties deterministically across requests', async () => {
     const album = await createAlbum({ name: 'ties' });
     const sharedDates = { capturedAt: '2024-04-01T00:00:00Z', createdAt: '2024-04-02T00:00:00Z' };
-    await createMedia({ albumIds: [album.id], id: 'tie-a', ...sharedDates });
-    await createMedia({ albumIds: [album.id], id: 'tie-b', ...sharedDates });
+    await createMedia({ albumId: album.id, id: 'tie-a', ...sharedDates });
+    await createMedia({ albumId: album.id, id: 'tie-b', ...sharedDates });
 
     const first = await findCovers(null);
     const second = await findCovers(null);
@@ -198,7 +198,7 @@ describe('automatic album covers', () => {
   it('leaves albums without any eligible photo uncovered', async () => {
     const album = await createAlbum({ name: 'empty' });
     const child = await createAlbum({ name: 'empty-child', parentId: album.id });
-    await createMedia({ albumIds: [child.id], capturedAt: '2024-07-01T00:00:00Z', thumbnail: false });
+    await createMedia({ albumId: child.id, capturedAt: '2024-07-01T00:00:00Z', thumbnail: false });
 
     const covers = await findCovers(null);
     expect(covers.has(album.id)).toBe(true);

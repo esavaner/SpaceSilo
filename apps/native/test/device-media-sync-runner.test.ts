@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { photo as devicePhoto } from './device-media';
 import type { DeviceMediaItem } from '../src/lib/device-media-library';
 import { runDeviceMediaSync, runDeviceMediaUploadBatch } from '../src/lib/device-media-sync-runner';
 import { deviceMediaObservation, getDeviceMediaStatusVersion } from '../src/utils/device-media-status-cache';
@@ -6,7 +7,6 @@ import { createSyncProgress } from '../src/lib/device-media-sync-progress';
 import { createDefaultSyncProfile, createSyncMapping } from '../src/utils/device-media-sync-state';
 
 const mocks = vi.hoisted(() => ({
-  hashItem: vi.fn(),
   hashItems: vi.fn(),
   listAlbums: vi.fn(),
   listPage: vi.fn(),
@@ -21,7 +21,6 @@ vi.mock('../src/lib/device-media-library', () => ({
     JSON.stringify([component.platformAssetId, component.size, component.modificationTime]),
   getDeviceMediaManifestRole: (component: { role: string }) => component.role,
   getDeviceMediaSourceId: (item: DeviceMediaItem) => `${item.platform}:library`,
-  hashDeviceMediaItem: mocks.hashItem,
   hashDeviceMediaItems: mocks.hashItems,
   listDeviceMediaAlbums: mocks.listAlbums,
   listDeviceMediaPage: mocks.listPage,
@@ -45,39 +44,35 @@ const permission = {
   granted: true,
 };
 
-const photo = (id: string): DeviceMediaItem => {
-  const component = {
-    identity: `android:${id}`,
-    platformAssetId: id,
-    platform: 'android' as const,
-    uri: `file:///${id}.jpg`,
-    filename: `${id}.jpg`,
-    type: 'photo' as const,
-    size: 3,
-    creationTime: 1,
-    modificationTime: 2,
-    sourceAlbums: [],
-    availability: 'available' as const,
-    inCloud: false,
-    mediaSubtypes: [],
-    detailsResolved: true,
-    role: 'main' as const,
-  };
+const photo = (id: string) => devicePhoto({ id, modificationTime: 2 });
+
+function syncOptions() {
   return {
-    id: `media:android:${id}`,
-    platformAssetId: id,
-    platform: 'android',
-    uri: component.uri,
-    filename: component.filename,
-    type: 'photo',
-    size: component.size,
-    creationTime: component.creationTime,
-    modificationTime: component.modificationTime,
-    sourceAlbums: [],
-    availability: 'available',
-    components: [component],
+    client: { gallery: {} } as never,
+    profile: createDefaultSyncProfile(),
+    installationId: 'install',
+    runId: 'run',
+    shouldContinue: () => true,
+    canContinue: async () => true,
   };
-};
+}
+
+function localChecks(counts: number[]) {
+  return async ({ assets }: { assets: object[] }) => {
+    counts.push(assets.length);
+    return {
+      personalGroupId: 'group',
+      results: assets.map((asset) => ({
+        ...asset,
+        status: 'local-only',
+        requiredComponents: 1,
+        verifiedComponents: 0,
+      })),
+    };
+  };
+}
+
+const target = { serverId: 'server', accountId: 'account', personalGroupId: 'group' };
 
 function cacheStatus(item: DeviceMediaItem, installationId: string, status = 'local-only') {
   mocks.statuses.set(item.platformAssetId, {
@@ -139,12 +134,11 @@ describe('device media sync runner', () => {
     const checkDeviceMedia = vi.fn();
     const uploadBatch = vi.fn();
     const result = await runDeviceMediaSync({
+      ...syncOptions(),
       client: { gallery: { checkDeviceMedia } } as never,
       installationId: 'installation',
-      profile: createDefaultSyncProfile({ serverId: 'server', accountId: 'account', personalGroupId: 'group' }),
-      runId: 'run',
+      profile: createDefaultSyncProfile(target),
       shouldContinue: () => active,
-      canContinue: async () => true,
       uploadBatch,
     });
     expect(result).toMatchObject({ completed: false, waiting: false });
@@ -164,41 +158,22 @@ describe('device media sync runner', () => {
       })
     );
     mocks.listAlbums.mockResolvedValue({ permission, albums: [{ id: 'camera', title: 'Camera' }] });
-    mocks.listPage.mockResolvedValue({
-      items: [item],
-      cursor: null,
-      limit: 100,
-      hasMore: false,
-      nextCursor: null,
-      permission,
-    });
+    mocks.listPage.mockResolvedValue({ items: [item], permission, hasMore: false });
     cacheStatus(item, 'installation', 'on-server');
     const check = vi.fn();
     const addPhotos = vi.fn(async (id, { photoIds }) => ({ id, groupId: 'group', photoIds }));
-    const syncMembership = vi.fn(async (_albumId: string, request: { photoIds: string[] }) => ({
-      available: true,
-      photoIds: request.photoIds.length ? [] : request.photoIds,
-    }));
+    const syncMembership = vi.fn(async () => ({ available: true, photoIds: [] }));
     const uploadBatch = vi.fn();
-    const profile = {
-      ...createDefaultSyncProfile({
-        serverId: 'server',
-        accountId: 'account',
-        personalGroupId: 'group',
-      }),
-      mappings,
-    };
+    const profile = { ...createDefaultSyncProfile(target), mappings };
 
     const result = await runDeviceMediaSync({
+      ...syncOptions(),
       client: {
         album: { addPhotos, syncMembership },
         gallery: { checkDeviceMedia: check },
       } as never,
       installationId: 'installation',
       profile,
-      runId: 'run',
-      shouldContinue: () => true,
-      canContinue: async () => true,
       uploadBatch,
     });
 
@@ -229,12 +204,7 @@ describe('device media sync runner', () => {
     });
     for (const item of items) cacheStatus(item, 'install');
     const run = await runDeviceMediaSync({
-      client: { gallery: {} } as never,
-      installationId: 'install',
-      runId: 'run',
-      profile: createDefaultSyncProfile(),
-      shouldContinue: () => true,
-      canContinue: async () => true,
+      ...syncOptions(),
       progress,
       uploadBatch: async (batch) => {
         const results = batch.map((item) => ({
@@ -257,12 +227,7 @@ describe('device media sync runner', () => {
     for (const item of items) cacheStatus(item, 'install');
     const progress = createSyncProgress();
     const result = await runDeviceMediaSync({
-      client: { gallery: {} } as never,
-      installationId: 'install',
-      runId: 'run',
-      profile: createDefaultSyncProfile(),
-      shouldContinue: () => true,
-      canContinue: async () => true,
+      ...syncOptions(),
       progress,
       uploadBatch: async () => [
         { item: items[0], status: 'suspended' },
@@ -281,27 +246,9 @@ describe('device media sync runner', () => {
 
   it('grows checks under load and avoids one request per asset', async () => {
     const items = Array.from({ length: 205 }, (_, index) => photo(String(index)));
-    mocks.listPage.mockResolvedValue({
-      items,
-      cursor: null,
-      limit: 100,
-      hasMore: false,
-      nextCursor: null,
-      permission,
-    });
+    mocks.listPage.mockResolvedValue({ items, permission, hasMore: false });
     const batches: number[] = [];
-    const checkDeviceMedia = vi.fn(async ({ assets }: { assets: Array<{ sourceId: string; assetId: string }> }) => {
-      batches.push(assets.length);
-      return {
-        personalGroupId: 'group',
-        results: assets.map((asset) => ({
-          ...asset,
-          status: 'local-only',
-          verifiedComponents: 0,
-          requiredComponents: 1,
-        })),
-      };
-    });
+    const checkDeviceMedia = localChecks(batches);
     const uploadBatch = vi.fn(async (uploadItems: DeviceMediaItem[]) =>
       uploadItems.map((item) => ({
         item,
@@ -312,19 +259,10 @@ describe('device media sync runner', () => {
     );
 
     await runDeviceMediaSync({
-      client: {
-        album: { addPhotos: vi.fn(), syncMembership: vi.fn() },
-        gallery: { checkDeviceMedia },
-      } as never,
+      ...syncOptions(),
+      client: { gallery: { checkDeviceMedia } } as never,
       installationId: 'installation',
-      profile: createDefaultSyncProfile({
-        serverId: 'server',
-        accountId: 'account',
-        personalGroupId: 'group',
-      }),
-      runId: 'run',
-      shouldContinue: () => true,
-      canContinue: async () => true,
+      profile: createDefaultSyncProfile(target),
       uploadBatch,
     });
 
@@ -395,27 +333,9 @@ it('starts photos while video hashing is blocked, bounds a slow server and drain
   });
   const onScopeComplete = vi.fn();
   const run = runDeviceMediaSync({
-    profile: createDefaultSyncProfile(),
-    installationId: 'install',
-    runId: 'run',
-    client: {
-      gallery: {
-        checkDeviceMedia: async ({ assets }: { assets: object[] }) => {
-          checks.push(assets.length);
-          return {
-            results: assets.map((asset) => ({
-              ...asset,
-              status: 'local-only',
-              requiredComponents: 1,
-              verifiedComponents: 0,
-            })),
-          };
-        },
-      },
-    } as never,
+    ...syncOptions(),
+    client: { gallery: { checkDeviceMedia: localChecks(checks) } } as never,
     progress: createSyncProgress(({ activity }) => activities.add(activity)),
-    shouldContinue: () => true,
-    canContinue: async () => true,
     onScopeComplete,
     uploadBatch: async (items, _scope, prepared, workers) => {
       expect(items.length).toBeLessThanOrEqual(24);
@@ -480,12 +400,9 @@ it('abandons an interrupted check and ignores its late answer after resume', asy
       ],
     }));
   const options = {
+    ...syncOptions(),
     client: { gallery: { checkDeviceMedia: check } } as never,
-    profile: createDefaultSyncProfile(),
     runId: 'same',
-    installationId: 'install',
-    shouldContinue: () => true,
-    canContinue: async () => true,
     uploadBatch: vi.fn(),
     progress: createSyncProgress(),
     onScopeComplete: vi.fn(),

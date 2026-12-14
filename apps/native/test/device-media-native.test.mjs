@@ -1,8 +1,9 @@
-import { createRequire, Module } from 'node:module';
+import { stubNativeModule } from './native-module.mjs';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   appendDeviceMediaItems,
   deviceMediaHistory,
+  listDeviceMediaAlbums,
   listDeviceMediaPage,
   readCameraRollMembers,
   readDeviceMediaPermission,
@@ -37,18 +38,6 @@ vi.mock('expo-file-system', () => ({
 }));
 vi.mock('@/i18n', () => ({ default: { t: (key, options) => (options ? options.count + ' ' + key : key) } }));
 vi.mock('@/utils/storage', () => ({ storage: { get: vi.fn(), delete: vi.fn() } }));
-
-const require = createRequire(import.meta.url);
-
-function stubNativeModule(name, exports) {
-  const path = require.resolve(name);
-  const original = require.cache[path];
-  require.cache[path] = Object.assign(new Module(path), { loaded: true, exports });
-  return () => {
-    if (original) require.cache[path] = original;
-    else delete require.cache[path];
-  };
-}
 
 const grantedPermission = { status: 'granted', accessPrivileges: 'all', canAskAgain: true };
 const getPermissionsAsync = vi.fn();
@@ -87,7 +76,8 @@ describe('device media upload request', () => {
     });
   });
 
-  it('does not upload a partial manifest when a hashed component cannot be matched', () => {
+  it('does not upload incomplete or mismatched manifests', () => {
+    expect(buildDeviceMediaUploadRequest(item, { complete: false, componentResults }, options)).toBeNull();
     expect(
       buildDeviceMediaUploadRequest(
         { ...item, components: item.components.slice(0, 1) },
@@ -160,13 +150,6 @@ describe('device media library access', () => {
     expect(getPermissionsAsync).toHaveBeenCalledWith(false, ['photo', 'video']);
     expect(await requestDeviceMediaPermission()).toMatchObject({ granted: true });
     expect(requestPermissionsAsync).toHaveBeenCalledWith(false, ['photo', 'video']);
-  });
-
-  it('enumerates photos and videos without an unsupported pairedVideo query type', async () => {
-    const page = await listDeviceMediaPage();
-
-    expect(page.error).toBeUndefined();
-    expect(getAssetsAsync).toHaveBeenCalledWith(expect.objectContaining({ mediaType: ['photo', 'video', 'unknown'] }));
   });
 
   const photo = (os, creationTime) => ({
@@ -282,6 +265,8 @@ describe('device media library access', () => {
     );
     expect(getAlbumAsync).toHaveBeenCalledTimes(1);
     expect(getAlbumsAsync).toHaveBeenCalledTimes(1);
+    const { albums } = await listDeviceMediaAlbums();
+    expect(albums.map(({ id }) => id)).toEqual(['impostor', 'camera', 'screenshots']);
   });
 
   it('returns an empty Camera Roll without scanning other folders, which can still be mapped explicitly', async () => {
@@ -328,32 +313,30 @@ describe('device media library access', () => {
     expect(getAssetsAsync).not.toHaveBeenCalled();
   });
 
-  it('does not request per-asset metadata on Android', async () => {
+  const libraryPhoto = (id, fields = {}) => ({
+    id: String(id),
+    filename: `${id}.jpg`,
+    mediaType: 'photo',
+    uri: `ph://${id}`,
+    ...fields,
+  });
+
+  it.each([0, 30])('queries supported Android media types without per-asset reads for %i items', async (count) => {
     getAssetsAsync.mockResolvedValue({
-      assets: Array.from({ length: 30 }, (_, id) => ({
-        id: String(id),
-        filename: `${id}.jpg`,
-        mediaType: 'photo',
-        uri: `file:///${id}.jpg`,
-      })),
+      assets: Array.from({ length: count }, (_, id) => libraryPhoto(id, { uri: `file:///${id}.jpg` })),
       hasNextPage: false,
     });
-
-    expect((await listDeviceMediaPage()).items).toHaveLength(30);
+    const page = await listDeviceMediaPage();
+    expect(page.error).toBeUndefined();
+    expect(page.items).toHaveLength(count);
+    expect(getAssetsAsync).toHaveBeenCalledWith(expect.objectContaining({ mediaType: ['photo', 'video', 'unknown'] }));
     expect(getAssetInfoAsync).not.toHaveBeenCalled();
   });
 
   it('bounds concurrent iOS metadata reads', async () => {
     mockedPlatform.OS = 'ios';
     getAssetsAsync.mockResolvedValue({
-      assets: Array.from({ length: 30 }, (_, index) => ({
-        id: `${index}`,
-        creationTime: index,
-        modificationTime: index,
-        filename: `${index}.jpg`,
-        mediaType: 'photo',
-        uri: `ph://${index}`,
-      })),
+      assets: Array.from({ length: 30 }, (_, id) => libraryPhoto(id, { creationTime: id, modificationTime: id })),
       hasNextPage: false,
     });
     let active = 0;
@@ -363,14 +346,7 @@ describe('device media library access', () => {
       maxActive = Math.max(maxActive, active);
       await new Promise((resolve) => setTimeout(resolve, 1));
       active -= 1;
-      return {
-        id,
-        creationTime: 1,
-        modificationTime: 1,
-        filename: `${id}.jpg`,
-        mediaType: 'photo',
-        uri: `ph://${id}`,
-      };
+      return libraryPhoto(id, { creationTime: 1, modificationTime: 1 });
     });
 
     await listDeviceMediaPage();
@@ -382,25 +358,14 @@ describe('device media library access', () => {
   it('uses page metadata directly for fast library browsing', async () => {
     getAssetsAsync.mockResolvedValue({
       assets: [
-        {
-          id: '1',
-          albumId: 'camera',
-          creationTime: 1,
-          modificationTime: 1,
-          filename: '1.jpg',
-          mediaType: 'photo',
-          uri: 'ph://1',
-        },
-        {
-          id: 'live',
+        libraryPhoto('1', { albumId: 'camera', creationTime: 1, modificationTime: 1 }),
+        libraryPhoto('live', {
           albumId: 'camera',
           creationTime: 2,
           modificationTime: 2,
           filename: 'live.heic',
           mediaSubtypes: ['livePhoto'],
-          mediaType: 'photo',
-          uri: 'ph://live',
-        },
+        }),
       ],
       hasNextPage: false,
     });
@@ -429,16 +394,14 @@ describe('device media library access', () => {
 
   it('resolves deferred iOS details before the item is used', async () => {
     mockedPlatform.OS = 'ios';
-    getAssetInfoAsync.mockResolvedValue({
-      id: 'photo',
-      albumId: 'camera',
-      creationTime: 1,
-      modificationTime: 2,
-      filename: 'photo.jpg',
-      mediaType: 'photo',
-      uri: 'ph://photo',
-      localUri: 'file:///photo.jpg',
-    });
+    getAssetInfoAsync.mockResolvedValue(
+      libraryPhoto('photo', {
+        albumId: 'camera',
+        creationTime: 1,
+        modificationTime: 2,
+        localUri: 'file:///photo.jpg',
+      })
+    );
     const item = { ...deferredPhoto, id: 'media:ios:photo', components: [{ ...deferredMain }] };
 
     await expect(resolveDeviceMediaItemDetails(item)).resolves.toMatchObject({
@@ -451,14 +414,7 @@ describe('device media library access', () => {
     mockedPlatform.OS = 'ios';
     getAssetInfoAsync.mockImplementation(async (id) => {
       if (id === 'sidecar') throw new Error('missing');
-      return {
-        id,
-        creationTime: 1,
-        modificationTime: 2,
-        filename: `${id}.jpg`,
-        mediaType: 'photo',
-        uri: `file:///${id}.jpg`,
-      };
+      return libraryPhoto(id, { creationTime: 1, modificationTime: 2, uri: `file:///${id}.jpg` });
     });
     const item = {
       ...deferredPhoto,
@@ -489,13 +445,7 @@ describe('device media library access', () => {
         { ...deferredMain, platformAssetId: 'photo:live-photo-video', role: 'live-photo-video' },
       ],
     };
-    const info = {
-      id: 'photo',
-      filename: 'photo.jpg',
-      mediaType: 'photo',
-      uri: 'ph://photo',
-      modificationTime: 2,
-    };
+    const info = libraryPhoto('photo', { modificationTime: 2 });
     getAssetInfoAsync.mockResolvedValueOnce(info);
     await expect(resolveDeviceMediaItemDetails(item)).resolves.toBe(item);
     getAssetInfoAsync
@@ -522,6 +472,8 @@ describe('device media library access', () => {
 
     expect(await readDeviceMediaPermission()).toMatchObject({ status: 'denied', granted: false });
     expect(await listDeviceMediaPage()).toMatchObject({ error: 'permission-denied', items: [] });
+    expect((await listDeviceMediaAlbums()).albums).toEqual([]);
+    expect(getAlbumsAsync).not.toHaveBeenCalled();
     expect(getAssetsAsync).not.toHaveBeenCalled();
   });
 });

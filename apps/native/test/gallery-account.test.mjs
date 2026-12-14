@@ -127,23 +127,28 @@ async function setupGallery() {
   return { appState, device, grid, labels, layout, screen, server, show, startUploads };
 }
 
-it('updates the Android grid and pages from the settled offset even when the last scroll event was skipped', async () => {
-  const { device, grid, layout, show, startUploads } = await setupGallery();
+async function setupPagedGallery() {
+  const gallery = await setupGallery();
+  const { device } = gallery;
   device.hasMore = true;
   device.loadMore = vi.fn(() => {
     device.loadingMore = true;
   });
   device.items = Array.from({ length: 60 }, (_, i) => ({ ...device.items[0], id: String(i), creationTime: 100 - i }));
-  show();
+  gallery.show();
+  return gallery;
+}
+
+const scrollEvent = (y, height) => ({
+  nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 700 } },
+});
+
+it('updates the Android grid and pages from the settled offset even when the last scroll event was skipped', async () => {
+  const { device, grid, layout, startUploads } = await setupPagedGallery();
   const { ref, scrollMetricsRef } = grid.mock.lastCall[0];
   const offsets = [];
   ref.current = { updateViewport: () => offsets.push(scrollMetricsRef.current.offsetY) };
-  const send = (name, y, height = 2700) =>
-    act(() => {
-      layout.mock.lastCall[0][name]?.({
-        nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 700 } },
-      });
-    });
+  const send = (name, y, height = 2700) => act(() => layout.mock.lastCall[0][name](scrollEvent(y, height)));
   send('onScroll', 200);
   send('onScrollEndDrag', 400);
   expect(device.loadMore).not.toHaveBeenCalled();
@@ -161,13 +166,7 @@ it('updates the Android grid and pages from the settled offset even when the las
 });
 
 it('fills space below a merged Android row without another gesture or repeated page requests', async () => {
-  const { device, grid, show, startUploads } = await setupGallery();
-  device.hasMore = true;
-  device.items = Array.from({ length: 60 }, (_, i) => ({ ...device.items[0], id: String(i), creationTime: 100 - i }));
-  device.loadMore = vi.fn(() => {
-    device.loadingMore = true;
-  });
-  show();
+  const { device, grid, show, startUploads } = await setupPagedGallery();
   const currentGrid = () => grid.mock.lastCall[0];
   expect(device.loadMore).not.toHaveBeenCalled();
   act(currentGrid().onFillViewport);
@@ -193,10 +192,7 @@ it('waits for Android to measure the merged page after momentum ends and respect
   const { onMomentumScrollEnd, onContentSizeChange, onScroll } = layout.mock.lastCall[0];
   const scrollTo = vi.fn();
   scrollViewRef.current = { scrollTo };
-  const event = (y, height) => ({
-    nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 700 } },
-  });
-  onMomentumScrollEnd(event(1439, 4324));
+  onMomentumScrollEnd(scrollEvent(1439, 4324));
   // The grid resolves the server photo in its new local day before native layout catches up.
   scrollMetricsRef.current.offsetY = 3779;
   onScrollToOffset(3779);
@@ -206,7 +202,7 @@ it('waits for Android to measure the merged page after momentum ends and respect
   expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ y: 3779, animated: false });
   scrollMetricsRef.current.offsetY = 4000;
   onScrollToOffset(4000);
-  onScroll(event(3000, 4479));
+  onScroll(scrollEvent(3000, 4479));
   onContentSizeChange(300, 4700);
   expect(scrollTo).toHaveBeenCalledOnce();
   expect(scrollMetricsRef.current.offsetY).toBe(3000);

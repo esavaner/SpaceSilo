@@ -1,4 +1,4 @@
-import type { DeviceMediaResolvedStatus, DeviceMediaStatus } from '@repo/shared/common';
+import type { DeviceMediaStatus } from '@repo/shared/common';
 import type { DeviceMediaUploadStatus } from './device-media-upload-state';
 
 export type DeviceMediaPermissionInput = {
@@ -48,17 +48,6 @@ export const shouldAutoRequestDeviceMediaPermission = (
 
 export const shouldDisableDeviceMediaAfterPermission = (permission: { granted: boolean; status: string } | null) =>
   Boolean(permission && !permission.granted && permission.status !== 'undetermined');
-
-export const getInitialDeviceMediaStatus = (complete: boolean): DeviceMediaStatus =>
-  complete ? 'unchecked' : 'unknown';
-
-export const resolveDeviceMediaCheckStatus = (
-  status: DeviceMediaResolvedStatus | undefined,
-  complete = true
-): DeviceMediaStatus => {
-  if (!complete || !status) return 'unknown';
-  return status;
-};
 
 export const getDeviceMediaGalleryStatusTone = (
   status: DeviceMediaGalleryBadgeStatus

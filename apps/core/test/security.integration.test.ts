@@ -1,6 +1,12 @@
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import type { Prisma } from '@repo/shared/server';
+import type {
+  AuthResponse as Account,
+  GalleryScanRequest,
+  GalleryScanResponse,
+  GroupInviteResponse,
+  Prisma,
+} from '@repo/shared/server';
 import { compare } from 'bcrypt';
 import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
@@ -8,18 +14,16 @@ import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { coreFixture, importBuilt } from './core-fixture';
-
-type Account = { accessToken: string; refreshToken: string; user: { id: string; email: string; role?: string } };
+import { coreFixture, expectStatus, httpRequest, importBuilt } from './core-fixture';
 
 const startCore = coreFixture();
-let prisma: import('../src/common/prisma.service').PrismaService | undefined;
-let authService: import('../src/services/auth.service').AuthService | undefined;
-let usersService: import('../src/services/users.service').UsersService | undefined;
+let prisma: import('../src/common/prisma.service').PrismaService;
+let authService: import('../src/services/auth.service').AuthService;
+let usersService: import('../src/services/users.service').UsersService;
 let filesService: import('../src/services/files.service').FilesService;
-let jwtService: JwtService | undefined;
+let jwtService: JwtService;
 let parseCorsOrigins: typeof import('../src/common/env.validation').parseCorsOrigins;
-let tempDir: string | undefined;
+let tempDir: string;
 let baseUrl: string;
 let serverOwner: Account;
 let serverAdmin: Account;
@@ -33,35 +37,32 @@ let noteUpdatedAt: string;
 let linkedAlbumId: string;
 let linkedMediaId: string;
 
-async function request(
+function request(
   path: string,
-  token?: string,
+  actor?: Pick<Account, 'accessToken'>,
   method = 'GET',
   body?: object,
-  extraHeaders?: Record<string, string>
+  headers?: Record<string, string>
 ) {
-  return fetch(`${baseUrl}/api${path}`, {
-    method,
-    headers: {
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-      ...extraHeaders,
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+  return httpRequest(baseUrl + '/api' + path, { token: actor?.accessToken, method, body, headers });
 }
 
-async function expectStatus(status: number, pending: Promise<Response>) {
-  const response = await pending;
-  expect(response.status, response.url).toBe(status);
+function expectRequest(status: number, ...args: Parameters<typeof request>) {
+  return expectStatus(status, request(...args));
 }
 
 const createAlbum = (name: string, fields: Partial<Prisma.AlbumUncheckedCreateInput> = {}) =>
-  prisma!.album.create({ data: { name, ownerId: owner.user.id, groupId: 'shared-group', ...fields } });
+  prisma.album.create({ data: { name, ownerId: owner.user.id, groupId: 'shared-group', ...fields } });
+
+async function removeAlbums(ids: string[]) {
+  const where = { id: { in: ids } };
+  await prisma.album.updateMany({ where, data: { parentId: null } });
+  await prisma.album.deleteMany({ where });
+}
 
 function createGalleryMedia(stemKey: string, fields: Partial<Prisma.MediaUncheckedCreateInput> = {}) {
   const groupId = fields.groupId ?? 'shared-group';
-  return prisma!.media.create({
+  return prisma.media.create({
     data: {
       url: '',
       path: `${groupId}/${stemKey}.jpg`,
@@ -74,42 +75,26 @@ function createGalleryMedia(stemKey: string, fields: Partial<Prisma.MediaUncheck
   });
 }
 
-async function acceptGroupInvite(account: Account, groupId: string) {
-  const response = await request('/groups/invites', account.accessToken);
-  expect(response.status).toBe(200);
-  const invites = (await response.json()) as { id: string; groupId: string }[];
+async function groupInvite(account: Account, groupId: string) {
+  const response = await expectRequest(200, '/groups/invites', account);
+  const invites: GroupInviteResponse[] = await response.json();
   const invite = invites.find((item) => item.groupId === groupId);
   expect(invite).toBeDefined();
-
-  const accepted = await request(`/groups/invites/${invite!.id}/accept`, account.accessToken, 'POST');
-  expect(accepted.status).toBe(200);
+  return invite!;
 }
 
-async function waitForGalleryScan(token: string) {
+async function acceptGroupInvite(account: Account, groupId: string) {
+  const invite = await groupInvite(account, groupId);
+  await expectRequest(200, `/groups/invites/${invite.id}/accept`, account, 'POST');
+}
+
+async function scanGallery(options?: GalleryScanRequest) {
+  const started = await expectRequest(201, '/gallery/scan', serverOwner, 'POST', options);
+  expect(await started.json()).toMatchObject({ status: 'running' });
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
-    const response = await request('/gallery/scan/status', token);
-    expect(response.status).toBe(200);
-    const status = (await response.json()) as {
-      status: 'running' | 'completed' | 'failed';
-      mode: 'index' | 'index-and-organize';
-      reset: boolean;
-      failures: { path: string; messageKey: string }[];
-      filesSeen: number;
-      imageFiles: number;
-      sidecarFiles: number;
-      otherFiles: number;
-      indexedFiles: number;
-      movedFiles: number;
-      movedItems: number;
-      collisionRenamedItems: number;
-      skippedFiles: number;
-      skippedItems: number;
-      failedFiles: number;
-      failedItems: number;
-      reservedRoots: string[];
-      unknownRoots: string[];
-    };
+    const response = await expectRequest(200, '/gallery/scan/status', serverOwner);
+    const status: GalleryScanResponse = await response.json();
     if (status.status !== 'running') {
       return status;
     }
@@ -119,8 +104,8 @@ async function waitForGalleryScan(token: string) {
   throw new Error('Gallery scan did not finish in time.');
 }
 
-async function uploadGalleryFile(
-  token: string,
+function uploadGalleryFile(
+  actor: Account,
   fileName: string,
   content: string | Uint8Array,
   fields: { groupId?: string; capturedAt?: string } = {}
@@ -132,40 +117,35 @@ async function uploadGalleryFile(
   const uploadContent = typeof content === 'string' ? content : new Uint8Array(content);
   form.append('file', new Blob([uploadContent], { type: 'application/octet-stream' }), fileName);
 
-  return fetch(`${baseUrl}/api/gallery/photo`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: form,
-  });
+  return request('/gallery/photo', actor, 'POST', form);
 }
 
-async function uploadFile(token: string, fields: Record<string, string>, fileName: string, content: string) {
+function uploadFile(actor: Account, fields: Record<string, string>, fileName: string, content: string) {
   const form = new FormData();
   Object.entries(fields).forEach(([name, value]) => form.append(name, value));
   form.append('file', new Blob([content], { type: 'text/plain' }), fileName);
 
-  return fetch(`${baseUrl}/api/files`, {
-    method: 'POST',
-    headers: { Authorization: `Bearer ${token}` },
-    body: form,
-  });
+  return request('/files', actor, 'POST', form);
 }
 
-async function createAuthorizedAccount(name: string): Promise<Account> {
-  const response = await request('/users', serverOwner.accessToken, 'POST', {
+async function fileViewerQuery(groupId: string, fileUri: string) {
+  const response = await expectRequest(201, '/files/viewer-token', reader, 'POST', { groupId, fileUri });
+  const { token } = await response.json();
+  return new URLSearchParams({ groupId, fileUri, viewerToken: token });
+}
+
+async function createAuthorizedAccount(name: string, role?: 'admin'): Promise<Account> {
+  const response = await expectRequest(201, '/users', serverOwner, 'POST', {
     email: `${name}@example.test`,
     password: 'test-password',
     name,
     groupId: `personal-${name}`,
+    role,
   });
-  expect(response.status).toBe(201);
-  const created = (await response.json()) as { id: string; email: string; role: string };
-  const loggedIn = await authService!.login({ email: created.email, password: 'test-password' });
-  return {
-    accessToken: loggedIn.accessToken,
-    refreshToken: loggedIn.refreshToken,
-    user: { id: created.id, email: created.email, role: created.role },
-  };
+  const created = await response.json();
+  const account = await authService.login({ email: created.email, password: 'test-password' });
+  expect(account.user.id).toBe(created.id);
+  return account;
 }
 
 beforeAll(async () => {
@@ -183,39 +163,22 @@ beforeAll(async () => {
   jwtService = app.get(JwtService);
   baseUrl = await app.getUrl();
 
-  const setupResponse = await request('/setup', undefined, 'POST', {
+  const setupResponse = await expectRequest(201, '/setup', undefined, 'POST', {
     email: 'server-owner@example.test',
     password: 'test-password',
     name: 'Server owner',
     serverName: 'Test SpaceSilo',
   });
-  expect(setupResponse.status).toBe(201);
   serverOwner = (await setupResponse.json()) as Account;
 
-  const createPrivilegedAccount = async (name: string, role: 'admin'): Promise<Account> => {
-    const created = await usersService!.create({
-      email: `${name}@example.test`,
-      password: 'test-password',
-      name,
-      groupId: `personal-${name}`,
-    });
-    const updated = await prisma!.user.update({ where: { id: created.id }, data: { role } });
-    const loggedIn = await authService!.login({ email: updated.email, password: 'test-password' });
-    return {
-      accessToken: loggedIn.accessToken,
-      refreshToken: loggedIn.refreshToken,
-      user: { id: updated.id, email: updated.email, role },
-    };
-  };
-
-  serverAdmin = await createPrivilegedAccount('server-admin', 'admin');
+  serverAdmin = await createAuthorizedAccount('server-admin', 'admin');
   owner = await createAuthorizedAccount('owner');
   editor = await createAuthorizedAccount('editor');
   reader = await createAuthorizedAccount('reader');
   groupAdmin = await createAuthorizedAccount('group-admin');
   outsider = await createAuthorizedAccount('outsider');
 
-  const group = await request('/groups', owner.accessToken, 'POST', {
+  await expectRequest(201, '/groups', owner, 'POST', {
     id: 'shared-group',
     name: 'Shared',
     members: [
@@ -224,16 +187,12 @@ beforeAll(async () => {
       { userId: groupAdmin.user.id, access: 'admin' },
     ],
   });
-  expect(group.status).toBe(201);
-  await acceptGroupInvite(editor, 'shared-group');
-  await acceptGroupInvite(reader, 'shared-group');
-  await acceptGroupInvite(groupAdmin, 'shared-group');
+  for (const member of [editor, reader, groupAdmin]) await acceptGroupInvite(member, 'shared-group');
   expect((await lstat(join(tempDir, 'storage', 'shared-group'))).isDirectory()).toBe(true);
-  const note = await request('/notes', owner.accessToken, 'POST', {
+  const note = await expectRequest(201, '/notes', owner, 'POST', {
     groupId: 'shared-group',
     content: 'Owner note',
   });
-  expect(note.status).toBe(201);
   const ownerNote = (await note.json()) as { id: string; updatedAt: string };
   noteId = ownerNote.id;
   noteUpdatedAt = ownerNote.updatedAt;
@@ -244,7 +203,7 @@ beforeAll(async () => {
 
 describe('backend permissions', () => {
   it('rejects unauthenticated user management requests', async () => {
-    expect((await request('/users')).status).toBe(401);
+    await expectRequest(401, '/users');
   });
 
   it('rejects tokens signed with a different secret', async () => {
@@ -254,167 +213,121 @@ describe('backend permissions', () => {
       role: 'owner',
       typ: 'access',
     });
-    expect((await request('/users', forged)).status).toBe(401);
-    expect((await request('/users', serverOwner.accessToken)).status).toBe(200);
+    await expectRequest(401, '/users', { accessToken: forged });
+    await expectRequest(200, '/users', serverOwner);
   });
 
   it('allows group members to read but rejects non-members', async () => {
-    expect((await request('/groups/shared-group', reader.accessToken)).status).toBe(200);
-    expect((await request('/groups/shared-group', editor.accessToken)).status).toBe(200);
-    expect((await request('/groups/shared-group', outsider.accessToken)).status).toBe(401);
+    await expectRequest(200, '/groups/shared-group', reader);
+    await expectRequest(200, '/groups/shared-group', editor);
+    await expectRequest(401, '/groups/shared-group', outsider);
   });
 
   it('rejects group changes by a non-owner member', async () => {
-    expect((await request('/groups/shared-group', editor.accessToken, 'PATCH', { name: 'Changed' })).status).toBe(403);
+    await expectRequest(403, '/groups/shared-group', editor, 'PATCH', { name: 'Changed' });
   });
 
   it('validates group members during group creation', async () => {
-    const missingUser = await request('/groups', owner.accessToken, 'POST', {
+    await expectRequest(400, '/groups', owner, 'POST', {
       id: 'invalid-members',
       name: 'Invalid members',
       members: [{ userId: 'missing-user', access: 'edit' }],
     });
-    expect(missingUser.status).toBe(400);
-    expect(await prisma!.group.findUnique({ where: { id: 'invalid-members' } })).toBeNull();
+    expect(await prisma.group.findUnique({ where: { id: 'invalid-members' } })).toBeNull();
 
-    const invalidAccess = await request('/groups', owner.accessToken, 'POST', {
+    await expectRequest(400, '/groups', owner, 'POST', {
       id: 'invalid-member-access',
       name: 'Invalid access',
       members: [{ userId: outsider.user.id, access: 'owner' }],
     });
-    expect(invalidAccess.status).toBe(400);
-    expect(await prisma!.group.findUnique({ where: { id: 'invalid-member-access' } })).toBeNull();
+    expect(await prisma.group.findUnique({ where: { id: 'invalid-member-access' } })).toBeNull();
   });
 
   it('creates invites without granting membership until acceptance and supports declining', async () => {
-    if (!prisma) throw new Error('Prisma was not initialized');
+    const membership = (account: Account) =>
+      prisma.groupMember.findUnique({
+        where: { groupId_userId: { groupId: 'shared-group', userId: account.user.id } },
+      });
     const invitee = await createAuthorizedAccount('invite-accept');
     const decliningInvitee = await createAuthorizedAccount('invite-decline');
 
-    const invited = await request('/groups/shared-group/add_member', owner.accessToken, 'PATCH', {
+    await expectRequest(200, '/groups/shared-group/add_member', owner, 'PATCH', {
       userId: invitee.user.id,
       access: 'edit',
     });
-    expect(invited.status).toBe(200);
-    expect(
-      await prisma.groupMember.findUnique({
-        where: { groupId_userId: { groupId: 'shared-group', userId: invitee.user.id } },
-      })
-    ).toBeNull();
+    expect(await membership(invitee)).toBeNull();
 
-    const pending = await request('/groups/invites', invitee.accessToken);
-    expect(pending.status).toBe(200);
-    const pendingInvite = ((await pending.json()) as { id: string; groupId: string; status: string }[]).find(
-      (invite) => invite.groupId === 'shared-group'
-    );
+    const pendingInvite = await groupInvite(invitee, 'shared-group');
     expect(pendingInvite).toMatchObject({ groupId: 'shared-group', status: 'pending' });
-    expect((await request(`/groups/invites/${pendingInvite!.id}/accept`, outsider.accessToken, 'POST')).status).toBe(
-      404
-    );
+    await expectRequest(404, `/groups/invites/${pendingInvite.id}/accept`, outsider, 'POST');
 
-    expect((await request(`/groups/invites/${pendingInvite!.id}/accept`, invitee.accessToken, 'POST')).status).toBe(
-      200
-    );
-    expect(
-      await prisma.groupMember.findUnique({
-        where: { groupId_userId: { groupId: 'shared-group', userId: invitee.user.id } },
-      })
-    ).toMatchObject({ access: 'edit' });
-    expect((await request(`/groups/invites/${pendingInvite!.id}/accept`, invitee.accessToken, 'POST')).status).toBe(
-      404
-    );
+    await expectRequest(200, `/groups/invites/${pendingInvite.id}/accept`, invitee, 'POST');
+    expect(await membership(invitee)).toMatchObject({ access: 'edit' });
+    await expectRequest(404, `/groups/invites/${pendingInvite.id}/accept`, invitee, 'POST');
 
-    const declining = await request('/groups/shared-group/add_member', groupAdmin.accessToken, 'PATCH', {
+    await expectRequest(200, '/groups/shared-group/add_member', groupAdmin, 'PATCH', {
       userId: decliningInvitee.user.id,
       access: 'read',
     });
-    expect(declining.status).toBe(200);
-    const declineList = await request('/groups/invites', decliningInvitee.accessToken);
-    const declineInvite = ((await declineList.json()) as { id: string; groupId: string }[]).find(
-      (invite) => invite.groupId === 'shared-group'
-    );
-    expect(declineInvite).toBeDefined();
-    expect(
-      (await request(`/groups/invites/${declineInvite!.id}/decline`, decliningInvitee.accessToken, 'POST')).status
-    ).toBe(200);
-    expect(
-      await prisma.groupMember.findUnique({
-        where: { groupId_userId: { groupId: 'shared-group', userId: decliningInvitee.user.id } },
-      })
-    ).toBeNull();
-    expect(await request('/groups/invites', decliningInvitee.accessToken).then((response) => response.json())).toEqual(
-      []
-    );
+    const declineInvite = await groupInvite(decliningInvitee, 'shared-group');
+    await expectRequest(200, `/groups/invites/${declineInvite.id}/decline`, decliningInvitee, 'POST');
+    expect(await membership(decliningInvitee)).toBeNull();
+    expect(await request('/groups/invites', decliningInvitee).then((response) => response.json())).toEqual([]);
   });
 
   it('does not allow other members or pending invites in personal groups', async () => {
-    if (!prisma) throw new Error('Prisma was not initialized');
     const personal = await prisma.group.findFirstOrThrow({
       where: { ownerId: owner.user.id, personal: true },
       select: { id: true },
     });
 
-    const added = await request(`/groups/${personal.id}/add_member`, owner.accessToken, 'PATCH', {
+    await expectRequest(403, `/groups/${personal.id}/add_member`, owner, 'PATCH', {
       userId: outsider.user.id,
       access: 'read',
     });
-    expect(added.status).toBe(403);
     expect(
       await prisma.groupInvite.findUnique({
         where: { groupId_inviteeId: { groupId: personal.id, inviteeId: outsider.user.id } },
       })
     ).toBeNull();
 
-    const created = await request('/groups', owner.accessToken, 'POST', {
+    await expectRequest(400, '/groups', owner, 'POST', {
       id: 'personal-with-member',
       name: 'Not personal',
       personal: true,
       members: [{ userId: outsider.user.id, access: 'read' }],
     });
-    expect(created.status).toBe(400);
     expect(await prisma.group.findUnique({ where: { id: 'personal-with-member' } })).toBeNull();
 
-    const converted = await request('/groups/shared-group', owner.accessToken, 'PATCH', { personal: true });
-    expect(converted.status).toBe(400);
+    await expectRequest(400, '/groups/shared-group', owner, 'PATCH', { personal: true });
   });
 
   it('allows members to leave and transfers ownership to an existing member', async () => {
-    if (!prisma) throw new Error('Prisma was not initialized');
     const leavingMember = await createAuthorizedAccount('leaving-member');
-    await request('/groups/shared-group/add_member', owner.accessToken, 'PATCH', {
+    await request('/groups/shared-group/add_member', owner, 'PATCH', {
       userId: leavingMember.user.id,
       access: 'read',
     });
     await acceptGroupInvite(leavingMember, 'shared-group');
 
-    const left = await request('/groups/shared-group/leave', leavingMember.accessToken, 'POST');
-    expect(left.status).toBe(200);
-    expect((await request('/groups/shared-group', leavingMember.accessToken)).status).toBe(401);
-    expect((await request('/groups/shared-group/leave', owner.accessToken, 'POST')).status).toBe(403);
+    await expectRequest(200, '/groups/shared-group/leave', leavingMember, 'POST');
+    await expectRequest(401, '/groups/shared-group', leavingMember);
+    await expectRequest(403, '/groups/shared-group/leave', owner, 'POST');
 
     const nextOwner = await createAuthorizedAccount('next-owner');
-    const created = await request('/groups', owner.accessToken, 'POST', {
+    await expectRequest(201, '/groups', owner, 'POST', {
       id: 'transfer-ownership-group',
       name: 'Transfer ownership',
     });
-    expect(created.status).toBe(201);
-    expect(
-      (
-        await request('/groups/transfer-ownership-group/add_member', owner.accessToken, 'PATCH', {
-          userId: nextOwner.user.id,
-          access: 'admin',
-        })
-      ).status
-    ).toBe(200);
+    await expectRequest(200, '/groups/transfer-ownership-group/add_member', owner, 'PATCH', {
+      userId: nextOwner.user.id,
+      access: 'admin',
+    });
     await acceptGroupInvite(nextOwner, 'transfer-ownership-group');
 
-    const transferred = await request(
-      '/groups/transfer-ownership-group/transfer_ownership',
-      owner.accessToken,
-      'POST',
-      { userId: nextOwner.user.id }
-    );
-    expect(transferred.status).toBe(200);
+    await expectRequest(200, '/groups/transfer-ownership-group/transfer_ownership', owner, 'POST', {
+      userId: nextOwner.user.id,
+    });
     expect(await prisma.group.findUniqueOrThrow({ where: { id: 'transfer-ownership-group' } })).toMatchObject({
       ownerId: nextOwner.user.id,
     });
@@ -423,70 +336,66 @@ describe('backend permissions', () => {
         where: { groupId_userId: { groupId: 'transfer-ownership-group', userId: owner.user.id } },
       })
     ).toMatchObject({ access: 'admin' });
-    expect((await request('/groups/transfer-ownership-group/leave', owner.accessToken, 'POST')).status).toBe(200);
-    expect((await request('/groups/transfer-ownership-group/leave', nextOwner.accessToken, 'POST')).status).toBe(403);
+    await expectRequest(200, '/groups/transfer-ownership-group/leave', owner, 'POST');
+    await expectRequest(403, '/groups/transfer-ownership-group/leave', nextOwner, 'POST');
   });
 
   it('allows server owners and admins to list all groups', async () => {
-    expect((await request('/groups/all', serverOwner.accessToken)).status).toBe(200);
-    expect((await request('/groups/all', serverAdmin.accessToken)).status).toBe(200);
-    expect((await request('/groups/all', owner.accessToken)).status).toBe(403);
+    await expectRequest(200, '/groups/all', serverOwner);
+    await expectRequest(200, '/groups/all', serverAdmin);
+    await expectRequest(403, '/groups/all', owner);
   });
 
   it('applies read, edit, admin, and owner levels to files', async () => {
-    if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
     const sourceUri = 'permission-source.txt';
     await writeFile(join(tempDir, 'files', groupId, sourceUri), 'readable data');
 
-    const list = await request('/files/all', reader.accessToken, 'POST', { items: [{ groupId, path: '' }] });
-    expect(list.status).toBe(201);
-    const search = await request('/files/search?query=permission-source.txt', reader.accessToken);
-    expect(search.status).toBe(200);
+    await expectRequest(201, '/files/all', reader, 'POST', { items: [{ groupId, path: '' }] });
+    const search = await expectRequest(200, '/files/search?query=permission-source.txt', reader);
     expect(await search.json()).toContainEqual(expect.objectContaining({ groupId, uri: sourceUri }));
     const query = new URLSearchParams({ groupId, fileUri: sourceUri });
-    expect((await request(`/files/info?${query}`, reader.accessToken)).status).toBe(200);
-    const download = await request(`/files/download?${query}`, reader.accessToken);
-    expect(download.status).toBe(200);
+    await expectRequest(200, `/files/info?${query}`, reader);
+    const download = await expectRequest(200, `/files/download?${query}`, reader);
     expect(await download.text()).toBe('readable data');
-    expect((await request(`/files?${query}`, reader.accessToken)).status).toBe(200);
+    await expectRequest(200, `/files?${query}`, reader);
 
     const expectForbidden = async (response: Response) => {
       expect(response.status).toBe(403);
       expect(await response.json()).toMatchObject({ message: 'api.groupsAccessDenied' });
     };
     const forbiddenWrites = [
-      request('/files/folder', reader.accessToken, 'POST', {
+      request('/files/folder', reader, 'POST', {
         groupId,
         newPath: '',
         name: 'reader-folder',
       }),
-      uploadFile(reader.accessToken, { groupId, newPath: '', name: 'reader-upload' }, 'reader.txt', 'reader data'),
-      request('/files/upload-check', reader.accessToken, 'POST', {
+      uploadFile(reader, { groupId, newPath: '', name: 'reader-upload' }, 'reader.txt', 'reader data'),
+      request('/files/upload-check', reader, 'POST', {
         groupId,
         newPath: '',
         name: 'reader-check.txt',
       }),
-      request('/files', reader.accessToken, 'PATCH', {
+      request('/files', reader, 'PATCH', {
         groupId,
         fileUri: sourceUri,
         newPath: 'reader-target',
         name: 'moved.txt',
       }),
-      request('/files', reader.accessToken, 'PATCH', {
+      request('/files', reader, 'PATCH', {
         groupId,
         fileUri: sourceUri,
         newPath: '',
         name: 'renamed.txt',
       }),
-      request('/files/copy', reader.accessToken, 'POST', {
+      request('/files/copy', reader, 'POST', {
         groupId,
         fileUri: sourceUri,
         newPath: '',
         name: 'copied.txt',
       }),
-      request('/files', reader.accessToken, 'DELETE', { groupId, fileUri: sourceUri }),
-      request('/files/folder', outsider.accessToken, 'POST', {
+      request('/files', reader, 'DELETE', { groupId, fileUri: sourceUri }),
+      request('/files/folder', outsider, 'POST', {
         groupId,
         newPath: '',
         name: 'outsider-folder',
@@ -496,167 +405,129 @@ describe('backend permissions', () => {
       await expectForbidden(await response);
     }
 
-    expect(
-      (
-        await request('/files/folder', editor.accessToken, 'POST', {
-          groupId,
-          newPath: '',
-          name: 'editor-folder',
-        })
-      ).status
-    ).toBe(201);
-    const upload = await uploadFile(
-      editor.accessToken,
-      { groupId, newPath: 'editor-folder', name: 'source.txt', conflict: 'rename' },
-      'source.txt',
-      'editor data'
+    await expectRequest(201, '/files/folder', editor, 'POST', {
+      groupId,
+      newPath: '',
+      name: 'editor-folder',
+    });
+    const upload = await expectStatus(
+      201,
+      uploadFile(
+        editor,
+        { groupId, newPath: 'editor-folder', name: 'source.txt', conflict: 'rename' },
+        'source.txt',
+        'editor data'
+      )
     );
-    expect(upload.status).toBe(201);
-    expect((await upload.json()) as { filePath: string }).toMatchObject({
+    expect(await upload.json()).toMatchObject({
       filePath: 'editor-folder/source.txt',
     });
-    await expectStatus(
-      200,
-      request('/files', editor.accessToken, 'PATCH', {
-        groupId,
-        fileUri: 'editor-folder/source.txt',
-        newPath: 'editor-folder',
-        name: 'renamed.txt',
-      })
-    );
-    await expectStatus(
-      201,
-      request('/files/copy', editor.accessToken, 'POST', {
-        groupId,
-        fileUri: 'editor-folder/renamed.txt',
-        newPath: 'editor-folder',
-        name: 'copied.txt',
-      })
-    );
-    await expectStatus(200, request('/files', editor.accessToken, 'DELETE', { groupId, fileUri: 'editor-folder/copied.txt' }));
+    await expectRequest(200, '/files', editor, 'PATCH', {
+      groupId,
+      fileUri: 'editor-folder/source.txt',
+      newPath: 'editor-folder',
+      name: 'renamed.txt',
+    });
+    await expectRequest(201, '/files/copy', editor, 'POST', {
+      groupId,
+      fileUri: 'editor-folder/renamed.txt',
+      newPath: 'editor-folder',
+      name: 'copied.txt',
+    });
+    await expectRequest(200, '/files', editor, 'DELETE', { groupId, fileUri: 'editor-folder/copied.txt' });
     for (const [actor, folder] of [
       [groupAdmin, 'admin-folder'],
       [owner, 'owner-folder'],
     ] as const) {
-      await expectStatus(201, request('/files/folder', actor.accessToken, 'POST', { groupId, newPath: '', name: folder }));
-      await expectStatus(200, request('/files', actor.accessToken, 'DELETE', { groupId, fileUri: folder }));
+      await expectRequest(201, '/files/folder', actor, 'POST', { groupId, newPath: '', name: folder });
+      await expectRequest(200, '/files', actor, 'DELETE', { groupId, fileUri: folder });
     }
   });
 
   it('streams file previews with MIME types and byte ranges', async () => {
-    if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
     const fileUri = 'viewer-sample.txt';
     await writeFile(join(tempDir, 'files', groupId, fileUri), '0123456789');
 
     const query = new URLSearchParams({ groupId, fileUri });
-    const info = await request(`/files/info?${query}`, reader.accessToken);
-    expect(info.status).toBe(200);
+    const info = await expectRequest(200, `/files/info?${query}`, reader);
     expect(await info.json()).toMatchObject({ mimeType: 'text/plain', name: fileUri, size: 10 });
 
-    const full = await request(`/files/download?${query}`, reader.accessToken);
-    expect(full.status).toBe(200);
+    const full = await expectRequest(200, `/files/download?${query}`, reader);
     expect(full.headers.get('content-type')).toContain('text/plain');
     expect(full.headers.get('accept-ranges')).toBe('bytes');
     expect(full.headers.get('content-length')).toBe('10');
     expect(full.headers.get('content-disposition')).toContain('viewer-sample.txt');
     expect(full.headers.get('cache-control')).toBe('private, max-age=300');
 
-    const viewerTokenResponse = await request('/files/viewer-token', reader.accessToken, 'POST', {
-      groupId,
-      fileUri,
-    });
-    expect(viewerTokenResponse.status).toBe(201);
-    const { token } = (await viewerTokenResponse.json()) as { token: string };
-
-    const viewerQuery = new URLSearchParams({ groupId, fileUri, viewerToken: token });
-    const partial = await request(`/files/download?${viewerQuery}`, undefined, 'GET', undefined, {
+    const viewerQuery = await fileViewerQuery(groupId, fileUri);
+    const partial = await expectRequest(206, `/files/download?${viewerQuery}`, undefined, 'GET', undefined, {
       Range: 'bytes=3-6',
     });
-    expect(partial.status).toBe(206);
     expect(partial.headers.get('content-range')).toBe('bytes 3-6/10');
     expect(partial.headers.get('content-length')).toBe('4');
     expect(await partial.text()).toBe('3456');
 
-    const unsatisfiable = await request(`/files/download?${viewerQuery}`, undefined, 'GET', undefined, {
+    const unsatisfiable = await expectRequest(416, `/files/download?${viewerQuery}`, undefined, 'GET', undefined, {
       Range: 'bytes=99-',
     });
-    expect(unsatisfiable.status).toBe(416);
     expect(unsatisfiable.headers.get('content-range')).toBe('bytes */10');
 
-    const wrongFile = new URLSearchParams({ groupId, fileUri: 'other.txt', viewerToken: token });
-    expect((await request(`/files/download?${wrongFile}`)).status).toBe(401);
+    const wrongFile = new URLSearchParams(viewerQuery);
+    wrongFile.set('fileUri', 'other.txt');
+    await expectRequest(401, `/files/download?${wrongFile}`);
 
     await writeFile(join(tempDir, 'storage', groupId, 'linked-media.jpg'), 'media content');
-    const mediaTokenResponse = await request(`/gallery/photo/${linkedMediaId}/viewer-token`, owner.accessToken, 'POST');
-    expect(mediaTokenResponse.status).toBe(201);
+    const mediaTokenResponse = await expectRequest(201, `/gallery/photo/${linkedMediaId}/viewer-token`, owner, 'POST');
     const { token: mediaToken } = (await mediaTokenResponse.json()) as { token: string };
-    const media = await request(`/gallery/photo/${linkedMediaId}/file?viewerToken=${mediaToken}`);
-    expect(media.status).toBe(200);
+    const media = await expectRequest(200, `/gallery/photo/${linkedMediaId}/file?viewerToken=${mediaToken}`);
     expect(await media.text()).toBe('media content');
     await rm(join(tempDir, 'storage', groupId, 'linked-media.jpg'), { force: true });
   });
 
   it('lets only the owner control availability while preserving owner recovery access', async () => {
-    if (!prisma || !authService || !tempDir) throw new Error('Test services were not initialized');
     const groupId = 'shared-group';
     const fileUri = 'availability-sample.txt';
     await writeFile(join(tempDir, 'files', groupId, fileUri), 'available content');
 
-    const viewerTokenResponse = await request('/files/viewer-token', reader.accessToken, 'POST', {
-      groupId,
-      fileUri,
-    });
-    expect(viewerTokenResponse.status).toBe(201);
-    const { token: viewerToken } = (await viewerTokenResponse.json()) as { token: string };
-    const viewerQuery = new URLSearchParams({ groupId, fileUri, viewerToken });
+    const viewerQuery = await fileViewerQuery(groupId, fileUri);
 
-    const initial = await request('/server/state');
-    expect(initial.status).toBe(200);
+    const initial = await expectRequest(200, '/server/state');
     expect(await initial.json()).toEqual({ disabled: false, serverName: 'Test SpaceSilo' });
 
-    const countsBefore = {
+    const counts = async () => ({
       users: await prisma.user.count(),
       sessions: await prisma.session.count(),
       groups: await prisma.group.count(),
-    };
+    });
+    const countsBefore = await counts();
     const settingsBefore = await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } });
 
-    for (const account of [serverAdmin, reader]) {
-      const denied = await request('/server/state', account.accessToken, 'PATCH', { disabled: true });
-      expect(denied.status).toBe(403);
-      expect(await denied.json()).toMatchObject({ message: 'api.commonForbidden' });
-    }
+    const expectDenied = async (disabled: boolean) => {
+      for (const account of [serverAdmin, reader]) {
+        const denied = await expectRequest(403, '/server/state', account, 'PATCH', { disabled });
+        expect(await denied.json()).toMatchObject({ message: 'api.commonForbidden' });
+      }
+    };
+    await expectDenied(true);
 
-    const disabling = await request('/server/state', serverOwner.accessToken, 'PATCH', { disabled: true });
-    expect(disabling.status).toBe(200);
+    const disabling = await expectRequest(200, '/server/state', serverOwner, 'PATCH', { disabled: true });
     expect(await disabling.json()).toEqual({ disabled: true, serverName: 'Test SpaceSilo' });
 
     try {
-      const publicState = await request('/server/state');
-      expect(publicState.status).toBe(200);
+      const publicState = await expectRequest(200, '/server/state');
       expect(await publicState.json()).toEqual({ disabled: true, serverName: 'Test SpaceSilo' });
 
-      for (const account of [serverAdmin, reader]) {
-        const blocked = await request('/users/me', account.accessToken);
-        expect(blocked.status).toBe(503);
-        expect(await blocked.json()).toMatchObject({ message: 'api.serverDisabled' });
-        const blockedSessions = await request('/auth/sessions', account.accessToken);
-        expect(blockedSessions.status).toBe(503);
-        expect(await blockedSessions.json()).toMatchObject({ message: 'api.serverDisabled' });
+      for (const path of ['/users/me', '/auth/sessions']) {
+        for (const account of [serverAdmin, reader]) {
+          const blocked = await expectRequest(503, path, account);
+          expect(await blocked.json()).toMatchObject({ message: 'api.serverDisabled' });
+        }
+        await expectRequest(200, path, serverOwner);
       }
-      expect((await request('/users/me', serverOwner.accessToken)).status).toBe(200);
-      expect((await request('/auth/sessions', serverOwner.accessToken)).status).toBe(200);
+      await expectDenied(false);
 
-      for (const account of [serverAdmin, reader]) {
-        const denied = await request('/server/state', account.accessToken, 'PATCH', { disabled: false });
-        expect(denied.status).toBe(403);
-        expect(await denied.json()).toMatchObject({ message: 'api.commonForbidden' });
-      }
-
-      expect(await prisma.user.count()).toBe(countsBefore.users);
-      expect(await prisma.session.count()).toBe(countsBefore.sessions);
-      expect(await prisma.group.count()).toBe(countsBefore.groups);
+      expect(await counts()).toEqual(countsBefore);
       expect((await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).maxUploadSize).toBe(
         settingsBefore.maxUploadSize
       );
@@ -679,12 +550,10 @@ describe('backend permissions', () => {
         user: { id: serverOwner.user.id, role: 'owner' },
       });
 
-      const viewer = await request(`/files/download?${viewerQuery}`);
-      expect(viewer.status).toBe(503);
+      const viewer = await expectRequest(503, `/files/download?${viewerQuery}`);
       expect(await viewer.json()).toMatchObject({ message: 'api.serverDisabled' });
     } finally {
-      const restored = await request('/server/state', serverOwner.accessToken, 'PATCH', { disabled: false });
-      expect(restored.status).toBe(200);
+      const restored = await expectRequest(200, '/server/state', serverOwner, 'PATCH', { disabled: false });
       expect(await restored.json()).toEqual({ disabled: false, serverName: 'Test SpaceSilo' });
     }
 
@@ -693,20 +562,19 @@ describe('backend permissions', () => {
         user: { id: account.user.id, role: account.user.role },
       });
     }
-    const viewer = await request(`/files/download?${viewerQuery}`);
-    expect(viewer.status).toBe(200);
+    const viewer = await expectRequest(200, `/files/download?${viewerQuery}`);
     expect(await viewer.text()).toBe('available content');
     await rm(join(tempDir, 'files', groupId, fileUri), { force: true });
   });
 
   it('applies read, edit, admin, and owner levels to notes', async () => {
     const createNote = (account: Account, content: string) =>
-      request('/notes', account.accessToken, 'POST', { groupId: 'shared-group', content });
+      request('/notes', account, 'POST', { groupId: 'shared-group', content });
     const updateNote = (account: Account, id: string, updatedAt: string) =>
-      request(`/notes/${id}`, account.accessToken, 'PATCH', { content: 'Updated', updatedAt });
+      request(`/notes/${id}`, account, 'PATCH', { content: 'Updated', updatedAt });
 
-    await expectStatus(200, request(`/notes/${noteId}`, reader.accessToken));
-    await expectStatus(401, request(`/notes/${noteId}`, outsider.accessToken));
+    await expectRequest(200, `/notes/${noteId}`, reader);
+    await expectRequest(401, `/notes/${noteId}`, outsider);
     await expectStatus(403, updateNote(reader, noteId, noteUpdatedAt));
     await expectStatus(200, updateNote(editor, noteId, noteUpdatedAt));
     for (const account of [reader, outsider]) {
@@ -717,20 +585,19 @@ describe('backend permissions', () => {
     expect(editorNote.status).toBe(201);
     const { id, updatedAt } = (await editorNote.json()) as { id: string; updatedAt: string };
     await expectStatus(200, updateNote(editor, id, updatedAt));
-    await expectStatus(403, request(`/notes/${id}`, editor.accessToken, 'DELETE'));
-    await expectStatus(200, request(`/notes/${id}`, groupAdmin.accessToken, 'DELETE'));
+    await expectRequest(403, `/notes/${id}`, editor, 'DELETE');
+    await expectRequest(200, `/notes/${id}`, groupAdmin, 'DELETE');
     await expectStatus(201, createNote(groupAdmin, 'Admin matrix note'));
     await expectStatus(201, createNote(owner, 'Owner matrix note'));
   });
 
   it('stores note pins and colors and rejects stale writes', async () => {
-    const created = await request('/notes', editor.accessToken, 'POST', {
+    const created = await expectRequest(201, '/notes', editor, 'POST', {
       groupId: 'shared-group',
       content: 'Pinned checklist',
       color: '#123456',
       pinned: true,
     });
-    expect(created.status).toBe(201);
     const note = (await created.json()) as {
       id: string;
       color: string | null;
@@ -739,45 +606,38 @@ describe('backend permissions', () => {
     };
     expect(note).toMatchObject({ color: '#123456', pinned: true });
 
-    const updated = await request(`/notes/${note.id}`, editor.accessToken, 'PATCH', {
+    const updated = await expectRequest(200, `/notes/${note.id}`, editor, 'PATCH', {
       content: 'Updated checklist',
       color: null,
       updatedAt: note.updatedAt,
     });
-    expect(updated.status).toBe(200);
     expect(await updated.json()).toMatchObject({ color: null, pinned: true, content: 'Updated checklist' });
 
-    const stale = await request(`/notes/${note.id}`, editor.accessToken, 'PATCH', {
+    const stale = await expectRequest(409, `/notes/${note.id}`, editor, 'PATCH', {
       content: 'Stale checklist',
       updatedAt: note.updatedAt,
     });
-    expect(stale.status).toBe(409);
     expect(await stale.json()).toMatchObject({ statusCode: 409, message: 'api.notesStaleUpdate' });
 
-    const notes = await request('/notes', editor.accessToken);
-    expect(notes.status).toBe(200);
+    const notes = await expectRequest(200, '/notes', editor);
     expect(((await notes.json()) as Array<{ id: string }>)[0]?.id).toBe(note.id);
 
-    expect(
-      (
-        await request('/notes', editor.accessToken, 'POST', {
-          groupId: 'shared-group',
-          content: 'Invalid color',
-          color: 'not-a-color',
-        })
-      ).status
-    ).toBe(400);
+    await expectRequest(400, '/notes', editor, 'POST', {
+      groupId: 'shared-group',
+      content: 'Invalid color',
+      color: 'not-a-color',
+    });
   });
 
   it('uses group access for linked albums and media', async () => {
-    await expectStatus(200, request(`/gallery/album/${linkedAlbumId}`, reader.accessToken));
-    await expectStatus(200, request(`/gallery/photo/${linkedMediaId}`, reader.accessToken));
-    await expectStatus(401, request(`/gallery/photo/${linkedMediaId}`, outsider.accessToken));
-    await expectStatus(403, request(`/gallery/album/${linkedAlbumId}`, reader.accessToken, 'PATCH', { name: 'Reader change' }));
-    await expectStatus(200, request(`/gallery/album/${linkedAlbumId}`, editor.accessToken, 'PATCH', { name: 'Editor change' }));
-    await expectStatus(403, request('/gallery/photo/trash', reader.accessToken, 'PATCH', { photoIds: [linkedMediaId] }));
-    await expectStatus(200, request('/gallery/photo/trash', editor.accessToken, 'PATCH', { photoIds: [linkedMediaId] }));
-    await expectStatus(200, request('/gallery/photo/restore', groupAdmin.accessToken, 'PATCH', { photoIds: [linkedMediaId] }));
+    await expectRequest(200, `/gallery/album/${linkedAlbumId}`, reader);
+    await expectRequest(200, `/gallery/photo/${linkedMediaId}`, reader);
+    await expectRequest(401, `/gallery/photo/${linkedMediaId}`, outsider);
+    await expectRequest(403, `/gallery/album/${linkedAlbumId}`, reader, 'PATCH', { name: 'Reader change' });
+    await expectRequest(200, `/gallery/album/${linkedAlbumId}`, editor, 'PATCH', { name: 'Editor change' });
+    await expectRequest(403, '/gallery/photo/trash', reader, 'PATCH', { photoIds: [linkedMediaId] });
+    await expectRequest(200, '/gallery/photo/trash', editor, 'PATCH', { photoIds: [linkedMediaId] });
+    await expectRequest(200, '/gallery/photo/restore', groupAdmin, 'PATCH', { photoIds: [linkedMediaId] });
   });
 
   it('rejects the entire photo selection if one group is unavailable for editing', async () => {
@@ -788,16 +648,22 @@ describe('backend permissions', () => {
     ]);
     const photoIds = photos.map(({ id }) => id);
     try {
-      await expectStatus(403, request('/gallery/photo/trash', editor.accessToken, 'PATCH', { photoIds }));
-      expect(await prisma!.media.count({ where: { id: { in: photoIds }, deletedAt: null } })).toBe(3);
-      await expectStatus(200, request('/gallery/photo/trash', owner.accessToken, 'PATCH', { photoIds }));
-      expect(await prisma!.media.count({ where: { id: { in: photoIds }, deletedAt: null } })).toBe(0);
+      await expectRequest(403, '/gallery/photo/trash', editor, 'PATCH', { photoIds });
+      expect(await prisma.media.count({ where: { id: { in: photoIds }, deletedAt: null } })).toBe(3);
+      await expectRequest(200, '/gallery/photo/trash', owner, 'PATCH', { photoIds });
+      expect(await prisma.media.count({ where: { id: { in: photoIds }, deletedAt: null } })).toBe(0);
     } finally {
-      await prisma!.media.deleteMany({ where: { id: { in: photoIds } } });
+      await prisma.media.deleteMany({ where: { id: { in: photoIds } } });
     }
   });
 
   it('supports album trash actions, recursive deletion, and restore fallback', async () => {
+    async function listAlbumIds(query = '') {
+      const response = await expectRequest(200, '/gallery/album' + query, reader);
+      const albums: { id: string }[] = await response.json();
+      return albums.map((album) => album.id);
+    }
+
     async function createAlbumWithPhoto(name: string, stemKey: string, parentId: string, capturedAt: string) {
       const album = await createAlbum(name, { parentId, capturedAt });
       const media = await createGalleryMedia(stemKey, { capturedAt, albums: { connect: { id: album.id } } });
@@ -842,22 +708,14 @@ describe('backend permissions', () => {
     const mediaIds = [moveTargetMedia.id, moveChildMedia.id, recursiveRootMedia.id, recursiveDescendantMedia.id];
 
     try {
-      expect(
-        (
-          await request(`/gallery/album/${moveTarget.id}`, reader.accessToken, 'DELETE', {
-            childAction: 'move-to-parent',
-          })
-        ).status
-      ).toBe(403);
-      expect(
-        (
-          await request(`/gallery/album/${moveTarget.id}`, editor.accessToken, 'DELETE', {
-            childAction: 'move-to-parent',
-          })
-        ).status
-      ).toBe(200);
+      await expectRequest(403, `/gallery/album/${moveTarget.id}`, reader, 'DELETE', {
+        childAction: 'move-to-parent',
+      });
+      await expectRequest(200, `/gallery/album/${moveTarget.id}`, editor, 'DELETE', {
+        childAction: 'move-to-parent',
+      });
 
-      const trashedMoveTarget = await prisma!.album.findUniqueOrThrow({
+      const trashedMoveTarget = await prisma.album.findUniqueOrThrow({
         where: { id: moveTarget.id },
         include: { media: { select: { id: true } }, subalbums: { select: { id: true } } },
       });
@@ -865,121 +723,94 @@ describe('backend permissions', () => {
       expect(trashedMoveTarget.media).toEqual([]);
       expect(trashedMoveTarget.subalbums).toEqual([]);
 
-      const activeMoveChild = await prisma!.album.findUniqueOrThrow({ where: { id: moveChild.id } });
+      const activeMoveChild = await prisma.album.findUniqueOrThrow({ where: { id: moveChild.id } });
       expect(activeMoveChild.deletedAt).toBeNull();
       expect(activeMoveChild.parentId).toBe(moveParent.id);
 
-      expect((await prisma!.media.findUniqueOrThrow({ where: { id: moveTargetMedia.id } })).deletedAt).toBeNull();
-      expect((await prisma!.media.findUniqueOrThrow({ where: { id: moveChildMedia.id } })).deletedAt).toBeNull();
+      expect((await prisma.media.findUniqueOrThrow({ where: { id: moveTargetMedia.id } })).deletedAt).toBeNull();
+      expect((await prisma.media.findUniqueOrThrow({ where: { id: moveChildMedia.id } })).deletedAt).toBeNull();
 
-      const recomputedMoveParent = await prisma!.album.findUniqueOrThrow({ where: { id: moveParent.id } });
+      const recomputedMoveParent = await prisma.album.findUniqueOrThrow({ where: { id: moveParent.id } });
       expect(recomputedMoveParent.capturedAt).toEqual(new Date('2024-05-15T00:00:00.000Z'));
 
-      expect(
-        (
-          await request(`/gallery/album/${recursiveRoot.id}`, editor.accessToken, 'DELETE', {
-            childAction: 'delete-recursively',
-          })
-        ).status
-      ).toBe(200);
-
-      const trashedRecursiveRoot = await prisma!.album.findUniqueOrThrow({
-        where: { id: recursiveRoot.id },
-        include: { media: { select: { id: true } } },
+      await expectRequest(200, `/gallery/album/${recursiveRoot.id}`, editor, 'DELETE', {
+        childAction: 'delete-recursively',
       });
-      const trashedRecursiveDescendant = await prisma!.album.findUniqueOrThrow({
-        where: { id: recursiveDescendant.id },
-        include: { media: { select: { id: true } } },
-      });
-      expect(trashedRecursiveRoot.deletedAt).toBeInstanceOf(Date);
-      expect(trashedRecursiveDescendant.deletedAt).toBeInstanceOf(Date);
-      expect(trashedRecursiveRoot.media).toEqual([]);
-      expect(trashedRecursiveDescendant.media).toEqual([]);
-      expect((await prisma!.media.findUniqueOrThrow({ where: { id: recursiveRootMedia.id } })).deletedAt).toBeNull();
-      expect(
-        (await prisma!.media.findUniqueOrThrow({ where: { id: recursiveDescendantMedia.id } })).deletedAt
-      ).toBeNull();
 
-      const trashResponse = await request('/gallery/album?trash=true', reader.accessToken);
-      expect(trashResponse.status).toBe(200);
-      const trashIds = ((await trashResponse.json()) as { id: string }[]).map((album) => album.id);
+      for (const album of [recursiveRoot, recursiveDescendant]) {
+        const trashed = await prisma.album.findUniqueOrThrow({
+          where: { id: album.id },
+          include: { media: { select: { id: true } } },
+        });
+        expect(trashed.deletedAt).toBeInstanceOf(Date);
+        expect(trashed.media).toEqual([]);
+      }
+      for (const media of [recursiveRootMedia, recursiveDescendantMedia]) {
+        expect((await prisma.media.findUniqueOrThrow({ where: { id: media.id } })).deletedAt).toBeNull();
+      }
+
+      const trashIds = await listAlbumIds('?trash=true');
       expect(trashIds).toEqual(expect.arrayContaining([moveTarget.id, recursiveRoot.id, recursiveDescendant.id]));
       expect(trashIds).not.toContain(moveParent.id);
       expect(trashIds).not.toContain(moveChild.id);
       expect(trashIds).not.toContain(recursiveGrandparent.id);
 
-      const activeResponse = await request('/gallery/album', reader.accessToken);
-      expect(activeResponse.status).toBe(200);
-      const activeIds = ((await activeResponse.json()) as { id: string }[]).map((album) => album.id);
+      const activeIds = await listAlbumIds();
       expect(activeIds).not.toContain(moveTarget.id);
       expect(activeIds).not.toContain(recursiveRoot.id);
       expect(activeIds).not.toContain(recursiveDescendant.id);
       expect(activeIds).toContain(moveChild.id);
 
-      expect((await request(`/gallery/album/${moveTarget.id}/restore`, editor.accessToken, 'PATCH')).status).toBe(200);
-      const restoredMoveTarget = await prisma!.album.findUniqueOrThrow({ where: { id: moveTarget.id } });
-      expect(restoredMoveTarget.deletedAt).toBeNull();
-      expect(restoredMoveTarget.parentId).toBe(moveParent.id);
+      for (const [album, parent] of [
+        [moveTarget, moveParent],
+        [recursiveDescendant, recursiveGrandparent],
+        [recursiveRoot, recursiveGrandparent],
+      ]) {
+        await expectRequest(200, `/gallery/album/${album.id}/restore`, editor, 'PATCH');
+        expect(await prisma.album.findUniqueOrThrow({ where: { id: album.id } })).toMatchObject({
+          deletedAt: null,
+          parentId: parent.id,
+        });
+      }
 
-      expect(
-        (await request(`/gallery/album/${recursiveDescendant.id}/restore`, editor.accessToken, 'PATCH')).status
-      ).toBe(200);
-      const restoredRecursiveDescendant = await prisma!.album.findUniqueOrThrow({
-        where: { id: recursiveDescendant.id },
-      });
-      expect(restoredRecursiveDescendant.deletedAt).toBeNull();
-      expect(restoredRecursiveDescendant.parentId).toBe(recursiveGrandparent.id);
-
-      expect((await request(`/gallery/album/${recursiveRoot.id}/restore`, editor.accessToken, 'PATCH')).status).toBe(
-        200
-      );
-      const restoredRecursiveRoot = await prisma!.album.findUniqueOrThrow({ where: { id: recursiveRoot.id } });
-      expect(restoredRecursiveRoot.deletedAt).toBeNull();
-      expect(restoredRecursiveRoot.parentId).toBe(recursiveGrandparent.id);
-
-      const finalTrashResponse = await request('/gallery/album?trash=true', reader.accessToken);
-      expect(finalTrashResponse.status).toBe(200);
-      const finalTrashIds = ((await finalTrashResponse.json()) as { id: string }[]).map((album) => album.id);
-      expect(finalTrashIds).not.toContain(moveTarget.id);
-      expect(finalTrashIds).not.toContain(recursiveRoot.id);
-      expect(finalTrashIds).not.toContain(recursiveDescendant.id);
-
-      const finalActiveResponse = await request('/gallery/album', reader.accessToken);
-      expect(finalActiveResponse.status).toBe(200);
-      const finalActiveIds = ((await finalActiveResponse.json()) as { id: string }[]).map((album) => album.id);
-      expect(finalActiveIds).toContain(moveTarget.id);
-      expect(finalActiveIds).toContain(recursiveRoot.id);
-      expect(finalActiveIds).toContain(recursiveDescendant.id);
+      const finalTrashIds = await listAlbumIds('?trash=true');
+      const finalActiveIds = await listAlbumIds();
+      for (const { id } of [moveTarget, recursiveRoot, recursiveDescendant]) {
+        expect(finalTrashIds).not.toContain(id);
+        expect(finalActiveIds).toContain(id);
+      }
     } finally {
-      await prisma!.album.updateMany({
-        where: { id: { in: albumIds } },
-        data: { parentId: null },
-      });
-      await prisma!.album.deleteMany({ where: { id: { in: albumIds } } });
-      await prisma!.media.deleteMany({ where: { id: { in: mediaIds } } });
+      await removeAlbums(albumIds);
+      await prisma.media.deleteMany({ where: { id: { in: mediaIds } } });
     }
   });
 
   it('stores gallery uploads in the selected group reserved date path', async () => {
-    const denied = await uploadGalleryFile(reader.accessToken, 'reader.jpg', 'reader data', {
-      groupId: 'shared-group',
-      capturedAt: '2024-05-06T12:00:00.000Z',
-    });
-    expect(denied.status).toBe(403);
+    await expectStatus(
+      403,
+      uploadGalleryFile(reader, 'reader.jpg', 'reader data', {
+        groupId: 'shared-group',
+        capturedAt: '2024-05-06T12:00:00.000Z',
+      })
+    );
 
-    const uploaded = await uploadGalleryFile(editor.accessToken, 'holiday.cr2', 'group upload data', {
-      groupId: 'shared-group',
-      capturedAt: '2024-05-06T12:00:00.000Z',
-    });
-    expect(uploaded.status).toBe(201);
+    const uploaded = await expectStatus(
+      201,
+      uploadGalleryFile(editor, 'holiday.cr2', 'group upload data', {
+        groupId: 'shared-group',
+        capturedAt: '2024-05-06T12:00:00.000Z',
+      })
+    );
     const result = (await uploaded.json()) as { id: string; groupId: string };
-    const sidecar = await uploadGalleryFile(editor.accessToken, 'holiday.cr2.xmp', 'group sidecar data', {
-      groupId: 'shared-group',
-    });
-    expect(sidecar.status).toBe(201);
+    const sidecar = await expectStatus(
+      201,
+      uploadGalleryFile(editor, 'holiday.cr2.xmp', 'group sidecar data', {
+        groupId: 'shared-group',
+      })
+    );
     expect(((await sidecar.json()) as { id: string }).id).toBe(result.id);
 
-    const media = await prisma!.media.findUniqueOrThrow({ where: { id: result.id }, include: { files: true } });
+    const media = await prisma.media.findUniqueOrThrow({ where: { id: result.id }, include: { files: true } });
     expect(result.groupId).toBe('shared-group');
     expect(media.groupId).toBe('shared-group');
     expect(media.path).toBe('shared-group/_media/2024/05/holiday.cr2');
@@ -988,7 +819,7 @@ describe('backend permissions', () => {
       'shared-group/_media/2024/05/holiday.cr2.xmp',
     ]);
     expect(
-      await readFile(join(tempDir!, 'storage', 'shared-group', '_media', '2024', '05', 'holiday.cr2'), 'utf8')
+      await readFile(join(tempDir, 'storage', 'shared-group', '_media', '2024', '05', 'holiday.cr2'), 'utf8')
     ).toBe('group upload data');
 
     const derivativeImage = await sharp({
@@ -996,43 +827,44 @@ describe('backend permissions', () => {
     })
       .jpeg()
       .toBuffer();
-    const derivativeUpload = await uploadGalleryFile(editor.accessToken, 'derivative-layout.jpg', derivativeImage, {
-      groupId: 'shared-group',
-      capturedAt: '2024-05-07T12:00:00.000Z',
-    });
-    expect(derivativeUpload.status).toBe(201);
-    const derivativeMedia = await prisma!.media.findUniqueOrThrow({
+    const derivativeUpload = await expectStatus(
+      201,
+      uploadGalleryFile(editor, 'derivative-layout.jpg', derivativeImage, {
+        groupId: 'shared-group',
+        capturedAt: '2024-05-07T12:00:00.000Z',
+      })
+    );
+    const derivativeMedia = await prisma.media.findUniqueOrThrow({
       where: { id: ((await derivativeUpload.json()) as { id: string }).id },
       select: { hash: true, thumbnailPath: true },
     });
     const derivativeName = `${derivativeMedia.hash.slice(0, 16)}.jpg`;
     expect(derivativeMedia.thumbnailPath).toBe(`thumbnails/shared-group/2024/05/${derivativeName}`);
     expect(
-      (await lstat(join(tempDir!, 'appdata', 'thumbnails', 'shared-group', '2024', '05', derivativeName))).isFile()
+      (await lstat(join(tempDir, 'appdata', 'thumbnails', 'shared-group', '2024', '05', derivativeName))).isFile()
     ).toBe(true);
     expect(
-      (await lstat(join(tempDir!, 'appdata', 'previews', 'shared-group', '2024', '05', derivativeName))).isFile()
+      (await lstat(join(tempDir, 'appdata', 'previews', 'shared-group', '2024', '05', derivativeName))).isFile()
     ).toBe(true);
 
-    const info = await request(`/gallery/photo/${result.id}/info`, reader.accessToken);
-    expect(info.status).toBe(200);
+    const info = await expectRequest(200, `/gallery/photo/${result.id}/info`, reader);
     const infoBody = (await info.json()) as { groupId: string; groupName: string; files: { path: string }[] };
     expect(infoBody).toMatchObject({ groupId: 'shared-group', groupName: 'Shared' });
     expect(infoBody.files[0]?.path).toBe(media.path);
-    expect(infoBody.files[0]?.path).not.toContain(tempDir!);
+    expect(infoBody.files[0]?.path).not.toContain(tempDir);
   });
 
   it('defaults uploads to the personal group and scopes exact deduplication by group', async () => {
-    const personalGroup = await prisma!.group.findFirstOrThrow({
+    const personalGroup = await prisma.group.findFirstOrThrow({
       where: { ownerId: owner.user.id, personal: true },
       select: { id: true },
     });
     const content = 'same content in two groups';
-    const shared = await uploadGalleryFile(owner.accessToken, 'shared-copy.bin', content, {
+    const shared = await uploadGalleryFile(owner, 'shared-copy.bin', content, {
       groupId: 'shared-group',
       capturedAt: '2024-06-01T00:00:00.000Z',
     });
-    const personal = await uploadGalleryFile(owner.accessToken, 'personal-copy.bin', content, {
+    const personal = await uploadGalleryFile(owner, 'personal-copy.bin', content, {
       capturedAt: '2024-06-01T00:00:00.000Z',
     });
 
@@ -1044,43 +876,40 @@ describe('backend permissions', () => {
     expect(personalResult.groupId).toBe(personalGroup.id);
     expect(sharedResult.id).not.toBe(personalResult.id);
     expect(
-      await prisma!.mediaFile.count({
+      await prisma.mediaFile.count({
         where: { hash: createHash('sha256').update(content).digest('hex') },
       })
     ).toBe(2);
   });
 
   it('keeps albums and their media in one group', async () => {
-    const personalPhoto = await prisma!.media.findFirstOrThrow({
+    const personalPhoto = await prisma.media.findFirstOrThrow({
       where: { ownerId: owner.user.id, group: { personal: true } },
       select: { id: true },
     });
 
-    const denied = await request('/gallery/album', reader.accessToken, 'POST', {
+    await expectRequest(403, '/gallery/album', reader, 'POST', {
       name: 'Reader album',
       groupId: 'shared-group',
     });
-    expect(denied.status).toBe(403);
 
-    const created = await request('/gallery/album', editor.accessToken, 'POST', {
+    const created = await expectRequest(201, '/gallery/album', editor, 'POST', {
       name: 'Editor album',
       groupId: 'shared-group',
       photoIds: [linkedMediaId],
     });
-    expect(created.status).toBe(201);
     const album = (await created.json()) as { groupId: string; groupName: string };
     expect(album).toMatchObject({ groupId: 'shared-group', groupName: 'Shared' });
 
-    const mismatched = await request('/gallery/album', owner.accessToken, 'POST', {
+    await expectRequest(400, '/gallery/album', owner, 'POST', {
       name: 'Mixed album',
       groupId: 'shared-group',
       photoIds: [personalPhoto.id],
     });
-    expect(mismatched.status).toBe(400);
   });
 
   it('supports same-group album parent moves and rejects unsafe moves', async () => {
-    const crossGroup = await prisma!.group.create({
+    const crossGroup = await prisma.group.create({
       data: {
         id: 'spa91-cross-group',
         name: 'SPA-91 Cross',
@@ -1104,8 +933,8 @@ describe('backend permissions', () => {
     });
     const albumIds = [firstParent.id, secondParent.id, targetAlbum.id, descendant.id, crossGroupParent.id];
     const moveAlbum = (parentId: string, account = editor) =>
-      request(`/gallery/album/${targetAlbum.id}`, account.accessToken, 'PATCH', { parentId });
-    const getTarget = () => prisma!.album.findUniqueOrThrow({ where: { id: targetAlbum.id } });
+      request(`/gallery/album/${targetAlbum.id}`, account, 'PATCH', { parentId });
+    const getTarget = () => prisma.album.findUniqueOrThrow({ where: { id: targetAlbum.id } });
 
     try {
       await expectStatus(403, moveAlbum(firstParent.id, reader));
@@ -1119,19 +948,16 @@ describe('backend permissions', () => {
       await expectStatus(200, moveAlbum(secondParent.id));
       expect((await getTarget()).parentId).toBe(secondParent.id);
 
-      await expectStatus(
-        200,
-        request(`/gallery/album/${targetAlbum.id}`, editor.accessToken, 'DELETE', { childAction: 'move-to-parent' })
-      );
+      await expectRequest(200, `/gallery/album/${targetAlbum.id}`, editor, 'DELETE', { childAction: 'move-to-parent' });
 
-      const trashedTarget = await prisma!.album.findUniqueOrThrow({
+      const trashedTarget = await prisma.album.findUniqueOrThrow({
         where: { id: targetAlbum.id },
         include: { media: { select: { id: true } } },
       });
-      const movedDescendant = await prisma!.album.findUniqueOrThrow({
+      const movedDescendant = await prisma.album.findUniqueOrThrow({
         where: { id: descendant.id },
       });
-      const originalMedia = await prisma!.media.findUniqueOrThrow({
+      const originalMedia = await prisma.media.findUniqueOrThrow({
         where: { id: preservedMedia.id },
       });
       expect(trashedTarget.deletedAt).toBeInstanceOf(Date);
@@ -1140,18 +966,14 @@ describe('backend permissions', () => {
       expect(movedDescendant.parentId).toBe(secondParent.id);
       expect(originalMedia.deletedAt).toBeNull();
     } finally {
-      await prisma!.album.updateMany({
-        where: { id: { in: albumIds } },
-        data: { parentId: null },
-      });
-      await prisma!.album.deleteMany({ where: { id: { in: albumIds } } });
-      await prisma!.media.deleteMany({ where: { id: preservedMedia.id } });
-      await prisma!.group.delete({ where: { id: crossGroup.id } });
+      await removeAlbums(albumIds);
+      await prisma.media.deleteMany({ where: { id: preservedMedia.id } });
+      await prisma.group.delete({ where: { id: crossGroup.id } });
     }
   });
 
   it('permanently removes only trashed albums in admin-accessible groups', async () => {
-    const group = await prisma!.group.create({
+    const group = await prisma.group.create({
       data: {
         id: 'spa91-purge-group',
         name: 'SPA-91 Purge',
@@ -1174,46 +996,43 @@ describe('backend permissions', () => {
     });
 
     try {
-      const editorResponse = await request('/gallery/album/trash', editor.accessToken, 'DELETE', {
+      const editorResponse = await expectRequest(200, '/gallery/album/trash', editor, 'DELETE', {
         groupIds: [group.id],
       });
-      expect(editorResponse.status).toBe(200);
       expect(await editorResponse.json()).toMatchObject({ count: 0, albumIds: [] });
 
-      const removed = await request('/gallery/album/trash', owner.accessToken, 'DELETE', {
+      const removed = await expectRequest(200, '/gallery/album/trash', owner, 'DELETE', {
         groupIds: [group.id],
       });
-      expect(removed.status).toBe(200);
       expect(await removed.json()).toMatchObject({
         action: 'delete-permanently',
         count: 2,
       });
-      expect(
-        (await prisma!.album.findMany({ where: { id: { in: [trashedParent.id, trashedChild.id] } } })).length
-      ).toBe(0);
-      expect(await prisma!.album.findUnique({ where: { id: activeAlbum.id } })).not.toBeNull();
-      expect(await prisma!.media.findUnique({ where: { id: preservedMedia.id } })).not.toBeNull();
+      expect((await prisma.album.findMany({ where: { id: { in: [trashedParent.id, trashedChild.id] } } })).length).toBe(
+        0
+      );
+      expect(await prisma.album.findUnique({ where: { id: activeAlbum.id } })).not.toBeNull();
+      expect(await prisma.media.findUnique({ where: { id: preservedMedia.id } })).not.toBeNull();
 
-      const repeated = await request('/gallery/album/trash', owner.accessToken, 'DELETE', {
+      const repeated = await expectRequest(200, '/gallery/album/trash', owner, 'DELETE', {
         groupIds: [group.id],
       });
-      expect(repeated.status).toBe(200);
       expect(await repeated.json()).toMatchObject({ count: 0, albumIds: [] });
     } finally {
-      await prisma!.album.deleteMany({ where: { groupId: group.id } });
-      await prisma!.media.deleteMany({ where: { id: preservedMedia.id } });
-      await prisma!.group.delete({ where: { id: group.id } });
+      await prisma.album.deleteMany({ where: { groupId: group.id } });
+      await prisma.media.deleteMany({ where: { id: preservedMedia.id } });
+      await prisma.group.delete({ where: { id: group.id } });
     }
   });
 
   it('removes only requested album membership and refreshes album metadata', async () => {
-    const personalGroup = await prisma!.group.findFirstOrThrow({
+    const personalGroup = await prisma.group.findFirstOrThrow({
       where: { ownerId: owner.user.id, personal: true },
       select: { id: true },
     });
     const newestDate = new Date('2025-05-10T12:00:00.000Z');
     const olderDate = new Date('2024-02-10T12:00:00.000Z');
-    const removedPhoto = await prisma!.media.create({
+    const removedPhoto = await prisma.media.create({
       data: {
         url: '',
         path: 'shared-group/spa89-newest.jpg',
@@ -1264,65 +1083,51 @@ describe('backend permissions', () => {
     });
 
     try {
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}/photos`, reader.accessToken, 'DELETE', {
-            photoIds: [removedPhoto.id],
-          })
-        ).status
-      ).toBe(403);
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}/photos`, outsider.accessToken, 'DELETE', {
-            photoIds: [removedPhoto.id],
-          })
-        ).status
-      ).toBe(403);
-      expect(
-        (
-          await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
-            photoIds: [personalPhoto.id],
-          })
-        ).status
-      ).toBe(400);
+      await expectRequest(403, `/gallery/album/${targetAlbum.id}/photos`, reader, 'DELETE', {
+        photoIds: [removedPhoto.id],
+      });
+      await expectRequest(403, `/gallery/album/${targetAlbum.id}/photos`, outsider, 'DELETE', {
+        photoIds: [removedPhoto.id],
+      });
+      await expectRequest(400, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
+        photoIds: [personalPhoto.id],
+      });
 
-      const missing = await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
+      await expectRequest(400, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
         photoIds: [removedPhoto.id, 'missing-photo'],
       });
-      expect(missing.status).toBe(400);
       expect(
         (
-          await prisma!.album.findUniqueOrThrow({
+          await prisma.album.findUniqueOrThrow({
             where: { id: targetAlbum.id },
             select: { media: { select: { id: true } } },
           })
         ).media
       ).toHaveLength(2);
 
-      const flattenedResponse = await request(
+      const flattenedResponse = await expectRequest(
+        200,
         `/gallery?parentAlbumId=${parentAlbum.id}&viewMode=photos-only`,
-        reader.accessToken
+        reader
       );
-      expect(flattenedResponse.status).toBe(200);
       const flattened = (await flattenedResponse.json()) as {
         items: { id: string; parentAlbumId?: string | null }[];
       };
       expect(flattened.items.find(({ id }) => id === removedPhoto.id)?.parentAlbumId).toBeUndefined();
 
-      const directResponse = await request(
+      const directResponse = await expectRequest(
+        200,
         `/gallery?parentAlbumId=${targetAlbum.id}&viewMode=photos-only`,
-        reader.accessToken
+        reader
       );
-      expect(directResponse.status).toBe(200);
       const direct = (await directResponse.json()) as {
         items: { id: string; parentAlbumId?: string | null }[];
       };
       expect(direct.items.find(({ id }) => id === removedPhoto.id)?.parentAlbumId).toBe(targetAlbum.id);
 
-      const removed = await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
+      const removed = await expectRequest(200, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
         photoIds: [removedPhoto.id, removedPhoto.id],
       });
-      expect(removed.status).toBe(200);
       const removedBody = (await removed.json()) as { updatedAt: string; photoIds: string[]; photoCount: number };
       expect(removedBody).toMatchObject({
         id: targetAlbum.id,
@@ -1330,26 +1135,25 @@ describe('backend permissions', () => {
         photoCount: 1,
       });
 
-      const repeated = await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
+      const repeated = await expectRequest(200, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
         photoIds: [removedPhoto.id],
       });
-      expect(repeated.status).toBe(200);
       expect(await repeated.json()).toMatchObject({
         updatedAt: removedBody.updatedAt,
         photoIds: [retainedPhoto.id],
         photoCount: 1,
       });
 
-      const updatedTarget = await prisma!.album.findUniqueOrThrow({
+      const updatedTarget = await prisma.album.findUniqueOrThrow({
         where: { id: targetAlbum.id },
         include: { media: { select: { id: true } } },
       });
-      const updatedParent = await prisma!.album.findUniqueOrThrow({ where: { id: parentAlbum.id } });
-      const preservedOtherAlbum = await prisma!.album.findUniqueOrThrow({
+      const updatedParent = await prisma.album.findUniqueOrThrow({ where: { id: parentAlbum.id } });
+      const preservedOtherAlbum = await prisma.album.findUniqueOrThrow({
         where: { id: otherAlbum.id },
         include: { media: { select: { id: true } } },
       });
-      const preservedPhoto = await prisma!.media.findUniqueOrThrow({
+      const preservedPhoto = await prisma.media.findUniqueOrThrow({
         where: { id: removedPhoto.id },
         include: { files: { select: { id: true } } },
       });
@@ -1361,11 +1165,11 @@ describe('backend permissions', () => {
       expect(preservedPhoto.deletedAt).toBeNull();
       expect(preservedPhoto.files.map(({ id }) => id).sort()).toEqual(removedPhoto.files.map(({ id }) => id).sort());
 
-      const galleryResponse = await request(
+      const galleryResponse = await expectRequest(
+        200,
         `/gallery?parentAlbumId=${parentAlbum.id}&viewMode=albums-only`,
-        reader.accessToken
+        reader
       );
-      expect(galleryResponse.status).toBe(200);
       const gallery = (await galleryResponse.json()) as {
         items: { id: string; thumbnailPath?: string; photoCount?: number }[];
       };
@@ -1374,30 +1178,29 @@ describe('backend permissions', () => {
         thumbnailPath: `/api/gallery/photo/${retainedPhoto.id}/thumbnail`,
       });
 
-      const emptied = await request(`/gallery/album/${targetAlbum.id}/photos`, editor.accessToken, 'DELETE', {
+      const emptied = await expectRequest(200, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
         photoIds: [retainedPhoto.id],
       });
-      expect(emptied.status).toBe(200);
       expect(await emptied.json()).toMatchObject({
         photoIds: [],
         photoCount: 0,
         capturedAt: null,
       });
-      const emptyParent = await prisma!.album.findUniqueOrThrow({ where: { id: parentAlbum.id } });
+      const emptyParent = await prisma.album.findUniqueOrThrow({ where: { id: parentAlbum.id } });
       expect(emptyParent.capturedAt).toBeNull();
     } finally {
-      await prisma!.album.deleteMany({ where: { id: { in: [targetAlbum.id, otherAlbum.id] } } });
-      await prisma!.album.deleteMany({ where: { id: parentAlbum.id } });
-      await prisma!.media.deleteMany({
+      await prisma.album.deleteMany({ where: { id: { in: [targetAlbum.id, otherAlbum.id] } } });
+      await prisma.album.deleteMany({ where: { id: parentAlbum.id } });
+      await prisma.media.deleteMany({
         where: { id: { in: [removedPhoto.id, retainedPhoto.id, personalPhoto.id] } },
       });
     }
   });
 
   it('scans only known group roots and reports reserved or unknown roots', async () => {
-    const groupRoot = join(tempDir!, 'storage', 'shared-group', 'collection', 'nested');
-    const backupRoot = join(tempDir!, 'storage', '_backups', 'source', 'photos');
-    const unknownRoot = join(tempDir!, 'storage', 'unknown-root');
+    const groupRoot = join(tempDir, 'storage', 'shared-group', 'collection', 'nested');
+    const backupRoot = join(tempDir, 'storage', '_backups', 'source', 'photos');
+    const unknownRoot = join(tempDir, 'storage', 'unknown-root');
     await Promise.all([
       mkdir(groupRoot, { recursive: true }),
       mkdir(backupRoot, { recursive: true }),
@@ -1411,12 +1214,9 @@ describe('backend permissions', () => {
       writeFile(join(unknownRoot, 'unknown.bin'), 'unknown data'),
     ]);
 
-    expect((await request('/gallery/scan', editor.accessToken, 'POST')).status).toBe(403);
-    expect((await request('/gallery/scan/status', editor.accessToken)).status).toBe(403);
-    const started = await request('/gallery/scan', serverOwner.accessToken, 'POST');
-    expect(started.status).toBe(201);
-    expect(((await started.json()) as { status: string }).status).toBe('running');
-    const report = await waitForGalleryScan(serverOwner.accessToken);
+    await expectRequest(403, '/gallery/scan', editor, 'POST');
+    await expectRequest(403, '/gallery/scan/status', editor);
+    const report = await scanGallery();
     expect(report.status).toBe('completed');
     expect(report.reservedRoots).toEqual(expect.arrayContaining(['_backups']));
     expect(report.unknownRoots).toContain('unknown-root');
@@ -1429,7 +1229,7 @@ describe('backend permissions', () => {
     expect(report.sidecarFiles).toBeGreaterThan(0);
     expect(report.imageFiles + report.sidecarFiles + report.otherFiles).toBe(report.filesSeen);
 
-    const indexed = await prisma!.mediaFile.findFirstOrThrow({
+    const indexed = await prisma.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/collection/nested/scan-photo.bin' },
       include: { media: true },
     });
@@ -1437,49 +1237,45 @@ describe('backend permissions', () => {
     expect(indexed.media.groupId).toBe('shared-group');
     expect(indexed.media.stemKey).toBe('collection/nested/scan-photo');
     expect(
-      await prisma!.mediaFile.findFirst({
+      await prisma.mediaFile.findFirst({
         where: { path: { startsWith: '_backups' } },
       })
     ).toBeNull();
 
-    await prisma!.album.update({
+    await prisma.album.update({
       where: { id: linkedAlbumId },
       data: { media: { connect: { id: scannedMediaId } } },
     });
-    const movedPath = join(tempDir!, 'storage', 'shared-group', 'collection', 'scan-photo.bin');
+    const movedPath = join(tempDir, 'storage', 'shared-group', 'collection', 'scan-photo.bin');
     await rename(join(groupRoot, 'scan-photo.bin'), movedPath);
 
-    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
-    const movedReport = await waitForGalleryScan(serverOwner.accessToken);
+    const movedReport = await scanGallery();
     expect(movedReport.movedFiles).toBeGreaterThan(0);
-    const moved = await prisma!.mediaFile.findFirstOrThrow({
+    const moved = await prisma.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/collection/scan-photo.bin' },
     });
     expect(moved.mediaId).toBe(scannedMediaId);
-    const preservedAlbum = await prisma!.album.findUniqueOrThrow({
+    const preservedAlbum = await prisma.album.findUniqueOrThrow({
       where: { id: linkedAlbumId },
       include: { media: { where: { id: scannedMediaId }, select: { id: true } } },
     });
     expect(preservedAlbum.media).toEqual([{ id: scannedMediaId }]);
 
-    await prisma!.mediaFile.deleteMany({ where: { mediaId: scannedMediaId } });
-    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
-    const rebuiltReport = await waitForGalleryScan(serverOwner.accessToken);
+    await prisma.mediaFile.deleteMany({ where: { mediaId: scannedMediaId } });
+    const rebuiltReport = await scanGallery();
     expect(rebuiltReport.movedFiles).toBeGreaterThan(0);
-    const rebuilt = await prisma!.mediaFile.findFirstOrThrow({
+    const rebuilt = await prisma.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/collection/scan-photo.bin' },
     });
     expect(rebuilt.mediaId).toBe(scannedMediaId);
 
-    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
-    const incrementalReport = await waitForGalleryScan(serverOwner.accessToken);
+    const incrementalReport = await scanGallery();
     expect(incrementalReport.skippedFiles).toBeGreaterThan(0);
 
     await writeFile(movedPath, 'changed scanned group data with a different size');
-    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
-    const changedReport = await waitForGalleryScan(serverOwner.accessToken);
+    const changedReport = await scanGallery();
     expect(changedReport.indexedFiles).toBeGreaterThan(0);
-    const changed = await prisma!.mediaFile.findFirstOrThrow({
+    const changed = await prisma.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/collection/scan-photo.bin' },
     });
     expect(changed.mediaId).toBe(scannedMediaId);
@@ -1488,15 +1284,14 @@ describe('backend permissions', () => {
     );
 
     await rm(movedPath, { force: true });
-    expect((await request('/gallery/scan', serverOwner.accessToken, 'POST')).status).toBe(201);
-    await waitForGalleryScan(serverOwner.accessToken);
-    const unavailable = await prisma!.mediaFile.findFirstOrThrow({ where: { id: changed.id } });
+    await scanGallery();
+    const unavailable = await prisma.mediaFile.findFirstOrThrow({ where: { id: changed.id } });
     expect(unavailable.available).toBe(false);
-    expect(await prisma!.media.findUnique({ where: { id: scannedMediaId } })).not.toBeNull();
+    expect(await prisma.media.findUnique({ where: { id: scannedMediaId } })).not.toBeNull();
   }, 120_000);
 
   it('supports index, organization, reset, and reset-and-organize scans safely', async () => {
-    const spa84StorageRoot = join(tempDir!, 'storage', 'shared-group');
+    const spa84StorageRoot = join(tempDir, 'storage', 'shared-group');
     const indexSource = join(spa84StorageRoot, 'spa84-index');
     const collisionOneSource = join(spa84StorageRoot, 'spa84-collision-a');
     const collisionTwoSource = join(spa84StorageRoot, 'spa84-collision-b');
@@ -1520,10 +1315,7 @@ describe('backend permissions', () => {
       writeFile(join(partialSource, 'spa84-partial.bin'), 'spa84 partial physical move'),
     ]);
 
-    const indexStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST');
-    expect(indexStarted.status).toBe(201);
-    expect(((await indexStarted.json()) as { status: string }).status).toBe('running');
-    const indexReport = await waitForGalleryScan(serverOwner.accessToken);
+    const indexReport = await scanGallery();
     expect(indexReport.status).toBe('completed');
     expect(indexReport.mode).toBe('index');
     expect(indexReport.reset).toBe(false);
@@ -1535,14 +1327,14 @@ describe('backend permissions', () => {
     expect(await readFile(join(collisionOneSource, 'spa84-collision.bin'), 'utf8')).toBe('spa84 collision one');
     expect(await readFile(join(failureSource, 'spa84-failure.jpg'), 'utf8')).toBe('spa84 failure main');
 
-    const sidecarMain = await prisma!.mediaFile.findFirstOrThrow({
+    const sidecarMain = await prisma.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/spa84-index/spa84-sidecar.jpg' },
       include: { media: { include: { files: true } } },
     });
     const sidecarMediaId = sidecarMain.media.id;
     const sidecarFileIds = sidecarMain.media.files.map((file) => file.id).sort();
 
-    const collisionFiles = await prisma!.mediaFile.findMany({
+    const collisionFiles = await prisma.mediaFile.findMany({
       where: {
         originalName: 'spa84-collision.bin',
         media: { groupId: 'shared-group' },
@@ -1561,7 +1353,7 @@ describe('backend permissions', () => {
       fileId: file.id,
     }));
 
-    const failureMain = await prisma!.mediaFile.findFirstOrThrow({
+    const failureMain = await prisma.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/spa84-failure/spa84-failure.jpg' },
       include: { media: { include: { files: true } } },
     });
@@ -1571,12 +1363,12 @@ describe('backend permissions', () => {
     const failureSidecarFileId = failureSidecar!.id;
     const failureFileIds = failureMain.media.files.map((file) => file.id).sort();
 
-    await prisma!.mediaFile.update({
+    await prisma.mediaFile.update({
       where: { id: failureSidecarFileId },
       data: { originalName: '../broken.xmp' },
     });
 
-    const partialMain = await prisma!.mediaFile.findFirstOrThrow({
+    const partialMain = await prisma.mediaFile.findFirstOrThrow({
       where: { path: 'shared-group/spa84-partial/spa84-partial.bin' },
       include: { media: true },
     });
@@ -1585,14 +1377,14 @@ describe('backend permissions', () => {
 
     const spa84CapturedAt = new Date('2023-04-15T12:00:00.000Z');
     await Promise.all([
-      prisma!.media.update({ where: { id: sidecarMediaId }, data: { capturedAt: spa84CapturedAt } }),
-      prisma!.media.updateMany({
+      prisma.media.update({ where: { id: sidecarMediaId }, data: { capturedAt: spa84CapturedAt } }),
+      prisma.media.updateMany({
         where: { id: { in: collisionItems.map((item) => item.mediaId) } },
         data: { capturedAt: spa84CapturedAt },
       }),
-      prisma!.media.update({ where: { id: failureMediaId }, data: { capturedAt: spa84CapturedAt } }),
-      prisma!.media.update({ where: { id: partialMediaId }, data: { capturedAt: spa84CapturedAt } }),
-      prisma!.album.update({
+      prisma.media.update({ where: { id: failureMediaId }, data: { capturedAt: spa84CapturedAt } }),
+      prisma.media.update({ where: { id: partialMediaId }, data: { capturedAt: spa84CapturedAt } }),
+      prisma.album.update({
         where: { id: linkedAlbumId },
         data: { media: { connect: { id: sidecarMediaId } } },
       }),
@@ -1603,12 +1395,9 @@ describe('backend permissions', () => {
     await mkdir(dirname(partialTarget), { recursive: true });
     await rename(join(partialSource, 'spa84-partial.bin'), partialTarget);
 
-    const organizedStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST', {
+    const organizedReport = await scanGallery({
       mode: 'index-and-organize',
     });
-    expect(organizedStarted.status).toBe(201);
-    expect(((await organizedStarted.json()) as { status: string }).status).toBe('running');
-    const organizedReport = await waitForGalleryScan(serverOwner.accessToken);
     expect(organizedReport.status).toBe('completed');
     expect(organizedReport.mode).toBe('index-and-organize');
     expect(organizedReport.reset).toBe(false);
@@ -1619,8 +1408,8 @@ describe('backend permissions', () => {
     expect(organizedReport.failedItems).toBeGreaterThan(0);
     expect(organizedReport.failedFiles).toBeGreaterThan(0);
 
-    const storedAbsolute = (storedPath: string) => join(tempDir!, 'storage', ...storedPath.split('/'));
-    const organizedSidecar = await prisma!.media.findUniqueOrThrow({
+    const storedAbsolute = (storedPath: string) => join(tempDir, 'storage', ...storedPath.split('/'));
+    const organizedSidecar = await prisma.media.findUniqueOrThrow({
       where: { id: sidecarMediaId },
       include: { files: true },
     });
@@ -1637,7 +1426,7 @@ describe('backend permissions', () => {
       expect((await lstat(storedAbsolute(file.path))).isFile()).toBe(true);
     }
 
-    const albumWithSidecar = await prisma!.album.findUniqueOrThrow({
+    const albumWithSidecar = await prisma.album.findUniqueOrThrow({
       where: { id: linkedAlbumId },
       include: { media: { where: { id: sidecarMediaId }, select: { id: true } } },
     });
@@ -1645,7 +1434,7 @@ describe('backend permissions', () => {
 
     const organizedCollisions = await Promise.all(
       collisionItems.map((item) =>
-        prisma!.media.findUniqueOrThrow({ where: { id: item.mediaId }, include: { files: true } })
+        prisma.media.findUniqueOrThrow({ where: { id: item.mediaId }, include: { files: true } })
       )
     );
     const collisionPaths = organizedCollisions.map((media) => media.path);
@@ -1667,7 +1456,7 @@ describe('backend permissions', () => {
       expect((await lstat(storedAbsolute(media.path))).isFile()).toBe(true);
     }
 
-    const failedItem = await prisma!.media.findUniqueOrThrow({
+    const failedItem = await prisma.media.findUniqueOrThrow({
       where: { id: failureMediaId },
       include: { files: true },
     });
@@ -1680,7 +1469,7 @@ describe('backend permissions', () => {
     expect((await lstat(join(failureSource, 'spa84-failure.jpg'))).isFile()).toBe(true);
     expect((await lstat(join(failureSource, 'spa84-failure.jpg.xmp'))).isFile()).toBe(true);
 
-    const reconciledPartial = await prisma!.media.findUniqueOrThrow({
+    const reconciledPartial = await prisma.media.findUniqueOrThrow({
       where: { id: partialMediaId },
       include: { files: true },
     });
@@ -1690,16 +1479,13 @@ describe('backend permissions', () => {
     expect(reconciledPartial.files[0].path).toBe(partialTargetStored);
     expect((await lstat(partialTarget)).isFile()).toBe(true);
 
-    await prisma!.mediaFile.update({
+    await prisma.mediaFile.update({
       where: { id: failureSidecarFileId },
       data: { originalName: 'spa84-failure.jpg.xmp' },
     });
-    const retryStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST', {
+    const retryReport = await scanGallery({
       mode: 'index-and-organize',
     });
-    expect(retryStarted.status).toBe(201);
-    expect(((await retryStarted.json()) as { status: string }).status).toBe('running');
-    const retryReport = await waitForGalleryScan(serverOwner.accessToken);
     expect(retryReport.status).toBe('completed');
     expect(retryReport.mode).toBe('index-and-organize');
     expect(retryReport.reset).toBe(false);
@@ -1707,7 +1493,7 @@ describe('backend permissions', () => {
     expect(retryReport.failedFiles).toBe(0);
     expect(retryReport.movedItems).toBeGreaterThan(0);
 
-    const repairedFailure = await prisma!.media.findUniqueOrThrow({
+    const repairedFailure = await prisma.media.findUniqueOrThrow({
       where: { id: failureMediaId },
       include: { files: true },
     });
@@ -1733,12 +1519,10 @@ describe('backend permissions', () => {
       writeFile(join(resetSource, 'spa84-reset.jpg.xmp'), 'spa84 reset metadata'),
     ]);
 
-    const resetIndexStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST', {
+    const resetIndexReport = await scanGallery({
       mode: 'index',
       reset: true,
     });
-    expect(resetIndexStarted.status).toBe(201);
-    const resetIndexReport = await waitForGalleryScan(serverOwner.accessToken);
     expect(resetIndexReport).toMatchObject({
       status: 'completed',
       mode: 'index',
@@ -1746,21 +1530,19 @@ describe('backend permissions', () => {
       movedItems: 0,
     });
     expect(resetIndexReport.indexedFiles).toBeGreaterThan(0);
-    expect(await prisma!.album.count()).toBe(0);
+    expect(await prisma.album.count()).toBe(0);
     expect(
-      await prisma!.mediaFile.findFirst({
+      await prisma.mediaFile.findFirst({
         where: { path: 'shared-group/spa84-reset/spa84-reset.jpg' },
       })
     ).not.toBeNull();
     expect((await lstat(join(resetSource, 'spa84-reset.jpg'))).isFile()).toBe(true);
     expect((await lstat(join(resetSource, 'spa84-reset.jpg.xmp'))).isFile()).toBe(true);
 
-    const resetOrganizeStarted = await request('/gallery/scan', serverOwner.accessToken, 'POST', {
+    const resetOrganizeReport = await scanGallery({
       mode: 'index-and-organize',
       reset: true,
     });
-    expect(resetOrganizeStarted.status).toBe(201);
-    const resetOrganizeReport = await waitForGalleryScan(serverOwner.accessToken);
     expect(resetOrganizeReport).toMatchObject({
       status: 'completed',
       mode: 'index-and-organize',
@@ -1768,7 +1550,7 @@ describe('backend permissions', () => {
     });
     expect(resetOrganizeReport.movedItems).toBeGreaterThan(0);
 
-    const resetOrganizedMain = await prisma!.mediaFile.findFirstOrThrow({
+    const resetOrganizedMain = await prisma.mediaFile.findFirstOrThrow({
       where: {
         originalName: 'spa84-reset.jpg',
         media: { groupId: 'shared-group' },
@@ -1788,23 +1570,21 @@ describe('backend permissions', () => {
   }, 120_000);
 
   it('returns gallery stats and lists only from groups the caller can read', async () => {
-    const statsResponse = await request('/gallery/stats', reader.accessToken);
-    expect(statsResponse.status).toBe(200);
+    const statsResponse = await expectRequest(200, '/gallery/stats', reader);
     const stats = (await statsResponse.json()) as { groups: { groupId: string }[] };
     expect(stats.groups.map((group) => group.groupId)).toEqual(
       expect.arrayContaining(['shared-group', 'personal-reader'])
     );
     expect(stats.groups.map((group) => group.groupId)).not.toContain('personal-owner');
 
-    const galleryResponse = await request('/gallery?groupIds=shared-group', reader.accessToken);
-    expect(galleryResponse.status).toBe(200);
+    const galleryResponse = await expectRequest(200, '/gallery?groupIds=shared-group', reader);
     const gallery = (await galleryResponse.json()) as { items: { groupId: string }[] };
     expect(gallery.items.length).toBeGreaterThan(0);
     expect(gallery.items.every((item) => item.groupId === 'shared-group')).toBe(true);
   });
 
   it('uses a reserved underscore namespace for incoming backups', async () => {
-    const incoming = await request('/backups/incoming', serverAdmin.accessToken, 'POST', {
+    const incoming = await expectRequest(201, '/backups/incoming', serverAdmin, 'POST', {
       pairSecret: 'backup-secret',
       schedule: '0 2 * * *',
       copyPhotos: true,
@@ -1815,19 +1595,16 @@ describe('backend permissions', () => {
       destinationServerBaseUrl: 'http://destination.example.test',
       destinationServerKey: 'destination-layout',
     });
-
-    expect(incoming.status).toBe(201);
     const backup = (await incoming.json()) as { id: string };
-    const storedBackup = await prisma!.backup.findUniqueOrThrow({ where: { id: backup.id } });
-    expect(storedBackup.destinationPath).toBe(join(tempDir!, 'storage', '_backups', 'source-layout'));
-    expect((await lstat(join(tempDir!, 'storage', '_backups', 'source-layout', 'photos'))).isDirectory()).toBe(true);
+    const storedBackup = await prisma.backup.findUniqueOrThrow({ where: { id: backup.id } });
+    expect(storedBackup.destinationPath).toBe(join(tempDir, 'storage', '_backups', 'source-layout'));
+    expect((await lstat(join(tempDir, 'storage', '_backups', 'source-layout', 'photos'))).isDirectory()).toBe(true);
 
-    const update = await request(`/backups/${backup.id}`, serverAdmin.accessToken, 'PATCH', {
+    const update = await expectRequest(200, `/backups/${backup.id}`, serverAdmin, 'PATCH', {
       active: false,
       sourceServerLabel: '  Renamed  ',
       pairSecret: ' ',
     });
-    expect(update.status).toBe(200);
     const updated = await update.json();
     expect(updated).toMatchObject({
       active: false,
@@ -1837,9 +1614,9 @@ describe('backend permissions', () => {
       nextRunAt: null,
     });
     expect(updated).not.toHaveProperty('pairSecret');
-    expect((await prisma!.backup.findUniqueOrThrow({ where: { id: backup.id } })).pairSecret).toBe('backup-secret');
+    expect((await prisma.backup.findUniqueOrThrow({ where: { id: backup.id } })).pairSecret).toBe('backup-secret');
 
-    const unsafe = await request('/backups/incoming', serverAdmin.accessToken, 'POST', {
+    const unsafe = await expectRequest(201, '/backups/incoming', serverAdmin, 'POST', {
       pairSecret: 'backup-secret',
       schedule: '0 2 * * *',
       copyPhotos: true,
@@ -1850,82 +1627,58 @@ describe('backend permissions', () => {
       destinationServerBaseUrl: 'http://destination.example.test',
       destinationServerKey: 'destination-unsafe',
     });
-    expect(unsafe.status).toBe(201);
     const normalizedBackup = (await unsafe.json()) as { id: string; sourceServerKey: string };
-    const normalizedRecord = await prisma!.backup.findUniqueOrThrow({ where: { id: normalizedBackup.id } });
+    const normalizedRecord = await prisma.backup.findUniqueOrThrow({ where: { id: normalizedBackup.id } });
     expect(normalizedBackup.sourceServerKey).toBe('outside');
-    expect(normalizedRecord.destinationPath).toBe(join(tempDir!, 'storage', '_backups', 'outside'));
+    expect(normalizedRecord.destinationPath).toBe(join(tempDir, 'storage', '_backups', 'outside'));
   });
 
   it('validates request bodies and rejects non-whitelisted fields', async () => {
-    expect(
-      (
-        await request('/gallery/scan', serverOwner.accessToken, 'POST', {
-          mode: 'index',
-          reset: 'yes',
-        })
-      ).status
-    ).toBe(400);
-    expect((await request('/notes', editor.accessToken, 'POST', { groupId: 'shared-group' })).status).toBe(400);
-    expect((await request('/gallery?condensed=true', editor.accessToken)).status).toBe(400);
-    expect((await request('/gallery/reset-and-scan', serverOwner.accessToken, 'POST', { mode: 'index' })).status).toBe(
-      404
-    );
-    expect(
-      (
-        await request('/notes', editor.accessToken, 'POST', {
-          groupId: 'shared-group',
-          content: 'Valid content',
-          unexpectedField: true,
-        })
-      ).status
-    ).toBe(400);
-    expect((await request('/gallery?unexpected=1', editor.accessToken)).status).toBe(400);
-    expect(
-      (
-        await request('/backups/incoming', owner.accessToken, 'POST', {
-          pairSecret: 'secret',
-          schedule: '0 * * * *',
-          sourceServerLabel: 'Src',
-          sourceServerBaseUrl: 'http://127.0.0.1:3100',
-          sourceServerKey: 'src',
-          destinationServerLabel: 'Dst',
-          destinationServerBaseUrl: 'http://127.0.0.2:3100',
-          destinationServerKey: 'dst',
-          unexpectedField: true,
-        })
-      ).status
-    ).toBe(400);
+    await expectRequest(400, '/gallery/scan', serverOwner, 'POST', {
+      mode: 'index',
+      reset: 'yes',
+    });
+    await expectRequest(400, '/notes', editor, 'POST', { groupId: 'shared-group' });
+    await expectRequest(400, '/gallery?condensed=true', editor);
+    await expectRequest(404, '/gallery/reset-and-scan', serverOwner, 'POST', { mode: 'index' });
+    await expectRequest(400, '/notes', editor, 'POST', {
+      groupId: 'shared-group',
+      content: 'Valid content',
+      unexpectedField: true,
+    });
+    await expectRequest(400, '/gallery?unexpected=1', editor);
+    await expectRequest(400, '/backups/incoming', owner, 'POST', {
+      pairSecret: 'secret',
+      schedule: '0 * * * *',
+      sourceServerLabel: 'Src',
+      sourceServerBaseUrl: 'http://127.0.0.1:3100',
+      sourceServerKey: 'src',
+      destinationServerLabel: 'Dst',
+      destinationServerBaseUrl: 'http://127.0.0.2:3100',
+      destinationServerKey: 'dst',
+      unexpectedField: true,
+    });
   });
 
   it('allows only configured CORS_ORIGINS and drops the hardcoded localhost origin', async () => {
     expect(parseCorsOrigins(undefined)).toEqual([]);
     expect(parseCorsOrigins(' , ')).toEqual([]);
 
-    const allowed = await request('/notes', editor.accessToken, 'GET', undefined, {
-      Origin: 'https://allowed.example',
-    });
-    expect(allowed.headers.get('access-control-allow-origin')).toBe('https://allowed.example');
-
-    const secondAllowed = await request('/notes', editor.accessToken, 'GET', undefined, {
-      Origin: 'https://second.example',
-    });
-    expect(secondAllowed.headers.get('access-control-allow-origin')).toBe('https://second.example');
-
-    const legacyOrigin = await request('/notes', editor.accessToken, 'GET', undefined, {
-      Origin: 'http://localhost:8081',
-    });
-    expect(legacyOrigin.headers.get('access-control-allow-origin')).toBeNull();
+    for (const origin of ['https://allowed.example', 'https://second.example', 'http://localhost:8081']) {
+      const response = await request('/notes', editor, 'GET', undefined, { Origin: origin });
+      expect(response.headers.get('access-control-allow-origin')).toBe(
+        origin === 'http://localhost:8081' ? null : origin
+      );
+    }
   });
 
   it('logs method, path, status, and duration while redacting authorization and omitting bodies', async () => {
     const spy = vi.spyOn(Logger.prototype, 'log');
     try {
-      const response = await request('/notes?sensitiveQuery=secret-query', editor.accessToken, 'POST', {
+      await expectRequest(201, '/notes?sensitiveQuery=secret-query', editor, 'POST', {
         groupId: 'shared-group',
         content: 'secret-note-body-content',
       });
-      expect(response.status).toBe(201);
 
       const messages = spy.mock.calls.map(([msg]) => String(msg));
       const entry = messages.find((msg) => msg.startsWith('POST /api/notes '));
@@ -1940,28 +1693,25 @@ describe('backend permissions', () => {
 
   it('rate limits auth endpoints without throttling authenticated resource routes', async () => {
     for (let attempt = 0; attempt < 10; attempt += 1) {
-      const res = await request('/auth/login', undefined, 'POST', {
+      await expectRequest(401, '/auth/login', undefined, 'POST', {
         email: 'owner@example.test',
         password: 'wrong-password',
       });
-      expect(res.status).toBe(401);
     }
 
-    const throttled = await request('/auth/login', undefined, 'POST', {
+    const throttled = await expectRequest(429, '/auth/login', undefined, 'POST', {
       email: 'owner@example.test',
       password: 'wrong-password',
     });
-    expect(throttled.status).toBe(429);
     expect(await throttled.json()).toMatchObject({
       statusCode: 429,
       message: 'api.commonTooManyRequests',
     });
 
-    expect((await request('/notes', editor.accessToken)).status).toBe(200);
+    await expectRequest(200, '/notes', editor);
   });
 
   it('rejects traversal, absolute paths, and invalid group IDs across file operations', async () => {
-    if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
     await writeFile(join(tempDir, 'files', groupId, 'source.txt'), 'group data');
     const query = (fileUri: string, id = groupId) => new URLSearchParams({ groupId: id, fileUri });
@@ -1973,27 +1723,23 @@ describe('backend permissions', () => {
     upload.append('file', new Blob(['data']), 'file.txt');
 
     const responses = await Promise.all([
-      request(`/files?${query('../sentinel.txt')}`, owner.accessToken),
-      request(`/files/info?${query('..\\sentinel.txt')}`, owner.accessToken),
-      request(`/files/download?${query('../../sentinel.txt')}`, owner.accessToken),
-      request(`/files/download?${query('/etc/passwd')}`, owner.accessToken),
-      request(`/files/download?${query('C:\\Windows\\file.txt')}`, owner.accessToken),
-      request(`/files/download?${query('%252e%252e%252fsentinel.txt')}`, owner.accessToken),
-      request(`/files?${query('source.txt', '../other')}`, owner.accessToken),
-      request('/files/all', owner.accessToken, 'POST', { items: [{ groupId, path: '../other' }] }),
-      request('/files/folder', owner.accessToken, 'POST', { groupId, newPath: '', name: '../other' }),
-      fetch(`${baseUrl}/api/files`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${owner.accessToken}` },
-        body: upload,
-      }),
-      request('/files', owner.accessToken, 'PATCH', { ...body, fileUri: '../sentinel.txt' }),
-      request('/files', owner.accessToken, 'PATCH', { ...body, newPath: '../other' }),
-      request('/files', owner.accessToken, 'PATCH', { ...body, fileUri: 'missing.txt', newPath: '../other' }),
-      request('/files/copy', owner.accessToken, 'POST', { ...body, fileUri: '../sentinel.txt' }),
-      request('/files/copy', owner.accessToken, 'POST', { ...body, newPath: '..\\other' }),
-      request('/files/copy', owner.accessToken, 'POST', { ...body, fileUri: 'missing.txt', newPath: '..\\other' }),
-      request('/files', owner.accessToken, 'DELETE', { groupId, fileUri: '../sentinel.txt' }),
+      request(`/files?${query('../sentinel.txt')}`, owner),
+      request(`/files/info?${query('..\\sentinel.txt')}`, owner),
+      request(`/files/download?${query('../../sentinel.txt')}`, owner),
+      request(`/files/download?${query('/etc/passwd')}`, owner),
+      request(`/files/download?${query('C:\\Windows\\file.txt')}`, owner),
+      request(`/files/download?${query('%252e%252e%252fsentinel.txt')}`, owner),
+      request(`/files?${query('source.txt', '../other')}`, owner),
+      request('/files/all', owner, 'POST', { items: [{ groupId, path: '../other' }] }),
+      request('/files/folder', owner, 'POST', { groupId, newPath: '', name: '../other' }),
+      request('/files', owner, 'POST', upload),
+      request('/files', owner, 'PATCH', { ...body, fileUri: '../sentinel.txt' }),
+      request('/files', owner, 'PATCH', { ...body, newPath: '../other' }),
+      request('/files', owner, 'PATCH', { ...body, fileUri: 'missing.txt', newPath: '../other' }),
+      request('/files/copy', owner, 'POST', { ...body, fileUri: '../sentinel.txt' }),
+      request('/files/copy', owner, 'POST', { ...body, newPath: '..\\other' }),
+      request('/files/copy', owner, 'POST', { ...body, fileUri: 'missing.txt', newPath: '..\\other' }),
+      request('/files', owner, 'DELETE', { groupId, fileUri: '../sentinel.txt' }),
     ]);
 
     for (const response of responses) {
@@ -2001,22 +1747,19 @@ describe('backend permissions', () => {
       expect(await response.json()).toMatchObject({ message: 'api.filesInvalidPath' });
     }
     expect(await readFile(join(tempDir, 'sentinel.txt'), 'utf8')).toBe('private test data');
-    expect((await request(`/files?${query('source.txt', 'missing-group')}`, owner.accessToken)).status).toBe(404);
+    await expectRequest(404, `/files?${query('source.txt', 'missing-group')}`, owner);
   });
 
   it('rejects unsafe group IDs before creating groups or users', async () => {
-    if (!prisma) throw new Error('Prisma was not initialized');
-    const group = await request('/groups', owner.accessToken, 'POST', { id: '../outside', name: 'Unsafe' });
-    expect(group.status).toBe(400);
+    const group = await expectRequest(400, '/groups', owner, 'POST', { id: '../outside', name: 'Unsafe' });
     expect(await group.json()).toMatchObject({ message: 'api.filesInvalidPath' });
     expect(await prisma.group.findUnique({ where: { id: '../outside' } })).toBeNull();
 
-    const unsafeUser = await request('/users', serverOwner.accessToken, 'POST', {
+    const unsafeUser = await expectRequest(400, '/users', serverOwner, 'POST', {
       email: 'unsafe-group@example.test',
       password: 'test-password',
       groupId: '..\\outside',
     });
-    expect(unsafeUser.status).toBe(400);
     expect(await unsafeUser.json()).toMatchObject({ message: 'api.filesInvalidPath' });
     expect(await prisma.user.findUnique({ where: { email: 'unsafe-group@example.test' } })).toBeNull();
   });
@@ -2024,32 +1767,27 @@ describe('backend permissions', () => {
   it.skipIf(process.platform !== 'win32')(
     'rejects a differently cased ID for an existing group directory',
     async () => {
-      const response = await request('/groups', owner.accessToken, 'POST', {
+      const response = await expectRequest(400, '/groups', owner, 'POST', {
         id: 'SHARED-GROUP',
         name: 'Unsafe alias',
       });
-      expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ message: 'api.filesInvalidPath' });
     }
   );
 
   it('validates uploads and handles rename, replace, and skip collisions without leaking paths', async () => {
-    if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
     const pathPrefix = 'safe-uploads';
-
-    const first = await uploadFile(
-      owner.accessToken,
-      { groupId, newPath: pathPrefix, name: 'report.txt', conflict: 'rename' },
-      'report.txt',
-      'first'
-    );
-    expect(first.status).toBe(201);
-    const firstBody = (await first.json()) as {
-      filePath: string;
-      skipped: boolean;
-      file: { uri: string; groupId: string };
+    const destination = { groupId, newPath: pathPrefix };
+    const uploadReport = (content: string, conflict?: string) =>
+      uploadFile(owner, { ...destination, name: 'report.txt', ...(conflict && { conflict }) }, 'report.txt', content);
+    const checkUpload = async (name: string) => {
+      const response = await expectRequest(201, '/files/upload-check', owner, 'POST', { ...destination, name });
+      return response.json();
     };
+
+    const first = await expectStatus(201, uploadReport('first', 'rename'));
+    const firstBody = await first.json();
     expect(firstBody).toMatchObject({
       filePath: 'safe-uploads/report.txt',
       skipped: false,
@@ -2057,59 +1795,29 @@ describe('backend permissions', () => {
     });
     expect(JSON.stringify(firstBody)).not.toContain(tempDir.replace(/\\/g, '\\\\'));
 
-    const availableCheck = await request('/files/upload-check', owner.accessToken, 'POST', {
-      groupId,
-      newPath: pathPrefix,
-      name: 'available.txt',
-    });
-    expect(availableCheck.status).toBe(201);
-    expect(await availableCheck.json()).toMatchObject({
+    expect(await checkUpload('available.txt')).toMatchObject({
       collision: false,
       suggestedName: 'available.txt',
       canReplace: true,
     });
 
-    const unresolvedCollision = await uploadFile(
-      owner.accessToken,
-      { groupId, newPath: pathPrefix, name: 'report.txt' },
-      'report.txt',
-      'collision'
-    );
-    expect(unresolvedCollision.status).toBe(409);
+    const unresolvedCollision = await expectStatus(409, uploadReport('collision'));
     expect(await unresolvedCollision.json()).toMatchObject({ message: 'api.filesUploadCollision' });
 
-    const collisionCheck = await request('/files/upload-check', owner.accessToken, 'POST', {
-      groupId,
-      newPath: pathPrefix,
-      name: 'report.txt',
-    });
-    expect(collisionCheck.status).toBe(201);
-    expect(await collisionCheck.json()).toMatchObject({
+    expect(await checkUpload('report.txt')).toMatchObject({
       collision: true,
       suggestedName: 'report (1).txt',
       canReplace: true,
     });
 
     await mkdir(join(tempDir, 'files', groupId, pathPrefix, 'folder-name'), { recursive: true });
-    const folderCheck = await request('/files/upload-check', owner.accessToken, 'POST', {
-      groupId,
-      newPath: pathPrefix,
-      name: 'folder-name',
-    });
-    expect(folderCheck.status).toBe(201);
-    expect(await folderCheck.json()).toMatchObject({
+    expect(await checkUpload('folder-name')).toMatchObject({
       collision: true,
       suggestedName: 'folder-name (1)',
       canReplace: false,
     });
 
-    const keepBoth = await uploadFile(
-      owner.accessToken,
-      { groupId, newPath: pathPrefix, name: 'report.txt', conflict: 'rename' },
-      'report.txt',
-      'second'
-    );
-    expect(keepBoth.status).toBe(201);
+    const keepBoth = await expectStatus(201, uploadReport('second', 'rename'));
     expect(await keepBoth.json()).toMatchObject({
       filePath: 'safe-uploads/report (1).txt',
       skipped: false,
@@ -2117,26 +1825,14 @@ describe('backend permissions', () => {
     });
     expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report (1).txt'), 'utf8')).toBe('second');
 
-    const replace = await uploadFile(
-      owner.accessToken,
-      { groupId, newPath: pathPrefix, name: 'report.txt', conflict: 'replace' },
-      'report.txt',
-      'replacement'
-    );
-    expect(replace.status).toBe(201);
+    const replace = await expectStatus(201, uploadReport('replacement', 'replace'));
     expect(await replace.json()).toMatchObject({
       filePath: 'safe-uploads/report.txt',
       skipped: false,
     });
     expect(await readFile(join(tempDir, 'files', groupId, pathPrefix, 'report.txt'), 'utf8')).toBe('replacement');
 
-    const skip = await uploadFile(
-      owner.accessToken,
-      { groupId, newPath: pathPrefix, name: 'report.txt', conflict: 'skip' },
-      'report.txt',
-      'ignored'
-    );
-    expect(skip.status).toBe(201);
+    const skip = await expectStatus(201, uploadReport('ignored', 'skip'));
     expect(await skip.json()).toMatchObject({
       message: 'api.filesUploadSkipped',
       filePath: 'safe-uploads/report.txt',
@@ -2148,46 +1844,30 @@ describe('backend permissions', () => {
     missing.append('groupId', groupId);
     missing.append('newPath', pathPrefix);
     missing.append('name', 'missing.txt');
-    const missingResponse = await fetch(`${baseUrl}/api/files`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${owner.accessToken}` },
-      body: missing,
-    });
-    expect(missingResponse.status).toBe(400);
+    const missingResponse = await expectRequest(400, '/files', owner, 'POST', missing);
     expect(await missingResponse.json()).toMatchObject({ message: 'api.filesFileRequired' });
 
-    const updateLimit = await request('/settings', serverOwner.accessToken, 'PATCH', { maxUploadSize: 128 });
-    expect(updateLimit.status).toBe(200);
+    await expectRequest(200, '/settings', serverOwner, 'PATCH', { maxUploadSize: 128 });
     try {
-      const tooLarge = await uploadFile(
-        owner.accessToken,
-        { groupId, newPath: pathPrefix, name: 'too-large.txt' },
-        'too-large.txt',
-        'x'.repeat(129)
+      const tooLarge = await expectStatus(
+        413,
+        uploadFile(owner, { groupId, newPath: pathPrefix, name: 'too-large.txt' }, 'too-large.txt', 'x'.repeat(129))
       );
-      expect(tooLarge.status).toBe(413);
       expect(await tooLarge.json()).toMatchObject({ message: 'api.filesUploadTooLarge' });
       expect(await readdir(join(tempDir, 'files', '_uploads'))).toEqual([]);
     } finally {
-      expect(
-        (
-          await request('/settings', serverOwner.accessToken, 'PATCH', {
-            maxUploadSize: 10737418240,
-          })
-        ).status
-      ).toBe(200);
+      await expectRequest(200, '/settings', serverOwner, 'PATCH', {
+        maxUploadSize: 10737418240,
+      });
     }
   });
 
   it('round-trips relative paths through folder, upload, list, search, info, download, move, copy, and remove', async () => {
-    if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
-    const folder = await request('/files/folder', owner.accessToken, 'POST', { groupId, newPath: '', name: 'work' });
-    expect(folder.status).toBe(201);
+    const folder = await expectRequest(201, '/files/folder', owner, 'POST', { groupId, newPath: '', name: 'work' });
     expect(await folder.json()).toMatchObject({ folderDir: 'work' });
     const rootQuery = new URLSearchParams({ groupId, fileUri: '' });
-    const rootInfo = await request(`/files/info?${rootQuery}`, owner.accessToken);
-    expect(rootInfo.status).toBe(200);
+    const rootInfo = await expectRequest(200, `/files/info?${rootQuery}`, owner);
     expect(await rootInfo.json()).toMatchObject({ uri: '', isDirectory: true });
 
     const upload = new FormData();
@@ -2195,12 +1875,7 @@ describe('backend permissions', () => {
     upload.append('newPath', 'work');
     upload.append('name', 'safe.txt');
     upload.append('file', new Blob(['uploaded data']), '..\\safe.txt');
-    const uploaded = await fetch(`${baseUrl}/api/files`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${owner.accessToken}` },
-      body: upload,
-    });
-    expect(uploaded.status).toBe(201);
+    const uploaded = await expectRequest(201, '/files', owner, 'POST', upload);
     expect(await uploaded.json()).toMatchObject({ filePath: 'work/safe.txt' });
 
     const directSource = join(tempDir, 'direct-upload.txt');
@@ -2224,16 +1899,14 @@ describe('backend permissions', () => {
         email: owner.user.email,
         role: 'user',
         typ: 'access',
-        sid: jwtService!.verify<{ sid: string }>(owner.accessToken).sid,
+        sid: jwtService.verify<{ sid: string }>(owner.accessToken).sid,
       }
     );
     expect(directUpload.filePath).toBe('work/direct.txt');
 
-    const listing = await request('/files/all', owner.accessToken, 'POST', {
+    const listing = await expectRequest(201, '/files/all', owner, 'POST', {
       items: [{ groupId, path: 'work' }],
     });
-
-    expect(listing.status).toBe(201);
     expect(await listing.json()).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ name: 'safe.txt', uri: 'work/safe.txt' }),
@@ -2241,56 +1914,44 @@ describe('backend permissions', () => {
       ])
     );
     const query = new URLSearchParams({ groupId, fileUri: 'work/safe.txt' });
-    const info = await request(`/files/info?${query}`, owner.accessToken);
-    expect(info.status).toBe(200);
+    const info = await expectRequest(200, `/files/info?${query}`, owner);
     expect(await info.json()).toMatchObject({ uri: 'work/safe.txt' });
-    const download = await request(`/files/download?${query}`, owner.accessToken);
-    expect(download.status).toBe(200);
+    const download = await expectRequest(200, `/files/download?${query}`, owner);
     expect(await download.text()).toBe('uploaded data');
-    const search = await request('/files/search?query=safe.txt', owner.accessToken);
-    expect(search.status).toBe(200);
+    const search = await expectRequest(200, '/files/search?query=safe.txt', owner);
     expect(await search.json()).toContainEqual(expect.objectContaining({ groupId, uri: 'work/safe.txt' }));
 
-    expect(
-      (
-        await request('/files', owner.accessToken, 'PATCH', {
-          groupId,
-          fileUri: 'work/safe.txt',
-          newPath: 'work',
-          name: 'moved.txt',
-        })
-      ).status
-    ).toBe(200);
-    expect(
-      (
-        await request('/files/copy', owner.accessToken, 'POST', {
-          groupId,
-          fileUri: 'work/moved.txt',
-          newPath: '',
-          name: 'copied.txt',
-        })
-      ).status
-    ).toBe(201);
+    await expectRequest(200, '/files', owner, 'PATCH', {
+      groupId,
+      fileUri: 'work/safe.txt',
+      newPath: 'work',
+      name: 'moved.txt',
+    });
+    await expectRequest(201, '/files/copy', owner, 'POST', {
+      groupId,
+      fileUri: 'work/moved.txt',
+      newPath: '',
+      name: 'copied.txt',
+    });
     expect(await readFile(join(tempDir, 'files', groupId, 'copied.txt'), 'utf8')).toBe('uploaded data');
-    expect((await request('/files', owner.accessToken, 'DELETE', { groupId, fileUri: 'copied.txt' })).status).toBe(200);
+    await expectRequest(200, '/files', owner, 'DELETE', { groupId, fileUri: 'copied.txt' });
   });
 
   it('pages folders first across groups with deterministic ties and metadata-only listings', async () => {
     const items = ['shared-group', 'personal-owner'].map((groupId) => ({ groupId, path: 'paged' }));
     for (const { groupId } of items) {
-      const directory = join(tempDir!, 'files', groupId, 'paged');
+      const directory = join(tempDir, 'files', groupId, 'paged');
       await mkdir(directory, { recursive: true });
       await writeFile(join(directory, 'same.txt'), 'abc');
     }
-    const directory = join(tempDir!, 'files', 'shared-group', 'paged');
+    const directory = join(tempDir, 'files', 'shared-group', 'paged');
     await mkdir(join(directory, 'z-folder'));
     await writeFile(join(directory, 'first.zip'), 'longest');
     await writeFile(join(directory, 'last.csv'), 'x');
     await utimes(join(directory, 'last.csv'), 100, 100);
 
     const list = async (options: object) => {
-      const response = await request('/files/all', owner.accessToken, 'POST', { items, ...options });
-      expect(response.status).toBe(201);
+      const response = await expectRequest(201, '/files/all', owner, 'POST', { items, ...options });
       return (await response.json()) as { groupId: string; name: string }[];
     };
     const pages = await Promise.all([0, 2, 4, 6].map((skip) => list({ skip, take: 2, sort: 'size', order: -1 })));
@@ -2307,7 +1968,7 @@ describe('backend permissions', () => {
     expect(pages[0][1]).toMatchObject({ uri: 'paged/first.zip', size: 7 });
     expect(pages[0][1]).not.toHaveProperty('md5');
     expect(pages[0][1]).not.toHaveProperty('filePath');
-    const info = await request('/files/info?groupId=shared-group&fileUri=paged/same.txt', owner.accessToken);
+    const info = await request('/files/info?groupId=shared-group&fileUri=paged/same.txt', owner);
     expect(await info.json()).toMatchObject({ md5: createHash('md5').update('abc').digest('hex') });
     expect(await list({ directoriesOnly: true })).toEqual([pages[0][0]]);
     for (const sort of ['date', 'type']) {
@@ -2316,12 +1977,11 @@ describe('backend permissions', () => {
     expect((await list({ order: -1, take: 2 })).map((entry) => entry.name)).toEqual(['z-folder', 'same.txt']);
     expect(await list({ items: [{ ...items[0], skip: 1, take: 1 }] })).toEqual([pages[0][1]]);
     for (const options of [{ skip: -1 }, { take: 1.5 }, { take: 201 }, { sort: 'unknown' }, { order: 0 }]) {
-      await expectStatus(400, request('/files/all', owner.accessToken, 'POST', { items, ...options }));
+      await expectRequest(400, '/files/all', owner, 'POST', { items, ...options });
     }
   });
 
   it('skips outside symlinks in listings and search, and rejects reading or writing through them', async () => {
-    if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
     const groupRoot = join(tempDir, 'files', groupId);
     const outside = join(tempDir, 'outside');
@@ -2334,53 +1994,47 @@ describe('backend permissions', () => {
     await symlink(outside, join(groupRoot, 'outside-link'), linkType);
     await symlink(inside, join(groupRoot, 'inside-link'), linkType);
 
-    const listing = await request('/files/all', owner.accessToken, 'POST', { items: [{ groupId, path: '' }] });
-    expect(listing.status).toBe(201);
+    const listing = await expectRequest(201, '/files/all', owner, 'POST', { items: [{ groupId, path: '' }] });
     const entries = (await listing.json()) as { name: string }[];
     expect(entries).toContainEqual(expect.objectContaining({ name: 'inside-link' }));
     expect(entries).not.toContainEqual(expect.objectContaining({ name: 'outside-link' }));
     const insideQuery = new URLSearchParams({ groupId, fileUri: 'inside-link/inside.txt' });
-    expect(await (await request(`/files/download?${insideQuery}`, owner.accessToken)).text()).toBe('inside data');
+    expect(await (await request(`/files/download?${insideQuery}`, owner)).text()).toBe('inside data');
 
     const outsideQuery = new URLSearchParams({ groupId, fileUri: 'outside-link/outside-secret.txt' });
-    const outsideRead = await request(`/files/download?${outsideQuery}`, owner.accessToken);
-    expect(outsideRead.status).toBe(400);
-    const outsideWrite = await request('/files/folder', owner.accessToken, 'POST', {
+    await expectRequest(400, `/files/download?${outsideQuery}`, owner);
+    await expectRequest(400, '/files/folder', owner, 'POST', {
       groupId,
       newPath: 'outside-link',
       name: 'forbidden',
     });
-    expect(outsideWrite.status).toBe(400);
     for (const endpoint of ['/files', '/files/copy']) {
-      const response = await request(endpoint, owner.accessToken, endpoint === '/files' ? 'PATCH' : 'POST', {
+      await expectRequest(400, endpoint, owner, endpoint === '/files' ? 'PATCH' : 'POST', {
         groupId,
         fileUri: 'source.txt',
         newPath: 'outside-link',
         name: 'forbidden.txt',
       });
-      expect(response.status).toBe(400);
     }
-    const search = await request('/files/search?query=outside-secret', owner.accessToken);
+    const search = await request('/files/search?query=outside-secret', owner);
     expect(await search.json()).not.toContainEqual(expect.objectContaining({ groupId }));
     expect(await readFile(join(outside, 'outside-secret.txt'), 'utf8')).toBe('outside data');
 
     await symlink(outside, join(inside, 'outside-child'), linkType);
-    const copy = await request('/files/copy', owner.accessToken, 'POST', {
+    await expectRequest(201, '/files/copy', owner, 'POST', {
       groupId,
       fileUri: 'inside-target',
       newPath: '',
       name: 'inside-copy',
     });
-    expect(copy.status).toBe(201);
     await expect(lstat(join(groupRoot, 'inside-copy', 'outside-child'))).rejects.toMatchObject({ code: 'ENOENT' });
-    const copied = await request('/files/all', owner.accessToken, 'POST', {
+    const copied = await request('/files/all', owner, 'POST', {
       items: [{ groupId, path: 'inside-copy' }],
     });
     expect(await copied.json()).toEqual([expect.objectContaining({ name: 'inside.txt' })]);
   });
 
   it('does not merge a copied folder into an existing suffix containing an outside symlink', async () => {
-    if (!tempDir) throw new Error('Temporary storage was not initialized');
     const groupId = 'shared-group';
     const groupRoot = join(tempDir, 'files', groupId);
     const outside = join(tempDir, 'copy-outside');
@@ -2396,58 +2050,45 @@ describe('backend permissions', () => {
       process.platform === 'win32' ? 'junction' : 'dir'
     );
 
-    const copy = await request('/files/copy', owner.accessToken, 'POST', {
+    await expectRequest(201, '/files/copy', owner, 'POST', {
       groupId,
       fileUri: 'copy-source',
       newPath: '',
       name: 'collision',
     });
-    expect(copy.status).toBe(201);
     expect(await readFile(join(groupRoot, 'collision_copy_copy', 'nested', 'file.txt'), 'utf8')).toBe('group data');
     expect(await readFile(join(outside, 'file.txt'), 'utf8')).toBe('outside data');
   });
 
   it('rejects edits and deletes of an owned note after group access is removed', async () => {
     const formerEditor = await createAuthorizedAccount('former-editor');
-    const added = await request('/groups/shared-group/add_member', owner.accessToken, 'PATCH', {
+    await expectRequest(200, '/groups/shared-group/add_member', owner, 'PATCH', {
       userId: formerEditor.user.id,
       access: 'edit',
     });
-    expect(added.status).toBe(200);
     await acceptGroupInvite(formerEditor, 'shared-group');
-    const note = await request('/notes', formerEditor.accessToken, 'POST', {
+    const note = await expectRequest(201, '/notes', formerEditor, 'POST', {
       groupId: 'shared-group',
       content: 'Former editor note',
     });
-    expect(note.status).toBe(201);
     const body = (await note.json()) as { id: string; updatedAt: string };
     const id = body.id;
-    const removed = await request('/groups/shared-group/remove_member', owner.accessToken, 'PATCH', {
+    await expectRequest(200, '/groups/shared-group/remove_member', owner, 'PATCH', {
       userId: formerEditor.user.id,
     });
-    expect(removed.status).toBe(200);
-    expect(
-      (
-        await request(`/notes/${id}`, formerEditor.accessToken, 'PATCH', {
-          content: 'Changed',
-          updatedAt: body.updatedAt,
-        })
-      ).status
-    ).toBe(403);
-    expect((await request(`/notes/${id}`, formerEditor.accessToken, 'DELETE')).status).toBe(403);
+    await expectRequest(403, `/notes/${id}`, formerEditor, 'PATCH', {
+      content: 'Changed',
+      updatedAt: body.updatedAt,
+    });
+    await expectRequest(403, `/notes/${id}`, formerEditor, 'DELETE');
   });
 
   it('restricts user creation roles to owner, hashes passwords, and omits password from responses', async () => {
-    if (!prisma || !usersService || !authService) throw new Error('Services were not initialized');
-
-    await expectStatus(
-      403,
-      request('/users', reader.accessToken, 'POST', {
-        email: 'unexpected@example.test',
-        password: 'test-password',
-        groupId: 'unexpected',
-      })
-    );
+    await expectRequest(403, '/users', reader, 'POST', {
+      email: 'unexpected@example.test',
+      password: 'test-password',
+      groupId: 'unexpected',
+    });
 
     const serviceCreated = await usersService.create({
       email: 'service-direct@example.test',
@@ -2458,13 +2099,12 @@ describe('backend permissions', () => {
     expect(serviceCreated.role).toBe('user');
     expect(serviceCreated).not.toHaveProperty('password');
 
-    const adminCreateRes = await request('/users', serverAdmin.accessToken, 'POST', {
+    const adminCreateRes = await expectRequest(201, '/users', serverAdmin, 'POST', {
       email: 'created-by-admin@example.test',
       password: 'admin-created-password',
       name: 'Created By Admin',
       role: 'admin',
     });
-    expect(adminCreateRes.status).toBe(201);
     const adminCreated = (await adminCreateRes.json()) as Record<string, unknown> & { id: string; role: string };
     expect(adminCreated.role).toBe('user');
     expect(adminCreated).not.toHaveProperty('password');
@@ -2481,44 +2121,39 @@ describe('backend permissions', () => {
       authService.login({ email: 'created-by-admin@example.test', password: 'admin-created-password' })
     ).resolves.toMatchObject({ user: { id: adminCreated.id, role: 'user' } });
 
-    const ownerAdminRes = await request('/users', serverOwner.accessToken, 'POST', {
+    const ownerAdminRes = await expectRequest(201, '/users', serverOwner, 'POST', {
       email: 'created-admin@example.test',
       password: 'owner-created-password',
       role: 'admin',
     });
-    expect(ownerAdminRes.status).toBe(201);
     const ownerCreatedAdmin = (await ownerAdminRes.json()) as Record<string, unknown> & { id: string; role: string };
     expect(ownerCreatedAdmin.role).toBe('admin');
     expect(ownerCreatedAdmin).not.toHaveProperty('password');
 
-    const ownerSecondOwnerRes = await request('/users', serverOwner.accessToken, 'POST', {
+    await expectRequest(403, '/users', serverOwner, 'POST', {
       email: 'second-owner@example.test',
       password: 'owner-created-password',
       role: 'owner',
       groupId: 'personal-second-owner',
     });
-    expect(ownerSecondOwnerRes.status).toBe(403);
   });
 
   it('restricts user listing and user detail lookups while keeping search minimal', async () => {
-    await expectStatus(403, request('/users', reader.accessToken));
-    const adminListRes = await request('/users', serverAdmin.accessToken);
-    expect(adminListRes.status).toBe(200);
+    await expectRequest(403, '/users', reader);
+    const adminListRes = await expectRequest(200, '/users', serverAdmin);
     const listedUsers = (await adminListRes.json()) as Record<string, unknown>[];
     expect(listedUsers.length).toBeGreaterThan(0);
     for (const item of listedUsers) {
       expect(item).not.toHaveProperty('password');
     }
 
-    const selfDetailRes = await request(`/users/${reader.user.id}`, reader.accessToken);
-    expect(selfDetailRes.status).toBe(200);
-    expect((await selfDetailRes.json()) as Record<string, unknown>).not.toHaveProperty('password');
+    const selfDetailRes = await expectRequest(200, `/users/${reader.user.id}`, reader);
+    expect(await selfDetailRes.json()).not.toHaveProperty('password');
 
-    expect((await request(`/users/${editor.user.id}`, reader.accessToken)).status).toBe(403);
-    expect((await request(`/users/${editor.user.id}`, serverAdmin.accessToken)).status).toBe(200);
+    await expectRequest(403, `/users/${editor.user.id}`, reader);
+    await expectRequest(200, `/users/${editor.user.id}`, serverAdmin);
 
-    const searchRes = await request('/users/search/reader@example.test', editor.accessToken);
-    expect(searchRes.status).toBe(200);
+    const searchRes = await expectRequest(200, '/users/search/reader@example.test', editor);
     const searchResults = (await searchRes.json()) as Record<string, unknown>[];
     expect(searchResults.length).toBeGreaterThan(0);
     for (const item of searchResults) {
@@ -2527,69 +2162,43 @@ describe('backend permissions', () => {
   });
 
   it('enforces PATCH /users/:id ownership, owner-only role updates, and bcrypt password hashing', async () => {
-    if (!prisma || !authService) throw new Error('Services were not initialized');
-
-    const selfUpdateRes = await request(`/users/${reader.user.id}`, reader.accessToken, 'PATCH', {
+    const selfUpdateRes = await expectRequest(200, `/users/${reader.user.id}`, reader, 'PATCH', {
       name: 'Reader Self Name',
       settings: { theme: 'dark' },
     });
-    expect(selfUpdateRes.status).toBe(200);
     const selfUpdated = (await selfUpdateRes.json()) as Record<string, unknown>;
     expect(selfUpdated).toMatchObject({ id: reader.user.id, name: 'Reader Self Name', settings: { theme: 'dark' } });
     expect(selfUpdated).not.toHaveProperty('password');
 
-    await expectStatus(403, request(`/users/${reader.user.id}`, reader.accessToken, 'PATCH', { role: 'admin' }));
-    expect((await request(`/users/${editor.user.id}`, reader.accessToken, 'PATCH', { name: 'Tampered' })).status).toBe(
-      403
-    );
-    expect(
-      (await request(`/users/${reader.user.id}`, reader.accessToken, 'PATCH', { email: 'new-reader@example.test' }))
-        .status
-    ).toBe(403);
-    expect(
-      (await request(`/users/${reader.user.id}`, reader.accessToken, 'PATCH', { password: 'unverified-password' }))
-        .status
-    ).toBe(403);
+    await expectRequest(403, `/users/${reader.user.id}`, reader, 'PATCH', { role: 'admin' });
+    await expectRequest(403, `/users/${editor.user.id}`, reader, 'PATCH', { name: 'Tampered' });
+    await expectRequest(403, `/users/${reader.user.id}`, reader, 'PATCH', { email: 'new-reader@example.test' });
+    await expectRequest(403, `/users/${reader.user.id}`, reader, 'PATCH', { password: 'unverified-password' });
 
-    expect(
-      (await request(`/users/${editor.user.id}`, serverAdmin.accessToken, 'PATCH', { role: 'admin' })).status
-    ).toBe(403);
-    expect(
-      (
-        await request(`/users/${serverOwner.user.id}`, serverAdmin.accessToken, 'PATCH', {
-          password: 'admin-takeover-password',
-        })
-      ).status
-    ).toBe(403);
+    await expectRequest(403, `/users/${editor.user.id}`, serverAdmin, 'PATCH', { role: 'admin' });
+    await expectRequest(403, `/users/${serverOwner.user.id}`, serverAdmin, 'PATCH', {
+      password: 'admin-takeover-password',
+    });
 
-    const promoteRes = await request(`/users/${outsider.user.id}`, serverOwner.accessToken, 'PATCH', {
+    const promoteRes = await expectRequest(200, `/users/${outsider.user.id}`, serverOwner, 'PATCH', {
       role: 'admin',
     });
-    expect(promoteRes.status).toBe(200);
     expect(((await promoteRes.json()) as { role: string }).role).toBe('admin');
 
-    expect(
-      (await request(`/users/${outsider.user.id}`, serverAdmin.accessToken, 'PATCH', { name: 'Admin Vs Admin' })).status
-    ).toBe(403);
+    await expectRequest(403, `/users/${outsider.user.id}`, serverAdmin, 'PATCH', { name: 'Admin Vs Admin' });
 
-    const demoteRes = await request(`/users/${outsider.user.id}`, serverOwner.accessToken, 'PATCH', {
+    const demoteRes = await expectRequest(200, `/users/${outsider.user.id}`, serverOwner, 'PATCH', {
       role: 'user',
     });
-    expect(demoteRes.status).toBe(200);
     expect(((await demoteRes.json()) as { role: string }).role).toBe('user');
 
-    expect(
-      (await request(`/users/${outsider.user.id}`, serverOwner.accessToken, 'PATCH', { role: 'owner' })).status
-    ).toBe(403);
-    expect(
-      (await request(`/users/${serverOwner.user.id}`, serverOwner.accessToken, 'PATCH', { role: 'admin' })).status
-    ).toBe(403);
+    await expectRequest(403, `/users/${outsider.user.id}`, serverOwner, 'PATCH', { role: 'owner' });
+    await expectRequest(403, `/users/${serverOwner.user.id}`, serverOwner, 'PATCH', { role: 'admin' });
 
-    const passwordResetRes = await request(`/users/${outsider.user.id}`, serverAdmin.accessToken, 'PATCH', {
+    const passwordResetRes = await expectRequest(200, `/users/${outsider.user.id}`, serverAdmin, 'PATCH', {
       password: 'rotated-by-admin-password',
     });
-    expect(passwordResetRes.status).toBe(200);
-    expect((await passwordResetRes.json()) as Record<string, unknown>).not.toHaveProperty('password');
+    expect(await passwordResetRes.json()).not.toHaveProperty('password');
 
     const storedOutsider = await prisma.user.findUniqueOrThrow({ where: { id: outsider.user.id } });
     expect(storedOutsider.password).not.toBe('rotated-by-admin-password');
@@ -2600,58 +2209,41 @@ describe('backend permissions', () => {
   });
 
   it('supports /users/me profile color updates and verified password changes', async () => {
-    if (!authService) throw new Error('AuthService was not initialized');
     const account = await createAuthorizedAccount('profile-flow');
 
-    const profileRes = await request('/users/me', account.accessToken);
-    expect(profileRes.status).toBe(200);
+    const profileRes = await expectRequest(200, '/users/me', account);
     expect(await profileRes.json()).toMatchObject({ id: account.user.id, email: account.user.email, color: null });
 
-    const invalidProfileRes = await request('/users/me', account.accessToken, 'PATCH', {
+    await expectRequest(400, '/users/me', account, 'PATCH', {
       color: 'not-a-color',
     });
-    expect(invalidProfileRes.status).toBe(400);
 
-    const updateRes = await request('/users/me', account.accessToken, 'PATCH', {
+    const updateRes = await expectRequest(200, '/users/me', account, 'PATCH', {
       name: 'Profile Flow',
       color: '#7c3aed',
     });
-    expect(updateRes.status).toBe(200);
     expect(await updateRes.json()).toMatchObject({
       id: account.user.id,
       name: 'Profile Flow',
       color: '#7c3aed',
     });
 
-    expect(
-      (
-        await request('/users/me', account.accessToken, 'PATCH', {
-          email: 'changed@example.test',
-        })
-      ).status
-    ).toBe(400);
-    expect(
-      (
-        await request('/users/me/password', account.accessToken, 'POST', {
-          currentPassword: 'incorrect',
-          newPassword: 'NewPassword1',
-        })
-      ).status
-    ).toBe(403);
-    expect(
-      (
-        await request('/users/me/password', account.accessToken, 'POST', {
-          currentPassword: 'test-password',
-          newPassword: 'weak',
-        })
-      ).status
-    ).toBe(400);
+    await expectRequest(400, '/users/me', account, 'PATCH', {
+      email: 'changed@example.test',
+    });
+    await expectRequest(403, '/users/me/password', account, 'POST', {
+      currentPassword: 'incorrect',
+      newPassword: 'NewPassword1',
+    });
+    await expectRequest(400, '/users/me/password', account, 'POST', {
+      currentPassword: 'test-password',
+      newPassword: 'weak',
+    });
 
-    const passwordRes = await request('/users/me/password', account.accessToken, 'POST', {
+    await expectRequest(204, '/users/me/password', account, 'POST', {
       currentPassword: 'test-password',
       newPassword: 'NewPassword1',
     });
-    expect(passwordRes.status).toBe(204);
     await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
       status: 401,
     });
@@ -2661,44 +2253,31 @@ describe('backend permissions', () => {
   });
 
   it('disables regular users immediately and allows an authorized admin to enable them again', async () => {
-    if (!prisma || !authService) throw new Error('Services were not initialized');
     const account = await createAuthorizedAccount('disable-target');
 
-    expect(
-      (
-        await request(`/users/${account.user.id}`, reader.accessToken, 'PATCH', {
-          disabled: true,
-        })
-      ).status
-    ).toBe(403);
-    expect(
-      (
-        await request(`/users/${serverAdmin.user.id}`, serverAdmin.accessToken, 'PATCH', {
-          disabled: true,
-        })
-      ).status
-    ).toBe(403);
-
-    const disabled = await request(`/users/${account.user.id}`, serverAdmin.accessToken, 'PATCH', {
+    await expectRequest(403, `/users/${account.user.id}`, reader, 'PATCH', {
       disabled: true,
     });
-    expect(disabled.status).toBe(200);
+    await expectRequest(403, `/users/${serverAdmin.user.id}`, serverAdmin, 'PATCH', {
+      disabled: true,
+    });
+
+    const disabled = await expectRequest(200, `/users/${account.user.id}`, serverAdmin, 'PATCH', {
+      disabled: true,
+    });
     expect(await disabled.json()).toMatchObject({ id: account.user.id, disabledAt: expect.any(String) });
     expect(await prisma.session.count({ where: { userId: account.user.id } })).toBe(0);
-    expect((await request('/users/me', account.accessToken)).status).toBe(401);
-    expect((await request('/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken })).status).toBe(
-      401
-    );
+    await expectRequest(401, '/users/me', account);
+    await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken });
     await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
       status: 401,
     });
-    const disabledSearch = await request('/users/search/disable-target@example.test', serverOwner.accessToken);
+    const disabledSearch = await request('/users/search/disable-target@example.test', serverOwner);
     expect(await disabledSearch.json()).toEqual([]);
 
-    const enabled = await request(`/users/${account.user.id}`, serverAdmin.accessToken, 'PATCH', {
+    const enabled = await expectRequest(200, `/users/${account.user.id}`, serverAdmin, 'PATCH', {
       disabled: false,
     });
-    expect(enabled.status).toBe(200);
     expect(await enabled.json()).toMatchObject({ id: account.user.id, disabledAt: null });
     await expect(authService.login({ email: account.user.email, password: 'test-password' })).resolves.toMatchObject({
       user: { id: account.user.id },
@@ -2706,8 +2285,6 @@ describe('backend permissions', () => {
   });
 
   it('allows owner and admin to delete regular users while protecting owner and admin accounts', async () => {
-    if (!prisma) throw new Error('Prisma was not initialized');
-
     const targetUser = await prisma.user.create({
       data: { email: 'removable-user@example.test', password: 'removable-password', role: 'user' },
     });
@@ -2721,29 +2298,23 @@ describe('backend permissions', () => {
       [serverAdmin, targetAdmin.id],
       [serverOwner, serverOwner.user.id],
     ] as const) {
-      await expectStatus(
-        403,
-        request(`/users/${targetId}`, actor.accessToken, 'DELETE', { personalGroupAction: 'transfer' })
-      );
+      await expectRequest(403, `/users/${targetId}`, actor, 'DELETE', { personalGroupAction: 'transfer' });
     }
 
-    const adminDeleteUserRes = await request(`/users/${targetUser.id}`, serverAdmin.accessToken, 'DELETE', {
+    const adminDeleteUserRes = await expectRequest(200, `/users/${targetUser.id}`, serverAdmin, 'DELETE', {
       personalGroupAction: 'transfer',
     });
-    expect(adminDeleteUserRes.status).toBe(200);
-    expect((await adminDeleteUserRes.json()) as Record<string, unknown>).not.toHaveProperty('password');
+    expect(await adminDeleteUserRes.json()).not.toHaveProperty('password');
 
-    const ownerDeleteAdminRes = await request(`/users/${targetAdmin.id}`, serverOwner.accessToken, 'DELETE', {
+    const ownerDeleteAdminRes = await expectRequest(200, `/users/${targetAdmin.id}`, serverOwner, 'DELETE', {
       personalGroupAction: 'transfer',
     });
-    expect(ownerDeleteAdminRes.status).toBe(200);
-    expect((await ownerDeleteAdminRes.json()) as Record<string, unknown>).not.toHaveProperty('password');
+    expect(await ownerDeleteAdminRes.json()).not.toHaveProperty('password');
     expect((await prisma.user.findUniqueOrThrow({ where: { id: targetUser.id } })).deletedAt).toBeInstanceOf(Date);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: targetAdmin.id } })).deletedAt).toBeInstanceOf(Date);
   });
 
   it('transfers a deleted user personal group and content to the managing account', async () => {
-    if (!prisma || !authService) throw new Error('Prisma was not initialized');
     const account = await createAuthorizedAccount('transfer-target');
     const personalGroup = await prisma.group.findFirstOrThrow({
       where: { ownerId: account.user.id, personal: true },
@@ -2756,10 +2327,9 @@ describe('backend permissions', () => {
       },
     });
 
-    const deleted = await request(`/users/${account.user.id}`, serverAdmin.accessToken, 'DELETE', {
+    const deleted = await expectRequest(200, `/users/${account.user.id}`, serverAdmin, 'DELETE', {
       personalGroupAction: 'transfer',
     });
-    expect(deleted.status).toBe(200);
     expect(await deleted.json()).toMatchObject({
       id: account.user.id,
       disabledAt: expect.any(String),
@@ -2772,14 +2342,13 @@ describe('backend permissions', () => {
     });
     expect((await prisma.note.findUniqueOrThrow({ where: { id: note.id } })).ownerId).toBe(serverAdmin.user.id);
     expect(await prisma.session.count({ where: { userId: account.user.id } })).toBe(0);
-    expect((await request('/users/me', account.accessToken)).status).toBe(401);
+    await expectRequest(401, '/users/me', account);
     await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
       status: 401,
     });
   });
 
   it('deletes a user personal group data and keeps the account as a soft-deleted record', async () => {
-    if (!prisma || !tempDir) throw new Error('Services were not initialized');
     const account = await createAuthorizedAccount('delete-data-target');
     const personalGroup = await prisma.group.findFirstOrThrow({
       where: { ownerId: account.user.id, personal: true },
@@ -2806,30 +2375,27 @@ describe('backend permissions', () => {
       },
     });
 
-    const deleted = await request(`/users/${account.user.id}`, serverOwner.accessToken, 'DELETE', {
+    await expectRequest(200, `/users/${account.user.id}`, serverOwner, 'DELETE', {
       personalGroupAction: 'delete',
     });
-    expect(deleted.status).toBe(200);
     expect((await prisma.user.findUniqueOrThrow({ where: { id: account.user.id } })).deletedAt).toBeInstanceOf(Date);
     expect((await prisma.group.findUniqueOrThrow({ where: { id: personalGroup.id } })).deletedAt).toBeInstanceOf(Date);
     expect(await prisma.note.findUnique({ where: { id: note.id } })).toBeNull();
     expect(await prisma.media.findUnique({ where: { id: media.id } })).toBeNull();
     await expect(lstat(fileGroupPath)).rejects.toMatchObject({ code: 'ENOENT' });
     await expect(lstat(storageGroupPath)).rejects.toMatchObject({ code: 'ENOENT' });
-    const listed = (await (await request('/users', serverOwner.accessToken)).json()) as { id: string }[];
+    const listed = (await (await request('/users', serverOwner)).json()) as { id: string }[];
     expect(listed.some((user) => user.id === account.user.id)).toBe(false);
   });
 });
 
 describe('session security', () => {
   it('stores hashed tokens, rotates them with a sliding expiry, and revokes a reused token family', async () => {
-    if (!prisma || !authService || !jwtService) throw new Error('Services were not initialized');
-    const created = await request('/users', serverOwner.accessToken, 'POST', {
+    await expectRequest(201, '/users', serverOwner, 'POST', {
       email: 'session-family@example.test',
       password: 'test-password',
       groupId: 'session-family',
     });
-    expect(created.status).toBe(201);
     const first = await authService.login(
       { email: 'session-family@example.test', password: 'test-password' },
       'Session test device'
@@ -2849,8 +2415,7 @@ describe('session security', () => {
       data: { expiresAt: previousExpiry, lastUsedAt: previousUse },
     });
 
-    const listed = await request('/auth/sessions', first.accessToken);
-    expect(listed.status).toBe(200);
+    const listed = await expectRequest(200, '/auth/sessions', first);
     const sessions = (await listed.json()) as Record<string, unknown>[];
     expect(sessions).toEqual([
       expect.objectContaining({ id: claims.sid, deviceLabel: 'Session test device', isCurrent: true }),
@@ -2864,8 +2429,9 @@ describe('session security', () => {
       'lastUsedAt',
     ]);
 
-    const refreshedResponse = await request('/auth/refresh', undefined, 'POST', { refreshToken: first.refreshToken });
-    expect(refreshedResponse.status).toBe(200);
+    const refreshedResponse = await expectRequest(200, '/auth/refresh', undefined, 'POST', {
+      refreshToken: first.refreshToken,
+    });
     const refreshed = (await refreshedResponse.json()) as Account;
     expect(refreshed.refreshToken).not.toBe(first.refreshToken);
     expect(refreshed.user).not.toHaveProperty('password');
@@ -2878,18 +2444,15 @@ describe('session security', () => {
     expect(rotated.expiresAt.getTime()).toBeGreaterThan(previousExpiry.getTime());
 
     const other = await authService.login({ email: first.user.email, password: 'test-password' }, 'Other device');
-    expect((await request('/auth/refresh', undefined, 'POST', { refreshToken: first.refreshToken })).status).toBe(401);
-    expect((await request(`/users/${first.user.id}`, refreshed.accessToken)).status).toBe(401);
-    expect((await request('/auth/refresh', undefined, 'POST', { refreshToken: refreshed.refreshToken })).status).toBe(
-      401
-    );
-    expect((await request(`/users/${other.user.id}`, other.accessToken)).status).toBe(200);
-    const remaining = await request('/auth/sessions', other.accessToken);
+    await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: first.refreshToken });
+    await expectRequest(401, `/users/${first.user.id}`, refreshed);
+    await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: refreshed.refreshToken });
+    await expectRequest(200, `/users/${other.user.id}`, other);
+    const remaining = await request('/auth/sessions', other);
     expect(await remaining.json()).toEqual([expect.objectContaining({ deviceLabel: 'Other device', isCurrent: true })]);
   });
 
   it('revokes the family if the same refresh token is used concurrently', async () => {
-    if (!authService) throw new Error('AuthService was not initialized');
     const account = await authService.login({ email: 'owner@example.test', password: 'test-password' });
     const responses = await Promise.all([
       request('/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken }),
@@ -2897,12 +2460,11 @@ describe('session security', () => {
     ]);
     expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
     const winner = (await responses.find((response) => response.status === 200)!.json()) as Account;
-    expect((await request(`/users/${account.user.id}`, winner.accessToken)).status).toBe(401);
-    expect((await request('/auth/refresh', undefined, 'POST', { refreshToken: winner.refreshToken })).status).toBe(401);
+    await expectRequest(401, `/users/${account.user.id}`, winner);
+    await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: winner.refreshToken });
   });
 
   it('restricts session revocation to the account and immediately revokes access', async () => {
-    if (!authService || !jwtService) throw new Error('Services were not initialized');
     const credentials = { email: 'owner@example.test', password: 'test-password' };
     const current = await authService.login(credentials);
     const other = await authService.login(credentials);
@@ -2911,38 +2473,35 @@ describe('session security', () => {
     const otherId = jwtService.verify<{ sid: string }>(other.accessToken).sid;
     const outsiderId = jwtService.verify<{ sid: string }>(outsiderSession.accessToken).sid;
 
-    expect((await request(`/auth/sessions/${outsiderId}`, current.accessToken, 'DELETE')).status).toBe(404);
-    expect((await request(`/users/${outsiderSession.user.id}`, outsiderSession.accessToken)).status).toBe(200);
-    expect((await request(`/auth/sessions/${otherId}`, current.accessToken, 'DELETE')).status).toBe(204);
-    expect((await request(`/users/${other.user.id}`, other.accessToken)).status).toBe(401);
-    expect((await request('/auth/refresh', undefined, 'POST', { refreshToken: other.refreshToken })).status).toBe(401);
-    expect((await request(`/users/${current.user.id}`, current.accessToken)).status).toBe(200);
-    expect((await request(`/auth/sessions/${currentId}`, current.accessToken, 'DELETE')).status).toBe(204);
-    expect((await request(`/users/${current.user.id}`, current.accessToken)).status).toBe(401);
+    await expectRequest(404, `/auth/sessions/${outsiderId}`, current, 'DELETE');
+    await expectRequest(200, `/users/${outsiderSession.user.id}`, outsiderSession);
+    await expectRequest(204, `/auth/sessions/${otherId}`, current, 'DELETE');
+    await expectRequest(401, `/users/${other.user.id}`, other);
+    await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: other.refreshToken });
+    await expectRequest(200, `/users/${current.user.id}`, current);
+    await expectRequest(204, `/auth/sessions/${currentId}`, current, 'DELETE');
+    await expectRequest(401, `/users/${current.user.id}`, current);
   });
 
   it('logs out only the current session and rejects expired or legacy sessions', async () => {
-    if (!authService || !jwtService || !prisma) throw new Error('Services were not initialized');
     const credentials = { email: 'reader@example.test', password: 'test-password' };
     const current = await authService.login(credentials);
     const other = await authService.login(credentials);
-    expect((await request('/auth/logout', undefined, 'POST')).status).toBe(401);
-    expect((await request('/auth/sessions')).status).toBe(401);
-    expect((await request('/auth/logout', current.accessToken, 'POST')).status).toBe(204);
-    expect((await request(`/users/${current.user.id}`, current.accessToken)).status).toBe(401);
-    expect((await request('/auth/refresh', undefined, 'POST', { refreshToken: current.refreshToken })).status).toBe(
-      401
-    );
-    expect((await request(`/users/${other.user.id}`, other.accessToken)).status).toBe(200);
+    await expectRequest(401, '/auth/logout', undefined, 'POST');
+    await expectRequest(401, '/auth/sessions');
+    await expectRequest(204, '/auth/logout', current, 'POST');
+    await expectRequest(401, `/users/${current.user.id}`, current);
+    await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: current.refreshToken });
+    await expectRequest(200, `/users/${other.user.id}`, other);
 
     const legacy = jwtService.sign({ sub: other.user.id, email: other.user.email, role: 'user', typ: 'refresh' });
     await expect(authService.refresh({ refreshToken: legacy })).rejects.toMatchObject({ status: 401 });
     await expect(authService.refresh({ refreshToken: other.accessToken })).rejects.toMatchObject({ status: 401 });
     const legacyAccess = jwtService.sign({ sub: other.user.id, email: other.user.email, role: 'user', typ: 'access' });
-    expect((await request(`/users/${other.user.id}`, legacyAccess)).status).toBe(401);
+    await expectRequest(401, `/users/${other.user.id}`, { accessToken: legacyAccess });
     const otherId = jwtService.verify<{ sid: string }>(other.accessToken).sid;
     await prisma.session.update({ where: { id: otherId }, data: { expiresAt: new Date(Date.now() - 1000) } });
-    expect((await request(`/users/${other.user.id}`, other.accessToken)).status).toBe(401);
+    await expectRequest(401, `/users/${other.user.id}`, other);
     await expect(authService.refresh({ refreshToken: other.refreshToken })).rejects.toMatchObject({ status: 401 });
   });
 });

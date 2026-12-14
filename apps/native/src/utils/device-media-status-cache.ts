@@ -53,10 +53,10 @@ export const hasComponentVersions = (item: DeviceMediaItem) =>
       Number.isFinite(component.modificationTime)
   );
 
-export async function isDeviceMediaStatusVersionCurrent(version: string, item: DeviceMediaItem, routine = true) {
+export async function isDeviceMediaStatusVersionCurrent(version: string, item: DeviceMediaItem) {
   const lightweight = item.components.some((component) => component.detailsResolved === false);
   const singleOriginal = item.components.length === 1 && item.components[0].role === 'main';
-  if ((lightweight ? singleOriginal : routine) && hasComponentVersions(item)) {
+  if ((!lightweight || singleOriginal) && hasComponentVersions(item)) {
     return version === getDeviceMediaStatusVersion(item);
   }
   const resolved = await resolveDeviceMediaItemVersionDetails(item);
@@ -69,11 +69,11 @@ export async function isDeviceMediaStatusVersionCurrent(version: string, item: D
 
 type StatusMatch = (item: DeviceMediaItem, row: DeviceMediaStatusRow) => void | Promise<void>;
 
-export async function loadDeviceMediaStatusCache(
+export async function loadRoutineDeviceMediaStatusCache(
   serverId: string,
   accountId: string,
   items: DeviceMediaItem[],
-  routineAt?: number,
+  now = Date.now(),
   installationId?: string,
   onMatch?: StatusMatch
 ) {
@@ -87,8 +87,8 @@ export async function loadDeviceMediaStatusCache(
     const row = rows.get(item.platformAssetId);
     if (!row || row.modificationTime !== item.modificationTime) return;
     if (installationId && row.observation !== deviceMediaObservation(installationId, item)) return;
-    if (routineAt !== undefined && !isFreshDeviceMediaStatus(row, routineAt)) return;
-    if (!(await isDeviceMediaStatusVersionCurrent(row.version, item, routineAt !== undefined))) return;
+    if (!isFreshDeviceMediaStatus(row, now)) return;
+    if (!(await isDeviceMediaStatusVersionCurrent(row.version, item))) return;
     cache.set(item.id, row);
     return onMatch?.(item, row);
   };
@@ -105,17 +105,6 @@ export async function loadDeviceMediaStatusCache(
     })
   );
   return cache;
-}
-
-export function loadRoutineDeviceMediaStatusCache(
-  serverId: string,
-  accountId: string,
-  items: DeviceMediaItem[],
-  now = Date.now(),
-  installationId?: string,
-  onMatch?: StatusMatch
-) {
-  return loadDeviceMediaStatusCache(serverId, accountId, items, now, installationId, onMatch);
 }
 
 export const placementKey = (mappingId: string, albumId: string) => JSON.stringify([mappingId, albumId]);

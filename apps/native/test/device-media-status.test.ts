@@ -1,17 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
   getDeviceMediaGalleryBadgeStatus,
   getDeviceMediaGalleryStatusTone,
   getDeviceMediaPermissionMode,
-  getInitialDeviceMediaStatus,
-  resolveDeviceMediaCheckStatus,
   resolveDeviceMediaCapability,
   shouldAutoRequestDeviceMediaPermission,
   shouldDisableDeviceMediaAfterPermission,
 } from '../src/utils/device-media-status';
-
-vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
-vi.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: {} }));
 
 describe('device media status', () => {
   it('reserves green for verified results and separates stale, local-only and actionable results', () => {
@@ -73,12 +68,5 @@ describe('device media status', () => {
     expect(shouldAutoRequestDeviceMediaPermission({ ...firstUse, status: 'denied' })).toBe(false);
     expect(shouldDisableDeviceMediaAfterPermission({ granted: false, status: 'denied' })).toBe(true);
     expect(shouldDisableDeviceMediaAfterPermission({ granted: true, status: 'granted' })).toBe(false);
-  });
-
-  it('resolves unavailable, offline, or failed checks to Unknown instead of Local only', () => {
-    expect(getInitialDeviceMediaStatus(false)).toBe('unknown');
-    expect(resolveDeviceMediaCheckStatus('local-only', false)).toBe('unknown');
-    expect(resolveDeviceMediaCheckStatus(undefined)).toBe('unknown');
-    expect(resolveDeviceMediaCheckStatus('on-server')).toBe('on-server');
   });
 });

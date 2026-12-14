@@ -63,6 +63,7 @@ const input = {
   email: 'member@example.test',
   password: 'test-password',
 };
+const loginClient = (email = input.email) => new CoreApiClient({ ...input, email, saveRefreshToken: vi.fn() });
 const member = { id: 'member-id', email: input.email, role: 'user' };
 const setupAuth = {
   user: { id: 'owner-id', email: 'owner@example.test', role: 'owner' },
@@ -132,6 +133,20 @@ function stubReplacementServer(onRefresh) {
   });
 }
 
+async function startRefresh() {
+  const { promise: refreshStarted, resolve: notifyRefreshStarted } = Promise.withResolvers();
+  const { promise: refreshReleased, resolve: releaseRefresh } = Promise.withResolvers();
+  const fetchMock = stubReplacementServer(() => {
+    notifyRefreshStarted();
+    return refreshReleased;
+  });
+  const context = serverContext();
+  const first = await context.loginAndSaveServer(input);
+  const pendingRefresh = first.client.reconnect();
+  await refreshStarted;
+  return { context, first, pendingRefresh, releaseRefresh, fetchMock };
+}
+
 function stubRotatingServer() {
   let serverToken = 'refresh-0';
   const received = [];
@@ -174,12 +189,7 @@ describe('server connections', () => {
 
   it('marks a stable login error and does not persist disabled availability', async () => {
     stubServer({ '/api/auth/login': () => apiError(503, 'api.serverDisabled') });
-    const client = new CoreApiClient({
-      baseUrl: input.baseUrl,
-      email: input.email,
-      password: input.password,
-      saveRefreshToken: vi.fn(),
-    });
+    const client = loginClient();
 
     await expect(client.waitForLogin()).rejects.toMatchObject({
       status: 503,
@@ -214,12 +224,7 @@ describe('server connections', () => {
 
   it('marks stable API errors and clears on an authoritative enabled state', async () => {
     stubServer({ '/api/groups': () => apiError(503, 'api.serverDisabled') });
-    const client = new CoreApiClient({
-      baseUrl: input.baseUrl,
-      email: input.email,
-      password: input.password,
-      saveRefreshToken: vi.fn(),
-    });
+    const client = loginClient();
 
     await client.waitForLogin();
     await expect(client.groups.findUserGroups()).rejects.toMatchObject({
@@ -245,12 +250,7 @@ describe('server connections', () => {
       },
       setupAuth.user
     );
-    const client = new CoreApiClient({
-      baseUrl: input.baseUrl,
-      email: 'owner@example.test',
-      password: input.password,
-      saveRefreshToken: vi.fn(),
-    });
+    const client = loginClient(setupAuth.user.email);
     await client.waitForLogin();
 
     expect(client.serverDisabled).toBe(true);
@@ -456,16 +456,7 @@ describe('server connections', () => {
 
   it('does not let an old client overwrite a newly signed-in connection', async () => {
     vi.stubGlobal('navigator', {});
-    const { promise: refreshStarted, resolve: notifyRefreshStarted } = Promise.withResolvers();
-    const { promise: refreshReleased, resolve: releaseRefresh } = Promise.withResolvers();
-    const fetchMock = stubReplacementServer(() => {
-      notifyRefreshStarted();
-      return refreshReleased;
-    });
-    const context = serverContext();
-    const first = await context.loginAndSaveServer(input);
-    const pendingRefresh = first.client.reconnect();
-    await refreshStarted;
+    const { context, first, pendingRefresh, releaseRefresh, fetchMock } = await startRefresh();
     const replacement = await context.loginAndSaveServer(input);
     releaseRefresh();
     await pendingRefresh;
@@ -483,16 +474,7 @@ describe('server connections', () => {
     stubWebLocks((name) => {
       if (name.startsWith('spacesilo-session:') && ++sessionLockCount === 2) notifyReplacementQueued();
     });
-    const { promise: refreshStarted, resolve: notifyRefreshStarted } = Promise.withResolvers();
-    const { promise: refreshReleased, resolve: releaseRefresh } = Promise.withResolvers();
-    stubReplacementServer(() => {
-      notifyRefreshStarted();
-      return refreshReleased;
-    });
-    const context = serverContext();
-    const first = await context.loginAndSaveServer(input);
-    const pendingRefresh = first.client.reconnect();
-    await refreshStarted;
+    const { context, first, pendingRefresh, releaseRefresh } = await startRefresh();
     const pendingReplacement = context.loginAndSaveServer(input);
     await replacementQueued;
     releaseRefresh();
@@ -517,9 +499,7 @@ describe('server connections', () => {
     let available = false;
     stubServer({
       '/api/auth/refresh': () =>
-        available
-          ? loginResponse(member, 'new-access', 'new-refresh')
-          : apiError(503, 'api.commonInternalServerError'),
+        available ? loginResponse(member, 'new-access', 'new-refresh') : apiError(503, 'api.commonInternalServerError'),
       '/api/groups': () => apiError(401, 'api.commonUnauthorized'),
     });
     const connection = await serverContext().loginAndSaveServer(input);
@@ -697,7 +677,7 @@ it('never replays a pending device upload under a different account after reconn
     '/api/gallery/device-media/upload': start,
     '/api/auth/refresh': () => loginResponse({ ...member, id: 'other' }, 'other-access', 'other-refresh'),
   });
-  const client = new CoreApiClient({ ...input, saveRefreshToken: vi.fn() });
+  const client = loginClient();
   await client.waitForLogin();
   await expect(client.gallery.startDeviceMediaUpload({})).rejects.toMatchObject({ status: 401 });
   expect(client.account.id).toBe('other');
@@ -706,7 +686,7 @@ it('never replays a pending device upload under a different account after reconn
 
 it('ties automatic native chunks to the current process and preserves manual background uploads', async () => {
   stubServer();
-  const client = new CoreApiClient({ ...input, saveRefreshToken: vi.fn() });
+  const client = loginClient();
   await client.waitForLogin();
   const release = vi.fn();
   const file = {
@@ -731,7 +711,7 @@ it('ties automatic native chunks to the current process and preserves manual bac
 
 it('sends only the multipart fields for the chosen file or gallery destination on web', async () => {
   stubServer();
-  const client = new CoreApiClient({ ...input, saveRefreshToken: vi.fn() });
+  const client = loginClient();
   await client.waitForLogin();
   const file = new File(['image'], 'photo.jpg');
   const fields = vi.spyOn(client, 'postFormDataWithProgress').mockImplementation(async (path, body) => {
@@ -743,7 +723,8 @@ it('sends only the multipart fields for the chosen file or gallery destination o
   const dto = { name: file.name, groupId: 'group', newPath: 'images', conflict: 'rename' };
   await expect(client.files.createFile(dto, file, file.name)).resolves.toEqual({ path: '/files', fields: dto });
   await expect(client.photo.uploadFile('group', file, file.name)).resolves.toEqual({
-    path: '/gallery/photo', fields: { groupId: 'group' },
+    path: '/gallery/photo',
+    fields: { groupId: 'group' },
   });
   fields.mockRestore();
 });

@@ -168,7 +168,7 @@ describe('device media sync state', () => {
   });
 
   it('accumulates terminal run summary counts', () => {
-    const accumulated = accumulateSyncRunSummary(createEmptySyncRunSummary(), {
+    const counts = {
       uploaded: 23,
       deduplicated: 4,
       collisionsKept: 1,
@@ -177,16 +177,12 @@ describe('device media sync state', () => {
       attention: 5,
       excluded: 2,
       canceled: 1,
-    });
+    };
+    const accumulated = accumulateSyncRunSummary(createEmptySyncRunSummary(), { ...counts });
     expect(accumulateSyncRunSummary(accumulated, { uploaded: 2, canceled: 1 })).toEqual({
       ...createEmptySyncRunSummary(),
+      ...counts,
       uploaded: 25,
-      deduplicated: 4,
-      collisionsKept: 1,
-      collisionsSkipped: 3,
-      failed: 2,
-      attention: 5,
-      excluded: 2,
       canceled: 2,
     });
   });
@@ -237,6 +233,8 @@ describe('device media sync run results', () => {
   it('treats a completed empty scan as healthy but an interrupted scope as attention', () => {
     expect(summarizeDeviceMediaSyncBatch([], true).health).toBe('healthy');
     expect(summarizeDeviceMediaSyncBatch([], false).health).toBe('attention');
+    const interrupted = summarizeDeviceMediaSyncBatch([{ status: 'uncertain' }, { status: 'canceled' }], true);
+    expect(interrupted).toMatchObject({ health: 'attention', summary: { uncertain: 1, canceled: 1 } });
   });
 
   it('reports exclusions and unresolved placements as attention', () => {

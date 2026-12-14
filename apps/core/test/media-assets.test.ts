@@ -32,52 +32,35 @@ describe('media derivatives', () => {
     }
   });
 
-  it('generates thumbnail and preview files through one entry point', async () => {
-    const original = await sharp({
-      create: { width: 2400, height: 1600, channels: 3, background: { r: 30, g: 90, b: 160 } },
-    })
-      .jpeg()
-      .toBuffer();
-    const paths = await createMediaFiles('photo.jpg', original);
-    await prepareMediaDerivatives(paths);
-
-    await expect(sharp(paths.thumbnailPath).metadata()).resolves.toMatchObject({ format: 'jpeg', height: 300 });
-    await expect(sharp(paths.previewPath).metadata()).resolves.toMatchObject({
-      format: 'jpeg',
-      width: 1620,
+  const jpeg = () => sharp({ create: { width: 2400, height: 1600, channels: 3, background: 'red' } }).jpeg();
+  const heif = () =>
+    sharp({ create: { width: 640, height: 480, channels: 3, background: 'blue' } }).avif({ quality: 70 });
+  it.each([
+    { name: 'photo.jpg', image: jpeg, width: 1620, height: 1080, thumbnailWidth: 450 },
+    {
+      name: 'rotated.jpg',
+      image: () => jpeg().withMetadata({ orientation: 6 }),
+      width: 720,
       height: 1080,
-    });
-    expect(await readFile(paths.mediaPath)).toEqual(original);
-  });
+      thumbnailWidth: 200,
+    },
+    { name: 'photo.heic', image: heif, width: 640, height: 480, thumbnailWidth: 400 },
+  ])(
+    'generates JPEG derivatives for $name while preserving the original',
+    async ({ name, image, width, height, thumbnailWidth }) => {
+      const original = await image().toBuffer();
+      const paths = await createMediaFiles(name, original);
+      await prepareMediaDerivatives(paths);
 
-  it('always materializes a JPEG preview for supported HEIF-family content', async () => {
-    const original = await sharp({
-      create: { width: 640, height: 480, channels: 3, background: { r: 120, g: 40, b: 80 } },
-    })
-      .avif({ quality: 70 })
-      .toBuffer();
-    const paths = await createMediaFiles('photo.heic', original);
-    await prepareMediaDerivatives(paths);
-
-    await expect(sharp(paths.previewPath).metadata()).resolves.toMatchObject({
-      format: 'jpeg',
-      width: 640,
-      height: 480,
-    });
-    expect(await readFile(paths.mediaPath)).toEqual(original);
-  });
-
-  it('preserves rotated dimensions for both outputs', async () => {
-    const original = await sharp({ create: { width: 2400, height: 1600, channels: 3, background: 'red' } })
-      .jpeg()
-      .withMetadata({ orientation: 6 })
-      .toBuffer();
-    const paths = await createMediaFiles('rotated.jpg', original);
-    await prepareMediaDerivatives(paths);
-
-    await expect(sharp(paths.thumbnailPath).metadata()).resolves.toMatchObject({ width: 200, height: 300 });
-    await expect(sharp(paths.previewPath).metadata()).resolves.toMatchObject({ width: 720, height: 1080 });
-  });
+      await expect(sharp(paths.thumbnailPath).metadata()).resolves.toMatchObject({
+        format: 'jpeg',
+        width: thumbnailWidth,
+        height: 300,
+      });
+      await expect(sharp(paths.previewPath).metadata()).resolves.toMatchObject({ format: 'jpeg', width, height });
+      expect(await readFile(paths.mediaPath)).toEqual(original);
+    }
+  );
 
   it('leaves a RAW original untouched when no embedded JPEG can be extracted', async () => {
     const original = Buffer.from('not a real raw file');

@@ -7,7 +7,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterAll, vi } from 'vitest';
+import { afterAll, expect, vi } from 'vitest';
 import type { PrismaService } from '../src/common/prisma.service';
 
 const sharedDir = fileURLToPath(new URL('../../shared', import.meta.url));
@@ -15,6 +15,34 @@ const sharedDir = fileURLToPath(new URL('../../shared', import.meta.url));
 // Load the SWC build so Nest gets the same decorator metadata and provider identities as production.
 export function importBuilt<T>(path: string): Promise<T> {
   return import(fileURLToPath(new URL(`../build/${path}.js`, import.meta.url)));
+}
+
+export type RequestOptions = {
+  token?: string;
+  method?: string;
+  body?: object;
+  headers?: Record<string, string>;
+  redirect?: RequestRedirect;
+};
+
+export function httpRequest(url: string, { token, method, body, headers, redirect }: RequestOptions) {
+  const multipart = body instanceof FormData;
+  return fetch(url, {
+    method,
+    redirect,
+    headers: {
+      ...(token ? { Authorization: 'Bearer ' + token } : {}),
+      ...(body && !multipart ? { 'Content-Type': 'application/json' } : {}),
+      ...headers,
+    },
+    body: multipart ? body : JSON.stringify(body),
+  });
+}
+
+export async function expectStatus(status: number, pending: Promise<Response>) {
+  const response = await pending;
+  expect(response.status, response.url).toBe(status);
+  return response;
 }
 
 export function coreFixture() {
