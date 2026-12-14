@@ -634,7 +634,9 @@ async function normalizeDeviceMediaAsset(
       : asset.mediaType === 'video' || asset.mediaType === 'pairedVideo'
         ? 'video'
         : 'unknown';
-  const creationTime = info?.creationTime ?? asset.creationTime ?? null;
+  // Both Expo pages and MediaStore changes read a missing DATE_TAKEN as zero.
+  const rawCreationTime = info?.creationTime ?? asset.creationTime ?? null;
+  const creationTime = platform === 'android' && rawCreationTime === 0 ? null : rawCreationTime;
   const modificationTime = info?.modificationTime ?? asset.modificationTime ?? null;
   const filename = info?.filename || asset.filename || (uri ? getFilenameFromUri(uri) : '') || 'unknown';
   const mediaSubtypes = [...new Set([...(asset.mediaSubtypes ?? []), ...(info?.mediaSubtypes ?? [])])];

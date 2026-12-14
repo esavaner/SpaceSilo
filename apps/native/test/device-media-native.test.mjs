@@ -162,16 +162,48 @@ describe('device media library access', () => {
     expect(getAssetsAsync).toHaveBeenCalledWith(expect.objectContaining({ mediaType: ['photo', 'video', 'unknown'] }));
   });
 
+  const photo = (os, creationTime) => ({
+    id: 'one',
+    mediaType: 'photo',
+    filename: 'one.jpg',
+    modificationTime: Date.UTC(2024, 6, 2),
+    creationTime,
+    uri: os === 'ios' ? 'ph://one' : 'file:///storage/emulated/0/DCIM/Camera/one.jpg',
+  });
+  const taken = Date.UTC(2023, 5, 1);
+
+  it.each([
+    ['android', 0, null],
+    ['android', null, null],
+    ['android', taken, taken],
+    ['ios', 0, 0],
+  ])('normalizes %s creation time %s for Gallery and backup', async (os, creationTime, expected) => {
+    mockedPlatform.OS = os;
+    const asset = photo(os, creationTime);
+    getAssetsAsync.mockResolvedValue({ assets: [asset], hasNextPage: false });
+    const libraryChanges = async () => ({ token: 'next', assets: [asset] });
+    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule: () => ({ libraryChanges }) }));
+
+    const page = await listDeviceMediaPage({ resolveDetails: false });
+    const changes = await deviceMediaHistory()('previous', null);
+    for (const [item] of [page.items, changes.items]) {
+      expect(item).toMatchObject({ creationTime: expected, modificationTime: asset.modificationTime });
+      const componentResults = [
+        { componentId: item.components[0].identity, result: { sha256: 'a'.repeat(64), size: 42 } },
+      ];
+      const request = buildDeviceMediaUploadRequest(
+        item,
+        { complete: true, componentResults },
+        { clientUploadId: 'upload', installationId: 'installation' }
+      );
+      expect(request.capturedAt).toEqual(expected === null ? undefined : new Date(expected));
+      expect(request.components[0].modifiedAt).toEqual(new Date(asset.modificationTime));
+    }
+  });
+
   it.each(['android', 'ios'])('bounds %s history to full access and normalizes only the scoped changes', async (os) => {
     mockedPlatform.OS = os;
-    const asset = {
-      id: 'one',
-      mediaType: 'photo',
-      filename: 'one.jpg',
-      modificationTime: 42,
-      creationTime: 1,
-      uri: os === 'ios' ? 'ph://one' : 'file:///storage/emulated/0/DCIM/Camera/one.jpg',
-    };
+    const asset = photo(os, taken);
     const libraryChanges = vi.fn(async () => ({ token: 'next', assets: [asset] }));
     const requireOptionalNativeModule = vi.fn(() => ({ libraryChanges }));
     onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule }));
