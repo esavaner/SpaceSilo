@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('../src/lib/device-media-library', () => ({
+  deviceMediaHistory: () => undefined,
   buildDeviceMediaHashCacheKey: (component: DeviceMediaItem['components'][number]) =>
     JSON.stringify([component.platformAssetId, component.size, component.modificationTime]),
   getDeviceMediaManifestRole: (component: { role: string }) => component.role,

@@ -2,6 +2,7 @@ import { createRequire, Module } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   appendDeviceMediaItems,
+  deviceMediaHistory,
   listDeviceMediaPage,
   readDeviceMediaPermission,
   requestDeviceMediaPermission,
@@ -159,6 +160,48 @@ describe('device media library access', () => {
 
     expect(page.error).toBeUndefined();
     expect(getAssetsAsync).toHaveBeenCalledWith(expect.objectContaining({ mediaType: ['photo', 'video', 'unknown'] }));
+  });
+
+  it.each(['android', 'ios'])('bounds %s history to full access and normalizes only the scoped changes', async (os) => {
+    mockedPlatform.OS = os;
+    const asset = {
+      id: 'one',
+      mediaType: 'photo',
+      filename: 'one.jpg',
+      modificationTime: 42,
+      creationTime: 1,
+      uri: os === 'ios' ? 'ph://one' : 'file:///storage/emulated/0/DCIM/Camera/one.jpg',
+    };
+    const libraryChanges = vi.fn(async () => ({ token: 'next', assets: [asset] }));
+    const requireOptionalNativeModule = vi.fn(() => ({ libraryChanges }));
+    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule }));
+    const read = deviceMediaHistory();
+    expect(requireOptionalNativeModule).toHaveBeenCalledWith(
+      os === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync'
+    );
+    getPermissionsAsync.mockResolvedValueOnce({ ...grantedPermission, accessPrivileges: 'limited' });
+    expect(await read('old', null)).toBeUndefined();
+    expect(libraryChanges).not.toHaveBeenCalled();
+    expect(await read('old', null)).toMatchObject({
+      token: 'next',
+      changedIds: ['one'],
+      items: [{ platform: os, platformAssetId: 'one' }],
+    });
+    expect(libraryChanges).toHaveBeenCalledWith('old', null);
+    libraryChanges.mockResolvedValueOnce({ token: 'gap' });
+    expect((await read('old', 'album')).items).toBeUndefined();
+    expect(libraryChanges).toHaveBeenLastCalledWith('old', 'album');
+    libraryChanges.mockResolvedValueOnce({ token: 'large', assets: Array(101).fill(asset) });
+    expect((await read('old', null)).items).toBeUndefined();
+    if (os === 'android') {
+      libraryChanges.mockResolvedValueOnce({
+        token: 'other',
+        assets: [{ ...asset, uri: 'file:///storage/emulated/0/Download/one.jpg' }],
+      });
+      expect((await read('old', null)).items).toBeUndefined();
+    }
+    expect(getAssetsAsync).not.toHaveBeenCalled();
+    expect(getAssetInfoAsync).not.toHaveBeenCalled();
   });
 
   it('uses the DCIM camera bucket, not another album named Camera, and preserves the page cursor', async () => {

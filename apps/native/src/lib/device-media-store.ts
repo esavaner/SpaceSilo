@@ -28,6 +28,9 @@ async function openStore() {
       CREATE TABLE IF NOT EXISTS sync_outcomes (
         run TEXT NOT NULL, key TEXT NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY (run, key)
       ) WITHOUT ROWID;
+      CREATE TABLE IF NOT EXISTS sync_discovery (
+        scope TEXT PRIMARY KEY NOT NULL, token TEXT NOT NULL, scannedAt INTEGER NOT NULL, members TEXT NOT NULL
+      ) WITHOUT ROWID;
     `);
     const hasObservation = async () =>
       (await db.getAllAsync<{ name: string }>('PRAGMA table_info(statuses)')).some(
@@ -68,7 +71,85 @@ const getStore = () => {
   }));
 };
 
-type HashRow = { key: string; assetId: string; sha256: string };
+// Keep one atomic snapshot per scope. Split the JSON into pages so no individual
+// row returned through Android's CursorWindow has to hold the whole library.
+export type DiscoveryMember = [assetId: string, version: string, sourceId: string, companionStem?: number];
+
+export async function readDiscoveryCheckpoint(scope: string) {
+  const db = await getStore();
+  const rows = await db?.getAllAsync<{ token: string; scannedAt: number; page: string }>(
+    `SELECT token, scannedAt, CASE WHEN type = 'array' THEN value END AS page FROM sync_discovery,
+       json_each(CASE WHEN json_valid(members) THEN members END) WHERE scope = ?`,
+    scope
+  );
+  if (!rows?.length) return;
+  const { token, scannedAt } = rows[0];
+  const members: DiscoveryMember[] = [];
+  for (const { page } of rows) {
+    if (!page) return;
+    const batch = JSON.parse(page) as DiscoveryMember[];
+    if (
+      batch.length > 100 ||
+      !batch.every(
+        (entry) =>
+          Array.isArray(entry) &&
+          typeof entry[0] === 'string' &&
+          typeof entry[1] === 'string' &&
+          typeof entry[2] === 'string'
+      )
+    )
+      return;
+    members.push(...batch);
+  }
+  return { token, scannedAt, members };
+}
+
+export async function writeDiscoveryCheckpoint(
+  scope: string,
+  token: string,
+  scannedAt: number,
+  members: DiscoveryMember[],
+  expiresBefore: number
+) {
+  const db = await getStore();
+  const pages = [];
+  for (let i = 0; i < members.length; i += 100) pages.push(members.slice(i, i + 100));
+  // Removed mappings will never revisit their checkpoints.
+  await db?.runAsync('DELETE FROM sync_discovery WHERE scannedAt <= ?', expiresBefore);
+  await db?.runAsync(
+    'INSERT OR REPLACE INTO sync_discovery (scope, token, scannedAt, members) VALUES (?, ?, ?, ?)',
+    scope,
+    token,
+    scannedAt,
+    JSON.stringify(pages.length ? pages : [[]])
+  );
+}
+
+export async function forgetDiscoveryCheckpoint(scope: string) {
+  const db = await getStore();
+  await db?.runAsync('DELETE FROM sync_discovery WHERE scope = ?', scope);
+}
+
+// A provider edit can preserve both file size and the (second-resolution)
+// modification time. Don't let that old digest validate the new bytes.
+export async function invalidateEditedComponents(serverId: string, accountId: string, ids: string[]) {
+  if (!ids.length) return;
+  const db = await getStore();
+  await db?.runAsync(
+    `DELETE FROM hashes WHERE assetId IN (SELECT value FROM json_each(?))
+       AND EXISTS (SELECT 1 FROM statuses s WHERE s.serverId = ? AND s.accountId = ?
+          AND s.assetId = hashes.assetId AND s.modificationTime = (hashes.key ->> 2))`,
+    JSON.stringify(ids),
+    serverId,
+    accountId
+  );
+  await db?.runAsync(
+    'UPDATE statuses SET observation = NULL WHERE serverId = ? AND accountId = ? AND assetId IN (SELECT value FROM json_each(?))',
+    serverId,
+    accountId,
+    JSON.stringify(ids)
+  );
+}
 
 // Only one automatic profile can be active. Retain its latest run for resume and retries.
 export async function readSyncOutcomes(run: string) {
@@ -91,6 +172,8 @@ export async function writeSyncOutcomes(run: string, changes: Map<string, string
     JSON.stringify(Object.fromEntries(changes))
   );
 }
+
+type HashRow = { key: string; assetId: string; sha256: string };
 
 export async function readDeviceMediaHashes(assetIds: string[]) {
   const db = assetIds.length ? await getStore() : null;

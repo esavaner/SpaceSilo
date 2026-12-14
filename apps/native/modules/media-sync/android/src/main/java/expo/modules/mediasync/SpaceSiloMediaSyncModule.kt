@@ -35,6 +35,11 @@ class SpaceSiloMediaSyncModule : Module() {
     Name("SpaceSiloMediaSync")
     Events("stop")
 
+    AsyncFunction("libraryChanges") { previous: String?, album: String? ->
+      if (Build.VERSION.SDK_INT < 30) null
+      else libraryChanges(checkNotNull(appContext.reactContext), previous, album)
+    }
+
     AsyncFunction("claim") { id: String, background: Boolean ->
       val current = owner
       if (current != null) {

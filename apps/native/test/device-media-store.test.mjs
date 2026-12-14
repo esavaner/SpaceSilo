@@ -147,7 +147,9 @@ beforeEach(async () => {
   readInfo.mockReset();
   bytesByUri.clear();
   await readDeviceMediaUploadQueue();
-  db.exec('DELETE FROM hashes; DELETE FROM statuses; DELETE FROM upload_queue; DELETE FROM sync_outcomes;');
+  db.exec(
+    'DELETE FROM hashes; DELETE FROM statuses; DELETE FROM upload_queue; DELETE FROM sync_outcomes; DELETE FROM sync_discovery;'
+  );
   getAllAsync.mockClear();
   runAsync.mockClear();
 });
@@ -1299,6 +1301,238 @@ function scopedRunner(items, mappings = []) {
   return { run, checkDeviceMedia, page };
 }
 
+function discoveryHistory(read) {
+  const history = vi.spyOn(library, 'deviceMediaHistory').mockReturnValue(read);
+  onTestFinished(() => history.mockRestore());
+  return history;
+}
+
+const fullPermission = { granted: true, accessPrivileges: 'all' };
+
+it.each(['android', 'ios'])('matches a full scan after changes, a gap and interrupted %s discovery', async (os) => {
+  platform.OS = os;
+  const asset = (id) => {
+    const item = photo({ id });
+    item.platform = item.components[0].platform = os;
+    item.id = 'media:' + os + ':' + id;
+    item.components[0].identity = os + ':' + id;
+    return item;
+  };
+  const items = [asset('one'), asset('two')];
+  const { run, page } = scopedRunner(items);
+  const profile = createDefaultSyncProfile(target);
+  let token = '1';
+  let changes = [];
+  const history = discoveryHistory(async (previous) => ({
+    token,
+    count: os === 'android' ? items.length : undefined,
+    permission: fullPermission,
+    items: previous ? (previous === token ? [] : changes) : undefined,
+    changedIds: previous === token ? [] : changes.map((item) => item.platformAssetId),
+  }));
+  const checks = [];
+  const queue = [];
+  const uploaded = new Set();
+  const checkDeviceMedia = async ({ assets }) => {
+    checks.push(...assets.map((asset) => asset.assetId));
+    return {
+      results: assets.map(
+        (asset) => response([asset], uploaded.has(asset.components[0].sha256) ? 'on-server' : 'local-only').results[0]
+      ),
+    };
+  };
+  let active = true;
+  const uploadBatch = async (batch, _, hashes) => {
+    queue.push(...batch.map((item) => item.platformAssetId));
+    for (const item of batch) uploaded.add(hashes.get(item.id).componentResults[0].result.sha256);
+    await cacheVerifiedDeviceMediaItems(batch.map((item) => ({ ...target, item, mediaId: 'media' })));
+    if (token === '2') active = false;
+    return batch.map((item) => ({ item, status: 'uploaded', result: 'uploaded', mediaId: 'media' }));
+  };
+  const pass = async (id) =>
+    run({
+      client: { gallery: { checkDeviceMedia } },
+      uploadBatch,
+      shouldContinue: () => active,
+      runId: id,
+      progress: await openSyncProgress(profile, target.installationId, id),
+    });
+  const snapshot = () => db.prepare('SELECT assetId, version, status, mediaId FROM statuses ORDER BY assetId').all();
+  const checkpoint = () => db.prepare('SELECT token FROM sync_discovery').get()?.token;
+  readInfo.mockReturnValue(42);
+  items.forEach((item, i) => bytesByUri.set(item.uri, new Uint8Array([0, 0, i])));
+  expect((await pass('seed')).summary.uploaded).toBe(2);
+  expect(checkpoint()).toBe('1');
+  expect((await pass('warm')).summary.deduplicated).toBe(2);
+  expect(page).toHaveBeenCalledTimes(1);
+  // A backdated insert tied on modification time. Lose the runtime after commit.
+  token = '2';
+  const added = asset('older');
+  added.creationTime = 0;
+  items.push(added);
+  bytesByUri.set(added.uri, new Uint8Array([0, 0, 2]));
+  changes = [added];
+  expect((await pass('resume')).completed).toBe(false);
+  expect(checkpoint()).toBe('1');
+  active = true;
+  expect((await pass('resume')).summary.deduplicated).toBe(3);
+  expect(checkpoint()).toBe('2');
+  expect(page).toHaveBeenCalledTimes(1);
+  // The provider reports a byte edit that preserved both size and timestamp.
+  token = '3';
+  bytesByUri.set(items[0].uri, new Uint8Array([0, 0, 3]));
+  changes = [items[0]];
+  expect((await pass('edit')).summary.uploaded).toBe(1);
+  expect(queue).toEqual(['one', 'two', 'older', 'one']);
+  expect(checks).toEqual(queue);
+  expect(page).toHaveBeenCalledTimes(1);
+  token = '4';
+  items.splice(1, 1);
+  changes = [];
+  if (os === 'ios')
+    history.mockReturnValueOnce(async (previous) => ({
+      token,
+      permission: fullPermission,
+      items: [],
+      changedIds: previous === token ? [] : ['two'],
+    }));
+  expect((await pass('move')).summary.deduplicated).toBe(2);
+  expect(page).toHaveBeenCalledTimes(2);
+  const before = snapshot();
+  expect(before).toHaveLength(3);
+  history.mockReturnValue(async () => undefined);
+  expect((await pass('gap')).summary.deduplicated).toBe(2);
+  expect(checkpoint()).toBeUndefined();
+  expect(page).toHaveBeenCalledTimes(3);
+  expect(snapshot()).toEqual(before);
+  expect(queue).toHaveLength(4);
+});
+
+it('replays a late stale batch without double counting, and isolates account and limited coverage', async () => {
+  const items = Array.from({ length: 205 }, (_, id) => photo({ id: String(id) }));
+  const { run, page, checkDeviceMedia } = scopedRunner([]);
+  page.mockImplementation(async ({ cursor = '0', limit }) => {
+    const end = Number(cursor) + limit;
+    return {
+      items: items.slice(Number(cursor), end),
+      permission: fullPermission,
+      hasMore: end < items.length,
+      nextCursor: end < items.length ? String(end) : null,
+    };
+  });
+  const history = discoveryHistory(async (previous) => ({
+    token: 'saved',
+    permission: fullPermission,
+    count: items.length,
+    items: previous ? [] : undefined,
+    changedIds: [],
+  }));
+  await saveDeviceMediaStatusCache(
+    'server',
+    'account',
+    items.map((item, i) => ({
+      ...target,
+      item,
+      status: i === 0 ? 'in-server-trash' : i === 1 ? 'deleted-on-server' : 'on-server',
+      mediaId: String(i),
+    }))
+  );
+  const uploadBatch = vi.fn();
+  const expected = { deduplicated: 203, excluded: 2, uploaded: 0 };
+  expect((await run({ uploadBatch })).summary).toMatchObject(expected);
+  expect((await run({ uploadBatch })).summary).toMatchObject(expected);
+  expect(page).toHaveBeenCalledTimes(3);
+  await invalidateDeviceMediaMatches('server', 'account', ['204']);
+  bytesByUri.set(items[204].uri, new Uint8Array(3));
+  readInfo.mockReturnValue(42);
+  expect((await run({ uploadBatch })).summary).toMatchObject(expected);
+  expect(page).toHaveBeenCalledTimes(6);
+  expect(checkDeviceMedia).toHaveBeenCalledOnce();
+  expect(uploadBatch).not.toHaveBeenCalled();
+  page.mockResolvedValueOnce({ items: [], permission: { granted: true, accessPrivileges: 'limited' }, hasMore: false });
+  const other = createDefaultSyncProfile({ ...target, accountId: 'other', personalGroupId: 'group' });
+  expect((await run({ profile: other })).summary.incompleteScopes).toBe(1);
+  expect(page).toHaveBeenCalledTimes(7);
+  expect(db.prepare('SELECT count(*) AS n FROM sync_discovery').get().n).toBe(1);
+  history.mockReturnValueOnce(async () => undefined);
+  page.mockResolvedValueOnce({ items: [], permission: { granted: true, accessPrivileges: 'limited' }, hasMore: false });
+  expect((await run()).summary.incompleteScopes).toBe(1);
+  expect(db.prepare('SELECT count(*) AS n FROM sync_discovery').get().n).toBe(0);
+  expect(db.prepare('SELECT count(*) AS n FROM statuses').get().n).toBe(205);
+});
+
+it('regroups a changed companion and checks the full manifest while reusing the original hash', async () => {
+  const live = withCompanion('live-photo-video', 'one:live-photo-video');
+  const { run, page, checkDeviceMedia } = scopedRunner([live]);
+  for (const part of live.components) bytesByUri.set(part.uri, new Uint8Array(part.size));
+  readInfo.mockReturnValue(42);
+  let token = 'first';
+  discoveryHistory(async (previous) => ({
+    token,
+    permission: fullPermission,
+    items: previous === token ? [] : [live],
+    changedIds: previous === token ? [] : ['one'],
+  }));
+  await run();
+  await run();
+  expect(page).toHaveBeenCalledOnce();
+  token = 'second';
+  live.components[1].modificationTime = 43;
+  await run();
+  expect(page).toHaveBeenCalledTimes(2);
+  expect(readBytes.mock.calls).toEqual([[3], [4], [4]]);
+  expect(checkDeviceMedia.mock.lastCall[0].assets[0].components.map((part) => part.role)).toEqual([
+    'main',
+    'paired-video',
+  ]);
+});
+
+it('keeps mapped membership live across overlap, expiry, server invalidation and an unreliable scan', async () => {
+  const item = photo();
+  const mapping = createSyncMapping({
+    sourceAlbumId: 'camera',
+    sourceAlbumTitle: 'Camera',
+    targetAlbumId: 'album',
+    targetAlbumName: 'Album',
+  });
+  const { run, page, checkDeviceMedia } = scopedRunner([item], [mapping]);
+  let present = true;
+  const syncMembership = vi.fn(async (_, { photoIds }) => ({ available: true, photoIds: present ? photoIds : [] }));
+  const addPhotos = vi.fn();
+  const pass = () => run({ client: { gallery: { checkDeviceMedia }, album: { syncMembership, addPhotos } } });
+  const read = async (previous) => ({
+    token: 'stable',
+    permission: fullPermission,
+    count: 1,
+    items: previous ? [] : undefined,
+    changedIds: [],
+  });
+  const history = discoveryHistory(read);
+  bytesByUri.set(item.uri, new Uint8Array(3));
+  readInfo.mockReturnValue(42);
+  expect((await pass()).summary.deduplicated).toBe(1);
+  present = false;
+  expect((await pass()).summary).toMatchObject({ deduplicated: 1, missingPlacements: 1 });
+  expect(page).toHaveBeenCalledTimes(2);
+  expect(syncMembership).toHaveBeenCalledTimes(2);
+  expect(checkDeviceMedia).toHaveBeenCalledTimes(1);
+  await invalidateDeviceMediaMatches(target.serverId, target.accountId, ['media']);
+  await pass();
+  expect(checkDeviceMedia).toHaveBeenCalledTimes(2);
+  db.prepare('UPDATE statuses SET lastVerifiedAt = ?').run(Date.now() - DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
+  await pass();
+  expect(checkDeviceMedia).toHaveBeenCalledTimes(3);
+  expect(nativeHash).toHaveBeenCalledTimes(1);
+  expect(addPhotos).not.toHaveBeenCalled();
+  history.mockReturnValueOnce(async (previous) =>
+    previous === 'stable'
+      ? { ...(await read(null)), token: 'gap' }
+      : { ...(await read(previous)), token: 'later', changedIds: ['new'] }
+  );
+  expect((await pass()).summary.incompleteScopes).toBe(1);
+  expect(db.prepare('SELECT DISTINCT token FROM sync_discovery').all()).toEqual([{ token: 'stable' }]);
+});
+
 async function warmScan() {
   const items = galleryFixture(205);
   await cacheVerifiedDeviceMediaItems(items.map((item) => ({ ...target, item, mediaId: item.platformAssetId })));
@@ -2212,6 +2446,13 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
   expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
 
   // A mapped-only upload is acknowledged in the commit write, then unlinked elsewhere.
+  discoveryHistory(async (previous, album) => ({
+    token: 'mapped',
+    permission: fullPermission,
+    count: album ? 1 : 0,
+    items: previous ? [] : undefined,
+    changedIds: [],
+  }));
   const mapped = photo({ id: 'mapped' });
   bytesByUri.set(mapped.uri, new Uint8Array([3, 2, 1]));
   const mapping = albumMapping();
@@ -2233,8 +2474,10 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
   expect(album.syncMembership.mock.calls.map(([, dto]) => dto.photoIds)).toEqual([[]]);
   expect(placementWrites()).toHaveLength(0);
   expect(profile().mappings[0].status).toBe('healthy');
+  page.mockClear();
   files.set(key, JSON.stringify({ ...profile(), pendingRequested: true }));
   expect(await task()).toBe(true);
+  expect(page).not.toHaveBeenCalled();
   expect(profile()).toMatchObject({
     mappings: [{ status: 'attention' }],
     lastResult: { deduplicated: 1, missingPlacements: 1, uploaded: 0 },
@@ -2565,6 +2808,13 @@ it.each(['cancel', 'disable', 'switch account'])(
 it('reopens the foreground providers and commits the suspended upload after queue and account restoration', async () => {
   const { item, completed, page, profile, prior, gallery, connections, view, server, render } =
     await mountInterruptedRun();
+  discoveryHistory(async (previous) => ({
+    token: 'restored',
+    permission: fullPermission,
+    count: 2,
+    items: previous ? [] : undefined,
+    changedIds: [],
+  }));
   // React Native's Promise fallback calls the finally handler even if the
   // optional foreground timing probe did not survive process loss.
   const requireNative = createRequire(require.resolve('react-native/package.json'));
@@ -2593,6 +2843,7 @@ it('reopens the foreground providers and commits the suspended upload after queu
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
   expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
   expect(await readDeviceMediaUploadQueue()).toMatchObject([{ id: 'saved', status: 'uploaded', receiptId: 'receipt' }]);
+  expect(db.prepare('SELECT token FROM sync_discovery').get()?.token).toBe('restored');
 });
 
 it('retries a failed launch connection, waits for access and reconciles a lost commit response on the same run', async () => {

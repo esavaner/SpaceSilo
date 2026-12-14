@@ -127,6 +127,7 @@ export type ListDeviceMediaOptions = {
 
 export type DeviceMediaPage = {
   items: DeviceMediaItem[];
+  assetCount?: number;
   cursor: string | null;
   limit: number;
   hasMore: boolean;
@@ -716,6 +717,43 @@ async function normalizeDeviceMediaAsset(
 const isAndroidCameraAsset = (asset: LibraryAsset) =>
   /^file:\/\/\/(?:storage\/(?:emulated\/\d+|[^/]+)|sdcard)\/DCIM\/Camera\/[^/]+$/i.test(asset.uri);
 
+type LibraryChanges = {
+  token: string;
+  count?: number;
+  assets?: DeviceMediaLibraryAsset[];
+  changedIds?: string[];
+};
+
+// A missing method (older client), expired history or partial permission never
+// establishes that the library was unchanged.
+export function deviceMediaHistory() {
+  if (!isSupportedDevicePlatform()) return;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
+  const native = requireOptionalNativeModule?.<{
+    libraryChanges(previous: string | null, album: string | null): Promise<LibraryChanges | null>;
+  }>(Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
+  if (!native?.libraryChanges) return;
+  return async (token: string | null, album: string | null) => {
+    const permission = await readDeviceMediaPermission();
+    if (!permission.granted || permission.accessPrivileges !== 'all') return;
+    const result = await native.libraryChanges(token, album);
+    if (!result?.token) return;
+    const { assets, changedIds, count } = result;
+    if (
+      !assets ||
+      assets.length > 100 ||
+      (!album && Platform.OS === 'android' && !assets.every(isAndroidCameraAsset))
+    ) {
+      return { token: result.token, count, permission, items: undefined, changedIds: [] };
+    }
+    const normalized = await Promise.all(assets.map((asset) => normalizeDeviceMediaAsset(asset, false)));
+    const grouped = groupDeviceMediaAssets(normalized);
+    const items = grouped.length === assets.length ? grouped : undefined;
+    return { token: result.token, count, permission, items, changedIds: changedIds ?? assets.map(({ id }) => id) };
+  };
+}
+
 async function fetchDeviceMediaPage(
   { getAlbumAsync, getAlbumsAsync, getAssetsAsync, MediaType, SortBy }: DeviceMediaLibrary,
   scope: ListDeviceMediaOptions['scope'],
@@ -809,6 +847,7 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
 
     return {
       items,
+      assetCount: page.assets.length,
       cursor,
       limit,
       hasMore: page.hasNextPage,

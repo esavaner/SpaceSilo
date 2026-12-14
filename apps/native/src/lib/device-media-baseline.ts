@@ -19,6 +19,8 @@ export function startDeviceMediaBaseline() {
     videos: 0,
     bytes: 0,
     retries: 0,
+    pages: 0,
+    reused: 0,
     discovery: 0,
     hash: 0,
     check: 0,
@@ -80,6 +82,12 @@ export function startDeviceMediaBaseline() {
     },
     inspect(count: number) {
       inspected += count;
+    },
+    page() {
+      current().pages++;
+    },
+    reused(count: number) {
+      current().reused += count;
     },
     digest(start: number) {
       firstDigestMs ??= elapsed();

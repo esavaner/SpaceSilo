@@ -769,7 +769,7 @@
         "incompleteScopes_one": "{{count}} incomplete scan",
         "incompleteScopes_other": "{{count}} incomplete scans"
       },
-      "baselineWindow": "From minute {{minute}} · Commits {{items}} (with video {{videos}}) · Acknowledged bytes {{bytes}} · Resumes {{retries}} · Summed ms · Discovery {{discovery}} · Hash {{hash}} · Check {{check}} · Start {{start}} · Transfer {{chunk}} · Finalize {{finalize}} · Other waits {{waiting}} · Waiting for execution {{osWaiting}}",
+      "baselineWindow": "From minute {{minute}} · Library pages {{pages}} · Reused from checkpoint {{reused}} · Commits {{items}} (with video {{videos}}) · Acknowledged bytes {{bytes}} · Resumes {{retries}} · Summed ms · Discovery {{discovery}} · Hash {{hash}} · Check {{check}} · Start {{start}} · Transfer {{chunk}} · Finalize {{finalize}} · Other waits {{waiting}} · Waiting for execution {{osWaiting}}",
       "limitedExecution": "Backup may pause when you leave the app or lock the screen. It resumes when the device allows it.",
       "executionPaused": "Backup paused by the device. Progress is saved.",
       "activity": {
