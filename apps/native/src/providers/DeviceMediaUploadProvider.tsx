@@ -436,7 +436,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
               ? t('errors.deviceMediaUploadSingle')
               : error instanceof ApiError
                 ? tApiErr(t, error, 'errors.deviceMediaUploadSingle')
-                : error instanceof Error && error.message
+                : !item.automatic && error instanceof Error && error.message
                   ? error.message
                   : t('errors.deviceMediaUploadSingle'),
         });

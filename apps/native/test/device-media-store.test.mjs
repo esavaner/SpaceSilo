@@ -4,6 +4,8 @@ import { createRequire, Module } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
@@ -11,11 +13,8 @@ import { syncUploadId } from '../src/lib/device-media-sync-policy';
 import { createGalleryVerification } from '../src/lib/device-media-gallery';
 import { verifyDeviceMedia } from '../src/lib/device-media-verification';
 import * as library from '../src/lib/device-media-library';
-import {
-  runDeviceMediaSync,
-  runDeviceMediaUploadBatch,
-  transferDeviceMediaItem,
-} from '../src/lib/device-media-sync-runner';
+import * as request from '../src/lib/device-media-request';
+import * as runner from '../src/lib/device-media-sync-runner';
 import { createDefaultSyncProfile, createSyncMapping } from '../src/utils/device-media-sync-state';
 import { writeDeviceMediaChunk } from '../src/lib/device-media-upload';
 import {
@@ -71,6 +70,7 @@ vi.mock('expo-file-system', () => ({
 }));
 
 const { hashDeviceMediaItem } = library;
+const { runDeviceMediaSync, runDeviceMediaUploadBatch, transferDeviceMediaItem } = runner;
 const require = createRequire(import.meta.url);
 const nativeHash = vi.fn();
 const cancel = vi.fn();
@@ -988,7 +988,7 @@ function scopedRunner(items, mappings = []) {
   });
   const albums = vi
     .spyOn(library, 'listDeviceMediaAlbums')
-    .mockResolvedValue({ albums: [{ id: 'camera' }, { id: 'other' }] });
+    .mockResolvedValue({ permission: { granted: true }, albums: [{ id: 'camera' }, { id: 'other' }] });
   onTestFinished(() => {
     page.mockRestore();
     albums.mockRestore();
@@ -1463,7 +1463,7 @@ it('retains the ledger when scans are limited, incomplete, interrupted, resumed 
   page
     .mockResolvedValueOnce(limited)
     .mockResolvedValueOnce({ ...limited, hasMore: true, nextCursor: null })
-    .mockResolvedValueOnce({ error: 'enumeration-failed' });
+    .mockResolvedValueOnce({ ...limited, error: 'enumeration-failed' });
   runAsync.mockClear();
   await run();
   await run();
@@ -1582,7 +1582,7 @@ it('splits local counters at five and thirty minutes, including waits across an 
   }
 });
 
-it('resumes a foreground chunk once and honors remote album edits in the scheduled task', async () => {
+async function interruptedRun() {
   const [item, completed] = galleryFixture(2);
   readInfo.mockReturnValue(42);
   const { page } = scopedRunner([completed, item]);
@@ -1622,7 +1622,12 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
         task = run;
       },
     },
-    'expo-background-task': { BackgroundTaskResult: { Success: true, Failed: false } },
+    'expo-background-task': {
+      BackgroundTaskResult: { Success: true, Failed: false },
+      BackgroundTaskStatus: { Available: 1 },
+      getStatusAsync: async () => 0,
+      unregisterTaskAsync: async () => {},
+    },
     'expo-network': {
       NetworkStateType: { WIFI: 'wifi' },
       addNetworkStateListener: (listener) => {
@@ -1648,7 +1653,7 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
   };
   let offset = 0;
   const gallery = {
-    checkDeviceMedia: async ({ assets }) => response(assets, 'local-only'),
+    checkDeviceMedia: vi.fn(async ({ assets }) => response(assets, 'local-only')),
     startDeviceMediaUpload: vi.fn(async () => ({
       outcome: 'upload',
       session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: offset }] },
@@ -1660,9 +1665,9 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
     }),
     finalizeDeviceMediaUpload: vi.fn(async () => ({ outcome: 'committed', mediaId: 'media', receiptId: 'receipt' })),
   };
-  vi.doMock('expo-router', () => ({}));
-  vi.doMock('@/lib/device-media-refresh', () => ({}));
-  vi.doMock('@/api/_client', () => ({}));
+  const connections = { servers: [], allServers: [], isLoading: true };
+  vi.doMock('expo-router', () => ({ useRouter: () => ({}) }));
+  vi.doMock('@/api/_client', () => vi.importActual('../src/api/_client.ts'));
   vi.doMock('@/api/core.client', () => ({
     CoreApiClient: class {
       account = { id: target.accountId };
@@ -1671,9 +1676,22 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
       album = album;
     },
   }));
-  vi.doMock('@/providers/DeviceMediaUploadProvider', () => ({}));
-  vi.doMock('@/providers/ServerProvider', () => ({}));
+  const t = (key) => key;
+  const queryClient = { invalidateQueries: vi.fn() };
+  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
+  vi.doMock('@tanstack/react-query', () => ({ useQueryClient: () => queryClient }));
+  vi.doMock('@repo/shared/native/toast', () => ({ toast: { error: vi.fn() } }));
+  vi.doMock('@/i18n/translate', () => ({}));
+  vi.doMock('@/lib/device-media-sync-runner', () => runner);
+  vi.doMock('@/lib/device-media-request', () => request);
+  vi.doMock('@/providers/DeviceMediaUploadProvider', () =>
+    vi.importActual('../src/providers/DeviceMediaUploadProvider')
+  );
+  vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
   vi.doMock('@/lib/device-media-sync-notifications', () => ({
+    listenForSyncNotification: vi.fn(),
+    beginSyncExecution: async () => false,
+    endSyncExecution: (execution) => execution.release(),
     clearDeviceMediaSyncProgressNotification: vi.fn(),
     updateDeviceMediaSyncProgressNotification: vi.fn(),
   }));
@@ -1688,10 +1706,12 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
   vi.doMock('@/utils/common', () => ({ createId: () => 'run-' + sequence++ }));
   vi.doMock('@/utils/device-media-identity', () => ({ getDeviceMediaInstallationId: async () => 'installation' }));
   for (const name of [
-    'lib/device-media-request',
     'lib/device-media-sync-policy',
     'lib/device-media-sync-execution',
-    'lib/device-media-sync-runner',
+    'lib/device-media-library',
+    'lib/device-media-refresh',
+    'lib/device-media-store',
+    'utils/device-media-upload-state',
     'lib/device-media-sync-progress',
     'lib/device-media-baseline',
     'utils/device-media-sync-state',
@@ -1700,7 +1720,28 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
   ]) {
     vi.doMock('@/' + name, () => vi.importActual('../src/' + name + '.ts'));
   }
-  await import('../src/providers/DeviceMediaSyncProvider');
+  const sync = await import('../src/providers/DeviceMediaSyncProvider');
+  onTestFinished(() => vi.resetModules());
+  return {
+    item,
+    completed,
+    page,
+    files,
+    key,
+    profile,
+    setup,
+    prior,
+    task,
+    reconnect,
+    gallery,
+    album,
+    sync,
+    connections,
+  };
+}
+
+it('resumes a foreground chunk once and honors remote album edits in the scheduled task', async () => {
+  const { item, page, files, key, profile, setup, prior, task, reconnect, gallery, album } = await interruptedRun();
   expect(await Promise.all([task(), task()])).toEqual([true, true]);
   expect(reconnect).toHaveBeenCalledOnce();
   const started = profile();
@@ -1781,3 +1822,186 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
   expect(await task()).toBe(false);
   expect(profile().enabled).toBe(false);
 });
+
+async function mountInterruptedRun() {
+  const fixture = await interruptedRun();
+  const { item, prior, gallery, sync, connections, reconnect } = fixture;
+  const { AppState } = await import('react-native');
+  const { DeviceMediaUploadProvider, useDeviceMediaUpload } =
+    await import('../src/providers/DeviceMediaUploadProvider');
+  AppState.currentState = 'active';
+  await writeDeviceMediaUploadQueue(
+    [
+      {
+        id: 'saved',
+        batchId: 'old',
+        clientUploadId: 'saved-upload',
+        serverId: target.serverId,
+        accountId: target.accountId,
+        deviceItem: item,
+        sourceIdentity: library.getDeviceMediaItemSourceIdentity(item),
+        status: 'uploading',
+        sessionId: 'session',
+        automatic: {
+          runId: prior.activeRunId,
+          mappingId: 'library',
+          profileRevision: prior.revision,
+          collisionPolicy: 'rename',
+        },
+      },
+    ],
+    []
+  );
+  const queue = Promise.withResolvers();
+  getAllAsync.mockImplementationOnce(async (sql) => {
+    await queue.promise;
+    return db.prepare(sql).all();
+  });
+  gallery.uploadDeviceMediaChunk.mockResolvedValue({ bytesReceived: 3 });
+  const server = { id: target.serverId, client: { status: 'initializing', gallery, reconnect } };
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('window', { HTMLIFrameElement: class {} });
+  // Mount only providers and a context reader. No host views are rendered.
+  const root = createRoot({
+    nodeType: 1,
+    tagName: 'DIV',
+    addEventListener() {},
+    ownerDocument: { addEventListener() {} },
+  });
+  onTestFinished(async () => {
+    await act(async () => root.unmount());
+    AppState.currentState = 'background';
+    vi.unstubAllGlobals();
+  });
+  const view = {};
+  function Read() {
+    view.state = sync.useDeviceMediaSync();
+    view.uploads = useDeviceMediaUpload();
+    return null;
+  }
+  const render = async () => {
+    await act(async () =>
+      root.render(
+        createElement(
+          DeviceMediaUploadProvider,
+          null,
+          createElement(sync.DeviceMediaSyncProvider, null, createElement(Read))
+        )
+      )
+    );
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+  };
+  await render();
+  expect(view.uploads.restored).toBe(false);
+  connections.allServers = [server];
+  await act(async () => queue.resolve());
+  await render();
+  expect(view.uploads.items[0].status).toBe('suspended');
+  expect(fixture.page).not.toHaveBeenCalled();
+  connections.isLoading = false;
+  return { ...fixture, view, server, render };
+}
+
+it('reopens the foreground providers and commits the suspended upload after queue and account restoration', async () => {
+  const { item, completed, page, profile, prior, gallery, connections, view, server, render } =
+    await mountInterruptedRun();
+  // React Native's Promise fallback calls the finally handler even if the
+  // optional foreground timing probe did not survive process loss.
+  const requireNative = createRequire(require.resolve('react-native/package.json'));
+  const NativePromise = requireNative('promise/setimmediate/es6-extensions');
+  requireNative('promise/setimmediate/finally');
+  page.mockImplementationOnce(() =>
+    NativePromise.resolve({
+      items: [completed, item],
+      permission: { granted: true },
+      hasMore: false,
+    })
+  );
+  server.client.status = 'logged_in';
+  server.client.account = { id: 'other' };
+  connections.servers = [server];
+  await render();
+  expect(page).not.toHaveBeenCalled();
+  expect(view.state.runtime).toMatchObject({ status: 'waiting', summary: { uploaded: 1, pending: 1 } });
+  server.client.account = { id: target.accountId };
+  connections.servers = [server];
+  await render();
+  expect(view.state.runtime).toMatchObject({ status: 'complete', error: null, startedAt: prior.lastRunAt });
+  expect(profile()).toMatchObject({ activeRunId: null, lastResult: { uploaded: 2, collisionsKept: 1, pending: 0 } });
+  expect(gallery.checkDeviceMedia).toHaveBeenCalledOnce();
+  expect(gallery.startDeviceMediaUpload.mock.calls.map(([dto]) => dto.clientUploadId)).toEqual(['saved-upload']);
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+  expect(await readDeviceMediaUploadQueue()).toMatchObject([{ id: 'saved', status: 'uploaded', receiptId: 'receipt' }]);
+});
+
+it('retries a failed launch connection, waits for access and reconciles a lost commit response on the same run', async () => {
+  const { page, profile, prior, gallery, connections, view, server, render, reconnect } = await mountInterruptedRun();
+  server.client.status = 'error';
+  reconnect.mockResolvedValueOnce(false);
+  await render();
+  expect(reconnect).toHaveBeenCalledOnce();
+  expect(page).not.toHaveBeenCalled();
+  expect(view.state.runtime.status).toBe('waiting');
+  server.client.status = 'logged_in';
+  server.client.account = { id: target.accountId };
+  connections.servers = [server];
+  page.mockResolvedValueOnce({ items: [], permission: { granted: false }, error: 'permission-denied' });
+  await render();
+  expect(view.state.runtime).toMatchObject({
+    status: 'waiting',
+    error: 'deviceMedia.permission.denied',
+    mappingIndex: 0,
+  });
+  expect(profile().activeRunId).toBe(prior.activeRunId);
+  expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
+
+  // The server already has every byte, but the queue missed the last checkpoint.
+  gallery.startDeviceMediaUpload
+    .mockResolvedValueOnce({
+      outcome: 'upload',
+      session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: 3 }] },
+    })
+    .mockResolvedValueOnce({ outcome: 'committed', mediaId: 'existing-commit', receiptId: 'confirmed' });
+  gallery.finalizeDeviceMediaUpload.mockRejectedValueOnce(new TypeError('response lost'));
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
+  expect(view.state.runtime).toMatchObject({ status: 'waiting', error: null, startedAt: prior.lastRunAt });
+  expect(profile().activeRunId).toBe(prior.activeRunId);
+  await act(async () => vi.advanceTimersByTimeAsync(4000));
+  expect(view.state.runtime).toMatchObject({ status: 'complete', error: null, startedAt: prior.lastRunAt });
+  expect(profile().lastResult).toMatchObject({ uploaded: 1, collisionsKept: 1, deduplicated: 1, pending: 0 });
+  expect(gallery.startDeviceMediaUpload.mock.calls.map(([dto]) => dto.clientUploadId)).toEqual([
+    'saved-upload',
+    'saved-upload',
+  ]);
+  expect(gallery.uploadDeviceMediaChunk).not.toHaveBeenCalled();
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+  expect(await readDeviceMediaUploadQueue()).toMatchObject([{ status: 'uploaded', receiptId: 'confirmed' }]);
+});
+
+it.each(['complete', 'canceled', 'disabled'])(
+  'does not restart a run already %s during restoration',
+  async (status) => {
+    const { files, key, prior, page, gallery, connections, server, render, view } = await mountInterruptedRun();
+    // Another owner ended this run while the foreground was restoring its connection.
+    files.set(
+      key,
+      JSON.stringify({ ...prior, enabled: status !== 'disabled', activeRunId: null, nextRunAt: Date.now() + 60000 })
+    );
+    files.set(
+      'device-media-sync-runtime-v1.json',
+      JSON.stringify({
+        runId: prior.activeRunId,
+        status: status === 'disabled' ? 'complete' : status,
+      })
+    );
+    server.client.status = 'logged_in';
+    server.client.account = { id: target.accountId };
+    connections.servers = [server];
+    await render();
+    await act(async () => vi.advanceTimersByTimeAsync(5000));
+    expect(view.state.profile.activeRunId).toBeNull();
+    expect(page).not.toHaveBeenCalled();
+    expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
+  }
+);

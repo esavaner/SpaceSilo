@@ -46,6 +46,10 @@ import {
 type DeviceMediaTransferControl = 'continue' | 'suspend' | 'cancel';
 type DeviceMediaTransferState = 'hashing' | 'checking' | 'uploading';
 
+// React Native's Promise fallback calls the finally handler unconditionally.
+// Restored and headless runs have no in-memory timing probe.
+const untimed = () => {};
+
 export type DeviceMediaTransferOptions = {
   automatic?: boolean;
   baseline?: DeviceMediaBaseline;
@@ -162,7 +166,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   const started = await deviceMediaRequest(
     (signal) => gallery.startDeviceMediaUpload(request, signal),
     options.signal
-  ).finally(startDone);
+  ).finally(startDone ?? untimed);
   if (!started?.outcome) throw new DeviceMediaUnavailable();
   if (started.outcome === 'blocked') {
     return { outcome: 'blocked', hashed, errorKey: started.errorKey };
@@ -228,7 +232,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
             }),
           options.signal,
           120_000
-        ).finally(chunkDone);
+        ).finally(chunkDone ?? untimed);
         if (
           !Number.isSafeInteger(uploaded?.bytesReceived) ||
           uploaded.bytesReceived <= offset ||
@@ -259,7 +263,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
       (signal) => gallery.finalizeDeviceMediaUpload(sessionId, dto, signal),
       options.signal,
       120_000
-    ).finally(options.baseline?.time('finalize'));
+    ).finally(options.baseline?.time('finalize') ?? untimed);
   let finalized = await finalize({});
   let collisions = 0;
   let collisionAction: 'rename' | 'skip' | undefined;
@@ -343,6 +347,7 @@ export type DeviceMediaSyncRunnerResult = {
   summary: SyncRunSummary;
   completed: boolean;
   waiting: boolean;
+  waitingError?: string;
 };
 
 type SeenDeviceMedia = {
@@ -552,7 +557,7 @@ async function processPage(
       },
       hashes,
       active
-    ).finally(hashes.length ? options.baseline?.time('check') : undefined);
+    ).finally((hashes.length ? options.baseline?.time('check') : undefined) ?? untimed);
     if (!active()) return;
     if (checked.size) options.onStatusesUpdated?.([...checked.values()].map((row) => row.assetId));
     const items: DeviceMediaItem[] = [];
@@ -684,6 +689,13 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
 async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncProgressTracker) {
   const scopes = getDeviceMediaSyncScopes(options.profile.mappings);
   const sourceAlbums = options.profile.mappings.length ? await listDeviceMediaAlbums() : null;
+  const permissionDenied = () => ({
+    summary: progress.summary,
+    completed: false,
+    waiting: true,
+    waitingError: 'deviceMedia.permission.denied',
+  });
+  if (sourceAlbums && !sourceAlbums.permission.granted) return permissionDenied();
   const sourceIds = new Set(sourceAlbums?.albums.map((album) => album.id));
   const seen = new Map<string, SeenDeviceMedia>();
   const targets = new Map<string, AlbumTarget>();
@@ -716,7 +728,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
         cursor,
         limit: DEVICE_MEDIA_CHECK_BATCH_MAX,
         resolveDetails: false,
-      }).finally(options.baseline?.time('discovery'));
+      }).finally(options.baseline?.time('discovery') ?? untimed);
     let next: ReturnType<typeof discover> | undefined;
     do {
       if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
@@ -725,15 +737,12 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
       const page = await (next ?? discover(cursor));
       next = undefined;
       if (!options.shouldContinue() || options.signal?.aborted) throw new DeviceMediaUnavailable();
+      if (!page.permission.granted) return permissionDenied();
       if (page.error) {
         completeScope = false;
         break;
       }
-      if (
-        !page.permission.granted ||
-        page.permission.accessPrivileges === 'limited' ||
-        (page.hasMore && !page.nextCursor)
-      ) {
+      if (page.permission.accessPrivileges === 'limited' || (page.hasMore && !page.nextCursor)) {
         completeScope = false;
       }
       const uniqueItems: DeviceMediaItem[] = [];
