@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigation, NavigationToggleContext } from '@/components/navigation';
 import { BackHandler, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions, View } from 'react-native';
@@ -39,11 +39,34 @@ function RegularTabLayout() {
   const [wideOpen, setWideOpen] = useState(true);
   const [narrowOpen, setNarrowOpen] = useState(false);
   const open = wide ? wideOpen : narrowOpen;
-  const setOpen = wide ? setWideOpen : setNarrowOpen;
   const drawerRef = useRef<View>(null);
   const contentRef = useRef<View>(null);
 
   const closeNarrowDrawer = useCallback(() => setNarrowOpen(false), []);
+  // The overlay covers its trigger. A queued press should only open it.
+  const toggle = () => (wide ? setWideOpen(!wideOpen) : setNarrowOpen(true));
+  // Only the web push drawer changes keyboard navigation inside the tabs.
+  const webPushOpen = Platform.OS === 'web' && wide && open;
+  const tabs = useMemo(
+    () => (
+      <Tabs
+        initialRouteName={routes.gallery}
+        backBehavior="firstRoute"
+        screenOptions={{ headerShown: false }}
+        screenLayout={
+          Platform.OS === 'web'
+            ? ({ children }) => (
+                <WebTabScreen contentRef={contentRef} drawerRef={drawerRef} open={webPushOpen}>
+                  {children}
+                </WebTabScreen>
+              )
+            : undefined
+        }
+        tabBar={() => null}
+      />
+    ),
+    [webPushOpen]
+  );
 
   return (
     <SideDrawer
@@ -61,23 +84,7 @@ function RegularTabLayout() {
         </View>
       }
     >
-      <NavigationToggleContext.Provider value={{ open, toggle: () => setOpen(!open) }}>
-        <Tabs
-          initialRouteName={routes.gallery}
-          backBehavior="firstRoute"
-          screenOptions={{ headerShown: false }}
-          screenLayout={
-            Platform.OS === 'web'
-              ? ({ children }) => (
-                  <WebTabScreen contentRef={contentRef} drawerRef={drawerRef} open={open && wide}>
-                    {children}
-                  </WebTabScreen>
-                )
-              : undefined
-          }
-          tabBar={() => null}
-        />
-      </NavigationToggleContext.Provider>
+      <NavigationToggleContext.Provider value={{ open, toggle }}>{tabs}</NavigationToggleContext.Provider>
     </SideDrawer>
   );
 }

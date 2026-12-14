@@ -7,11 +7,13 @@ import {
 } from '../src/lib/device-media-refresh';
 import {
   galleryThumbnailUri,
+  groupGalleryItems,
   indexGalleryPhotos,
   matchDeviceMediaToServerGallery,
   mergeGalleryFeedSources,
   mergeGalleryPairs,
   refreshPendingThumbnails,
+  sameGalleryTileProps,
   updateGalleryThumbnails,
 } from '../src/utils/gallery-feed-merge';
 import { getGalleryUploadEntry } from '../src/utils/gallery-upload';
@@ -31,6 +33,47 @@ const item = (id: string, date: number, serverId = 'server') => ({
 });
 
 describe('mixed gallery feed merge', () => {
+  it('skips unchanged tiles during checks but renders changed credentials, pairs, badges and controls', () => {
+    const onPress = vi.fn();
+    const tile = (changes: Record<string, unknown> = {}) => ({
+      item: { type: 'photo', id: 'one', serverId: 'server', headers: { Authorization: 'first' }, ...changes },
+      selected: false,
+      onPress,
+    });
+    expect(sameGalleryTileProps(tile(), tile())).toBe(true);
+    for (const change of [
+      { headers: { Authorization: 'second' } },
+      { headers: {} },
+      { serverId: 'other' },
+      { thumbnailPath: '/ready' },
+      { deviceId: 'paired' },
+      { badgeStatus: 'on-server' },
+    ]) {
+      expect(sameGalleryTileProps(tile(), tile(change))).toBe(false);
+    }
+    expect(sameGalleryTileProps(tile(), { ...tile(), selected: true })).toBe(false);
+    expect(sameGalleryTileProps(tile(), { ...tile(), onPress: vi.fn() })).toBe(false);
+    const local = { item: { type: 'device-photo' } };
+    expect(sameGalleryTileProps(local, { ...local })).toBe(true);
+    expect(sameGalleryTileProps(local, { item: { ...local.item } })).toBe(false);
+  });
+
+  it('formats once per local day and keeps the selected grouping and order', () => {
+    const photos = [
+      item('a', +new Date(2026, 1, 1, 1)),
+      item('b', +new Date(2026, 1, 1, 0)),
+      item('c', +new Date(2026, 0, 31, 23)),
+      item('d', +new Date(2026, 0, 30, 12)),
+    ];
+    const month = vi.fn((date: Date) => ({ key: String(date.getMonth()), label: 'month' }));
+    expect(groupGalleryItems(photos, month)).toEqual([
+      { key: '1', label: 'month', items: photos.slice(0, 2) },
+      { key: '0', label: 'month', items: photos.slice(2) },
+    ]);
+    expect(month).toHaveBeenCalledTimes(3);
+    expect(groupGalleryItems(photos)).toEqual([{ key: 'all', label: '', items: photos }]);
+  });
+
   it('only refreshes pending IDs and drops late results after an account switch or page replacement', async () => {
     const client = new QueryClient();
     const key = ['gallery', 'server', 'one', {}, 0];

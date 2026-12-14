@@ -20,7 +20,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
-import { galleryThumbnailUri } from '@/utils/gallery-feed-merge';
+import { galleryThumbnailUri, sameGalleryTileProps } from '@/utils/gallery-feed-merge';
 import {
   getAnchoredGalleryOffset,
   getGalleryAnchor,
@@ -277,13 +277,12 @@ function useSupportsHoverSelection() {
   return supportsHoverSelection;
 }
 
-const GalleryTile = memo(function GalleryTile({
+function GalleryTileContent({
   item,
   itemKey,
   columnCount,
   isSelected,
   isSelectionMode,
-  photoIndex,
   rootRef,
   onOpenAlbum,
   onSelectPhoto,
@@ -301,10 +300,9 @@ const GalleryTile = memo(function GalleryTile({
   columnCount: number;
   isSelected: boolean;
   isSelectionMode: boolean;
-  photoIndex: number | null;
   rootRef: RefObject<View | null>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;
-  onSelectPhoto: (index: number | null) => void;
+  onSelectPhoto: (key: string) => void;
   onToggleItemSelection: (item: GalleryItem) => void;
   onRegisterTile: (itemKey: string, item: GalleryItem, bounds: TileBounds) => void;
   onUnregisterTile: (itemKey: string) => void;
@@ -429,14 +427,11 @@ const GalleryTile = memo(function GalleryTile({
 
     if (isSelectionMode) {
       onToggleItemSelection(item);
-    } else if (isDevicePhoto) {
-      if (photoIndex !== null) {
-        onSelectPhoto(photoIndex);
-      }
     } else if (item.type === 'album') {
       onOpenAlbum(item);
-    } else if (photoIndex !== null) {
-      onSelectPhoto(photoIndex);
+    } else if (!isDevicePhoto || item.localUri) {
+      // A verified pair can shift every later index while a press is in flight.
+      onSelectPhoto(itemKey);
     }
   };
 
@@ -614,7 +609,9 @@ const GalleryTile = memo(function GalleryTile({
       </TileFrame>
     </GestureDetector>
   );
-});
+}
+
+const GalleryTile = memo(GalleryTileContent, sameGalleryTileProps);
 
 export const GalleryGrid = memo(function GalleryGrid({
   ref,
@@ -623,7 +620,6 @@ export const GalleryGrid = memo(function GalleryGrid({
   galleryGroups,
   columnCount,
   isSelectionMode,
-  photoIndexByKey,
   selectedItemKeys,
   scrollViewRef,
   scrollMetricsRef,
@@ -640,12 +636,11 @@ export const GalleryGrid = memo(function GalleryGrid({
   galleryGroups: GalleryGroup[];
   columnCount: number;
   isSelectionMode: boolean;
-  photoIndexByKey: Map<string, number>;
   selectedItemKeys: Set<string>;
   scrollViewRef: RefObject<ScrollView | null>;
   scrollMetricsRef: RefObject<GalleryScrollMetrics>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;
-  onSelectPhoto: (index: number | null) => void;
+  onSelectPhoto: (key: string) => void;
   onToggleItemSelection: (item: GalleryItem) => void;
   onScrollToOffset: (offsetY: number) => void;
   onItemFocus: (itemKey: string) => void;
@@ -1076,11 +1071,6 @@ export const GalleryGrid = memo(function GalleryGrid({
                     columnCount={columnCount}
                     isSelected={selectedItemKeys.has(itemKey)}
                     isSelectionMode={isSelectionMode}
-                    photoIndex={
-                      item.type === 'photo' || item.type === 'device-photo'
-                        ? (photoIndexByKey.get(itemKey) ?? null)
-                        : null
-                    }
                     rootRef={groupsRef}
                     onOpenAlbum={onOpenAlbum}
                     onSelectPhoto={onSelectPhoto}

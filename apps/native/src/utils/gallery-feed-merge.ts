@@ -16,6 +16,53 @@ export type GalleryFeedSource<T extends DatedGalleryItem> = {
 
 export const compareGalleryItems = compareNewest;
 
+const sameFields = (a: Record<string, unknown>, b: Record<string, unknown>) => {
+  const keys = Object.keys(a);
+  return (
+    keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && Object.is(a[key], b[key]))
+  );
+};
+
+// Server items and auth headers are rebuilt on every badge update. Compare all
+// their fields so a new credential, thumbnail or pair still reaches the tile.
+type TileProps = { item: { type: string; headers?: Record<string, string> } };
+export function sameGalleryTileProps<T extends TileProps>(before: T, after: T) {
+  const { item: left, ...previous } = before;
+  const { item: right, ...next } = after;
+  if (!sameFields(previous, next)) return false;
+  if (left === right) return true;
+  if (left.type === 'device-photo' || right.type === 'device-photo') return false;
+  const { headers: oldHeaders, ...a } = left;
+  const { headers: newHeaders, ...b } = right;
+  return sameFields(a, b) && sameFields(oldHeaders ?? {}, newHeaders ?? {});
+}
+
+export function groupGalleryItems<T extends DatedGalleryItem>(
+  items: T[],
+  formatGroup?: (date: Date) => { key: string; label: string }
+) {
+  if (!formatGroup) return [{ key: 'all', label: '', items }];
+
+  type Group = { key: string; label: string; items: T[] };
+  const groups = new Map<string, Group>();
+  // A badge update rebuilds the mixed feed. Format each local day only once per pass.
+  const days = new Map<string, Group>();
+  for (const item of items) {
+    const date = new Date(item.capturedAt ?? item.createdAt);
+    const day = date.toDateString();
+    let group = days.get(day);
+    if (!group) {
+      const { key, label } = formatGroup(date);
+      group = groups.get(key) ?? { key, label, items: [] };
+      groups.set(key, group);
+      days.set(day, group);
+    }
+    group.items.push(item);
+  }
+  return [...groups.values()];
+}
+
 export function galleryThumbnailUri(item: GalleryImageResponse & { baseUrl: string }) {
   return !item.thumbnailPending && item.thumbnailPath && item.displayable !== false
     ? `${item.baseUrl}${item.thumbnailPath}`

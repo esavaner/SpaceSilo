@@ -77,6 +77,15 @@ const ServerLabel = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
+function SyncBadge() {
+  const { t } = useTranslation();
+  const { profile, runtime } = useDeviceMediaSync();
+  const delayed = profile.enabled && profile.nextRunAt !== null && profile.nextRunAt <= Date.now();
+  if (runtime.status === 'complete' && !delayed) return null;
+  const status = runtime.status === 'complete' ? 'delayed' : runtime.status;
+  return <Badge>{t(`deviceMedia.sync.navigation.${status}`)}</Badge>;
+}
+
 const NavigationRoute = ({
   route,
   pathname,
@@ -90,19 +99,11 @@ const NavigationRoute = ({
 }) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const sync = useDeviceMediaSync();
   const [focused, setFocused] = useState(false);
   const RouteIcon = routeIcons[route];
   const href = routeHref(route);
   const active = pathname === href || (route === routes.connections && pathname.startsWith(`${href}/`));
   const Item = route === routes.connections ? ConnectionsMenuItem : MenuItem;
-  const syncStatus =
-    sync.profile.enabled &&
-    sync.profile.nextRunAt !== null &&
-    sync.profile.nextRunAt <= Date.now() &&
-    sync.runtime.status === 'complete'
-      ? 'delayed'
-      : sync.runtime.status;
 
   return (
     <Item
@@ -124,9 +125,7 @@ const NavigationRoute = ({
     >
       <RouteIcon color={active || focused ? colors.primary.default : colors.text.secondary} size={tv ? 22 : 18} />
       <MenuLabel>{t(routeLabels[route])}</MenuLabel>
-      {route === routes.sync && syncStatus !== 'complete' ? (
-        <Badge>{t(`deviceMedia.sync.navigation.${syncStatus}`)}</Badge>
-      ) : null}
+      {route === routes.sync ? <SyncBadge /> : null}
     </Item>
   );
 };

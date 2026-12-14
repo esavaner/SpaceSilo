@@ -24,6 +24,7 @@ import { DeviceMediaUploadDestinationModal } from '@/components/modals/DeviceMed
 import { DeviceMediaPermissionModal } from '@/components/modals/DeviceMediaPermission.modal';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
+import type { DeviceMediaSyncProfile } from '@/utils/device-media-sync-state';
 import { toast } from '@repo/shared/native/toast';
 import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -67,7 +68,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AppState,
@@ -85,7 +86,12 @@ import { useIsFocused } from 'expo-router';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { useFileUpload } from '@/providers/FileUploadProvider';
 import { getGalleryUploadEntry } from '@/utils/gallery-upload';
-import { indexGalleryPhotos, mergeGalleryPairs, mergeGalleryFeedSources } from '@/utils/gallery-feed-merge';
+import {
+  groupGalleryItems,
+  indexGalleryPhotos,
+  mergeGalleryPairs,
+  mergeGalleryFeedSources,
+} from '@/utils/gallery-feed-merge';
 
 const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   flex-direction: row;
@@ -230,32 +236,15 @@ const hydrateDeviceGalleryItem = (
   };
 };
 
-const groupGalleryItems = (
-  items: GalleryItem[],
-  groupBy: GroupBy,
-  formatters: Record<Exclude<GroupBy, 'none'>, (date: Date) => GalleryGroupMeta>
-): GalleryGroup[] => {
-  if (groupBy === 'none') {
-    return [{ key: 'all', label: '', items }];
-  }
-
-  const groups = new Map<string, GalleryGroup>();
-
-  for (const item of items) {
-    const { key, label } = formatters[groupBy](new Date(item.capturedAt ?? item.createdAt));
-    const group = groups.get(key);
-
-    if (group) {
-      group.items.push(item);
-    } else {
-      groups.set(key, { key, label, items: [item] });
-    }
-  }
-
-  return [...groups.values()];
-};
-
 export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode }) {
+  // Keep runtime progress updates out of the photo tree. Only album mappings need the profile.
+  const { profile } = useDeviceMediaSync();
+  return <GalleryContent mode={mode} syncProfile={profile} />;
+}
+
+type GalleryContentProps = { mode: GalleryBrowserMode; syncProfile: DeviceMediaSyncProfile };
+
+const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: GalleryContentProps) {
   const isTrashMode = mode === 'trash';
   const { i18n, t } = useTranslation();
   const colors = useThemeColors();
@@ -266,7 +255,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   if (isFocused) focusedServersRef.current = filteredServers;
   const galleryServers = focusedServersRef.current;
   const { openModal } = useModal();
-  const { profile: syncProfile } = useDeviceMediaSync();
   const {
     startUploads: startDeviceMediaUploads,
     hasActiveUploads: hasActiveDeviceMediaUploads,
@@ -823,7 +811,10 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   );
   const isSelectionMode = selectedItems.length > 0;
   const actionPending = pendingAction !== null;
-  const galleryGroups = groupGalleryItems(galleryItems, effectiveGroupBy, groupFormatters);
+  const galleryGroups = groupGalleryItems(
+    galleryItems,
+    effectiveGroupBy === 'none' ? undefined : groupFormatters[effectiveGroupBy]
+  );
   const viewerItems: MediaViewerSource[] = photos.map((photo) => {
     const item =
       photo.type === 'photo' && photo.deviceId && viewerKey === `device:${photo.deviceId}`
@@ -1801,12 +1792,11 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         galleryGroups={galleryGroups}
         columnCount={columnCount}
         isSelectionMode={isSelectionMode}
-        photoIndexByKey={photoIndexByKey}
         selectedItemKeys={selectedItemKeys}
         scrollViewRef={galleryScrollViewRef}
         scrollMetricsRef={galleryScrollMetricsRef}
         onOpenAlbum={handleOpenAlbum}
-        onSelectPhoto={setSelectedPhotoIndex}
+        onSelectPhoto={setViewerKey}
         onToggleItemSelection={handleToggleItemSelection}
         onScrollToOffset={handleScrollToOffset}
         onItemFocus={setLastFocusedItemKey}
@@ -1838,4 +1828,4 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       ) : null}
     </BaseLayout>
   );
-}
+});
