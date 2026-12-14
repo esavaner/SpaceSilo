@@ -2656,6 +2656,7 @@ async function syncRoute(sync, view) {
     const text = [children].flat().join('');
     if (text.startsWith('deviceMedia.sync.progress.uploaded')) view.progress = text;
     if (text.startsWith('deviceMedia.sync.states.')) view.status = text;
+    if (text === 'deviceMedia.sync.queue.empty') view.emptyQueue = true;
     return null;
   };
   const styled = (component) => () => component;
@@ -2663,6 +2664,10 @@ async function syncRoute(sync, view) {
   vi.doMock('styled-components/native', () => ({ default: styled }));
   vi.doMock('@repo/shared/native', () => ({
     Button: () => null,
+    EmptyState: () => null,
+    Modal: Container,
+    ModalButtons: Container,
+    ModalTitle: Text,
     Switch: () => null,
     Text: { H2: Text, H1: Text, M: Text, S: Text },
     theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { neutral: {}, surface: {}, text: {} } },
@@ -2670,12 +2675,16 @@ async function syncRoute(sync, view) {
     useThemeColors: () => ({ error: {} }),
   }));
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
-  for (const modal of ['Album', 'Queue', 'Settings'])
+  vi.doMock('@/components/UploadQueue', () => ({ UploadQueue: () => null }));
+  for (const modal of ['Album', 'Settings'])
     vi.doMock('@/components/modals/DeviceMediaSync' + modal + '.modal', () => ({}));
   vi.doMock('@/hooks/useGroupList', () => ({ useGroupList: () => ({ groups: [] }) }));
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => sync);
   vi.doMock('@/utils/device-media-sync-text', () => vi.importActual('../src/utils/device-media-sync-text'));
-  return (await import('../src/app/(tabs)/sync.tsx')).default;
+  const queue = await import('../src/components/modals/DeviceMediaSyncQueue.modal');
+  vi.doMock('@/components/modals/DeviceMediaSyncQueue.modal', () => queue);
+  const Route = (await import('../src/app/(tabs)/sync.tsx')).default;
+  return () => createElement(view.showQueue ? queue.DeviceMediaSyncQueueModal : Route);
 }
 
 async function mountInterruptedRun({ fresh = false, chargingOnly = false } = {}) {
@@ -2766,10 +2775,90 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false } = {})
     connections.servers = [server];
     gallery.cancelDeviceMediaUpload = vi.fn(async () => {});
   }
-  return { ...fixture, view, server, render };
+  const reopen = async () => {
+    await act(async () => root.render(null));
+    view.status = view.progress = view.emptyQueue = undefined;
+    await render();
+  };
+  return { ...fixture, view, server, render, reopen };
 }
 
 const advance = async (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+const syncSettings = {
+  serverId: target.serverId,
+  accountId: target.accountId,
+  personalGroupId: 'group',
+  intervalMinutes: 360,
+  wifiOnly: true,
+  chargingOnly: false,
+  collisionPolicy: 'rename',
+};
+
+it('keeps a newly saved disabled profile idle and its queue empty across relaunch', async () => {
+  const { files, key, view, render, reopen, page } = await mountInterruptedRun({ fresh: true });
+  files.delete(key);
+  await reopen();
+  await act(async () => view.state.saveSettings(syncSettings));
+  expect(view.state.profile).toMatchObject({ enabled: false, lastRunAt: null, lastResult: null });
+  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  await reopen();
+  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  view.showQueue = true;
+  await render();
+  expect(view.emptyQueue).toBe(true);
+  expect(view.progress).toBeUndefined();
+  view.showQueue = false;
+  // Older versions wrote an empty completion when disabling or switching destinations.
+  files.set('device-media-sync-runtime-v1.json', JSON.stringify({ status: 'complete', runId: null }));
+  await reopen();
+  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  expect(page).not.toHaveBeenCalled();
+});
+
+it('returns to idle if disabled while waiting for the first run to start', async () => {
+  const { view, setWifi, render, reopen, page } = await mountInterruptedRun({ fresh: true });
+  setWifi(false, false);
+  await render();
+  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  await act(async () => view.state.setEnabled(false));
+  await reopen();
+  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  expect(page).not.toHaveBeenCalled();
+});
+
+it('clears the previous account’s completion when saving a new destination', async () => {
+  const { view, render, reopen } = await mountInterruptedRun({ fresh: true });
+  await render();
+  expect(view.status).toBe('deviceMedia.sync.states.complete');
+  await act(async () => view.state.setEnabled(false));
+  await act(async () => view.state.saveSettings({ ...syncSettings, accountId: 'other' }));
+  expect(view.status).toBe('deviceMedia.sync.states.idle');
+  await reopen();
+  expect(view.state.profile).toMatchObject({ accountId: 'other', lastRunAt: null, lastResult: null });
+  expect(view.state.runtime.runId).toBeNull();
+  expect(view.status).toBe('deviceMedia.sync.states.idle');
+});
+
+it.each(['complete', 'failed', 'canceled'])('preserves a %s run across disable and relaunch', async (status) => {
+  const { view, page, render, reopen } = await mountInterruptedRun({ fresh: true });
+  if (status === 'failed') page.mockRejectedValueOnce(new Error('scan failed'));
+  if (status === 'canceled') page.mockReturnValueOnce(new Promise(() => {}));
+  await render();
+  expect(view.state.profile.lastRunAt).toBeTruthy();
+  if (status === 'canceled') await act(async () => view.state.cancelRun());
+  expect(view.status).toBe('deviceMedia.sync.states.' + status);
+  view.showQueue = true;
+  await reopen();
+  expect(view.progress).toContain('deviceMedia.sync.states.' + status);
+  view.showQueue = false;
+  await render();
+  await act(async () => view.state.setEnabled(false));
+  expect(view.status).toBe('deviceMedia.sync.states.' + status);
+  await reopen();
+  expect(view.status).toBe('deviceMedia.sync.states.' + status);
+  expect(page).toHaveBeenCalledOnce();
+});
 
 it('includes a chunk confirmed only on Wi-Fi return in the same foreground measurement', async () => {
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
@@ -2947,6 +3036,7 @@ it.each(['cancel', 'disable', 'switch account'])(
     await act(async () => setWifi(false));
     if (action === 'cancel') await act(async () => view.state.cancelRun());
     if (action === 'disable') await act(async () => view.state.setEnabled(false));
+    if (action !== 'switch account') expect(view.status).toBe('deviceMedia.sync.states.canceled');
     if (action === 'switch account') {
       server.client.account = { id: 'other' };
       connections.servers = [server];

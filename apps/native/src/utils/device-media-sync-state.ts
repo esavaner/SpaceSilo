@@ -1,7 +1,7 @@
 export type SyncCollisionPolicy = 'rename' | 'skip';
 export type DeviceMediaSyncMappingHealth = 'healthy' | 'attention' | 'disabled' | 'pending';
 export type DeviceMediaSyncRunStatus =
-  'delayed' | 'waiting' | 'retrying' | 'interrupted' | 'running' | 'complete' | 'failed' | 'canceled';
+  'idle' | 'delayed' | 'waiting' | 'retrying' | 'interrupted' | 'running' | 'complete' | 'failed' | 'canceled';
 
 export type SyncMapping = {
   id: string;
@@ -418,6 +418,6 @@ export const resolveSyncMappingHealth = (
 export const interruptRestoredRun = <T extends { status?: DeviceMediaSyncRunStatus; activeRunId?: string | null }>(
   run: T
 ): T & { status: DeviceMediaSyncRunStatus } =>
-  run.activeRunId || (run.status !== 'complete' && run.status !== 'failed' && run.status !== 'canceled')
+  run.activeRunId || run.status === 'running' || run.status === 'retrying' || run.status === 'waiting'
     ? { ...run, status: 'interrupted' }
-    : { ...run, status: run.status ?? 'complete' };
+    : { ...run, status: run.status ?? 'idle' };

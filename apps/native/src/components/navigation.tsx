@@ -80,9 +80,11 @@ const ServerLabel = styled.View`
 function SyncBadge() {
   const { t } = useTranslation();
   const { profile, runtime } = useDeviceMediaSync();
-  const delayed = profile.enabled && profile.nextRunAt !== null && profile.nextRunAt <= Date.now();
-  if (runtime.status === 'complete' && !delayed) return null;
-  const status = runtime.status === 'complete' ? 'delayed' : runtime.status;
+  if (!profile.enabled) return null;
+  const delayed = profile.nextRunAt !== null && profile.nextRunAt <= Date.now();
+  const quiet = runtime.status === 'idle' || runtime.status === 'complete';
+  if (quiet && !delayed) return null;
+  const status = quiet ? 'delayed' : runtime.status;
   return <Badge>{t(`deviceMedia.sync.navigation.${status}`)}</Badge>;
 }
 

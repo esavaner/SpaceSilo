@@ -28,6 +28,7 @@ import {
   createEmptySyncRunSummary,
   createSyncMapping,
   getNextSyncDeadline,
+  interruptRestoredRun,
   parsePersistedSyncProfile,
   serializeSyncProfile,
   type DeviceMediaSyncProfile,
@@ -123,7 +124,7 @@ if (Platform.OS !== 'web' && !Platform.isTV) {
   });
 }
 
-const emptyRuntime = (status: DeviceMediaSyncRunStatus = 'complete'): DeviceMediaSyncRuntime => ({
+const emptyRuntime = (status: DeviceMediaSyncRunStatus = 'idle'): DeviceMediaSyncRuntime => ({
   status,
   startedAt: null,
   mappingIndex: 0,
@@ -132,6 +133,15 @@ const emptyRuntime = (status: DeviceMediaSyncRunStatus = 'complete'): DeviceMedi
   summary: createEmptySyncRunSummary(),
   error: null,
 });
+
+const canceledRuntime = (runtime: DeviceMediaSyncRuntime): DeviceMediaSyncRuntime => {
+  const { summary } = runtime;
+  return {
+    ...runtime,
+    status: 'canceled',
+    summary: { ...summary, pending: 0, canceled: summary.canceled + summary.pending },
+  };
+};
 
 const waitingRuntime = (
   profile: DeviceMediaSyncProfile,
@@ -173,19 +183,20 @@ const readProfile = () => {
   return (raw && parsePersistedSyncProfile(raw)) || createDefaultSyncProfile();
 };
 
-const readRuntime = (): DeviceMediaSyncRuntime => {
+const readRuntime = (profile: DeviceMediaSyncProfile): DeviceMediaSyncRuntime => {
   const raw = readAppDocumentTextSync(RUNTIME_FILENAME);
   if (!raw) return emptyRuntime();
   try {
     const value = JSON.parse(raw) as Partial<DeviceMediaSyncRuntime>;
     if (!value || typeof value.status !== 'string') return emptyRuntime();
+    // Older clients saved an empty completion on disable or a change of destination.
+    if (value.status === 'complete') {
+      if (!profile.lastRunAt || !profile.lastResult) return emptyRuntime();
+      if (profile.lastResult.failed || profile.lastResult.attention) value.status = 'failed';
+    }
     return {
       ...emptyRuntime(),
-      ...value,
-      status:
-        value.status === 'running' || value.status === 'retrying' || value.status === 'waiting'
-          ? 'interrupted'
-          : value.status,
+      ...interruptRestoredRun(value),
       summary: { ...createEmptySyncRunSummary(), ...value.summary },
     };
   } catch (error) {
@@ -259,7 +270,7 @@ async function syncHeadless(
   controller: AbortController
 ): Promise<boolean> {
   let profile = readProfile();
-  let runtime = readRuntime();
+  let runtime = readRuntime(profile);
   // Reconnect and notifications can yield to a foreground cancellation or profile edit.
   let saved = serializeSyncProfile(profile);
   const persist = () => {
@@ -511,7 +522,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   const uploads = useDeviceMediaUpload();
 
   const [profile, setProfileState] = useState<DeviceMediaSyncProfile>(() => readProfile());
-  const [runtime, setRuntimeState] = useState<DeviceMediaSyncRuntime>(() => readRuntime());
+  const [runtime, setRuntimeState] = useState<DeviceMediaSyncRuntime>(() => readRuntime(profile));
   const [baseline, setBaseline] = useState<DeviceMediaSyncContextType['baseline']>();
   const probe = useRef<{ runId: string; measurement: DeviceMediaBaseline } | null>(null);
   const [restored, setRestored] = useState(false);
@@ -568,7 +579,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   const restoreRun = useCallback(() => {
     const stored = readProfile();
     rediscoverRun.current = stored.activeRunId;
-    const runtime = readRuntime();
+    const runtime = readRuntime(stored);
     profileRef.current = stored;
     runtimeRef.current = runtime;
     setProfileState(stored);
@@ -931,7 +942,11 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       nextRunAt: null,
       mappings: current.mappings.map((mapping) => ({ ...mapping, status: 'disabled' })),
     });
-    setRuntime(emptyRuntime('complete'));
+    // Detach the disabled queue without replacing a finished run's outcome.
+    const runtime = runtimeRef.current;
+    if (current.activeRunId) setRuntime({ ...canceledRuntime(runtime), runId: null });
+    else if (['complete', 'failed', 'canceled'].includes(runtime.status)) setRuntime({ ...runtime, runId: null });
+    else setRuntime(emptyRuntime());
     void clearDeviceMediaSyncProgressNotification();
   };
 
@@ -1016,12 +1031,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       pendingRequested: false,
       nextRunAt: advanceSyncDeadline(value.nextRunAt, Date.now(), value.intervalMinutes).nextRunAt,
     }));
-    const { summary } = runtimeRef.current;
-    setRuntime({
-      ...runtimeRef.current,
-      status: 'canceled',
-      summary: { ...summary, pending: 0, canceled: summary.canceled + summary.pending },
-    });
+    setRuntime(canceledRuntime(runtimeRef.current));
     void clearDeviceMediaSyncProgressNotification();
   };
   cancelRef.current = cancelRun;

@@ -97,7 +97,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   function Progress({ children }) {
     const [status, setStatus] = useState('running');
     publishProgress = setStatus;
-    return createElement(Sync.Provider, { value: { profile: {}, runtime: { status } } }, children);
+    return createElement(Sync.Provider, { value: { profile: { enabled: true }, runtime: { status } } }, children);
   }
 
   await act(async () => root.render(createElement(Progress, null, createElement(Layout))));
@@ -110,6 +110,9 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   expect(badge).toBe('deviceMedia.sync.navigation.running');
   await act(async () => publishProgress('waiting'));
   expect(badge).toBe('deviceMedia.sync.navigation.waiting');
+  badge = undefined;
+  await act(async () => publishProgress('idle'));
+  expect(badge).toBeUndefined();
   expect(routeIcon).toHaveBeenCalledTimes(2);
   // A second press delivered before the native overlay covers the button must not close it.
   await act(async () => button.onPress());
