@@ -259,6 +259,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         item: transfer.hashed.item,
         mediaId: transfer.mediaId,
         receiptId: transfer.receiptId,
+        creationKey: transfer.creationKey,
         placedAlbumIds: item.albumId && transfer.placement === 'placed' ? [item.albumId] : [],
         placementMappingIds:
           item.automatic && item.albumId && transfer.placement === 'placed'
@@ -298,6 +299,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       if (controller.signal.aborted) throw new DeviceMediaUnavailable();
       const transferOptions: Omit<DeviceMediaTransferOptions, 'allowDeletionOverride'> = {
         automatic: !!item.automatic,
+        runId: item.automatic?.runId,
         baseline:
           item.automatic && activeRun.current?.runId === item.automatic.runId ? activeRun.current.baseline : undefined,
         client: server.client,

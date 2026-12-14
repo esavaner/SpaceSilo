@@ -9,7 +9,7 @@ import { createRoot } from 'react-dom/client';
 import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
-import { syncUploadId } from '../src/lib/device-media-sync-policy';
+import { syncCreationKey, syncUploadId } from '../src/lib/device-media-sync-policy';
 import { createGalleryVerification, restoreGalleryPairs } from '../src/lib/device-media-gallery';
 import { getDeviceMediaGalleryBadgeStatus } from '../src/utils/device-media-status';
 import { mergeGalleryFeedSources, mergeGalleryPairs } from '../src/utils/gallery-feed-merge';
@@ -185,6 +185,7 @@ it('restores per-version counts across handoff and retries without using them as
   });
   await restored.record([
     { item: items[0], status: 'uploaded', result: 'deduplicated' },
+    { item: items[0], status: 'uploaded', result: 'uploaded' },
     { item: items[1], status: 'uploaded', result: 'uploaded' },
     { item: items[6], status: 'uploaded', result: 'uploaded' },
     { item: photo({ id: '0', modificationTime: 43 }), status: 'uploaded', result: 'deduplicated' },
@@ -192,6 +193,7 @@ it('restores per-version counts across handoff and retries without using them as
   await restored.scope('album', true, [{ item: items[0], placement: 'not-in-target-album' }]);
   expect((await open()).summary).toMatchObject({
     uploaded: 3,
+    collisionsKept: 1,
     deduplicated: 2,
     pending: 0,
     failed: 0,
@@ -2423,6 +2425,108 @@ async function interruptedRun() {
   };
 }
 
+it.each(['start', 'check', 'cache'])('recovers the 13th commit via %s before its progress write', async (path) => {
+  const { page, prior, task, gallery, profile, files, key } = await interruptedRun();
+  const items = galleryFixture(127);
+  const lost = items[0];
+  // interruptedRun already persisted the renamed upload at index 1.
+  const saved = items.slice(2, 13);
+  const existing = items.slice(26);
+  items[25].type = items[25].components[0].type = 'video';
+  const runId = prior.activeRunId;
+  const progress = await openSyncProgress(prior, target.installationId, runId);
+  await progress.record(saved.map((item) => ({ item, status: 'uploaded', result: 'uploaded' })));
+  await cacheVerifiedDeviceMediaItems(
+    [...saved, ...existing].map((item) => ({ ...target, item, mediaId: 'media-' + item.id }))
+  );
+  page.mockImplementation(async ({ cursor }) => ({
+    items: cursor ? items.slice(100) : items.slice(0, 100),
+    permission: fullPermission,
+    hasMore: !cursor,
+    nextCursor: cursor ? null : '100',
+  }));
+  gallery.uploadDeviceMediaChunk.mockResolvedValue({ bytesReceived: 3 });
+  let committed;
+  gallery.finalizeDeviceMediaUpload.mockImplementationOnce(async (_, { creationKey }) => {
+    committed = { outcome: 'committed', mediaId: 'created', receiptId: 'new-receipt', creationKey };
+    return committed;
+  });
+  const transfer = await transferDeviceMediaItem({
+    client: { gallery },
+    item: lost,
+    runId,
+    installationId: target.installationId,
+    clientUploadId: syncUploadId(runId, prior.revision, 'library', lost),
+    automatic: true,
+  });
+  // Stop before recording the result. Resume from only the profile, SQLite and server responses.
+  if (path === 'cache') {
+    const { mediaId, receiptId, creationKey } = transfer;
+    await cacheVerifiedDeviceMediaItems([{ ...target, item: lost, mediaId, receiptId, creationKey }]);
+  } else if (path === 'start') {
+    await saveDeviceMediaStatusCache(target.serverId, target.accountId, [
+      { ...target, item: lost, status: 'local-only' },
+    ]);
+    const start = gallery.startDeviceMediaUpload.getMockImplementation();
+    gallery.startDeviceMediaUpload.mockImplementation(async (dto) =>
+      dto.assetId === lost.platformAssetId ? committed : start(dto)
+    );
+  } else {
+    gallery.checkDeviceMedia.mockImplementation(async ({ assets }) => ({
+      results: assets.map((asset) =>
+        asset.assetId === lost.platformAssetId
+          ? { ...response([asset]).results[0], ...committed }
+          : response([asset], 'local-only').results[0]
+      ),
+    }));
+  }
+  expect(await task()).toBe(true);
+  expect(profile()).toMatchObject({
+    lastRunAt: prior.lastRunAt,
+    lastResult: { uploaded: 26, deduplicated: 101, collisionsKept: 1, attention: 0, pending: 0 },
+  });
+  files.set(key, JSON.stringify({ ...profile(), pendingRequested: true }));
+  gallery.checkDeviceMedia.mockClear();
+  expect(await task()).toBe(true);
+  expect(profile().lastResult).toMatchObject({ uploaded: 0, deduplicated: 127, attention: 0 });
+  expect(gallery.checkDeviceMedia).not.toHaveBeenCalled();
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledTimes(14);
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledTimes(14);
+});
+
+it.each(['run', 'version'])(
+  'counts a cached match from another %s as reused despite a pending attempt',
+  async (kind) => {
+    const { task, profile, gallery, item, prior } = await interruptedRun();
+    const creationKey = syncCreationKey(
+      kind === 'run' ? 'earlier' : prior.activeRunId,
+      getDeviceMediaStatusVersion(kind === 'version' ? photo({ id: item.platformAssetId, modificationTime: 41 }) : item)
+    );
+    await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'earlier-copy', creationKey }]);
+    expect(await task()).toBe(true);
+    expect(profile().lastResult).toMatchObject({ uploaded: 1, deduplicated: 1, pending: 0 });
+    expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
+  }
+);
+
+it.each(['start', 'finalize'])('keeps an existing match found at %s reused despite pending work', async (stage) => {
+  const { task, profile, gallery } = await interruptedRun();
+  const match = {
+    outcome: 'committed',
+    mediaId: 'other-copy',
+    receiptId: 'other-receipt',
+    creationKey: stage === 'start' ? 'a'.repeat(64) : null,
+  };
+  if (stage === 'start') gallery.startDeviceMediaUpload.mockResolvedValueOnce(match);
+  else {
+    gallery.uploadDeviceMediaChunk.mockResolvedValueOnce({ bytesReceived: 3 });
+    gallery.finalizeDeviceMediaUpload.mockResolvedValueOnce(match);
+  }
+  expect(await task()).toBe(true);
+  expect(profile().lastResult).toMatchObject({ uploaded: 1, deduplicated: 1, pending: 0, collisionsKept: 1 });
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledTimes(stage === 'start' ? 0 : 1);
+});
+
 it('resumes a foreground chunk once and honors remote album edits in the scheduled task', async () => {
   const { item, page, files, key, profile, setup, prior, task, reconnect, gallery, album } = await interruptedRun();
   expect(await Promise.all([task(), task()])).toEqual([true, true]);
@@ -2873,21 +2977,28 @@ it('retries a failed launch connection, waits for access and reconciles a lost c
       outcome: 'upload',
       session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: 3 }] },
     })
-    .mockResolvedValueOnce({ outcome: 'committed', mediaId: 'existing-commit', receiptId: 'confirmed' });
+    .mockImplementationOnce(async () => ({
+      outcome: 'committed',
+      mediaId: 'existing-commit',
+      receiptId: 'confirmed',
+      creationKey: gallery.finalizeDeviceMediaUpload.mock.calls[0][1].creationKey,
+    }));
   gallery.finalizeDeviceMediaUpload.mockRejectedValueOnce(new TypeError('response lost'));
   await act(async () => vi.advanceTimersByTimeAsync(2000));
   expect(view.state.runtime).toMatchObject({ status: 'waiting', error: null, startedAt: prior.lastRunAt });
   expect(profile().activeRunId).toBe(prior.activeRunId);
   await act(async () => vi.advanceTimersByTimeAsync(4000));
   expect(view.state.runtime).toMatchObject({ status: 'complete', error: null, startedAt: prior.lastRunAt });
-  expect(profile().lastResult).toMatchObject({ uploaded: 1, collisionsKept: 1, deduplicated: 1, pending: 0 });
+  expect(profile().lastResult).toMatchObject({ uploaded: 2, collisionsKept: 1, deduplicated: 0, pending: 0 });
   expect(gallery.startDeviceMediaUpload.mock.calls.map(([dto]) => dto.clientUploadId)).toEqual([
     'saved-upload',
     'saved-upload',
   ]);
   expect(gallery.uploadDeviceMediaChunk).not.toHaveBeenCalled();
   expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
-  expect(await readDeviceMediaUploadQueue()).toMatchObject([{ status: 'uploaded', receiptId: 'confirmed' }]);
+  expect(await readDeviceMediaUploadQueue()).toMatchObject([
+    { status: 'uploaded', result: 'uploaded', receiptId: 'confirmed' },
+  ]);
 });
 
 it.each(['complete', 'canceled', 'disabled'])(

@@ -62,7 +62,8 @@ export function createSyncProgress(
       const previous = outcomes.get(key);
       if (previous === next || (!previous && next === 'resolved')) continue;
       // A repeated check of our own commit is still a new upload for this run.
-      if ((previous === 'uploaded' || previous === 'collisionsKept') && next === 'deduplicated') continue;
+      if (previous === 'collisionsKept' && (next === 'uploaded' || next === 'deduplicated')) continue;
+      if (previous === 'uploaded' && next === 'deduplicated') continue;
       if (previous) count(summary, previous, -1);
       count(summary, next, 1);
       outcomes.set(key, next);
@@ -77,6 +78,10 @@ export function createSyncProgress(
   return {
     get summary() {
       return { ...summary };
+    },
+    hasUnfinishedAttempt(assetId: string) {
+      const attempt = outcomes.get('attempt:' + assetId);
+      return attempt !== undefined && attempt !== 'resolved';
     },
     activity(next: SyncActivity) {
       activity = next;

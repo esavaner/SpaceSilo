@@ -70,6 +70,10 @@ export class DeviceMediaHashCheckRequest {
 }
 
 export class DeviceMediaHashCheckResult {
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  creationKey?: string;
+
   @IsString()
   sourceId!: string;
 
@@ -166,6 +170,11 @@ export class DeviceMediaUploadChunkRequest {
 }
 
 export class DeviceMediaUploadFinalizeRequest {
+  // Opaque run and version identity for accounting only. Never evidence of a match.
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  creationKey?: string;
+
   @IsOptional()
   @IsIn(['rename', 'replace', 'skip'])
   conflict?: UploadConflict;
@@ -232,6 +241,10 @@ export class DeviceMediaUploadSessionResponse {
 }
 
 export class DeviceMediaUploadStartResponse {
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  creationKey?: string | null;
+
   @IsIn(['upload', 'blocked', 'committed', 'skipped'])
   outcome!: 'upload' | 'blocked' | 'committed' | 'skipped';
 
@@ -272,6 +285,11 @@ export class DeviceMediaUploadChunkResponse {
 }
 
 export class DeviceMediaUploadFinalizeResponse {
+  // A committed response with null reused content or has no automatic run.
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  creationKey?: string | null;
+
   @IsIn(['committed', 'collision', 'skipped'])
   outcome!: 'committed' | 'collision' | 'skipped';
 

@@ -370,6 +370,7 @@ async function syncHeadless(
           try {
             const transfer = await transferDeviceMediaItem({
               automatic: true,
+              runId,
               client,
               item,
               hashed: prepared.get(item.id),
@@ -400,6 +401,7 @@ async function syncHeadless(
                   item: transfer.hashed.item,
                   mediaId: transfer.mediaId,
                   receiptId: transfer.receiptId,
+                  creationKey: transfer.creationKey,
                   placedAlbumIds: scope.mapping && transfer.placement === 'placed' ? [scope.mapping.targetAlbumId] : [],
                   placementMappingIds:
                     scope.mapping && transfer.placement === 'placed'

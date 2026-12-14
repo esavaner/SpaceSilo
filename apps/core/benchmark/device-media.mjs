@@ -131,6 +131,7 @@ async function replay({ target, post }, manifests, totals, runId) {
           try {
             transfer = await transferDeviceMediaItem({
               ...shared,
+              runId,
               item,
               hashed: prepared.get(item.id),
               clientUploadId: item.platformAssetId,
@@ -143,7 +144,14 @@ async function replay({ target, post }, manifests, totals, runId) {
           if (transfer.outcome !== 'committed') throw new Error('Transfer did not commit');
           const { mediaId, receiptId } = transfer;
           await cacheVerifiedDeviceMediaItems([
-            { ...target, installationId: shared.installationId, item: transfer.hashed.item, mediaId, receiptId },
+            {
+              ...target,
+              installationId: shared.installationId,
+              item: transfer.hashed.item,
+              mediaId,
+              receiptId,
+              creationKey: transfer.creationKey,
+            },
           ]);
           const outcome = {
             item,
@@ -179,6 +187,7 @@ async function replay({ target, post }, manifests, totals, runId) {
     elapsedMs,
     counts,
     uploaded: result.summary.uploaded,
+    deduplicated: result.summary.deduplicated,
     finalizeConflicts: conflicts,
     summedMs: Object.fromEntries(Object.entries(durations).map(([k, v]) => [k, Math.round(v)])),
   };
@@ -228,6 +237,7 @@ async function verify({ post }, prisma, tempDir, files, manifests) {
       const receipt = byAsset.get(result.assetId);
       expect(
         result.status === 'on-server' &&
+          !!result.creationKey &&
           result.verifiedComponents === 1 &&
           result.requiredComponents === 1 &&
           receipt?.mediaId &&
@@ -350,6 +360,7 @@ it('backs up local originals and repeats unchanged', async () => {
   expect(warm).toMatchObject({
     inspected: files.length,
     uploaded: 0,
+    deduplicated: files.length,
     bytesHashed: 0,
     sentBytes: 0,
     counts: { check: 0, start: 0, chunk: 0, finalize: 0 },

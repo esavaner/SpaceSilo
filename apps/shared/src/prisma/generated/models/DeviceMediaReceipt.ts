@@ -31,6 +31,7 @@ export type DeviceMediaReceiptMinAggregateOutputType = {
   assetId: string | null
   manifestKey: string | null
   mediaId: string | null
+  creationKey: string | null
   state: $Enums.DeviceMediaReceiptState | null
   lifecycleAt: Date | null
   lastVerifiedAt: Date | null
@@ -46,6 +47,7 @@ export type DeviceMediaReceiptMaxAggregateOutputType = {
   assetId: string | null
   manifestKey: string | null
   mediaId: string | null
+  creationKey: string | null
   state: $Enums.DeviceMediaReceiptState | null
   lifecycleAt: Date | null
   lastVerifiedAt: Date | null
@@ -62,6 +64,7 @@ export type DeviceMediaReceiptCountAggregateOutputType = {
   manifestKey: number
   manifest: number
   mediaId: number
+  creationKey: number
   state: number
   lifecycleAt: number
   lastVerifiedAt: number
@@ -79,6 +82,7 @@ export type DeviceMediaReceiptMinAggregateInputType = {
   assetId?: true
   manifestKey?: true
   mediaId?: true
+  creationKey?: true
   state?: true
   lifecycleAt?: true
   lastVerifiedAt?: true
@@ -94,6 +98,7 @@ export type DeviceMediaReceiptMaxAggregateInputType = {
   assetId?: true
   manifestKey?: true
   mediaId?: true
+  creationKey?: true
   state?: true
   lifecycleAt?: true
   lastVerifiedAt?: true
@@ -110,6 +115,7 @@ export type DeviceMediaReceiptCountAggregateInputType = {
   manifestKey?: true
   manifest?: true
   mediaId?: true
+  creationKey?: true
   state?: true
   lifecycleAt?: true
   lastVerifiedAt?: true
@@ -199,6 +205,7 @@ export type DeviceMediaReceiptGroupByOutputType = {
   manifestKey: string
   manifest: runtime.JsonValue
   mediaId: string | null
+  creationKey: string | null
   state: $Enums.DeviceMediaReceiptState
   lifecycleAt: Date | null
   lastVerifiedAt: Date | null
@@ -236,6 +243,7 @@ export type DeviceMediaReceiptWhereInput = {
   manifestKey?: Prisma.StringFilter<"DeviceMediaReceipt"> | string
   manifest?: Prisma.JsonFilter<"DeviceMediaReceipt">
   mediaId?: Prisma.StringNullableFilter<"DeviceMediaReceipt"> | string | null
+  creationKey?: Prisma.StringNullableFilter<"DeviceMediaReceipt"> | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFilter<"DeviceMediaReceipt"> | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.DateTimeNullableFilter<"DeviceMediaReceipt"> | Date | string | null
   lastVerifiedAt?: Prisma.DateTimeNullableFilter<"DeviceMediaReceipt"> | Date | string | null
@@ -253,6 +261,7 @@ export type DeviceMediaReceiptOrderByWithRelationInput = {
   manifestKey?: Prisma.SortOrder
   manifest?: Prisma.SortOrder
   mediaId?: Prisma.SortOrderInput | Prisma.SortOrder
+  creationKey?: Prisma.SortOrderInput | Prisma.SortOrder
   state?: Prisma.SortOrder
   lifecycleAt?: Prisma.SortOrderInput | Prisma.SortOrder
   lastVerifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -274,6 +283,7 @@ export type DeviceMediaReceiptWhereUniqueInput = Prisma.AtLeast<{
   manifestKey?: Prisma.StringFilter<"DeviceMediaReceipt"> | string
   manifest?: Prisma.JsonFilter<"DeviceMediaReceipt">
   mediaId?: Prisma.StringNullableFilter<"DeviceMediaReceipt"> | string | null
+  creationKey?: Prisma.StringNullableFilter<"DeviceMediaReceipt"> | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFilter<"DeviceMediaReceipt"> | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.DateTimeNullableFilter<"DeviceMediaReceipt"> | Date | string | null
   lastVerifiedAt?: Prisma.DateTimeNullableFilter<"DeviceMediaReceipt"> | Date | string | null
@@ -291,6 +301,7 @@ export type DeviceMediaReceiptOrderByWithAggregationInput = {
   manifestKey?: Prisma.SortOrder
   manifest?: Prisma.SortOrder
   mediaId?: Prisma.SortOrderInput | Prisma.SortOrder
+  creationKey?: Prisma.SortOrderInput | Prisma.SortOrder
   state?: Prisma.SortOrder
   lifecycleAt?: Prisma.SortOrderInput | Prisma.SortOrder
   lastVerifiedAt?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -313,6 +324,7 @@ export type DeviceMediaReceiptScalarWhereWithAggregatesInput = {
   manifestKey?: Prisma.StringWithAggregatesFilter<"DeviceMediaReceipt"> | string
   manifest?: Prisma.JsonWithAggregatesFilter<"DeviceMediaReceipt">
   mediaId?: Prisma.StringNullableWithAggregatesFilter<"DeviceMediaReceipt"> | string | null
+  creationKey?: Prisma.StringNullableWithAggregatesFilter<"DeviceMediaReceipt"> | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateWithAggregatesFilter<"DeviceMediaReceipt"> | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.DateTimeNullableWithAggregatesFilter<"DeviceMediaReceipt"> | Date | string | null
   lastVerifiedAt?: Prisma.DateTimeNullableWithAggregatesFilter<"DeviceMediaReceipt"> | Date | string | null
@@ -329,6 +341,7 @@ export type DeviceMediaReceiptCreateInput = {
   manifestKey: string
   manifest: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: string | null
+  creationKey?: string | null
   state?: $Enums.DeviceMediaReceiptState
   lifecycleAt?: Date | string | null
   lastVerifiedAt?: Date | string | null
@@ -345,6 +358,7 @@ export type DeviceMediaReceiptUncheckedCreateInput = {
   manifestKey: string
   manifest: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: string | null
+  creationKey?: string | null
   state?: $Enums.DeviceMediaReceiptState
   lifecycleAt?: Date | string | null
   lastVerifiedAt?: Date | string | null
@@ -361,6 +375,7 @@ export type DeviceMediaReceiptUpdateInput = {
   manifestKey?: Prisma.StringFieldUpdateOperationsInput | string
   manifest?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  creationKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFieldUpdateOperationsInput | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -377,6 +392,7 @@ export type DeviceMediaReceiptUncheckedUpdateInput = {
   manifestKey?: Prisma.StringFieldUpdateOperationsInput | string
   manifest?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  creationKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFieldUpdateOperationsInput | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -393,6 +409,7 @@ export type DeviceMediaReceiptCreateManyInput = {
   manifestKey: string
   manifest: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: string | null
+  creationKey?: string | null
   state?: $Enums.DeviceMediaReceiptState
   lifecycleAt?: Date | string | null
   lastVerifiedAt?: Date | string | null
@@ -409,6 +426,7 @@ export type DeviceMediaReceiptUpdateManyMutationInput = {
   manifestKey?: Prisma.StringFieldUpdateOperationsInput | string
   manifest?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  creationKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFieldUpdateOperationsInput | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -424,6 +442,7 @@ export type DeviceMediaReceiptUncheckedUpdateManyInput = {
   manifestKey?: Prisma.StringFieldUpdateOperationsInput | string
   manifest?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  creationKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFieldUpdateOperationsInput | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -458,6 +477,7 @@ export type DeviceMediaReceiptCountOrderByAggregateInput = {
   manifestKey?: Prisma.SortOrder
   manifest?: Prisma.SortOrder
   mediaId?: Prisma.SortOrder
+  creationKey?: Prisma.SortOrder
   state?: Prisma.SortOrder
   lifecycleAt?: Prisma.SortOrder
   lastVerifiedAt?: Prisma.SortOrder
@@ -473,6 +493,7 @@ export type DeviceMediaReceiptMaxOrderByAggregateInput = {
   assetId?: Prisma.SortOrder
   manifestKey?: Prisma.SortOrder
   mediaId?: Prisma.SortOrder
+  creationKey?: Prisma.SortOrder
   state?: Prisma.SortOrder
   lifecycleAt?: Prisma.SortOrder
   lastVerifiedAt?: Prisma.SortOrder
@@ -488,6 +509,7 @@ export type DeviceMediaReceiptMinOrderByAggregateInput = {
   assetId?: Prisma.SortOrder
   manifestKey?: Prisma.SortOrder
   mediaId?: Prisma.SortOrder
+  creationKey?: Prisma.SortOrder
   state?: Prisma.SortOrder
   lifecycleAt?: Prisma.SortOrder
   lastVerifiedAt?: Prisma.SortOrder
@@ -550,6 +572,7 @@ export type DeviceMediaReceiptCreateWithoutUserInput = {
   manifestKey: string
   manifest: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: string | null
+  creationKey?: string | null
   state?: $Enums.DeviceMediaReceiptState
   lifecycleAt?: Date | string | null
   lastVerifiedAt?: Date | string | null
@@ -565,6 +588,7 @@ export type DeviceMediaReceiptUncheckedCreateWithoutUserInput = {
   manifestKey: string
   manifest: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: string | null
+  creationKey?: string | null
   state?: $Enums.DeviceMediaReceiptState
   lifecycleAt?: Date | string | null
   lastVerifiedAt?: Date | string | null
@@ -609,6 +633,7 @@ export type DeviceMediaReceiptScalarWhereInput = {
   manifestKey?: Prisma.StringFilter<"DeviceMediaReceipt"> | string
   manifest?: Prisma.JsonFilter<"DeviceMediaReceipt">
   mediaId?: Prisma.StringNullableFilter<"DeviceMediaReceipt"> | string | null
+  creationKey?: Prisma.StringNullableFilter<"DeviceMediaReceipt"> | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFilter<"DeviceMediaReceipt"> | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.DateTimeNullableFilter<"DeviceMediaReceipt"> | Date | string | null
   lastVerifiedAt?: Prisma.DateTimeNullableFilter<"DeviceMediaReceipt"> | Date | string | null
@@ -625,6 +650,7 @@ export type DeviceMediaReceiptCreateManyUserInput = {
   manifestKey: string
   manifest: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: string | null
+  creationKey?: string | null
   state?: $Enums.DeviceMediaReceiptState
   lifecycleAt?: Date | string | null
   lastVerifiedAt?: Date | string | null
@@ -640,6 +666,7 @@ export type DeviceMediaReceiptUpdateWithoutUserInput = {
   manifestKey?: Prisma.StringFieldUpdateOperationsInput | string
   manifest?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  creationKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFieldUpdateOperationsInput | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -655,6 +682,7 @@ export type DeviceMediaReceiptUncheckedUpdateWithoutUserInput = {
   manifestKey?: Prisma.StringFieldUpdateOperationsInput | string
   manifest?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  creationKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFieldUpdateOperationsInput | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -670,6 +698,7 @@ export type DeviceMediaReceiptUncheckedUpdateManyWithoutUserInput = {
   manifestKey?: Prisma.StringFieldUpdateOperationsInput | string
   manifest?: Prisma.JsonNullValueInput | runtime.InputJsonValue
   mediaId?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  creationKey?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
   state?: Prisma.EnumDeviceMediaReceiptStateFieldUpdateOperationsInput | $Enums.DeviceMediaReceiptState
   lifecycleAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
   lastVerifiedAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
@@ -687,6 +716,7 @@ export type DeviceMediaReceiptSelect<ExtArgs extends runtime.Types.Extensions.In
   manifestKey?: boolean
   manifest?: boolean
   mediaId?: boolean
+  creationKey?: boolean
   state?: boolean
   lifecycleAt?: boolean
   lastVerifiedAt?: boolean
@@ -704,6 +734,7 @@ export type DeviceMediaReceiptSelectCreateManyAndReturn<ExtArgs extends runtime.
   manifestKey?: boolean
   manifest?: boolean
   mediaId?: boolean
+  creationKey?: boolean
   state?: boolean
   lifecycleAt?: boolean
   lastVerifiedAt?: boolean
@@ -721,6 +752,7 @@ export type DeviceMediaReceiptSelectUpdateManyAndReturn<ExtArgs extends runtime.
   manifestKey?: boolean
   manifest?: boolean
   mediaId?: boolean
+  creationKey?: boolean
   state?: boolean
   lifecycleAt?: boolean
   lastVerifiedAt?: boolean
@@ -738,6 +770,7 @@ export type DeviceMediaReceiptSelectScalar = {
   manifestKey?: boolean
   manifest?: boolean
   mediaId?: boolean
+  creationKey?: boolean
   state?: boolean
   lifecycleAt?: boolean
   lastVerifiedAt?: boolean
@@ -746,7 +779,7 @@ export type DeviceMediaReceiptSelectScalar = {
   userId?: boolean
 }
 
-export type DeviceMediaReceiptOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "installationId" | "sourceId" | "assetId" | "manifestKey" | "manifest" | "mediaId" | "state" | "lifecycleAt" | "lastVerifiedAt" | "createdAt" | "updatedAt" | "userId", ExtArgs["result"]["deviceMediaReceipt"]>
+export type DeviceMediaReceiptOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "installationId" | "sourceId" | "assetId" | "manifestKey" | "manifest" | "mediaId" | "creationKey" | "state" | "lifecycleAt" | "lastVerifiedAt" | "createdAt" | "updatedAt" | "userId", ExtArgs["result"]["deviceMediaReceipt"]>
 export type DeviceMediaReceiptInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   user?: boolean | Prisma.UserDefaultArgs<ExtArgs>
 }
@@ -770,6 +803,7 @@ export type $DeviceMediaReceiptPayload<ExtArgs extends runtime.Types.Extensions.
     manifestKey: string
     manifest: runtime.JsonValue
     mediaId: string | null
+    creationKey: string | null
     state: $Enums.DeviceMediaReceiptState
     lifecycleAt: Date | null
     lastVerifiedAt: Date | null
@@ -1207,6 +1241,7 @@ export interface DeviceMediaReceiptFieldRefs {
   readonly manifestKey: Prisma.FieldRef<"DeviceMediaReceipt", 'String'>
   readonly manifest: Prisma.FieldRef<"DeviceMediaReceipt", 'Json'>
   readonly mediaId: Prisma.FieldRef<"DeviceMediaReceipt", 'String'>
+  readonly creationKey: Prisma.FieldRef<"DeviceMediaReceipt", 'String'>
   readonly state: Prisma.FieldRef<"DeviceMediaReceipt", 'DeviceMediaReceiptState'>
   readonly lifecycleAt: Prisma.FieldRef<"DeviceMediaReceipt", 'DateTime'>
   readonly lastVerifiedAt: Prisma.FieldRef<"DeviceMediaReceipt", 'DateTime'>

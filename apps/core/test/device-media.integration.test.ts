@@ -26,7 +26,7 @@ const jsonHeaders = { 'Content-Type': 'application/json' };
 type Content = string | Uint8Array<ArrayBuffer>;
 const hash = (content: Content) => createHash('sha256').update(content).digest('hex');
 
-function manifestFor(main: string, pairedVideo?: string) {
+function manifestFor(main: Content, pairedVideo?: string) {
   return [
     { role: 'main', sha256: hash(main) },
     ...(pairedVideo === undefined ? [] : [{ role: 'paired-video', sha256: hash(pairedVideo) }]),
@@ -672,6 +672,41 @@ describe('device media backup checks', () => {
     const expected = { status: 'on-server', mediaId: media.id, receiptId: receipt.id, verifiedComponents: 1 } as const;
     await expectIndependentChecks([asset, { ...asset, sourceId: 'camera' }], [expected, expected]);
     expect(await readFile(join(tempDir!, 'storage', personalGroupId, `${media.stemKey}.jpg`), 'utf8')).toBe(main);
+  });
+
+  it('returns the original creation key on retry only for the verified observation that created the copy', async () => {
+    const content = await sharp({ create: { width: 40, height: 40, channels: 3, background: 'lime' } })
+      .jpeg()
+      .toBuffer();
+    const input = { id: 'lost-commit', filename: 'lost-commit.jpg', content };
+    const creationKey = hash('first run');
+    const session = await stageUpload(await startUpload(input), [input.content]);
+    const committed = await (await finalizeUpload(session, { creationKey })).json();
+    expect(committed).toMatchObject({ outcome: 'committed', creationKey });
+    expect(await (await startUpload(input)).json()).toEqual(committed);
+    expect(await (await finalizeUpload(session, { creationKey: hash('retry') })).json()).toEqual(committed);
+
+    const asset = { sourceId: 'camera', assetId: input.id, components: manifestFor(input.content) };
+    const installation = 'installation-' + input.id;
+    const checked = await (await requestCheck([asset, { ...asset, assetId: 'another' }], installation)).json();
+    expect(checked.results[0]).toMatchObject({ status: 'on-server', verifiedComponents: 1, creationKey });
+    expect(checked.results[1]).not.toHaveProperty('creationKey');
+    expect((await (await requestCheck([asset])).json()).results[0]).not.toHaveProperty('creationKey');
+    const pair = { ...asset, components: manifestFor(input.content, 'missing companion') };
+    expect((await (await requestCheck([pair], installation)).json()).results[0]).not.toHaveProperty('creationKey');
+    expect(await prisma!.media.count({ where: { files: { some: { hash: hash(input.content) } } } })).toBe(1);
+    expect(await prisma!.deviceMediaReceipt.count({ where: { mediaId: committed.mediaId, state: 'active' } })).toBe(1);
+  });
+
+  it('does not credit a run for content that appeared between start and finalize', async () => {
+    const input = { id: 'concurrent-match', filename: 'concurrent.jpg', content: 'concurrent existing bytes' };
+    const session = await stageUpload(await startUpload(input), [input.content]);
+    const media = await createMedia({ main: input.content });
+    const result = await (await finalizeUpload(session, { creationKey: hash('second run') })).json();
+    expect(result).toMatchObject({ outcome: 'committed', mediaId: media.id, creationKey: null });
+    expect(await (await startUpload(input)).json()).toEqual(result);
+    expect(await prisma!.media.count({ where: { files: { some: { hash: hash(input.content) } } } })).toBe(1);
+    expect(await prisma!.deviceMediaReceipt.count({ where: { mediaId: media.id, state: 'active' } })).toBe(1);
   });
 
   it('resumes acknowledged chunks and deduplicates complete manifests with separate receipts and placement', async () => {

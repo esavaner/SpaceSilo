@@ -21,7 +21,7 @@ async function openStore() {
       CREATE TABLE IF NOT EXISTS statuses (
         serverId TEXT NOT NULL, accountId TEXT NOT NULL, assetId TEXT NOT NULL,
         version TEXT NOT NULL, observation TEXT, modificationTime REAL, status TEXT NOT NULL, mediaId TEXT, receiptId TEXT,
-        placedAlbumIds TEXT NOT NULL, placementMappingIds TEXT NOT NULL, lastVerifiedAt INTEGER NOT NULL,
+        creationKey TEXT, placedAlbumIds TEXT NOT NULL, placementMappingIds TEXT NOT NULL, lastVerifiedAt INTEGER NOT NULL,
         PRIMARY KEY (serverId, accountId, assetId)
       ) WITHOUT ROWID;
       CREATE TABLE IF NOT EXISTS upload_queue (id TEXT PRIMARY KEY NOT NULL, item TEXT NOT NULL);
@@ -32,16 +32,15 @@ async function openStore() {
         scope TEXT PRIMARY KEY NOT NULL, token TEXT NOT NULL, scannedAt INTEGER NOT NULL, members TEXT NOT NULL
       ) WITHOUT ROWID;
     `);
-    const hasObservation = async () =>
-      (await db.getAllAsync<{ name: string }>('PRAGMA table_info(statuses)')).some(
-        ({ name }) => name === 'observation'
-      );
-    if (!(await hasObservation())) {
+    const columns = () => db.getAllAsync<{ name: string }>('PRAGMA table_info(statuses)');
+    const existing = await columns();
+    for (const column of ['observation', 'creationKey']) {
+      if (existing.some(({ name }) => name === column)) continue;
       try {
-        await db.execAsync('ALTER TABLE statuses ADD COLUMN observation TEXT');
+        await db.execAsync(`ALTER TABLE statuses ADD COLUMN ${column} TEXT`);
       } catch (error) {
         // A foreground and headless runtime can open the same ledger concurrently.
-        if (!(await hasObservation())) throw error;
+        if (!(await columns()).some(({ name }) => name === column)) throw error;
       }
     }
     for (const filename of [
@@ -206,6 +205,7 @@ export type DeviceMediaStatusRow = {
   status: DeviceMediaResolvedStatus;
   mediaId?: string | null;
   receiptId?: string | null;
+  creationKey?: string | null;
   placedAlbumIds: string[];
   placementMappingIds: string[];
   lastVerifiedAt: number;
@@ -220,7 +220,7 @@ export async function readDeviceMediaStatuses(serverId: string, accountId: strin
     }
   >(
     `
-    SELECT assetId, version, observation, modificationTime, status, mediaId, receiptId, placedAlbumIds, placementMappingIds, lastVerifiedAt
+    SELECT assetId, version, observation, modificationTime, status, mediaId, receiptId, creationKey, placedAlbumIds, placementMappingIds, lastVerifiedAt
     FROM statuses WHERE serverId = ? AND accountId = ? AND assetId IN (SELECT value FROM json_each(?))
   `,
     serverId,
@@ -292,15 +292,16 @@ export async function writeDeviceMediaStatuses(
   ))`;
   await db?.runAsync(
     `
-    INSERT INTO statuses (serverId, accountId, assetId, version, observation, modificationTime, status, mediaId, receiptId,
+    INSERT INTO statuses (serverId, accountId, assetId, version, observation, modificationTime, status, mediaId, receiptId, creationKey,
                           placedAlbumIds, placementMappingIds, lastVerifiedAt)
     SELECT ?, ?, value->>'assetId', value->>'version', value->>'observation', value->>'modificationTime', value->>'status',
-           value->>'mediaId', value->>'receiptId', value->'placedAlbumIds', value->'placementMappingIds',
+           value->>'mediaId', value->>'receiptId', value->>'creationKey', value->'placedAlbumIds', value->'placementMappingIds',
            value->>'lastVerifiedAt'
     FROM json_each(?) WHERE true
     ON CONFLICT (serverId, accountId, assetId) DO UPDATE SET
       version = excluded.version, observation = excluded.observation, modificationTime = excluded.modificationTime, status = excluded.status,
       mediaId = excluded.mediaId,
+      creationKey = excluded.creationKey,
       receiptId = CASE WHEN excluded.status = 'on-server' AND ${sameVersion}
           AND statuses.mediaId = excluded.mediaId THEN coalesce(excluded.receiptId, statuses.receiptId)
         ELSE excluded.receiptId END,

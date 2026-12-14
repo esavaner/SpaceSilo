@@ -121,7 +121,7 @@ export const placementKey = (mappingId: string, albumId: string) => JSON.stringi
 export const acknowledgedPlacement = (keys: string[], mapping: { id: string; targetAlbumId: string }) =>
   keys.includes(placementKey(mapping.id, mapping.targetAlbumId)) || keys.includes(mapping.id);
 
-type StatusRecord = Pick<DeviceMediaStatusRow, 'status' | 'mediaId' | 'receiptId'> & {
+type StatusRecord = Pick<DeviceMediaStatusRow, 'status' | 'mediaId' | 'receiptId' | 'creationKey'> & {
   installationId?: string;
   item: DeviceMediaItem;
   placedAlbumIds?: string[];
@@ -159,6 +159,7 @@ export function cacheVerifiedDeviceMediaItems(
     item: DeviceMediaItem;
     mediaId: string;
     receiptId?: string;
+    creationKey?: string | null;
     placedAlbumIds?: string[];
     placementMappingIds?: string[];
     serverId: string;

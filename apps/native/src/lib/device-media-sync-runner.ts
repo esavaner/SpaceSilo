@@ -21,6 +21,7 @@ import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from './device-m
 import { deviceMediaRequest, DeviceMediaUnavailable } from './device-media-request';
 import { verifyDeviceMedia } from './device-media-verification';
 import { beginDiscovery } from './device-media-discovery';
+import { syncCreationKey } from './device-media-sync-policy';
 import { createSyncProgress, type SyncProgressTracker } from './device-media-sync-progress';
 import { writeDeviceMediaPlacements, type DeviceMediaStatusRow } from './device-media-store';
 import {
@@ -53,6 +54,7 @@ const untimed = () => {};
 
 export type DeviceMediaTransferOptions = {
   automatic?: boolean;
+  runId?: string;
   baseline?: DeviceMediaBaseline;
   client: CoreApiClient;
   item: DeviceMediaItem;
@@ -88,6 +90,7 @@ export type DeviceMediaTransferResult = {
   placement?: DeviceMediaPlacementStatus;
   collisionAction?: 'rename' | 'skip';
   deduplicated?: boolean;
+  creationKey?: string | null;
 };
 
 const controlTransfer = async (options: DeviceMediaTransferOptions): Promise<DeviceMediaTransferControl> => {
@@ -160,6 +163,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     allowDeletionOverride: options.allowDeletionOverride,
   });
   if (!request) throw new Error('errors.deviceMediaUploadLocal');
+  const creationKey = options.runId && syncCreationKey(options.runId, getDeviceMediaStatusVersion(hashed.item));
 
   options.onState?.('checking');
   const gallery = options.client.gallery;
@@ -180,7 +184,8 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
       receiptId: started.receiptId,
       placement: started.placement,
       collisionAction: started.outcome === 'skipped' && options.collisionPolicy === 'skip' ? 'skip' : undefined,
-      deduplicated: started.outcome === 'committed',
+      creationKey: started.creationKey,
+      deduplicated: started.outcome === 'committed' && (!creationKey || started.creationKey !== creationKey),
     };
   }
   if (!started.session || started.session.components.length !== request.components.length)
@@ -261,7 +266,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
 
   const finalize = (dto: Parameters<typeof gallery.finalizeDeviceMediaUpload>[1]) =>
     deviceMediaRequest(
-      (signal) => gallery.finalizeDeviceMediaUpload(sessionId, dto, signal),
+      (signal) => gallery.finalizeDeviceMediaUpload(sessionId, { ...dto, creationKey }, signal),
       options.signal,
       120_000
     ).finally(options.baseline?.time('finalize') ?? untimed);
@@ -304,6 +309,9 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     hashed,
     mediaId: finalized.mediaId,
     receiptId: finalized.receiptId,
+    creationKey: finalized.creationKey,
+    // Older servers omit this field. Preserve their original finalize behavior.
+    deduplicated: !!creationKey && finalized.creationKey !== undefined && finalized.creationKey !== creationKey,
     placement: finalized.placement,
     collisionAction,
   };
@@ -372,12 +380,22 @@ const failedResult = (item: DeviceMediaItem, error = 'errors.deviceMediaSyncFail
 
 const outcomeFromCheckedStatus = <T extends ScopeOutcome['item']>(
   item: T,
-  status: DeviceMediaResolvedStatus,
-  mediaId?: string,
-  receiptId?: string
+  row: DeviceMediaStatusRow,
+  runId: string,
+  progress: SyncProgressTracker
 ): DeviceMediaSyncBatchItem & { item: T; mediaId?: string; receiptId?: string } => {
+  const { status, creationKey, version } = row;
   if (status === 'on-server') {
-    return { item, status: 'uploaded', result: 'deduplicated', mediaId, receiptId };
+    // Queuing is durable before dispatch. Avoid computing keys for unchanged libraries.
+    const recovered =
+      creationKey && progress.hasUnfinishedAttempt(row.assetId) && creationKey === syncCreationKey(runId, version);
+    return {
+      item,
+      status: 'uploaded',
+      result: recovered ? 'uploaded' : 'deduplicated',
+      mediaId: row.mediaId ?? undefined,
+      receiptId: row.receiptId ?? undefined,
+    };
   }
   if (suppressedStatuses.has(status)) {
     return { item, status: 'skipped', result: 'excluded', error: 'errors.deviceMediaSyncExcluded' };
@@ -412,7 +430,7 @@ async function loadCachedPage(
   function match(item: DeviceMediaItem, row: DeviceMediaStatusRow) {
     if (closed || (row.status !== 'on-server' && !suppressedStatuses.has(row.status))) return;
     const mediaId = row.mediaId ?? undefined;
-    const result = outcomeFromCheckedStatus(item, row.status, mediaId, row.receiptId ?? undefined);
+    const result = outcomeFromCheckedStatus(item, row, options.runId, progress);
     const { status, version, placementMappingIds } = row;
     records.set(item.id, { item, status, mediaId, version, placementMappingIds, result });
     pending.push({ ...result, version });
@@ -628,7 +646,7 @@ async function processPage(
         outcomes.push({ item, status: 'queued' });
       } else {
         const result = row
-          ? outcomeFromCheckedStatus(item, row.status, row.mediaId ?? undefined, row.receiptId ?? undefined)
+          ? outcomeFromCheckedStatus(item, row, options.runId, progress)
           : { ...failedResult(item), status: 'uncertain' };
         records.set(item.id, {
           item,
@@ -805,7 +823,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
           const records = cached.map((row) => {
             const item = { platformAssetId: row.assetId };
             const mediaId = row.mediaId ?? undefined;
-            const result = outcomeFromCheckedStatus(item, row.status, mediaId, row.receiptId ?? undefined);
+            const result = outcomeFromCheckedStatus(item, row, options.runId, progress);
             return { ...row, item, mediaId, result };
           });
           await progress.record(records.map(({ result, version }) => ({ ...result, version })));

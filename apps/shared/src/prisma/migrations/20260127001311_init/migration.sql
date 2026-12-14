@@ -108,6 +108,7 @@ CREATE TABLE "DeviceMediaReceipt" (
     "manifestKey" TEXT NOT NULL,
     "manifest" JSONB NOT NULL,
     "mediaId" TEXT,
+    "creationKey" TEXT,
     "state" "DeviceMediaReceiptState" NOT NULL DEFAULT 'active',
     "lifecycleAt" TIMESTAMP(3),
     "lastVerifiedAt" TIMESTAMP(3),

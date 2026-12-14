@@ -196,6 +196,7 @@ model DeviceMediaReceipt {
   manifestKey    String
   manifest       Json
   mediaId        String?
+  creationKey    String?
   state          DeviceMediaReceiptState @default(active)
   lifecycleAt    DateTime?
   lastVerifiedAt DateTime?

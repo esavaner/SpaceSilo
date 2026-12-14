@@ -1692,6 +1692,7 @@ export const DeviceMediaReceiptScalarFieldEnum = {
   manifestKey: 'manifestKey',
   manifest: 'manifest',
   mediaId: 'mediaId',
+  creationKey: 'creationKey',
   state: 'state',
   lifecycleAt: 'lifecycleAt',
   lastVerifiedAt: 'lastVerifiedAt',

@@ -44,17 +44,11 @@ type SessionWithComponents = Prisma.DeviceMediaUploadSessionGetPayload<{
 type ExistingMatch = {
   mediaId: string;
   receiptId: string;
+  creationKey: string | null;
   placement: 'not-requested' | 'placed' | 'not-in-target-album';
 };
 
 type ExistingMatchResult = ExistingMatch | { blocked: true; errorKey: string } | null;
-
-const committedResponse = (session: SessionWithComponents) => ({
-  outcome: 'committed' as const,
-  mediaId: session.mediaId ?? undefined,
-  receiptId: session.receiptId ?? undefined,
-  placement: (session.placement as ExistingMatch['placement']) ?? undefined,
-});
 
 @Injectable()
 export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModuleDestroy {
@@ -162,9 +156,26 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     };
   }
 
-  private terminalResponse(session: SessionWithComponents): DeviceMediaUploadStartResponse {
+  private async committedResponse(session: SessionWithComponents) {
+    const receipt =
+      session.receiptId && session.mediaId
+        ? await this.prisma.deviceMediaReceipt.findUnique({
+            where: { id: session.receiptId, userId: session.userId, mediaId: session.mediaId, state: 'active' },
+            select: { creationKey: true },
+          })
+        : null;
+    return {
+      outcome: 'committed' as const,
+      mediaId: session.mediaId ?? undefined,
+      receiptId: session.receiptId ?? undefined,
+      creationKey: receipt?.creationKey ?? null,
+      placement: (session.placement as ExistingMatch['placement']) ?? undefined,
+    };
+  }
+
+  private async terminalResponse(session: SessionWithComponents): Promise<DeviceMediaUploadStartResponse> {
     if (session.status === 'committed') {
-      return committedResponse(session);
+      return this.committedResponse(session);
     }
     if (session.status === 'canceled' || session.status === 'skipped') {
       return { outcome: 'skipped', session: this.sessionResponse(session) };
@@ -268,10 +279,11 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       assetId: dto.assetId,
       manifest: dto.components,
       mediaId: candidate.id,
+      creationKey: result.creationKey,
       allowDeletionOverride: dto.allowDeletionOverride,
     });
     const placement = await this.placeMedia(candidate.id, personalGroupId, candidate.groupId, dto.albumId);
-    return { mediaId: candidate.id, receiptId: receipt.id, placement };
+    return { mediaId: candidate.id, receiptId: receipt.id, creationKey: receipt.creationKey, placement };
   }
 
   async start(dto: DeviceMediaUploadStartRequest, user: TokenPayload): Promise<DeviceMediaUploadStartResponse> {
@@ -596,7 +608,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   ): Promise<DeviceMediaUploadFinalizeResponse> {
     const session = await this.getOpenSession(sessionId, user);
     if (session.status === 'committed') {
-      return committedResponse(session);
+      return this.committedResponse(session);
     }
     if (session.status === 'skipped') return { outcome: 'skipped' };
     const resolvingCollision = session.status === 'collision' && (dto.conflict === 'rename' || dto.conflict === 'skip');
@@ -841,12 +853,14 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
             manifestKey: key,
             manifest: session.manifest as Prisma.InputJsonValue,
             mediaId: created.id,
+            creationKey: dto.creationKey,
             state: 'active',
             lastVerifiedAt: new Date(),
           },
           update: {
             manifest: session.manifest as Prisma.InputJsonValue,
             mediaId: created.id,
+            creationKey: dto.creationKey ?? null,
             state: 'active',
             lifecycleAt: null,
             lastVerifiedAt: new Date(),
@@ -869,7 +883,13 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
             collisionAction: dto.conflict,
           },
         });
-        return { outcome: 'committed' as const, mediaId: created.id, receiptId: receipt.id, placement };
+        return {
+          outcome: 'committed' as const,
+          mediaId: created.id,
+          receiptId: receipt.id,
+          creationKey: receipt.creationKey,
+          placement,
+        };
       });
       if (prepared.derivativeDueAt) this.derivatives.wake();
 

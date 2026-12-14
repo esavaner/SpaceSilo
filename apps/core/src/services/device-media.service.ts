@@ -45,6 +45,7 @@ type CommitReceiptInput = {
   assetId: string;
   manifest: Manifest;
   mediaId: string;
+  creationKey?: string;
   allowDeletionOverride?: boolean;
 };
 
@@ -96,7 +97,7 @@ const resultFor = (
   status: DeviceMediaResolvedStatus,
   requiredComponents: number,
   verifiedComponents = 0,
-  ids: Pick<DeviceMediaHashCheckResult, 'receiptId' | 'mediaId'> = {}
+  ids: Pick<DeviceMediaHashCheckResult, 'receiptId' | 'mediaId' | 'creationKey'> = {}
 ): DeviceMediaHashCheckResult => ({
   sourceId: asset.sourceId,
   assetId: asset.assetId,
@@ -170,6 +171,7 @@ export class DeviceMediaService {
         where: { id: receiptId },
         data: {
           mediaId: media.id,
+          creationKey: null,
           ...(verifiedAt ? { lastVerifiedAt: verifiedAt } : {}),
           state: verifiedState,
           lifecycleAt: verifiedState === 'trashed' ? (media.deletedAt ?? new Date()) : null,
@@ -307,8 +309,19 @@ export class DeviceMediaService {
 
       if (selected) {
         const status = selected.media.deletedAt ? 'in-server-trash' : 'on-server';
+        // A manifest can match multiple installations and assets. Only the exact
+        // observation that created this copy can claim it for its backup run.
+        const origin = matchingReceipts.find(
+          (row) =>
+            row.installationId === dto.installationId &&
+            row.sourceId === asset.sourceId &&
+            row.assetId === asset.assetId &&
+            row.mediaId === selected.media.id &&
+            row.state === 'active'
+        );
         results.push(
           resultFor(asset, status, manifest.length, selected.verifiedComponents, {
+            creationKey: status === 'on-server' ? origin?.creationKey ?? undefined : undefined,
             ...(receipt ? { receiptId: receipt.id } : {}),
             mediaId: selected.media.id,
           })
@@ -416,6 +429,7 @@ export class DeviceMediaService {
         update: {
           manifest,
           mediaId: input.mediaId,
+          creationKey: input.creationKey ?? null,
           state: 'active',
           lifecycleAt: null,
           lastVerifiedAt: new Date(),

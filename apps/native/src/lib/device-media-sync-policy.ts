@@ -104,6 +104,12 @@ export function sameSyncRun(current: DeviceMediaSyncProfile, binding: DeviceMedi
   );
 }
 
+// A resume can change scope or reuse an older upload session. Count the
+// resolved version once per run, independently of the transport identity.
+export function syncCreationKey(runId: string, version: string) {
+  return bytesToHex(sha256(new TextEncoder().encode(JSON.stringify([runId, version]))));
+}
+
 // Preserve the headless identity on handoff. Restored queue rows keep their stored ID.
 export function syncUploadId(runId: string, revision: number, scope: string, item: DeviceMediaItem) {
   const identity = JSON.stringify([
