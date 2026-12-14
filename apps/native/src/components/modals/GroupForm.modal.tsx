@@ -4,21 +4,7 @@ import * as yup from 'yup';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { type GroupListItem } from '@/hooks/useGroupList';
-import ColorPicker, { Panel1, Preview, HueSlider } from 'reanimated-color-picker';
-import styled from 'styled-components/native';
-import { Button, Input, Modal, ModalButtons, ModalTitle, theme, useModal } from '@repo/shared/native';
-
-const PickerContainer = styled.View`
-  width: 100%;
-  max-width: 300px;
-  align-self: center;
-  align-items: center;
-`;
-
-const PickerRow = styled.View`
-  flex-direction: row;
-  gap: ${theme.spacing[200]};
-`;
+import { Button, ColorPicker, Input, Modal, ModalButtons, ModalTitle, baseColors, useModal } from '@repo/shared/native';
 
 export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | 'name' | 'color' | 'serverId'> }) => {
   const { t } = useTranslation();
@@ -78,19 +64,13 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
         control={control}
         name="color"
         render={({ field }) => (
-          <PickerContainer style={group ? { alignItems: 'stretch' } : undefined}>
-            <ColorPicker
-              value={group ? field.value || group.color || '#ffffff' : undefined}
-              style={{ width: '100%', gap: 10 }}
-              onComplete={(value) => field.onChange(value.hex)}
-            >
-              <Preview />
-              <PickerRow>
-                <Panel1 style={{ flex: 1 }} />
-                <HueSlider vertical />
-              </PickerRow>
-            </ColorPicker>
-          </PickerContainer>
+          <ColorPicker
+            label={t('groups.details.color')}
+            closeLabel={t('close')}
+            value={field.value || baseColors.base.white}
+            onValueChange={field.onChange}
+            error={errors.color?.message}
+          />
         )}
       />
       <ModalButtons>

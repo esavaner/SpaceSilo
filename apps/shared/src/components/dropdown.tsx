@@ -177,7 +177,7 @@ export const DropdownMenu = ({
     const options = popover.querySelectorAll<HTMLElement>(menuOptionSelector);
     const initial = openAtEnd.current
       ? options[options.length - 1]
-      : (popover.querySelector<HTMLElement>('input:not(:disabled)') ??
+      : (popover.querySelector<HTMLElement>('input:not(:disabled):not([readonly])') ??
         popover.querySelector<HTMLElement>('[role="option"][aria-selected="true"]:not([aria-disabled="true"])'));
     (initial ?? options[0] ?? popover.querySelector<HTMLElement>('[tabindex="0"]') ?? popover).focus();
     return () => {
@@ -281,6 +281,7 @@ export const DropdownMenu = ({
             style={{
               position: 'fixed',
               positionAnchor: anchorName,
+              positionTryFallbacks: 'flip-block, flip-inline, flip-block flip-inline',
               top: 'anchor(bottom)',
               right: 'anchor(right)',
               bottom: 'auto',

@@ -1,12 +1,12 @@
 import { canEditGroup, getGroupKey, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
-import ColorPicker, { HueSlider, Panel1, Preview } from 'reanimated-color-picker';
 import { toast } from '@repo/shared/native/toast';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
+  ColorPicker,
   EmptyState,
   Input,
   Modal,
@@ -42,15 +42,10 @@ const NoteTextarea = styled(Textarea)`
   padding-top: ${theme.spacing[300]};
 `;
 
-const ColorHeader = styled.View`
+const ColorRow = styled.View`
   flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${theme.spacing[200]};
-`;
-
-const PickerRow = styled.View`
-  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: ${theme.spacing[200]};
 `;
 
@@ -206,25 +201,17 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
         <Switch checked={pinned} onValueChange={setPinned} label={t('notes.editor.pinned')} />
       </Field>
 
-      <Field>
-        <ColorHeader>
-          <Text.S weight={700}>{t('notes.editor.color')}</Text.S>
-          <Button variant="tertiary" size="small" onPress={() => setColor('')} disabled={!color}>
-            {t('notes.editor.clearColor')}
-          </Button>
-        </ColorHeader>
+      <ColorRow>
         <ColorPicker
+          label={t('notes.editor.color')}
+          closeLabel={t('close')}
           value={color || colors.surface.brandPrimary}
-          style={{ width: '100%', gap: 10 }}
-          onComplete={(value) => setColor(value.hex)}
-        >
-          <Preview />
-          <PickerRow>
-            <Panel1 style={{ flex: 1 }} />
-            <HueSlider vertical />
-          </PickerRow>
-        </ColorPicker>
-      </Field>
+          onValueChange={setColor}
+        />
+        <Button variant="tertiary" onPress={() => setColor('')} disabled={!color} style={{ alignSelf: 'flex-end' }}>
+          {t('notes.editor.clearColor')}
+        </Button>
+      </ColorRow>
 
       <Field>
         <NoteTextarea

@@ -189,7 +189,7 @@ describe('device media sync runner', () => {
           : new Map()
     );
     const check = vi.fn();
-    const addPhotos = vi.fn().mockResolvedValue(undefined);
+    const addPhotos = vi.fn(async (id, { photoIds }) => ({ id, groupId: 'group', photoIds }));
     const syncMembership = vi.fn(async (_albumId: string, request: { photoIds: string[] }) => ({
       available: true,
       photoIds: request.photoIds.length ? [] : request.photoIds,

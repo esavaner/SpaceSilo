@@ -99,24 +99,11 @@ export function loadRoutineDeviceMediaStatusCache(
   return loadDeviceMediaStatusCache(serverId, accountId, items, now, installationId);
 }
 
-export async function loadDeviceMediaPlacedVersions(
-  serverId: string,
-  accountId: string,
-  mappingId: string,
-  items: DeviceMediaItem[]
-) {
-  const rows = await readDeviceMediaStatuses(
-    serverId,
-    accountId,
-    items.map((item) => item.platformAssetId)
-  );
-  return new Map(
-    items.flatMap(({ id, platformAssetId }) => {
-      const row = rows.get(platformAssetId);
-      return row?.placementMappingIds.includes(mappingId) ? [[id, row.version] as const] : [];
-    })
-  );
-}
+export const placementKey = (mappingId: string, albumId: string) => JSON.stringify([mappingId, albumId]);
+
+// Older rows stored the ID of an immutable mapping. Neither form proves current membership.
+export const acknowledgedPlacement = (keys: string[], mapping: { id: string; targetAlbumId: string }) =>
+  keys.includes(placementKey(mapping.id, mapping.targetAlbumId)) || keys.includes(mapping.id);
 
 type StatusRecord = Pick<DeviceMediaStatusRow, 'status' | 'mediaId' | 'receiptId'> & {
   installationId?: string;

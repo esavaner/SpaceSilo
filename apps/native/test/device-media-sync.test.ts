@@ -1,9 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  recordDeviceMediaSyncScope,
-  summarizeDeviceMediaSyncBatch,
-  verifyDeviceMediaSyncPlacement,
-} from '../src/utils/device-media-sync-run';
+import { recordDeviceMediaSyncScope, summarizeDeviceMediaSyncBatch } from '../src/utils/device-media-sync-run';
 import {
   accumulateSyncRunSummary,
   advanceSyncDeadline,
@@ -255,16 +251,12 @@ describe('device media sync run results', () => {
 
     expect(excluded).toMatchObject({ summary: { excluded: 1 }, health: 'attention', error: 'deleted on server' });
     expect(moved.health).toBe('attention');
+    expect(moved.summary.missingPlacements).toBe(1);
   });
 
-  it('does not relink acknowledged media after a server album unlink', () => {
-    const upload = {
-      status: 'uploaded',
-      result: 'deduplicated',
-      placement: 'not-requested',
-      mediaId: 'media-a',
-    } as const;
-    expect(verifyDeviceMediaSyncPlacement(upload, new Set(['media-b']), true).placement).toBe('not-in-target-album');
-    expect(verifyDeviceMediaSyncPlacement(upload, new Set(['media-a']), true).placement).toBe('not-requested');
+  it('keeps an interrupted mapping pending until it has been checked again', () => {
+    const mapping = createSyncMapping({ ...albumBindings, status: 'healthy' });
+    const profile = { ...createDefaultSyncProfile(), mappings: [mapping] };
+    expect(recordDeviceMediaSyncScope(profile, mapping.id).mappings[0].status).toBe('pending');
   });
 });

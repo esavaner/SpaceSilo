@@ -11,7 +11,11 @@ import { startDeviceMediaBaseline, type DeviceMediaBaseline } from '@/lib/device
 import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
 import { createId } from '@/utils/common';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
-import { cacheVerifiedDeviceMediaItems, reconcileUnconfirmedUploads } from '@/utils/device-media-status-cache';
+import {
+  cacheVerifiedDeviceMediaItems,
+  placementKey,
+  reconcileUnconfirmedUploads,
+} from '@/utils/device-media-status-cache';
 import { storage } from '@/utils/storage';
 import {
   startSyncRun,
@@ -353,11 +357,12 @@ async function syncHeadless(
       signal: controller.signal,
       canContinue: async () =>
         !controller.signal.aborted && client.account?.id === profile.accountId && (await constraints.allowed(profile)),
-      onScopeStart: (_scope, index) => {
+      onScopeStart: (scope, index) => {
+        if (scope.mapping) profile = recordDeviceMediaSyncScope(profile, scope.id);
         runtime = { ...runtime, mappingIndex: index };
         if (!persist()) throw new Error('errors.deviceMediaSyncPersist');
       },
-      uploadBatch: async (items, scope, prepared, workers) => {
+      uploadBatch: async (items, scope, prepared, workers, placedVersions) => {
         const upload = async (item: (typeof items)[number]): Promise<DeviceMediaSyncUploadResult> => {
           if (controller.signal.aborted) return { item, status: 'suspended' };
           try {
@@ -372,6 +377,7 @@ async function syncHeadless(
               clientUploadId: syncUploadId(runId, profile.revision, scope.id, item),
               installationId,
               albumId: scope.mapping?.targetAlbumId,
+              placedVersion: placedVersions.get(item.id),
               collisionPolicy: profile.collisionPolicy,
               shouldContinueHash,
               signal: controller.signal,
@@ -393,7 +399,10 @@ async function syncHeadless(
                   mediaId: transfer.mediaId,
                   receiptId: transfer.receiptId,
                   placedAlbumIds: scope.mapping && transfer.placement === 'placed' ? [scope.mapping.targetAlbumId] : [],
-                  placementMappingIds: scope.mapping && transfer.placement === 'placed' ? [scope.mapping.id] : [],
+                  placementMappingIds:
+                    scope.mapping && transfer.placement === 'placed'
+                      ? [placementKey(scope.mapping.id, scope.mapping.targetAlbumId)]
+                      : [],
                 },
               ]);
               return {
@@ -724,16 +733,19 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
             !controller.signal.aborted && boundServer()?.client === server.client && (await constraintsAllowed()),
           onStatusesUpdated: (ids) => publishDeviceMediaStatuses(current, ids),
           onPlacementChanged: () => uploads.refreshGallery(current),
-          onScopeStart: (_scope, index) => {
-            if (shouldContinue()) syncRuntime((value) => ({ ...value, mappingIndex: index }));
+          onScopeStart: (scope, index) => {
+            if (!shouldContinue()) return;
+            if (scope.mapping) syncProfile((value) => recordDeviceMediaSyncScope(value, scope.id));
+            syncRuntime((value) => ({ ...value, mappingIndex: index }));
           },
-          uploadBatch: async (items, scope, prepared) => {
+          uploadBatch: async (items, scope, prepared, _workers, placedVersions) => {
             const batchId = uploads.startUploads(
               items,
               { serverId: current.serverId, albumId: scope.mapping?.targetAlbumId },
               {
                 runId,
                 mappingId: scope.id,
+                placedVersions,
                 accountId: current.accountId,
                 prepared,
                 profileRevision: current.revision,

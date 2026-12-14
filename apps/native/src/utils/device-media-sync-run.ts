@@ -25,29 +25,20 @@ export type DeviceMediaSyncBatchResult = {
 export const recordDeviceMediaSyncScope = (
   profile: DeviceMediaSyncProfile,
   mappingId: string,
-  result: DeviceMediaSyncBatchResult
+  result?: DeviceMediaSyncBatchResult
 ): DeviceMediaSyncProfile => ({
   ...profile,
   mappings: profile.mappings.map((mapping) =>
     mapping.id === mappingId
       ? {
           ...mapping,
-          status: result.health,
-          lastError: result.error,
-          lastVerifiedAt: result.completeScope ? Date.now() : mapping.lastVerifiedAt,
+          status: result?.health ?? 'pending',
+          lastError: result?.error ?? null,
+          lastVerifiedAt: result?.completeScope ? Date.now() : mapping.lastVerifiedAt,
         }
       : mapping
   ),
 });
-
-export const verifyDeviceMediaSyncPlacement = (
-  item: DeviceMediaSyncBatchItem & { mediaId?: string },
-  targetPhotoIds: ReadonlySet<string>,
-  alreadyAcknowledged: boolean
-) =>
-  alreadyAcknowledged && item.placement === 'not-requested' && (!item.mediaId || !targetPhotoIds.has(item.mediaId))
-    ? { ...item, placement: 'not-in-target-album' as const }
-    : item;
 
 export const summarizeDeviceMediaSyncBatch = (
   items: DeviceMediaSyncBatchItem[],
@@ -82,6 +73,7 @@ export const summarizeDeviceMediaSyncBatch = (
 
     if (item.placement === 'not-in-target-album') {
       unresolvedPlacement = true;
+      summary.missingPlacements += 1;
       summary.attention += 1;
     }
   }

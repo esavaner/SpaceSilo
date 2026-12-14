@@ -255,11 +255,9 @@ export async function writeDeviceMediaStatuses(
 export async function writeDeviceMediaPlacements(
   serverId: string,
   accountId: string,
-  rows: Array<{
-    assetId: string;
-    placedAlbumIds: string[];
-    placementMappingIds: string[];
-  }>
+  rows: Array<{ assetId: string; version: string; mediaId: string }>,
+  albumId: string,
+  mappingKey: string
 ) {
   const db = rows.length ? await getStore() : null;
   await db?.runAsync(
@@ -268,29 +266,22 @@ export async function writeDeviceMediaPlacements(
     SET placedAlbumIds = (
           SELECT json_group_array(value) FROM (
             SELECT value FROM json_each(statuses.placedAlbumIds)
-            UNION SELECT value FROM json_each((
-              SELECT value->'placedAlbumIds' FROM json_each(?) incoming
-              WHERE incoming.value->>'assetId' = statuses.assetId
-            ))
+            UNION SELECT ?
           )
         ),
-        placementMappingIds = (
-          SELECT json_group_array(value) FROM (
-            SELECT value FROM json_each(statuses.placementMappingIds)
-            UNION SELECT value FROM json_each((
-              SELECT value->'placementMappingIds' FROM json_each(?) incoming
-              WHERE incoming.value->>'assetId' = statuses.assetId
-            ))
-          )
-        )
-    WHERE serverId = ? AND accountId = ?
-      AND assetId IN (SELECT value->>'assetId' FROM json_each(?))
+        placementMappingIds = json_insert(placementMappingIds, '$[#]', ?)
+    WHERE serverId = ? AND accountId = ? AND status = 'on-server'
+      AND (assetId, version, mediaId) IN (
+        SELECT value->>'assetId', value->>'version', value->>'mediaId' FROM json_each(?)
+      )
+      AND ? NOT IN (SELECT value FROM json_each(statuses.placementMappingIds))
   `,
-    JSON.stringify(rows),
-    JSON.stringify(rows),
+    albumId,
+    mappingKey,
     serverId,
     accountId,
-    JSON.stringify(rows)
+    JSON.stringify(rows),
+    mappingKey
   );
 }
 

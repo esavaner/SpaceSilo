@@ -3,6 +3,7 @@ import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import {
   Avatar,
   Button,
+  ColorPicker,
   Input,
   PasswordInput,
   SetPasswordInput,
@@ -13,7 +14,6 @@ import {
 } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import ColorPicker, { HueSlider, Panel1, Preview } from 'reanimated-color-picker';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -26,19 +26,10 @@ const Panel = styled.View`
 `;
 
 const ProfilePreview = styled.View`
-  align-items: center;
-`;
-
-const PickerContainer = styled.View`
-  width: 100%;
-  max-width: 300px;
-  align-self: center;
-  gap: ${theme.spacing[100]};
-`;
-
-const PickerRow = styled.View`
   flex-direction: row;
-  gap: ${theme.spacing[200]};
+  flex-wrap: wrap;
+  align-items: center;
+  gap: ${theme.spacing[300]};
 `;
 
 const Section = styled.View`
@@ -140,17 +131,13 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
             />
             <ProfilePreview>
               <Avatar alt={trimmedName || profile.email} size="lg" color={color} />
+              <ColorPicker
+                label={t('connections.details.profile.color')}
+                closeLabel={t('close')}
+                value={color}
+                onValueChange={setColor}
+              />
             </ProfilePreview>
-            <PickerContainer>
-              <Text.FormLabel>{t('connections.details.profile.color')}</Text.FormLabel>
-              <ColorPicker value={color} style={{ width: '100%', gap: 10 }} onComplete={(value) => setColor(value.hex)}>
-                <Preview />
-                <PickerRow>
-                  <Panel1 style={{ flex: 1 }} />
-                  <HueSlider vertical />
-                </PickerRow>
-              </ColorPicker>
-            </PickerContainer>
             <Actions>
               <Button
                 onPress={() => save()}

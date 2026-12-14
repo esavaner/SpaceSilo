@@ -31,7 +31,7 @@ import { createId } from '@/utils/common';
 import { tApiErr } from '@/i18n/translate';
 import {
   cacheVerifiedDeviceMediaItems,
-  getDeviceMediaStatusVersion,
+  placementKey,
   reconcileUnconfirmedUploads,
 } from '@/utils/device-media-status-cache';
 import {
@@ -64,7 +64,6 @@ type DeviceMediaAutomaticUploadBinding = Omit<
   'placedVersions' | 'prepared' | 'accountId'
 > & {
   placedVersion?: string;
-  requestPlacement?: boolean;
 };
 
 export type DeviceMediaUploadResult = 'uploaded' | 'deduplicated' | 'excluded';
@@ -264,7 +263,10 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         mediaId: transfer.mediaId,
         receiptId: transfer.receiptId,
         placedAlbumIds: item.albumId && transfer.placement === 'placed' ? [item.albumId] : [],
-        placementMappingIds: item.automatic && transfer.placement === 'placed' ? [item.automatic.mappingId] : [],
+        placementMappingIds:
+          item.automatic && item.albumId && transfer.placement === 'placed'
+            ? [placementKey(item.automatic.mappingId, item.albumId)]
+            : [],
       },
     ]);
     publishDeviceMediaStatuses(item, [transfer.hashed.item.platformAssetId]);
@@ -306,7 +308,8 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         hashed,
         clientUploadId: item.clientUploadId,
         installationId,
-        albumId: item.automatic?.requestPlacement === false ? undefined : item.albumId,
+        albumId: item.albumId,
+        placedVersion: item.automatic?.placedVersion,
         collisionPolicy: item.automatic?.collisionPolicy,
         signal: controller.signal,
         shouldContinue: async () => {
@@ -325,10 +328,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
             {
               deviceItem: hashed.item,
               size: hashed.item.components.reduce((sum, component) => sum + (component.size ?? 0), 0),
-              automatic: item?.automatic && {
-                ...item.automatic,
-                requestPlacement: item.automatic.placedVersion !== getDeviceMediaStatusVersion(hashed.item),
-              },
             },
             false
           );

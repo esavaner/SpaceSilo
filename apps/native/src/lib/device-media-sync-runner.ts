@@ -21,13 +21,15 @@ import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from './device-m
 import { deviceMediaRequest, DeviceMediaUnavailable } from './device-media-request';
 import { verifyDeviceMedia } from './device-media-verification';
 import { createSyncProgress, type SyncProgressTracker } from './device-media-sync-progress';
-import { writeDeviceMediaPlacements } from './device-media-store';
+import { writeDeviceMediaPlacements, type DeviceMediaStatusRow } from './device-media-store';
 import {
+  acknowledgedPlacement,
   deviceMediaObservation,
   getDeviceMediaStatusVersion,
   hasComponentVersions,
   isDeviceMediaStatusVersionCurrent,
   loadRoutineDeviceMediaStatusCache,
+  placementKey,
 } from '../utils/device-media-status-cache';
 import {
   getDeviceMediaSyncScopes,
@@ -53,6 +55,7 @@ export type DeviceMediaTransferOptions = {
   clientUploadId: string;
   installationId: string;
   albumId?: string;
+  placedVersion?: string;
   allowDeletionOverride?: boolean;
   collisionPolicy?: 'rename' | 'skip';
   signal?: AbortSignal;
@@ -145,7 +148,10 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   const request = buildDeviceMediaUploadRequest(hashed.item, hashed, {
     clientUploadId: options.clientUploadId,
     installationId: options.installationId,
-    albumId: options.albumId,
+    albumId:
+      options.placedVersion && options.placedVersion === getDeviceMediaStatusVersion(hashed.item)
+        ? undefined
+        : options.albumId,
     allowDeletionOverride: options.allowDeletionOverride,
   });
   if (!request) throw new Error('errors.deviceMediaUploadLocal');
@@ -320,7 +326,8 @@ export type DeviceMediaSyncRunnerOptions = {
     items: DeviceMediaItem[],
     scope: DeviceMediaSyncScope,
     prepared: ReadonlyMap<string, DeviceMediaItemHashResult>,
-    workers: 1 | 2 | 3
+    workers: 1 | 2 | 3,
+    placedVersions: ReadonlyMap<string, string>
   ) => Promise<DeviceMediaSyncUploadResult[]>;
   onScopeStart?: (scope: DeviceMediaSyncScope, index: number, total: number) => Promise<void> | void;
   onScopeComplete?: (
@@ -342,8 +349,8 @@ type SeenDeviceMedia = {
   item: DeviceMediaItem;
   status?: DeviceMediaResolvedStatus | 'failed';
   mediaId?: string;
-  receiptId?: string;
-  placement?: DeviceMediaPlacementStatus;
+  version: string;
+  placementMappingIds: string[];
   result: DeviceMediaSyncUploadResult;
 };
 
@@ -370,69 +377,97 @@ const outcomeFromCheckedStatus = (
   return { ...failedResult(item), status: 'uncertain' };
 };
 
+// Membership is authoritative only within this pass, for this account and target.
+type AlbumTarget = {
+  available?: boolean;
+  membership: Map<string, 'present' | 'absent' | 'rejected'>;
+};
+
+async function checkMembership(
+  options: DeviceMediaSyncRunnerOptions,
+  target: AlbumTarget,
+  albumId: string,
+  records: SeenDeviceMedia[]
+) {
+  const ids = new Set<string>();
+  for (const { status, mediaId } of records) {
+    if (status === 'on-server' && mediaId && !target.membership.has(mediaId)) ids.add(mediaId);
+  }
+  const pending = [...ids];
+  // The first membership batch doubles as the availability check, even for an empty album.
+  if (!pending.length && target.available !== undefined) return;
+  let offset = 0;
+  do {
+    if (!options.shouldContinue() || !(await options.canContinue())) throw new DeviceMediaUnavailable();
+    const photoIds = pending.slice(offset, offset + DEVICE_MEDIA_CHECK_BATCH_MAX);
+    const membership = await deviceMediaRequest(
+      (signal) => options.client.album.syncMembership(albumId, { photoIds }, signal),
+      options.signal
+    ).catch((error) => {
+      if (error.status === 403 || error.status === 404) return null;
+      throw error;
+    });
+    if (!membership?.available || !Array.isArray(membership.photoIds)) {
+      target.available = false;
+      return;
+    }
+    target.available = true;
+    const present = new Set(membership.photoIds);
+    for (const id of photoIds) target.membership.set(id, present.has(id) ? 'present' : 'absent');
+    offset += photoIds.length;
+  } while (offset < pending.length);
+}
+
 async function ensureScopePlacements(
   options: DeviceMediaSyncRunnerOptions,
   mapping: NonNullable<DeviceMediaSyncScope['mapping']>,
+  target: AlbumTarget,
   records: SeenDeviceMedia[]
 ) {
+  const albumId = mapping.targetAlbumId;
+  const { serverId, accountId, personalGroupId } = options.profile;
   const eligible = records.filter(
-    (record): record is SeenDeviceMedia & { status: 'on-server'; mediaId: string } =>
+    (record): record is SeenDeviceMedia & { mediaId: string } =>
       record.status === 'on-server' && Boolean(record.mediaId)
   );
-  const ids = eligible.map((record) => record.mediaId);
-  const placed = new Set<string>();
-  for (let offset = 0; offset < ids.length; offset += DEVICE_MEDIA_CHECK_BATCH_MAX) {
-    const membership = await deviceMediaRequest(
-      (signal) =>
-        options.client.album.syncMembership(
-          mapping.targetAlbumId,
-          {
-            photoIds: ids.slice(offset, offset + DEVICE_MEDIA_CHECK_BATCH_MAX),
-          },
-          signal
-        ),
-      options.signal
-    );
-    if (!membership.available) throw new Error('errors.deviceMediaSyncTargetAlbumUnavailable');
-    for (const id of membership.photoIds) placed.add(id);
-  }
-  const missing = eligible.filter((record) => !placed.has(record.mediaId));
-  if (missing.length) {
+  await checkMembership(options, target, albumId, eligible);
+  const unacknowledged = eligible.filter((record) => !acknowledgedPlacement(record.placementMappingIds, mapping));
+  const missing = new Set(
+    unacknowledged.filter(({ mediaId }) => target.membership.get(mediaId) === 'absent').map(({ mediaId }) => mediaId)
+  );
+  if (target.available && missing.size) {
     if (!options.shouldContinue() || !(await options.canContinue())) throw new DeviceMediaUnavailable();
-    await deviceMediaRequest(
-      (signal) =>
-        options.client.album.addPhotos(
-          mapping.targetAlbumId,
-          {
-            photoIds: missing.map((record) => record.mediaId),
-          },
-          signal
-        ),
+    const album = await deviceMediaRequest(
+      (signal) => options.client.album.addPhotos(albumId, { photoIds: [...missing] }, signal),
       options.signal
+    ).catch((error) => {
+      // The server rejects the whole batch for a moved or trashed photo.
+      if (error.status === 403 || error.status === 404) target.available = false;
+      else if (error.status !== 400) throw error;
+      return null;
+    });
+    const added = new Set(
+      album?.id === albumId && album.groupId === personalGroupId && !album.deletedAt ? album.photoIds : []
     );
-    options.onPlacementChanged?.();
+    for (const id of missing) target.membership.set(id, added.has(id) ? 'present' : 'rejected');
+    if (added.size && options.shouldContinue() && !options.signal?.aborted) options.onPlacementChanged?.();
   }
-  if (eligible.length) {
+  if (!options.shouldContinue() || options.signal?.aborted) throw new DeviceMediaUnavailable();
+  const placed = (id?: string) => target.available && id && target.membership.get(id) === 'present';
+  const changes = unacknowledged.filter(({ mediaId }) => placed(mediaId));
+  if (changes.length) {
+    const key = placementKey(mapping.id, albumId);
     await writeDeviceMediaPlacements(
-      options.profile.serverId,
-      options.profile.accountId,
-      eligible.map((record) => ({
-        assetId: record.item.platformAssetId,
-        placedAlbumIds: [mapping.targetAlbumId],
-        placementMappingIds: [mapping.id],
-      }))
+      serverId,
+      accountId,
+      changes.map(({ item, version, mediaId }) => ({ assetId: item.platformAssetId, version, mediaId })),
+      albumId,
+      key
     );
+    for (const record of changes) record.placementMappingIds.push(key);
   }
-  const eligibleByItem = new Set(eligible.map((record) => record.item.id));
-  return records.map((record) =>
-    record.status === 'on-server' && !record.mediaId
-      ? { ...record.result, placement: 'not-in-target-album' as const }
-      : eligibleByItem.has(record.item.id)
-        ? {
-            ...record.result,
-            placement: 'placed' as const,
-          }
-        : record.result
+  return records.map<DeviceMediaSyncUploadResult>(({ status, mediaId, result }) =>
+    status === 'on-server' ? { ...result, placement: placed(mediaId) ? 'placed' : 'not-in-target-album' } : result
   );
 }
 
@@ -448,6 +483,7 @@ async function processPage(
   progress: SyncProgressTracker,
   needsHash: DeviceMediaItem[],
   cachedUploads: DeviceMediaItem[],
+  statuses: Map<string, DeviceMediaStatusRow>,
   records: Map<string, SeenDeviceMedia>,
   readAhead: () => void
 ) {
@@ -474,18 +510,28 @@ async function processPage(
     workers: 1 | 2 | 3
   ) {
     progress.activity('uploading');
-    const pending = options.uploadBatch(items, scope, prepared, workers);
+    const placedVersions = new Map<string, string>();
+    if (scope.mapping) {
+      for (const { id } of items) {
+        const row = statuses.get(id);
+        if (row && acknowledgedPlacement(row.placementMappingIds, scope.mapping)) placedVersions.set(id, row.version);
+      }
+    }
+    const pending = options.uploadBatch(items, scope, prepared, workers, placedVersions);
     readAhead();
     const resultsByItem = new Map((await pending).map((result) => [result.item.id, result]));
     if (!options.shouldContinue()) return;
     const results = items.map((item) => resultsByItem.get(item.id) ?? { ...failedResult(item), status: 'uncertain' });
     await progress.record(results);
     for (const result of results) {
+      const version = getDeviceMediaStatusVersion(result.item);
+      const previous = statuses.get(result.item.id);
       records.set(result.item.id, {
         item: result.item,
         status: result.status === 'uploaded' ? 'on-server' : 'failed',
         mediaId: result.mediaId,
-        receiptId: result.receiptId,
+        version,
+        placementMappingIds: previous?.version === version ? previous.placementMappingIds : [],
         result,
       });
     }
@@ -513,6 +559,7 @@ async function processPage(
     const outcomes: DeviceMediaSyncUploadResult[] = [];
     for (const { item, hash } of batch) {
       const row = checked.get(item.id);
+      if (row) statuses.set(item.id, row);
       if (!hash || row?.status === 'local-only' || row?.status === 'partially-backed-up') {
         items.push(item);
         outcomes.push({ item, status: 'queued' });
@@ -524,7 +571,8 @@ async function processPage(
           item,
           status: row?.status ?? 'failed',
           mediaId: result.mediaId,
-          receiptId: result.receiptId,
+          version: row?.version ?? getDeviceMediaStatusVersion(item),
+          placementMappingIds: row?.placementMappingIds ?? [],
           result,
         });
         outcomes.push(result);
@@ -637,7 +685,8 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
   const scopes = getDeviceMediaSyncScopes(options.profile.mappings);
   const sourceAlbums = options.profile.mappings.length ? await listDeviceMediaAlbums() : null;
   const sourceIds = new Set(sourceAlbums?.albums.map((album) => album.id));
-  const seen = new Map<string, { version: string; record: SeenDeviceMedia }>();
+  const seen = new Map<string, SeenDeviceMedia>();
+  const targets = new Map<string, AlbumTarget>();
   for (let index = options.startScopeIndex ?? 0; index < scopes.length; index += 1) {
     if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
     if (!(await options.canContinue())) return { summary: progress.summary, completed: false, waiting: true };
@@ -646,25 +695,11 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
     await options.onScopeStart?.(scope, index, scopes.length);
     progress.activity('scanning');
 
-    if (
-      mapping &&
-      (!sourceIds.has(mapping.sourceAlbumId) ||
-        !(
-          await deviceMediaRequest(
-            (signal) => options.client.album.syncMembership(mapping.targetAlbumId, { photoIds: [] }, signal),
-            options.signal
-          )
-        ).available)
-    ) {
+    const target: AlbumTarget = (mapping && targets.get(mapping.targetAlbumId)) ?? { membership: new Map() };
+    if (mapping) targets.set(mapping.targetAlbumId, target);
+    if (mapping && !sourceIds.has(mapping.sourceAlbumId)) {
       const result = summarizeDeviceMediaSyncBatch(
-        [
-          {
-            status: 'failed',
-            error: sourceIds.has(mapping.sourceAlbumId)
-              ? 'errors.deviceMediaSyncTargetAlbumUnavailable'
-              : 'errors.deviceMediaSyncSourceUnavailable',
-          },
-        ],
+        [{ status: 'failed', error: 'errors.deviceMediaSyncSourceUnavailable' }],
         false
       );
       await progress.scope(scope.id, false, []);
@@ -711,7 +746,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
         pageIds.add(observation);
         const existing = seen.get(observation);
         if (existing && (await isDeviceMediaStatusVersionCurrent(existing.version, item))) {
-          duplicateRecords.push(existing.record);
+          duplicateRecords.push(existing);
         } else {
           uniqueItems.push(item);
         }
@@ -740,7 +775,8 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
             item,
             status: cached.status,
             mediaId: cached.mediaId ?? undefined,
-            receiptId: cached.receiptId ?? undefined,
+            version: cached.version,
+            placementMappingIds: cached.placementMappingIds,
             result,
           };
           pageRecords.set(item.id, record);
@@ -755,10 +791,12 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
         }
       }
 
-      await progress.record(
-        Array.from(pageRecords, ([id, record]) => ({ ...record.result, version: routineStatuses.get(id)?.version }))
-      );
-      await processPage(options, scope, progress, needsHash, readyToUpload, pageRecords, () => {
+      if (mapping && target.available === undefined) {
+        await checkMembership(options, target, mapping.targetAlbumId, [...pageRecords.values(), ...duplicateRecords]);
+      }
+      if (target.available === false) break;
+      await progress.record(Array.from(pageRecords.values(), ({ result, version }) => ({ ...result, version })));
+      await processPage(options, scope, progress, needsHash, readyToUpload, routineStatuses, pageRecords, () => {
         if (page.nextCursor && !next) {
           next = discover(page.nextCursor);
           // Surface a read failure when consuming this page, even if upload pauses first.
@@ -768,32 +806,35 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
       if (!options.shouldContinue() || options.signal?.aborted || !(await options.canContinue()))
         throw new DeviceMediaUnavailable();
 
-      for (const [id, record] of pageRecords) {
-        const cached = routineStatuses.get(id);
-        const version =
-          cached && (cached.status === 'on-server' || suppressedStatuses.has(cached.status))
-            ? cached.version
-            : getDeviceMediaStatusVersion(record.item);
+      for (const record of pageRecords.values()) {
+        // Only this scope's uploads can supply a placement. Both upload paths persist it with the receipt.
+        if (mapping && record.status === 'on-server' && record.mediaId) {
+          if (record.result.placement === 'placed') {
+            target.membership.set(record.mediaId, 'present');
+            record.placementMappingIds.push(placementKey(mapping.id, mapping.targetAlbumId));
+          } else if (record.result.placement === 'not-in-target-album') {
+            target.membership.set(record.mediaId, 'rejected');
+          }
+        }
         seen.set(deviceMediaObservation(options.installationId, record.item), {
-          version,
-          record:
-            record.result.status === 'uploaded'
-              ? { ...record, result: { ...record.result, result: 'deduplicated' } }
-              : record,
+          ...record,
+          result: record.result.status === 'uploaded' ? { ...record.result, result: 'deduplicated' } : record.result,
         });
       }
       const currentRecords = [...pageRecords.values(), ...duplicateRecords];
       let pageOutcomes = currentRecords.map((record) => record.result);
       if (mapping) {
         progress.activity('placing');
-        pageOutcomes = await ensureScopePlacements(options, mapping, currentRecords);
+        pageOutcomes = await ensureScopePlacements(options, mapping, target, currentRecords);
       }
       if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
       scopeResults.push(...pageOutcomes);
-      cursor = page.nextCursor ?? undefined;
+      cursor = mapping && !target.available ? undefined : (page.nextCursor ?? undefined);
     } while (cursor);
 
+    if (target.available === false) completeScope = false;
     const result = summarizeDeviceMediaSyncBatch(scopeResults, completeScope);
+    if (target.available === false) result.error = 'errors.deviceMediaSyncTargetAlbumUnavailable';
     await progress.scope(scope.id, completeScope, mapping ? scopeResults : []);
     await options.onScopeComplete?.(scope, index, result);
   }

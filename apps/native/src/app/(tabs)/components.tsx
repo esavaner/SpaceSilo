@@ -12,6 +12,7 @@ import {
   SetPasswordInput,
   Loader,
   Checkbox,
+  ColorPicker,
   PhoneInput,
   Radio,
   RadioGroup,
@@ -136,6 +137,8 @@ export default function ComponentsPage() {
   const [currentPage, setCurrentPage] = useState(0);
   const [selectedColor, setSelectedColor] = useState('blue');
   const [selectedColors, setSelectedColors] = useState<string[]>(['green']);
+  const [accentColor, setAccentColor] = useState<string>(baseColors.teal[500]);
+  const [markerColor, setMarkerColor] = useState<string>(baseColors.base.white);
   const [lastAction, setLastAction] = useState('');
   const [leftDrawerOpen, setLeftDrawerOpen] = useState(false);
   const [rightDrawerOpen, setRightDrawerOpen] = useState(false);
@@ -367,6 +370,24 @@ export default function ComponentsPage() {
             label="Password"
             defaultValue="Example1"
             requirementStatusLabel={(label, met) => [label, met ? 'Met' : 'Unmet'].join(', ')}
+          />
+        </Section>
+        <Section>
+          <SectionHeader>Color picker</SectionHeader>
+          <ColorPicker label="Accent color" closeLabel="Close" value={accentColor} onValueChange={setAccentColor} />
+          <ColorPicker
+            label="Marker color"
+            closeLabel="Close"
+            value={markerColor}
+            onValueChange={setMarkerColor}
+            error={markerColor.toLowerCase() === baseColors.base.white ? 'Choose a color other than white.' : undefined}
+          />
+          <ColorPicker
+            label="Disabled color"
+            closeLabel="Close"
+            value={accentColor}
+            onValueChange={setAccentColor}
+            disabled
           />
         </Section>
         <Section>

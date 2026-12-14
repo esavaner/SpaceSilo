@@ -29,7 +29,9 @@ import {
 import {
   cacheVerifiedDeviceMediaItems,
   DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS,
-  loadDeviceMediaPlacedVersions,
+  acknowledgedPlacement,
+  getDeviceMediaStatusVersion,
+  placementKey,
   loadDeviceMediaStatusCache,
   loadRoutineDeviceMediaStatusCache,
   reconcileUnconfirmedUploads,
@@ -893,13 +895,11 @@ it('isolates accounts, merges acknowledgements, and invalidates verified status 
   await saveDeviceMediaStatusCache('server', 'account', [
     { ...result, placedAlbumIds: ['b'], placementMappingIds: ['m-b'] },
   ]);
-  await writeDeviceMediaPlacements('server', 'account', [
-    {
-      assetId: item.platformAssetId,
-      placedAlbumIds: ['c'],
-      placementMappingIds: ['m-c'],
-    },
-  ]);
+  const row = { assetId: item.platformAssetId, version: getDeviceMediaStatusVersion(item), mediaId: 'media' };
+  await writeDeviceMediaPlacements('server', 'account', [row], 'c', 'm-c');
+  for (const mismatch of [{ version: 'old' }, { mediaId: 'other' }]) {
+    await writeDeviceMediaPlacements('server', 'account', [{ ...row, ...mismatch }], 'd', 'm-d');
+  }
   const load = (asset, server = 'server', account = 'account') => loadDeviceMediaStatusCache(server, account, [asset]);
   expect((await load(photo({ uri: 'file:///new.jpg' }))).get(item.id)).toMatchObject({
     status: 'on-server',
@@ -911,8 +911,9 @@ it('isolates accounts, merges acknowledgements, and invalidates verified status 
   });
   expect((await load(item, 'another-server')).size).toBe(0);
   expect((await load(item, 'server', 'another-account')).size).toBe(0);
-  expect((await loadDeviceMediaPlacedVersions('server', 'account', 'm-a', [item])).has(item.id)).toBe(true);
-  expect((await loadDeviceMediaPlacedVersions('server', 'account', 'new-mapping', [item])).size).toBe(0);
+  const history = (await load(item)).get(item.id).placementMappingIds;
+  expect(acknowledgedPlacement(history, { id: 'm-a', targetAlbumId: 'a' })).toBe(true);
+  expect(acknowledgedPlacement(history, { id: 'new-mapping', targetAlbumId: 'a' })).toBe(false);
   expect((await load(photo({ modificationTime: 50 }))).size).toBe(0);
   bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3, 4));
   expect((await load(item)).size).toBe(0);
@@ -985,7 +986,9 @@ function scopedRunner(items, mappings = []) {
     permission: { granted: true, accessPrivileges: 'all' },
     hasMore: false,
   });
-  const albums = vi.spyOn(library, 'listDeviceMediaAlbums').mockResolvedValue({ albums: [{ id: 'camera' }] });
+  const albums = vi
+    .spyOn(library, 'listDeviceMediaAlbums')
+    .mockResolvedValue({ albums: [{ id: 'camera' }, { id: 'other' }] });
   onTestFinished(() => {
     page.mockRestore();
     albums.mockRestore();
@@ -1015,6 +1018,259 @@ function scopedRunner(items, mappings = []) {
     });
   return { run, checkDeviceMedia, page };
 }
+
+function albumMapping(targetAlbumId = 'target', sourceAlbumId = 'camera') {
+  return createSyncMapping({ sourceAlbumId, sourceAlbumTitle: 'Camera', targetAlbumId, targetAlbumName: 'Target' });
+}
+
+function mappedRunner(items) {
+  const { run, page } = scopedRunner([]);
+  page.mockImplementation(async ({ scope, cursor = '0', limit }) => {
+    const start = Number(cursor);
+    const rows = scope === 'camera-roll' ? [] : items.slice(start, start + limit);
+    const hasMore = rows.length > 0 && start + limit < items.length;
+    return {
+      items: rows,
+      permission: { granted: true, accessPrivileges: 'all' },
+      hasMore,
+      nextCursor: hasMore ? String(start + limit) : null,
+    };
+  });
+  const links = new Set();
+  const syncMembership = vi.fn(async (_, { photoIds }) => ({
+    available: true,
+    photoIds: photoIds.filter((id) => links.has(id)),
+  }));
+  const addPhotos = vi.fn(async (id, { photoIds }) => {
+    for (const photoId of photoIds) links.add(photoId);
+    return { id, groupId: 'group', photoIds: [...links] };
+  });
+  const uploadBatch = vi.fn(async (batch, { mapping }) => {
+    const results = batch.map((item) => ({
+      item,
+      status: 'uploaded',
+      result: 'uploaded',
+      placement: 'placed',
+      mediaId: item.platformAssetId,
+      receiptId: 'receipt',
+    }));
+    for (const { item, mediaId, receiptId } of results) {
+      links.add(mediaId);
+      await cacheVerifiedDeviceMediaItems([
+        {
+          ...target,
+          item,
+          mediaId,
+          receiptId,
+          placedAlbumIds: [mapping.targetAlbumId],
+          placementMappingIds: [placementKey(mapping.id, mapping.targetAlbumId)],
+        },
+      ]);
+    }
+    return results;
+  });
+  const onScopeComplete = vi.fn();
+  const reconcile = (mappings) =>
+    run({
+      profile: { ...createDefaultSyncProfile({ ...target, personalGroupId: 'group' }), mappings },
+      client: { album: { syncMembership, addPhotos }, gallery: { checkDeviceMedia: vi.fn() } },
+      uploadBatch,
+      onScopeComplete,
+    });
+  return { reconcile, links, syncMembership, addPhotos, uploadBatch, onScopeComplete };
+}
+
+const placementWrites = () => runAsync.mock.calls.filter(([sql]) => sql.includes('SET placedAlbumIds'));
+
+it.each([1, 205])(
+  'checks each target once per page and honors unlinks across runs for %i mapped photos',
+  async (count) => {
+    const items = Array.from({ length: count }, (_, id) => photo({ id: String(id) }));
+    await saveDeviceMediaStatusCache(
+      'server',
+      'account',
+      items.map((item) => ({
+        ...target,
+        item,
+        status: 'local-only',
+      }))
+    );
+    const mapping = albumMapping();
+    const overlap = albumMapping('target', 'other');
+    const { reconcile, links, syncMembership, addPhotos, uploadBatch, onScopeComplete } = mappedRunner(items);
+    const sizes = () => syncMembership.mock.calls.map(([, { photoIds }]) => photoIds.length);
+    const pages = count === 1 ? [1] : [100, 100, 5];
+    expect((await reconcile([mapping])).summary).toMatchObject({ uploaded: count, attention: 0 });
+    expect(sizes()).toEqual([0]);
+    expect(placementWrites()).toHaveLength(0);
+
+    vi.clearAllMocks();
+    expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: count, attention: 0 });
+    expect(sizes()).toEqual(pages);
+    expect(placementWrites()).toHaveLength(0);
+    expect(uploadBatch).not.toHaveBeenCalled();
+
+    links.delete('0');
+    for (let repeat = 0; repeat < 2; repeat++) {
+      vi.clearAllMocks();
+      expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: count, missingPlacements: 1 });
+      expect(onScopeComplete.mock.lastCall[2]).toMatchObject({
+        health: 'attention',
+        summary: { missingPlacements: 1 },
+      });
+      expect(sizes()).toEqual(pages);
+      expect(placementWrites()).toHaveLength(0);
+      expect(addPhotos).not.toHaveBeenCalled();
+      expect(uploadBatch).not.toHaveBeenCalled();
+    }
+
+    vi.clearAllMocks();
+    expect((await reconcile([overlap, mapping])).summary.attention).toBe(0);
+    expect(sizes()).toEqual(pages);
+    expect(addPhotos).toHaveBeenCalledOnce();
+    expect(addPhotos.mock.calls[0][1].photoIds).toEqual(['0']);
+    expect(placementWrites()).toHaveLength(pages.length);
+    expect(uploadBatch).not.toHaveBeenCalled();
+
+    vi.clearAllMocks();
+    links.clear();
+    expect((await reconcile([mapping, overlap])).summary.missingPlacements).toBe(2 * count);
+    expect(sizes()).toEqual(pages);
+    expect(addPhotos).not.toHaveBeenCalled();
+    expect(placementWrites()).toHaveLength(0);
+    expect(uploadBatch).not.toHaveBeenCalled();
+  }
+);
+
+it('uses fresh upload results only for their own target and keeps a failed placement separate from a receipt', async () => {
+  const items = [photo({ id: 'one' }), photo({ id: 'two' })];
+  await saveDeviceMediaStatusCache(
+    'server',
+    'account',
+    items.map((item) => ({ ...target, item, status: 'local-only' }))
+  );
+  const { reconcile, syncMembership, addPhotos, uploadBatch, onScopeComplete } = mappedRunner(items);
+  const first = albumMapping('first');
+  const second = albumMapping('second');
+  uploadBatch.mockImplementationOnce(async () => {
+    const results = items.map((item, index) => ({
+      ...target,
+      item,
+      status: 'uploaded',
+      mediaId: item.platformAssetId,
+      receiptId: 'receipt',
+      placement: index ? 'not-in-target-album' : 'placed',
+      placementMappingIds: index ? [] : [placementKey(first.id, 'first')],
+    }));
+    await cacheVerifiedDeviceMediaItems(results);
+    return results;
+  });
+  const result = await reconcile([first, second]);
+  expect(result.summary).toMatchObject({ uploaded: 2, missingPlacements: 1 });
+  expect(onScopeComplete.mock.calls.map(([, , outcome]) => outcome.health)).toEqual([
+    'healthy',
+    'attention',
+    'healthy',
+  ]);
+  expect(syncMembership.mock.calls.map(([id, dto]) => [id, dto.photoIds])).toEqual([
+    ['first', []],
+    ['second', ['one', 'two']],
+  ]);
+  expect(addPhotos).toHaveBeenCalledOnce();
+  expect(addPhotos.mock.calls[0][0]).toBe('second');
+  expect(uploadBatch).toHaveBeenCalledOnce();
+  expect(placementWrites()).toHaveLength(1);
+});
+
+it('deduplicates media IDs while keeping acknowledgements specific to each account, target and version', async () => {
+  const items = [photo({ id: 'one' }), photo({ id: 'two' })];
+  const mapping = albumMapping();
+  const records = items.map((item) => ({ ...target, item, mediaId: 'media', receiptId: 'receipt' }));
+  const history = [placementKey(mapping.id, mapping.targetAlbumId)];
+  await cacheVerifiedDeviceMediaItems([
+    { ...records[0], accountId: 'other', placementMappingIds: history },
+    { ...records[0], placementMappingIds: [placementKey(mapping.id, 'different')] },
+    { ...records[1], item: photo({ id: 'two', size: 2 }), placementMappingIds: history },
+  ]);
+  await cacheVerifiedDeviceMediaItems(records);
+  const { reconcile, syncMembership, addPhotos, uploadBatch } = mappedRunner(items);
+  expect((await reconcile([mapping])).summary.attention).toBe(0);
+  expect(syncMembership.mock.calls.map(([, dto]) => dto.photoIds)).toEqual([['media']]);
+  expect(addPhotos.mock.calls.map(([, dto]) => dto.photoIds)).toEqual([['media']]);
+  const rows = await readDeviceMediaStatuses('server', 'account', ['one', 'two']);
+  for (const row of rows.values()) expect(acknowledgedPlacement(row.placementMappingIds, mapping)).toBe(true);
+  expect(uploadBatch).not.toHaveBeenCalled();
+});
+
+it('checks empty targets once and reports missing sources, deleted targets and revoked access', async () => {
+  const { reconcile, syncMembership, onScopeComplete, uploadBatch } = mappedRunner([]);
+  syncMembership.mockResolvedValueOnce({ available: false, photoIds: [] }).mockRejectedValueOnce({ status: 403 });
+  const result = await reconcile([
+    albumMapping('source', 'missing'),
+    albumMapping('gone'),
+    albumMapping('denied'),
+    albumMapping(),
+    albumMapping(),
+  ]);
+  expect(result.summary.incompleteScopes).toBe(3);
+  expect(syncMembership.mock.calls.map(([id]) => id)).toEqual(['gone', 'denied', 'target']);
+  expect(onScopeComplete.mock.calls.slice(1).map(([, , outcome]) => outcome.error)).toEqual([
+    'errors.deviceMediaSyncSourceUnavailable',
+    'errors.deviceMediaSyncTargetAlbumUnavailable',
+    'errors.deviceMediaSyncTargetAlbumUnavailable',
+    null,
+    null,
+  ]);
+  expect(uploadBatch).not.toHaveBeenCalled();
+});
+
+it('keeps verified items and only acknowledges confirmed links after a cross-group rejection or remote Trash', async () => {
+  const items = ['present', 'moved', 'trash'].map((id) => photo({ id }));
+  const mapping = albumMapping();
+  await saveDeviceMediaStatusCache(
+    'server',
+    'account',
+    items.map((item) => ({
+      ...target,
+      item,
+      mediaId: item.platformAssetId,
+      receiptId: 'receipt',
+      status: item.platformAssetId === 'trash' ? 'in-server-trash' : 'on-server',
+    }))
+  );
+  const { reconcile, links, addPhotos, uploadBatch, onScopeComplete } = mappedRunner(items);
+  links.add('present');
+  addPhotos.mockRejectedValueOnce({ status: 400, message: 'api.albumsGroupMismatch' });
+  expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: 2, missingPlacements: 1, excluded: 1 });
+  expect(onScopeComplete.mock.lastCall[2].health).toBe('attention');
+  expect(addPhotos.mock.calls[0][1].photoIds).toEqual(['moved']);
+  const rows = await readDeviceMediaStatuses('server', 'account', ['present', 'moved', 'trash']);
+  expect(rows.get('present').placementMappingIds).toHaveLength(1);
+  expect(rows.get('moved')).toMatchObject({ status: 'on-server', receiptId: 'receipt', placementMappingIds: [] });
+  expect(rows.get('trash').placementMappingIds).toHaveLength(0);
+  expect(uploadBatch).not.toHaveBeenCalled();
+});
+
+it('rechecks an interrupted add before retrying and respects an unlink after a status refresh', async () => {
+  const item = photo();
+  const mapping = albumMapping();
+  await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'media', receiptId: 'receipt' }]);
+  const { reconcile, links, addPhotos, uploadBatch, onScopeComplete } = mappedRunner([item]);
+  addPhotos.mockImplementationOnce(async () => {
+    links.add('media');
+    throw new TypeError('offline');
+  });
+  expect(await reconcile([mapping])).toMatchObject({ completed: false, waiting: true });
+  expect(onScopeComplete).toHaveBeenCalledOnce(); // Camera Roll only
+  expect(placementWrites()).toHaveLength(0);
+  expect((await reconcile([mapping])).summary.attention).toBe(0);
+  expect(placementWrites()).toHaveLength(1);
+  links.clear();
+  await saveDeviceMediaStatusCache('server', 'account', [{ ...target, item, status: 'on-server', mediaId: 'media' }]);
+  expect((await reconcile([mapping])).summary.missingPlacements).toBe(1);
+  expect(addPhotos).toHaveBeenCalledOnce();
+  expect(uploadBatch).not.toHaveBeenCalled();
+});
 
 it('retains older Live Photo hashes, unrelated rows and queue checkpoints across scoped runs and expiry', async () => {
   const live = withCompanion('live-photo-video', 'one:live-photo-video');
@@ -1326,10 +1582,10 @@ it('splits local counters at five and thirty minutes, including waits across an 
   }
 });
 
-it('hands a lost foreground process to the scheduled task once and resumes an interrupted chunk', async () => {
+it('resumes a foreground chunk once and honors remote album edits in the scheduled task', async () => {
   const [item, completed] = galleryFixture(2);
   readInfo.mockReturnValue(42);
-  scopedRunner([completed, item]);
+  const { page } = scopedRunner([completed, item]);
   const files = new Map();
   const key = 'device-media-sync-profile-v1.json';
   const profile = () => JSON.parse(files.get(key));
@@ -1386,6 +1642,10 @@ it('hands a lost foreground process to the scheduled task once and resumes an in
     });
   }
   const reconnect = vi.fn(async () => true);
+  const album = {
+    syncMembership: vi.fn(async () => ({ available: true, photoIds: [] })),
+    addPhotos: vi.fn(),
+  };
   let offset = 0;
   const gallery = {
     checkDeviceMedia: async ({ assets }) => response(assets, 'local-only'),
@@ -1408,6 +1668,7 @@ it('hands a lost foreground process to the scheduled task once and resumes an in
       account = { id: target.accountId };
       reconnect = reconnect;
       gallery = gallery;
+      album = album;
     },
   }));
   vi.doMock('@/providers/DeviceMediaUploadProvider', () => ({}));
@@ -1423,7 +1684,8 @@ it('hands a lost foreground process to the scheduled task once and resumes an in
   vi.doMock('@/utils/storage', () => ({
     storage: { get: async () => JSON.stringify([{ id: 'server', baseUrl: 'https://test.invalid' }]) },
   }));
-  vi.doMock('@/utils/common', () => ({ createId: () => 'run' }));
+  let sequence = 0;
+  vi.doMock('@/utils/common', () => ({ createId: () => 'run-' + sequence++ }));
   vi.doMock('@/utils/device-media-identity', () => ({ getDeviceMediaInstallationId: async () => 'installation' }));
   for (const name of [
     'lib/device-media-request',
@@ -1458,6 +1720,59 @@ it('hands a lost foreground process to the scheduled task once and resumes an in
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
   expect(gallery.uploadDeviceMediaChunk.mock.calls[0][4].automatic).toBe(true);
   expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+
+  // A mapped-only upload is acknowledged in the commit write, then unlinked elsewhere.
+  const mapped = photo({ id: 'mapped' });
+  bytesByUri.set(mapped.uri, new Uint8Array([3, 2, 1]));
+  const mapping = albumMapping();
+  page.mockImplementation(async ({ scope }) => ({
+    items: scope === 'camera-roll' ? [] : [mapped],
+    permission: { granted: true },
+    hasMore: false,
+  }));
+  gallery.finalizeDeviceMediaUpload.mockResolvedValueOnce({
+    outcome: 'committed',
+    mediaId: 'mapped-media',
+    receiptId: 'mapped-receipt',
+    placement: 'placed',
+  });
+  files.set(key, JSON.stringify({ ...setup, mappings: [mapping] }));
+  vi.clearAllMocks();
+  expect(await task()).toBe(true);
+  expect(gallery.startDeviceMediaUpload.mock.calls[0][0].albumId).toBe(mapping.targetAlbumId);
+  expect(album.syncMembership.mock.calls.map(([, dto]) => dto.photoIds)).toEqual([[]]);
+  expect(placementWrites()).toHaveLength(0);
+  expect(profile().mappings[0].status).toBe('healthy');
+  files.set(key, JSON.stringify({ ...profile(), pendingRequested: true }));
+  expect(await task()).toBe(true);
+  expect(profile()).toMatchObject({
+    mappings: [{ status: 'attention' }],
+    lastResult: { deduplicated: 1, missingPlacements: 1, uploaded: 0 },
+  });
+  expect(album.syncMembership.mock.lastCall[1].photoIds).toEqual(['mapped-media']);
+  expect(album.addPhotos).not.toHaveBeenCalled();
+  expect(gallery.startDeviceMediaUpload).toHaveBeenCalledOnce();
+  expect((await readDeviceMediaStatuses('server', 'account', ['mapped'])).get('mapped')).toMatchObject({
+    status: 'on-server',
+    receiptId: 'mapped-receipt',
+    placementMappingIds: [placementKey(mapping.id, mapping.targetAlbumId)],
+  });
+
+  // Even if a later content check needs a transfer, start must not restore the old link.
+  await saveDeviceMediaStatusCache('server', 'account', [{ ...target, item: mapped, status: 'partially-backed-up' }]);
+  gallery.startDeviceMediaUpload.mockResolvedValueOnce({
+    outcome: 'committed',
+    mediaId: 'mapped-media',
+    receiptId: 'mapped-receipt',
+    placement: 'not-requested',
+  });
+  files.set(key, JSON.stringify({ ...profile(), pendingRequested: true }));
+  expect(await task()).toBe(true);
+  expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(2);
+  expect(gallery.startDeviceMediaUpload.mock.lastCall[0].albumId).toBeUndefined();
+  expect(album.addPhotos).not.toHaveBeenCalled();
+  expect(profile().lastResult.missingPlacements).toBe(1);
+
   files.set(key, JSON.stringify(setup));
   reconnect.mockImplementationOnce(async () => {
     files.set(key, JSON.stringify({ ...setup, enabled: false, pendingRequested: false }));
