@@ -16,12 +16,12 @@ Use the [fresh-session prompt](#fresh-session-prompt) unchanged. Select the firs
 
 Phase 1 introduced Gallery and backup. Phase 2 improved browsing, progress and recovery. Phase 3 added incremental discovery and completed the first validation pass. Four Linear issues summarize the work and link to the original records.
 
-| Completed work | Behavior |
-| --- | --- |
-| [SPA-129 · Gallery](https://linear.app/space-silo/issue/SPA-129) | Merge verified pairs and show per-photo results for the selected account. Browsing never uploads. |
-| [SPA-73 · Uploads](https://linear.app/space-silo/issue/SPA-73) | Resume from server offsets, verify originals and save receipts before generating previews. |
-| [SPA-111 · Automatic backup](https://linear.app/space-silo/issue/SPA-111) | Discover changes, reconcile mapped albums and resume eligible runs across interruptions. |
-| [SPA-130 · Performance](https://linear.app/space-silo/issue/SPA-130) | Compare [phone measurements](mobile-device-sync-baseline.md) and [workstation runs](../../apps/core/benchmark/README.md) separately. |
+| Completed work                                                            | Behavior                                                                                                                             |
+| ------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| [SPA-129 · Gallery](https://linear.app/space-silo/issue/SPA-129)          | Merge verified pairs and show per-photo results for the selected account. Browsing never uploads.                                    |
+| [SPA-73 · Uploads](https://linear.app/space-silo/issue/SPA-73)            | Resume from server offsets, verify originals and save receipts before generating previews.                                           |
+| [SPA-111 · Automatic backup](https://linear.app/space-silo/issue/SPA-111) | Discover changes, reconcile mapped albums and resume eligible runs across interruptions.                                             |
+| [SPA-130 · Performance](https://linear.app/space-silo/issue/SPA-130)      | Compare [phone measurements](mobile-device-sync-baseline.md) and [workstation runs](../../apps/core/benchmark/README.md) separately. |
 
 The [Pixel 10 checkpoint](https://linear.app/space-silo/issue/SPA-145#comment-67a44668-7451-49f2-8d78-f88561b738f4) and [validation report](https://linear.app/space-silo/document/spa-135-gallery-and-backup-validation-workstation-results-and-open-c0d415d2ce32) retain the evidence. The Android emulator run verified all 127 originals and receipts after interruption. Five bugs and the remaining physical checks carry into Phase 4.
 
@@ -29,15 +29,15 @@ The [Pixel 10 checkpoint](https://linear.app/space-silo/issue/SPA-145#comment-67
 
 **Pause manual testing while any bug is open.** Work on one eligible issue per session in the order below. Check live Linear blockers first. Use automated regression tests, package checks and relevant workstation benchmarks during fixes.
 
-| Order | Issue | Fix |
-| --- | --- | --- |
-| 1 | [SPA-149](https://linear.app/space-silo/issue/SPA-149) | Preserve new and reused counts after process death. |
-| 2 | [SPA-150](https://linear.app/space-silo/issue/SPA-150) | Count recovered bytes in opt-in diagnostics. |
-| 3 | [SPA-151](https://linear.app/space-silo/issue/SPA-151) | Avoid January 1970 dates when capture metadata is missing. |
-| 4 | [SPA-152](https://linear.app/space-silo/issue/SPA-152) | Show that Sync has never run before the first backup. |
-| 5 | [SPA-153](https://linear.app/space-silo/issue/SPA-153) | Keep Gallery rows in place when the account message changes. |
-| 6 | [SPA-154](https://linear.app/space-silo/issue/SPA-154) | Offer photo access on first use before sending Android users to settings. |
-| 7 | [SPA-155](https://linear.app/space-silo/issue/SPA-155) | Keep Gallery rows visible during fast reverse scrolling on Android. |
+| Order | Issue                                                  | Fix                                                                       |
+| ----- | ------------------------------------------------------ | ------------------------------------------------------------------------- |
+| 1     | [SPA-149](https://linear.app/space-silo/issue/SPA-149) | Preserve new and reused counts after process death.                       |
+| 2     | [SPA-150](https://linear.app/space-silo/issue/SPA-150) | Count recovered bytes in opt-in diagnostics.                              |
+| 3     | [SPA-151](https://linear.app/space-silo/issue/SPA-151) | Avoid January 1970 dates when capture metadata is missing.                |
+| 4     | [SPA-152](https://linear.app/space-silo/issue/SPA-152) | Show that Sync has never run before the first backup.                     |
+| 5     | [SPA-153](https://linear.app/space-silo/issue/SPA-153) | Keep Gallery rows in place when the account message changes.              |
+| 6     | [SPA-154](https://linear.app/space-silo/issue/SPA-154) | Offer photo access on first use before sending Android users to settings. |
+| 7     | [SPA-155](https://linear.app/space-silo/issue/SPA-155) | Keep Gallery rows visible during fast reverse scrolling on Android.       |
 
 #### Retest checkpoint
 
@@ -114,7 +114,7 @@ or finalization, consult apps/core/benchmark/README.md and use the existing
 local benchmark when relevant. The reusable fixture is available at
 C:\Users\Filip\Documents\sample_photos. Keep it unchanged.
 
-Compare relevant aggregate metrics against SPA-136 and subsequent
+Compare relevant aggregate metrics against project overview and subsequent
 benchmark results. Use the same workload and configuration. Run only
 the scenarios relevant to the change. Distinguish workstation benchmarks
 from physical-device measurements. Never reset the development database
