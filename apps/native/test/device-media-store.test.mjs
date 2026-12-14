@@ -1311,6 +1311,7 @@ function discoveryHistory(read) {
 }
 
 const fullPermission = { granted: true, accessPrivileges: 'all' };
+const firstUse = { status: 'undetermined', granted: false, accessPrivileges: 'none', canAskAgain: true };
 
 it.each(['android', 'ios'])('matches a full scan after changes, a gap and interrupted %s discovery', async (os) => {
   platform.OS = os;
@@ -2314,7 +2315,13 @@ async function interruptedRun() {
   let charging;
   let pluggedIn = true;
   const networkState = () => ({ isConnected: connected, type: connected ? 'wifi' : 'none' });
+  const media = {
+    getPermissionsAsync: vi.fn().mockResolvedValue(firstUse),
+    requestPermissionsAsync: vi.fn().mockResolvedValue({ ...fullPermission, status: 'granted' }),
+  };
+  const notifications = vi.fn().mockResolvedValue(true);
   const modules = {
+    'expo-media-library/legacy': media,
     'expo-task-manager': {
       defineTask: (_name, run) => {
         task = run;
@@ -2395,6 +2402,7 @@ async function interruptedRun() {
   );
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
   vi.doMock('@/lib/device-media-sync-notifications', () => ({
+    ensureDeviceMediaSyncNotificationPermission: notifications,
     listenForSyncNotification: vi.fn(),
     beginSyncExecution: async () => false,
     endSyncExecution: (execution) => execution.release(),
@@ -2418,6 +2426,7 @@ async function interruptedRun() {
     'lib/device-media-refresh',
     'lib/device-media-store',
     'utils/device-media-upload-state',
+    'utils/device-media-status',
     'lib/device-media-sync-progress',
     'lib/device-media-baseline',
     'utils/device-media-sync-state',
@@ -2438,6 +2447,8 @@ async function interruptedRun() {
     setup,
     prior,
     task,
+    media,
+    notifications,
     reconnect,
     gallery,
     album,
@@ -2687,11 +2698,14 @@ async function syncRoute(sync, view) {
   return () => createElement(view.showQueue ? queue.DeviceMediaSyncQueueModal : Route);
 }
 
-async function mountInterruptedRun({ fresh = false, chargingOnly = false } = {}) {
+async function mountInterruptedRun({ fresh = false, chargingOnly = false, enabled = true } = {}) {
   const fixture = await interruptedRun();
   const { item, prior, gallery, sync, connections, reconnect } = fixture;
   if (fresh) {
-    fixture.files.set(fixture.key, JSON.stringify({ ...fixture.setup, chargingOnly }));
+    fixture.files.set(
+      fixture.key,
+      JSON.stringify({ ...fixture.setup, chargingOnly, enabled, pendingRequested: enabled })
+    );
     fixture.files.delete('device-media-sync-runtime-v1.json');
   }
   const { AppState } = await import('react-native');
@@ -2794,6 +2808,86 @@ const syncSettings = {
   chargingOnly: false,
   collisionPolicy: 'rename',
 };
+
+async function mountDisabledSync() {
+  const fixture = await mountInterruptedRun({ fresh: true, enabled: false });
+  await fixture.render();
+  return fixture;
+}
+
+it('offers photo access before notifications and discovery when enabling backup before browsing', async () => {
+  const { view, media, notifications, page } = await mountDisabledSync();
+  expect(media.requestPermissionsAsync).not.toHaveBeenCalled();
+  await act(async () => view.state.setEnabled(true));
+  await advance(10);
+  expect(media.requestPermissionsAsync).toHaveBeenCalledOnce();
+  expect(media.requestPermissionsAsync).toHaveBeenCalledBefore(notifications);
+  expect(notifications).toHaveBeenCalledBefore(page);
+  expect(view.state.runtime.status).toBe('complete');
+});
+
+it('waits after denial and resumes the same backup once on return from settings', async () => {
+  const { view, media, gallery, page, profile } = await mountDisabledSync();
+  const { AppState } = await import('react-native');
+  const listener = vi.spyOn(AppState, 'addEventListener');
+  onTestFinished(() => listener.mockRestore());
+  const denied = { ...firstUse, status: 'denied' };
+  media.requestPermissionsAsync.mockResolvedValueOnce(denied);
+  page.mockResolvedValueOnce({ permission: denied, items: [], error: 'permission-denied' });
+  await act(async () => view.state.setEnabled(true));
+  await advance(10);
+  expect(view.state.runtime).toMatchObject({ status: 'waiting', error: 'deviceMedia.permission.denied' });
+  expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
+  const runId = profile().activeRunId;
+  const resume = listener.mock.lastCall[1];
+  await act(async () => {
+    resume('active');
+    resume('active');
+  });
+  await advance(2000);
+  expect(view.state.runtime).toMatchObject({ status: 'complete', runId });
+  expect(media.requestPermissionsAsync).toHaveBeenCalledOnce();
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+});
+
+it.each([
+  { ...firstUse, status: 'denied' },
+  { ...firstUse, status: 'denied', canAskAgain: false },
+  { ...fullPermission, status: 'granted', accessPrivileges: 'limited' },
+])('does not ask again when enabling backup with %o', async (permission) => {
+  const { view, media, page } = await mountDisabledSync();
+  media.getPermissionsAsync.mockResolvedValueOnce(permission);
+  page.mockResolvedValueOnce({ permission, items: [], hasMore: false });
+  await act(async () => view.state.setEnabled(true));
+  await advance(10);
+  expect(media.requestPermissionsAsync).not.toHaveBeenCalled();
+  if (permission.granted) {
+    expect(view.state.runtime.summary).toMatchObject({ incompleteScopes: 1, attention: 1 });
+  } else {
+    expect(view.state.runtime).toMatchObject({ status: 'waiting', error: 'deviceMedia.permission.denied' });
+  }
+});
+
+it('does not enable a previous account after a delayed permission response', async () => {
+  const { view, media, page } = await mountDisabledSync();
+  media.requestPermissionsAsync.mockImplementationOnce(async () => {
+    await view.state.saveSettings({ ...syncSettings, accountId: 'other' });
+    return { ...fullPermission, status: 'granted' };
+  });
+  await act(async () => view.state.setEnabled(true));
+  expect(view.state.profile).toMatchObject({ accountId: 'other', enabled: false });
+  expect(page).not.toHaveBeenCalled();
+});
+
+it('waits without asking for permissions in a headless run', async () => {
+  const { task, page, media, notifications, gallery } = await interruptedRun();
+  page.mockResolvedValueOnce({ permission: firstUse, items: [], error: 'permission-denied' });
+  expect(await task()).toBe(true);
+  expect(page).toHaveBeenCalledOnce();
+  expect(media.requestPermissionsAsync).not.toHaveBeenCalled();
+  expect(notifications).not.toHaveBeenCalled();
+  expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
+});
 
 it('keeps a newly saved disabled profile idle and its queue empty across relaunch', async () => {
   const { files, key, view, render, reopen, page } = await mountInterruptedRun({ fresh: true });

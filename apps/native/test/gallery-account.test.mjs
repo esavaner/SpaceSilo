@@ -2,7 +2,7 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { expect, it, onTestFinished, vi } from 'vitest';
 
-it('keeps the full account label at its natural height through Gallery checks, paging and refocus', async () => {
+async function setupGallery() {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('window', { HTMLIFrameElement: class {} });
   const root = createRoot({
@@ -14,6 +14,7 @@ it('keeps the full account label at its natural height through Gallery checks, p
   onTestFinished(async () => {
     await act(async () => root.unmount());
     vi.unstubAllGlobals();
+    vi.resetModules();
   });
 
   const server = {
@@ -37,14 +38,16 @@ it('keeps the full account label at its natural height through Gallery checks, p
     statuses: {},
     mediaIds: { one: 'copy' },
   };
-  let focused = true;
+  const screen = { focused: true };
+  const appState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };
+  const startUploads = vi.fn();
   const labels = [];
   const Container = ({ children }) => children;
   const styled = (Component) => (css) => (props) => createElement(Component, { ...props, css: css.join('') });
   styled.View = styled.Pressable = () => Container;
   vi.doMock('styled-components/native', () => ({ default: styled }));
   vi.doMock('react-native', () => ({
-    AppState: { addEventListener: () => ({ remove() {} }) },
+    AppState: appState,
     Platform: { OS: 'android' },
     useWindowDimensions: () => ({ width: 390 }),
   }));
@@ -60,6 +63,7 @@ it('keeps the full account label at its natural height through Gallery checks, p
     useThemeColors: () => ({}),
     useModal: () => ({}),
     Text: Object.assign(() => null, {
+      H3: () => null,
       S: (props) => {
         labels.push(props);
         return null;
@@ -67,7 +71,7 @@ it('keeps the full account label at its natural height through Gallery checks, p
     }),
     Button: () => null,
   }));
-  vi.doMock('expo-router', () => ({ useIsFocused: () => focused }));
+  vi.doMock('expo-router', () => ({ useIsFocused: () => screen.focused }));
   vi.doMock('@/i18n', () => ({ resolveAppLanguage: () => 'en' }));
   vi.doMock('react-i18next', () => ({
     useTranslation: () => ({
@@ -84,7 +88,9 @@ it('keeps the full account label at its natural height through Gallery checks, p
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({
     useDeviceMediaSync: () => ({ profile: { enabled: false } }),
   }));
-  vi.doMock('@/providers/DeviceMediaUploadProvider', () => ({ useDeviceMediaUpload: () => ({ items: [] }) }));
+  vi.doMock('@/providers/DeviceMediaUploadProvider', () => ({
+    useDeviceMediaUpload: () => ({ items: [], startUploads }),
+  }));
   vi.doMock('@/providers/FileUploadProvider', () => ({ useFileUpload: () => ({}) }));
   vi.doMock('@/hooks/useAlbumSearch', () => ({ useAlbumSearch: () => ({ results: [] }) }));
   vi.doMock('@/hooks/useGalleryFeed', () => ({
@@ -123,9 +129,35 @@ it('keeps the full account label at its natural height through Gallery checks, p
   vi.doMock('date-fns/locale', () => ({ enUS: {}, pl: {} }));
   vi.doMock('date-fns', () => ({ format: () => 'day' }));
   const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
+  const show = (key) => act(() => root.render(createElement(GalleryBrowser, { key })));
+  return { appState, device, grid, labels, screen, server, show, startUploads };
+}
+
+it('asks once in the foreground Gallery and never starts an upload when access is granted', async () => {
+  const { appState, device, screen, show, startUploads } = await setupGallery();
+  device.permission = { granted: false, status: 'undetermined', canAskAgain: true, accessPrivileges: 'none' };
+  device.requestPermission = vi.fn().mockResolvedValue({ granted: true });
+  appState.currentState = 'background';
+  show();
+  appState.currentState = 'active';
+  screen.focused = false;
+  show();
+  expect(device.requestPermission).not.toHaveBeenCalled();
+  screen.focused = true;
+  show();
+  device.permission = { ...device.permission };
+  show();
+  device.permission = { granted: true, status: 'granted' };
+  show();
+  expect(device.requestPermission).toHaveBeenCalledOnce();
+  expect(startUploads).not.toHaveBeenCalled();
+});
+
+it('keeps the full account label at its natural height through Gallery checks, paging and refocus', async () => {
+  const { device, grid, labels, screen, server, show } = await setupGallery();
   function render(key) {
     labels.length = 0;
-    act(() => root.render(createElement(GalleryBrowser, { key })));
+    show(key);
     expect(labels.length).toBeGreaterThan(0);
     for (const label of labels) {
       expect(label.children).toBe(`Home / ${server.client.account.email}`);
@@ -142,9 +174,9 @@ it('keeps the full account label at its natural height through Gallery checks, p
   device.loadingMore = true;
   render();
   expect(grid.mock.lastCall[0].galleryGroups[0].items).toMatchObject([{ deviceId: 'one', badgeStatus: 'on-server' }]);
-  focused = false;
+  screen.focused = false;
   render();
-  focused = true;
+  screen.focused = true;
   device.loadingMore = false;
   device.loading = true;
   render();

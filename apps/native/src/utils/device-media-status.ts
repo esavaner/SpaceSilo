@@ -42,8 +42,9 @@ export const getDeviceMediaPermissionMode = (
   return permission.canAskAgain ? 'request' : 'settings';
 };
 
-export const shouldAutoRequestDeviceMediaPermission = (permission: { granted: boolean; status: string } | null) =>
-  Boolean(permission && !permission.granted && permission.status === 'undetermined');
+export const shouldAutoRequestDeviceMediaPermission = (
+  permission: { granted: boolean; status: string; canAskAgain: boolean } | null
+) => Boolean(permission?.canAskAgain && !permission.granted && permission.status === 'undetermined');
 
 export const shouldDisableDeviceMediaAfterPermission = (permission: { granted: boolean; status: string } | null) =>
   Boolean(permission && !permission.granted && permission.status !== 'undetermined');

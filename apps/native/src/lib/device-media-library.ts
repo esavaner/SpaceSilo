@@ -175,14 +175,15 @@ function normalizePermission(permission: PermissionResponse): DeviceMediaPermiss
   const accessPrivileges = permission.accessPrivileges ?? null;
   let status: DeviceMediaPermissionStatus;
 
-  if (accessPrivileges === 'none') {
+  // Android reports no current access even before the first permission request.
+  if (permission.status === 'undetermined') {
+    status = 'undetermined';
+  } else if (accessPrivileges === 'none') {
     status = 'denied';
   } else if (accessPrivileges === 'limited') {
     status = 'limited';
   } else if (permission.status === 'granted') {
     status = 'granted';
-  } else if (permission.status === 'undetermined') {
-    status = 'undetermined';
   } else {
     status = 'denied';
   }

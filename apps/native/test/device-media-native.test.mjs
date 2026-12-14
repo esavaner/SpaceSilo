@@ -18,6 +18,7 @@ import {
 } from '../src/lib/device-media-sync-notifications';
 import { createEmptySyncRunSummary } from '../src/utils/device-media-sync-state';
 import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
+import { shouldAutoRequestDeviceMediaPermission } from '../src/utils/device-media-status';
 
 const { mockedPlatform } = vi.hoisted(() => ({
   mockedPlatform: { OS: 'android', isTV: false },
@@ -142,14 +143,19 @@ describe('device media library access', () => {
     role: 'main',
   };
 
-  it('reads and requests permissions from the bundled legacy module without Metro async loading', async () => {
+  it('keeps the first Android Gallery page eligible to ask without prompting during enumeration', async () => {
     getPermissionsAsync.mockResolvedValue({
       status: 'undetermined',
       accessPrivileges: 'none',
       canAskAgain: true,
+      granted: false,
     });
 
-    expect(await readDeviceMediaPermission()).toMatchObject({ granted: false, canAskAgain: true });
+    const { permission } = await listDeviceMediaPage({ scope: 'camera-roll', resolveDetails: false });
+    expect(permission).toMatchObject({ status: 'undetermined', granted: false, canAskAgain: true });
+    expect(shouldAutoRequestDeviceMediaPermission(permission)).toBe(true);
+    expect(getAssetsAsync).not.toHaveBeenCalled();
+    expect(requestPermissionsAsync).not.toHaveBeenCalled();
     expect(getPermissionsAsync).toHaveBeenCalledWith(false, ['photo', 'video']);
     expect(await requestDeviceMediaPermission()).toMatchObject({ granted: true });
     expect(requestPermissionsAsync).toHaveBeenCalledWith(false, ['photo', 'video']);
@@ -488,6 +494,7 @@ describe('device media library access', () => {
       canAskAgain: true,
     });
 
+    expect(await readDeviceMediaPermission()).toMatchObject({ status: 'denied', granted: false });
     expect(await listDeviceMediaPage()).toMatchObject({ error: 'permission-denied', items: [] });
     expect(getAssetsAsync).not.toHaveBeenCalled();
   });

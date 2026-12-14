@@ -65,10 +65,12 @@ describe('device media status', () => {
     expect(getDeviceMediaPermissionMode(null)).toBe('request');
   });
 
-  it('requests access once on startup and disables the view after a denied prompt', () => {
-    expect(shouldAutoRequestDeviceMediaPermission({ granted: false, status: 'undetermined' })).toBe(true);
+  it('only prompts on first use when the OS can ask and disables the view after denial', () => {
+    const firstUse = { granted: false, status: 'undetermined', canAskAgain: true };
+    expect(shouldAutoRequestDeviceMediaPermission(firstUse)).toBe(true);
+    expect(shouldAutoRequestDeviceMediaPermission({ ...firstUse, canAskAgain: false })).toBe(false);
     expect(shouldDisableDeviceMediaAfterPermission({ granted: false, status: 'undetermined' })).toBe(false);
-    expect(shouldAutoRequestDeviceMediaPermission({ granted: false, status: 'denied' })).toBe(false);
+    expect(shouldAutoRequestDeviceMediaPermission({ ...firstUse, status: 'denied' })).toBe(false);
     expect(shouldDisableDeviceMediaAfterPermission({ granted: false, status: 'denied' })).toBe(true);
     expect(shouldDisableDeviceMediaAfterPermission({ granted: true, status: 'granted' })).toBe(false);
   });

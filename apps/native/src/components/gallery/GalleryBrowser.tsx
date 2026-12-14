@@ -341,6 +341,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
 
   useEffect(() => {
     if (
+      !isFocused ||
       !showDeviceMedia ||
       deviceMedia.capability !== 'available' ||
       !deviceMedia.permission ||
@@ -350,6 +351,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     }
 
     if (shouldAutoRequestDeviceMediaPermission(deviceMedia.permission) && !autoPermissionRequestedRef.current) {
+      if (AppState.currentState !== 'active') return;
       autoPermissionRequestedRef.current = true;
       void deviceMedia.requestPermission().then((permission) => {
         if (!permission?.granted) setShowDeviceMedia(false);
@@ -360,7 +362,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     if (shouldDisableDeviceMediaAfterPermission(deviceMedia.permission)) {
       setShowDeviceMedia(false);
     }
-  }, [deviceMedia.capability, deviceMedia.permission, deviceMedia.requestPermission, showDeviceMedia]);
+  }, [deviceMedia.capability, deviceMedia.permission, deviceMedia.requestPermission, isFocused, showDeviceMedia]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (nextState) => {
