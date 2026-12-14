@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -23,7 +24,7 @@ export default function GroupsPage() {
   const colors = useThemeColors();
   const { openModal } = useModal();
   const { servers } = useServerContext();
-  const { groups, groupErrors } = useGroupList();
+  const { groups, groupErrors } = useGroupList({ enabled: useIsFocused() });
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<GroupFilter>('all');
 
@@ -65,7 +66,8 @@ export default function GroupsPage() {
 
   return (
     <BaseLayout
-      header={
+      refresh={{ page: 'groups' }}
+      header={(refreshButton) => (
         <>
           <SearchField>
             <Input
@@ -81,6 +83,7 @@ export default function GroupsPage() {
             {({ close }) => <GroupFilterOptions value={filter} onChange={setFilter} close={close} />}
           </PageOptionsDropdown>
           <BaseLayoutHeaderActions>
+            {refreshButton}
             <Button onPress={() => openModal(<GroupFormModal />)}>
               <Icon.Plus size={18} aria-hidden />
               {t('create')}
@@ -88,7 +91,7 @@ export default function GroupsPage() {
           </BaseLayoutHeaderActions>
           <ServerErrors errors={groupErrors} />
         </>
-      }
+      )}
     >
       <PendingGroupInvites />
       <GroupList

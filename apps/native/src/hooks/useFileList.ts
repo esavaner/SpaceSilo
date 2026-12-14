@@ -6,6 +6,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { type FileResponse } from '@repo/shared/common';
 
 type Props = {
+  enabled?: boolean;
   onPathChange?: (path: string) => void;
   onFileSelect?: (fileUri: string, groupId: string, serverId: string) => void;
   path?: string;
@@ -38,7 +39,7 @@ const comparators: Record<SortBy, (a: FileListItem, b: FileListItem) => number> 
   },
 };
 
-export const useFileList = ({ onPathChange, onFileSelect, path = '', serverId }: Props) => {
+export const useFileList = ({ enabled = true, onPathChange, onFileSelect, path = '', serverId }: Props) => {
   const { servers, filteredServers } = useServerContext();
   const queryServers = serverId ? servers.filter((server) => server.id === serverId) : filteredServers;
   const visibleServerIds = queryServers.map((server) => server.id).join('|');
@@ -51,7 +52,7 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '', serverId }:
     includedGroups,
     isGroupIncluded,
     isGroupsLoading,
-  } = useGroupList({ serverId });
+  } = useGroupList({ enabled, serverId });
   const [currentPath, setCurrentPath] = useState(path);
   const [selectedItems, setSelectedItems] = useState<FileListItem[]>([]);
   const [comparator, setComparator] = useState<Comparator>({ sort: 'name', order: 1 });
@@ -78,7 +79,7 @@ export const useFileList = ({ onPathChange, onFileSelect, path = '', serverId }:
       server.client.files.findAll({
         items: (groupIdsByServer.get(server.id) ?? []).map((groupId) => ({ groupId, path: currentPath })),
       }),
-    enabled: (server) => Boolean(groupIdsByServer.get(server.id)?.length),
+    enabled: (server) => enabled && Boolean(groupIdsByServer.get(server.id)?.length),
   });
 
   const items = files

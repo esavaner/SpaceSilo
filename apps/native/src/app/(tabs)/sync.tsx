@@ -1,5 +1,5 @@
 import { Platform } from 'react-native';
-import { Redirect } from 'expo-router';
+import { Redirect, useIsFocused } from 'expo-router';
 import { Button, EmptyState, Icon, Switch, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -120,9 +120,13 @@ const SyncPage = () => {
   const colors = useThemeColors();
   const { openModal } = useModal();
   const { servers } = useServerContext();
-  const { groups } = useGroupList({ includeAllServers: true });
   const sync = useDeviceMediaSync();
   const profile = sync.profile;
+  const { groups } = useGroupList({
+    enabled: useIsFocused() && !!profile.serverId,
+    includeAllServers: true,
+    serverId: profile.serverId,
+  });
   const server = servers.find((candidate) => candidate.id === profile.serverId);
   const personalGroup = groups.find(
     (group) => group.serverId === profile.serverId && group.id === profile.personalGroupId
@@ -170,7 +174,10 @@ const SyncPage = () => {
   };
 
   return (
-    <BaseLayout header={<Text.H1>{t('navigation.sync')}</Text.H1>}>
+    <BaseLayout
+      refresh={profile.serverId ? { page: 'sync', serverId: profile.serverId } : { page: 'connections' }}
+      header={<Text.H1>{t('navigation.sync')}</Text.H1>}
+    >
       {!configured ? (
         <EmptyState
           title={t('deviceMedia.sync.setup.title')}

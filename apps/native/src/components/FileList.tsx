@@ -14,12 +14,6 @@ import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
 
-const List = styled.ScrollView`
-  flex: 1;
-  width: 100%;
-  z-index: ${theme.zIndex.base};
-`;
-
 const ListContent = styled.View`
   padding-right: ${theme.spacing[200]};
   padding-bottom: 80px;
@@ -137,66 +131,64 @@ export const FileList = ({ currentPath = '' }: Props) => {
   };
 
   return (
-    <List keyboardShouldPersistTaps="handled">
-      <ListContent>
-        {items.length === 0 && !isLoading && (
-          <EmptyState
-            description={t('files.empty')}
-            action={
-              <Button
-                onPress={() => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />)}
-                style={{ alignSelf: 'flex-start' }}
-              >
-                <Icon.Plus size={18} />
-                <Text.S>{t('files.upload.title')}</Text.S>
-              </Button>
-            }
-          />
-        )}
-        {items.map((item) => {
-          const itemKey = getFileKey(item);
-          const isSelected = selectedItems.some(
-            (selected) =>
-              selected.serverId === item.serverId && selected.groupId === item.groupId && selected.uri === item.uri
-          );
-          const itemGroup = groups.find((group) => group.serverId === item.serverId && group.id === item.groupId);
-          return (
-            <FileEntry key={itemKey} $selected={!!isSelected} $menuOpen={openMenu === itemKey}>
-              <FileTarget onPress={() => handleItemClick(item)} onLongPress={() => handleSelectItem(item)}>
-                <SelectionSlot $visible={hasSelectedItems}>
-                  {hasSelectedItems && (
-                    <SelectionToggle
-                      checked={!!isSelected}
-                      label={t('files.selectItem', { name: item.name })}
-                      onPress={() => handleSelectItem(item)}
-                    />
-                  )}
-                </SelectionSlot>
+    <ListContent>
+      {items.length === 0 && !isLoading && (
+        <EmptyState
+          description={t('files.empty')}
+          action={
+            <Button
+              onPress={() => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />)}
+              style={{ alignSelf: 'flex-start' }}
+            >
+              <Icon.Plus size={18} />
+              <Text.S>{t('files.upload.title')}</Text.S>
+            </Button>
+          }
+        />
+      )}
+      {items.map((item) => {
+        const itemKey = getFileKey(item);
+        const isSelected = selectedItems.some(
+          (selected) =>
+            selected.serverId === item.serverId && selected.groupId === item.groupId && selected.uri === item.uri
+        );
+        const itemGroup = groups.find((group) => group.serverId === item.serverId && group.id === item.groupId);
+        return (
+          <FileEntry key={itemKey} $selected={!!isSelected} $menuOpen={openMenu === itemKey}>
+            <FileTarget onPress={() => handleItemClick(item)} onLongPress={() => handleSelectItem(item)}>
+              <SelectionSlot $visible={hasSelectedItems}>
+                {hasSelectedItems && (
+                  <SelectionToggle
+                    checked={!!isSelected}
+                    label={t('files.selectItem', { name: item.name })}
+                    onPress={() => handleSelectItem(item)}
+                  />
+                )}
+              </SelectionSlot>
 
-                <FileIcon>{getIcon(item)}</FileIcon>
-                <FileDetails>
-                  <Text.L>{item.name}</Text.L>
-                  <Metadata>
-                    {!item.isDirectory && <Text.S color={theme.colors.text.assistive}>{fileSize(item.size)},</Text.S>}
-                    <Text.S color={theme.colors.text.assistive}>{getItemTime(item.modificationTime)}</Text.S>
-                    <ServerBadge serverId={item.serverId} />
-                  </Metadata>
-                </FileDetails>
-              </FileTarget>
+              <FileIcon>{getIcon(item)}</FileIcon>
+              <FileDetails>
+                <Text.L>{item.name}</Text.L>
+                <Metadata>
+                  {!item.isDirectory && <Text.S color={theme.colors.text.assistive}>{fileSize(item.size)},</Text.S>}
+                  <Text.S color={theme.colors.text.assistive}>{getItemTime(item.modificationTime)}</Text.S>
+                  <ServerBadge serverId={item.serverId} />
+                </Metadata>
+              </FileDetails>
+            </FileTarget>
 
-              {!hasSelectedItems && (
-                <FileOptionsDropdown
-                  file={item}
-                  canEdit={Boolean(itemGroup && canEditGroup(itemGroup))}
-                  onOpenChange={(open) => setOpenMenu(open ? itemKey : null)}
-                />
-              )}
+            {!hasSelectedItems && (
+              <FileOptionsDropdown
+                file={item}
+                canEdit={Boolean(itemGroup && canEditGroup(itemGroup))}
+                onOpenChange={(open) => setOpenMenu(open ? itemKey : null)}
+              />
+            )}
 
-              <GroupMarker $color={itemGroup?.color} pointerEvents="none" />
-            </FileEntry>
-          );
-        })}
-      </ListContent>
-    </List>
+            <GroupMarker $color={itemGroup?.color} pointerEvents="none" />
+          </FileEntry>
+        );
+      })}
+    </ListContent>
   );
 };

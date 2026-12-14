@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import {
@@ -12,7 +13,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
 import { ServerType } from '@/api/_client';
 import { tApiErr } from '@/i18n/translate';
-import { BaseLayout } from '@/components/base-layout';
+import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { ServerErrors } from '@/components/ServerErrors';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { toast } from '@repo/shared/native/toast';
@@ -223,6 +224,7 @@ export default function BackupsPage() {
     errors: backupErrors,
   } = useServerQueries({
     resource: 'backups',
+    enabled: useIsFocused(),
     servers: adminServers,
     queryFn: async (server) =>
       (await server.client.backups.findAll()).map(
@@ -544,13 +546,15 @@ export default function BackupsPage() {
 
   return (
     <BaseLayout
-      header={
+      refresh={{ page: 'backups', serverIds: adminServers.map((server) => server.id) }}
+      header={(refreshButton) => (
         <>
           <Text.H1>{t('navigation.backups')}</Text.H1>
           <MutedText>{t('backups.subtitle')}</MutedText>
+          <BaseLayoutHeaderActions>{refreshButton}</BaseLayoutHeaderActions>
           <ServerErrors errors={backupErrors} />
         </>
-      }
+      )}
     >
       {adminServers.length < 2 && !currentEditingBackup ? (
         <EmptyState
@@ -719,7 +723,9 @@ export default function BackupsPage() {
                           destination: backup.destinationServerLabel,
                         })}
                       </SmallText>
-                      <CaptionText>{t('backups.list.storedOn', { server: backup.ownerServerLabel })}</CaptionText>
+                      <CaptionText>
+                        {t('backups.list.storedOn', { server: sourceServer?.label ?? backup.ownerServerLabel })}
+                      </CaptionText>
                     </CardMain>
 
                     <CardActions>

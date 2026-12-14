@@ -1,0 +1,72 @@
+import { Button, Icon, useThemeColors } from '@repo/shared/native';
+import { toast } from '@repo/shared/native/toast';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Animated, Easing, Platform, RefreshControl } from 'react-native';
+import { refreshPage, type PageRefresh } from '@/lib/page-refresh';
+import { useServerContext } from '@/providers/ServerProvider';
+
+export function usePageRefresh(target?: PageRefresh) {
+  const { t } = useTranslation();
+  const colors = useThemeColors();
+  const client = useQueryClient();
+  const { allServers } = useServerContext();
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = useRef(false);
+  const rotation = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (!refreshing) return;
+    const animation = Animated.loop(
+      Animated.timing(rotation, { toValue: 1, duration: 800, easing: Easing.linear, useNativeDriver: true })
+    );
+    animation.start();
+    return () => {
+      animation.stop();
+      rotation.setValue(0);
+    };
+  }, [refreshing, rotation]);
+
+  if (!target) return {};
+  const onRefresh = async () => {
+    if (busy.current) return;
+    busy.current = true;
+    setRefreshing(true);
+    try {
+      await refreshPage(client, allServers, target, (server) =>
+        toast.error(t('common.messages.serverLoadFailed', { server }))
+      );
+    } finally {
+      busy.current = false;
+      setRefreshing(false);
+    }
+  };
+
+  const rotate = rotation.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  return {
+    refreshButton: (
+      <Button
+        variant="tertiary"
+        accessibilityLabel={t(target.page === 'server' ? 'connections.details.refresh' : 'common.labels.refresh')}
+        accessibilityState={{ busy: refreshing }}
+        disabled={refreshing}
+        onPress={onRefresh}
+      >
+        <Animated.View style={{ transform: [{ rotate }] }}>
+          <Icon.RefreshCw size={18} color={refreshing ? colors.text.disabled : colors.primary.default} aria-hidden />
+        </Animated.View>
+      </Button>
+    ),
+    refreshControl:
+      Platform.OS !== 'web' && !Platform.isTV ? (
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={onRefresh}
+          tintColor={colors.primary.default}
+          colors={[colors.primary.default]}
+          progressBackgroundColor={colors.surface.default}
+        />
+      ) : undefined,
+  };
+}

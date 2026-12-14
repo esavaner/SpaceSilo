@@ -267,7 +267,7 @@ export default function ConnectionsPage() {
   ) : null;
 
   return (
-    <BaseLayout header={<Text.H1>{t('connectionsLabel')}</Text.H1>}>
+    <BaseLayout refresh={{ page: 'connections' }} header={<Text.H1>{t('connectionsLabel')}</Text.H1>}>
       <AddPanel>
         <PanelContent>
           <Text.H2>{t('connections.add')}</Text.H2>

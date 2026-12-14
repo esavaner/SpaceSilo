@@ -31,6 +31,7 @@ type LabelledOption<T extends string> = {
 };
 
 type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, PendingAction extends string> = {
+  refreshButton: ReactNode;
   isTrashMode: boolean;
   readOnly?: boolean;
   title: string;
@@ -134,6 +135,7 @@ function ActionOption({
 }
 
 export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends string, PendingAction extends string>({
+  refreshButton,
   isTrashMode,
   readOnly = false,
   breadcrumbItems,
@@ -178,7 +180,10 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   return (
     <>
       {selectionControls ? (
-        <BaseLayoutHeaderActions>{selectionControls}</BaseLayoutHeaderActions>
+        <BaseLayoutHeaderActions>
+          {refreshButton}
+          {selectionControls}
+        </BaseLayoutHeaderActions>
       ) : (
         <>
           {albumSearch ? (
@@ -258,6 +263,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
             </PageOptionsDropdown>
           ) : null}
           <BaseLayoutHeaderActions>
+            {refreshButton}
             {isTrashMode && !readOnly ? (
               <>
                 <Button

@@ -66,7 +66,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <BaseLayout header={<Text.H1>{t('settingsLabel')}</Text.H1>}>
+    <BaseLayout refresh={{ page: 'connections' }} header={<Text.H1>{t('settingsLabel')}</Text.H1>}>
       <Section>
         <Text.H2>{t('settings.appearance.title')}</Text.H2>
         <Select

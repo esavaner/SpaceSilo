@@ -65,7 +65,7 @@ import {
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 import { enUS, pl } from 'date-fns/locale';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   AppState,
@@ -1546,8 +1546,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     </>
   ) : null;
 
-  const header = (
+  const header = (refreshButton: ReactNode) => (
     <GalleryBrowserHeader
+      refreshButton={refreshButton}
       isTrashMode={isTrashMode}
       readOnly={isTv}
       title={isTrashMode ? t('trash') : currentAlbum ? currentAlbum.name : t('navigation.gallery')}
@@ -1618,6 +1619,11 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       onContentSizeChange={handleScrollContentSizeChange}
       scrollEventThrottle={32}
       removeClippedSubviews={Platform.OS !== 'web'}
+      refresh={
+        isTrashMode
+          ? { page: 'trash' }
+          : { page: 'gallery', refreshDeviceMedia: showDeviceItems ? deviceMedia.refresh : undefined }
+      }
       header={header}
       scrollerRef={galleryScrollViewRef}
       noMaxWidth

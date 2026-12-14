@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
@@ -109,8 +110,11 @@ export default function NotesPage() {
   const { width } = useWindowDimensions();
   const { openModal } = useModal();
   const { allServers } = useServerContext();
-  const { notes, isNotesLoading, noteErrors } = useNoteList();
-  const { groups, groupErrors, includedGroups, isGroupsLoading, handleToggleIncludedGroup } = useGroupList();
+  const isFocused = useIsFocused();
+  const { notes, isNotesLoading, noteErrors } = useNoteList(isFocused);
+  const { groups, groupErrors, includedGroups, isGroupsLoading, handleToggleIncludedGroup } = useGroupList({
+    enabled: isFocused,
+  });
   const serverErrors = [
     ...groupErrors,
     ...noteErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
@@ -180,7 +184,8 @@ export default function NotesPage() {
 
   return (
     <BaseLayout
-      header={
+      refresh={{ page: 'notes' }}
+      header={(refreshButton) => (
         <>
           <SearchField>
             <Input
@@ -207,6 +212,7 @@ export default function NotesPage() {
             }}
           />
           <BaseLayoutHeaderActions>
+            {refreshButton}
             <Button onPress={openCreateModal}>
               <Icon.Plus size={18} />
               <Text.S>{t('notes.actions.create')}</Text.S>
@@ -214,7 +220,7 @@ export default function NotesPage() {
           </BaseLayoutHeaderActions>
           <ServerErrors errors={serverErrors} />
         </>
-      }
+      )}
     >
       {isNotesLoading || isGroupsLoading ? (
         <LoadingState>

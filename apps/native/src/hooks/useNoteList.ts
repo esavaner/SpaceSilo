@@ -28,7 +28,7 @@ const compareNotes = (left: NoteListItem, right: NoteListItem) => {
   return right.id.localeCompare(left.id);
 };
 
-export const useNoteList = () => {
+export const useNoteList = (enabled: boolean) => {
   const { filteredServers } = useServerContext();
 
   const {
@@ -37,6 +37,7 @@ export const useNoteList = () => {
     errors: noteErrors,
   } = useServerQueries({
     resource: 'notes',
+    enabled,
     servers: filteredServers,
     queryFn: (server) => server.client.notes.findAll(),
   });

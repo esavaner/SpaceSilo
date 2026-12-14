@@ -134,11 +134,12 @@ export default function FilesPage() {
 
   return (
     <BaseLayout
-      scrollable={false}
-      header={
+      refresh={{ page: 'files', path: currentPath }}
+      header={(refreshButton) => (
         <>
           {hasSelectedItems ? (
             <BaseLayoutHeaderActions>
+              {refreshButton}
               <Button variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('clearSelection')}>
                 <Icon.X size={18} aria-hidden />
               </Button>
@@ -190,6 +191,7 @@ export default function FilesPage() {
                 {({ close }) => <FileFilterOptions handleSort={handleSort} comparator={comparator} close={close} />}
               </PageOptionsDropdown>
               <BaseLayoutHeaderActions>
+                {refreshButton}
                 <FileAddDropdown currentPath={currentPath} disabled={servers.length === 0 || hasSelectedItems} />
               </BaseLayoutHeaderActions>
               <Controls>
@@ -204,7 +206,7 @@ export default function FilesPage() {
           )}
           <ServerErrors errors={serverErrors} />
         </>
-      }
+      )}
     >
       <FileList currentPath={currentPath} />
     </BaseLayout>

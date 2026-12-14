@@ -1,7 +1,7 @@
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
-import { Badge, Button, Icon, Select, Tabs, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Badge, Button, Select, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
-import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
+import { BaseLayout } from '@/components/base-layout';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
@@ -15,10 +15,9 @@ import { fileSize } from '@/utils/common';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
-import { Animated, Easing } from 'react-native';
 import styled from 'styled-components/native';
 import { tApiErr } from '@/i18n/translate';
 import * as yup from 'yup';
@@ -51,16 +50,6 @@ const scanPhaseKeys: Record<GalleryScanResponse['phase'], string> = {
   completed: 'phaseCompleted',
   failed: 'phaseFailed',
 };
-
-const serverPageQueryRoots = new Set([
-  'profile',
-  'server-state',
-  'server-gallery-scan-status',
-  'server-gallery-stats',
-  'server-settings',
-  'sessions',
-  'users',
-]);
 
 const ServerIcon = styled.View`
   margin-top: ${theme.spacing[100]};
@@ -140,7 +129,6 @@ const ScanFailureItem = styled.View`
 export default function ConnectionDetailsPage() {
   const { t } = useTranslation();
   const { openModal } = useModal();
-  const colors = useThemeColors();
   const validators = useValidators();
   const queryClient = useQueryClient();
   const isFocused = useIsFocused();
@@ -148,8 +136,6 @@ export default function ConnectionDetailsPage() {
   const { allServers, loginAndSaveServer } = useServerContext();
   const [selectedScanOption, setSelectedScanOption] = useState<GalleryScanOption>('index');
   const [activeTab, setActiveTab] = useState('overview');
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const refreshRotation = useRef(new Animated.Value(0)).current;
   const selectedScanRequest = scanRequestByOption[selectedScanOption];
 
   const server = allServers.find((item) => item.id === serverId);
@@ -164,26 +150,6 @@ export default function ConnectionDetailsPage() {
   const canManageServerSettings = canQuery && server?.client.account?.role === 'owner';
   const authErrorMessage = (error: unknown, fallback: string) =>
     error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
-
-  useEffect(() => {
-    if (!isRefreshing) {
-      refreshRotation.stopAnimation();
-      refreshRotation.setValue(0);
-      return;
-    }
-
-    const animation = Animated.loop(
-      Animated.timing(refreshRotation, {
-        toValue: 1,
-        duration: 800,
-        easing: Easing.linear,
-        useNativeDriver: true,
-      })
-    );
-    animation.start();
-
-    return () => animation.stop();
-  }, [isRefreshing, refreshRotation]);
 
   const {
     control,
@@ -202,13 +168,13 @@ export default function ConnectionDetailsPage() {
   } = useQuery({
     queryKey: ['server-gallery-stats', serverId],
     queryFn: () => server!.client.gallery.getStats(),
-    enabled: canQuery,
+    enabled: canQuery && isFocused,
   });
 
   const { data: serverState, isPending: isServerStatePending } = useQuery({
     queryKey: ['server-state', serverId],
     queryFn: () => server!.client.serverState.get(),
-    enabled: canManageServerSettings,
+    enabled: canManageServerSettings && isFocused,
   });
 
   const availabilityDisabled = serverState?.disabled ?? server?.client.serverDisabled ?? false;
@@ -318,7 +284,6 @@ export default function ConnectionDetailsPage() {
       }
     },
     onSuccess: () => {
-      setIsRefreshing(false);
       toast.success(t('connections.details.session.reconnected'));
     },
     onError: (error) => toast.error(authErrorMessage(error, 'connections.details.session.reconnectFailed')),
@@ -333,7 +298,6 @@ export default function ConnectionDetailsPage() {
         password: values.password,
       }),
     onSuccess: (_, values) => {
-      setIsRefreshing(false);
       reset({ email: values.email, password: '' });
       toast.success(t('connections.details.session.reconnected'));
     },
@@ -398,23 +362,6 @@ export default function ConnectionDetailsPage() {
         onConfirm={() => updateServerState(disabled)}
       />
     );
-  };
-
-  const refreshPage = async () => {
-    if (!canQuery || !server || isRefreshing) return;
-
-    setIsRefreshing(true);
-    try {
-      await queryClient.refetchQueries({
-        type: 'all',
-        predicate: (query) => {
-          const [root] = query.queryKey;
-          return typeof root === 'string' && serverPageQueryRoots.has(root) && query.queryKey.includes(server.id);
-        },
-      });
-    } finally {
-      setIsRefreshing(false);
-    }
   };
 
   if (!server) {
@@ -543,10 +490,6 @@ export default function ConnectionDetailsPage() {
     ...(canManageServerSettings ? [{ label: t('settingsLabel'), value: 'settings' }] : []),
   ];
   const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
-  const refreshRotationDegrees = refreshRotation.interpolate({
-    inputRange: [0, 1],
-    outputRange: ['0deg', '360deg'],
-  });
   const header = (
     <>
       <ServerIcon>{serverIcons[server.type]}</ServerIcon>
@@ -555,25 +498,6 @@ export default function ConnectionDetailsPage() {
         <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
         <Badge>{t(`connections.status.${connectionStatus}`)}</Badge>
       </ServerDetails>
-      {canQuery && (
-        <BaseLayoutHeaderActions>
-          <Button
-            variant="tertiary"
-            accessibilityLabel={t('connections.details.refresh')}
-            accessibilityState={{ busy: isRefreshing }}
-            disabled={isRefreshing}
-            onPress={() => void refreshPage()}
-          >
-            <Animated.View style={{ transform: [{ rotate: refreshRotationDegrees }] }}>
-              <Icon.RefreshCw
-                size={18}
-                color={isRefreshing ? colors.text.disabled : colors.primary.default}
-                aria-hidden
-              />
-            </Animated.View>
-          </Button>
-        </BaseLayoutHeaderActions>
-      )}
     </>
   );
 
@@ -582,7 +506,7 @@ export default function ConnectionDetailsPage() {
   }
 
   return (
-    <BaseLayout header={header}>
+    <BaseLayout header={header} refresh={{ page: 'server', serverId }}>
       <Tabs
         accessibilityLabel={t('connections.details.tabs.label')}
         items={tabItems}

@@ -181,6 +181,7 @@ export default function SingleGroupPage() {
   });
 
   const currentServer = getServerById(group?.serverId ?? serverId);
+  const refresh = { page: 'group', groupId, serverId: currentServer?.id ?? serverId } as const;
   const currentAccount = currentServer?.client.account;
   const currentUserId = currentAccount?.id;
   const isOwner = Boolean(group && currentUserId && group.ownerId === currentUserId);
@@ -216,7 +217,7 @@ export default function SingleGroupPage() {
 
   if (isLoading) {
     return (
-      <BaseLayout>
+      <BaseLayout refresh={refresh}>
         <Text color={theme.colors.text.secondary}>{t('groups.details.loading')}</Text>
       </BaseLayout>
     );
@@ -224,7 +225,7 @@ export default function SingleGroupPage() {
 
   if (!group) {
     return (
-      <BaseLayout>
+      <BaseLayout refresh={refresh}>
         <Stack>
           <Text.H2>{t('groupNotFound')}</Text.H2>
           <Button variant="secondary" onPress={() => router.replace('/groups')}>
@@ -238,6 +239,7 @@ export default function SingleGroupPage() {
 
   return (
     <BaseLayout
+      refresh={refresh}
       header={
         <Button variant="tertiary" onPress={() => router.replace('/groups')}>
           <Icon.ArrowLeft size={18} color={colors.primary.default} aria-hidden />
