@@ -717,8 +717,29 @@ async function normalizeDeviceMediaAsset(
   return normalized;
 }
 
-const isAndroidCameraAsset = (asset: LibraryAsset) =>
+const isAndroidCameraAsset = (asset: Pick<LibraryAsset, 'uri'>) =>
   /^file:\/\/\/(?:storage\/(?:emulated\/\d+|[^/]+)|sdcard)\/DCIM\/Camera\/[^/]+$/i.test(asset.uri);
+
+type CameraRollMember = Pick<DeviceMediaLibraryAsset, 'id' | 'uri' | 'albumId' | 'modificationTime' | 'size'>;
+
+export async function readCameraRollMembers(ids: string[]) {
+  const members = new Map<string, CameraRollMember & { sourceId: string }>();
+  if (!ids.length || !isSupportedDevicePlatform()) return members;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
+  const native = requireOptionalNativeModule<{
+    cameraRollMembers(ids: string[]): Promise<CameraRollMember[]>;
+  }>(Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
+  if (!native?.cameraRollMembers) return members;
+  for (let i = 0; i < ids.length; i += 100) {
+    for (const asset of await native.cameraRollMembers(ids.slice(i, i + 100))) {
+      if (Platform.OS === 'ios' || isAndroidCameraAsset(asset)) {
+        members.set(asset.id, { ...asset, sourceId: asset.albumId ?? `${Platform.OS}:library` });
+      }
+    }
+  }
+  return members;
+}
 
 type LibraryChanges = {
   token: string;
@@ -790,7 +811,17 @@ async function fetchDeviceMediaPage(
   }
 
   const fetchCameraBucket = async (album: string, after?: string) => {
-    const page = await getAssetsAsync({ ...query, album, after });
+    // DATE_TAKEN is null for imports without EXIF. Keep those pages ordered
+    // by the same fallback the grid uses, instead of MediaStore insertion order.
+    const page = await getAssetsAsync({
+      ...query,
+      album,
+      after,
+      sortBy: [
+        [SortBy.creationTime, false],
+        [SortBy.modificationTime, false],
+      ],
+    });
     return {
       ...page,
       assets: page.assets.filter(isAndroidCameraAsset),

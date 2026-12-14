@@ -10,7 +10,11 @@ import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
 import { syncCreationKey, syncUploadId } from '../src/lib/device-media-sync-policy';
-import { createGalleryVerification, restoreGalleryPairs } from '../src/lib/device-media-gallery';
+import {
+  createGalleryVerification,
+  findGalleryReservations,
+  restoreGalleryPairs,
+} from '../src/lib/device-media-gallery';
 import { getDeviceMediaGalleryBadgeStatus } from '../src/utils/device-media-status';
 import { mergeGalleryFeedSources, mergeGalleryPairs } from '../src/utils/gallery-feed-merge';
 import * as refresh from '../src/lib/device-media-refresh';
@@ -78,6 +82,7 @@ const require = createRequire(import.meta.url);
 const nativeHash = vi.fn();
 const cancel = vi.fn();
 const contentSize = vi.fn();
+const cameraRollMembers = vi.fn();
 const directory = mkdtempSync(join(tmpdir(), 'spacesilo-ledger-'));
 const path = join(directory, 'ledger.db');
 const db = new DatabaseSync(path);
@@ -119,6 +124,7 @@ beforeEach(async () => {
     loaded: true,
     exports: {
       requireOptionalNativeModule: () => ({
+        cameraRollMembers,
         claim: async () => true,
         release: async () => {},
         addListener: () => ({ remove: vi.fn() }),
@@ -141,6 +147,7 @@ beforeEach(async () => {
   });
   cancel.mockReset().mockResolvedValue(undefined);
   contentSize.mockReset().mockImplementation(async (uri) => bytesByUri.get(uri)?.length ?? null);
+  cameraRollMembers.mockReset().mockResolvedValue([]);
   platform.OS = 'android';
   platform.isTV = false;
   readBytes.mockClear();
@@ -386,14 +393,167 @@ async function mountDeviceGallery(page) {
     vi.unstubAllGlobals();
     vi.resetModules();
   });
-  const { useDeviceMediaGallery } = await import('../src/hooks/useDeviceMediaGallery');
+  const { useDeviceMediaGallery, useGalleryPairReservations } = await import('../src/hooks/useDeviceMediaGallery');
   const check = vi.fn(async ({ assets }) => response(assets));
   const server = {
     id: 'server',
     client: { account: { id: 'account' }, status: 'logged_in', gallery: { checkDeviceMedia: check } },
   };
-  return { root, useDeviceMediaGallery, server, check };
+  return { root, useDeviceMediaGallery, useGalleryPairReservations, server, check };
 }
+
+it('leaves deleted, inaccessible, changed and out-of-scope originals visible on the server', async () => {
+  const items = galleryFixture(8);
+  const ids = items.map((item, index) => 'm' + index);
+  await cacheVerifiedDeviceMediaItems(items.map((item, i) => ({ ...target, item, mediaId: ids[i] })));
+  const member = (id, fields = {}) => ({
+    id,
+    uri: 'file:///sdcard/DCIM/Camera/' + id + '.jpg',
+    size: 3,
+    modificationTime: 42,
+    ...fields,
+  });
+  cameraRollMembers.mockResolvedValue([
+    member('0'),
+    member('2', { uri: 'file:///sdcard/Download/2.jpg' }),
+    member('3', { modificationTime: 43 }),
+    member('4', { size: 4 }),
+    member('5', { albumId: 'other' }),
+  ]);
+  const find = (context = {}) => findGalleryReservations({ ...target, ...context }, ids.slice(0, 7), new Set(['6']));
+  for (const key of ['installationId', 'serverId', 'accountId']) expect((await find({ [key]: 'other' })).size).toBe(0);
+  expect(cameraRollMembers).not.toHaveBeenCalled();
+  expect([...(await find()).keys()]).toEqual(['m0']);
+  expect(cameraRollMembers.mock.calls[0][0].sort()).toEqual(['0', '1', '2', '3', '4', '5']);
+  await invalidateDeviceMediaMatches(target.serverId, target.accountId, ['m0']);
+  expect((await find()).size).toBe(0);
+  await vi.advanceTimersByTimeAsync(DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
+  cameraRollMembers.mockClear();
+  expect((await find()).size).toBe(0);
+  expect(cameraRollMembers).not.toHaveBeenCalled();
+  expect(nativeHash).not.toHaveBeenCalled();
+});
+
+it('drops late Gallery reservations after a permission change, invalidation or account switch', async () => {
+  const [first, later] = galleryFixture(2);
+  const member = { id: '1', uri: 'file:///sdcard/DCIM/Camera/1.jpg', size: 3, modificationTime: 42 };
+  await cacheVerifiedDeviceMediaItems([{ ...target, item: later, mediaId: 'copy' }]);
+  const { root, useGalleryPairReservations, server } = await mountDeviceGallery();
+  const photos = [{ id: 'copy', type: 'photo', serverId: target.serverId }];
+  const device = { items: [first], hasMore: true, permission: { granted: true }, statuses: {}, mediaIds: {} };
+  const delayed = Promise.withResolvers();
+  cameraRollMembers.mockReturnValueOnce(delayed.promise).mockResolvedValue([member]);
+  let state;
+  function Read() {
+    state = useGalleryPairReservations(device, server, photos);
+    return null;
+  }
+  const render = () => act(async () => root.render(createElement(Read)));
+  await render();
+  expect(state.pending).toBe(true);
+  server.client.account = { id: 'other' };
+  await render();
+  await act(async () => delayed.resolve([member]));
+  expect(state.reserved.size).toBe(0);
+  server.client.account = { id: target.accountId };
+  await render();
+  expect(state.reserved.has('copy')).toBe(true);
+  device.items = [];
+  device.permission.granted = false;
+  await render();
+  expect(state.reserved.size).toBe(0);
+  device.items = [{ ...first }];
+  device.permission.granted = true;
+  await render();
+  expect(state.reserved.has('copy')).toBe(true);
+  const changed = await invalidateDeviceMediaMatches(target.serverId, target.accountId, ['copy']);
+  await act(async () => refresh.publishDeviceMediaStatuses(target, changed));
+  expect(state.reserved.size).toBe(0);
+});
+
+it('keeps the same verified prefix across independently delayed server and Camera Roll pages', async () => {
+  const originals = galleryFixture(127);
+  const member = (id) => ({
+    id,
+    uri: 'file:///storage/emulated/0/DCIM/Camera/' + id + '.jpg',
+    size: 3,
+    modificationTime: 42,
+  });
+  const cloud = originals.map(({ platformAssetId }, i) => ({
+    id: 'm' + platformAssetId,
+    type: 'photo',
+    serverId: target.serverId,
+    createdAt: new Date(500 - i),
+  }));
+  await cacheVerifiedDeviceMediaItems(originals.map((item, i) => ({ ...target, item, mediaId: cloud[i].id })));
+  const delayed = Promise.withResolvers();
+  cameraRollMembers.mockImplementation(async (ids) => ids.map(member)).mockReturnValueOnce(delayed.promise);
+  const page = vi.fn(async ({ cursor, limit }) => {
+    const start = Number(cursor ?? 0);
+    return {
+      permission: { granted: true },
+      items: originals.slice(start, start + limit),
+      nextCursor: start + limit < originals.length ? String(start + limit) : null,
+    };
+  });
+  const { root, useDeviceMediaGallery, useGalleryPairReservations, server, check } = await mountDeviceGallery(page);
+  const frames = [];
+  let state;
+  function Read({ count }) {
+    state = useDeviceMediaGallery({ enabled: true, server });
+    const photos = cloud.slice(0, count);
+    const { reserved, pairedServerCount } = useGalleryPairReservations(state, server, photos);
+    const { items } = mergeGalleryFeedSources(
+      [
+        { id: 'server', items: photos, hasMore: count < cloud.length, pending: false },
+        {
+          id: 'device',
+          items: state.items.map(({ id }, i) => ({
+            type: 'device-photo',
+            serverId: 'device',
+            id,
+            createdAt: new Date(200 - i),
+          })),
+          hasMore: state.hasMore,
+          pending: state.loading,
+        },
+      ],
+      pairedServerCount
+    );
+    frames.push(
+      mergeGalleryPairs(
+        items,
+        server.id,
+        state.statuses,
+        state.mediaIds,
+        (remote, local) => ({ ...remote, deviceId: local.id, createdAt: local.createdAt }),
+        reserved
+      ).map((tile) => [tile.deviceId ?? tile.id, +tile.createdAt])
+    );
+    return null;
+  }
+  const show = (count) => act(async () => root.render(createElement(Read, { count })));
+  await show(60);
+  expect(cameraRollMembers.mock.calls[0][0]).toHaveLength(20);
+  await act(async () => delayed.resolve(cameraRollMembers.mock.calls[0][0].map(member)));
+  await show(120);
+  await act(async () => state.loadMore());
+  await show(127);
+  await act(async () => state.loadMore());
+  await act(async () => state.loadMore());
+  const expected = originals.map(({ id }, i) => [id, 200 - i]);
+  let published = 0;
+  for (const frame of frames) {
+    expect(frame).toEqual(expected.slice(0, frame.length));
+    expect(frame.length).toBeGreaterThanOrEqual(published);
+    published = frame.length;
+  }
+  expect(frames.at(-1)).toEqual(expected);
+  expect(page).toHaveBeenCalledTimes(4);
+  expect(cameraRollMembers.mock.calls.map(([ids]) => ids.length)).toEqual([20, 60, 7]);
+  expect(check).not.toHaveBeenCalled();
+  expect(nativeHash).not.toHaveBeenCalled();
+});
 
 it('keeps limited rows usable, retries the failed cursor and isolates overlapping loads across accounts', async () => {
   const [first, second, third] = galleryFixture(3);
@@ -552,6 +712,38 @@ it('publishes the first warm frame with one tile across relaunch, staggered page
   await render('other');
   expect(getDeviceMediaGalleryBadgeStatus(state.statuses[first.id])).toBeUndefined();
   expect(state.mediaIds[first.id]).toBeUndefined();
+});
+
+it('keeps a verified pair visible through manual refresh and releases it on a changed answer', async () => {
+  const [item] = galleryFixture(1);
+  await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'media' }]);
+  const { root, useDeviceMediaGallery, server, check } = await mountDeviceGallery(async () => ({
+    permission: { granted: true },
+    items: [item],
+    nextCursor: null,
+  }));
+  let state;
+  const frames = [];
+  function Read() {
+    state = useDeviceMediaGallery({ enabled: true, server });
+    if (state.items.length) frames.push(state.mediaIds[item.id]);
+    return null;
+  }
+  await act(async () => root.render(createElement(Read)));
+  await act(async () => state.onVisibleDeviceIds([item.id]));
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(check).not.toHaveBeenCalled();
+  await act(async () => state.refresh());
+  expect(state.mediaIds[item.id]).toBe('media');
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(check).toHaveBeenCalledOnce();
+  expect(frames.every((mediaId) => mediaId === 'media')).toBe(true);
+
+  check.mockImplementationOnce(async ({ assets }) => response(assets, 'local-only'));
+  await act(async () => state.refresh());
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(state.statuses[item.id]).toBe('local-only');
+  expect(state.mediaIds[item.id]).toBeUndefined();
 });
 
 it('keeps fresh lightweight badges during repeated reverse scroll and checks changed companions', async () => {

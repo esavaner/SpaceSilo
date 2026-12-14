@@ -5,6 +5,29 @@ import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 import androidx.annotation.RequiresApi
 
+// Probe just the IDs on a Gallery page. MediaStore applies the current photo
+// grant, including a limited selection. Do not fetch EXIF or open originals.
+internal fun cameraRollMembers(context: Context, ids: List<String>): List<Map<String, Any>> {
+  require(ids.size in 1..100)
+  val columns = arrayOf("_id", "_data", "bucket_id", "date_modified", "_size")
+  val selection = "media_type IN (1, 3, 0) AND _id IN (${ids.joinToString(",") { "?" }})"
+  val assets = mutableListOf<Map<String, Any>>()
+  context.contentResolver.query(
+    MediaStore.Files.getContentUri("external"), columns, selection, ids.toTypedArray(), null
+  )?.use {
+    while (it.moveToNext()) {
+      assets.add(mapOf(
+        "id" to it.getString(0),
+        "uri" to "file://${it.getString(1)}",
+        "albumId" to it.getString(2),
+        "modificationTime" to it.getLong(3) * 1000.0,
+        "size" to it.getLong(4).toDouble()
+      ))
+    }
+  }
+  return assets
+}
+
 // A generation belongs to exactly one volume and MediaStore database version.
 // The Expo fallback enumerates all mounted volumes.
 @RequiresApi(30)

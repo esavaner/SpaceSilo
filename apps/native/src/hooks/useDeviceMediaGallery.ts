@@ -4,7 +4,13 @@ import { AppState, Platform } from 'react-native';
 import type { DeviceMediaStatus, DeviceMediaResolvedStatus } from '@repo/shared/common';
 import { ClientStatus } from '@/api/_client';
 import { subscribeDeviceMediaStatuses } from '@/lib/device-media-refresh';
-import { createGalleryVerification, restoreGalleryPairs, type GalleryEvidence } from '@/lib/device-media-gallery';
+import {
+  createGalleryVerification,
+  findGalleryReservations,
+  restoreGalleryPairs,
+  type GalleryEvidence,
+  type GalleryReservation,
+} from '@/lib/device-media-gallery';
 import {
   appendDeviceMediaItems,
   listDeviceMediaPage,
@@ -46,6 +52,105 @@ export type DeviceMediaGalleryState = {
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
 };
+
+// Keep answers for the current feed only. A replacement first page (including
+// a permission change) starts a new lookup, while appending a page keeps them.
+export function useGalleryPairReservations(
+  device: DeviceMediaGalleryState,
+  server: ServerConnectionWithClient | undefined,
+  photos: { id: string; type: string; serverId: string }[]
+) {
+  const { items, mediaIds, statuses } = device;
+  const serverId = server?.id ?? '';
+  const accountId = server?.client.account?.id ?? '';
+  const first = items[0];
+  const [cache, setCache] = useState<{
+    serverId: string;
+    accountId: string;
+    first: DeviceMediaItem;
+    entries: Map<string, GalleryReservation | null>;
+  }>();
+  const entries =
+    cache?.serverId === serverId && cache.accountId === accountId && cache.first === first ? cache.entries : undefined;
+  const canLookUp = Boolean(
+    first &&
+    photos.length &&
+    device.permission?.granted &&
+    device.hasMore &&
+    !device.offline &&
+    server?.client.status === ClientStatus.LOGGED_IN &&
+    accountId
+  );
+  const verified = new Set<string>();
+  for (const [id, mediaId] of Object.entries(mediaIds)) {
+    if (mediaId && statuses[id] === 'on-server') verified.add(mediaId);
+  }
+  const reserved = new Set<string>();
+  const pending: string[] = [];
+  const loaded = canLookUp ? new Set(items.map((item) => item.platformAssetId)) : undefined;
+  const now = Date.now();
+  for (const { id, type, serverId: source } of photos) {
+    if (type !== 'photo' || source !== serverId) continue;
+    if (verified.has(id)) {
+      reserved.add(id);
+      continue;
+    }
+    if (!loaded) continue;
+    const match = entries?.get(id);
+    if (match === undefined) {
+      pending.push(id);
+    } else if (
+      match &&
+      !loaded.has(match.assetId) &&
+      match.lastVerifiedAt <= now &&
+      now - match.lastVerifiedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS
+    ) {
+      reserved.add(id);
+    }
+  }
+  // Hold unseen server IDs for one local lookup without letting them advance
+  // the date boundary until we know they have a Camera Roll counterpart.
+  const pairedServerCount = reserved.size;
+  for (const id of pending) reserved.add(id);
+  const pendingKey = pending.length ? JSON.stringify(pending) : '';
+  useEffect(() => {
+    if (!canLookUp) return;
+    let active = true;
+    const changed = new Set<string>();
+    const unsubscribe = subscribeDeviceMediaStatuses({ serverId, accountId }, (ids) => {
+      if (pendingKey) for (const id of ids) changed.add(id);
+      const invalidated = new Set(ids);
+      setCache((current) => {
+        if (!current || current.serverId !== serverId || current.accountId !== accountId) return current;
+        const expired = [...current.entries].filter(([, match]) => match && invalidated.has(match.assetId));
+        if (!expired.length) return current;
+        const next = new Map(current.entries);
+        for (const [id] of expired) next.delete(id);
+        return { ...current, entries: next };
+      });
+    });
+    if (!pendingKey) return unsubscribe;
+    const ids: string[] = JSON.parse(pendingKey);
+    const loaded = new Set(items.map((item) => item.platformAssetId));
+    void getDeviceMediaInstallationId()
+      .then((installationId) => findGalleryReservations({ serverId, accountId, installationId }, ids, loaded))
+      .catch(() => undefined)
+      .then((matches) => {
+        if (!active) return;
+        const next = new Map(entries);
+        for (const id of ids) {
+          const match = matches?.get(id);
+          if (!match || !changed.has(match.assetId)) next.set(id, match ?? null);
+        }
+        setCache({ serverId, accountId, first, entries: next });
+      });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [accountId, canLookUp, entries, first, items, pendingKey, serverId]);
+  return { reserved, pairedServerCount, pending: pending.length > 0 };
+}
 
 export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
   const capability = resolveDeviceMediaCapability(Platform.OS, Constants.appOwnership, Platform.isTV);
@@ -383,7 +488,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     const ids = new Set(visibleIds);
     verifier.current?.update(
       items.filter((item) => ids.has(item.id)),
-      ids
+      'refresh'
     );
   }, [interrupted, items, loadPage, permission?.granted, visibleIds]);
   const loadMore = useCallback(() => loadPage(false), [loadPage]);

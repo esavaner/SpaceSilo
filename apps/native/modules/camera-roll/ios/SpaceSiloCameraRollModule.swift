@@ -5,6 +5,13 @@ public class SpaceSiloCameraRollModule: Module {
   public func definition() -> ModuleDefinition {
     Name("SpaceSiloCameraRoll")
 
+    AsyncFunction("cameraRollMembers") { (ids: [String]) -> [[String: Any]] in
+      let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+      guard access == .authorized || access == .limited, ids.count <= 100,
+            let collection = sourceCollection(nil) else { return [] }
+      return libraryEntries(ids, in: collection, albumId: nil)
+    }
+
     AsyncFunction("libraryChanges") { (previous: String?, albumId: String?) -> [String: Any]? in
       guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
             let collection = sourceCollection(albumId) else { return nil }
@@ -39,17 +46,7 @@ public class SpaceSiloCameraRollModule: Module {
         return result
       }
 
-      var entries: [[String: Any]] = []
-      if !ids.isEmpty {
-        let options = PHFetchOptions()
-        options.includeAssetSourceTypes = .typeUserLibrary
-        options.predicate = NSPredicate(format: "localIdentifier IN %@", Array(ids))
-        let assets = PHAsset.fetchAssets(in: collection, options: options)
-        assets.enumerateObjects { asset, _, _ in
-          if let entry = libraryEntry(asset, albumId) { entries.append(entry) }
-        }
-      }
-      result["assets"] = entries
+      result["assets"] = libraryEntries(Array(ids), in: collection, albumId: albumId)
       result["changedIds"] = Array(ids)
       return result
     }
@@ -100,6 +97,19 @@ private func sourceCollection(_ albumId: String?) -> PHAssetCollection? {
     ).firstObject
   }
   return collection
+}
+
+private func libraryEntries(_ ids: [String], in collection: PHAssetCollection, albumId: String?) -> [[String: Any]] {
+  guard !ids.isEmpty else { return [] }
+  let options = PHFetchOptions()
+  options.includeAssetSourceTypes = .typeUserLibrary
+  options.predicate = NSPredicate(format: "localIdentifier IN %@", ids)
+  let assets = PHAsset.fetchAssets(in: collection, options: options)
+  var entries: [[String: Any]] = []
+  assets.enumerateObjects { asset, _, _ in
+    if let entry = libraryEntry(asset, albumId) { entries.append(entry) }
+  }
+  return entries
 }
 
 private func libraryEntry(_ asset: PHAsset, _ albumId: String?) -> [String: Any]? {

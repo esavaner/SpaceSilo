@@ -4,6 +4,7 @@ import {
   appendDeviceMediaItems,
   deviceMediaHistory,
   listDeviceMediaPage,
+  readCameraRollMembers,
   readDeviceMediaPermission,
   requestDeviceMediaPermission,
   resolveDeviceMediaItemDetails,
@@ -269,7 +270,16 @@ describe('device media library access', () => {
     expect(page.hasMore).toBe(true);
     const next = await listDeviceMediaPage({ scope: 'camera-roll', cursor: page.nextCursor });
     expect(next.items.map((item) => item.platformAssetId)).toEqual(['older']);
-    expect(getAssetsAsync).toHaveBeenLastCalledWith(expect.objectContaining({ album: 'camera', after: 'next' }));
+    expect(getAssetsAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        album: 'camera',
+        after: 'next',
+        sortBy: [
+          ['creationTime', false],
+          ['modificationTime', false],
+        ],
+      })
+    );
     expect(getAlbumAsync).toHaveBeenCalledTimes(1);
     expect(getAlbumsAsync).toHaveBeenCalledTimes(1);
   });
@@ -300,6 +310,22 @@ describe('device media library access', () => {
 
     await listDeviceMediaPage({ scope: { albumId: 'favorites' }, cursor: 'album-cursor', limit: 25 });
     expect(getAssets).toHaveBeenLastCalledWith(25, 'album-cursor', 'favorites');
+  });
+
+  it('probes only the requested PhotoKit members in bounded batches without resolving files', async () => {
+    mockedPlatform.OS = 'ios';
+    const cameraRollMembers = vi.fn(async (ids) =>
+      ids.filter((id) => id !== 'hidden').map((id) => ({ id, uri: 'ph://' + id }))
+    );
+    const requireOptionalNativeModule = vi.fn(() => ({ cameraRollMembers }));
+    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule }));
+    const members = await readCameraRollMembers([...Array.from({ length: 100 }, (_, i) => String(i)), 'hidden']);
+    expect(requireOptionalNativeModule).toHaveBeenCalledWith('SpaceSiloCameraRoll');
+    expect(cameraRollMembers.mock.calls.map(([ids]) => ids.length)).toEqual([100, 1]);
+    expect(members.get('0').sourceId).toBe('ios:library');
+    expect(members.has('hidden')).toBe(false);
+    expect(getAssetInfoAsync).not.toHaveBeenCalled();
+    expect(getAssetsAsync).not.toHaveBeenCalled();
   });
 
   it('does not request per-asset metadata on Android', async () => {

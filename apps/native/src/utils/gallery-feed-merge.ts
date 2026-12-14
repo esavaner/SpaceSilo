@@ -16,6 +16,17 @@ export type GalleryFeedSource<T extends DatedGalleryItem> = {
 
 export const compareGalleryItems = compareNewest;
 
+// Server cursors use descending IDs to break ties. Camera Roll cursors do
+// not. A stable sort preserves their provider order for equal timestamps.
+const compareMixedItems = <T extends DatedGalleryItem & { serverId: string }>(a: T, b: T) => {
+  const localA = a.serverId === 'device';
+  const localB = b.serverId === 'device';
+  if (!localA && !localB) return compareGalleryItems(a, b);
+  return (
+    +new Date(b.capturedAt ?? b.createdAt) - +new Date(a.capturedAt ?? a.createdAt) || Number(localA) - Number(localB)
+  );
+};
+
 const sameFields = (a: Record<string, unknown>, b: Record<string, unknown>) => {
   const keys = Object.keys(a);
   return (
@@ -115,7 +126,8 @@ export function indexGalleryPhotos(photos: { id: string; serverId: string; devic
 }
 
 export const mergeGalleryFeedSources = <T extends DatedGalleryItem & { serverId: string }>(
-  sources: Array<GalleryFeedSource<T>>
+  sources: Array<GalleryFeedSource<T>>,
+  pairedServerCount = 0
 ) => {
   const pending = sources.some((source) => source.pending);
   if (pending) {
@@ -127,30 +139,37 @@ export const mergeGalleryFeedSources = <T extends DatedGalleryItem & { serverId:
   if (emptyBlocker) {
     return { hasMore: true, items: [] as T[], nextSourceId: emptyBlocker.id };
   }
-  const boundaries = blockers
-    .map((source) => source.items[source.items.length - 1])
-    .filter((item): item is T => Boolean(item))
-    .sort(compareGalleryItems);
-  const watermark = boundaries[0];
+  // An entire upload can have today's server date and older local dates.
+  // Let each displaced server slot admit one Camera Roll slot. Otherwise a
+  // warm library can exhaust the page budget before displaying a single row.
+  const device = sources.find((source) => source.id === 'device');
+  const boundaries = blockers.map((source) => {
+    let item = source.items[source.items.length - 1];
+    if (source.id === 'server' && pairedServerCount && device?.items.length) {
+      const local = device.items[Math.min(device.items.length, pairedServerCount) - 1];
+      if (compareMixedItems(local, item) > 0) item = local;
+    }
+    return { item, id: source.id };
+  });
+  const boundary = boundaries.sort(
+    (a, b) => compareMixedItems(a.item, b.item) || Number(b.id === 'device') - Number(a.id === 'device')
+  )[0];
+  const watermark = boundary?.item;
   const seen = new Set<string>();
   const items = sources
     .flatMap((source) => source.items)
-    .sort(compareGalleryItems)
-    .filter((item) => !watermark || compareGalleryItems(item, watermark) <= 0)
+    .sort(compareMixedItems)
+    .filter((item) => !watermark || compareMixedItems(item, watermark) <= 0)
     .filter((item) => {
       const key = `${item.serverId}:${item.id}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-  const nextSourceId = watermark
-    ? blockers.find((source) => source.items[source.items.length - 1] === watermark)?.id
-    : undefined;
-
   return {
     hasMore: sources.some((source) => source.hasMore),
     items,
-    nextSourceId,
+    nextSourceId: boundary?.id,
   };
 };
 
@@ -177,17 +196,18 @@ export const matchDeviceMediaToServerGallery = <T extends { id: string; serverId
   return { deviceByServerKey, duplicateDeviceIds };
 };
 
-// Keep the device slot, date and thumbnail when the server sorts its copy elsewhere.
-// Only collapse rows inside the current pagination watermark.
+// The server copy can cross the date boundary long before its device slot.
+// Only reserve space for matches in the current Camera Roll scope.
 export function mergeGalleryPairs<T extends DatedGalleryItem & { serverId: string; type: string }>(
   items: T[],
   serverId: string,
   statuses: Record<string, string>,
   mediaIds: Record<string, string | undefined>,
-  merge: (server: T, device: T) => T
+  merge: (server: T, device: T) => T,
+  deferred?: ReadonlySet<string>
 ) {
   const devices = items.filter((item) => item.type === 'device-photo');
-  if (!devices.length) return items;
+  if (!devices.length && !deferred?.size) return items;
   const photos = items.filter((item) => item.type === 'photo');
   const { deviceByServerKey, duplicateDeviceIds } = matchDeviceMediaToServerGallery(
     photos,
@@ -202,7 +222,11 @@ export function mergeGalleryPairs<T extends DatedGalleryItem & { serverId: strin
     if (id) byDevice.set(id, photo);
   }
   return items.flatMap((item) => {
-    if (item.type === 'photo' && deviceByServerKey.has(`${item.serverId}:${item.id}`)) return [];
+    if (
+      item.type === 'photo' &&
+      (deviceByServerKey.has(`${item.serverId}:${item.id}`) || (item.serverId === serverId && deferred?.has(item.id)))
+    )
+      return [];
     if (item.type !== 'device-photo' || !duplicateDeviceIds.has(item.id)) return [item];
     const server = byDevice.get(item.id);
     return server ? [merge(server, item)] : [];

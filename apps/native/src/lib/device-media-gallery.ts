@@ -1,11 +1,13 @@
 import type { DeviceMediaResolvedStatus, DeviceMediaStatus } from '@repo/shared/common';
 import {
+  buildDeviceMediaHashCacheKey,
   hashDeviceMediaItem,
+  readCameraRollMembers,
   resolveDeviceMediaItemVersionDetails,
   type DeviceMediaItem,
   type DeviceMediaItemHashResult,
 } from './device-media-library';
-import { readDeviceMediaStatuses, type DeviceMediaStatusRow } from './device-media-store';
+import { readDeviceMediaStatuses, readGalleryCandidates, type DeviceMediaStatusRow } from './device-media-store';
 import { matchesObservation, verifyDeviceMedia, type VerificationTarget } from './device-media-verification';
 import {
   DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS,
@@ -36,6 +38,33 @@ const isPairCandidate = (row: DeviceMediaStatusRow, item: DeviceMediaItem, insta
   Boolean(row.mediaId) &&
   row.modificationTime === item.modificationTime &&
   row.observation === deviceMediaObservation(installationId, item);
+
+export type GalleryReservation = { assetId: string; lastVerifiedAt: number };
+
+// A reservation postpones the server tile until the real page can check all
+// components. It never creates a local item or supplies a verification result.
+export async function findGalleryReservations(
+  target: Pick<VerificationTarget, 'serverId' | 'accountId' | 'installationId'>,
+  mediaIds: string[],
+  loaded: ReadonlySet<string>
+) {
+  const { serverId, accountId, installationId } = target;
+  const rows = await readGalleryCandidates(serverId, accountId, installationId, mediaIds);
+  const candidates = rows.filter((row) => !loaded.has(row.assetId) && isFreshDeviceMediaStatus(row));
+  const members = await readCameraRollMembers(candidates.map((row) => row.assetId));
+  const reservations = new Map<string, GalleryReservation>();
+  for (const { assetId, sourceId, modificationTime, version, mediaId, lastVerifiedAt } of candidates) {
+    const member = members.get(assetId);
+    if (!member || member.modificationTime !== modificationTime || member.sourceId !== sourceId) continue;
+    if (member.size != null) {
+      const key = buildDeviceMediaHashCacheKey({ platformAssetId: assetId, modificationTime, size: member.size });
+      const saved: string[] | { keys: string[] } = JSON.parse(version);
+      if (!(Array.isArray(saved) ? saved : saved.keys).includes(key)) continue;
+    }
+    reservations.set(mediaId, { assetId, lastVerifiedAt });
+  }
+  return reservations;
+}
 
 // Restore only confirmed pairs from the incoming Camera Roll page. A missing size
 // or unresolved companion needs local metadata, never a hash or HTTP request here.
@@ -225,7 +254,7 @@ export function createGalleryVerification(
     else flushTimer ??= setTimeout(() => void flush(), 24);
   }
 
-  async function hydrate(added: Job[]) {
+  async function hydrate(added: Job[], refreshing = false) {
     const stored = await readDeviceMediaStatuses(
       target.serverId,
       target.accountId,
@@ -263,8 +292,12 @@ export function createGalleryVerification(
               last.row.version === row.version &&
               last.row.mediaId === row.mediaId &&
               last.row.status === row.status
-            : isPairCandidate(row, item, target.installationId) && !completeVersion(item));
-        if (job.force || !row || !isFreshDeviceMediaStatus(row) || !keep) {
+            : isPairCandidate(row, item, target.installationId) &&
+              (!completeVersion(item) || matchesObservation(row, item, target.installationId)));
+        // Splitting a fresh pair during pull-to-refresh can push the device
+        // tile offscreen and cancel the very check that would restore it.
+        const refreshPair = refreshing && row?.status === 'on-server' && row.mediaId;
+        if ((job.force && !refreshPair) || !row || !isFreshDeviceMediaStatus(row) || !keep) {
           recent.delete(item.id);
           // A previous result is only a fallback if this check fails.
           updates[item.id] = { status: 'checking', previous: row?.status };
@@ -282,10 +315,11 @@ export function createGalleryVerification(
     }, 32);
   }
 
-  function update(items: DeviceMediaItem[], force = new Set<string>()) {
+  function update(items: DeviceMediaItem[], force: ReadonlySet<string> | 'refresh' = new Set<string>()) {
     const visible = new Set(items);
+    const forced = (id: string) => force === 'refresh' || force.has(id);
     for (const [id, job] of jobs) {
-      if (!visible.has(job.item) || force.has(id) || (job.done && job.row && !isFreshDeviceMediaStatus(job.row)))
+      if (!visible.has(job.item) || forced(id) || (job.done && job.row && !isFreshDeviceMediaStatus(job.row)))
         jobs.delete(id);
     }
     if (checking && !checking.some(active)) checking = undefined;
@@ -294,7 +328,7 @@ export function createGalleryVerification(
     const added: Job[] = [];
     for (const item of items) {
       if (jobs.has(item.id)) continue;
-      const job = { item, force: force.has(item.id), done: false };
+      const job = { item, force: forced(item.id), done: false };
       jobs.set(item.id, job);
       added.push(job);
     }
@@ -304,7 +338,7 @@ export function createGalleryVerification(
     }
     pump();
     if (added.length)
-      void hydrate(added).catch(() => {
+      void hydrate(added, force === 'refresh').catch(() => {
         const failed = added.filter(active);
         for (const job of failed) job.done = true;
         if (failed.length) {

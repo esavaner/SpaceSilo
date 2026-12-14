@@ -98,7 +98,10 @@ async function setupGallery() {
     GALLERY_PAGE_SIZE: 60,
     useGalleryFeed: () => ({ feedKey: server.client.account.id, items: [photo], errors: [] }),
   }));
-  vi.doMock('@/hooks/useDeviceMediaGallery', () => ({ useDeviceMediaGallery: () => device }));
+  vi.doMock('@/hooks/useDeviceMediaGallery', () => ({
+    useDeviceMediaGallery: () => device,
+    useGalleryPairReservations: () => ({ pending: false }),
+  }));
   vi.doMock('@/hooks/useGroupList', () => ({
     useGroupList: () => ({ groups: [], groupErrors: [], includedGroups: [] }),
     getGroupKey: vi.fn(),

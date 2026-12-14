@@ -36,7 +36,10 @@ export async function reconcileUnconfirmedUploads(
 export const deviceMediaObservation = (installationId: string, item: DeviceMediaItem) =>
   JSON.stringify([installationId, getDeviceMediaSourceId(item), item.platformAssetId]);
 
-export const isFreshDeviceMediaStatus = (row: DeviceMediaStatusRow, now = Date.now()) =>
+export const isFreshDeviceMediaStatus = (
+  row: Pick<DeviceMediaStatusRow, 'status' | 'lastVerifiedAt'>,
+  now = Date.now()
+) =>
   row.status !== 'unknown' &&
   row.lastVerifiedAt <= now &&
   now - row.lastVerifiedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS;

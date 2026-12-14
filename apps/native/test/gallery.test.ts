@@ -200,6 +200,35 @@ describe('mixed gallery feed merge', () => {
     expect(result.items.map((entry) => entry.id)).toEqual(['server-new', 'device-new', 'device-old']);
   });
 
+  it('never publishes the upload-day copy before the verified Camera Roll slot becomes eligible', () => {
+    const remote = (id: string, date: number, server?: string) => ({ ...item(id, date, server), type: 'photo' });
+    const local = (id: string, date: number) => ({ ...item(id, date, 'device'), type: 'device-photo' });
+    const cloud = [remote('only', 600), remote('a', 500), remote('b', 450), remote('a', 400, 'other')];
+    const roll = [local('first', 300), local('second', 200)];
+    const frames = [
+      [3, 1],
+      [4, 1],
+      [4, 2],
+    ].map(([serverCount, deviceCount]) => {
+      const { items } = mergeGalleryFeedSources([
+        { id: 'server', items: cloud.slice(0, serverCount), hasMore: serverCount < cloud.length, pending: false },
+        { id: 'device', items: roll.slice(0, deviceCount), hasMore: deviceCount < roll.length, pending: false },
+      ]);
+      return mergeGalleryPairs(
+        items,
+        'server',
+        { first: 'on-server', second: 'on-server' },
+        deviceCount === 1 ? { first: 'a' } : { first: 'a', second: 'b' },
+        (photo, device) => ({ ...photo, capturedAt: device.capturedAt }),
+        new Set(['a', 'b'])
+      ).map(({ serverId, id, capturedAt }) => [serverId, id, +capturedAt]);
+    });
+    const only = ['server', 'only', 600];
+    const other = ['other', 'a', 400];
+    const first = ['server', 'a', 300];
+    expect(frames).toEqual([[only], [only, other, first], [only, other, first, ['server', 'b', 200]]]);
+  });
+
   it('waits for both initial pages before inserting a source into an existing grid', () => {
     expect(
       mergeGalleryFeedSources([
@@ -209,6 +238,57 @@ describe('mixed gallery feed merge', () => {
     ).toEqual([]);
   });
 
+  it('fills each 60-photo window without scanning ahead through thousands of displaced copies', () => {
+    const count = 2500;
+    const photos = Array.from({ length: count }, (_, i) => ({
+      ...item('server-' + (count - i), 10000 - i),
+      type: 'photo',
+    }));
+    const devices = Array.from({ length: count }, (_, i) => ({
+      ...item('device-' + (i + 1), count - i, 'device'),
+      type: 'device-photo',
+    }));
+    const mediaIds = Object.fromEntries(devices.map(({ id }, i) => [id, 'server-' + (i + 1)]));
+    const statuses = Object.fromEntries(devices.map(({ id }) => [id, 'on-server']));
+    let remote = 60;
+    let local = 40;
+    let target = 60;
+    let loads = 0;
+    for (;;) {
+      const loaded = photos.slice(0, remote);
+      const feed = mergeGalleryFeedSources(
+        [
+          { id: 'server', items: loaded, hasMore: remote < count, pending: false },
+          { id: 'device', items: devices.slice(0, local), hasMore: local < count, pending: false },
+        ],
+        loaded.length
+      );
+      const tiles = mergeGalleryPairs(
+        feed.items,
+        'server',
+        statuses,
+        mediaIds,
+        (_, device) => device,
+        new Set(loaded.map(({ id }) => id))
+      );
+      expect(tiles).toEqual(devices.slice(0, Math.min(remote, local)));
+      expect(loads).toBeLessThanOrEqual(3);
+      if (!feed.hasMore) {
+        expect(tiles).toHaveLength(count);
+        break;
+      }
+      if (tiles.length >= target) {
+        expect(remote).toBeLessThanOrEqual(target);
+        expect(local).toBeLessThan(target + 40);
+        target += 60;
+        loads = 0;
+      }
+      loads++;
+      if (feed.nextSourceId === 'device') local += 40;
+      else remote += 60;
+    }
+  });
+
   it('advances an empty page that still has a next cursor', () => {
     const result = mergeGalleryFeedSources([
       { id: 'server', hasMore: false, pending: false, items: [item('server', 500)] },
@@ -216,6 +296,16 @@ describe('mixed gallery feed merge', () => {
     ]);
     expect(result.items).toEqual([]);
     expect(result.nextSourceId).toBe('device');
+  });
+
+  it('keeps Camera Roll order across page boundaries when imports share a modification time', () => {
+    const roll = ['1', '2', '3', '4'].map((id) => item(id, 100, 'device'));
+    for (const count of [2, 4]) {
+      const { items } = mergeGalleryFeedSources([
+        { id: 'device', items: roll.slice(0, count), hasMore: count < roll.length, pending: false },
+      ]);
+      expect(items).toEqual(roll.slice(0, count));
+    }
   });
 
   it('keeps mixed feed keys unique across repeated pages', () => {

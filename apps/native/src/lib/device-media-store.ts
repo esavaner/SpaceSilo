@@ -24,6 +24,8 @@ async function openStore() {
         creationKey TEXT, placedAlbumIds TEXT NOT NULL, placementMappingIds TEXT NOT NULL, lastVerifiedAt INTEGER NOT NULL,
         PRIMARY KEY (serverId, accountId, assetId)
       ) WITHOUT ROWID;
+      CREATE INDEX IF NOT EXISTS statuses_media ON statuses (serverId, accountId, mediaId)
+        WHERE status = 'on-server' AND mediaId IS NOT NULL;
       CREATE TABLE IF NOT EXISTS upload_queue (id TEXT PRIMARY KEY NOT NULL, item TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sync_outcomes (
         run TEXT NOT NULL, key TEXT NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY (run, key)
@@ -210,6 +212,33 @@ export type DeviceMediaStatusRow = {
   placementMappingIds: string[];
   lastVerifiedAt: number;
 };
+
+// A server page can arrive before the corresponding Camera Roll page. These
+// rows only locate candidates. They never authorize a badge or a transfer.
+export async function readGalleryCandidates(
+  serverId: string,
+  accountId: string,
+  installationId: string,
+  mediaIds: string[]
+) {
+  const db = mediaIds.length ? await getStore() : null;
+  type Candidate = Pick<
+    DeviceMediaStatusRow,
+    'assetId' | 'modificationTime' | 'lastVerifiedAt' | 'status' | 'version'
+  > & { mediaId: string; sourceId: string };
+  return (
+    (await db?.getAllAsync<Candidate>(
+      `SELECT assetId, mediaId, observation ->> 1 AS sourceId, modificationTime, status, lastVerifiedAt, version FROM statuses
+     WHERE serverId = ? AND accountId = ? AND status = 'on-server'
+       AND observation ->> 0 = ? AND observation ->> 2 = assetId
+       AND mediaId IN (SELECT value FROM json_each(?))`,
+      serverId,
+      accountId,
+      installationId,
+      JSON.stringify(mediaIds)
+    )) ?? []
+  );
+}
 
 export async function readDeviceMediaStatuses(serverId: string, accountId: string, assetIds: string[]) {
   const db = assetIds.length ? await getStore() : null;

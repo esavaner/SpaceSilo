@@ -31,7 +31,7 @@ import { useServerContext, type ServerConnectionWithClient } from '@/providers/S
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { GALLERY_PAGE_SIZE, useGalleryFeed } from '@/hooks/useGalleryFeed';
 import { getListState } from '@/utils/list-state';
-import { useDeviceMediaGallery } from '@/hooks/useDeviceMediaGallery';
+import { useDeviceMediaGallery, useGalleryPairReservations } from '@/hooks/useDeviceMediaGallery';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
 import { ClientStatus } from '@/api/_client';
@@ -673,23 +673,35 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
         return hydrated;
       })
     : [];
-  // An empty camera roll can refresh without hiding the server photos already on screen.
-  const devicePending = showDeviceItems && deviceMedia.loading && !deviceMedia.permission;
+  // A grant can arrive before its first page. Wait for that page's pairs.
+  const devicePending =
+    showDeviceItems &&
+    deviceMedia.loading &&
+    !deviceMedia.items.length &&
+    (!deviceMedia.permission || deviceMedia.permission.granted);
+  const reservations = useGalleryPairReservations(
+    deviceMedia,
+    deviceMediaServer,
+    showDeviceItems && isFocused ? serverGalleryItems : []
+  );
   const mixedFeed: { hasMore: boolean; items: GalleryItem[]; nextSourceId?: string } = showDeviceItems
-    ? mergeGalleryFeedSources([
-        {
-          id: 'server',
-          items: serverGalleryItems,
-          hasMore: !deviceMedia.offline && hasMorePhotos,
-          pending: !deviceMedia.offline && isPending && serverGalleryItems.length === 0,
-        },
-        {
-          id: 'device',
-          items: deviceGalleryItems,
-          hasMore: deviceMedia.hasMore,
-          pending: devicePending,
-        },
-      ])
+    ? mergeGalleryFeedSources(
+        [
+          {
+            id: 'server',
+            items: serverGalleryItems,
+            hasMore: !deviceMedia.offline && hasMorePhotos,
+            pending: !deviceMedia.offline && isPending && serverGalleryItems.length === 0,
+          },
+          {
+            id: 'device',
+            items: deviceGalleryItems,
+            hasMore: deviceMedia.hasMore,
+            pending: devicePending,
+          },
+        ],
+        reservations.pairedServerCount
+      )
     : { items: serverGalleryItems, hasMore: hasMorePhotos, nextSourceId: hasMorePhotos ? 'server' : undefined };
   const galleryItems = mergeGalleryPairs(
     mixedFeed.items,
@@ -706,14 +718,16 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
             deviceItem: local.deviceItem,
             badgeStatus: local.badgeStatus,
           }
-        : server
+        : server,
+    showDeviceItems ? reservations.reserved : undefined
   );
   const galleryPending =
     (isPending && !(showDeviceItems && deviceMedia.offline)) ||
     (showDeviceItems && deviceMedia.loading && deviceMedia.items.length === 0);
   const serverAvailable = !showDeviceItems || !deviceMedia.offline;
   const serverPaused = serverAvailable && feedPaused;
-  const galleryLoadingMore = (serverAvailable && isLoadingMore) || (showDeviceItems && deviceMedia.loadingMore);
+  const galleryLoadingMore =
+    (serverAvailable && isLoadingMore) || (showDeviceItems && (deviceMedia.loadingMore || reservations.pending));
   const listState = getListState(
     galleryItems.length + (isTrashMode ? visibleTrashedAlbums.length : 0),
     galleryPending ||
