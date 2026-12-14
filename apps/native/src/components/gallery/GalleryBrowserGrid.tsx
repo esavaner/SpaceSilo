@@ -83,15 +83,6 @@ const EmptyTile = styled.View`
   background-color: ${theme.colors.surface.stronger};
 `;
 
-const ImagePlaceholder = styled.View`
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  background-color: ${theme.colors.surface.medium};
-`;
-
 const SyncBadge = styled.View`
   position: absolute;
   top: ${theme.spacing[50]};
@@ -160,6 +151,7 @@ const Grid = styled.View`
 
 type HydratedGalleryBase = GalleryImageResponse & {
   serverId: string;
+  accountId?: string;
   baseUrl: string;
   label: string;
   headers?: Record<string, string>;
@@ -171,7 +163,7 @@ export type GalleryPhotoItem = HydratedGalleryBase & {
   previewPath: string;
   badgeStatus?: DeviceMediaGalleryBadgeStatus;
   deviceId?: string;
-  deviceUri?: string | null;
+  deviceItem?: DeviceMediaItem;
 };
 
 export type GalleryDevicePhotoItem = {
@@ -277,6 +269,49 @@ function useSupportsHoverSelection() {
   return supportsHoverSelection;
 }
 
+// The tile background is the placeholder. A memory hit can paint even while JS
+// is busy, without waiting for an onLoad callback and another React commit.
+function useGalleryThumbnail(item: GalleryItem) {
+  const device = item.type === 'album' ? undefined : item.deviceItem;
+  const server = item.type === 'device-photo' ? undefined : item;
+  const [failedLocal, setFailedLocal] = useState<string>();
+  const localKey = device?.uri && JSON.stringify(['device', device.id, device.modificationTime, device.uri]);
+  const local = localKey && localKey !== failedLocal ? device : undefined;
+  const uri = local?.uri ?? (server && galleryThumbnailUri(server));
+  const authorization = local ? undefined : server?.headers?.Authorization;
+  const cacheKey = local ? localKey : JSON.stringify([server?.serverId, server?.accountId, uri]);
+  const source = useMemo(
+    () =>
+      uri && cacheKey ? { uri, cacheKey, headers: authorization ? { Authorization: authorization } : undefined } : null,
+    [uri, cacheKey, authorization]
+  );
+  // An error arriving after a credential or thumbnail change only applies to
+  // the request that failed. A local failure can still use a verified pair.
+  const [failedThumbnail, setFailedThumbnail] = useState<typeof source>();
+  if (!source || failedThumbnail === source) {
+    if (server?.thumbnailPending) return null;
+    return (
+      <EmptyTile>
+        {item.type === 'album' ? <Icon.Folder size={36} aria-hidden /> : <Icon.FileText size={36} aria-hidden />}
+      </EmptyTile>
+    );
+  }
+  return (
+    <Image
+      key={source.cacheKey}
+      source={source}
+      onError={() => (local ? setFailedLocal(source.cacheKey) : setFailedThumbnail(source))}
+      cachePolicy={local ? 'memory' : 'memory-disk'}
+      allowDownscaling
+      enforceEarlyResizing={Boolean(local)}
+      recyclingKey={source.cacheKey}
+      contentFit="cover"
+      transition={0}
+      style={{ width: '100%', height: '100%' }}
+    />
+  );
+}
+
 function GalleryTileContent({
   item,
   itemKey,
@@ -313,25 +348,13 @@ function GalleryTileContent({
   preferred: boolean;
 }) {
   const isDevicePhoto = item.type === 'device-photo';
+  const thumbnail = useGalleryThumbnail(item);
   const isSelectable = !Platform.isTV;
-  const [failedLocalUri, setFailedLocalUri] = useState<string | null>(null);
-  const localUri = isDevicePhoto ? item.localUri : item.type === 'photo' ? item.deviceUri : null;
-  const deviceUri = localUri === failedLocalUri ? null : localUri;
-  const imageUri = deviceUri ?? (isDevicePhoto ? null : galleryThumbnailUri(item));
   const supportsHoverSelection = useSupportsHoverSelection();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
-  const [imageLoaded, setImageLoaded] = useState(false);
-  const pendingThumbnail = !isDevicePhoto && !deviceUri && item.thumbnailPending;
   const backupStatus = item.type === 'album' ? undefined : item.badgeStatus;
   const backupStatusTone = backupStatus ? getDeviceMediaGalleryStatusTone(backupStatus) : null;
-  const isEmptyBox = item.type !== 'album' && (!imageUri || imageFailed);
-
-  useEffect(() => {
-    setImageFailed(false);
-    setImageLoaded(false);
-  }, [imageUri]);
 
   const { t } = useTranslation();
   const colors = useThemeColors();
@@ -356,17 +379,6 @@ function GalleryTileContent({
   const tileRef = useRef<View>(null);
   const itemRef = useRef(item);
   const suppressPressRef = useRef(false);
-  const authorization = deviceUri || item.type === 'device-photo' ? undefined : item.headers?.Authorization;
-  const imageSource = useMemo(
-    () =>
-      imageUri
-        ? {
-            uri: imageUri,
-            headers: authorization ? { Authorization: authorization } : undefined,
-          }
-        : undefined,
-    [authorization, imageUri]
-  );
   itemRef.current = item;
 
   useEffect(
@@ -485,31 +497,7 @@ function GalleryTileContent({
           }}
           onPress={handlePress}
         >
-          {imageSource && !imageFailed ? (
-            <Image
-              source={imageSource}
-              onError={() => (deviceUri ? setFailedLocalUri(deviceUri) : setImageFailed(true))}
-              onLoad={() => setImageLoaded(true)}
-              cachePolicy={deviceUri ? 'memory' : 'memory-disk'}
-              allowDownscaling
-              enforceEarlyResizing={Boolean(deviceUri)}
-              recyclingKey={imageUri ?? item.id}
-              contentFit="cover"
-              transition={0}
-              style={{ width: '100%', height: '100%' }}
-            />
-          ) : pendingThumbnail ? null : (
-            <EmptyTile>
-              {isEmptyBox ? (
-                <Icon.FileText size={36} aria-hidden />
-              ) : item.type === 'album' ? (
-                <Icon.Folder size={36} aria-hidden />
-              ) : null}
-            </EmptyTile>
-          )}
-          {pendingThumbnail || (imageSource && !imageFailed && !imageLoaded) ? (
-            <ImagePlaceholder pointerEvents="none" />
-          ) : null}
+          {thumbnail}
 
           {!isDevicePhoto ? (
             <ServerBadgeOverlay pointerEvents="none">
@@ -668,7 +656,9 @@ export const GalleryGrid = memo(function GalleryGrid({
   // Keep the original photo across successive batches, even when it changes columns.
   const anchor =
     before && (Math.abs(before.offset - offset) < 0.5 ? before.anchor : getGalleryAnchor(before.layout, offset));
-  const anchoredOffset = before && anchor ? getAnchoredGalleryOffset(before.layout, after, offset, anchor) : offset;
+  // Ordinary scroll events move the window without changing the layout.
+  const reflow = before && (before.layout.layouts !== groupLayouts || before.layout.origin !== originY);
+  const anchoredOffset = reflow && anchor ? getAnchoredGalleryOffset(before.layout, after, offset, anchor) : offset;
   useLayoutEffect(() => {
     previousLayout.current = virtualize
       ? { layout: after, offset: anchoredOffset, anchor: anchor ?? getGalleryAnchor(after, anchoredOffset) }
@@ -1008,7 +998,9 @@ export const GalleryGrid = memo(function GalleryGrid({
     }
   }, [columnCount, galleryGroups, isSelectionMode, measureSelectionDrag]);
 
-  const itemKeys = galleryGroups.flatMap((group) => group.items.map((item) => `${item.serverId}:${item.id}`));
+  const itemKeys = Platform.isTV
+    ? galleryGroups.flatMap((group) => group.items.map((item) => `${item.serverId}:${item.id}`))
+    : [];
   const effectivePreferredItemKey =
     preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
 

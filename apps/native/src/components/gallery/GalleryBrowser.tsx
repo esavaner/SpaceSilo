@@ -193,7 +193,14 @@ const hydrateGalleryItem = (
   server: ServerConnectionWithClient,
   headers: Record<string, string>
 ): GalleryItem[] => {
-  const base = { ...item, serverId: server.id, baseUrl: server.baseUrl, label: server.label, headers };
+  const base = {
+    ...item,
+    serverId: server.id,
+    accountId: server.client.account?.id,
+    baseUrl: server.baseUrl,
+    label: server.label,
+    headers,
+  };
 
   if (item.type === 'album') {
     return item.name ? [{ ...base, type: 'album', name: item.name }] : [];
@@ -690,7 +697,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
             capturedAt: local.capturedAt,
             createdAt: local.createdAt,
             deviceId: local.id,
-            deviceUri: local.localUri,
+            deviceItem: local.deviceItem,
             badgeStatus: local.badgeStatus,
           }
         : server
