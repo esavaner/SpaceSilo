@@ -131,7 +131,7 @@ const SyncPage = () => {
   const personalGroup = groups.find(
     (group) => group.serverId === profile.serverId && group.id === profile.personalGroupId
   );
-  const active = ['running', 'waiting', 'interrupted'].includes(sync.runtime.status);
+  const active = ['running', 'retrying', 'waiting', 'interrupted'].includes(sync.runtime.status);
   const due = profile.enabled && profile.nextRunAt !== null && profile.nextRunAt <= Date.now();
   const runStatus: DeviceMediaSyncRunStatus =
     due && !active && sync.runtime.status !== 'failed' ? 'delayed' : sync.runtime.status;
@@ -235,7 +235,7 @@ const SyncPage = () => {
               </StatusCell>
             </StatusGrid>
 
-            {sync.runtime.status === 'running' && sync.runtime.limitedExecution ? (
+            {['running', 'retrying'].includes(sync.runtime.status) && sync.runtime.limitedExecution ? (
               <SmallMuted>{t('deviceMedia.sync.limitedExecution')}</SmallMuted>
             ) : null}
             {sync.runtime.error ? (
@@ -243,7 +243,7 @@ const SyncPage = () => {
             ) : null}
             {active || sync.runtime.status === 'canceled' ? (
               <SmallMuted>
-                {formatSyncProgress(t, sync.runtime, sync.runtime.status)}
+                {formatSyncProgress(t, sync.runtime)}
                 {album && runStatus === 'running' ? ` · ${album}` : ''}
               </SmallMuted>
             ) : null}

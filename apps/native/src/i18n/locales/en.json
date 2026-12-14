@@ -786,6 +786,7 @@
       },
       "navigation": {
         "running": "Running",
+        "retrying": "Retrying",
         "canceled": "Canceled",
         "waiting": "Waiting",
         "delayed": "Due",
@@ -794,6 +795,7 @@
       },
       "states": {
         "running": "Running",
+        "retrying": "Retrying backup",
         "failed": "Needs attention",
         "canceled": "Canceled",
         "delayed": "Delayed by the device",

@@ -102,6 +102,14 @@ export type DeviceMediaUploadItem = {
   result?: DeviceMediaUploadResult;
 };
 
+type AutomaticRun = {
+  runId: string;
+  progress: SyncProgressTracker;
+  controller: AbortController;
+  acknowledged: () => void;
+  baseline?: DeviceMediaBaseline;
+};
+
 type DeviceMediaUploadContextType = {
   items: DeviceMediaUploadItem[];
   refreshGallery: ReturnType<typeof createDeviceMediaRefresh>['schedule'];
@@ -120,13 +128,7 @@ type DeviceMediaUploadContextType = {
   cancelRun: (runId: string) => void;
   cancelMapping: (mappingId: string) => void;
   cancelAutomatic: () => void;
-  resumeRun: (
-    runId: string,
-    progress: SyncProgressTracker,
-    controller: AbortController,
-    rediscover: boolean,
-    baseline?: DeviceMediaBaseline
-  ) => Promise<boolean>;
+  resumeRun: (run: AutomaticRun, rediscover: boolean) => Promise<boolean>;
   releaseRun: () => void;
   setAutomaticEligibility: (callback: ((item: DeviceMediaUploadItem) => Promise<boolean>) | null) => void;
   retryItem: (id: string, waitForRun?: boolean) => void;
@@ -173,12 +175,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     >()
   );
   const automaticEligibility = useRef<((item: DeviceMediaUploadItem) => Promise<boolean>) | null>(null);
-  const activeRun = useRef<{
-    runId: string;
-    progress: SyncProgressTracker;
-    controller: AbortController;
-    baseline?: DeviceMediaBaseline;
-  } | null>(null);
+  const activeRun = useRef<AutomaticRun | null>(null);
   const settledBatches = useRef(new Map<string, Promise<DeviceMediaUploadItem[]>>());
   const durableItems = useRef(new Map<string, DeviceMediaUploadItem>());
   const persistedItems = useRef(new Map<string, DeviceMediaUploadItem>());
@@ -347,6 +344,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         },
         onProgress: (progress) => updateItem(id, { progress }, false),
         onCheckpoint: async (checkpoint) => {
+          if (checkpoint) run?.acknowledged();
           updateItem(id, { checkpoint });
           if (!(await queueWrite.current)) throw new Error(t('errors.deviceMediaUploadPersist'));
         },
@@ -380,6 +378,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           allowDeletionOverride: true,
         });
       }
+      if (transfer.outcome !== 'suspended' && transfer.outcome !== 'canceled') run?.acknowledged();
       if (transfer.outcome === 'blocked') {
         if (item.automatic) {
           updateItem(id, {
@@ -635,14 +634,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       .forEach((item) => cancelItem(item.id));
   };
 
-  const resumeRun = async (
-    runId: string,
-    progress: SyncProgressTracker,
-    controller: AbortController,
-    rediscover: boolean,
-    baseline?: DeviceMediaBaseline
-  ) => {
-    activeRun.current = { runId, progress, controller, baseline };
+  const resumeRun = async (run: AutomaticRun, rediscover: boolean) => {
+    const { runId, progress } = run;
+    activeRun.current = run;
     // A scheduled owner may have completed rows while this queue was offline.
     // Let the shared scan check access, versions and receipts before requeueing.
     if (rediscover) return true;

@@ -2,8 +2,8 @@ import type { TFunction } from 'i18next';
 import type { SyncProgress } from '../lib/device-media-sync-progress';
 import type { DeviceMediaSyncRunStatus } from './device-media-sync-state';
 
-export function formatSyncProgress(t: TFunction, progress: SyncProgress, status: DeviceMediaSyncRunStatus = 'running') {
-  const { summary, activity } = progress;
+export function formatSyncProgress(t: TFunction, progress: SyncProgress & { status?: DeviceMediaSyncRunStatus }) {
+  const { summary, activity, status = 'running' } = progress;
   const parts = [t('deviceMedia.sync.progress.uploaded', { count: summary.uploaded })];
   for (const key of [
     'deduplicated',

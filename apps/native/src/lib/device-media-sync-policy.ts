@@ -16,8 +16,8 @@ export const watchConstraint = (
     if (previous !== allowed) changed(allowed);
   });
   return {
-    check() {
-      if (checked && Date.now() - checked.at < 30_000) return Promise.resolve(checked.allowed);
+    check(fresh = false) {
+      if (!fresh && checked && Date.now() - checked.at < 30_000) return Promise.resolve(checked.allowed);
       const before = checked;
       return (pending ??= read()
         .catch(() => false)
@@ -51,19 +51,28 @@ export function createSyncRetry(resume: () => void) {
       changed = allowed;
       clearTimeout(timer);
       timer = undefined;
-      if (allowed) schedule(200);
+      if (allowed) {
+        delay = 1000;
+        schedule(200);
+      }
     },
     begin() {
       changed = false;
       clearTimeout(timer);
       timer = undefined;
     },
-    waiting() {
+    waiting(blocked = false) {
       if (changed) schedule(200);
+      // Policy waits have their own listener and fallback sample. They must
+      // not consume the server retry budget before the network is usable.
+      else if (blocked) delay = 1000;
       else {
         schedule(delay);
         delay = Math.min(30_000, delay * 2);
       }
+    },
+    get pending() {
+      return timer !== undefined;
     },
     reset() {
       clearTimeout(timer);

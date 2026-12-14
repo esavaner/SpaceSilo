@@ -1616,6 +1616,10 @@ async function interruptedRun() {
   ]);
   let task;
   let wifi;
+  let connected = true;
+  let charging;
+  let pluggedIn = true;
+  const networkState = () => ({ isConnected: connected, type: connected ? 'wifi' : 'none' });
   const modules = {
     'expo-task-manager': {
       defineTask: (_name, run) => {
@@ -1634,7 +1638,15 @@ async function interruptedRun() {
         wifi = listener;
         return { remove: vi.fn() };
       },
-      getNetworkStateAsync: async () => ({ isConnected: true, type: 'wifi' }),
+      getNetworkStateAsync: async () => networkState(),
+    },
+    'expo-battery': {
+      BatteryState: { CHARGING: 1, FULL: 2 },
+      addBatteryStateListener: (listener) => {
+        charging = listener;
+        return { remove: vi.fn() };
+      },
+      getBatteryStateAsync: async () => Number(pluggedIn),
     },
   };
   for (const [name, exports] of Object.entries(modules)) {
@@ -1666,7 +1678,7 @@ async function interruptedRun() {
     finalizeDeviceMediaUpload: vi.fn(async () => ({ outcome: 'committed', mediaId: 'media', receiptId: 'receipt' })),
   };
   const connections = { servers: [], allServers: [], isLoading: true };
-  vi.doMock('expo-router', () => ({ useRouter: () => ({}) }));
+  vi.doMock('expo-router', () => ({ useRouter: () => ({}), useIsFocused: () => true }));
   vi.doMock('@/api/_client', () => vi.importActual('../src/api/_client.ts'));
   vi.doMock('@/api/core.client', () => ({
     CoreApiClient: class {
@@ -1676,7 +1688,7 @@ async function interruptedRun() {
       album = album;
     },
   }));
-  const t = (key) => key;
+  const t = (key, options) => (options?.count === undefined ? key : key + '=' + options.count);
   const queryClient = { invalidateQueries: vi.fn() };
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: () => queryClient }));
@@ -1737,6 +1749,14 @@ async function interruptedRun() {
     album,
     sync,
     connections,
+    setWifi(value, notify = true) {
+      connected = value;
+      if (notify) wifi(networkState());
+    },
+    setCharging(value) {
+      pluggedIn = value;
+      charging({ batteryState: Number(value) });
+    },
   };
 }
 
@@ -1823,35 +1843,70 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
   expect(profile().enabled).toBe(false);
 });
 
-async function mountInterruptedRun() {
+// Keep the real Sync route subscribed through the outage. Only replace host
+// views and unrelated settings, so a navigation or remount cannot wake it.
+async function syncRoute(sync, view) {
+  const Container = ({ children }) => children;
+  const Text = ({ children }) => {
+    const text = [children].flat().join('');
+    if (text.startsWith('deviceMedia.sync.progress.uploaded')) view.progress = text;
+    if (text.startsWith('deviceMedia.sync.states.')) view.status = text;
+    return null;
+  };
+  const styled = (component) => () => component;
+  styled.View = () => Container;
+  vi.doMock('styled-components/native', () => ({ default: styled }));
+  vi.doMock('@repo/shared/native', () => ({
+    Button: () => null,
+    Switch: () => null,
+    Text: { H2: Text, H1: Text, M: Text, S: Text },
+    theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { neutral: {}, surface: {}, text: {} } },
+    useModal: () => ({}),
+    useThemeColors: () => ({ error: {} }),
+  }));
+  vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
+  for (const modal of ['Album', 'Queue', 'Settings'])
+    vi.doMock('@/components/modals/DeviceMediaSync' + modal + '.modal', () => ({}));
+  vi.doMock('@/hooks/useGroupList', () => ({ useGroupList: () => ({ groups: [] }) }));
+  vi.doMock('@/providers/DeviceMediaSyncProvider', () => sync);
+  vi.doMock('@/utils/device-media-sync-text', () => vi.importActual('../src/utils/device-media-sync-text'));
+  return (await import('../src/app/(tabs)/sync.tsx')).default;
+}
+
+async function mountInterruptedRun({ fresh = false, chargingOnly = false } = {}) {
   const fixture = await interruptedRun();
   const { item, prior, gallery, sync, connections, reconnect } = fixture;
+  if (fresh) {
+    fixture.files.set(fixture.key, JSON.stringify({ ...fixture.setup, chargingOnly }));
+    fixture.files.delete('device-media-sync-runtime-v1.json');
+  }
   const { AppState } = await import('react-native');
   const { DeviceMediaUploadProvider, useDeviceMediaUpload } =
     await import('../src/providers/DeviceMediaUploadProvider');
   AppState.currentState = 'active';
-  await writeDeviceMediaUploadQueue(
-    [
-      {
-        id: 'saved',
-        batchId: 'old',
-        clientUploadId: 'saved-upload',
-        serverId: target.serverId,
-        accountId: target.accountId,
-        deviceItem: item,
-        sourceIdentity: library.getDeviceMediaItemSourceIdentity(item),
-        status: 'uploading',
-        sessionId: 'session',
-        automatic: {
-          runId: prior.activeRunId,
-          mappingId: 'library',
-          profileRevision: prior.revision,
-          collisionPolicy: 'rename',
+  if (!fresh)
+    await writeDeviceMediaUploadQueue(
+      [
+        {
+          id: 'saved',
+          batchId: 'old',
+          clientUploadId: 'saved-upload',
+          serverId: target.serverId,
+          accountId: target.accountId,
+          deviceItem: item,
+          sourceIdentity: library.getDeviceMediaItemSourceIdentity(item),
+          status: 'uploading',
+          sessionId: 'session',
+          automatic: {
+            runId: prior.activeRunId,
+            mappingId: 'library',
+            profileRevision: prior.revision,
+            collisionPolicy: 'rename',
+          },
         },
-      },
-    ],
-    []
-  );
+      ],
+      []
+    );
   const queue = Promise.withResolvers();
   getAllAsync.mockImplementationOnce(async (sql) => {
     await queue.promise;
@@ -1874,10 +1929,11 @@ async function mountInterruptedRun() {
     vi.unstubAllGlobals();
   });
   const view = {};
+  const Route = fresh && (await syncRoute(sync, view));
   function Read() {
     view.state = sync.useDeviceMediaSync();
     view.uploads = useDeviceMediaUpload();
-    return null;
+    return Route ? createElement(Route) : null;
   }
   const render = async () => {
     await act(async () =>
@@ -1896,11 +1952,186 @@ async function mountInterruptedRun() {
   connections.allServers = [server];
   await act(async () => queue.resolve());
   await render();
-  expect(view.uploads.items[0].status).toBe('suspended');
+  if (!fresh) expect(view.uploads.items[0].status).toBe('suspended');
   expect(fixture.page).not.toHaveBeenCalled();
   connections.isLoading = false;
+  if (fresh) {
+    server.client.status = 'logged_in';
+    server.client.account = { id: target.accountId };
+    connections.servers = [server];
+    gallery.cancelDeviceMediaUpload = vi.fn(async () => {});
+  }
   return { ...fixture, view, server, render };
 }
+
+const advance = async (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+it('resumes the mounted Sync queue when Wi-Fi comes back before the server', async () => {
+  const { gallery, view, profile, render, setWifi, page, completed, item } = await mountInterruptedRun({ fresh: true });
+  const stalled = Promise.withResolvers();
+  const unavailable = Promise.withResolvers();
+  const finalize = Promise.withResolvers();
+  let acknowledgedAt;
+  gallery.uploadDeviceMediaChunk.mockReturnValueOnce(stalled.promise).mockImplementationOnce(async () => {
+    acknowledgedAt = Date.now();
+    return { bytesReceived: 3 };
+  });
+  gallery.finalizeDeviceMediaUpload.mockReturnValueOnce(finalize.promise);
+  await render();
+  const original = profile();
+  expect(view.progress).toContain('pending=1');
+  expect(view.progress).toContain('activity.uploading');
+  expect(gallery.checkDeviceMedia).toHaveBeenCalledOnce();
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+  await act(async () => setWifi(false));
+  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  expect(view.uploads.items[0].status).toBe('suspended');
+  expect(gallery.uploadDeviceMediaChunk.mock.calls[0][4].signal.aborted).toBe(true);
+  await advance(35000);
+  const reconnectedAt = Date.now();
+  gallery.startDeviceMediaUpload.mockReturnValueOnce(unavailable.promise);
+  setWifi(true);
+  setWifi(false);
+  setWifi(true);
+  await advance(200);
+  expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(2);
+  expect(view.progress).toContain('uploaded=0');
+  expect(view.status).toBe('deviceMedia.sync.states.retrying');
+  await act(async () => unavailable.reject(new TypeError('offline')));
+  await advance(999);
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+  await advance(1);
+  expect(acknowledgedAt - reconnectedAt).toBe(1200);
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledTimes(2);
+  expect(view.uploads.items[0].checkpoint.bytesReceived).toBe(3);
+  expect(view.status).toBe('deviceMedia.sync.states.running');
+  expect(view.progress).toContain('uploaded=0');
+  expect(profile()).toMatchObject({ activeRunId: original.activeRunId, lastRunAt: original.lastRunAt });
+  const scan = Promise.withResolvers();
+  page.mockReturnValueOnce(scan.promise);
+  await act(async () => finalize.resolve({ outcome: 'committed', mediaId: 'media', receiptId: 'receipt' }));
+  expect(view.progress).toContain('uploaded=1');
+  expect(view.progress).toContain('deduplicated=1');
+  expect(view.progress).toContain('activity.scanning');
+  await act(async () => scan.resolve({ items: [completed, item], permission: { granted: true }, hasMore: false }));
+  await act(async () => stalled.resolve({ bytesReceived: 3 }));
+  expect(view.status).toBe('deviceMedia.sync.states.complete');
+  expect(profile().lastResult).toMatchObject({ uploaded: 1, deduplicated: 1, pending: 0 });
+  expect(gallery.checkDeviceMedia).toHaveBeenCalledOnce();
+  expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(3);
+  expect(new Set(gallery.startDeviceMediaUpload.mock.calls.map(([dto]) => dto.clientUploadId)).size).toBe(1);
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+  expect(await readDeviceMediaUploadQueue()).toMatchObject([{ status: 'uploaded', receiptId: 'receipt' }]);
+});
+
+it('bounds a stalled start and ignores unrelated connection updates during backoff', async () => {
+  const { gallery, setWifi, render, view, connections } = await mountInterruptedRun({ fresh: true });
+  gallery.uploadDeviceMediaChunk.mockReturnValueOnce(new Promise(() => {}));
+  await render();
+  await act(async () => setWifi(false));
+  gallery.startDeviceMediaUpload
+    .mockReturnValueOnce(new Promise(() => {}))
+    .mockRejectedValueOnce(new TypeError('offline'));
+  setWifi(true);
+  await advance(30200);
+  expect(gallery.startDeviceMediaUpload.mock.calls[1][1].aborted).toBe(true);
+  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  await advance(1000);
+  connections.servers = [...connections.servers];
+  await render();
+  await advance(1989);
+  expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(3);
+  await advance(1);
+  expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(4);
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+  expect(view.status).toBe('deviceMedia.sync.states.complete');
+});
+
+it('rechecks after Wi-Fi loss during verification only when charging also resumes', async () => {
+  const { gallery, setWifi, setCharging, render, view } = await mountInterruptedRun({
+    fresh: true,
+    chargingOnly: true,
+  });
+  gallery.checkDeviceMedia.mockReturnValueOnce(new Promise(() => {}));
+  await render();
+  expect(view.progress).toContain('activity.checking');
+  await act(async () => {
+    setWifi(false);
+    setCharging(false);
+    setWifi(true);
+  });
+  await advance(2000);
+  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  expect(gallery.checkDeviceMedia.mock.calls[0][1].aborted).toBe(true);
+  expect(gallery.checkDeviceMedia).toHaveBeenCalledOnce();
+  expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
+  setCharging(true);
+  await advance(200);
+  expect(view.status).toBe('deviceMedia.sync.states.complete');
+  expect(gallery.checkDeviceMedia).toHaveBeenCalledTimes(2);
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+});
+
+it('samples a missed Wi-Fi return and reconciles a lost finalize reply without repeating the mutation', async () => {
+  const { gallery, view, render, setWifi } = await mountInterruptedRun({ fresh: true });
+  gallery.finalizeDeviceMediaUpload.mockReturnValueOnce(new Promise(() => {}));
+  await render();
+  expect(view.uploads.items[0].checkpoint.bytesReceived).toBe(3);
+  await act(async () => setWifi(false));
+  await advance(2000);
+  expect(view.status).toBe('deviceMedia.sync.states.waiting');
+  gallery.startDeviceMediaUpload.mockResolvedValueOnce({ outcome: 'committed', mediaId: 'media', receiptId: 'found' });
+  setWifi(true, false);
+  await advance(28000);
+  expect(view.status).toBe('deviceMedia.sync.states.complete');
+  expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(2);
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+  expect(await readDeviceMediaUploadQueue()).toMatchObject([{ status: 'uploaded', receiptId: 'found' }]);
+});
+
+it.each(['in-server-trash', 'deleted-on-server'])('honors %s when a suspended item reconnects', async (status) => {
+  const { gallery, profile, render, setWifi, item } = await mountInterruptedRun({ fresh: true });
+  gallery.uploadDeviceMediaChunk.mockReturnValueOnce(new Promise(() => {}));
+  await render();
+  await act(async () => setWifi(false));
+  gallery.startDeviceMediaUpload.mockResolvedValueOnce({
+    outcome: 'blocked',
+    errorKey: 'api.deviceMediaBackupAgainRequired',
+  });
+  gallery.checkDeviceMedia.mockImplementation(async ({ assets }) => response(assets, status));
+  setWifi(true);
+  await advance(200);
+  expect(profile().lastResult).toMatchObject({ excluded: 1, pending: 0, uploaded: 0 });
+  expect(gallery.startDeviceMediaUpload).toHaveBeenCalledTimes(2);
+  expect(gallery.startDeviceMediaUpload.mock.lastCall[0].allowDeletionOverride).toBeFalsy();
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+  expect(gallery.finalizeDeviceMediaUpload).not.toHaveBeenCalled();
+  expect(bytesByUri.get(item.uri)).toEqual(new Uint8Array([0, 0, 0]));
+});
+
+it.each(['cancel', 'disable', 'switch account'])(
+  'keeps suspended work stopped on reconnect after %s',
+  async (action) => {
+    const { gallery, render, view, setWifi, server, connections } = await mountInterruptedRun({ fresh: true });
+    gallery.uploadDeviceMediaChunk.mockReturnValueOnce(new Promise(() => {}));
+    await render();
+    await act(async () => setWifi(false));
+    if (action === 'cancel') await act(async () => view.state.cancelRun());
+    if (action === 'disable') await act(async () => view.state.setEnabled(false));
+    if (action === 'switch account') {
+      server.client.account = { id: 'other' };
+      connections.servers = [server];
+      await render();
+    }
+    setWifi(true);
+    await advance(60000);
+    expect(gallery.startDeviceMediaUpload).toHaveBeenCalledOnce();
+    expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+    expect(gallery.finalizeDeviceMediaUpload).not.toHaveBeenCalled();
+  }
+);
 
 it('reopens the foreground providers and commits the suspended upload after queue and account restoration', async () => {
   const { item, completed, page, profile, prior, gallery, connections, view, server, render } =

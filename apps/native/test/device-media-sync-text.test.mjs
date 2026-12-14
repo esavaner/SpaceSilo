@@ -11,13 +11,16 @@ it('renders English fallback, plural counts, placement and exclusion notes and a
   const text = (uploaded) =>
     formatSyncProgress(t, { activity: 'uploading', summary: { ...createEmptySyncRunSummary(), uploaded } });
   expect(text(1)).toBe('1 item backed up · Uploading');
+  expect(
+    formatSyncProgress(t, { activity: 'uploading', status: 'retrying', summary: createEmptySyncRunSummary() })
+  ).toBe('0 items backed up · Retrying backup');
   for (const count of [99, 100, 101, 205]) expect(text(count)).toBe(count + ' items backed up · Uploading');
   expect(syncErrorText(t, 'errors.deviceMediaSyncExcluded')).toContain('trashed or deleted');
   expect(t('deviceMedia.upload.queue.notInTargetAlbum')).toContain('destination album');
   const keys = {
     'uploads.queue.status': 'queued hashing checking uploading collision uploaded skipped failed canceled suspended',
-    'deviceMedia.sync.states': 'running waiting interrupted delayed failed canceled complete',
-    'deviceMedia.sync.navigation': 'running waiting interrupted delayed failed canceled',
+    'deviceMedia.sync.states': 'running retrying waiting interrupted delayed failed canceled complete',
+    'deviceMedia.sync.navigation': 'running retrying waiting interrupted delayed failed canceled',
     'deviceMedia.sync.health': 'healthy attention disabled pending',
     'deviceMedia.sync.activity': 'scanning hashing checking uploading placing waiting',
     'deviceMedia.sync.results': Object.keys(createEmptySyncRunSummary())

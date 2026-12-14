@@ -1,7 +1,7 @@
 export type SyncCollisionPolicy = 'rename' | 'skip';
 export type DeviceMediaSyncMappingHealth = 'healthy' | 'attention' | 'disabled' | 'pending';
 export type DeviceMediaSyncRunStatus =
-  'delayed' | 'waiting' | 'interrupted' | 'running' | 'complete' | 'failed' | 'canceled';
+  'delayed' | 'waiting' | 'retrying' | 'interrupted' | 'running' | 'complete' | 'failed' | 'canceled';
 
 export type SyncMapping = {
   id: string;
@@ -380,6 +380,7 @@ export const resolveSyncMappingHealth = (
   if (runStatus === 'failed' || runStatus === 'canceled') return 'attention';
   if (
     runStatus === 'running' ||
+    runStatus === 'retrying' ||
     runStatus === 'waiting' ||
     runStatus === 'interrupted' ||
     verification?.running ||

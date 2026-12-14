@@ -182,7 +182,10 @@ const readRuntime = (): DeviceMediaSyncRuntime => {
     return {
       ...emptyRuntime(),
       ...value,
-      status: value.status === 'running' || value.status === 'waiting' ? 'interrupted' : value.status,
+      status:
+        value.status === 'running' || value.status === 'retrying' || value.status === 'waiting'
+          ? 'interrupted'
+          : value.status,
       summary: { ...createEmptySyncRunSummary(), ...value.summary },
     };
   } catch (error) {
@@ -220,11 +223,11 @@ const createSyncConstraintMonitor = (changed: (allowed: boolean) => void) => {
   let wifi: ReturnType<typeof watchWifi> | undefined;
   let charging: ReturnType<typeof watchCharging> | undefined;
   return {
-    async allowed(profile: DeviceMediaSyncProfile) {
+    async allowed(profile: DeviceMediaSyncProfile, fresh = false) {
       if (Platform.OS === 'web' || Platform.isTV) return false;
       const [wifiAllowed, chargingAllowed] = await Promise.all([
-        profile.wifiOnly ? (wifi ??= watchWifi(changed)).check() : true,
-        profile.chargingOnly ? (charging ??= watchCharging(changed)).check() : true,
+        profile.wifiOnly ? (wifi ??= watchWifi(changed)).check(fresh) : true,
+        profile.chargingOnly ? (charging ??= watchCharging(changed)).check(fresh) : true,
       ]);
       return wifiAllowed && chargingAllowed;
     },
@@ -609,6 +612,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
     let started = false;
     let interrupted = false;
     let busy = false;
+    let policyBlocked = false;
     let execution: SyncExecution | null = null;
     const operation = (async () => {
       if (!uploads.restored || (isLoading && !boundServer())) return false;
@@ -643,7 +647,8 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       if (serializeSyncProfile(readProfile()) !== serializeSyncProfile(profileRef.current)) restoreRun();
       const current = profileRef.current;
       if (!syncDue(current)) return true;
-      const eligible = await constraintsAllowed();
+      const eligible = await constraints.allowed(current, true);
+      policyBlocked = !eligible;
       if (current !== profileRef.current || interrupted) return false;
       // The signed-in list excludes connections whose launch reconnect failed.
       const target = allServers.find((candidate) => candidate.id === current.serverId);
@@ -686,9 +691,19 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       measurement?.resume();
       setBaseline(undefined);
       setProfile(nextProfile);
-      setRuntime(beginRuntime(nextProfile, runtimeRef.current));
+      const initial = beginRuntime(nextProfile, previous);
+      if (resumed && previous.status === 'waiting') initial.status = 'retrying';
+      setRuntime(initial);
       const shouldContinue = () =>
         generation === stopGeneration.current && sameSyncRun(profileRef.current, nextProfile);
+      // Requeueing a suspended item says nothing about reachability. Wait
+      // for a verification result, acknowledged chunk or transfer outcome.
+      const acknowledged = () => {
+        if (controller.signal.aborted || !shouldContinue() || runtimeRef.current.status !== 'retrying') return;
+        retry.reset();
+        const next = syncRuntime((runtime) => ({ ...runtime, status: 'running' }));
+        void updateDeviceMediaSyncProgressNotification(next);
+      };
       let runnerResult;
       try {
         if (!shouldContinue()) return false;
@@ -696,8 +711,8 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         if (!shouldContinue()) return false;
         const progress = await openSyncProgress(nextProfile, installationId, runId, (value) => {
           if (!shouldContinue() || interrupted) return;
-          syncRuntime((runtime) => ({ ...runtime, ...value }));
-          void updateDeviceMediaSyncProgressNotification(value);
+          const next = syncRuntime((runtime) => ({ ...runtime, ...value }));
+          void updateDeviceMediaSyncProgressNotification(next);
         });
         if (!shouldContinue() || interrupted) return false;
         syncRuntime((value) => ({ ...value, summary: progress.summary }));
@@ -714,11 +729,8 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
           return false;
         }
         const resumedUploads = await uploads.resumeRun(
-          runId,
-          progress,
-          controller,
-          rediscoverRun.current === runId,
-          measurement
+          { runId, progress, controller, acknowledged, baseline: measurement },
+          rediscoverRun.current === runId
         );
         if (!shouldContinue() || interrupted) return false;
         if (!resumedUploads) {
@@ -738,7 +750,10 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
           signal: controller.signal,
           canContinue: async () =>
             !controller.signal.aborted && boundServer()?.client === server.client && (await constraintsAllowed()),
-          onStatusesUpdated: (ids) => publishDeviceMediaStatuses(current, ids),
+          onStatusesUpdated: (ids) => {
+            acknowledged();
+            publishDeviceMediaStatuses(current, ids);
+          },
           onPlacementChanged: () => uploads.refreshGallery(current),
           onScopeStart: (scope, index) => {
             if (!shouldContinue()) return;
@@ -837,7 +852,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       } else if (runtimeRef.current.status === 'waiting' && syncDue(profileRef.current)) {
         probe.current?.measurement.pause();
         if (started) void updateDeviceMediaSyncProgressNotification(runtimeRef.current);
-        retry.waiting();
+        retry.waiting(policyBlocked);
       } else if (started && profileRef.current.pendingRequested) {
         void runRef.current();
       } else {
@@ -1009,17 +1024,19 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   };
   cancelRef.current = cancelRun;
 
+  // An unrelated connection update must not bypass a pending server retry.
+  const boundClient = boundServer()?.client;
   useEffect(() => {
     setRestored(true);
     if (!uploads.restored) return;
     const timer = setTimeout(() => {
       const current = profileRef.current;
-      if (syncDue(current) && (runtimeRef.current.status !== 'waiting' || boundServer())) {
+      if (syncDue(current) && (runtimeRef.current.status !== 'waiting' || boundClient)) {
         void runRef.current();
       }
     }, 0);
     return () => clearTimeout(timer);
-  }, [boundServer, isLoading, uploads.restored]);
+  }, [boundClient, isLoading, uploads.restored]);
 
   useEffect(
     () => () => {
@@ -1088,7 +1105,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
     const sampleActiveRun = () => {
       const currentAttempt = attempt.current;
       if (!currentAttempt || !profileRef.current.activeRunId) return;
-      void constraintsAllowed().then((allowed) => {
+      void constraints.allowed(profileRef.current, true).then((allowed) => {
         if (!allowed) currentAttempt.abort();
       });
     };
@@ -1104,6 +1121,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       }
       if (
         !running.current &&
+        !retry.pending &&
         (profileRef.current.pendingRequested ||
           (profileRef.current.activeRunId && ['waiting', 'interrupted'].includes(runtimeRef.current.status)))
       ) {
@@ -1126,7 +1144,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       clearInterval(timer);
       appState.remove();
     };
-  }, [constraints, constraintsAllowed, profile.enabled, restored, restoreRun, syncProfile]);
+  }, [constraints, profile.enabled, restored, restoreRun, retry, syncProfile]);
 
   return (
     <DeviceMediaSyncContext.Provider
