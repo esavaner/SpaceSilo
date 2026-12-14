@@ -184,7 +184,7 @@ export function createGalleryVerification(
           return;
         }
         recent.delete(item.id);
-        report({ [item.id]: stale(row) });
+        report({ [item.id]: { status: 'checking', previous: row.status } });
       }
       const hash = await hashDeviceMediaItem(resolved, { shouldContinue: () => active(job) });
       if (!active(job)) return;
@@ -260,7 +260,8 @@ export function createGalleryVerification(
             : isPairCandidate(row, item, target.installationId) && !completeVersion(item));
         if (job.force || !row || !isFreshDeviceMediaStatus(row) || !keep) {
           recent.delete(item.id);
-          updates[item.id] = row ? stale(row) : { status: 'checking' };
+          // A previous result is only a fallback if this check fails.
+          updates[item.id] = { status: 'checking', previous: row?.status };
         }
         pending.push(job);
       }

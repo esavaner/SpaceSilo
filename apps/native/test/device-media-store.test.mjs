@@ -11,6 +11,7 @@ import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
 import { syncUploadId } from '../src/lib/device-media-sync-policy';
 import { createGalleryVerification, restoreGalleryPairs } from '../src/lib/device-media-gallery';
+import { getDeviceMediaGalleryBadgeStatus } from '../src/utils/device-media-status';
 import { mergeGalleryFeedSources, mergeGalleryPairs } from '../src/utils/gallery-feed-merge';
 import { publishDeviceMediaStatuses } from '../src/lib/device-media-refresh';
 import { verifyDeviceMedia } from '../src/lib/device-media-verification';
@@ -223,7 +224,8 @@ function gallerySession({
     failed
   );
   onTestFinished(() => session.update([]));
-  return { ...session, updates, check, failed };
+  const badge = (item) => getDeviceMediaGalleryBadgeStatus(updates[item.id]?.status);
+  return { ...session, updates, check, failed, badge };
 }
 
 function galleryFixture(count) {
@@ -249,7 +251,8 @@ it('publishes small ready batches ahead of a delayed file, drops a fling and reo
   session.update(items.slice(0, 10));
   await vi.advanceTimersByTimeAsync(80);
   expect(session.updates[slow.id].status).toBe('checking');
-  expect(session.updates[items[1].id].status).toBe('on-server');
+  expect(session.badge(slow)).toBeUndefined();
+  expect(session.badge(items[1])).toBe('on-server');
   expect(session.check.mock.calls.map(([{ assets }]) => assets.length)).toEqual([4, 4, 1]);
   expect(nativeHash.mock.calls.map(([, uri]) => uri)).toEqual([...items.slice(1, 10), slow].map((item) => item.uri));
   session.update([]);
@@ -269,7 +272,9 @@ it('publishes small ready batches ahead of a delayed file, drops a fling and reo
   nativeHash.mockClear();
   const warm = gallerySession();
   warm.update(items.slice(1, 10));
-  await vi.advanceTimersByTimeAsync(100);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(warm.badge(items[1])).toBe('on-server');
+  await vi.advanceTimersByTimeAsync(99);
   expect(warm.updates[items[1].id]).toMatchObject({ status: 'on-server', mediaId: 'media' });
   expect(readInfo).not.toHaveBeenCalled();
   expect(nativeHash).not.toHaveBeenCalled();
@@ -432,10 +437,22 @@ it('publishes the first warm frame with one tile across relaunch, staggered page
   const changed = await invalidateDeviceMediaMatches('server', 'account', ['media']);
   await act(async () => publishDeviceMediaStatuses(target, changed));
   expect(state.mediaIds[first.id]).toBeUndefined();
+  expect(getDeviceMediaGalleryBadgeStatus(state.statuses[first.id])).toBeUndefined();
   expect(state.mediaIds[second.id]).toBe('later');
+  expect(getDeviceMediaGalleryBadgeStatus(state.statuses[second.id])).toBe('on-server');
   server.client.account = { id: 'other' };
   await render('warm');
+  expect(getDeviceMediaGalleryBadgeStatus(state.statuses[second.id])).toBeUndefined();
   expect(state.mediaIds[second.id]).toBeUndefined();
+  expect(state.mediaIds[first.id]).toBeUndefined();
+
+  // Expiry can happen offscreen, before a visible job has a chance to publish.
+  await cacheVerifiedDeviceMediaItems([{ ...target, accountId: 'other', item: first, mediaId: 'media' }]);
+  await render('other');
+  expect(state.statuses[first.id]).toBe('on-server');
+  await act(async () => vi.advanceTimersByTimeAsync(DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS));
+  await render('other');
+  expect(getDeviceMediaGalleryBadgeStatus(state.statuses[first.id])).toBeUndefined();
   expect(state.mediaIds[first.id]).toBeUndefined();
 });
 
@@ -451,9 +468,9 @@ it('keeps fresh lightweight badges during repeated reverse scroll and checks cha
     session.update([two]);
     session.update([structuredClone(item)]);
     await vi.advanceTimersByTimeAsync(10);
-    expect(session.updates[item.id].status).toBe('on-server');
+    expect(session.badge(item)).toBe('on-server');
     await vi.advanceTimersByTimeAsync(90);
-    expect(session.updates[item.id].status).toBe('on-server');
+    expect(session.badge(item)).toBe('on-server');
   }
   expect(session.check).toHaveBeenCalledTimes(calls);
   expect(nativeHash).toHaveBeenCalledTimes(3);
@@ -484,7 +501,7 @@ it('reads only affected visible assets for a burst and drops a delayed check aft
   expect(session.updates[items[0].id]).toMatchObject({ status: 'on-server', mediaId: 'new-' + items[0].id });
 });
 
-it('shows provisional evidence before detail reads, keeps stale reasons offline and retries only visible items', async () => {
+it('hides provisional evidence during detail reads and keeps stale reasons offline or after a failure', async () => {
   const [item, other] = galleryFixture(2);
   await saveDeviceMediaStatusCache('server', 'account', [
     { item, installationId: 'installation', status: 'in-server-trash' },
@@ -494,16 +511,18 @@ it('shows provisional evidence before detail reads, keeps stale reasons offline 
   offline.update([item, other]);
   await vi.advanceTimersByTimeAsync(100);
   expect(offline.updates[item.id]).toEqual({ status: 'stale', previous: 'in-server-trash' });
-  expect(offline.updates[other.id].status).toBe('unchecked');
+  expect(offline.badge(item)).toBe('stale');
+  expect(offline.badge(other)).toBeUndefined();
   expect(offline.check).not.toHaveBeenCalled();
   const session = gallerySession();
   session.update([item]);
   readInfo.mockClear();
   await vi.advanceTimersByTimeAsync(15);
-  expect(session.updates[item.id].status).toBe('stale');
+  expect(session.updates[item.id]).toEqual({ status: 'checking', previous: 'in-server-trash' });
+  expect(session.badge(item)).toBeUndefined();
   expect(readInfo).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(100);
-  expect(session.updates[item.id].status).toBe('in-server-trash');
+  expect(session.badge(item)).toBe('in-server-trash');
   expect(session.check).not.toHaveBeenCalled();
   session.check.mockRejectedValueOnce(new Error('offline'));
   session.update([item], new Set([item.id]));
@@ -514,8 +533,10 @@ it('shows provisional evidence before detail reads, keeps stale reasons offline 
   await vi.advanceTimersByTimeAsync(DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
   const reconnect = gallerySession();
   reconnect.update([item]);
+  await vi.advanceTimersByTimeAsync(15);
+  expect(reconnect.badge(item)).toBeUndefined();
   await vi.advanceTimersByTimeAsync(100);
-  expect(reconnect.updates[item.id].status).toBe('on-server');
+  expect(reconnect.badge(item)).toBe('on-server');
   expect(reconnect.check).toHaveBeenCalledOnce();
   expect(nativeHash).toHaveBeenCalledOnce();
 });

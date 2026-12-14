@@ -34,9 +34,10 @@ import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
 import { ClientStatus } from '@/api/_client';
 import { getDeviceMediaSourceId, type DeviceMediaItem } from '@/lib/device-media-library';
+import { isDeviceMediaUploadTerminal } from '@/utils/device-media-upload-state';
 import {
+  getDeviceMediaGalleryBadgeStatus,
   getDeviceMediaPermissionMode,
-  getDeviceMediaUploadBadgeStatus,
   shouldAutoRequestDeviceMediaPermission,
   shouldDisableDeviceMediaAfterPermission,
   type DeviceMediaGalleryBadgeStatus,
@@ -47,7 +48,6 @@ import { tApiErr } from '@/i18n/translate';
 import {
   getFileMimeType,
   type AlbumResponse,
-  type DeviceMediaStatus,
   type GalleryImageResponse,
   type GalleryViewMode,
 } from '@repo/shared/common';
@@ -205,7 +205,6 @@ const hydrateGalleryItem = (
 
 const hydrateDeviceGalleryItem = (
   item: DeviceMediaItem,
-  status: DeviceMediaStatus,
   label: string,
   badgeStatus?: DeviceMediaGalleryBadgeStatus
 ): GalleryDevicePhotoItem => {
@@ -223,7 +222,6 @@ const hydrateDeviceGalleryItem = (
     capturedAt: capturedAtMs === null ? null : new Date(capturedAtMs),
     createdAt: new Date(capturedAtMs ?? modifiedAtMs ?? 0),
     modifiedAt: modifiedAtMs === null ? null : new Date(modifiedAtMs),
-    status,
     badgeStatus,
     displayable: Boolean(item.uri),
     deviceItem: item,
@@ -622,20 +620,17 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     !currentAlbum &&
     effectiveViewMode !== 'albums-only' &&
     Platform.OS !== 'web';
-  const deviceGalleryItemCacheRef = useRef(
-    new Map<
-      string,
-      { item: DeviceMediaItem; status: DeviceMediaStatus; label: string; hydrated: GalleryDevicePhotoItem }
-    >()
-  );
+  const deviceGalleryItemCacheRef = useRef(new Map<string, GalleryDevicePhotoItem>());
   const deviceOrigin = t('deviceMedia.origin');
   const uploadsByAssetId = new Map<string, (typeof deviceUploads)[number]>();
   for (const upload of showDeviceItems ? deviceUploads : []) {
     if (upload.serverId !== deviceMediaServer?.id || upload.accountId !== deviceMediaServer.client.account?.id)
       continue;
-    const badge = getDeviceMediaUploadBadgeStatus(upload.status);
+    if (isDeviceMediaUploadTerminal(upload.status) || upload.status === 'suspended') continue;
     const id = upload.deviceItem.platformAssetId;
-    if (badge === 'uploading' || (badge && !uploadsByAssetId.has(id))) uploadsByAssetId.set(id, upload);
+    // An active retry supersedes an older failure for the same asset.
+    if ((upload.status === 'failed' || upload.status === 'collision') && uploadsByAssetId.has(id)) continue;
+    uploadsByAssetId.set(id, upload);
   }
   const deviceGalleryItems = showDeviceItems
     ? deviceMedia.items.map((item) => {
@@ -643,8 +638,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           deviceMedia.statuses[item.id] ?? (item.availability === 'available' ? 'unchecked' : 'unavailable');
         const upload = uploadsByAssetId.get(item.platformAssetId);
         const source = upload?.deviceItem;
-        const badgeStatus =
-          upload &&
+        const sameVersion =
           source &&
           getDeviceMediaSourceId(source) === getDeviceMediaSourceId(item) &&
           source.components.length === item.components.length &&
@@ -656,25 +650,21 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
               queued.modificationTime === part.modificationTime &&
               (queued.size === null || part.size === null || queued.size === part.size)
             );
-          }) &&
-          (status !== 'on-server' || getDeviceMediaUploadBadgeStatus(upload.status) !== 'failed')
-            ? getDeviceMediaUploadBadgeStatus(upload.status)
-            : undefined;
-        const previous = deviceMedia.previous[item.id];
-        const label = deviceOrigin;
+          });
+        const badgeStatus = getDeviceMediaGalleryBadgeStatus(status, sameVersion ? upload.status : undefined);
+        const previous = badgeStatus === 'stale' ? deviceMedia.previous[item.id] : undefined;
         const cached = deviceGalleryItemCacheRef.current.get(item.id);
         if (
-          cached?.item === item &&
-          cached.status === status &&
-          cached.label === label &&
-          cached.hydrated.previous === previous &&
-          cached.hydrated.badgeStatus === badgeStatus
+          cached?.deviceItem === item &&
+          cached.label === deviceOrigin &&
+          cached.previous === previous &&
+          cached.badgeStatus === badgeStatus
         ) {
-          return cached.hydrated;
+          return cached;
         }
-        const hydrated = hydrateDeviceGalleryItem(item, status, label, badgeStatus);
+        const hydrated = hydrateDeviceGalleryItem(item, deviceOrigin, badgeStatus);
         hydrated.previous = previous;
-        deviceGalleryItemCacheRef.current.set(item.id, { item, status, label, hydrated });
+        deviceGalleryItemCacheRef.current.set(item.id, hydrated);
         return hydrated;
       })
     : [];
@@ -707,7 +697,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
             createdAt: local.createdAt,
             deviceId: local.id,
             deviceUri: local.localUri,
-            deviceStatus: local.badgeStatus ?? local.status,
+            badgeStatus: local.badgeStatus,
           }
         : server
   );
@@ -822,7 +812,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const viewerItems: MediaViewerSource[] = photos.map((photo) => {
     const item =
       photo.type === 'photo' && photo.deviceId && viewerKey === `device:${photo.deviceId}`
-        ? (deviceGalleryItemCacheRef.current.get(photo.deviceId)?.hydrated ?? photo)
+        ? (deviceGalleryItemCacheRef.current.get(photo.deviceId) ?? photo)
         : photo;
     return item.type === 'device-photo'
       ? {

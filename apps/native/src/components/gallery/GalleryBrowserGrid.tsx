@@ -169,7 +169,7 @@ export type GalleryPhotoItem = HydratedGalleryBase & {
   type: 'photo';
   imagePath: string;
   previewPath: string;
-  deviceStatus?: DeviceMediaGalleryBadgeStatus;
+  badgeStatus?: DeviceMediaGalleryBadgeStatus;
   deviceId?: string;
   deviceUri?: string | null;
 };
@@ -186,7 +186,6 @@ export type GalleryDevicePhotoItem = {
   capturedAt: Date | null;
   createdAt: Date;
   modifiedAt: Date | null;
-  status: DeviceMediaStatus;
   badgeStatus?: DeviceMediaGalleryBadgeStatus;
   previous?: DeviceMediaStatus;
   displayable: boolean;
@@ -327,11 +326,7 @@ const GalleryTile = memo(function GalleryTile({
   const [imageFailed, setImageFailed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
   const pendingThumbnail = !isDevicePhoto && !deviceUri && item.thumbnailPending;
-  const backupStatus = isDevicePhoto
-    ? (item.badgeStatus ?? item.status)
-    : item.type === 'photo'
-      ? item.deviceStatus
-      : undefined;
+  const backupStatus = item.type === 'album' ? undefined : item.badgeStatus;
   const backupStatusTone = backupStatus ? getDeviceMediaGalleryStatusTone(backupStatus) : null;
   const isEmptyBox = item.type !== 'album' && (!imageUri || imageFailed);
 
@@ -342,6 +337,7 @@ const GalleryTile = memo(function GalleryTile({
 
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const photoLabel = isDevicePhoto ? item.filename : item.label;
   const badgeLabel =
     backupStatus === 'stale' && isDevicePhoto && item.previous
       ? t('deviceMedia.staleStatus', { status: t(`deviceMedia.statuses.${item.previous}`) })
@@ -353,9 +349,6 @@ const GalleryTile = memo(function GalleryTile({
     (
       {
         healthy: [Icon.Cloud, colors.success.default],
-        checking: [Icon.RefreshCw, colors.warning.default],
-        uploading: [Icon.CloudUpload, colors.warning.default],
-        unchecked: [Icon.Search, colors.text.muted],
         'local-only': [Icon.Smartphone, colors.text.muted],
         stale: [Icon.CloudOff, colors.warning.default],
         attention: [Icon.CloudAlert, colors.error.default],
@@ -470,9 +463,7 @@ const GalleryTile = memo(function GalleryTile({
           $focused={focused}
           $selected={isSelected}
           accessibilityRole="button"
-          accessibilityLabel={
-            badgeLabel ? [item.type === 'device-photo' ? item.filename : item.label, badgeLabel].join(', ') : undefined
-          }
+          accessibilityLabel={badgeLabel ? [photoLabel, badgeLabel].join(', ') : isDevicePhoto ? photoLabel : undefined}
           accessibilityState={{ selected: isSelected }}
           focusable
           hasTVPreferredFocus={Platform.isTV && preferred}

@@ -376,15 +376,15 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const previous: Record<string, DeviceMediaResolvedStatus | undefined> = {};
   if (badges.target === serverContextKey && permission?.granted) {
     const now = Date.now();
+    const canReachTarget = signedIn && online !== false;
     for (const [id, evidence] of Object.entries(badges.entries)) {
       if (
         evidence.verifiedAt !== undefined &&
-        (!signedIn ||
-          online === false ||
+        (!canReachTarget ||
           evidence.verifiedAt > now ||
           now - evidence.verifiedAt >= DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS)
       ) {
-        statuses[id] = 'stale';
+        statuses[id] = canReachTarget ? 'unchecked' : 'stale';
         continue;
       }
       statuses[id] = evidence.status;

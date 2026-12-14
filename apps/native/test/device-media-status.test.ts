@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  getDeviceMediaGalleryBadgeStatus,
   getDeviceMediaGalleryStatusTone,
   getDeviceMediaPermissionMode,
-  getDeviceMediaUploadBadgeStatus,
   getInitialDeviceMediaStatus,
   resolveDeviceMediaCheckStatus,
   resolveDeviceMediaCapability,
@@ -14,11 +14,8 @@ vi.mock('react-native', () => ({ Platform: { OS: 'android' } }));
 vi.mock('expo-file-system', () => ({ Directory: class {}, File: class {}, Paths: {} }));
 
 describe('device media status', () => {
-  it('maps every gallery backup status to a clear cloud tone', () => {
+  it('reserves green for verified results and separates stale, local-only and actionable results', () => {
     expect(getDeviceMediaGalleryStatusTone('on-server')).toBe('healthy');
-    expect(getDeviceMediaGalleryStatusTone('checking')).toBe('checking');
-    expect(getDeviceMediaGalleryStatusTone('uploading')).toBe('uploading');
-    expect(getDeviceMediaGalleryStatusTone('unchecked')).toBe('unchecked');
     expect(getDeviceMediaGalleryStatusTone('local-only')).toBe('local-only');
     expect(getDeviceMediaGalleryStatusTone('stale')).toBe('stale');
     for (const status of [
@@ -33,12 +30,22 @@ describe('device media status', () => {
     }
   });
 
-  it('shows active and failed uploads without treating a finished upload as a fresh verification', () => {
-    expect(getDeviceMediaUploadBadgeStatus('hashing')).toBe('uploading');
-    expect(getDeviceMediaUploadBadgeStatus('uploading')).toBe('uploading');
-    expect(getDeviceMediaUploadBadgeStatus('failed')).toBe('failed');
-    expect(getDeviceMediaUploadBadgeStatus('uploaded')).toBeUndefined();
-    expect(getDeviceMediaUploadBadgeStatus('suspended')).toBeUndefined();
+  it('keeps pending photos unbadged and existing results stable through transfer and settlement', () => {
+    for (const upload of [undefined, 'queued', 'hashing', 'checking', 'uploading', 'uploaded', 'suspended'] as const) {
+      expect(getDeviceMediaGalleryBadgeStatus('unchecked', upload)).toBeUndefined();
+      expect(getDeviceMediaGalleryBadgeStatus('checking', upload)).toBeUndefined();
+      for (const result of ['on-server', 'local-only', 'partially-backed-up', 'unavailable', 'stale'] as const) {
+        expect(getDeviceMediaGalleryBadgeStatus(result, upload)).toBe(result);
+      }
+    }
+  });
+
+  it('shows upload failures and collisions without overriding a verified pair', () => {
+    for (const upload of ['failed', 'collision'] as const) {
+      expect(getDeviceMediaGalleryBadgeStatus('checking', upload)).toBe('failed');
+      expect(getDeviceMediaGalleryBadgeStatus('local-only', upload)).toBe('failed');
+      expect(getDeviceMediaGalleryBadgeStatus('on-server', upload)).toBe('on-server');
+    }
   });
 
   it('does not request unsupported Expo Go photo access', () => {
