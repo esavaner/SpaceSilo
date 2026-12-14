@@ -13,6 +13,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { fileSortFields, type FileSort } from '../constants/files';
 
 /* ------------------------- Requests -------------------------- */
 
@@ -77,11 +78,13 @@ export class FindAllFilesItemRequest {
 
   @IsOptional()
   @Type(() => Number)
+  @IsInt()
   @Min(0)
   take?: number;
 
   @IsOptional()
   @Type(() => Number)
+  @IsInt()
   @Min(0)
   skip?: number;
 }
@@ -91,6 +94,30 @@ export class FindAllFilesRequest {
   @ValidateNested({ each: true })
   @Type(() => FindAllFilesItemRequest)
   items!: FindAllFilesItemRequest[];
+
+  // Applied across all requested groups after any per-folder limits.
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  skip?: number;
+
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  take?: number;
+
+  @IsOptional()
+  @IsIn(fileSortFields)
+  sort?: FileSort['sort'];
+
+  @IsOptional()
+  @IsIn([1, -1])
+  order?: FileSort['order'];
+
+  @IsOptional()
+  @IsBoolean()
+  directoriesOnly?: boolean;
 }
 
 export class SearchFilesRequest {
@@ -126,7 +153,7 @@ export class FileSearchResponse {
   type?: string;
 }
 
-export class FileResponse {
+export class FileEntryResponse {
   @IsString()
   name!: string;
 
@@ -143,9 +170,6 @@ export class FileResponse {
   isDirectory!: boolean;
 
   @IsString()
-  md5!: string;
-
-  @IsString()
   groupId!: string;
 
   @IsOptional()
@@ -155,6 +179,11 @@ export class FileResponse {
   @IsOptional()
   @IsString()
   mimeType?: string;
+}
+
+export class FileResponse extends FileEntryResponse {
+  @IsString()
+  md5!: string;
 }
 
 export class FileInfoOwnerResponse {

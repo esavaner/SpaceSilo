@@ -15,14 +15,14 @@ const Layout = styled.View`
   background-color: ${BG_COLOR};
 `;
 
-const Content = styled.View<{ $noMaxWidth?: boolean; $padded?: boolean }>`
+const Content = styled.View<{ $noMaxWidth?: boolean; $padded?: boolean; $list?: boolean }>`
   background-color: ${BG_COLOR};
   align-self: center;
   max-width: ${({ $noMaxWidth }) => ($noMaxWidth ? 'none' : `${theme.breakpointNumbers.xl}px`)};
   width: 100%;
   padding: ${({ $padded }) => ($padded ? `${theme.spacing[400]} ${theme.spacing[300]}` : '1px')};
   gap: ${theme.spacing[200]};
-  flex: 0 0 auto;
+  flex: ${({ $list }) => ($list ? '1' : '0 0 auto')};
 `;
 
 const Header = styled.View`
@@ -57,11 +57,12 @@ type Props = ComponentProps<typeof ScrollView> & {
   children?: ReactNode;
   header?: ReactNode | ((refreshButton: ReactNode) => ReactNode);
   refresh?: PageRefresh;
+  renderList?: (refreshControl: ComponentProps<typeof ScrollView>['refreshControl']) => ReactNode;
   scrollerRef?: RefObject<ScrollView | null>;
   noMaxWidth?: boolean;
 };
 
-export const BaseLayout = ({ children, header, refresh, noMaxWidth, scrollerRef, ...props }: Props) => {
+export const BaseLayout = ({ children, header, refresh, renderList, noMaxWidth, scrollerRef, ...props }: Props) => {
   const navigation = useContext(NavigationToggleContext);
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
@@ -93,11 +94,17 @@ export const BaseLayout = ({ children, header, refresh, noMaxWidth, scrollerRef,
       ) : null}
 
       {/* RN Modal touches bubble through React ancestors; "never" would eat the first tap while typing in one. */}
-      <Scroller ref={scrollerRef} keyboardShouldPersistTaps="handled" refreshControl={refreshControl} {...props}>
-        <Content $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
-          {children}
+      {renderList ? (
+        <Content $list $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
+          {renderList(refreshControl)}
         </Content>
-      </Scroller>
+      ) : (
+        <Scroller ref={scrollerRef} keyboardShouldPersistTaps="handled" refreshControl={refreshControl} {...props}>
+          <Content $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
+            {children}
+          </Content>
+        </Scroller>
+      )}
     </Layout>
   );
 };

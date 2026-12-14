@@ -15,7 +15,8 @@ type UseServerQueriesOptions<T> = {
   resource: string;
   servers: ServerConnectionWithClient[];
   params?: (server: ServerConnectionWithClient) => readonly unknown[];
-  queryFn: (server: ServerConnectionWithClient) => Promise<T[]>;
+  pageCount?: (server: ServerConnectionWithClient) => number;
+  queryFn: (server: ServerConnectionWithClient, page: number) => Promise<T[]>;
   enabled?: boolean | ((server: ServerConnectionWithClient) => boolean);
 };
 
@@ -38,29 +39,48 @@ export const toServerQueryErrors = (
   });
 
 /**
- * Runs one query per server and merges the results, so a slow or failing server
+ * Runs one query per server (or per requested page) so a slow or failing server
  * never blocks or blanks the others. Query functions should throw on failure.
  */
 export const useServerQueries = <T extends object>({
   resource,
   servers,
   params,
+  pageCount,
   queryFn,
   enabled = true,
 }: UseServerQueriesOptions<T>) => {
+  const counts = servers.map((server) => pageCount?.(server) ?? 1);
   const results = useQueries({
-    queries: servers.map((server) => ({
-      queryKey: [resource, server.id, ...(params?.(server) ?? [])],
-      queryFn: async () => (await queryFn(server)).map((item) => ({ ...item, serverId: server.id })),
-      enabled: typeof enabled === 'function' ? enabled(server) : enabled,
-    })),
+    queries: servers.flatMap((server, index) =>
+      Array.from({ length: counts[index] }, (_, page) => ({
+        queryKey: [resource, server.id, ...(params?.(server) ?? []), ...(pageCount ? [page] : [])],
+        queryFn: async () => (await queryFn(server, page)).map((item) => ({ ...item, serverId: server.id })),
+        enabled: typeof enabled === 'function' ? enabled(server) : enabled,
+      }))
+    ),
+  });
+
+  let offset = 0;
+  const sources = servers.map((server, index) => {
+    const pages = results.slice(offset, offset + counts[index]);
+    offset += counts[index];
+    const failed = pages.filter((page) => page.isError);
+    return {
+      serverId: server.id,
+      pages: pages.map((page) => page.data),
+      isError: failed.length > 0,
+      error: failed[0]?.error ?? null,
+      refetch: () => failed.forEach((page) => void page.refetch()),
+    };
   });
 
   return {
+    sources,
     data: results.flatMap((result) => result.data ?? []),
     isLoading: results.some((result) => result.isLoading),
     isFetching: results.some((result) => result.isFetching),
-    errors: toServerQueryErrors(servers, results),
+    errors: toServerQueryErrors(servers, sources),
     refetch: () => results.forEach((result) => void result.refetch()),
   };
 };

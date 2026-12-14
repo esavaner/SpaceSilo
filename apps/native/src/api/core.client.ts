@@ -35,6 +35,7 @@ import {
   type FileInfoResponse,
   type FileUploadCheckResponse,
   type FileUploadResponse,
+  type FileEntryResponse,
   type FileResponse,
   type FindAlbumsRequest,
   type FindAllFilesRequest,
@@ -384,7 +385,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     componentId: string,
     offset: number,
     file: ExpoFile,
-    options: UploadRequestOptions
+    options: UploadRequestOptions & { automatic?: boolean }
   ): Promise<DeviceMediaUploadChunkResponse> {
     const task = file.createUploadTask(
       this.buildApiUrl(
@@ -398,7 +399,9 @@ export class CoreApiClient extends ApiClient<UserResponse> {
         parameters: { offset: String(offset) },
         onProgress: ({ bytesSent, totalBytes }) => options.onProgress?.({ loaded: bytesSent, total: totalBytes }),
         signal: options.signal,
-        sessionType: 'background',
+        // Automatic chunks must stop with the policy owner. An iOS background
+        // session can outlive that process and replay after its account changes.
+        sessionType: options.automatic ? 'foreground' : 'background',
       }
     );
 
@@ -439,7 +442,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     find: (dto: FindFileRequest) => this.get<FileResponse>(buildQuery(endpoints.files, { ...dto })),
     info: (dto: FindFileRequest) => this.get<FileInfoResponse>(buildQuery(`${endpoints.files}/info`, { ...dto })),
     findAll: (dto: FindAllFilesRequest) =>
-      this.post<FindAllFilesRequest, FileResponse[]>(`${endpoints.files}/all`, dto),
+      this.post<FindAllFilesRequest, FileEntryResponse[]>(`${endpoints.files}/all`, dto),
     checkUpload: (dto: CreateFileRequest, config?: RequestInit) =>
       this.post<CreateFileRequest, FileUploadCheckResponse>(`${endpoints.files}/upload-check`, dto, config),
     search: (dto: SearchFilesRequest) =>
@@ -573,7 +576,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       componentId: string,
       offset: number,
       file: ExpoFile,
-      options: UploadRequestOptions = {}
+      options: UploadRequestOptions & { automatic?: boolean } = {}
     ) =>
       this.authenticatedRequest(() => this.uploadDeviceMediaChunkNative(sessionId, componentId, offset, file, options)),
     finalizeDeviceMediaUpload: (sessionId: string, dto: DeviceMediaUploadFinalizeRequest, signal?: AbortSignal) =>

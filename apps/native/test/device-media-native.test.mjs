@@ -8,6 +8,8 @@ import {
   resolveDeviceMediaItemDetails,
 } from '../src/lib/device-media-library';
 import {
+  beginSyncExecution,
+  endSyncExecution,
   clearDeviceMediaSyncProgressNotification,
   ensureDeviceMediaSyncNotificationPermission,
   listenForSyncNotification,
@@ -476,4 +478,22 @@ it('coalesces updates under one quiet Android identifier, routes taps and cancel
   notifications.getPermissionsAsync.mockResolvedValue({ status: 'denied' });
   await update(103);
   expect(post).toHaveBeenCalledTimes(3);
+
+  notifications.getPermissionsAsync.mockResolvedValue({ status: 'granted' });
+  const service = { begin: vi.fn(async () => true), progress: vi.fn(), release: vi.fn() };
+  await beginSyncExecution(service, { activity: 'scanning', summary: createEmptySyncRunSummary() });
+  await update(104);
+  await update(105);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(service.progress).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('105 '));
+  expect(JSON.stringify(service.progress.mock.calls)).not.toContain('secret');
+  await update(106);
+  await endSyncExecution(service);
+  await vi.advanceTimersByTimeAsync(3000);
+  expect(service.release).toHaveBeenCalledOnce();
+  expect(service.progress).toHaveBeenCalledOnce();
+  expect(post).toHaveBeenCalledTimes(3);
+  await update(106, 'waiting');
+  expect(post).toHaveBeenCalledTimes(4);
+  await clearDeviceMediaSyncProgressNotification();
 });

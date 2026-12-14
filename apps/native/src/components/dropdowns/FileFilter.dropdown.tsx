@@ -1,4 +1,5 @@
 import { type Comparator, type SortBy } from '@/hooks/useFileList';
+import { fileSortFields } from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
 import { DropdownOption, Icon, Text } from '@repo/shared/native';
 import { PageOptionsLabel, PageOptionsSection } from './PageOptions.dropdown';
@@ -11,12 +12,11 @@ type Props = {
 
 export const FileFilterOptions = ({ handleSort, comparator, close }: Props) => {
   const { t } = useTranslation();
-  const sortOptions: SortBy[] = ['name', 'size', 'date', 'type'];
 
   return (
     <PageOptionsSection>
       <PageOptionsLabel>{t('files.sort')}</PageOptionsLabel>
-      {sortOptions.map((sort) => (
+      {fileSortFields.map((sort) => (
         <DropdownOption
           key={sort}
           selected={sort === comparator.sort}

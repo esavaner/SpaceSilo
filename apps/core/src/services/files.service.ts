@@ -10,6 +10,8 @@ import {
   CreateFolderRequest,
   DownloadFileRequest,
   FileActionResponse,
+  fileComparator,
+  FileEntryResponse,
   FileInfoResponse,
   FileUploadCheckResponse,
   FileUploadResponse,
@@ -34,7 +36,7 @@ import * as crypto from 'crypto';
 import { GroupsService } from './groups.service';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';
-import { assertValidGroupId, resolveGroupPath } from '@/common/group-path';
+import { assertValidGroupId, resolveGroupPath, resolveGroupPathAsync } from '@/common/group-path';
 import type { Response } from 'express';
 import { createStreamableFile } from '@/common/stream-file';
 import { signViewerToken } from '@/common/viewer-token';
@@ -43,6 +45,25 @@ import { SettingsService } from './settings.service';
 
 const extensionOf = (name: string) => getFileExtension(name).slice(1);
 const groupUri = (groupPath: string, filePath: string) => path.relative(groupPath, filePath).split(path.sep).join('/');
+
+type ListingEntry = Omit<FileEntryResponse, 'modificationTime'> & { filePath: string; modificationTime?: Date };
+
+// Name and type sorts only need metadata for the final page. Size and date
+// need it before sorting, so keep the number of outstanding stat calls bounded.
+async function loadMetadata(entries: ListingEntry[]) {
+  const batchSize = 32;
+  for (let i = 0; i < entries.length; i += batchSize) {
+    await Promise.all(
+      entries.slice(i, i + batchSize).map(async (entry) => {
+        if (entry.modificationTime) return;
+        const stats = await fs.promises.stat(entry.filePath);
+        entry.size = stats.size;
+        entry.modificationTime = stats.mtime;
+        entry.isDirectory = stats.isDirectory();
+      })
+    );
+  }
+}
 
 const io = <T>(action: () => T): T => {
   try {
@@ -114,7 +135,7 @@ export class FilesService {
   }
 
   private async toFileResponse(filePath: string, groupId: string, uri: string): Promise<FileResponse> {
-    const stats = fs.statSync(filePath);
+    const stats = await fs.promises.stat(filePath);
     const md5 = stats.isFile()
       ? await new Promise<string>((resolve, reject) => {
           const hash = crypto.createHash('md5');
@@ -222,30 +243,60 @@ export class FilesService {
     return { message: 'api.filesCreateFolderSuccess', folderDir: groupUri(groupPath, folderDir) };
   }
 
-  async findAll(dto: FindAllFilesRequest, user: TokenPayload): Promise<FileResponse[]> {
-    const files: FileResponse[] = [];
+  async findAll(dto: FindAllFilesRequest, user: TokenPayload): Promise<FileEntryResponse[]> {
+    const { sort = 'name', order = 1, skip = 0, take } = dto;
+    const compare = fileComparator({ sort, order });
+    const files: ListingEntry[] = [];
 
-    for (const { groupId, path: itemPath, skip = 0, take } of dto.items ?? []) {
-      const relativePath = itemPath || '';
+    for (const item of dto.items) {
+      const { groupId } = item;
       await this.assertGroupAccess(groupId, user);
-      const groupPath = resolveGroupPath(groupId);
-      const fileDir = resolveGroupPath(groupId, relativePath);
-      if (!fs.existsSync(fileDir)) {
-        continue;
+      const groupPath = await resolveGroupPathAsync(groupId);
+      const fileDir = item.path ? await resolveGroupPathAsync(groupId, item.path) : groupPath;
+      let entries: fs.Dirent[];
+      try {
+        entries = await fs.promises.readdir(fileDir, { withFileTypes: true });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
+        throw error;
       }
 
-      const entries = io(() => fs.readdirSync(fileDir, { withFileTypes: true }));
-      const safeEntries = entries.filter(
-        (entry) => !entry.isSymbolicLink() || this.isSafeLink(groupId, groupPath, path.join(fileDir, entry.name))
-      );
-
-      for (const entry of safeEntries.slice(skip, typeof take === 'number' ? skip + take : undefined)) {
+      const folder: ListingEntry[] = [];
+      for (const entry of entries) {
         const filePath = path.join(fileDir, entry.name);
-        files.push(await this.toFileResponse(filePath, groupId, groupUri(groupPath, filePath)));
+        const file = {
+          filePath,
+          groupId,
+          name: entry.name,
+          uri: groupUri(groupPath, filePath),
+          isDirectory: entry.isDirectory(),
+          type: extensionOf(entry.name),
+        };
+        if (entry.isSymbolicLink()) {
+          try {
+            await resolveGroupPathAsync(groupId, file.uri);
+            await loadMetadata([file]);
+          } catch (error) {
+            if (error instanceof BadRequestException) continue;
+            throw error;
+          }
+        }
+        if (!dto.directoriesOnly || file.isDirectory) folder.push(file);
       }
+      if (sort === 'date' || sort === 'size') await loadMetadata(folder);
+      const start = item.skip ?? 0;
+      if (start || item.take != null) folder.sort(compare);
+      const end = item.take == null ? folder.length : Math.min(start + item.take, folder.length);
+      for (let i = start; i < end; i++) files.push(folder[i]);
     }
 
-    return files;
+    const page = files.sort(compare).slice(skip, take == null ? undefined : skip + take);
+    await loadMetadata(page);
+    return page.map(({ filePath, modificationTime, ...entry }) => ({
+      ...entry,
+      modificationTime: modificationTime!,
+      mimeType: getFileMimeType(filePath),
+    }));
   }
 
   async search(dto: SearchFilesRequest, user: TokenPayload): Promise<FileSearchResponse[]> {
@@ -263,7 +314,7 @@ export class FilesService {
         break;
       }
 
-      const groupPath = resolveGroupPath(groupId);
+      const groupPath = await resolveGroupPathAsync(groupId);
       const directories = [groupPath];
 
       while (directories.length > 0 && results.length < limit) {
@@ -271,8 +322,8 @@ export class FilesService {
         let directory: fs.Dir;
 
         try {
-          resolveGroupPath(groupId, groupUri(groupPath, directoryPath));
-          directory = fs.opendirSync(directoryPath);
+          await resolveGroupPathAsync(groupId, groupUri(groupPath, directoryPath));
+          directory = await fs.promises.opendir(directoryPath);
         } catch (error) {
           if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue;
           throw error;

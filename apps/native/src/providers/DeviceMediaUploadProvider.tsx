@@ -125,6 +125,7 @@ type DeviceMediaUploadContextType = {
     runId: string,
     progress: SyncProgressTracker,
     controller: AbortController,
+    rediscover: boolean,
     baseline?: DeviceMediaBaseline
   ) => Promise<boolean>;
   releaseRun: () => void;
@@ -214,6 +215,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     }
     itemsRef.current = next;
     setItems(next);
+    // The minimized app may not render a frame. Settle from the queue itself
+    // once the durable write is scheduled, including aborts and cancellations.
+    if (durable) settleBatches(next);
   };
 
   const updateItem = (id: string, patch: Partial<DeviceMediaUploadItem>, durable = true) => {
@@ -294,6 +298,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       const installationId = await getDeviceMediaInstallationId();
       if (controller.signal.aborted) throw new DeviceMediaUnavailable();
       const transferOptions: Omit<DeviceMediaTransferOptions, 'allowDeletionOverride'> = {
+        automatic: !!item.automatic,
         baseline:
           item.automatic && activeRun.current?.runId === item.automatic.runId ? activeRun.current.baseline : undefined,
         client: server.client,
@@ -496,6 +501,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
             item.automatic?.runId === automatic.runId &&
             item.automatic.mappingId === automatic.mappingId &&
             item.automatic.profileRevision === automatic.profileRevision &&
+            item.status !== 'suspended' &&
             !isDeviceMediaUploadTerminal(item.status)
         )?.batchId;
       });
@@ -510,7 +516,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     }
     const next = selected.flatMap<DeviceMediaUploadItem>((deviceItem) => {
       const sourceIdentity = getDeviceMediaItemSourceIdentity(deviceItem);
-      const duplicate = itemsRef.current.some(
+      const duplicate = itemsRef.current.find(
         (item) =>
           item.serverId === target.serverId &&
           item.accountId === accountId &&
@@ -524,7 +530,12 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           !isDeviceMediaUploadTerminal(item.status) &&
           item.status !== 'failed'
       );
-      if (duplicate) return [];
+      if (duplicate) {
+        if (!automatic || duplicate.status !== 'suspended') return [];
+        // Rediscovery confirmed this exact scope and component version still
+        // needs transfer. Keep the saved upload ID and let start resolve offsets.
+        return [{ ...duplicate, deviceItem, batchId, status: 'queued', error: undefined }];
+      }
       return [
         {
           id: createId(),
@@ -560,11 +571,13 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     }
     updateItems((current) => {
       const manualActive = current.some((item) => !item.automatic && !isDeviceMediaUploadTerminal(item.status));
+      const queued = new Set(next.map((item) => item.id));
       const keep = current.filter(
         (item) =>
-          !settledBatches.current.has(item.batchId) ||
-          !isDeviceMediaUploadTerminal(item.status) ||
-          (!item.automatic && manualActive)
+          !queued.has(item.id) &&
+          (!settledBatches.current.has(item.batchId) ||
+            !isDeviceMediaUploadTerminal(item.status) ||
+            (!item.automatic && manualActive))
       );
       return [...keep, ...next];
     });
@@ -590,7 +603,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     controllers.current.get(id)?.abort();
     resolveCollision(id, 'cancel');
     const server = servers.find((candidate) => candidate.id === item.serverId);
-    if (item.sessionId && server) {
+    if (item.sessionId && server?.client.account?.id === item.accountId) {
       void server.client.gallery
         .cancelDeviceMediaUpload(item.sessionId)
         .catch((error) => console.warn('Failed to cancel device media upload session', error));
@@ -627,9 +640,13 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     runId: string,
     progress: SyncProgressTracker,
     controller: AbortController,
+    rediscover: boolean,
     baseline?: DeviceMediaBaseline
   ) => {
     activeRun.current = { runId, progress, controller, baseline };
+    // A scheduled owner may have completed rows while this queue was offline.
+    // Let the shared scan check access, versions and receipts before requeueing.
+    if (rediscover) return true;
     const suspended = itemsRef.current.filter((item) => item.automatic?.runId === runId && item.status === 'suspended');
     if (!suspended.length) return true;
     progress.activity('uploading');
@@ -725,7 +742,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     if (shouldDrain || itemsRef.current.some((item) => item.status === 'queued')) void drainQueue();
   }, [restored, servers, t]);
 
-  useEffect(() => {
+  function settleBatches(items: DeviceMediaUploadItem[]) {
     const batches = new Map<string, DeviceMediaUploadItem[]>();
     items.forEach((item) => {
       const batch = batches.get(item.batchId) ?? [];
@@ -779,7 +796,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         toast.success(t('deviceMedia.upload.toasts.summary', { uploaded, skipped, failed, canceled }));
       }
     });
-  }, [items, refresh, t]);
+  }
 
   useEffect(
     () => () => {

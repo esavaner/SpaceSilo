@@ -353,7 +353,8 @@
     "searchPlaceholder": "Search all files",
     "sort": "Sort files",
     "empty": "No files",
-    "selectAll": "Select all files",
+    "selectAll": "Select all loaded items",
+    "loadMoreFolders": "Load more folders",
     "selectItem": "Select {{name}}",
     "moveCopy": {
       "title": "Move or copy",
@@ -767,7 +768,9 @@
         "incompleteScopes_one": "{{count}} incomplete scan",
         "incompleteScopes_other": "{{count}} incomplete scans"
       },
-      "baselineWindow": "From minute {{minute}} · Commits {{items}} (with video {{videos}}) · Acknowledged bytes {{bytes}} · Resumes {{retries}} · Summed ms · Discovery {{discovery}} · Hash {{hash}} · Check {{check}} · Start {{start}} · Transfer {{chunk}} · Finalize {{finalize}} · Waiting {{waiting}}",
+      "baselineWindow": "From minute {{minute}} · Commits {{items}} (with video {{videos}}) · Acknowledged bytes {{bytes}} · Resumes {{retries}} · Summed ms · Discovery {{discovery}} · Hash {{hash}} · Check {{check}} · Start {{start}} · Transfer {{chunk}} · Finalize {{finalize}} · Other waits {{waiting}} · Waiting for execution {{osWaiting}}",
+      "limitedExecution": "Backup may pause when you leave the app or lock the screen. It resumes when the device allows it.",
+      "executionPaused": "Backup paused by the device. Progress is saved.",
       "activity": {
         "scanning": "Finding photos and videos",
         "hashing": "Reading originals",

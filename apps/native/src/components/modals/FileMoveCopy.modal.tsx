@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { useFileActions } from '@/hooks/useFileActions';
 import { Breadcrumb } from '../breadcrumb';
+import { ServerErrors } from '../ServerErrors';
 import {
   Button,
   EmptyState,
@@ -60,10 +61,13 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
   const sourceServerId = selectedItems[0]?.serverId;
   const hasSingleSourceServer = selectedServerIds.size === 1;
   const sourceServer = allServers.find((server) => server.id === sourceServerId);
-  const { currentPath, groups, handleItemClick, handlePathClick, items } = useFileList({
-    path,
-    serverId: sourceServerId,
-  });
+  const { currentPath, groups, handleItemClick, handlePathClick, items, hasMore, isLoading, loadMore, serverErrors } =
+    useFileList({
+      enabled: hasSingleSourceServer,
+      directoriesOnly: true,
+      path,
+      serverId: sourceServerId,
+    });
   const { copy, move, isPending } = useFileActions();
   const directoryItems = hasSingleSourceServer
     ? items.filter((item) => item.isDirectory && item.serverId === sourceServerId)
@@ -127,13 +131,22 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
             homeDirName={t('home')}
           />
           <Folders>
-            {directoryItems.length === 0 ? <EmptyState description={t('files.moveCopy.empty')} /> : null}
+            <ServerErrors errors={serverErrors} />
+            {!isLoading && !serverErrors.length && !directoryItems.length ? (
+              <EmptyState description={t('files.moveCopy.empty')} />
+            ) : null}
             {directoryItems.map((item) => (
               <FolderTarget key={getFileKey(item)} onPress={() => handleItemClick(item)}>
                 <Icon.Folder size={18} color={colors.primary.default} />
                 <Text.L>{item.name}</Text.L>
               </FolderTarget>
             ))}
+            {isLoading ? <Text.S>{t('common.status.loading')}</Text.S> : null}
+            {hasMore ? (
+              <Button variant="secondary" onPress={loadMore}>
+                {t('files.loadMoreFolders')}
+              </Button>
+            ) : null}
           </Folders>
         </>
       ) : null}

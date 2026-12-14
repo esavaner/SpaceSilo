@@ -1,4 +1,4 @@
-import { Platform } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, type ScrollViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { fileIcons } from '../utils/fileIcons';
 import { fileSize } from '@/utils/common';
@@ -13,10 +13,13 @@ import { ServerBadge } from './ServerBadge';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
+import { FileCreateFolderModal } from './modals/FileCreateFolder.modal';
 
-const ListContent = styled.View`
-  padding-right: ${theme.spacing[200]};
-  padding-bottom: 80px;
+const EmptyActions = styled.View`
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: ${theme.spacing[200]};
 `;
 
 const FileEntry = styled.View<{ $selected: boolean; $menuOpen: boolean }>`
@@ -104,17 +107,25 @@ const SelectionToggle = ({ checked, onPress, label }: SelectionToggleProps) => (
   </SelectionPadding>
 );
 
-type Props = {
-  currentPath?: string;
-};
-
-export const FileList = ({ currentPath = '' }: Props) => {
+export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshControl'>) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { openModal } = useModal();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const { groups, items, handleItemClick, handleSelectItem, hasSelectedItems, isLoading, selectedItems } =
-    useFilesContext();
+  const {
+    canAdd,
+    currentPath,
+    groups,
+    items,
+    handleItemClick,
+    handleSelectItem,
+    hasSelectedItems,
+    isLoading,
+    listKey,
+    loadMore,
+    selectedKeys,
+    serverErrors,
+  } = useFilesContext();
 
   const getIcon = (item: FileListItem) => {
     const extension = item.name.split('.').pop()?.toLowerCase() ?? '';
@@ -131,35 +142,55 @@ export const FileList = ({ currentPath = '' }: Props) => {
   };
 
   return (
-    <ListContent>
-      {items.length === 0 && !isLoading && (
-        <EmptyState
-          description={t('files.empty')}
-          action={
-            <Button
-              onPress={() => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />)}
-              style={{ alignSelf: 'flex-start' }}
-            >
-              <Icon.Plus size={18} />
-              <Text.S>{t('files.upload.title')}</Text.S>
-            </Button>
-          }
-        />
-      )}
-      {items.map((item) => {
+    <FlatList
+      key={listKey}
+      data={items}
+      keyExtractor={getFileKey}
+      keyboardShouldPersistTaps="handled"
+      refreshControl={refreshControl}
+      onEndReached={loadMore}
+      onEndReachedThreshold={0.75}
+      contentContainerStyle={{ paddingBottom: 80 }}
+      ListFooterComponent={
+        isLoading ? (
+          <ActivityIndicator color={colors.primary.default} accessibilityLabel={t('common.status.loading')} />
+        ) : null
+      }
+      ListEmptyComponent={
+        !isLoading && !serverErrors.length ? (
+          <EmptyState
+            description={t('files.empty')}
+            action={
+              canAdd && (
+                <EmptyActions>
+                  <Button onPress={() => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />)}>
+                    <Icon.Plus size={18} />
+                    {t('files.upload.title')}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onPress={() => openModal(<FileCreateFolderModal currentPath={currentPath} />)}
+                  >
+                    <Icon.Folder size={18} />
+                    {t('createFolder')}
+                  </Button>
+                </EmptyActions>
+              )
+            }
+          />
+        ) : null
+      }
+      renderItem={({ item }) => {
         const itemKey = getFileKey(item);
-        const isSelected = selectedItems.some(
-          (selected) =>
-            selected.serverId === item.serverId && selected.groupId === item.groupId && selected.uri === item.uri
-        );
+        const isSelected = selectedKeys.has(itemKey);
         const itemGroup = groups.find((group) => group.serverId === item.serverId && group.id === item.groupId);
         return (
-          <FileEntry key={itemKey} $selected={!!isSelected} $menuOpen={openMenu === itemKey}>
+          <FileEntry $selected={isSelected} $menuOpen={openMenu === itemKey}>
             <FileTarget onPress={() => handleItemClick(item)} onLongPress={() => handleSelectItem(item)}>
               <SelectionSlot $visible={hasSelectedItems}>
                 {hasSelectedItems && (
                   <SelectionToggle
-                    checked={!!isSelected}
+                    checked={isSelected}
                     label={t('files.selectItem', { name: item.name })}
                     onPress={() => handleSelectItem(item)}
                   />
@@ -188,7 +219,7 @@ export const FileList = ({ currentPath = '' }: Props) => {
             <GroupMarker $color={itemGroup?.color} pointerEvents="none" />
           </FileEntry>
         );
-      })}
-    </ListContent>
+      }}
+    />
   );
 };

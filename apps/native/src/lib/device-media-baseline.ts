@@ -1,6 +1,6 @@
 import type { DeviceMediaItemHashResult } from './device-media-library';
 
-type Stage = 'discovery' | 'hash' | 'check' | 'start' | 'chunk' | 'finalize' | 'waiting';
+type Stage = 'discovery' | 'hash' | 'check' | 'start' | 'chunk' | 'finalize' | 'waiting' | 'osWaiting';
 
 // One foreground run. Keep only numbers in memory, separate from the persisted queue and profile.
 export function startDeviceMediaBaseline() {
@@ -26,27 +26,33 @@ export function startDeviceMediaBaseline() {
     chunk: 0,
     finalize: 0,
     waiting: 0,
+    osWaiting: 0,
   }));
   const current = () => windows[elapsed() < 300_000 ? 0 : elapsed() < 1_800_000 ? 1 : 2];
-  const duration = (stage: Stage, start: number) => {
-    const end = performance.now() - started;
+  const duration = (stage: Stage, start: number, untilTime = performance.now()) => {
+    const end = untilTime - started;
     for (const [index, window] of windows.entries()) {
       const until = windows[index + 1]?.minute * 60_000 || end;
       window[stage] += Math.max(0, Math.min(end, until) - Math.max(start - started, window.minute * 60_000));
     }
   };
   let pausedAt: number | undefined;
+  let reason: 'osWaiting' | 'waiting' = 'waiting';
   return {
     time(stage: Stage) {
       const start = performance.now();
-      return () => duration(stage, start);
+      return () => duration(stage, start, pausedAt);
     },
-    pause() {
-      pausedAt ??= performance.now();
+    pause(next: 'osWaiting' | 'waiting' = 'waiting', delayedMs = 0) {
+      // The expiration event can sit in the native queue until the next wake.
+      const at = Math.max(started, performance.now() - delayedMs);
+      if (pausedAt !== undefined) duration(reason, pausedAt, at);
+      pausedAt = at;
+      reason = next;
     },
     resume() {
       if (pausedAt === undefined) return;
-      duration('waiting', pausedAt);
+      duration(reason, pausedAt);
       current().retries++;
       pausedAt = undefined;
     },
@@ -69,6 +75,7 @@ export function startDeviceMediaBaseline() {
           chunk: Math.round(window.chunk),
           finalize: Math.round(window.finalize),
           waiting: Math.round(window.waiting),
+          osWaiting: Math.round(window.osWaiting),
         }));
     },
     inspect(count: number) {

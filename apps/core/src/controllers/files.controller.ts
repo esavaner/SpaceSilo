@@ -18,6 +18,7 @@ import {
   CreateFolderRequest,
   DownloadFileRequest,
   FileActionResponse,
+  FileEntryResponse,
   FileInfoResponse,
   FileUploadCheckResponse,
   FileUploadResponse,
@@ -68,7 +69,7 @@ export class FilesController {
   }
 
   @Post('/all')
-  findAll(@Body() dto: FindAllFilesRequest, @User() user: TokenPayload): Promise<FileResponse[]> {
+  findAll(@Body() dto: FindAllFilesRequest, @User() user: TokenPayload): Promise<FileEntryResponse[]> {
     return this.filesService.findAll(dto, user);
   }
 

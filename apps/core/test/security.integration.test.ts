@@ -3,7 +3,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { Prisma } from '@repo/shared/server';
 import { compare } from 'bcrypt';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, rename, rm, symlink, writeFile } from 'node:fs/promises';
+import { lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import sharp from 'sharp';
@@ -2239,6 +2239,51 @@ describe('backend permissions', () => {
     ).toBe(201);
     expect(await readFile(join(tempDir, 'files', groupId, 'copied.txt'), 'utf8')).toBe('uploaded data');
     expect((await request('/files', owner.accessToken, 'DELETE', { groupId, fileUri: 'copied.txt' })).status).toBe(200);
+  });
+
+  it('pages folders first across groups with deterministic ties and metadata-only listings', async () => {
+    const items = ['shared-group', 'personal-owner'].map((groupId) => ({ groupId, path: 'paged' }));
+    for (const { groupId } of items) {
+      const directory = join(tempDir!, 'files', groupId, 'paged');
+      await mkdir(directory, { recursive: true });
+      await writeFile(join(directory, 'same.txt'), 'abc');
+    }
+    const directory = join(tempDir!, 'files', 'shared-group', 'paged');
+    await mkdir(join(directory, 'z-folder'));
+    await writeFile(join(directory, 'first.zip'), 'longest');
+    await writeFile(join(directory, 'last.csv'), 'x');
+    await utimes(join(directory, 'last.csv'), 100, 100);
+
+    const list = async (options: object) => {
+      const response = await request('/files/all', owner.accessToken, 'POST', { items, ...options });
+      expect(response.status).toBe(201);
+      return (await response.json()) as { groupId: string; name: string }[];
+    };
+    const pages = await Promise.all([0, 2, 4, 6].map((skip) => list({ skip, take: 2, sort: 'size', order: -1 })));
+    expect(pages.map((page) => page.length)).toEqual([2, 2, 1, 0]);
+    expect(pages.flat().map((entry) => entry.name)).toEqual([
+      'z-folder',
+      'first.zip',
+      'same.txt',
+      'same.txt',
+      'last.csv',
+    ]);
+    expect(pages[1].map((entry) => entry.groupId)).toEqual(['personal-owner', 'shared-group']);
+    expect(await list({ items: [...items].reverse(), skip: 2, take: 2, sort: 'size', order: -1 })).toEqual(pages[1]);
+    expect(pages[0][1]).toMatchObject({ uri: 'paged/first.zip', size: 7 });
+    expect(pages[0][1]).not.toHaveProperty('md5');
+    expect(pages[0][1]).not.toHaveProperty('filePath');
+    const info = await request('/files/info?groupId=shared-group&fileUri=paged/same.txt', owner.accessToken);
+    expect(await info.json()).toMatchObject({ md5: createHash('md5').update('abc').digest('hex') });
+    expect(await list({ directoriesOnly: true })).toEqual([pages[0][0]]);
+    for (const sort of ['date', 'type']) {
+      expect((await list({ sort, skip: 1, take: 1 }))[0].name).toBe('last.csv');
+    }
+    expect((await list({ order: -1, take: 2 })).map((entry) => entry.name)).toEqual(['z-folder', 'same.txt']);
+    expect(await list({ items: [{ ...items[0], skip: 1, take: 1 }] })).toEqual([pages[0][1]]);
+    for (const options of [{ skip: -1 }, { take: 1.5 }, { take: 201 }, { sort: 'unknown' }, { order: 0 }]) {
+      await expectStatus(400, request('/files/all', owner.accessToken, 'POST', { items, ...options }));
+    }
   });
 
   it('skips outside symlinks in listings and search, and rejects reading or writing through them', async () => {

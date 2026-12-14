@@ -45,6 +45,7 @@ type DeviceMediaTransferControl = 'continue' | 'suspend' | 'cancel';
 type DeviceMediaTransferState = 'hashing' | 'checking' | 'uploading';
 
 export type DeviceMediaTransferOptions = {
+  automatic?: boolean;
   baseline?: DeviceMediaBaseline;
   client: CoreApiClient;
   item: DeviceMediaItem;
@@ -209,6 +210,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
         const uploaded = await deviceMediaRequest(
           (signal) =>
             gallery.uploadDeviceMediaChunk(sessionId, serverComponent.id, offset, chunk.file, {
+              automatic: options.automatic,
               signal,
               onProgress: ({ loaded, total: uploadTotal }) => {
                 if (signal.aborted) return;

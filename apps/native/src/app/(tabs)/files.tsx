@@ -60,6 +60,7 @@ export default function FilesPage() {
   const { servers } = useServerContext();
 
   const {
+    canAdd,
     comparator,
     currentPath,
     groups,
@@ -74,7 +75,7 @@ export default function FilesPage() {
     items,
     selectedItems,
     serverErrors,
-    setInitialPath,
+    setCurrentPath,
   } = useFilesContext();
   const canEditSelection =
     selectedItems.length > 0 &&
@@ -91,10 +92,8 @@ export default function FilesPage() {
   const includedGroupKeys = groups.filter((group) => isGroupIncluded(group)).map(getGroupKey);
 
   useEffect(() => {
-    if (path) {
-      setInitialPath(path);
-    }
-  }, []);
+    setCurrentPath(path ?? '');
+  }, [path, setCurrentPath]);
 
   const handleSearchSelect = (file: FileSearchItem) => {
     if (file.isDirectory) {
@@ -135,6 +134,7 @@ export default function FilesPage() {
   return (
     <BaseLayout
       refresh={{ page: 'files', path: currentPath }}
+      renderList={(refreshControl) => <FileList refreshControl={refreshControl} />}
       header={(refreshButton) => (
         <>
           {hasSelectedItems ? (
@@ -192,7 +192,7 @@ export default function FilesPage() {
               </PageOptionsDropdown>
               <BaseLayoutHeaderActions>
                 {refreshButton}
-                <FileAddDropdown currentPath={currentPath} disabled={servers.length === 0 || hasSelectedItems} />
+                <FileAddDropdown currentPath={currentPath} disabled={!canAdd} />
               </BaseLayoutHeaderActions>
               <Controls>
                 {toggleAllCheckbox}
@@ -207,8 +207,6 @@ export default function FilesPage() {
           <ServerErrors errors={serverErrors} />
         </>
       )}
-    >
-      <FileList currentPath={currentPath} />
-    </BaseLayout>
+    />
   );
 }

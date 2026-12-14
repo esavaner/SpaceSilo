@@ -703,3 +703,28 @@ it('never replays a pending device upload under a different account after reconn
   expect(client.account.id).toBe('other');
   expect(start).toHaveBeenCalledOnce();
 });
+
+it('ties automatic native chunks to the current process and preserves manual background uploads', async () => {
+  stubServer();
+  const client = new CoreApiClient({ ...input, saveRefreshToken: vi.fn() });
+  await client.waitForLogin();
+  const release = vi.fn();
+  const file = {
+    createUploadTask: vi.fn(() => ({
+      uploadAsync: async () => ({ status: 200, body: JSON.stringify({ bytesReceived: 6 }) }),
+      release,
+    })),
+  };
+  for (const automatic of [true, false]) {
+    const signal = new AbortController().signal;
+    await expect(
+      client.gallery.uploadDeviceMediaChunk('session', 'main', 3, file, { automatic, signal })
+    ).resolves.toEqual({ bytesReceived: 6 });
+    expect(file.createUploadTask.mock.calls.at(-1)[1]).toMatchObject({
+      signal,
+      sessionType: automatic ? 'foreground' : 'background',
+      parameters: { offset: '3' },
+    });
+  }
+  expect(release).toHaveBeenCalledTimes(2);
+});

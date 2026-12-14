@@ -56,7 +56,7 @@ it('refreshes visible Gallery pages, server state, groups and search without tou
 
 it.each([
   [{ page: 'trash' }, ['groups', 'trashedPhotos', 'trashedAlbums']],
-  [{ page: 'files', path: 'music' }, ['groups', 'folder', 'search']],
+  [{ page: 'files', path: 'music' }, ['groups', 'folder', 'nextPage', 'search']],
   [{ page: 'notes' }, ['groups', 'notes']],
   [{ page: 'groups' }, ['groups', 'invites']],
   [{ page: 'group', serverId: 'a', groupId: 'x' }, ['detail']],
@@ -76,7 +76,9 @@ it.each([
     trashedPhotos: observe(['gallery', 'a', 'user', { trash: true }, 0]),
     trashedAlbums: observe(['albums', 'a', 'trash']),
     notes: observe(['notes', 'a']),
-    folder: observe(['files', 'a', 'music', ['x']]),
+    folder: observe(['files', 'a', 'music', ['x'], 'user', { sort: 'name', order: 1 }, false, 0]),
+    nextPage: observe(['files', 'a', 'music', ['x'], 'user', { sort: 'name', order: 1 }, false, 1]),
+    hiddenFolder: observe(['files', 'b', 'music', ['x'], 'user', { sort: 'name', order: 1 }, false, 0]),
     otherFolder: observe(['files', 'a', 'books', ['x']]),
     search: observe(['file-search', 'a', 'tune']),
     backups: observe(['backups', 'a']),

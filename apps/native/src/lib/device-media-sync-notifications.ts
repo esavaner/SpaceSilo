@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import i18n from '@/i18n';
 import type { SyncProgress } from './device-media-sync-progress';
+import type { SyncExecution } from './device-media-sync-execution';
 import { formatSyncProgress } from '../utils/device-media-sync-text';
 import { storage } from '@/utils/storage';
 
@@ -10,6 +11,7 @@ const NOTIFICATION_ID_KEY = 'deviceMediaSyncProgressNotificationId';
 const NOTIFICATION_PROGRESS_KEY = 'deviceMediaSyncProgressNotificationKey';
 const NOTIFICATION_UPDATE_INTERVAL_MS = 3_000;
 let lastBody: string | undefined;
+let service: SyncExecution | undefined;
 
 let updateQueue: Promise<void> = Promise.resolve();
 let notificationsModule: typeof import('expo-notifications') | null = null;
@@ -61,6 +63,34 @@ const prepareChannel = async () => {
   });
 };
 
+export async function beginSyncExecution(execution: SyncExecution, progress: SyncProgress) {
+  const body = formatSyncProgress(i18n.t.bind(i18n), progress);
+  if (Platform.OS === 'android') {
+    await clearDeviceMediaSyncProgressNotification();
+    await prepareChannel();
+  }
+  const started = await execution.begin(
+    CHANNEL_ID,
+    i18n.t('deviceMedia.sync.notifications.title'),
+    body,
+    i18n.t('deviceMedia.sync.actions.cancelRun')
+  );
+  if (started && Platform.OS === 'android') {
+    service = execution;
+    lastBody = body;
+    lastProgressUpdateAt = Date.now();
+  }
+  return started;
+}
+
+export async function endSyncExecution(execution: SyncExecution) {
+  if (service === execution) {
+    await clearDeviceMediaSyncProgressNotification();
+    service = undefined;
+  }
+  await execution.release();
+}
+
 export const ensureDeviceMediaSyncNotificationPermission = async () => {
   if (Platform.OS === 'web' || Platform.isTV) return false;
   const Notifications = loadNotifications();
@@ -110,6 +140,12 @@ const flushProgressNotification = () => {
   if (!progress) return updateQueue;
   lastProgressUpdateAt = Date.now();
   const update = async () => {
+    const body = formatSyncProgress(i18n.t.bind(i18n), progress);
+    if (service) {
+      if (body !== lastBody) await service.progress(body);
+      lastBody = body;
+      return;
+    }
     const Notifications = loadNotifications();
     if (!Notifications) return;
     const permissions = await Notifications.getPermissionsAsync();
@@ -117,7 +153,6 @@ const flushProgressNotification = () => {
       if (lastBody) await dismissStoredNotification();
       return;
     }
-    const body = formatSyncProgress(i18n.t.bind(i18n), progress);
     if (lastBody === body) return;
     if (!lastBody) {
       await prepareChannel();

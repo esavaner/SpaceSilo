@@ -235,6 +235,9 @@ const SyncPage = () => {
               </StatusCell>
             </StatusGrid>
 
+            {sync.runtime.status === 'running' && sync.runtime.limitedExecution ? (
+              <SmallMuted>{t('deviceMedia.sync.limitedExecution')}</SmallMuted>
+            ) : null}
             {sync.runtime.error ? (
               <Text.S color={colors.error.default}>{syncErrorText(t, sync.runtime.error)}</Text.S>
             ) : null}

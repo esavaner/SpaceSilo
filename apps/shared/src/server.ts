@@ -16,6 +16,7 @@ export * from './dto/server.dto';
 export * from './constants/api';
 export * from './constants/common';
 export * from './constants/device-media';
+export * from './constants/files';
 export * from './constants/mime';
 export * from './types/auth';
 export * from './types/common';

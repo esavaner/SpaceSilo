@@ -1,10 +1,8 @@
 import { useFileList } from '@/hooks/useFileList';
 import { router, usePathname } from 'expo-router';
-import { createContext, useContext, useState } from 'react';
+import { createContext, useContext } from 'react';
 
-type FilesContextType = ReturnType<typeof useFileList> & {
-  setInitialPath: (path: string) => void;
-};
+type FilesContextType = ReturnType<typeof useFileList>;
 
 export const FilesContext = createContext<FilesContextType | undefined>(undefined);
 
@@ -13,20 +11,16 @@ type FilesProviderProps = {
 };
 
 export const FilesProvider = ({ children }: FilesProviderProps) => {
-  const [initialPath, setInitialPath] = useState('');
-
   // The provider stays mounted for modals. Group changes on other tabs must not load folders.
   const pathname = usePathname();
   const fileList = useFileList({
     enabled: pathname === '/files',
-    path: initialPath,
-    // @TODO
     onPathChange: (path) => router.setParams({ path }),
     onFileSelect: (fileUri, groupId, serverId) =>
       router.push({ pathname: '/view', params: { fileUri, groupId, serverId } }),
   });
 
-  return <FilesContext.Provider value={{ ...fileList, setInitialPath }}>{children}</FilesContext.Provider>;
+  return <FilesContext.Provider value={fileList}>{children}</FilesContext.Provider>;
 };
 
 export const useFilesContext = () => {

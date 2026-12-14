@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
+import { syncUploadId } from '../src/lib/device-media-sync-policy';
 import { createGalleryVerification } from '../src/lib/device-media-gallery';
 import { verifyDeviceMedia } from '../src/lib/device-media-verification';
 import * as library from '../src/lib/device-media-library';
@@ -44,7 +45,10 @@ const { platform, bytesByUri, readBytes, readInfo, openDatabase, storage } = vi.
   openDatabase: vi.fn(),
   storage: { get: vi.fn(), set: vi.fn() },
 }));
-vi.mock('react-native', () => ({ Platform: platform }));
+vi.mock('react-native', () => ({
+  Platform: platform,
+  AppState: { currentState: 'background', addEventListener: () => ({ remove: vi.fn() }) },
+}));
 vi.mock('../src/lib/device-media-sqlite', () => ({ openDeviceMediaDatabase: openDatabase }));
 vi.mock('../src/utils/storage', () => ({ storage }));
 vi.mock('expo-file-system', () => ({
@@ -109,6 +113,11 @@ beforeEach(async () => {
   require.cache[expo] = Object.assign(new Module(expo), {
     loaded: true,
     exports: {
+      requireOptionalNativeModule: () => ({
+        claim: async () => true,
+        release: async () => {},
+        addListener: () => ({ remove: vi.fn() }),
+      }),
       requireNativeModule(name) {
         if (name !== 'SpaceSiloMediaHash') throw new Error('Unexpected native module');
         return { hash: nativeHash, cancel, contentSize };
@@ -1301,10 +1310,15 @@ it('splits local counters at five and thirty minutes, including waits across an 
     probe.pause();
     clock.mockReturnValue(1800025);
     probe.resume();
+    const transfer = probe.time('chunk');
+    clock.mockReturnValue(1810125);
+    probe.pause('osWaiting', 10000);
+    transfer();
+    probe.resume();
     expect(probe.windows()).toMatchObject([
       { minute: 0, items: 1, videos: 0, bytes: 30, check: 100, waiting: 0 },
       { minute: 5, items: 1, videos: 1, bytes: 70, check: 25, waiting: 1499975 },
-      { minute: 30, items: 0, bytes: 0, retries: 1, waiting: 25 },
+      { minute: 30, items: 0, bytes: 0, retries: 2, waiting: 25, osWaiting: 10000, chunk: 100 },
     ]);
   } finally {
     clock.mockRestore();
@@ -1312,10 +1326,10 @@ it('splits local counters at five and thirty minutes, including waits across an 
   }
 });
 
-it('resumes the registered headless task after interrupted chunks and respects cancellation during reconnect', async () => {
-  const [item] = galleryFixture(1);
+it('hands a lost foreground process to the scheduled task once and resumes an interrupted chunk', async () => {
+  const [item, completed] = galleryFixture(2);
   readInfo.mockReturnValue(42);
-  scopedRunner([item]);
+  scopedRunner([completed, item]);
   const files = new Map();
   const key = 'device-media-sync-profile-v1.json';
   const profile = () => JSON.parse(files.get(key));
@@ -1324,7 +1338,26 @@ it('resumes the registered headless task after interrupted chunks and respects c
     enabled: true,
     pendingRequested: true,
   };
-  files.set(key, JSON.stringify(setup));
+  // Only durable data survives. The last foreground response already committed
+  // one photo. Its SQLite outcome is newer than the last runtime snapshot.
+  const prior = { ...setup, activeRunId: 'foreground', pendingRequested: false, lastRunAt: Date.now() - 60000 };
+  files.set(key, JSON.stringify(prior));
+  files.set(
+    'device-media-sync-runtime-v1.json',
+    JSON.stringify({
+      status: 'running',
+      runId: prior.activeRunId,
+      startedAt: prior.lastRunAt,
+    })
+  );
+  const progress = await openSyncProgress(prior, target.installationId, prior.activeRunId);
+  await progress.record([
+    { item: completed, status: 'uploaded', result: 'uploaded', collisionAction: 'rename' },
+    { item, status: 'queued' },
+  ]);
+  await cacheVerifiedDeviceMediaItems([
+    { ...target, item: completed, mediaId: 'existing', receiptId: 'existing-receipt' },
+  ]);
   let task;
   let wifi;
   const modules = {
@@ -1395,6 +1428,7 @@ it('resumes the registered headless task after interrupted chunks and respects c
   for (const name of [
     'lib/device-media-request',
     'lib/device-media-sync-policy',
+    'lib/device-media-sync-execution',
     'lib/device-media-sync-runner',
     'lib/device-media-sync-progress',
     'lib/device-media-baseline',
@@ -1405,20 +1439,24 @@ it('resumes the registered headless task after interrupted chunks and respects c
     vi.doMock('@/' + name, () => vi.importActual('../src/' + name + '.ts'));
   }
   await import('../src/providers/DeviceMediaSyncProvider');
-  expect(await task()).toBe(true);
+  expect(await Promise.all([task(), task()])).toEqual([true, true]);
+  expect(reconnect).toHaveBeenCalledOnce();
   const started = profile();
-  expect(started.activeRunId).toBe('run');
+  expect(started.activeRunId).toBe(prior.activeRunId);
+  expect(started.lastRunAt).toBe(prior.lastRunAt);
   await vi.advanceTimersByTimeAsync(500);
   expect(await task()).toBe(true);
   expect(profile()).toMatchObject({
     activeRunId: null,
     lastRunAt: started.lastRunAt,
-    lastResult: { uploaded: 1, pending: 0 },
+    lastResult: { uploaded: 2, collisionsKept: 1, pending: 0 },
   });
   const ids = gallery.startDeviceMediaUpload.mock.calls.map(([dto]) => dto.clientUploadId);
   expect(ids).toHaveLength(2);
+  expect(ids[0]).toBe(syncUploadId(prior.activeRunId, prior.revision, 'library', item));
   expect(ids[0]).toBe(ids[1]);
   expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+  expect(gallery.uploadDeviceMediaChunk.mock.calls[0][4].automatic).toBe(true);
   expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
   files.set(key, JSON.stringify(setup));
   reconnect.mockImplementationOnce(async () => {

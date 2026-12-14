@@ -25,12 +25,15 @@ export const DeviceMediaSyncQueueModal = () => {
     partitionDeviceMediaUploadItems(uploads.items).automatic.filter(
       (item) =>
         bound &&
+        (item.status !== 'suspended' || profile.activeRunId === runtime.runId) &&
         item.serverId === profile.serverId &&
         item.accountId === profile.accountId &&
         item.automatic?.runId === runtime.runId
     )
   );
-  const active = items.some((item) => !isDeviceMediaUploadTerminal(item.status) && item.status !== 'failed');
+  const active = items.some(
+    (item) => !isDeviceMediaUploadTerminal(item.status) && item.status !== 'failed' && item.status !== 'suspended'
+  );
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.sync.queue.title')}>

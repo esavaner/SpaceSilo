@@ -141,6 +141,11 @@ export function resolveGroupPath(groupId: string, ...segments: string[]): string
   return resolveRootGroupPath(environment.filesPath, groupId, segments);
 }
 
+export async function resolveGroupPathAsync(groupId: string, ...segments: string[]): Promise<string> {
+  assertValidGroupId(groupId);
+  return resolveRootGroupPathAsync(environment.filesPath, groupId, segments);
+}
+
 export function resolveStorageGroupPath(groupId: string, ...segments: string[]): string {
   assertValidGroupId(groupId);
   return resolveRootGroupPath(environment.storagePath, groupId, segments);
