@@ -842,6 +842,26 @@ describe('device media backup checks', () => {
     }
   });
 
+  it('preserves unrelated files when a companion copy fails during replacement', async () => {
+    const asset = { filename: 'occupied.jpg', capturedAt: '2024-06-07T12:00:00.000Z' };
+    const original = 'original image';
+    const first = await finishUpload(await startUpload({ ...asset, id: 'occupied', content: original }), [original]);
+    const { mediaId } = await first.finalized.json();
+    const media = await prisma!.media.findUniqueOrThrow({ where: { id: mediaId } });
+    const path = join(tempDir!, 'storage', media.path);
+    const companion = { filename: 'occupied.mov', role: 'paired-video', content: 'new motion' };
+    const occupied = join(dirname(path), companion.filename);
+    await writeFile(occupied, 'unrelated video', { flag: 'wx' });
+    const input = { ...asset, id: 'occupied-replace', content: 'new image', companion };
+    const { sessionId, finalized } = await finishUpload(await startUpload(input), [input.content, companion.content]);
+    const { collision } = await finalized.json();
+
+    const result = await finalizeUpload(sessionId, { conflict: 'replace', collisionVersion: collision.version });
+    expect(result.ok).toBe(false);
+    expect(await readFile(path, 'utf8')).toBe(original);
+    expect(await readFile(occupied, 'utf8')).toBe('unrelated video');
+  });
+
   it('bounds serialization retries, rolls back a replacement and resumes from acknowledged bytes', async () => {
     const filename = 'contended.jpg';
     const capturedAt = '2024-06-07T12:00:00.000Z';

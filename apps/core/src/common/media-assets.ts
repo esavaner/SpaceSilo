@@ -82,8 +82,8 @@ export async function listFilesRecursive(dirPath: string): Promise<string[]> {
   return files;
 }
 
-export async function hashFile(filePath: string) {
-  const hash = createHash('sha256');
+export async function hashFile(filePath: string, algorithm: 'sha256' | 'md5' = 'sha256') {
+  const hash = createHash(algorithm);
   for await (const chunk of fs.createReadStream(filePath)) {
     hash.update(chunk);
   }
@@ -441,7 +441,7 @@ async function fileExists(filePath: string) {
 }
 
 async function ensurePreviewFile(mediaPath: string, previewPath: string, source: Buffer | string) {
-  return ((await fileExists(previewPath)) || (await createPreview(mediaPath, source, previewPath))) ? previewPath : null;
+  return (await fileExists(previewPath)) || (await createPreview(mediaPath, source, previewPath)) ? previewPath : null;
 }
 
 export async function prepareMediaDerivatives(input: {

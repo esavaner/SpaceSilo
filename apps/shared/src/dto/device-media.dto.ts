@@ -15,6 +15,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { NonNegativeInt, OptionalBoolean, OptionalDate, OptionalString, uploadConflicts } from './validation';
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   DEVICE_MEDIA_COMPONENT_MAX,
@@ -83,20 +84,17 @@ export class DeviceMediaHashCheckResult {
   @IsIn(deviceMediaResolvedStatuses)
   status!: DeviceMediaResolvedStatus;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   verifiedComponents!: number;
 
   @IsInt()
   @Min(1)
   requiredComponents!: number;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   receiptId?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   mediaId?: string;
 }
 
@@ -121,8 +119,7 @@ export class DeviceMediaUploadComponentRequest extends DeviceMediaManifestCompon
   @Max(Number.MAX_SAFE_INTEGER)
   size!: number;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   modifiedAt?: Date;
 }
 
@@ -150,22 +147,18 @@ export class DeviceMediaUploadStartRequest {
   @Type(() => DeviceMediaUploadComponentRequest)
   components!: DeviceMediaUploadComponentRequest[];
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   capturedAt?: Date;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   albumId?: string;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   allowDeletionOverride?: boolean;
 }
 
 export class DeviceMediaUploadChunkRequest {
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   offset!: number;
 }
 
@@ -176,11 +169,10 @@ export class DeviceMediaUploadFinalizeRequest {
   creationKey?: string;
 
   @IsOptional()
-  @IsIn(['rename', 'replace', 'skip'])
+  @IsIn(uploadConflicts)
   conflict?: UploadConflict;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   collisionVersion?: string;
 }
 
@@ -205,8 +197,7 @@ export class DeviceMediaUploadComponentResponse {
   @IsString()
   id!: string;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   position!: number;
 
   @IsString()
@@ -219,8 +210,7 @@ export class DeviceMediaUploadComponentResponse {
   @Min(1)
   size!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   bytesReceived!: number;
 }
 
@@ -253,16 +243,13 @@ export class DeviceMediaUploadStartResponse {
   @Type(() => DeviceMediaUploadSessionResponse)
   session?: DeviceMediaUploadSessionResponse;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   errorKey?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   mediaId?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   receiptId?: string;
 
   @IsOptional()
@@ -274,8 +261,7 @@ export class DeviceMediaUploadChunkResponse {
   @IsString()
   componentId!: string;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   bytesReceived!: number;
 
   @IsInt()
@@ -298,12 +284,10 @@ export class DeviceMediaUploadFinalizeResponse {
   @Type(() => DeviceMediaUploadCollisionResponse)
   collision?: DeviceMediaUploadCollisionResponse;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   mediaId?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   receiptId?: string;
 
   @IsOptional()

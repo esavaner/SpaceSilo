@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsDate, IsEnum, IsNotEmpty, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsArray, IsDate, IsEnum, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { NonEmptyString, OptionalBoolean, OptionalDate, OptionalString, StringArray } from './validation';
 
 import { GroupAccessLevel } from '../prisma/generated/client';
 import { GroupMemberResponse } from './group-member.dto';
@@ -7,20 +8,16 @@ import { GroupMemberResponse } from './group-member.dto';
 /* ------------------------- Requests -------------------------- */
 
 export class CreateGroupRequest {
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   id?: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   name!: string;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   personal?: boolean;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   color?: string;
 
   @IsOptional()
@@ -32,22 +29,18 @@ export class CreateGroupRequest {
 
 export class UpdateGroupRequest {
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   name?: string;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   personal?: boolean;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   color?: string;
 }
 
 export class AddGroupMemberRequest {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   userId!: string;
 
   @IsOptional()
@@ -62,27 +55,14 @@ export class AddGroupMembersRequest {
   members!: AddGroupMemberRequest[];
 }
 
-export class UpdateGroupMemberRequest {
-  @IsString()
-  @IsNotEmpty()
-  userId!: string;
-
-  @IsOptional()
-  @IsEnum(GroupAccessLevel)
-  access?: GroupAccessLevel;
-}
+export class UpdateGroupMemberRequest extends AddGroupMemberRequest {}
 
 export class RemoveGroupMemberRequest {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   userId!: string;
 }
 
-export class TransferGroupOwnershipRequest {
-  @IsString()
-  @IsNotEmpty()
-  userId!: string;
-}
+export class TransferGroupOwnershipRequest extends RemoveGroupMemberRequest {}
 
 /* ------------------------- Responses ------------------------- */
 
@@ -99,19 +79,16 @@ export class GroupResponse {
   @IsDate()
   updatedAt!: Date;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   deletedAt?: Date | null;
 
   @IsString()
   ownerId!: string;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   personal?: boolean | null;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   color?: string | null;
 
   @IsOptional()
@@ -121,12 +98,10 @@ export class GroupResponse {
   members?: GroupMemberResponse[];
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   albumIds?: string[];
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   photoIds?: string[];
 }

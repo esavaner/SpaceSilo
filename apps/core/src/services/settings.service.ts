@@ -1,6 +1,7 @@
-import { BadRequestException, Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import {
   SERVER_DISABLED_MESSAGE,
+  type InstanceSettings,
   type Role,
   type ServerStateResponse,
   type SettingsResponse,
@@ -8,7 +9,7 @@ import {
   type UpdateSettingsRequest,
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
-import { Err } from '@/common/api-message';
+import { Err, requireText } from '@/common/api-message';
 
 const DEFAULT_MAX_UPLOAD_SIZE = 10737418240;
 
@@ -28,12 +29,8 @@ export class SettingsService implements OnModuleInit {
     return this.maxUploadSize;
   }
 
-  updateMaxUploadSize(value: number): void {
-    this.maxUploadSize = this.assertSafeMaxUploadSize(value);
-  }
-
   setServerName(value: string): void {
-    this.serverName = this.assertServerName(value);
+    this.serverName = requireText(value, 'api.settingsServerNameRequired');
   }
 
   getServerState(): ServerStateResponse {
@@ -62,48 +59,31 @@ export class SettingsService implements OnModuleInit {
     if (!settings) {
       throw new Error('Instance settings are missing');
     }
-    const maxUploadSize = this.fromPrismaMaxUploadSize(settings.maxUploadSize);
-    this.updateMaxUploadSize(maxUploadSize);
-    this.serverName = settings.serverName;
-    this.serverDisabled = settings.disabled;
-    return { maxUploadSize, serverName: this.serverName };
+    return this.applySettings(settings);
   }
 
-  async updateSettings(dto: UpdateSettingsRequest): Promise<SettingsResponse> {
-    const maxUploadSize = this.assertSafeMaxUploadSize(dto.maxUploadSize);
-    const serverName = dto.serverName === undefined ? undefined : this.assertServerName(dto.serverName);
+  async updateSettings({ maxUploadSize, serverName }: UpdateSettingsRequest): Promise<SettingsResponse> {
+    if (!Number.isSafeInteger(maxUploadSize) || maxUploadSize <= 0) {
+      throw Err.BadRequest('api.settingsMaxUploadSizeInvalid');
+    }
     const settings = await this.prisma.instanceSettings.update({
       where: { id: 1 },
       data: {
         maxUploadSize: BigInt(maxUploadSize),
-        ...(serverName === undefined ? {} : { serverName }),
+        serverName: serverName === undefined ? undefined : requireText(serverName, 'api.settingsServerNameRequired'),
       },
     });
-    const updated = this.fromPrismaMaxUploadSize(settings.maxUploadSize);
-    this.updateMaxUploadSize(updated);
-    this.serverName = settings.serverName;
-    this.serverDisabled = settings.disabled;
-    return { maxUploadSize: updated, serverName: this.serverName };
+    return this.applySettings(settings);
   }
 
-  private assertSafeMaxUploadSize(value: number): number {
-    if (!Number.isSafeInteger(value) || value <= 0) {
-      throw new BadRequestException('api.settingsMaxUploadSizeInvalid');
-    }
-    return value;
-  }
-
-  private fromPrismaMaxUploadSize(value: bigint): number {
-    const maxUploadSize = Number(value);
+  private applySettings(settings: InstanceSettings): SettingsResponse {
+    const maxUploadSize = Number(settings.maxUploadSize);
     if (!Number.isSafeInteger(maxUploadSize) || maxUploadSize <= 0) {
       throw new Error('Instance settings contain an invalid max upload size');
     }
-    return maxUploadSize;
-  }
-
-  private assertServerName(value: string): string {
-    const serverName = value.trim();
-    if (!serverName) throw new BadRequestException('api.settingsServerNameRequired');
-    return serverName;
+    this.maxUploadSize = maxUploadSize;
+    this.serverName = settings.serverName;
+    this.serverDisabled = settings.disabled;
+    return { maxUploadSize, serverName: this.serverName };
   }
 }

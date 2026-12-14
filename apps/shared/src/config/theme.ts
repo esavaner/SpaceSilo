@@ -69,30 +69,27 @@ const body = (size: FontSize, ratio: number, spacing?: string, weight?: number) 
   }
 `;
 
+const sizes = {
+  100: '4px',
+  150: '6px',
+  200: '8px',
+  300: '12px',
+  400: '16px',
+  600: '24px',
+  800: '32px',
+  1000: '40px',
+} as const;
+
 export const theme = {
   family,
   fontSize,
   spacing: {
     50: '2px',
-    100: '4px',
-    150: '6px',
-    200: '8px',
-    300: '12px',
-    400: '16px',
-    600: '24px',
-    800: '32px',
-    1000: '40px',
+    ...sizes,
     1200: '48px',
   },
   radius: {
-    100: '4px',
-    150: '6px',
-    200: '8px',
-    300: '12px',
-    400: '16px',
-    600: '24px',
-    800: '32px',
-    1000: '40px',
+    ...sizes,
     full: '999px',
   },
   borderWeight: {

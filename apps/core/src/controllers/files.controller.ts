@@ -29,11 +29,11 @@ import {
   RemoveFileRequest,
   FileSearchResponse,
   SearchFilesRequest,
+  type TokenPayload,
   UploadFileRequest,
   ViewerDownloadFileRequest,
 } from '@repo/shared/server';
 import { FilesService } from '@/services/files.service';
-import { type TokenPayload } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
 import type { Response } from 'express';
 import { Auth, AuthType } from '@/decorators/auth.decorator';
@@ -45,27 +45,22 @@ export class FilesController {
 
   @Post()
   @UseInterceptors(FilesUploadInterceptor)
-  async uploadFile(
+  uploadFile(
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body() dto: UploadFileRequest,
     @User() user: TokenPayload
   ): Promise<FileUploadResponse> {
-    const result = await this.filesService.createFile(dto, file, user);
-    return result;
+    return this.filesService.createFile(dto, file, user);
   }
 
   @Post('/upload-check')
-  checkUpload(
-    @Body() dto: CreateFileRequest,
-    @User() user: TokenPayload
-  ): Promise<FileUploadCheckResponse> {
+  checkUpload(@Body() dto: CreateFileRequest, @User() user: TokenPayload): Promise<FileUploadCheckResponse> {
     return this.filesService.checkUpload(dto, user);
   }
 
   @Post('/folder')
-  async createFolder(@Body() dto: CreateFolderRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
-    const result = await this.filesService.createFolder(dto, user);
-    return result;
+  createFolder(@Body() dto: CreateFolderRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
+    return this.filesService.createFolder(dto, user);
   }
 
   @Post('/all')

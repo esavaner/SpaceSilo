@@ -1,4 +1,5 @@
-import { IsInt, IsNotEmpty, IsString, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { IsInt, Matches, Max, Min, ValidateIf } from 'class-validator';
+import { NonEmptyString } from './validation';
 
 export class UpdateSettingsRequest {
   @IsInt()
@@ -7,8 +8,7 @@ export class UpdateSettingsRequest {
   maxUploadSize!: number;
 
   @ValidateIf((_object, value) => value !== undefined)
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   @Matches(/\S/)
   serverName?: string;
 }
@@ -19,8 +19,7 @@ export class SettingsResponse {
   @Max(Number.MAX_SAFE_INTEGER)
   maxUploadSize!: number;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   @Matches(/\S/)
   serverName!: string;
 }

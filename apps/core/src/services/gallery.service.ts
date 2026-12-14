@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
-import { MediaService } from '@/services/media.service';
+import { MEDIA_SUMMARY_SELECT, MediaService } from '@/services/media.service';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
@@ -9,14 +9,12 @@ import {
   uniqueIds,
   type FindGalleryImagesRequest,
   type GalleryImagePageResponse,
-  type GalleryScanFailureResponse,
   type GalleryScanRequest,
   type GalleryScanResponse,
   type GalleryStatsResponse,
   type Prisma,
   type TokenPayload,
 } from '@repo/shared/server';
-import { resolveCapturedAt } from '@/common/captured-at';
 import {
   getMediaFileStem,
   getPreviewOutputPath,
@@ -53,7 +51,6 @@ type ScannedFile = {
   size: number;
   modifiedAt: Date;
   image: boolean;
-  sidecar: boolean;
 };
 
 type OrganizationFile = {
@@ -118,7 +115,6 @@ const newScanStatus = (mode: GalleryScanResponse['mode'] = 'index', reset = fals
 @Injectable()
 export class GalleryService {
   private readonly logger = new Logger(GalleryService.name);
-  private scanRunning = false;
   private scanStatus = newScanStatus();
 
   constructor(
@@ -179,22 +175,16 @@ export class GalleryService {
   }
 
   getScanStatus(): GalleryScanResponse {
-    return {
-      ...this.scanStatus,
-      reservedRoots: [...this.scanStatus.reservedRoots],
-      unknownRoots: [...this.scanStatus.unknownRoots],
-      failures: this.scanStatus.failures.map((failure) => ({ ...failure })),
-    };
+    return structuredClone(this.scanStatus);
   }
 
   scan(dto: GalleryScanRequest = {}): GalleryScanResponse {
-    if (this.scanRunning) {
+    if (this.scanStatus.status === 'running') {
       throw Err.Conflict('api.galleryScanInProgress');
     }
 
     const mode = dto.mode ?? 'index';
     const reset = dto.reset ?? false;
-    this.scanRunning = true;
     this.scanStatus = {
       ...newScanStatus(mode, reset),
       status: 'running',
@@ -214,9 +204,8 @@ export class GalleryService {
   }
 
   private addFailure(path: string, messageKey = 'api.galleryScanFileFailed') {
-    const failure: GalleryScanFailureResponse = { path, messageKey };
-    const failures = [...this.scanStatus.failures, failure];
-    this.updateScanStatus({ failures, failedFiles: failures.length });
+    this.scanStatus.failures.push({ path, messageKey });
+    this.scanStatus.failedFiles = this.scanStatus.failures.length;
     this.logger.warn(`Gallery scan failed for ${path}: ${messageKey}`);
   }
 
@@ -246,8 +235,10 @@ export class GalleryService {
     }
     this.updateScanStatus({ reservedRoots, unknownRoots });
 
-    const files: ScannedFile[] = [];
-    const unreadableGroupIds = new Set<string>();
+    const filesByGroup = new Map<string, ScannedFile[]>();
+    let totalFiles = 0;
+    let imageFiles = 0;
+    let sidecarFiles = 0;
     const failedPaths = new Set<string>();
     for (const group of groups) {
       let groupPath: string;
@@ -257,12 +248,11 @@ export class GalleryService {
         groupFiles = await listFilesRecursive(groupPath);
       } catch (error) {
         this.addFailure(group.id, 'api.galleryScanGroupFailed');
-        unreadableGroupIds.add(group.id);
         this.logger.warn(`Gallery scan could not read group ${group.id}`, error);
         continue;
       }
 
-      const discovered: Array<Omit<ScannedFile, 'sidecar'>> = [];
+      const discovered: ScannedFile[] = [];
       for (const filePath of groupFiles) {
         if (isIgnoredFile(filePath)) {
           this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
@@ -296,23 +286,21 @@ export class GalleryService {
 
       const imageStems = new Set(discovered.filter((file) => file.image).map((file) => file.stemKey));
       for (const file of discovered) {
-        files.push({
-          ...file,
-          sidecar: !file.image && imageStems.has(file.stemKey),
-        });
+        if (file.image) imageFiles++;
+        else if (imageStems.has(file.stemKey)) sidecarFiles++;
       }
+      totalFiles += discovered.length;
+      filesByGroup.set(group.id, discovered);
     }
 
-    const imageFiles = files.filter((file) => file.image).length;
-    const sidecarFiles = files.filter((file) => file.sidecar).length;
     this.updateScanStatus({
-      totalFiles: files.length,
-      filesSeen: files.length,
+      totalFiles,
+      filesSeen: totalFiles,
       imageFiles,
       sidecarFiles,
-      otherFiles: files.length - imageFiles - sidecarFiles,
+      otherFiles: totalFiles - imageFiles - sidecarFiles,
     });
-    return { files, unreadableGroupIds, failedPaths };
+    return { filesByGroup, failedPaths };
   }
 
   private async processGroupFiles(groupId: string, files: ScannedFile[], failedPaths: Set<string>) {
@@ -335,10 +323,7 @@ export class GalleryService {
       select: { id: true, hash: true, path: true, thumbnailPath: true, derivativeDueAt: true },
     });
     const filesByPath = new Map(existingFiles.map((file) => [file.path, file]));
-    const filesByHash = new Map<string, typeof existingFiles>();
-    for (const file of existingFiles) {
-      filesByHash.set(file.hash, [...(filesByHash.get(file.hash) ?? []), file]);
-    }
+    const filesByHash = Map.groupBy(existingFiles, (file) => file.hash);
     const mediaByHash = new Map(existingMedia.map((media) => [media.hash, media.id]));
     const mediaById = new Map(existingMedia.map((media) => [media.id, media]));
     const activeFileIds = new Set<string>();
@@ -350,7 +335,7 @@ export class GalleryService {
       const existingMain = existingAtPath ? mediaById.get(existingAtPath.mediaId) : undefined;
       const needsDerivativeIndexing = Boolean(
         existingAtPath &&
-        isSupportedMedia(file.originalName) &&
+        file.image &&
         !(existingMain?.path === existingAtPath.path && existingMain.derivativeDueAt) &&
         (!existingAtPath.displayable || (existingMain?.path === existingAtPath.path && !existingMain.thumbnailPath))
       );
@@ -430,7 +415,7 @@ export class GalleryService {
           size: file.size,
           modifiedAt: file.modifiedAt,
           available: true,
-          displayable: isSupportedMedia(file.originalName),
+          displayable: file.image,
           mediaId,
         };
         filesByPath.set(file.storedPath, indexedFile);
@@ -740,7 +725,9 @@ export class GalleryService {
   }
 
   private logDerivativeFailure(filePath: string, operation: string, error: unknown) {
-    this.logger.warn(`Gallery scan could not ${operation} for ${filePath}${formatErrorCode(error)}; indexing continued.`);
+    this.logger.warn(
+      `Gallery scan could not ${operation} for ${filePath}${formatErrorCode(error)}; indexing continued.`
+    );
   }
 
   private async organizeGroupFiles(groupId: string, failedPaths: Set<string>) {
@@ -811,24 +798,15 @@ export class GalleryService {
       }
 
       const groups = await this.prisma.group.findMany({ select: { id: true, ownerId: true } });
-      const { files, unreadableGroupIds, failedPaths } = await this.discoverFiles(groups);
+      const { filesByGroup, failedPaths } = await this.discoverFiles(groups);
       this.updateScanStatus({ phase: 'hashing' });
-      for (const group of groups) {
-        if (unreadableGroupIds.has(group.id)) {
-          continue;
-        }
-        await this.processGroupFiles(
-          group.id,
-          files.filter((file) => file.groupId === group.id),
-          failedPaths
-        );
+      for (const [groupId, files] of filesByGroup) {
+        await this.processGroupFiles(groupId, files, failedPaths);
       }
       if (this.scanStatus.mode === 'index-and-organize') {
         this.updateScanStatus({ phase: 'organizing', progress: 95 });
-        for (const group of groups) {
-          if (!unreadableGroupIds.has(group.id)) {
-            await this.organizeGroupFiles(group.id, failedPaths);
-          }
+        for (const groupId of filesByGroup.keys()) {
+          await this.organizeGroupFiles(groupId, failedPaths);
         }
       }
       if (this.scanStatus.reset) {
@@ -849,8 +827,6 @@ export class GalleryService {
         errorKey: 'api.galleryScanFailed',
         completedAt: new Date(),
       });
-    } finally {
-      this.scanRunning = false;
     }
   }
 
@@ -928,18 +904,7 @@ export class GalleryService {
             where: photoWhere,
             orderBy: [{ capturedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
             take: fetchLimit,
-            select: {
-              id: true,
-              createdAt: true,
-              capturedAt: true,
-              metadata: true,
-              thumbnailPath: true,
-              derivativeDueAt: true,
-              deletedAt: true,
-              groupId: true,
-              group: { select: { id: true, name: true } },
-              _count: { select: { files: true } },
-            },
+            select: { ...MEDIA_SUMMARY_SELECT, deletedAt: true },
           })
         : Promise.resolve([]),
       shouldFetchAlbums
@@ -957,7 +922,7 @@ export class GalleryService {
     await this.mediaService.repairCapturedAtForPhotos(photos);
 
     const photoItems = photos.map((photo) => ({
-      ...this.mediaService.toGalleryImageResponse({ ...photo, capturedAt: resolveCapturedAt(photo) }),
+      ...this.mediaService.toGalleryImageResponse(photo),
       ...(parentAlbum && parentAlbumPhotoIds.has(photo.id) ? { parentAlbumId: parentAlbum.id } : {}),
     }));
 

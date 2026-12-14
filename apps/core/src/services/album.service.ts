@@ -30,24 +30,17 @@ const MEDIA_ORDER_BY: Prisma.MediaOrderByWithRelationInput[] = [
   { id: 'desc' },
 ];
 
-const ALBUM_RESPONSE_SELECT = {
+const ALBUM_SEARCH_SELECT = {
   id: true,
   name: true,
+  parentId: true,
+  groupId: true,
+} satisfies Prisma.AlbumSelect;
+
+const ALBUM_SUMMARY_SELECT = {
+  ...ALBUM_SEARCH_SELECT,
   capturedAt: true,
   createdAt: true,
-  updatedAt: true,
-  deletedAt: true,
-  ownerId: true,
-  groupId: true,
-  parentId: true,
-  media: {
-    where: { deletedAt: null },
-    select: { id: true },
-  },
-  subalbums: {
-    where: { deletedAt: null },
-    select: { id: true },
-  },
   group: { select: { id: true, name: true } },
   _count: {
     select: {
@@ -57,33 +50,23 @@ const ALBUM_RESPONSE_SELECT = {
   },
 } satisfies Prisma.AlbumSelect;
 
+const ALBUM_RESPONSE_SELECT = {
+  ...ALBUM_SUMMARY_SELECT,
+  updatedAt: true,
+  deletedAt: true,
+  ownerId: true,
+  media: { where: { deletedAt: null }, select: { id: true } },
+  subalbums: { where: { deletedAt: null }, select: { id: true } },
+} satisfies Prisma.AlbumSelect;
+
 const GALLERY_ALBUM_SELECT = {
-  id: true,
-  name: true,
-  parentId: true,
-  groupId: true,
-  capturedAt: true,
-  createdAt: true,
+  ...ALBUM_SUMMARY_SELECT,
   media: {
     where: { deletedAt: null, OR: [{ thumbnailPath: { not: null } }, { derivativeDueAt: { not: null } }] },
     orderBy: MEDIA_ORDER_BY,
     take: 1,
     select: { id: true, derivativeDueAt: true },
   },
-  _count: {
-    select: {
-      media: { where: { deletedAt: null } },
-      subalbums: { where: { deletedAt: null } },
-    },
-  },
-  group: { select: { id: true, name: true } },
-} satisfies Prisma.AlbumSelect;
-
-const ALBUM_SEARCH_SELECT = {
-  id: true,
-  name: true,
-  parentId: true,
-  groupId: true,
 } satisfies Prisma.AlbumSelect;
 
 type AlbumResponseRecord = Prisma.AlbumGetPayload<{
@@ -169,7 +152,7 @@ export class AlbumService {
       throw Err.NotFound('api.albumsErrorNotFound');
     }
 
-    await this.groupAccess.assertResource(user, { groupId: album.groupId }, required);
+    await this.groupAccess.assert(user, album.groupId, required);
 
     if ((state === 'active' && album.deletedAt) || (state === 'deleted' && !album.deletedAt)) {
       throw Err.NotFound('api.albumsErrorNotFound');
@@ -217,10 +200,7 @@ export class AlbumService {
         id: { in: photoIds },
         deletedAt: null,
       },
-      select: {
-        id: true,
-        groupId: true,
-      },
+      select: { groupId: true },
     });
 
     if (photos.length !== photoIds.length) {
@@ -230,9 +210,7 @@ export class AlbumService {
       throw Err.BadRequest('api.albumsGroupMismatch');
     }
 
-    await Promise.all(
-      photos.map((photo) => this.groupAccess.assertResource(user, { groupId: photo.groupId }, GroupAccess.edit))
-    );
+    await this.groupAccess.assert(user, groupId, GroupAccess.edit);
   }
 
   async refreshAlbumCapturedAtCascade(startAlbumId?: string | null) {
@@ -595,6 +573,10 @@ export class AlbumService {
 
   async findOne(id: string, user: TokenPayload) {
     await this.findAccessibleAlbumOrThrow(id, user, GroupAccess.read);
+    return this.albumResponse(id);
+  }
+
+  private async albumResponse(id: string) {
     const album = await this.prisma.album.findUnique({
       where: { id },
       select: ALBUM_RESPONSE_SELECT,
@@ -679,15 +661,7 @@ export class AlbumService {
       await this.refreshAlbumCapturedAtCascade(album.parentId);
     }
 
-    const deletedAlbum = await this.prisma.album.findUnique({
-      where: { id: album.id },
-      select: ALBUM_RESPONSE_SELECT,
-    });
-    if (!deletedAlbum) {
-      throw Err.NotFound('api.albumsErrorNotFound');
-    }
-
-    return this.mapAlbumResponse(deletedAlbum);
+    return this.albumResponse(album.id);
   }
 
   async removeAllTrashed(user: TokenPayload, groupIds?: string[]): Promise<AlbumBulkActionResponse> {
@@ -702,19 +676,9 @@ export class AlbumService {
     });
     const albumIds = albums.map((album) => album.id);
 
-    if (!albumIds.length) {
-      return {
-        action: 'delete-permanently',
-        albumIds: [],
-        scope: 'all',
-        status: 'success',
-        count: 0,
-      };
-    }
-
-    const { count } = await this.prisma.album.deleteMany({
-      where: { id: { in: albumIds }, ...where },
-    });
+    const count = albumIds.length
+      ? (await this.prisma.album.deleteMany({ where: { id: { in: albumIds }, ...where } })).count
+      : 0;
 
     return {
       action: 'delete-permanently',

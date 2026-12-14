@@ -321,7 +321,7 @@ export class DeviceMediaService {
         );
         results.push(
           resultFor(asset, status, manifest.length, selected.verifiedComponents, {
-            creationKey: status === 'on-server' ? origin?.creationKey ?? undefined : undefined,
+            creationKey: status === 'on-server' ? (origin?.creationKey ?? undefined) : undefined,
             ...(receipt ? { receiptId: receipt.id } : {}),
             mediaId: selected.media.id,
           })
@@ -390,25 +390,31 @@ export class DeviceMediaService {
     return { personalGroupId, results };
   }
 
+  async assertBackupAllowed(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    key: string,
+    allowDeletionOverride?: boolean
+  ) {
+    const where = { userId, manifestKey: key };
+    const [marker, suppressed] = await Promise.all([
+      tx.deviceMediaDeletionMarker.findUnique({ where: { userId_manifestKey: where }, select: { userId: true } }),
+      tx.deviceMediaReceipt.findFirst({
+        where: { ...where, state: { in: ['trashed', 'purged'] } },
+        select: { id: true },
+      }),
+    ]);
+    if ((marker || suppressed) && !allowDeletionOverride) {
+      throw Err.Conflict('api.deviceMediaBackupAgainRequired');
+    }
+  }
+
   async commitReceipt(input: CommitReceiptInput) {
     const manifest = normalizeManifest(input.manifest);
     const key = manifestKey(manifest);
     return this.prisma.$transaction(async (tx) => {
       await this.lockUser(input.userId, tx);
-      const [marker, suppressedReceipt] = await Promise.all([
-        tx.deviceMediaDeletionMarker.findUnique({
-          where: { userId_manifestKey: { userId: input.userId, manifestKey: key } },
-          select: { userId: true },
-        }),
-        tx.deviceMediaReceipt.findFirst({
-          where: { userId: input.userId, manifestKey: key, state: { in: ['trashed', 'purged'] } },
-          orderBy: { updatedAt: 'desc' },
-          select: { id: true },
-        }),
-      ]);
-      if ((marker || suppressedReceipt) && !input.allowDeletionOverride) {
-        throw Err.Conflict('api.deviceMediaBackupAgainRequired');
-      }
+      await this.assertBackupAllowed(tx, input.userId, key, input.allowDeletionOverride);
       await tx.deviceMediaDeletionMarker.deleteMany({ where: { userId: input.userId, manifestKey: key } });
       const identity = {
         userId: input.userId,
@@ -417,23 +423,11 @@ export class DeviceMediaService {
         assetId: input.assetId,
         manifestKey: key,
       };
+      const data = { manifest, mediaId: input.mediaId, state: 'active' as const, lastVerifiedAt: new Date() };
       return tx.deviceMediaReceipt.upsert({
         where: { userId_installationId_sourceId_assetId_manifestKey: identity },
-        create: {
-          ...identity,
-          manifest,
-          mediaId: input.mediaId,
-          state: 'active',
-          lastVerifiedAt: new Date(),
-        },
-        update: {
-          manifest,
-          mediaId: input.mediaId,
-          creationKey: input.creationKey ?? null,
-          state: 'active',
-          lifecycleAt: null,
-          lastVerifiedAt: new Date(),
-        },
+        create: { ...identity, ...data },
+        update: { ...data, creationKey: input.creationKey ?? null, lifecycleAt: null },
       });
     });
   }

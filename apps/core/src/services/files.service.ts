@@ -32,7 +32,7 @@ import { JwtService } from '@nestjs/jwt';
 import * as fs from 'fs';
 import * as fsa from 'fs-extra';
 import * as path from 'path';
-import * as crypto from 'crypto';
+import { hashFile } from '@/common/media-assets';
 import { GroupsService } from './groups.service';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';
@@ -111,13 +111,15 @@ export class FilesService {
   }
 
   // Copy and move never overwrite: a taken target name gets a `_copy` suffix.
-  private freeTargetPath(dto: { groupId: string; newPath: string; name: string }, filePath: string, target: string) {
+  private transferPaths(dto: MoveFileRequest) {
+    let target = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
+    const filePath = this.existingPath(dto.groupId, dto.fileUri);
     let name = dto.name;
     while (filePath === target || fs.existsSync(target)) {
       name += '_copy';
       target = resolveGroupPath(dto.groupId, dto.newPath, name);
     }
-    return target;
+    return { filePath, target };
   }
 
   private availableUploadName(dto: CreateFileRequest) {
@@ -136,15 +138,7 @@ export class FilesService {
 
   private async toFileResponse(filePath: string, groupId: string, uri: string): Promise<FileResponse> {
     const stats = await fs.promises.stat(filePath);
-    const md5 = stats.isFile()
-      ? await new Promise<string>((resolve, reject) => {
-          const hash = crypto.createHash('md5');
-          const stream = fs.createReadStream(filePath);
-          stream.on('data', (chunk) => hash.update(chunk));
-          stream.on('end', () => resolve(hash.digest('hex')));
-          stream.on('error', reject);
-        })
-      : '';
+    const md5 = stats.isFile() ? await hashFile(filePath, 'md5') : '';
 
     return {
       name: path.basename(filePath),
@@ -193,7 +187,7 @@ export class FilesService {
       if (existing && conflict === 'skip') {
         skipped = true;
       } else if (existing && conflict === 'replace') {
-        if (existing?.isDirectory()) {
+        if (existing.isDirectory()) {
           throw Err.Conflict('api.filesUploadCannotReplaceFolder');
         }
         await fs.promises.rename(file.path, filePath);
@@ -364,7 +358,7 @@ export class FilesService {
   async findFile(dto: FindFileRequest, user: TokenPayload): Promise<FileResponse> {
     await this.assertGroupAccess(dto.groupId, user);
     const filePath = this.existingPath(dto.groupId, dto.fileUri);
-    return await this.toFileResponse(filePath, dto.groupId, groupUri(resolveGroupPath(dto.groupId), filePath));
+    return this.toFileResponse(filePath, dto.groupId, groupUri(resolveGroupPath(dto.groupId), filePath));
   }
 
   async findInfo(dto: FindFileRequest, user: TokenPayload): Promise<FileInfoResponse> {
@@ -403,11 +397,9 @@ export class FilesService {
 
   async move(dto: MoveFileRequest, user: TokenPayload): Promise<FileActionResponse> {
     await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
-    const target = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
-    const filePath = this.existingPath(dto.groupId, dto.fileUri);
-    const freeTarget = this.freeTargetPath(dto, filePath, target);
+    const { filePath, target } = this.transferPaths(dto);
 
-    io(() => fsa.moveSync(filePath, freeTarget)); // @TODO not sure if this is the best way to rename folders
+    io(() => fsa.moveSync(filePath, target));
     return { message: 'api.filesMoveSuccess' };
   }
 
@@ -422,12 +414,10 @@ export class FilesService {
   async copy(dto: CopyFileRequest, user: TokenPayload): Promise<FileActionResponse> {
     await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     const groupPath = resolveGroupPath(dto.groupId);
-    const target = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
-    const filePath = this.existingPath(dto.groupId, dto.fileUri);
-    const freeTarget = this.freeTargetPath(dto, filePath, target);
+    const { filePath, target } = this.transferPaths(dto);
 
     io(() =>
-      fsa.copySync(filePath, freeTarget, {
+      fsa.copySync(filePath, target, {
         filter: (source) => !fs.lstatSync(source).isSymbolicLink() || this.isSafeLink(dto.groupId, groupPath, source),
       })
     );

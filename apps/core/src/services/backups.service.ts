@@ -3,6 +3,7 @@ import {
   BackupDirection,
   sanitizeServerKey,
   type BackupResponse,
+  type BackupStatsResponse,
   type CreateBackupRequest,
   type Prisma,
   type TokenPayload,
@@ -13,28 +14,15 @@ import { spawn } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { NOTE_SNAPSHOT_SELECT } from './notes.service';
 import { PrismaService } from '@/common/prisma.service';
-import { Err } from '@/common/api-message';
+import { Err, requireText } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
 import { resolveStorageNamespacePath } from '@/common/group-path';
 
 type MediaKey = 'photos' | 'files' | 'notes';
 
 type MediaStats = {
-  count: number;
-  sizeBytes: number;
-};
-
-type BackupStatsShape = {
-  photos: MediaStats;
-  files: MediaStats;
-  notes: MediaStats;
-  totalCount: number;
-  totalSizeBytes: number;
-};
-
-type NotesSnapshot = {
-  rootPath: string;
   count: number;
   sizeBytes: number;
 };
@@ -144,12 +132,13 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<BackupResponse> {
     this.assertAdmin(user);
 
-    const normalized = this.normalizeCreateRequest(dto);
+    const normalized = this.normalizeRequest(dto);
     await this.assertPairAvailable(direction, normalized.sourceServerKey, normalized.destinationServerKey);
 
     const created = await this.prisma.backup.create({
       data: {
         ...normalized,
+        pairId: dto.pairId?.trim() || crypto.randomUUID(),
         direction,
         destinationPath: this.resolveDestinationPath(direction, normalized),
         nextRunAt: normalized.active ? this.computeNextRun(normalized.schedule) : null,
@@ -165,7 +154,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     this.assertAdmin(user);
 
     const backup = await this.getBackupOrThrow(id);
-    const normalized = this.normalizeUpdateRequest(backup, dto);
+    const normalized = this.normalizeRequest(dto, backup);
 
     await this.assertPairAvailable(
       backup.direction,
@@ -211,7 +200,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       throw Err.BadRequest('api.backupsOutgoingTriggerOnly');
     }
 
-    const updated = await this.executeBackupById(id, true);
+    const updated = await this.executeBackupById(id);
     if (!updated) {
       throw Err.Conflict('api.backupsAlreadyRunning');
     }
@@ -250,7 +239,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
 
       for (const backup of dueBackups) {
         try {
-          await this.executeBackupById(backup.id, false);
+          await this.executeBackupById(backup.id);
         } catch (error) {
           this.logger.error(`Scheduled backup ${backup.id} failed`, error instanceof Error ? error.stack : undefined);
         }
@@ -260,7 +249,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async executeBackupById(id: string, failIfRunning: boolean): Promise<BackupRecord | null> {
+  private async executeBackupById(id: string): Promise<BackupRecord | null> {
     const startedAt = new Date();
     const claimed = await this.prisma.backup.updateMany({
       where: {
@@ -276,13 +265,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       },
     });
 
-    if (claimed.count === 0) {
-      if (failIfRunning) {
-        throw Err.Conflict('api.backupsAlreadyRunning');
-      }
-
-      return null;
-    }
+    if (claimed.count === 0) return null;
 
     const backup = await this.getBackupOrThrow(id);
     if (!backup.destinationPath) {
@@ -300,7 +283,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       const finishedAt = new Date();
       const stats = this.buildStats(Object.fromEntries(plans.map((plan) => [plan.key, plan.stats])));
 
-      const updated = await this.prisma.backup.update({
+      return await this.prisma.backup.update({
         where: { id },
         data: {
           runCount: { increment: 1 },
@@ -313,8 +296,6 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
         },
         select: BACKUP_SELECT,
       });
-
-      return updated;
     } catch (error) {
       const message = this.toErrorMessage(error);
       await this.failBackupRun(backup, startedAt, message);
@@ -341,27 +322,18 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   private async buildBackupPlans(backup: BackupRecord): Promise<BackupPlan[]> {
     const plans: BackupPlan[] = [];
 
-    if (backup.copyPhotos) {
-      const sourcePath = this.ensureDirectory(environment.storagePath);
+    const addDirectory = (key: 'photos' | 'files', root: string, excludePatterns: string[]) => {
+      const sourcePath = this.ensureDirectory(root);
       plans.push({
-        key: 'photos',
+        key,
         sourcePath,
-        targetPath: path.join(backup.destinationPath!, 'photos'),
-        stats: this.collectDirectoryStats(sourcePath, ['_backups']),
-        excludePatterns: ['_backups'],
+        targetPath: path.join(backup.destinationPath!, key),
+        stats: this.collectDirectoryStats(sourcePath, excludePatterns),
+        excludePatterns,
       });
-    }
-
-    if (backup.copyFiles) {
-      const sourcePath = this.ensureDirectory(environment.filesPath);
-      plans.push({
-        key: 'files',
-        sourcePath,
-        targetPath: path.join(backup.destinationPath!, 'files'),
-        stats: this.collectDirectoryStats(sourcePath, ['_uploads']),
-        excludePatterns: ['_uploads'],
-      });
-    }
+    };
+    if (backup.copyPhotos) addDirectory('photos', environment.storagePath, ['_backups']);
+    if (backup.copyFiles) addDirectory('files', environment.filesPath, ['_uploads']);
 
     if (backup.copyNotes) {
       const snapshot = await this.prepareNotesSnapshot(backup.pairId);
@@ -380,21 +352,11 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     return plans;
   }
 
-  private async prepareNotesSnapshot(pairId: string): Promise<NotesSnapshot> {
+  private async prepareNotesSnapshot(pairId: string) {
     const notes = await this.prisma.note.findMany({
       where: { deletedAt: null },
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        groupId: true,
-        ownerId: true,
-        title: true,
-        content: true,
-        color: true,
-        pinned: true,
-        createdAt: true,
-        updatedAt: true,
-      },
+      select: NOTE_SNAPSHOT_SELECT,
     });
 
     const rootPath = path.join(environment.appDataPath, 'backup-staging', pairId, 'notes');
@@ -422,7 +384,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     return {
       rootPath,
       count: notes.length,
-      sizeBytes: this.measureDirectorySize(rootPath),
+      sizeBytes: this.collectDirectoryStats(rootPath).sizeBytes,
     };
   }
 
@@ -539,10 +501,6 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     return { count, sizeBytes };
   }
 
-  private measureDirectorySize(dirPath: string) {
-    return this.collectDirectoryStats(dirPath).sizeBytes;
-  }
-
   private resolveDestinationPath(
     direction: BackupDirection,
     normalized: { sourceServerKey: string; destinationPath: string | null }
@@ -562,67 +520,55 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     return backup.direction === BackupDirection.incoming ? this.refreshIncomingStats(backup) : backup;
   }
 
-  private normalizeCreateRequest(dto: CreateBackupRequest) {
-    const schedule = this.normalizeSchedule(dto.schedule);
-    const media = this.normalizeMediaSelection(dto.copyPhotos, dto.copyFiles, dto.copyNotes);
-    const sourceServerBaseUrl = this.normalizeUrl(dto.sourceServerBaseUrl);
-    const destinationServerBaseUrl = this.normalizeUrl(dto.destinationServerBaseUrl);
-    const sourceServerKey = this.normalizeServerKey(dto.sourceServerKey);
-    const destinationServerKey = this.normalizeServerKey(dto.destinationServerKey);
-    this.assertDistinctServers(sourceServerBaseUrl, destinationServerBaseUrl, sourceServerKey, destinationServerKey);
-
-    return {
-      pairId: dto.pairId?.trim() || crypto.randomUUID(),
-      pairSecret: this.requireText(dto.pairSecret, 'api.backupsPairSecretRequired'),
-      schedule,
-      active: dto.active ?? true,
-      copyPhotos: media.copyPhotos,
-      copyFiles: media.copyFiles,
-      copyNotes: media.copyNotes,
-      sourceServerLabel: this.requireText(dto.sourceServerLabel, 'api.backupsSourceLabelRequired'),
-      sourceServerBaseUrl,
-      sourceServerKey,
-      destinationServerLabel: this.requireText(dto.destinationServerLabel, 'api.backupsDestinationLabelRequired'),
-      destinationServerBaseUrl,
-      destinationServerKey,
-      destinationPath: dto.destinationPath?.trim() || null,
-      remoteConfigId: dto.remoteConfigId?.trim() || null,
-    };
-  }
-
-  private normalizeUpdateRequest(backup: BackupRecord, dto: UpdateBackupRequest) {
-    const schedule = this.normalizeSchedule(dto.schedule ?? backup.schedule);
-    const media = this.normalizeMediaSelection(
-      dto.copyPhotos ?? backup.copyPhotos,
-      dto.copyFiles ?? backup.copyFiles,
-      dto.copyNotes ?? backup.copyNotes
+  private normalizeRequest(dto: UpdateBackupRequest, backup?: BackupRecord) {
+    const schedule = this.normalizeSchedule(dto.schedule ?? backup?.schedule);
+    const media = backup
+      ? this.normalizeMediaSelection(
+          dto.copyPhotos ?? backup.copyPhotos,
+          dto.copyFiles ?? backup.copyFiles,
+          dto.copyNotes ?? backup.copyNotes
+        )
+      : this.normalizeMediaSelection(dto.copyPhotos, dto.copyFiles, dto.copyNotes);
+    const sourceServerBaseUrl = this.normalizeUrl(dto.sourceServerBaseUrl ?? backup?.sourceServerBaseUrl);
+    const destinationServerBaseUrl = this.normalizeUrl(
+      dto.destinationServerBaseUrl ?? backup?.destinationServerBaseUrl
     );
-    const sourceServerBaseUrl = this.normalizeUrl(dto.sourceServerBaseUrl ?? backup.sourceServerBaseUrl);
-    const destinationServerBaseUrl = this.normalizeUrl(dto.destinationServerBaseUrl ?? backup.destinationServerBaseUrl);
-    const sourceServerKey = this.normalizeServerKey(dto.sourceServerKey ?? backup.sourceServerKey);
-    const destinationServerKey = this.normalizeServerKey(dto.destinationServerKey ?? backup.destinationServerKey);
-    this.assertDistinctServers(sourceServerBaseUrl, destinationServerBaseUrl, sourceServerKey, destinationServerKey);
+    const sourceServerKey = this.normalizeServerKey(dto.sourceServerKey ?? backup?.sourceServerKey);
+    const destinationServerKey = this.normalizeServerKey(dto.destinationServerKey ?? backup?.destinationServerKey);
+    if (sourceServerBaseUrl === destinationServerBaseUrl || sourceServerKey === destinationServerKey) {
+      throw Err.BadRequest('api.backupsServersMustDiffer');
+    }
+
+    const fields = backup
+      ? {
+          pairSecret: dto.pairSecret?.trim() || backup.pairSecret,
+          sourceServerLabel: dto.sourceServerLabel?.trim() || backup.sourceServerLabel,
+          destinationServerLabel: dto.destinationServerLabel?.trim() || backup.destinationServerLabel,
+          destinationPath: dto.destinationPath === undefined ? backup.destinationPath : dto.destinationPath.trim(),
+          remoteConfigId: dto.remoteConfigId === undefined ? backup.remoteConfigId : dto.remoteConfigId.trim() || null,
+        }
+      : {
+          pairSecret: requireText(dto.pairSecret, 'api.backupsPairSecretRequired'),
+          sourceServerLabel: requireText(dto.sourceServerLabel, 'api.backupsSourceLabelRequired'),
+          destinationServerLabel: requireText(dto.destinationServerLabel, 'api.backupsDestinationLabelRequired'),
+          destinationPath: dto.destinationPath?.trim() || null,
+          remoteConfigId: dto.remoteConfigId?.trim() || null,
+        };
 
     return {
-      pairSecret: dto.pairSecret?.trim() || backup.pairSecret,
       schedule,
-      active: dto.active ?? backup.active,
-      copyPhotos: media.copyPhotos,
-      copyFiles: media.copyFiles,
-      copyNotes: media.copyNotes,
-      sourceServerLabel: dto.sourceServerLabel?.trim() || backup.sourceServerLabel,
+      active: dto.active ?? backup?.active ?? true,
+      ...media,
       sourceServerBaseUrl,
       sourceServerKey,
-      destinationServerLabel: dto.destinationServerLabel?.trim() || backup.destinationServerLabel,
       destinationServerBaseUrl,
       destinationServerKey,
-      destinationPath: dto.destinationPath === undefined ? backup.destinationPath : dto.destinationPath.trim(),
-      remoteConfigId: dto.remoteConfigId === undefined ? backup.remoteConfigId : dto.remoteConfigId.trim() || null,
+      ...fields,
     };
   }
 
-  private normalizeSchedule(schedule: string) {
-    const normalized = this.requireText(schedule, 'api.backupsInvalidSchedule');
+  private normalizeSchedule(schedule?: string) {
+    const normalized = requireText(schedule, 'api.backupsInvalidSchedule');
 
     try {
       CronExpressionParser.parse(normalized);
@@ -641,8 +587,8 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     return { copyPhotos, copyFiles, copyNotes };
   }
 
-  private normalizeUrl(value: string) {
-    const normalized = this.requireText(value, 'api.backupsInvalidServerUrl');
+  private normalizeUrl(value?: string) {
+    const normalized = requireText(value, 'api.backupsInvalidServerUrl');
 
     try {
       const url = new URL(normalized);
@@ -653,25 +599,14 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private normalizeServerKey(value: string) {
-    const normalized = sanitizeServerKey(this.requireText(value, 'api.backupsServerKeyRequired'));
+  private normalizeServerKey(value?: string) {
+    const normalized = sanitizeServerKey(requireText(value, 'api.backupsServerKeyRequired'));
 
     if (!normalized) {
       throw Err.BadRequest('api.backupsServerKeyRequired');
     }
 
     return normalized;
-  }
-
-  private assertDistinctServers(
-    sourceServerBaseUrl: string,
-    destinationServerBaseUrl: string,
-    sourceServerKey: string,
-    destinationServerKey: string
-  ) {
-    if (sourceServerBaseUrl === destinationServerBaseUrl || sourceServerKey === destinationServerKey) {
-      throw Err.BadRequest('api.backupsServersMustDiffer');
-    }
   }
 
   private async assertPairAvailable(
@@ -742,7 +677,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     photos = EMPTY_STATS,
     files = EMPTY_STATS,
     notes = EMPTY_STATS,
-  }: Partial<Record<MediaKey, MediaStats>> = {}): BackupStatsShape {
+  }: Partial<Record<MediaKey, MediaStats>> = {}) {
     return {
       photos,
       files,
@@ -752,19 +687,19 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     };
   }
 
-  private parseStats(value: Prisma.JsonValue | null): BackupStatsShape | null {
+  private parseStats(value: Prisma.JsonValue | null): BackupStatsResponse | null {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
       return null;
     }
 
-    const stats = value as Record<string, unknown>;
+    const stats = value;
     const parseMedia = (mediaKey: MediaKey): MediaStats | null => {
       const media = stats[mediaKey];
       if (!media || typeof media !== 'object' || Array.isArray(media)) {
         return null;
       }
 
-      const { count, sizeBytes } = media as Record<string, unknown>;
+      const { count, sizeBytes } = media;
       if (typeof count !== 'number' || typeof sizeBytes !== 'number') {
         return null;
       }
@@ -775,8 +710,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     const photos = parseMedia('photos');
     const files = parseMedia('files');
     const notes = parseMedia('notes');
-    const totalCount = stats.totalCount;
-    const totalSizeBytes = stats.totalSizeBytes;
+    const { totalCount, totalSizeBytes } = stats;
 
     if (!photos || !files || !notes || typeof totalCount !== 'number' || typeof totalSizeBytes !== 'number') {
       return null;
@@ -787,15 +721,6 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
 
   private toBackupResponse({ pairSecret: _pairSecret, lastStats, ...backup }: BackupRecord): BackupResponse {
     return { ...backup, stats: this.parseStats(lastStats) };
-  }
-
-  private requireText(value: string | undefined | null, message: string) {
-    const normalized = value?.trim();
-    if (!normalized) {
-      throw Err.BadRequest(message);
-    }
-
-    return normalized;
   }
 
   private toRsyncDir(dirPath: string) {

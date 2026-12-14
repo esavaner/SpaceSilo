@@ -34,14 +34,6 @@ export class UsersService {
     },
   };
 
-  private readonly searchOptions = {
-    select: {
-      id: true,
-      name: true,
-      email: true,
-    },
-  };
-
   constructor(
     private readonly groupsService: GroupsService,
     private readonly prisma: PrismaService
@@ -75,12 +67,12 @@ export class UsersService {
       },
       ...this.options,
     });
-    await this.groupsService.create({ id: groupId, name: 'Personal', members: [], personal: true }, user.id);
+    await this.groupsService.create({ id: groupId, name: 'Personal', personal: true }, user.id);
     return user;
   }
 
   async findAll() {
-    return await this.prisma.user.findMany({
+    return this.prisma.user.findMany({
       where: { deletedAt: null },
       ...this.options,
     });
@@ -104,7 +96,7 @@ export class UsersService {
   }
 
   async findByEmail(email: string) {
-    return await this.prisma.user.findUnique({
+    return this.prisma.user.findUnique({
       where: { email },
     });
   }
@@ -114,24 +106,13 @@ export class UsersService {
   }
 
   async search(query: string) {
-    return await this.prisma.user.findMany({
+    return this.prisma.user.findMany({
       where: {
         deletedAt: null,
         disabledAt: null,
-        OR: [
-          {
-            name: {
-              contains: query,
-            },
-          },
-          {
-            email: {
-              contains: query,
-            },
-          },
-        ],
+        OR: [{ name: { contains: query } }, { email: { contains: query } }],
       },
-      ...this.searchOptions,
+      select: { id: true, name: true, email: true },
     });
   }
 
@@ -147,9 +128,6 @@ export class UsersService {
       }
       if (updateUserDto.email !== undefined || updateUserDto.password !== undefined) {
         throw Err.Forbidden('api.usersSelfCredentialsFlowRequired');
-      }
-      if (updateUserDto.disabled !== undefined) {
-        throw Err.Forbidden('api.usersAccountStateChangeForbidden');
       }
     }
 
@@ -194,7 +172,7 @@ export class UsersService {
     const shouldRevokeSessions =
       disabled !== undefined || updateUserDto.role !== undefined || hashedPassword !== undefined;
 
-    return await this.prisma.$transaction(async (tx) => {
+    return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.update({
         where: { id },
         data: {
@@ -216,8 +194,8 @@ export class UsersService {
     return this.prisma.user.update({
       where: { id: caller.sub },
       data: {
-        ...(dto.name !== undefined ? { name: dto.name } : {}),
-        ...(dto.color !== undefined ? { color: dto.color } : {}),
+        name: dto.name,
+        color: dto.color,
       },
       ...this.options,
     });
@@ -268,28 +246,21 @@ export class UsersService {
     const user = await this.prisma.$transaction(async (tx) => {
       const personalGroupIds = personalGroups.map((group) => group.id);
       if (personalGroupIds.length) {
+        const where = { groupId: { in: personalGroupIds } };
         if (dto.personalGroupAction === 'transfer') {
           await tx.group.updateMany({
             where: { id: { in: personalGroupIds } },
             data: { ownerId: caller.sub, personal: false },
           });
-          await tx.media.updateMany({
-            where: { groupId: { in: personalGroupIds } },
-            data: { ownerId: caller.sub },
-          });
-          await tx.album.updateMany({
-            where: { groupId: { in: personalGroupIds } },
-            data: { ownerId: caller.sub },
-          });
-          await tx.note.updateMany({
-            where: { groupId: { in: personalGroupIds } },
-            data: { ownerId: caller.sub },
-          });
+          const data = { ownerId: caller.sub };
+          await tx.media.updateMany({ where, data });
+          await tx.album.updateMany({ where, data });
+          await tx.note.updateMany({ where, data });
         } else {
-          await tx.media.deleteMany({ where: { groupId: { in: personalGroupIds } } });
-          await tx.album.deleteMany({ where: { groupId: { in: personalGroupIds } } });
-          await tx.note.deleteMany({ where: { groupId: { in: personalGroupIds } } });
-          await tx.groupMember.deleteMany({ where: { groupId: { in: personalGroupIds } } });
+          await tx.media.deleteMany({ where });
+          await tx.album.deleteMany({ where });
+          await tx.note.deleteMany({ where });
+          await tx.groupMember.deleteMany({ where });
           await tx.group.updateMany({
             where: { id: { in: personalGroupIds } },
             data: { deletedAt, personal: false },

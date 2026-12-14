@@ -2,7 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { Prisma, type SetupRequest, type AuthResponse, type InstanceSetupState } from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
-import { Err } from '@/common/api-message';
+import { Err, requireText } from '@/common/api-message';
 import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
 import { PrismaService } from '@/common/prisma.service';
 import { AuthService } from './auth.service';
@@ -48,7 +48,7 @@ export class SetupService implements OnModuleInit {
     const groupId = `personal-${randomUUID()}`;
     const groupPath = resolveGroupPath(groupId);
     const storageGroupPath = resolveStorageGroupPath(groupId);
-    const serverName = this.normalizeServerName(dto.serverName);
+    const serverName = requireText(dto.serverName, 'api.setupServerNameRequired');
     const password = await this.usersService.hashPassword(dto.password);
     await Promise.all([mkdir(groupPath, { recursive: true }), mkdir(storageGroupPath, { recursive: true })]);
 
@@ -109,11 +109,5 @@ export class SetupService implements OnModuleInit {
       // Invalid Origin values are rejected below.
     }
     throw Err.Forbidden('setup.originNotAllowed');
-  }
-
-  private normalizeServerName(value: string): string {
-    const serverName = value.trim();
-    if (!serverName) throw Err.BadRequest('api.setupServerNameRequired');
-    return serverName;
   }
 }

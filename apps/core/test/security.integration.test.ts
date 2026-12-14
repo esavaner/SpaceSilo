@@ -780,6 +780,23 @@ describe('backend permissions', () => {
     await expectStatus(200, request('/gallery/photo/restore', groupAdmin.accessToken, 'PATCH', { photoIds: [linkedMediaId] }));
   });
 
+  it('rejects the entire photo selection if one group is unavailable for editing', async () => {
+    const photos = await Promise.all([
+      createGalleryMedia('bulk-first'),
+      createGalleryMedia('bulk-second'),
+      createGalleryMedia('bulk-private', { groupId: 'personal-owner' }),
+    ]);
+    const photoIds = photos.map(({ id }) => id);
+    try {
+      await expectStatus(403, request('/gallery/photo/trash', editor.accessToken, 'PATCH', { photoIds }));
+      expect(await prisma!.media.count({ where: { id: { in: photoIds }, deletedAt: null } })).toBe(3);
+      await expectStatus(200, request('/gallery/photo/trash', owner.accessToken, 'PATCH', { photoIds }));
+      expect(await prisma!.media.count({ where: { id: { in: photoIds }, deletedAt: null } })).toBe(0);
+    } finally {
+      await prisma!.media.deleteMany({ where: { id: { in: photoIds } } });
+    }
+  });
+
   it('supports album trash actions, recursive deletion, and restore fallback', async () => {
     async function createAlbumWithPhoto(name: string, stemKey: string, parentId: string, capturedAt: string) {
       const album = await createAlbum(name, { parentId, capturedAt });
@@ -1804,6 +1821,23 @@ describe('backend permissions', () => {
     const storedBackup = await prisma!.backup.findUniqueOrThrow({ where: { id: backup.id } });
     expect(storedBackup.destinationPath).toBe(join(tempDir!, 'storage', '_backups', 'source-layout'));
     expect((await lstat(join(tempDir!, 'storage', '_backups', 'source-layout', 'photos'))).isDirectory()).toBe(true);
+
+    const update = await request(`/backups/${backup.id}`, serverAdmin.accessToken, 'PATCH', {
+      active: false,
+      sourceServerLabel: '  Renamed  ',
+      pairSecret: ' ',
+    });
+    expect(update.status).toBe(200);
+    const updated = await update.json();
+    expect(updated).toMatchObject({
+      active: false,
+      sourceServerLabel: 'Renamed',
+      copyPhotos: true,
+      destinationPath: storedBackup.destinationPath,
+      nextRunAt: null,
+    });
+    expect(updated).not.toHaveProperty('pairSecret');
+    expect((await prisma!.backup.findUniqueOrThrow({ where: { id: backup.id } })).pairSecret).toBe('backup-secret');
 
     const unsafe = await request('/backups/incoming', serverAdmin.accessToken, 'POST', {
       pairSecret: 'backup-secret',

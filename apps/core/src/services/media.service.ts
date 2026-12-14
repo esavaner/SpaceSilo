@@ -55,20 +55,18 @@ import { signViewerToken } from '@/common/viewer-token';
 import { DeviceMediaService } from './device-media.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 
-const MEDIA_SUMMARY_SELECT = {
+export const MEDIA_SUMMARY_SELECT = {
   id: true,
   createdAt: true,
   capturedAt: true,
   metadata: true,
-  path: true,
   thumbnailPath: true,
   derivativeDueAt: true,
-  groupId: true,
   group: { select: { id: true, name: true } },
   _count: { select: { files: true } },
 } satisfies Prisma.MediaSelect;
 
-type UploadedImageFile = {
+export type UploadedImageFile = {
   buffer?: Buffer;
   originalname: string;
 };
@@ -82,9 +80,9 @@ type AttachFileInput = {
   originalName: string;
   stemKey: string;
   buffer?: Buffer;
-  hash?: string;
-  size?: number;
-  modifiedAt?: Date;
+  hash: string;
+  size: number;
+  modifiedAt: Date;
   capturedAt?: Date | null;
   role?: string;
 };
@@ -100,34 +98,9 @@ type DeviceMediaManifestFileInput = {
   modifiedAt?: Date;
 };
 
-type PreparedDeviceMediaManifest = {
-  path: string;
-  hash: string;
-  stemKey: string;
-  derivativeDueAt: Date | null;
-  capturedAt: Date;
-  metadata?: Prisma.InputJsonValue;
-  files: Array<{
-    originalName: string;
-    path: string;
-    hash: string;
-    size: number;
-    modifiedAt?: Date;
-    available: true;
-    displayable: boolean;
-    role: string;
-  }>;
-};
-
-type IndexScannedFileInput = Required<
-  Pick<
-    AttachFileInput,
-    'ownerId' | 'groupId' | 'filePath' | 'originalName' | 'stemKey' | 'hash' | 'size' | 'modifiedAt'
-  >
-> & {
+type IndexScannedFileInput = Omit<AttachFileInput, 'buffer' | 'capturedAt'> & {
   existingFileId?: string;
   mediaId?: string;
-  role?: string;
 };
 
 type BulkAction = MediaBulkActionResponse['action'];
@@ -274,17 +247,7 @@ export class MediaService {
     await this.albumService.refreshCapturedAtForMedia(stalePhotos.map((photo) => photo.id));
   }
 
-  toGalleryImageResponse(media: {
-    id: string;
-    createdAt: Date;
-    capturedAt: Date;
-    metadata?: unknown;
-    thumbnailPath?: string | null;
-    derivativeDueAt?: Date | null;
-    deletedAt?: Date | null;
-    group: { id: string; name: string };
-    _count: { files: number };
-  }): GalleryImageResponse {
+  toGalleryImageResponse(media: MediaSummary & { deletedAt?: Date | null }): GalleryImageResponse {
     return {
       id: media.id,
       type: 'photo',
@@ -297,28 +260,21 @@ export class MediaService {
       displayable: Boolean(media.thumbnailPath) || asStoredMetadata(media.metadata).mediaType === 'video',
       ...getStoredVideoDetails(media.metadata),
       sidecarCount: Math.max(media._count.files - 1, 0),
-      capturedAt: media.capturedAt,
+      capturedAt: resolveCapturedAt(media),
       createdAt: media.createdAt,
     };
   }
 
-  private findPhoto(id: string) {
-    return this.prisma.media.findUnique({
+  private async getPhotoOrThrow(id: string, user: TokenPayload) {
+    const photo = await this.prisma.media.findUnique({
       where: { id },
-      include: {
-        group: { select: { id: true, name: true } },
-        _count: { select: { files: true } },
-      },
+      select: { ...MEDIA_SUMMARY_SELECT, path: true, groupId: true, hash: true, deletedAt: true },
     });
-  }
-
-  private async getPhotoOrThrow(id: string, user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {
-    const photo = await this.findPhoto(id);
     if (!photo) {
       throw Err.NotFound('api.photosErrorNotFound');
     }
 
-    await this.groupAccess.assertResource(user, { groupId: photo.groupId }, required);
+    await this.groupAccess.assert(user, photo.groupId);
 
     return photo;
   }
@@ -336,19 +292,14 @@ export class MediaService {
 
     const photos = await this.prisma.media.findMany({
       where: { id: { in: ids }, ...state },
-      select: {
-        id: true,
-        ownerId: true,
-        groupId: true,
-      },
+      select: { groupId: true },
     });
     if (photos.length !== ids.length) {
       throw Err.BadRequest('api.photosPhotosMissing');
     }
 
-    await Promise.all(
-      photos.map((photo) => this.groupAccess.assertResource(user, { groupId: photo.groupId }, required))
-    );
+    const groupIds = new Set(photos.map((photo) => photo.groupId));
+    await Promise.all(Array.from(groupIds, (groupId) => this.groupAccess.assert(user, groupId, required)));
 
     return ids;
   }
@@ -533,6 +484,8 @@ export class MediaService {
         ownerId: user.sub,
         groupId,
         buffer: file.buffer,
+        hash: uploadHash,
+        size: file.buffer.length,
         filePath,
         originalName,
         stemKey: target.stemKey,
@@ -548,7 +501,7 @@ export class MediaService {
       fs.rmSync(filePath, { force: true });
     }
 
-    return this.toGalleryImageResponse({ ...result.media, capturedAt: resolveCapturedAt(result.media) });
+    return this.toGalleryImageResponse(result.media);
   }
 
   private writeUniqueFile(dirPath: string, fileName: string, buffer: Buffer) {
@@ -636,15 +589,32 @@ export class MediaService {
     this.logger.warn(`Could not ${operation} for ${path.basename(filePath)}${formatErrorCode(error)}.`);
   }
 
+  private async prepareAttachment(input: AttachFileInput, fallbackCapturedAt: Date) {
+    const { filePath, originalName, hash, groupId, size, modifiedAt } = input;
+    const storedPath = getStoredMediaPath(filePath);
+    const assets = isSupportedMedia(originalName)
+      ? await this.prepareDisplayableAssets(filePath, input.buffer ?? filePath, {
+          groupId,
+          hash,
+          capturedAtHint: input.capturedAt,
+          fallbackCapturedAt,
+        })
+      : null;
+    const fileData = {
+      originalName,
+      path: storedPath,
+      hash,
+      size,
+      modifiedAt,
+      available: true,
+      displayable: assets !== null,
+    };
+    return { assets, fileData };
+  }
+
   // Registers an on-disk file and attaches it to the media item sharing its stem, creating one if needed.
   private async attachFile(input: AttachFileInput): Promise<AttachFileResult> {
-    const { ownerId, groupId, buffer, filePath, originalName, stemKey, capturedAt, modifiedAt } = input;
-    const hash = input.hash ?? (buffer ? crypto.createHash('sha256').update(buffer).digest('hex') : null);
-    const size = input.size ?? buffer?.length;
-    if (!hash || size === undefined) {
-      throw new Error('Media attachment requires file content or precomputed hash and size.');
-    }
-    const source = buffer ?? filePath;
+    const { ownerId, groupId, hash, originalName, stemKey, capturedAt } = input;
     const duplicate = await this.prisma.mediaFile.findFirst({
       where: { hash, media: { groupId } },
       select: { id: true, media: { select: MEDIA_SUMMARY_SELECT } },
@@ -667,35 +637,19 @@ export class MediaService {
       });
       const createdAt = existing?.createdAt ?? new Date();
       const fallbackCapturedAt = existing ? resolveCapturedAt(existing) : createdAt;
-      const assets = isSupportedMedia(originalName)
-        ? await this.prepareDisplayableAssets(filePath, source, {
-            groupId,
-            hash,
-            capturedAtHint: capturedAt,
-            fallbackCapturedAt,
-          })
-        : null;
+      const { assets, fileData } = await this.prepareAttachment(input, fallbackCapturedAt);
       const promote = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
-      const fileData = {
-        originalName,
-        path: getStoredMediaPath(filePath),
-        hash,
-        size,
-        modifiedAt,
-        available: true,
-        displayable: assets !== null,
-        role: input.role ?? storedComponentRole(originalName, !existing || promote),
-      };
+      const role = input.role ?? storedComponentRole(originalName, !existing || promote);
 
       if (existing) {
         // The main file is the first displayable one; a later displayable file only takes over from a non-displayable main.
         const media = await this.prisma.media.update({
           where: { id: existing.id },
           data: {
-            files: { create: fileData },
+            files: { create: { ...fileData, role } },
             ...(promote
               ? {
-                  path: getStoredMediaPath(filePath),
+                  path: fileData.path,
                   hash,
                   thumbnailPath: assets.thumbnailPath,
                   capturedAt: assets.resolvedCapturedAt,
@@ -719,11 +673,10 @@ export class MediaService {
       }
 
       try {
-        const storedPath = getStoredMediaPath(filePath);
         const media = await this.prisma.media.create({
           data: {
             url: '',
-            path: storedPath,
+            path: fileData.path,
             hash,
             stemKey,
             thumbnailPath: assets?.thumbnailPath ?? null,
@@ -732,7 +685,7 @@ export class MediaService {
             metadata: withAssetMetadata(null, assets?.capturedAt ?? capturedAt ?? null, assets?.metadata),
             ownerId,
             groupId,
-            files: { create: fileData },
+            files: { create: { ...fileData, role } },
           },
           select: MEDIA_SUMMARY_SELECT,
         });
@@ -757,7 +710,7 @@ export class MediaService {
     groupId: string;
     capturedAt: Date;
     files: DeviceMediaManifestFileInput[];
-  }): Promise<PreparedDeviceMediaManifest> {
+  }) {
     const main = input.files.find((component) => component.role === 'main');
     if (!main) {
       throw new Error('Device media manifest must contain a main file.');
@@ -790,121 +743,56 @@ export class MediaService {
   }
 
   async indexScannedFile(input: IndexScannedFileInput) {
-    const storedPath = getStoredMediaPath(input.filePath);
-    const prepareFile = async (fallbackCapturedAt: Date) => {
-      const assets = isSupportedMedia(input.originalName)
-        ? await this.prepareDisplayableAssets(input.filePath, input.filePath, {
-            groupId: input.groupId,
-            hash: input.hash,
-            fallbackCapturedAt,
-          })
-        : null;
-      return {
-        assets,
-        fileData: {
-          originalName: input.originalName,
-          path: storedPath,
-          hash: input.hash,
-          size: input.size,
-          modifiedAt: input.modifiedAt,
-          available: true,
-          displayable: assets !== null,
-        },
-      };
-    };
+    if (!input.existingFileId && !input.mediaId) {
+      const { duplicate, fileId, media } = await this.attachFile(input);
+      return { duplicate, fileId, mediaId: media.id };
+    }
 
-    if (input.existingFileId) {
-      const existing = await this.prisma.mediaFile.findUniqueOrThrow({
-        where: { id: input.existingFileId },
-        select: {
-          path: true,
-          media: {
-            select: {
-              id: true,
-              path: true,
-              metadata: true,
-              createdAt: true,
-              capturedAt: true,
-            },
-          },
-        },
-      });
-      const { assets, fileData } = await prepareFile(resolveCapturedAt(existing.media));
-      const isMain = existing.media.path === existing.path;
-      const mediaData: Prisma.MediaUpdateInput = isMain
-        ? {
-            path: storedPath,
-            hash: input.hash,
-            stemKey: input.stemKey,
-            thumbnailPath: assets?.thumbnailPath ?? null,
-            capturedAt: assets?.resolvedCapturedAt ?? existing.media.capturedAt,
-            derivativeDueAt: null,
-            metadata: withAssetMetadata(existing.media.metadata, assets?.capturedAt ?? null, assets?.metadata),
-          }
-        : {};
-      const [file] = await this.prisma.$transaction([
-        this.prisma.mediaFile.update({
+    const select = {
+      id: true,
+      path: true,
+      hash: true,
+      thumbnailPath: true,
+      derivativeDueAt: true,
+      createdAt: true,
+      capturedAt: true,
+      metadata: true,
+    } satisfies Prisma.MediaSelect;
+    const existing = input.existingFileId
+      ? await this.prisma.mediaFile.findUniqueOrThrow({
           where: { id: input.existingFileId },
-          data: { ...fileData, role: input.role ?? storedComponentRole(input.originalName, isMain) },
-        }),
-        ...(isMain ? [this.prisma.media.update({ where: { id: existing.media.id }, data: mediaData })] : []),
-      ]);
+          select: { path: true, media: { select } },
+        })
+      : null;
+    const media =
+      existing?.media ?? (await this.prisma.media.findUniqueOrThrow({ where: { id: input.mediaId }, select }));
+    const { assets, fileData } = await this.prepareAttachment(input, resolveCapturedAt(media));
+    const isMain = existing
+      ? media.path === existing.path
+      : media.hash === input.hash || (!media.thumbnailPath && !media.derivativeDueAt);
+    const role = input.role ?? storedComponentRole(input.originalName, isMain);
+    const mediaData: Prisma.MediaUpdateInput = isMain
+      ? {
+          path: fileData.path,
+          hash: input.hash,
+          stemKey: input.stemKey,
+          thumbnailPath: assets?.thumbnailPath ?? null,
+          derivativeDueAt: null,
+          capturedAt: assets?.resolvedCapturedAt ?? media.capturedAt,
+          metadata: withAssetMetadata(media.metadata, assets?.capturedAt ?? null, assets?.metadata),
+        }
+      : {};
+    const [file] = await this.prisma.$transaction([
+      input.existingFileId
+        ? this.prisma.mediaFile.update({ where: { id: input.existingFileId }, data: { ...fileData, role } })
+        : this.prisma.mediaFile.create({ data: { ...fileData, role, mediaId: media.id } }),
+      ...(isMain || !existing ? [this.prisma.media.update({ where: { id: media.id }, data: mediaData })] : []),
+    ]);
 
-      if (isMain && assets?.capturedAt) {
-        await this.albumService.refreshCapturedAtForMedia([existing.media.id]);
-      }
-
-      return { duplicate: false, fileId: file.id, mediaId: existing.media.id };
+    if (isMain && assets?.capturedAt) {
+      await this.albumService.refreshCapturedAtForMedia([media.id]);
     }
-
-    if (input.mediaId) {
-      const target = await this.prisma.media.findUniqueOrThrow({
-        where: { id: input.mediaId },
-        select: {
-          id: true,
-          hash: true,
-          thumbnailPath: true,
-          derivativeDueAt: true,
-          createdAt: true,
-          capturedAt: true,
-          metadata: true,
-        },
-      });
-      const { assets, fileData } = await prepareFile(resolveCapturedAt(target));
-      const promote = target.hash === input.hash || (!target.thumbnailPath && !target.derivativeDueAt);
-      const [file, media] = await this.prisma.$transaction([
-        this.prisma.mediaFile.create({
-          data: {
-            ...fileData,
-            role: input.role ?? storedComponentRole(input.originalName, promote),
-            mediaId: target.id,
-          },
-        }),
-        this.prisma.media.update({
-          where: { id: target.id },
-          data: promote
-            ? {
-                path: storedPath,
-                hash: input.hash,
-                stemKey: input.stemKey,
-                thumbnailPath: assets?.thumbnailPath ?? null,
-                derivativeDueAt: null,
-                capturedAt: assets?.resolvedCapturedAt ?? target.capturedAt,
-                metadata: withAssetMetadata(target.metadata, assets?.capturedAt ?? null, assets?.metadata),
-              }
-            : {},
-        }),
-      ]);
-
-      if (promote && assets?.capturedAt) {
-        await this.albumService.refreshCapturedAtForMedia([target.id]);
-      }
-
-      return { duplicate: false, fileId: file.id, mediaId: media.id };
-    }
-
-    const { duplicate, fileId, media } = await this.attachFile(input);
-    return { duplicate, fileId, mediaId: media.id };
+    return { duplicate: false, fileId: file.id, mediaId: media.id };
   }
 
   async finalizeScannedMedia(groupId: string, mediaIds: string[]) {
@@ -1073,10 +961,6 @@ export class MediaService {
       files: fileInfos.sort((left, right) => Number(right.isMain) - Number(left.isMain)),
     };
   }
-
-  // update(id: number, updatePhotoDto: UpdatePhotoDto) {
-  //   return `This action updates a #${id} photo`;
-  // }
 
   async remove(id: string, user: TokenPayload) {
     const photo = await this.getPhotoOrThrow(id, user);

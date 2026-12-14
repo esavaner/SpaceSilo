@@ -17,6 +17,12 @@ export const Err = {
   Conflict: (message: string) => new ConflictException(message),
 };
 
+export function requireText(value: string | null | undefined, message: string) {
+  const text = value?.trim();
+  if (!text) throw Err.BadRequest(message);
+  return text;
+}
+
 export const defaultMessageByStatus: Partial<Record<HttpStatus, string>> = {
   [HttpStatus.BAD_REQUEST]: 'api.commonErrorBadRequest',
   [HttpStatus.UNAUTHORIZED]: 'api.commonUnauthorized',

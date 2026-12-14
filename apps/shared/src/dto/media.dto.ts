@@ -5,20 +5,26 @@ import {
   IsDateString,
   IsIn,
   IsInt,
-  IsNotEmpty,
   IsNumber,
   IsOptional,
   IsString,
   Min,
 } from 'class-validator';
+import {
+  NonEmptyString,
+  NonNegativeInt,
+  OptionalDate,
+  OptionalString,
+  StringArray,
+  uploadConflicts,
+} from './validation';
 import type { UploadConflict } from './files.dto';
 
 /* ------------------------- Requests -------------------------- */
 
 export class UploadMediaRequest {
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   groupId?: string;
 
   @IsOptional()
@@ -26,20 +32,18 @@ export class UploadMediaRequest {
   capturedAt?: string;
 
   @IsOptional()
-  @IsIn(['rename', 'replace', 'skip'])
+  @IsIn(uploadConflicts)
   conflict?: UploadConflict;
 }
 
 export class MediaBulkActionRequest {
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   photoIds!: string[];
 }
 
 export class MediaBulkScopeRequest {
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   groupIds?: string[];
 }
 
@@ -49,8 +53,7 @@ export class MediaBulkActionResponse {
   @IsString()
   action!: 'trash' | 'restore' | 'delete-permanently';
 
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   photoIds!: string[];
 
   @IsString()
@@ -59,8 +62,7 @@ export class MediaBulkActionResponse {
   @IsString()
   status!: 'success';
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   count!: number;
 }
 
@@ -74,12 +76,10 @@ export class MediaFileInfoResponse {
   @IsString()
   extension!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   mimeType?: string;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   size!: number;
 
   @IsString()
@@ -111,12 +111,10 @@ export class MediaFileInfoResponse {
   @Min(0)
   duration?: number;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   camera?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   lens?: string;
 
   @IsOptional()
@@ -154,15 +152,13 @@ export class MediaInfoResponse {
   @IsString()
   groupName!: string;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   capturedAt?: Date | null;
 
   @IsDate()
   createdAt!: Date;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   deletedAt?: Date | null;
 
   // The main file comes first, then sidecars in the order they were added.

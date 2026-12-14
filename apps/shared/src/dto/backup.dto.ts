@@ -1,144 +1,107 @@
 import { Type } from 'class-transformer';
-import {
-  IsBoolean,
-  IsDate,
-  IsEnum,
-  IsInt,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUrl,
-  Min,
-  ValidateNested,
-} from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsString, IsUrl, ValidateNested } from 'class-validator';
+import { NonEmptyString, NonNegativeInt, OptionalBoolean, OptionalDate, OptionalString } from './validation';
 
 import { BackupDirection } from '../prisma/generated/client';
 
 export class CreateBackupRequest {
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   pairId?: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   pairSecret!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   schedule!: string;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   active?: boolean;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   copyPhotos?: boolean;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   copyFiles?: boolean;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   copyNotes?: boolean;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   sourceServerLabel!: string;
 
   @IsUrl({ require_tld: false })
   sourceServerBaseUrl!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   sourceServerKey!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   destinationServerLabel!: string;
 
   @IsUrl({ require_tld: false })
   destinationServerBaseUrl!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   destinationServerKey!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   destinationPath?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   remoteConfigId?: string;
 }
 
 export class UpdateBackupRequest {
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   pairSecret?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   schedule?: string;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   active?: boolean;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   copyPhotos?: boolean;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   copyFiles?: boolean;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   copyNotes?: boolean;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   sourceServerLabel?: string;
 
   @IsOptional()
   @IsUrl({ require_tld: false })
   sourceServerBaseUrl?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   sourceServerKey?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   destinationServerLabel?: string;
 
   @IsOptional()
   @IsUrl({ require_tld: false })
   destinationServerBaseUrl?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   destinationServerKey?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   destinationPath?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   remoteConfigId?: string;
 }
 
 export class BackupMediaStatsResponse {
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   count!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   sizeBytes!: number;
 }
 
@@ -155,12 +118,10 @@ export class BackupStatsResponse {
   @Type(() => BackupMediaStatsResponse)
   notes!: BackupMediaStatsResponse;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   totalCount!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   totalSizeBytes!: number;
 }
 
@@ -207,51 +168,40 @@ export class BackupResponse {
   @IsString()
   destinationServerKey!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   destinationPath?: string | null;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   remoteConfigId?: string | null;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   runCount!: number;
 
   @IsBoolean()
   running!: boolean;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   createdAt!: Date;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   updatedAt!: Date;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   lastRunAt?: Date | null;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   lastStartedAt?: Date | null;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   lastFinishedAt?: Date | null;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   lastSuccessAt?: Date | null;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   nextRunAt?: Date | null;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   lastError?: string | null;
 
   @IsOptional()

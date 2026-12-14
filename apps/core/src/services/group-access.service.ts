@@ -12,10 +12,6 @@ export const GroupAccess = {
 
 export type GroupAccessRequirement = (typeof GroupAccess)[keyof typeof GroupAccess];
 
-type GroupResource = {
-  groupId: string;
-};
-
 const ACCESS_RANK: Record<GroupAccessRequirement, number> = {
   [GroupAccess.read]: 1,
   [GroupAccess.edit]: 2,
@@ -66,14 +62,6 @@ export class GroupAccessService {
     return { id: group.id, ownerId: group.ownerId, access };
   }
 
-  async assertResource(
-    user: TokenPayload,
-    resource: GroupResource,
-    required: GroupAccessRequirement = GroupAccess.read
-  ) {
-    return (await this.assert(user, resource.groupId, required)).access;
-  }
-
   async resolveGroupId(
     user: TokenPayload,
     groupId: string | undefined,
@@ -102,15 +90,14 @@ export class GroupAccessService {
   }
 
   async findAccessibleGroupIds(user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {
-    const memberAccess = Object.values(GroupAccessLevel).filter((access) => ACCESS_RANK[access] >= ACCESS_RANK[required]);
+    const memberAccess = Object.values(GroupAccessLevel).filter(
+      (access) => ACCESS_RANK[access] >= ACCESS_RANK[required]
+    );
     const groups = await this.prisma.group.findMany({
       where: {
         deletedAt: null,
         ...(!this.hasServerWideAccess(user) && {
-          OR: [
-            { ownerId: user.sub },
-            { members: { some: { userId: user.sub, access: { in: memberAccess } } } },
-          ],
+          OR: [{ ownerId: user.sub }, { members: { some: { userId: user.sub, access: { in: memberAccess } } } }],
         }),
       },
       select: { id: true },

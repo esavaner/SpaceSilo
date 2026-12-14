@@ -7,10 +7,10 @@ import {
   type Prisma,
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
-import { Err } from '@/common/api-message';
+import { Err, requireText } from '@/common/api-message';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 
-const NOTE_RESPONSE_SELECT = {
+export const NOTE_SNAPSHOT_SELECT = {
   id: true,
   groupId: true,
   ownerId: true,
@@ -20,12 +20,9 @@ const NOTE_RESPONSE_SELECT = {
   pinned: true,
   createdAt: true,
   updatedAt: true,
-  deletedAt: true,
 } satisfies Prisma.NoteSelect;
 
-type NoteRecord = Prisma.NoteGetPayload<{
-  select: typeof NOTE_RESPONSE_SELECT;
-}>;
+const NOTE_RESPONSE_SELECT = { ...NOTE_SNAPSHOT_SELECT, deletedAt: true };
 
 @Injectable()
 export class NotesService {
@@ -34,25 +31,11 @@ export class NotesService {
     private readonly groupAccess: GroupAccessService
   ) {}
 
-  private normalizeTitle(title?: string | null) {
-    const normalized = title?.trim();
-    return normalized ? normalized : null;
-  }
-
-  private normalizeContent(content?: string | null) {
-    const normalized = content?.trim();
-    if (!normalized) {
-      throw Err.BadRequest('api.notesContentRequired');
-    }
-
-    return normalized;
-  }
-
   private async getNoteAccess(
     noteId: string,
     user: TokenPayload,
     access: GroupAccessRequirement = GroupAccess.read
-  ): Promise<NoteRecord> {
+  ): Promise<NoteResponse> {
     const note = await this.prisma.note.findUnique({
       where: { id: noteId },
       select: NOTE_RESPONSE_SELECT,
@@ -73,8 +56,8 @@ export class NotesService {
       data: {
         ownerId: user.sub,
         groupId: createNoteDto.groupId,
-        title: this.normalizeTitle(createNoteDto.title),
-        content: this.normalizeContent(createNoteDto.content),
+        title: createNoteDto.title?.trim() || null,
+        content: requireText(createNoteDto.content, 'api.notesContentRequired'),
         color: createNoteDto.color ?? null,
         pinned: createNoteDto.pinned ?? false,
       },
@@ -98,49 +81,26 @@ export class NotesService {
   async update(id: string, updateNoteDto: UpdateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
     const note = await this.getNoteAccess(id, user, GroupAccess.edit);
 
-    if (note.updatedAt.getTime() !== updateNoteDto.updatedAt.getTime()) {
+    const { updatedAt, groupId, title, content, color, pinned } = updateNoteDto;
+    if (note.updatedAt.getTime() !== updatedAt.getTime()) {
       throw Err.Conflict('api.notesStaleUpdate');
     }
-
-    if (
-      !updateNoteDto.groupId &&
-      updateNoteDto.title === undefined &&
-      updateNoteDto.content === undefined &&
-      updateNoteDto.color === undefined &&
-      updateNoteDto.pinned === undefined
-    ) {
-      return this.toNoteResponse(note);
+    if (!groupId && title === undefined && content === undefined && color === undefined && pinned === undefined) {
+      return note;
     }
-
-    if (updateNoteDto.groupId && updateNoteDto.groupId !== note.groupId) {
-      await this.groupAccess.assert(user, updateNoteDto.groupId, GroupAccess.edit);
-    }
-
-    const data: Prisma.NoteUncheckedUpdateManyInput = {};
-
-    if (updateNoteDto.groupId) {
-      data.groupId = updateNoteDto.groupId;
-    }
-
-    if (updateNoteDto.title !== undefined) {
-      data.title = this.normalizeTitle(updateNoteDto.title);
-    }
-
-    if (updateNoteDto.content !== undefined) {
-      data.content = this.normalizeContent(updateNoteDto.content);
-    }
-
-    if (updateNoteDto.color !== undefined) {
-      data.color = updateNoteDto.color;
-    }
-
-    if (updateNoteDto.pinned !== undefined) {
-      data.pinned = updateNoteDto.pinned;
+    if (groupId && groupId !== note.groupId) {
+      await this.groupAccess.assert(user, groupId, GroupAccess.edit);
     }
 
     const result = await this.prisma.note.updateMany({
-      where: { id, updatedAt: updateNoteDto.updatedAt },
-      data,
+      where: { id, updatedAt },
+      data: {
+        groupId: groupId || undefined,
+        title: title === undefined ? undefined : title?.trim() || null,
+        content: content === undefined ? undefined : requireText(content, 'api.notesContentRequired'),
+        color,
+        pinned,
+      },
     });
 
     if (result.count !== 1) {
@@ -162,9 +122,5 @@ export class NotesService {
       where: { id },
       select: NOTE_RESPONSE_SELECT,
     });
-  }
-
-  private toNoteResponse(note: NoteRecord): NoteResponse {
-    return note;
   }
 }

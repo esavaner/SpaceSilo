@@ -6,43 +6,40 @@ import {
   IsDefined,
   IsInt,
   IsIn,
-  IsNotEmpty,
   IsOptional,
   IsString,
   Max,
   Min,
   ValidateNested,
 } from 'class-validator';
+import { NonEmptyString, NonNegativeInt, OptionalBoolean, OptionalString, uploadConflicts } from './validation';
 import { fileSortFields, type FileSort } from '../constants/files';
 
 /* ------------------------- Requests -------------------------- */
 
-export type UploadConflict = 'rename' | 'replace' | 'skip';
+export type UploadConflict = (typeof uploadConflicts)[number];
 
 export class CreateFileRequest {
   @IsString()
   newPath!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   name!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   groupId!: string;
 }
 
 export class UploadFileRequest extends CreateFileRequest {
   @IsOptional()
-  @IsIn(['rename', 'replace', 'skip'])
+  @IsIn(uploadConflicts)
   conflict?: UploadConflict;
 }
 
 export class CreateFolderRequest extends CreateFileRequest {}
 
 export class MoveFileRequest extends CreateFileRequest {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   fileUri!: string;
 }
 
@@ -52,14 +49,12 @@ export class DownloadFileRequest {
   @IsString()
   fileUri!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   groupId!: string;
 }
 
 export class ViewerDownloadFileRequest extends DownloadFileRequest {
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   viewerToken?: string;
 }
 
@@ -68,24 +63,20 @@ export class RemoveFileRequest extends DownloadFileRequest {}
 export class FindFileRequest extends DownloadFileRequest {}
 
 export class FindAllFilesItemRequest {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   groupId!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   path?: string;
 
   @IsOptional()
   @Type(() => Number)
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   take?: number;
 
   @IsOptional()
   @Type(() => Number)
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   skip?: number;
 }
 
@@ -97,8 +88,7 @@ export class FindAllFilesRequest {
 
   // Applied across all requested groups after any per-folder limits.
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   skip?: number;
 
   @IsOptional()
@@ -115,14 +105,12 @@ export class FindAllFilesRequest {
   @IsIn([1, -1])
   order?: FileSort['order'];
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   directoriesOnly?: boolean;
 }
 
 export class SearchFilesRequest {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   query!: string;
 
   @IsOptional()
@@ -148,8 +136,7 @@ export class FileSearchResponse {
   @IsString()
   groupId!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   type?: string;
 }
 
@@ -172,12 +159,10 @@ export class FileEntryResponse {
   @IsString()
   groupId!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   type?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   mimeType?: string;
 }
 
@@ -193,8 +178,7 @@ export class FileInfoOwnerResponse {
   @IsString()
   email!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   name?: string | null;
 }
 
@@ -205,16 +189,14 @@ export class FileInfoGroupResponse {
   @IsString()
   name!: string;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   personal?: boolean | null;
 
   @ValidateNested()
   @Type(() => FileInfoOwnerResponse)
   owner!: FileInfoOwnerResponse;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   access?: string;
 }
 
@@ -231,12 +213,10 @@ export class FileActionResponse {
   @IsString()
   message!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   filePath?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   folderDir?: string;
 }
 
@@ -244,8 +224,7 @@ export class FileUploadResponse {
   @IsString()
   message!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   filePath!: string;
 
   @IsDefined()
@@ -261,8 +240,7 @@ export class FileUploadCheckResponse {
   @IsBoolean()
   collision!: boolean;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   suggestedName!: string;
 
   @IsBoolean()

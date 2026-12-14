@@ -13,6 +13,7 @@ import {
   Max,
   Min,
 } from 'class-validator';
+import { NonNegativeInt, OptionalBoolean, OptionalDate, OptionalString, StringArray } from './validation';
 import {
   galleryItemTypes,
   galleryScanModes,
@@ -30,9 +31,11 @@ export * from '../constants/gallery';
 
 /* ------------------------- Requests -------------------------- */
 
+const AsArray = () => Transform(({ value }) => (value === undefined || Array.isArray(value) ? value : [value]));
+
 export class FindGalleryImagesRequest {
   @IsOptional()
-  @Transform(({ value }) => (value === undefined ? undefined : Array.isArray(value) ? value : [value]))
+  @AsArray()
   @IsArray()
   @ArrayNotEmpty()
   @ArrayMaxSize(60)
@@ -40,8 +43,7 @@ export class FindGalleryImagesRequest {
   itemIds?: string[];
 
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   skip?: number;
 
   @IsOptional()
@@ -50,28 +52,24 @@ export class FindGalleryImagesRequest {
   @Max(200)
   take?: number;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   parentAlbumId?: string | null;
 
   @IsOptional()
   @IsIn(galleryViewModes)
   viewMode?: GalleryViewMode;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   trash?: boolean;
 
   @IsOptional()
-  @Transform(({ value }) => (value === undefined ? undefined : Array.isArray(value) ? value : [value]))
-  @IsArray()
-  @IsString({ each: true })
+  @AsArray()
+  @StringArray()
   groupIds?: string[];
 
   @IsOptional()
-  @Transform(({ value }) => (value === undefined ? undefined : Array.isArray(value) ? value : [value]))
-  @IsArray()
-  @IsString({ each: true })
+  @AsArray()
+  @StringArray()
   excludedGroupIds?: string[];
 }
 
@@ -101,29 +99,23 @@ export class GalleryImageResponse {
   @IsString()
   groupName!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   name?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   imagePath?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   previewPath?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   thumbnailPath?: string;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   thumbnailPending?: boolean;
 
   // False when no file in the group can be rendered; the tile is an empty box.
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   displayable?: boolean;
 
   @IsOptional()
@@ -133,30 +125,25 @@ export class GalleryImageResponse {
 
   // Number of files besides the main one.
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   sidecarCount?: number;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   capturedAt?: Date | null;
 
   @IsDate()
   createdAt!: Date;
 
   // For a photo, set only when it is directly in the requested parent album.
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   parentAlbumId?: string | null;
 
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   photoCount?: number;
 
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   subalbumCount?: number;
 }
 
@@ -168,8 +155,7 @@ export class GalleryImagePageResponse {
   hasMore!: boolean;
 
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   nextSkip?: number;
 }
 
@@ -236,82 +222,63 @@ export class GalleryScanResponse {
   @Max(100)
   progress!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   totalFiles!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   processedFiles!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   filesSeen!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   imageFiles!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   sidecarFiles!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   otherFiles!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   indexedFiles!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   movedFiles!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   movedItems!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   collisionRenamedItems!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   skippedFiles!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   skippedItems!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   failedFiles!: number;
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   failedItems!: number;
 
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   reservedRoots!: string[];
 
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   unknownRoots!: string[];
 
   @IsArray()
   failures!: GalleryScanFailureResponse[];
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   startedAt?: Date;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   completedAt?: Date;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   errorKey?: string;
 }

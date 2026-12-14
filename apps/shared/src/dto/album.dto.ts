@@ -14,6 +14,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { NonEmptyString, NonNegativeInt, OptionalDate, OptionalString, StringArray } from './validation';
 import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '../constants/device-media';
 
 export const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
@@ -22,36 +23,27 @@ export type AlbumChildDeletionAction = (typeof albumChildDeletionActions)[number
 /* ------------------------- Requests -------------------------- */
 
 export class CreateAlbumRequest {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   name!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   parentId?: string | null;
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   photoIds?: string[];
 
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   groupId?: string;
 }
 
 export class AddPhotosToAlbumRequest {
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   photoIds!: string[];
 }
 
-export class RemovePhotosFromAlbumRequest {
-  @IsArray()
-  @IsString({ each: true })
-  photoIds!: string[];
-}
+export class RemovePhotosFromAlbumRequest extends AddPhotosToAlbumRequest {}
 
 export class SyncAlbumMembershipRequest {
   @IsArray()
@@ -71,18 +63,15 @@ export class DeleteAlbumRequest {
 
 export class DeleteAllTrashedAlbumsRequest {
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   groupIds?: string[];
 }
 
 export class FindAlbumsRequest {
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   parentId?: string | null;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   groupId?: string;
 
   @IsOptional()
@@ -95,8 +84,7 @@ export class FindAlbumsRequest {
 }
 
 export class SearchAlbumsRequest {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   query!: string;
 
   @IsOptional()
@@ -106,24 +94,20 @@ export class SearchAlbumsRequest {
   @Max(100)
   limit?: number;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   groupId?: string;
 }
 
 export class UpdateAlbumRequest {
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   name?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   parentId?: string | null;
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   photoIds?: string[];
 }
 
@@ -147,8 +131,7 @@ export class AlbumSearchResponse {
   @IsString()
   groupId!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   parentId?: string | null;
 
   @IsArray()
@@ -164,8 +147,7 @@ export class AlbumResponse {
   @IsString()
   name!: string;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   capturedAt?: Date | null;
 
   @IsDate()
@@ -174,8 +156,7 @@ export class AlbumResponse {
   @IsDate()
   updatedAt!: Date;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   deletedAt?: Date | null;
 
   @IsString()
@@ -187,28 +168,23 @@ export class AlbumResponse {
   @IsString()
   groupName!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   parentId?: string | null;
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   subalbumIds?: string[];
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   photoIds?: string[];
 
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   photoCount?: number;
 
   @IsOptional()
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   subalbumCount?: number;
 }
 
@@ -216,8 +192,7 @@ export class AlbumBulkActionResponse {
   @IsString()
   action!: 'delete-permanently';
 
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   albumIds!: string[];
 
   @IsString()
@@ -226,7 +201,6 @@ export class AlbumBulkActionResponse {
   @IsString()
   status!: 'success';
 
-  @IsInt()
-  @Min(0)
+  @NonNegativeInt()
   count!: number;
 }

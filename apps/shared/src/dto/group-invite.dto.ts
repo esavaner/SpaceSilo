@@ -1,5 +1,6 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsDate, IsEnum, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsDate, IsEnum, IsString, ValidateNested } from 'class-validator';
+import { OptionalBoolean, OptionalString } from './validation';
 
 import { GroupAccessLevel, GroupInviteStatus } from '../prisma/generated/client';
 
@@ -10,12 +11,10 @@ export class GroupInviteUserResponse {
   @IsString()
   email!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   name?: string | null;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   color?: string | null;
 }
 
@@ -29,12 +28,10 @@ export class GroupInviteGroupResponse {
   @IsString()
   ownerId!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   color?: string | null;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   personal?: boolean | null;
 }
 

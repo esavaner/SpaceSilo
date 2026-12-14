@@ -1,4 +1,5 @@
-import { IsBoolean, IsDate, IsEmail, IsNotEmpty, IsOptional, IsString, Matches, ValidateNested } from 'class-validator';
+import { IsBoolean, IsDate, IsEmail, IsString, Matches, ValidateNested } from 'class-validator';
+import { NonEmptyString, OptionalString } from './validation';
 import { Type } from 'class-transformer';
 
 import { UserResponse } from './user.dto';
@@ -9,8 +10,7 @@ export class LoginRequest {
   @IsEmail()
   email!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   password!: string;
 }
 
@@ -18,35 +18,29 @@ export class SetupRequest {
   @IsEmail()
   email!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   @Matches(/\S/)
   serverName!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   password!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   name?: string;
 }
 
 export class RefreshRequest {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   refreshToken!: string;
 }
 
 /* ------------------------- Responses ------------------------- */
 
 export class AuthResponse {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   accessToken!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   refreshToken!: string;
 
   @ValidateNested()
@@ -54,26 +48,13 @@ export class AuthResponse {
   user!: UserResponse;
 }
 
-export class RefreshResponse {
-  @IsString()
-  @IsNotEmpty()
-  accessToken!: string;
-
-  @IsString()
-  @IsNotEmpty()
-  refreshToken!: string;
-
-  @ValidateNested()
-  @Type(() => UserResponse)
-  user!: UserResponse;
-}
+export class RefreshResponse extends AuthResponse {}
 
 export class SessionResponse {
   @IsString()
   id!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   deviceLabel!: string | null;
 
   @IsDate()

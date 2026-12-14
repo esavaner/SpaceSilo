@@ -19,15 +19,13 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async login(@Body() loginDto: LoginRequest, @Headers('user-agent') deviceLabel?: string) {
     this.setupService.assertAuthenticationAllowed();
-    const result = await this.authService.login(loginDto, deviceLabel);
-    return result;
+    return this.authService.login(loginDto, deviceLabel);
   }
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  async refresh(@Body() dto: RefreshRequest) {
-    const result = await this.authService.refresh(dto);
-    return result;
+  refresh(@Body() dto: RefreshRequest) {
+    return this.authService.refresh(dto);
   }
 
   @Auth(AuthType.Bearer)
@@ -39,7 +37,7 @@ export class AuthController {
 
   @Auth(AuthType.Bearer)
   @Get('sessions')
-  async sessions(@User() user: TokenPayload) {
+  sessions(@User() user: TokenPayload) {
     return this.authService.listSessions(user);
   }
 

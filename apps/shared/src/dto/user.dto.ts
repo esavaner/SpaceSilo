@@ -1,16 +1,5 @@
-import {
-  IsArray,
-  IsBoolean,
-  IsDate,
-  IsEmail,
-  IsEnum,
-  IsHexColor,
-  IsIn,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsStrongPassword,
-} from 'class-validator';
+import { IsDate, IsEmail, IsEnum, IsHexColor, IsIn, IsOptional, IsString, IsStrongPassword } from 'class-validator';
+import { NonEmptyString, OptionalBoolean, OptionalDate, OptionalString, StringArray } from './validation';
 
 import { Prisma, Role } from '../prisma/generated/client';
 
@@ -20,12 +9,10 @@ export class CreateUserRequest {
   @IsEmail()
   email!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   password!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   name?: string;
 
   @IsOptional()
@@ -33,8 +20,7 @@ export class CreateUserRequest {
   role?: Role;
 
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   groupId?: string;
 
   @IsOptional()
@@ -47,20 +33,17 @@ export class UpdateUserRequest {
   email?: string;
 
   @IsOptional()
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   password?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   name?: string;
 
   @IsOptional()
   @IsEnum(Role)
   role?: Role;
 
-  @IsOptional()
-  @IsBoolean()
+  @OptionalBoolean()
   disabled?: boolean;
 
   @IsOptional()
@@ -75,23 +58,19 @@ export class DeleteUserRequest {
 }
 
 export class UpdateProfileRequest {
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   name?: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   @IsHexColor()
   color?: string | null;
 }
 
 export class ChangePasswordRequest {
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   currentPassword!: string;
 
-  @IsString()
-  @IsNotEmpty()
+  @NonEmptyString()
   @IsStrongPassword({
     minLength: 8,
     minLowercase: 1,
@@ -111,8 +90,7 @@ export class UserSearchResponse {
   @IsEmail()
   email!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   name?: string | null;
 }
 
@@ -123,12 +101,10 @@ export class UserResponse {
   @IsEmail()
   email!: string;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   name?: string | null;
 
-  @IsOptional()
-  @IsString()
+  @OptionalString()
   color?: string | null;
 
   @IsEnum(Role)
@@ -140,34 +116,28 @@ export class UserResponse {
   @IsDate()
   updatedAt!: Date;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   disabledAt?: Date | null;
 
-  @IsOptional()
-  @IsDate()
+  @OptionalDate()
   deletedAt?: Date | null;
 
   @IsOptional()
   settings?: Prisma.JsonValue | null;
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   photoIds?: string[];
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   albumIds?: string[];
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   ownerGroupIds?: string[];
 
   @IsOptional()
-  @IsArray()
-  @IsString({ each: true })
+  @StringArray()
   memberGroupIds?: string[];
 }

@@ -11,14 +11,20 @@ import {
   UpdateGroupRequest,
   UpdateGroupMemberRequest,
   type Prisma,
+  type TokenPayload,
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import * as fs from 'fs';
-import { type TokenPayload } from '@repo/shared/server';
 import { Err } from '@/common/api-message';
 import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
 import { randomUUID } from 'node:crypto';
 import { GroupAccess, GroupAccessService } from './group-access.service';
+
+const pendingInvite = (inviterId: string, member: AddGroupMemberRequest) => ({
+  inviterId,
+  access: member.access ?? GroupAccess.read,
+  status: GroupInviteStatus.pending,
+});
 
 @Injectable()
 export class GroupsService {
@@ -45,23 +51,8 @@ export class GroupsService {
 
   private readonly inviteOptions = {
     include: {
-      group: {
-        select: {
-          id: true,
-          name: true,
-          ownerId: true,
-          personal: true,
-          color: true,
-        },
-      },
-      inviter: {
-        select: {
-          id: true,
-          email: true,
-          name: true,
-          color: true,
-        },
-      },
+      group: { select: { id: true, name: true, ownerId: true, personal: true, color: true } },
+      inviter: { select: { id: true, email: true, name: true, color: true } },
     },
   };
 
@@ -71,14 +62,13 @@ export class GroupsService {
   ) {}
 
   async findFileInfoGroup(groupId: string, user: TokenPayload) {
-    const access = await this.groupAccess.assert(user, groupId, GroupAccess.read);
+    const { access } = await this.groupAccess.assert(user, groupId);
     const group = await this.prisma.group.findFirst({
       where: { id: groupId, deletedAt: null },
       select: {
         id: true,
         name: true,
         personal: true,
-        ownerId: true,
         owner: {
           select: { id: true, email: true, name: true },
         },
@@ -89,39 +79,33 @@ export class GroupsService {
       throw Err.NotFound('api.groupsErrorNotFound');
     }
 
-    return {
-      id: group.id,
-      name: group.name,
-      personal: group.personal,
-      owner: group.owner,
-      access: access.access,
-    };
+    return { ...group, access };
   }
 
-  private async assertGroupOwner(groupId: string, user: TokenPayload) {
-    return this.groupAccess.assert(user, groupId, GroupAccess.owner);
+  private async validateInvitees(
+    members: AddGroupMemberRequest[],
+    ownerId: string,
+    { personal, groupId }: { personal?: boolean; groupId?: string }
+  ) {
+    if (!members.length) return;
+    const ids = members.map((member) => member.userId);
+    if (new Set(ids).size !== ids.length || ids.includes(ownerId)) {
+      throw Err.BadRequest('api.groupsMembersInvalid');
+    }
+    if (personal) throw Err.BadRequest('api.groupsPersonalMembersForbidden');
+
+    const [users, existing] = await Promise.all([
+      this.prisma.user.count({ where: { id: { in: ids }, deletedAt: null, disabledAt: null } }),
+      groupId ? this.prisma.groupMember.count({ where: { groupId, userId: { in: ids } } }) : 0,
+    ]);
+    if (users !== ids.length || existing) throw Err.BadRequest('api.groupsMembersInvalid');
   }
 
   async create(dto: CreateGroupRequest, userId: string): Promise<GroupResponse> {
     const id = dto.id ?? randomUUID();
     resolveGroupPath(id);
     const members = dto.members ?? [];
-    const memberIds = members.map((member) => member.userId);
-    if (new Set(memberIds).size !== memberIds.length || memberIds.includes(userId)) {
-      throw Err.BadRequest('api.groupsMembersInvalid');
-    }
-    if (dto.personal && memberIds.length) {
-      throw Err.BadRequest('api.groupsPersonalMembersForbidden');
-    }
-
-    if (memberIds.length) {
-      const count = await this.prisma.user.count({
-        where: { id: { in: memberIds }, deletedAt: null, disabledAt: null },
-      });
-      if (count !== memberIds.length) {
-        throw Err.BadRequest('api.groupsMembersInvalid');
-      }
-    }
+    await this.validateInvitees(members, userId, { personal: dto.personal });
 
     const existingGroup = await this.prisma.group.findUnique({ where: { id } });
 
@@ -129,50 +113,36 @@ export class GroupsService {
       throw Err.Forbidden('api.groupsDuplicateId');
     }
 
-    const res = await this.prisma.$transaction(async (tx) => {
-      await tx.group.create({
-        data: {
-          ownerId: userId,
-          name: dto.name,
-          id,
-          personal: dto.personal,
-          color: dto.color,
-        },
-      });
-
-      for (const member of members) {
-        await tx.groupInvite.create({
-          data: {
-            groupId: id,
-            inviterId: userId,
-            inviteeId: member.userId,
-            access: member.access ?? GroupAccess.read,
-            status: GroupInviteStatus.pending,
-          },
-        });
-      }
-
-      return tx.group.findUniqueOrThrow({ where: { id }, ...this.options });
+    const group = await this.prisma.group.create({
+      data: {
+        ownerId: userId,
+        name: dto.name,
+        id,
+        personal: dto.personal,
+        color: dto.color,
+        invites: { create: members.map((member) => ({ inviteeId: member.userId, ...pendingInvite(userId, member) })) },
+      },
+      ...this.options,
     });
 
     fs.mkdirSync(resolveGroupPath(id), { recursive: true });
     fs.mkdirSync(resolveStorageGroupPath(id), { recursive: true });
 
-    return res;
+    return group;
   }
 
   async findAll(user: TokenPayload) {
     if (!this.groupAccess.hasServerWideAccess(user)) {
       throw Err.Unauthorized('api.groupsResourceAccessDenied');
     }
-    return await this.prisma.group.findMany({
+    return this.prisma.group.findMany({
       where: { deletedAt: null },
       ...this.options,
     });
   }
 
   async findUserGroups(user: TokenPayload) {
-    return await this.prisma.group.findMany({
+    return this.prisma.group.findMany({
       where: {
         deletedAt: null,
         OR: [{ members: { some: { userId: user.sub } } }, { ownerId: user.sub }],
@@ -196,9 +166,14 @@ export class GroupsService {
     return group;
   }
 
-  private async updateAsOwner(id: string, user: TokenPayload, data: Prisma.GroupUpdateInput): Promise<GroupResponse> {
-    await this.assertGroupOwner(id, user);
-    return this.prisma.group.update({ where: { id }, data, ...this.options });
+  private async sharedGroupOwner(id: string, db: Prisma.TransactionClient) {
+    const group = await db.group.findFirst({
+      where: { id, deletedAt: null },
+      select: { ownerId: true, personal: true },
+    });
+    if (!group) throw Err.NotFound('api.groupsErrorNotFound');
+    if (group.personal) throw Err.Forbidden('api.groupsPersonalMembersForbidden');
+    return group.ownerId;
   }
 
   addMember(id: string, dto: AddGroupMemberRequest, user: TokenPayload) {
@@ -207,53 +182,16 @@ export class GroupsService {
 
   async addMembers(id: string, dto: AddGroupMembersRequest, user: TokenPayload): Promise<GroupResponse> {
     await this.groupAccess.assert(user, id, GroupAccess.admin);
-    const group = await this.prisma.group.findFirst({
-      where: { id, deletedAt: null },
-      select: { id: true, ownerId: true, personal: true },
-    });
-    if (!group) {
-      throw Err.NotFound('api.groupsErrorNotFound');
-    }
-    if (group.personal) {
-      throw Err.Forbidden('api.groupsPersonalMembersForbidden');
-    }
-
-    const memberIds = dto.members.map((member) => member.userId);
-    if (new Set(memberIds).size !== memberIds.length || memberIds.includes(group.ownerId)) {
-      throw Err.BadRequest('api.groupsMembersInvalid');
-    }
-
-    if (memberIds.length) {
-      const [userCount, memberCount] = await Promise.all([
-        this.prisma.user.count({
-          where: { id: { in: memberIds }, deletedAt: null, disabledAt: null },
-        }),
-        this.prisma.groupMember.count({
-          where: { groupId: id, userId: { in: memberIds } },
-        }),
-      ]);
-      if (userCount !== memberIds.length || memberCount > 0) {
-        throw Err.BadRequest('api.groupsMembersInvalid');
-      }
-    }
+    const ownerId = await this.sharedGroupOwner(id, this.prisma);
+    await this.validateInvitees(dto.members, ownerId, { groupId: id });
 
     await this.prisma.$transaction(async (tx) => {
       for (const member of dto.members) {
+        const invite = pendingInvite(user.sub, member);
         await tx.groupInvite.upsert({
           where: { groupId_inviteeId: { groupId: id, inviteeId: member.userId } },
-          create: {
-            groupId: id,
-            inviterId: user.sub,
-            inviteeId: member.userId,
-            access: member.access ?? GroupAccess.read,
-            status: GroupInviteStatus.pending,
-          },
-          update: {
-            inviterId: user.sub,
-            access: member.access ?? GroupAccess.read,
-            status: GroupInviteStatus.pending,
-            createdAt: new Date(),
-          },
+          create: { groupId: id, inviteeId: member.userId, ...invite },
+          update: { ...invite, createdAt: new Date() },
         });
       }
     });
@@ -268,8 +206,8 @@ export class GroupsService {
   }
 
   async update(id: string, dto: UpdateGroupRequest, user: TokenPayload) {
+    await this.groupAccess.assert(user, id, GroupAccess.owner);
     if (dto.personal) {
-      await this.groupAccess.assert(user, id, GroupAccess.owner);
       const [memberCount, pendingInviteCount] = await Promise.all([
         this.prisma.groupMember.count({ where: { groupId: id } }),
         this.prisma.groupInvite.count({ where: { groupId: id, status: GroupInviteStatus.pending } }),
@@ -277,8 +215,10 @@ export class GroupsService {
       if (memberCount > 0 || pendingInviteCount > 0) {
         throw Err.BadRequest('api.groupsPersonalMembersForbidden');
       }
+      // Ownership may have changed while checking members and invites.
+      await this.groupAccess.assert(user, id, GroupAccess.owner);
     }
-    return this.updateAsOwner(id, user, dto);
+    return this.prisma.group.update({ where: { id }, data: dto, ...this.options });
   }
 
   updateMember(id: string, dto: UpdateGroupMemberRequest, user: TokenPayload) {
@@ -293,9 +233,9 @@ export class GroupsService {
   }
 
   async remove(id: string, user: TokenPayload): Promise<GroupResponse> {
-    await this.assertGroupOwner(id, user);
+    await this.groupAccess.assert(user, id, GroupAccess.owner);
 
-    return await this.prisma.group.delete({
+    return this.prisma.group.delete({
       where: { id },
       ...this.options,
     });
@@ -388,42 +328,26 @@ export class GroupsService {
   }
 
   async transferOwnership(id: string, dto: TransferGroupOwnershipRequest, user: TokenPayload): Promise<GroupResponse> {
-    await this.assertGroupOwner(id, user);
+    await this.groupAccess.assert(user, id, GroupAccess.owner);
 
     return this.prisma.$transaction(async (tx) => {
-      const group = await tx.group.findFirst({
-        where: { id, deletedAt: null },
-        select: { id: true, ownerId: true, personal: true },
-      });
-      if (!group) {
-        throw Err.NotFound('api.groupsErrorNotFound');
-      }
-      if (group.personal) {
-        throw Err.Forbidden('api.groupsPersonalMembersForbidden');
-      }
-
+      const ownerId = await this.sharedGroupOwner(id, tx);
+      const where = { groupId_userId: { groupId: id, userId: dto.userId } };
       const target = await tx.groupMember.findUnique({
-        where: { groupId_userId: { groupId: id, userId: dto.userId } },
+        where,
         select: { user: { select: { deletedAt: true, disabledAt: true } } },
       });
       if (!target || target.user.deletedAt || target.user.disabledAt) {
         throw Err.BadRequest('api.groupsMembersInvalid');
       }
 
-      await tx.groupMember.delete({
-        where: { groupId_userId: { groupId: id, userId: dto.userId } },
-      });
+      await tx.groupMember.delete({ where });
       await tx.groupMember.upsert({
-        where: { groupId_userId: { groupId: id, userId: group.ownerId } },
-        create: { groupId: id, userId: group.ownerId, access: GroupAccess.admin },
+        where: { groupId_userId: { groupId: id, userId: ownerId } },
+        create: { groupId: id, userId: ownerId, access: GroupAccess.admin },
         update: { access: GroupAccess.admin },
       });
-      await tx.group.update({
-        where: { id },
-        data: { ownerId: dto.userId },
-      });
-
-      return tx.group.findUniqueOrThrow({ where: { id }, ...this.options });
+      return tx.group.update({ where: { id }, data: { ownerId: dto.userId }, ...this.options });
     });
   }
 

@@ -3,12 +3,15 @@ import {
   DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   DEVICE_MEDIA_UPLOAD_SESSION_HOURS,
   Prisma,
+  type DeviceMediaAssetCheckRequest,
+  type DeviceMediaPlacementStatus,
   type DeviceMediaUploadFinalizeRequest,
   type DeviceMediaUploadFinalizeResponse,
   type DeviceMediaUploadStartRequest,
   type DeviceMediaUploadStartResponse,
   type DeviceMediaUploadSessionResponse,
   type TokenPayload,
+  uniqueIds,
 } from '@repo/shared/server';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
@@ -41,11 +44,14 @@ type SessionWithComponents = Prisma.DeviceMediaUploadSessionGetPayload<{
   include: { components: true };
 }>;
 
+const orderedComponents = (session: SessionWithComponents) =>
+  session.components.toSorted((left, right) => left.position - right.position);
+
 type ExistingMatch = {
   mediaId: string;
   receiptId: string;
   creationKey: string | null;
-  placement: 'not-requested' | 'placed' | 'not-in-target-album';
+  placement: DeviceMediaPlacementStatus;
 };
 
 type ExistingMatchResult = ExistingMatch | { blocked: true; errorKey: string } | null;
@@ -116,9 +122,9 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           if (session.expiresAt > now) return;
           await this.prisma.deviceMediaUploadSession.deleteMany({ where: { id } });
         }
-        await fs.promises
-          .rm(this.sessionRoot(id).resolved, { recursive: true, force: true })
-          .catch((error) => this.logger.error('Failed to remove a device media staging directory', error));
+        await this.removeStaging(id).catch((error) =>
+          this.logger.error('Failed to remove a device media staging directory', error)
+        );
       });
     }
   }
@@ -134,7 +140,11 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     if (!relative || relative === '..' || relative.includes(path.sep) || path.isAbsolute(relative)) {
       throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
     }
-    return { root, resolved };
+    return resolved;
+  }
+
+  private removeStaging(sessionId: string) {
+    return fs.promises.rm(this.sessionRoot(sessionId), { recursive: true, force: true });
   }
 
   private sessionResponse(session: SessionWithComponents): DeviceMediaUploadSessionResponse {
@@ -142,17 +152,14 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       id: session.id,
       status: session.status as DeviceMediaUploadSessionResponse['status'],
       expiresAt: session.expiresAt,
-      components: session.components
-        .slice()
-        .sort((left, right) => left.position - right.position)
-        .map((component) => ({
-          id: component.id,
-          position: component.position,
-          role: component.role,
-          filename: component.filename,
-          size: Number(component.size),
-          bytesReceived: Number(component.bytesReceived),
-        })),
+      components: orderedComponents(session).map((component) => ({
+        id: component.id,
+        position: component.position,
+        role: component.role,
+        filename: component.filename,
+        size: Number(component.size),
+        bytesReceived: Number(component.bytesReceived),
+      })),
     };
   }
 
@@ -169,7 +176,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       mediaId: session.mediaId ?? undefined,
       receiptId: session.receiptId ?? undefined,
       creationKey: receipt?.creationKey ?? null,
-      placement: (session.placement as ExistingMatch['placement']) ?? undefined,
+      placement: (session.placement as DeviceMediaPlacementStatus) ?? undefined,
     };
   }
 
@@ -177,26 +184,23 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     if (session.status === 'committed') {
       return this.committedResponse(session);
     }
-    if (session.status === 'canceled' || session.status === 'skipped') {
-      return { outcome: 'skipped', session: this.sessionResponse(session) };
-    }
-    return { outcome: 'upload', session: this.sessionResponse(session) };
+    const skipped = session.status === 'canceled' || session.status === 'skipped';
+    return { outcome: skipped ? 'skipped' : 'upload', session: this.sessionResponse(session) };
   }
 
-  private assertSameSession(session: SessionWithComponents, dto: DeviceMediaUploadStartRequest) {
-    const manifest = normalizeManifest(dto.components);
+  private assertSameSession(session: SessionWithComponents, dto: DeviceMediaUploadStartRequest, key: string) {
     if (
       session.installationId !== dto.installationId ||
       session.sourceId !== dto.sourceId ||
       session.assetId !== dto.assetId ||
-      session.manifestKey !== manifestKey(manifest) ||
+      session.manifestKey !== key ||
       session.albumId !== (dto.albumId ?? null) ||
       session.capturedAt?.getTime() !== (dto.capturedAt ? new Date(dto.capturedAt).getTime() : undefined)
     ) {
       throw Err.Conflict('api.deviceMediaUploadIdentityChanged');
     }
 
-    const components = session.components.slice().sort((left, right) => left.position - right.position);
+    const components = orderedComponents(session);
     if (
       components.length !== dto.components.length ||
       components.some((component, index) => {
@@ -218,7 +222,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     personalGroupId: string,
     mediaGroupId: string,
     albumId?: string | null
-  ): Promise<ExistingMatch['placement']> {
+  ): Promise<DeviceMediaPlacementStatus> {
     if (!albumId) return 'not-requested';
     if (mediaGroupId !== personalGroupId) return 'not-in-target-album';
 
@@ -237,20 +241,18 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   }
 
   private async commitExistingMatch(
-    dto: DeviceMediaUploadStartRequest,
+    dto: DeviceMediaAssetCheckRequest & {
+      installationId: string;
+      albumId?: string | null;
+      allowDeletionOverride?: boolean;
+    },
     user: TokenPayload,
     personalGroupId: string
   ): Promise<ExistingMatchResult> {
     const check = await this.deviceMedia.check(
       {
         installationId: dto.installationId,
-        assets: [
-          {
-            sourceId: dto.sourceId,
-            assetId: dto.assetId,
-            components: dto.components,
-          },
-        ],
+        assets: [{ sourceId: dto.sourceId, assetId: dto.assetId, components: dto.components }],
       },
       user
     );
@@ -319,7 +321,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     });
     if (session) {
       if (session.expiresAt > new Date() || !RESUMABLE_STATUSES.includes(session.status)) {
-        this.assertSameSession(session, dto);
+        this.assertSameSession(session, dto, key);
         return this.terminalResponse(session);
       }
       const { id } = session;
@@ -329,9 +331,9 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           include: { components: true },
         });
         if (!current) return null;
-        this.assertSameSession(current, dto);
+        this.assertSameSession(current, dto, key);
         if (current.expiresAt > new Date() || !RESUMABLE_STATUSES.includes(current.status)) return current;
-        await fs.promises.rm(this.sessionRoot(id).resolved, { recursive: true, force: true });
+        await this.removeStaging(id);
         return this.prisma.deviceMediaUploadSession.update({
           where: { id },
           data: {
@@ -453,7 +455,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         `${component.position}-${component.id}`
       );
       const stagingPath = path.resolve(environment.appDataPath, ...relativePath.split('/'));
-      const stagingRoot = this.sessionRoot(session.id).resolved;
+      const stagingRoot = this.sessionRoot(session.id);
       if (!stagingPath.startsWith(`${stagingRoot}${path.sep}`)) {
         throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
       }
@@ -614,23 +616,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     const resolvingCollision = session.status === 'collision' && (dto.conflict === 'rename' || dto.conflict === 'skip');
     if (!resolvingCollision) {
       await this.verifyComponents(session);
-      const startLike: DeviceMediaUploadStartRequest = {
-        clientUploadId: session.clientUploadId,
-        installationId: session.installationId,
-        sourceId: session.sourceId,
-        assetId: session.assetId,
-        components: session.components.map((component) => ({
-          role: component.role,
-          sha256: component.sha256,
-          filename: component.filename,
-          size: Number(component.size),
-          modifiedAt: component.modifiedAt ?? undefined,
-        })),
-        capturedAt: session.capturedAt ?? undefined,
-        albumId: session.albumId ?? undefined,
-        allowDeletionOverride: session.allowDeletionOverride,
-      };
-      const existingMatch = await this.commitExistingMatch(startLike, user, session.personalGroupId);
+      const existingMatch = await this.commitExistingMatch(session, user, session.personalGroupId);
       if (existingMatch && !('blocked' in existingMatch)) {
         await this.prisma.deviceMediaUploadSession.update({
           where: { id: session.id },
@@ -642,7 +628,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
             placement: existingMatch.placement,
           },
         });
-        await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+        await this.removeStaging(session.id);
         return { outcome: 'committed', ...existingMatch };
       }
       if (
@@ -659,7 +645,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         where: { id: session.id },
         data: { status: 'skipped', completedAt: new Date(), collisionAction: 'skip' },
       });
-      await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+      await this.removeStaging(session.id);
       return { outcome: 'skipped' };
     }
 
@@ -685,12 +671,12 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       );
     }
 
-    const stem =
-      target.existing && dto.conflict === 'replace'
-        ? target.originalStem
-        : target.existing || target.needsRenamedBase
-          ? target.renamedStem(1)
-          : target.originalStem;
+    const replacing = dto.conflict === 'replace' ? target.existing : null;
+    const stem = replacing
+      ? target.originalStem
+      : target.existing || target.needsRenamedBase
+        ? target.renamedStem(1)
+        : target.originalStem;
     const finalFiles = session.components.map((component) => {
       const filename = this.renamedFilename(component.filename, stem);
       return {
@@ -701,35 +687,25 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     });
     fs.mkdirSync(target.directory, { recursive: true });
     const replacementBackups: Array<{ original: string; backup: string }> = [];
-    if (target.existing && dto.conflict === 'replace') {
-      for (const file of target.existing.files) {
-        const original = resolveStoredMediaPath(session.personalGroupId, file.path);
-        if (!fs.existsSync(original)) continue;
-        const backup = `${original}.spacesilo-replace-${session.id}`;
-        await fs.promises.rm(backup, { force: true });
-        await fs.promises.rename(original, backup);
-        replacementBackups.push({ original, backup });
-      }
-    }
-    for (const file of finalFiles) {
-      const source = path.resolve(environment.appDataPath, ...file.component.stagingPath!.split('/'));
-      await fs.promises.copyFile(source, file.filePath, fs.constants.COPYFILE_EXCL).catch(async (error) => {
-        await Promise.all(finalFiles.map((candidate) => fs.promises.rm(candidate.filePath, { force: true })));
-        await Promise.all(
-          replacementBackups.map(({ original, backup }) =>
-            fs.promises
-              .rename(backup, original)
-              .catch((restoreError) =>
-                this.logger.error('Failed to restore replaced media after upload copy failure', restoreError)
-              )
-          )
-        );
-        throw error;
-      });
-    }
-
+    const copiedPaths: string[] = [];
     let committed: DeviceMediaUploadFinalizeResponse | undefined;
     try {
+      if (replacing) {
+        for (const file of replacing.files) {
+          const original = resolveStoredMediaPath(session.personalGroupId, file.path);
+          if (!fs.existsSync(original)) continue;
+          const backup = `${original}.spacesilo-replace-${session.id}`;
+          await fs.promises.rm(backup, { force: true });
+          await fs.promises.rename(original, backup);
+          replacementBackups.push({ original, backup });
+        }
+      }
+      for (const file of finalFiles) {
+        const source = path.resolve(environment.appDataPath, ...file.component.stagingPath!.split('/'));
+        await fs.promises.copyFile(source, file.filePath, fs.constants.COPYFILE_EXCL);
+        copiedPaths.push(file.filePath);
+      }
+
       const prepared = await this.media.prepareDeviceMediaManifest({
         groupId: session.personalGroupId,
         capturedAt,
@@ -753,32 +729,21 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           FOR UPDATE OF u`;
         if (!owners.length) throw Err.Forbidden('api.groupsAccessDenied');
         const key = session.manifestKey;
-        const marker = await tx.deviceMediaDeletionMarker.findUnique({
-          where: { userId_manifestKey: { userId: user.sub, manifestKey: key } },
-        });
-        const suppressed = await tx.deviceMediaReceipt.findFirst({
-          where: { userId: user.sub, manifestKey: key, state: { in: ['trashed', 'purged'] } },
-          select: { id: true },
-        });
-        if ((marker || suppressed) && !session.allowDeletionOverride) {
-          throw Err.Conflict('api.deviceMediaBackupAgainRequired');
-        }
+        await this.deviceMedia.assertBackupAllowed(tx, user.sub, key, session.allowDeletionOverride);
 
-        const replacement =
-          target.existing && dto.conflict === 'replace'
-            ? await tx.media.findUnique({
-                where: { id: target.existing.id },
-                select: {
-                  id: true,
-                  updatedAt: true,
-                  albums: { select: { id: true } },
-                  files: { select: { path: true, hash: true, role: true } },
-                },
-              })
-            : null;
+        const replacement = replacing
+          ? await tx.media.findUnique({
+              where: { id: replacing.id },
+              select: {
+                id: true,
+                updatedAt: true,
+                albums: { select: { id: true } },
+                files: { select: { hash: true, role: true } },
+              },
+            })
+          : null;
         if (
-          target.existing &&
-          dto.conflict === 'replace' &&
+          replacing &&
           (!replacement || !dto.collisionVersion || replacement.updatedAt.toISOString() !== dto.collisionVersion)
         ) {
           throw Err.Conflict('api.deviceMediaUploadCollisionChanged');
@@ -790,13 +755,10 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
               select: { id: true },
             })
           : null;
-        const connectedAlbums = [
-          ...new Set(
-            [...(replacement?.albums.map((album) => album.id) ?? []), activeAlbum?.id].filter((id): id is string =>
-              Boolean(id)
-            )
-          ),
-        ];
+        const connectedAlbums = uniqueIds([
+          ...(replacement?.albums.map((album) => album.id) ?? []),
+          ...(activeAlbum ? [activeAlbum.id] : []),
+        ]);
         if (replacement) {
           const oldManifest = normalizeManifest(
             replacement.files.map((file) => ({ role: file.role, sha256: file.hash }))
@@ -818,12 +780,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         const created = await tx.media.create({
           data: {
             url: '',
-            path: prepared.path,
-            hash: prepared.hash,
-            stemKey: prepared.stemKey,
-            derivativeDueAt: prepared.derivativeDueAt,
-            capturedAt: prepared.capturedAt,
-            metadata: prepared.metadata,
+            ...prepared,
             ownerId: user.sub,
             groupId: session.personalGroupId,
             files: { create: prepared.files },
@@ -835,39 +792,27 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         await tx.deviceMediaDeletionMarker.deleteMany({
           where: { userId: user.sub, manifestKey: key },
         });
+        const identity = {
+          userId: user.sub,
+          installationId: session.installationId,
+          sourceId: session.sourceId,
+          assetId: session.assetId,
+          manifestKey: key,
+        };
+        const data = {
+          manifest: session.manifest as Prisma.InputJsonValue,
+          mediaId: created.id,
+          creationKey: dto.creationKey ?? null,
+          state: 'active' as const,
+          lastVerifiedAt: new Date(),
+        };
         const receipt = await tx.deviceMediaReceipt.upsert({
-          where: {
-            userId_installationId_sourceId_assetId_manifestKey: {
-              userId: user.sub,
-              installationId: session.installationId,
-              sourceId: session.sourceId,
-              assetId: session.assetId,
-              manifestKey: key,
-            },
-          },
-          create: {
-            userId: user.sub,
-            installationId: session.installationId,
-            sourceId: session.sourceId,
-            assetId: session.assetId,
-            manifestKey: key,
-            manifest: session.manifest as Prisma.InputJsonValue,
-            mediaId: created.id,
-            creationKey: dto.creationKey,
-            state: 'active',
-            lastVerifiedAt: new Date(),
-          },
-          update: {
-            manifest: session.manifest as Prisma.InputJsonValue,
-            mediaId: created.id,
-            creationKey: dto.creationKey ?? null,
-            state: 'active',
-            lifecycleAt: null,
-            lastVerifiedAt: new Date(),
-          },
+          where: { userId_installationId_sourceId_assetId_manifestKey: identity },
+          create: { ...identity, ...data },
+          update: { ...data, lifecycleAt: null },
         });
 
-        const placement: ExistingMatch['placement'] = session.albumId
+        const placement: DeviceMediaPlacementStatus = session.albumId
           ? activeAlbum
             ? 'placed'
             : 'not-in-target-album'
@@ -893,10 +838,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       });
       if (prepared.derivativeDueAt) this.derivatives.wake();
 
-      if (target.existing && dto.conflict === 'replace') {
-        await Promise.all(replacementBackups.map(({ backup }) => fs.promises.rm(backup, { force: true })));
-      }
-      await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+      await Promise.all(replacementBackups.map(({ backup }) => fs.promises.rm(backup, { force: true })));
+      await this.removeStaging(session.id);
       if (session.albumId) await this.album.refreshAlbumCapturedAtCascade(session.albumId);
       return committed;
     } catch (error) {
@@ -904,7 +847,15 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         this.logger.error('Device media upload committed but post-commit cleanup failed', error);
         return committed;
       }
-      await Promise.all(finalFiles.map(({ filePath }) => fs.promises.rm(filePath, { force: true })));
+      // A failed exclusive copy can mean the destination belongs to someone else.
+      await Promise.all(
+        copiedPaths.map((filePath) =>
+          fs.promises
+            .rm(filePath, { force: true })
+            .catch((cleanupError) => this.logger.error('Failed to remove a partial media upload', cleanupError))
+        )
+      );
+
       await Promise.all(
         replacementBackups.map(({ original, backup }) =>
           fs.promises
@@ -926,7 +877,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         where: { id: session.id },
         data: { status: 'canceled', completedAt: new Date() },
       });
-      await fs.promises.rm(this.sessionRoot(session.id).resolved, { recursive: true, force: true });
+      await this.removeStaging(session.id);
     });
   }
 }
