@@ -1,10 +1,11 @@
-import { Controller, useForm } from 'react-hook-form';
+import { FormInput } from '@/components/FormInput';
+import { useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
 import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
 import { FileListItem } from '@/hooks/useFileList';
-import { Button, Input, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
+import { Button, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { useFilesContext } from '@/providers/FilesProvider';
 
@@ -25,11 +26,7 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
     newName: yup.string().required(t('files.renameRequired')),
   });
 
-  const {
-    handleSubmit,
-    control,
-    formState: { errors },
-  } = useForm<RenameForm>({
+  const { handleSubmit, control } = useForm<RenameForm>({
     resolver: yupResolver(schema),
     defaultValues: {
       newName: file.name,
@@ -46,20 +43,7 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('renameItem')}>
       <ModalTitle>{t('renameItem')}</ModalTitle>
-      <Controller
-        control={control}
-        name="newName"
-        render={({ field }) => (
-          <Input
-            label={t('newName')}
-            value={field.value}
-            onChangeText={field.onChange}
-            onBlur={field.onBlur}
-            error={errors.newName?.message}
-            onSubmitEditing={handleSubmit(onSubmit)}
-          />
-        )}
-      />
+      <FormInput control={control} name="newName" label={t('newName')} onSubmitEditing={handleSubmit(onSubmit)} />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}

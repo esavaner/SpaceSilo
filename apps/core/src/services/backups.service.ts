@@ -22,10 +22,7 @@ import { resolveStorageNamespacePath } from '@/common/group-path';
 
 type MediaKey = 'photos' | 'files' | 'notes';
 
-type MediaStats = {
-  count: number;
-  sizeBytes: number;
-};
+type MediaStats = { count: number; sizeBytes: number };
 
 type BackupPlan = {
   key: MediaKey;
@@ -106,14 +103,11 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     const hydrated = await Promise.all(backups.map((backup) => this.refreshIfIncoming(backup)));
 
     return hydrated
-      .sort((left, right) => {
-        const directionDelta = this.directionRank(left.direction) - this.directionRank(right.direction);
-        if (directionDelta !== 0) {
-          return directionDelta;
-        }
-
-        return right.updatedAt.getTime() - left.updatedAt.getTime();
-      })
+      .sort(
+        (left, right) =>
+          Number(right.direction === BackupDirection.outgoing) - Number(left.direction === BackupDirection.outgoing) ||
+          right.updatedAt.getTime() - left.updatedAt.getTime()
+      )
       .map((backup) => this.toBackupResponse(backup));
   }
 
@@ -132,16 +126,13 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<BackupResponse> {
     this.assertAdmin(user);
 
-    const normalized = this.normalizeRequest(dto);
-    await this.assertPairAvailable(direction, normalized.sourceServerKey, normalized.destinationServerKey);
+    const config = await this.prepareConfig(direction, dto);
 
     const created = await this.prisma.backup.create({
       data: {
-        ...normalized,
+        ...config,
         pairId: dto.pairId?.trim() || crypto.randomUUID(),
         direction,
-        destinationPath: this.resolveDestinationPath(direction, normalized),
-        nextRunAt: normalized.active ? this.computeNextRun(normalized.schedule) : null,
         createdById: user.sub,
       },
       select: BACKUP_SELECT,
@@ -154,22 +145,9 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     this.assertAdmin(user);
 
     const backup = await this.getBackupOrThrow(id);
-    const normalized = this.normalizeRequest(dto, backup);
-
-    await this.assertPairAvailable(
-      backup.direction,
-      normalized.sourceServerKey,
-      normalized.destinationServerKey,
-      backup.id
-    );
-
     const updated = await this.prisma.backup.update({
       where: { id },
-      data: {
-        ...normalized,
-        destinationPath: this.resolveDestinationPath(backup.direction, normalized),
-        nextRunAt: normalized.active ? this.computeNextRun(normalized.schedule) : null,
-      },
+      data: await this.prepareConfig(backup.direction, dto, backup),
       select: BACKUP_SELECT,
     });
 
@@ -212,10 +190,6 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     if (user.role !== 'admin') {
       throw Err.Unauthorized('api.backupsManageUnauthorized');
     }
-  }
-
-  private directionRank(direction: BackupDirection) {
-    return direction === BackupDirection.outgoing ? 0 : 1;
   }
 
   private async runDueBackups() {
@@ -369,17 +343,8 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       fs.writeFileSync(notePath, JSON.stringify(note, null, 2));
     }
 
-    fs.writeFileSync(
-      path.join(rootPath, 'manifest.json'),
-      JSON.stringify(
-        {
-          exportedAt: new Date().toISOString(),
-          noteCount: notes.length,
-        },
-        null,
-        2
-      )
-    );
+    const manifest = { exportedAt: new Date().toISOString(), noteCount: notes.length };
+    fs.writeFileSync(path.join(rootPath, 'manifest.json'), JSON.stringify(manifest, null, 2));
 
     return {
       rootPath,
@@ -471,9 +436,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private collectDirectoryStats(dirPath: string, excludedTopLevelEntries: string[] = []): MediaStats {
-    if (!fs.existsSync(dirPath)) {
-      return { count: 0, sizeBytes: 0 };
-    }
+    if (!fs.existsSync(dirPath)) return { ...EMPTY_STATS };
 
     let count = 0;
     let sizeBytes = 0;
@@ -501,26 +464,23 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     return { count, sizeBytes };
   }
 
-  private resolveDestinationPath(
-    direction: BackupDirection,
-    normalized: { sourceServerKey: string; destinationPath: string | null }
-  ) {
+  private resolveDestinationPath(direction: BackupDirection, sourceServerKey: string, destinationPath: string | null) {
     if (direction === BackupDirection.incoming) {
-      return this.ensureIncomingDestinationPath(normalized.sourceServerKey);
+      return this.ensureIncomingDestinationPath(sourceServerKey);
     }
 
-    if (!normalized.destinationPath) {
+    if (!destinationPath) {
       throw Err.BadRequest('api.backupsDestinationPathRequired');
     }
 
-    return normalized.destinationPath;
+    return destinationPath;
   }
 
   private refreshIfIncoming(backup: BackupRecord) {
     return backup.direction === BackupDirection.incoming ? this.refreshIncomingStats(backup) : backup;
   }
 
-  private normalizeRequest(dto: UpdateBackupRequest, backup?: BackupRecord) {
+  private async prepareConfig(direction: BackupDirection, dto: UpdateBackupRequest, backup?: BackupRecord) {
     const schedule = this.normalizeSchedule(dto.schedule ?? backup?.schedule);
     const media = backup
       ? this.normalizeMediaSelection(
@@ -555,15 +515,19 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
           remoteConfigId: dto.remoteConfigId?.trim() || null,
         };
 
+    await this.assertPairAvailable(direction, sourceServerKey, destinationServerKey, backup?.id);
+    const active = dto.active ?? backup?.active ?? true;
     return {
       schedule,
-      active: dto.active ?? backup?.active ?? true,
+      active,
       ...media,
       sourceServerBaseUrl,
       sourceServerKey,
       destinationServerBaseUrl,
       destinationServerKey,
       ...fields,
+      destinationPath: this.resolveDestinationPath(direction, sourceServerKey, fields.destinationPath),
+      nextRunAt: active ? this.computeNextRun(schedule) : null,
     };
   }
 
@@ -731,17 +695,10 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     if (error instanceof HttpException) {
       const response = error.getResponse();
       if (typeof response === 'object' && response !== null && 'message' in response) {
-        const message = (response as { message?: unknown }).message;
-        if (typeof message === 'string') {
-          return message;
-        }
+        if (typeof response.message === 'string') return response.message;
       }
     }
 
-    if (error instanceof Error) {
-      return error.message;
-    }
-
-    return 'api.backupsRsyncFailed';
+    return error instanceof Error ? error.message : 'api.backupsRsyncFailed';
   }
 }

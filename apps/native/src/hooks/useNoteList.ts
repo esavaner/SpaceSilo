@@ -7,25 +7,12 @@ export type NoteListItem = NoteResponse & {
 };
 
 const compareNotes = (left: NoteListItem, right: NoteListItem) => {
-  const pinnedDifference = Number(right.pinned) - Number(left.pinned);
-
-  if (pinnedDifference !== 0) {
-    return pinnedDifference;
-  }
-
-  const updatedDifference = +new Date(right.updatedAt) - +new Date(left.updatedAt);
-
-  if (updatedDifference !== 0) {
-    return updatedDifference;
-  }
-
-  const createdDifference = +new Date(right.createdAt) - +new Date(left.createdAt);
-
-  if (createdDifference !== 0) {
-    return createdDifference;
-  }
-
-  return right.id.localeCompare(left.id);
+  const pinned = Number(right.pinned) - Number(left.pinned);
+  if (pinned !== 0) return pinned;
+  const updated = +new Date(right.updatedAt) - +new Date(left.updatedAt);
+  if (updated !== 0) return updated;
+  const created = +new Date(right.createdAt) - +new Date(left.createdAt);
+  return created === 0 ? right.id.localeCompare(left.id) : created;
 };
 
 export const useNoteList = (enabled: boolean) => {

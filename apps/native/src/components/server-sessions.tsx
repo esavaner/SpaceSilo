@@ -1,3 +1,4 @@
+import { Panel } from './layout';
 import { ApiError } from '@/api/_client';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { tApiErr } from '@/i18n/translate';
@@ -9,13 +10,6 @@ import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-
-const Panel = styled.View`
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[200]};
-`;
 
 const SessionCard = styled.View`
   gap: ${theme.spacing[100]};

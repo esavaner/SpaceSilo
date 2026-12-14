@@ -1,3 +1,4 @@
+import { SecondaryText } from '../layout';
 import { type AlbumResponse } from '@repo/shared/common';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
@@ -46,31 +47,24 @@ type AlbumTreeRow = AlbumTreeRowBase &
 
 const MAX_VISIBLE_DEPTH = 4;
 
-export const getAlbumAndDescendantIds = (albums: AlbumResponse[], albumIds: readonly string[]) => {
-  const albumsByParent = new Map<string, AlbumResponse[]>();
-  const expandedIds = new Set(albumIds);
-  const queue = [...albumIds];
-
+export const groupAlbumsByParent = (albums: AlbumResponse[]) => {
+  const children = new Map<string, AlbumResponse[]>();
   for (const album of albums) {
-    if (!album.parentId) {
-      continue;
-    }
-
-    const siblings = albumsByParent.get(album.parentId) ?? [];
-    siblings.push(album);
-    albumsByParent.set(album.parentId, siblings);
+    if (!album.parentId) continue;
+    const siblings = children.get(album.parentId);
+    if (siblings) siblings.push(album);
+    else children.set(album.parentId, [album]);
   }
+  return children;
+};
 
-  for (let index = 0; index < queue.length; index += 1) {
-    for (const child of albumsByParent.get(queue[index]) ?? []) {
-      if (!expandedIds.has(child.id)) {
-        expandedIds.add(child.id);
-        queue.push(child.id);
-      }
-    }
+export const getAlbumAndDescendantIds = (children: Map<string, AlbumResponse[]>, ids: readonly string[]) => {
+  const expanded = new Set(ids);
+  // Set iteration visits newly added children and stops at already seen IDs, even in a cycle.
+  for (const id of expanded) {
+    for (const child of children.get(id) ?? []) expanded.add(child.id);
   }
-
-  return expandedIds;
+  return expanded;
 };
 
 const compareAlbums = (left: AlbumResponse, right: AlbumResponse) => {
@@ -85,24 +79,18 @@ const compareAlbums = (left: AlbumResponse, right: AlbumResponse) => {
   return left.name.localeCompare(right.name);
 };
 
-const buildAlbumRows = (albums: AlbumResponse[], excludedAlbumIds: readonly string[], rootDepth: number) => {
+const buildAlbumRows = (
+  albums: AlbumResponse[],
+  albumsByParent: Map<string, AlbumResponse[]>,
+  excluded: Set<string>,
+  rootDepth: number
+) => {
   const rows: AlbumTreeRow[] = [];
   const visited = new Set<string>();
-  const albumsById = new Map(albums.map((album) => [album.id, album]));
-  const albumsByParent = new Map<string | null, AlbumResponse[]>();
-
-  for (const album of albums) {
-    const parentId = album.parentId ?? null;
-    const siblings = albumsByParent.get(parentId) ?? [];
-    siblings.push(album);
-    albumsByParent.set(parentId, siblings);
-  }
-
+  const albumIds = new Set(albums.map((album) => album.id));
   for (const siblings of albumsByParent.values()) {
     siblings.sort(compareAlbums);
   }
-
-  const excluded = getAlbumAndDescendantIds(albums, excludedAlbumIds);
 
   const appendAlbum = (
     album: AlbumResponse,
@@ -137,7 +125,7 @@ const buildAlbumRows = (albums: AlbumResponse[], excludedAlbumIds: readonly stri
   };
 
   const roots = albums
-    .filter((album) => !excluded.has(album.id) && (album.parentId == null || !albumsById.has(album.parentId)))
+    .filter((album) => !excluded.has(album.id) && (album.parentId == null || !albumIds.has(album.parentId)))
     .sort(compareAlbums);
 
   roots.forEach((album, index) => {
@@ -242,10 +230,6 @@ const AlbumCount = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
-const StateText = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
-
 const Label = styled(Text.FormLabel)`
   margin-left: ${theme.spacing[150]};
 `;
@@ -266,8 +250,10 @@ export const GalleryAlbumTreePicker = ({
   const { t } = useTranslation();
   const colors = useThemeColors();
   const selectionMode = value !== undefined;
-  const disabledIds = getAlbumAndDescendantIds(albums, disabledAlbumIds);
-  const albumRows = buildAlbumRows(albums, excludedAlbumIds, rootOption ? 1 : 0);
+  const children = groupAlbumsByParent(albums);
+  const disabledIds = getAlbumAndDescendantIds(children, disabledAlbumIds);
+  const excludedIds = getAlbumAndDescendantIds(children, excludedAlbumIds);
+  const albumRows = buildAlbumRows(albums, children, excludedIds, rootOption ? 1 : 0);
   const treeRows: AlbumTreeRow[] = rootOption
     ? [
         {
@@ -416,7 +402,7 @@ export const GalleryAlbumTreePicker = ({
               </AlbumRow>
             );
           })}
-          {loading ? <StateText>{t('gallery.albumModal.loadingAlbums')}</StateText> : null}
+          {loading ? <SecondaryText>{t('gallery.albumModal.loadingAlbums')}</SecondaryText> : null}
         </AlbumRows>
       </AlbumList>
     </Container>

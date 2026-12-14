@@ -5,16 +5,22 @@ import {
   IsBoolean,
   IsDate,
   IsIn,
-  IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
-  Max,
   MaxLength,
-  Min,
   ValidateNested,
 } from 'class-validator';
-import { NonEmptyString, NonNegativeInt, OptionalDate, OptionalString, StringArray } from './validation';
+import {
+  NonEmptyString,
+  NonNegativeInt,
+  OptionalCount,
+  OptionalDate,
+  OptionalString,
+  OptionalStrings,
+  SearchLimit,
+  StringArray,
+} from './validation';
 import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '../constants/device-media';
 
 export const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
@@ -29,8 +35,7 @@ export class CreateAlbumRequest {
   @OptionalString()
   parentId?: string | null;
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   photoIds?: string[];
 
   @IsOptional()
@@ -62,8 +67,7 @@ export class DeleteAlbumRequest {
 }
 
 export class DeleteAllTrashedAlbumsRequest {
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   groupIds?: string[];
 }
 
@@ -87,11 +91,7 @@ export class SearchAlbumsRequest {
   @NonEmptyString()
   query!: string;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100)
+  @SearchLimit()
   limit?: number;
 
   @OptionalString()
@@ -106,8 +106,7 @@ export class UpdateAlbumRequest {
   @OptionalString()
   parentId?: string | null;
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   photoIds?: string[];
 }
 
@@ -121,13 +120,7 @@ export class AlbumSearchPathItem {
   name!: string;
 }
 
-export class AlbumSearchResponse {
-  @IsString()
-  id!: string;
-
-  @IsString()
-  name!: string;
-
+export class AlbumSearchResponse extends AlbumSearchPathItem {
   @IsString()
   groupId!: string;
 
@@ -140,13 +133,7 @@ export class AlbumSearchResponse {
   path!: AlbumSearchPathItem[];
 }
 
-export class AlbumResponse {
-  @IsString()
-  id!: string;
-
-  @IsString()
-  name!: string;
-
+export class AlbumResponse extends AlbumSearchPathItem {
   @OptionalDate()
   capturedAt?: Date | null;
 
@@ -171,20 +158,16 @@ export class AlbumResponse {
   @OptionalString()
   parentId?: string | null;
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   subalbumIds?: string[];
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   photoIds?: string[];
 
-  @IsOptional()
-  @NonNegativeInt()
+  @OptionalCount()
   photoCount?: number;
 
-  @IsOptional()
-  @NonNegativeInt()
+  @OptionalCount()
   subalbumCount?: number;
 }
 

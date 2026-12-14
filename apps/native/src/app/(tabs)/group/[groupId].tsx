@@ -1,3 +1,4 @@
+import { WrappingRow, Section, SectionHeader } from '@/components/layout';
 import { useQuery } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Platform, View, type ViewProps } from 'react-native';
@@ -19,12 +20,11 @@ import {
 } from '@repo/shared/native';
 import { GroupFormModal } from '@/components/modals/GroupForm.modal';
 import { GroupAddMembersModal } from '@/components/modals/GroupAddMembers.modal';
-import { GroupLeaveModal } from '@/components/modals/GroupLeave.modal';
-import { GroupRemoveModal } from '@/components/modals/GroupRemove.modal';
+import { GroupExitModal } from '@/components/modals/GroupExit.modal';
 import { GroupTransferOwnershipModal } from '@/components/modals/GroupTransferOwnership.modal';
 import { BaseLayout } from '@/components/base-layout';
 import { useGroupActions } from '@/hooks/useGroupActions';
-import { useServerContext } from '@/providers/ServerProvider';
+import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import {
   type AddGroupMemberRequest,
   GroupAccessLevel,
@@ -62,27 +62,12 @@ const Heading = styled.View`
   flex: 1;
   gap: ${theme.spacing[200]};
 `;
-const Row = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
 const ColorSwatch = styled.View<{ $color: string }>`
   width: 12px;
   height: 12px;
   border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius.full};
   background-color: ${({ $color }) => $color};
-`;
-const Members = styled.View`
-  gap: ${theme.spacing[300]};
-`;
-const MembersHeader = styled.View`
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${theme.spacing[300]};
 `;
 const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (value: AccessLevel) => void }) => {
   const { t } = useTranslation();
@@ -158,20 +143,16 @@ export default function SingleGroupPage() {
         return null;
       }
 
+      const loadGroup = async (server: ServerConnectionWithClient) => {
+        const result = await server.client.groups.findOne(groupId);
+        return { ...result, members: (result.members ?? []) as GroupMemberWithUser[], serverId: server.id };
+      };
       const directServer = getServerById(serverId);
-      if (directServer) {
-        const result = (await directServer.client.groups.findOne(groupId)) as GroupResponse & {
-          members?: GroupMemberWithUser[];
-        };
-        return { ...result, members: result.members ?? [], serverId: directServer.id };
-      }
+      if (directServer) return loadGroup(directServer);
 
       for (const server of allServers) {
         try {
-          const result = (await server.client.groups.findOne(groupId)) as GroupResponse & {
-            members?: GroupMemberWithUser[];
-          };
-          return { ...result, members: result.members ?? [], serverId: server.id };
+          return await loadGroup(server);
         } catch {
           continue;
         }
@@ -254,21 +235,17 @@ export default function SingleGroupPage() {
           <Avatar alt={group.name} size="lg" color={group.color ?? undefined} />
 
           <Heading>
-            <Row>
+            <WrappingRow>
               <Text.H2>{group.name}</Text.H2>
               {isOwner ? <Badge variant="info">{t('groups.details.ownedByYou')}</Badge> : null}
-              {group.personal ? (
-                <Badge>{t('personal')}</Badge>
-              ) : (
-                <Badge>{t('shared')}</Badge>
-              )}
-            </Row>
+              {group.personal ? <Badge>{t('personal')}</Badge> : <Badge>{t('shared')}</Badge>}
+            </WrappingRow>
 
             <Text color={theme.colors.text.secondary}>#{group.id}</Text>
           </Heading>
         </HeaderRow>
 
-        <Row>
+        <WrappingRow>
           <Badge>{`${group.members.length} ${t('common.nouns.members')}`}</Badge>
           <Badge>{`${group.albumIds?.length ?? 0} ${t('common.nouns.albums')}`}</Badge>
           <Badge>{`${group.photoIds?.length ?? 0} ${t('common.nouns.photos')}`}</Badge>
@@ -276,19 +253,19 @@ export default function SingleGroupPage() {
             <ColorSwatch $color={group.color ?? 'transparent'} />
             <Text.S>{t('groups.details.color')}</Text.S>
           </Badge>
-        </Row>
+        </WrappingRow>
 
         {canAdminGroup && !group.personal ? (
-          <Row>
+          <WrappingRow>
             <Button onPress={() => openModal(<GroupAddMembersModal group={group} />)}>
               <Icon.Plus size={18} aria-hidden />
               {t('addMembers')}
             </Button>
-          </Row>
+          </WrappingRow>
         ) : null}
 
         {canManageGroup ? (
-          <Row>
+          <WrappingRow>
             <Button variant="secondary" onPress={() => openModal(<GroupFormModal group={group} />)}>
               <Icon.PenLine size={18} aria-hidden />
               {t('groups.details.editGroup')}
@@ -301,31 +278,35 @@ export default function SingleGroupPage() {
             ) : null}
             <Button
               variant="destructive"
-              onPress={() => openModal(<GroupRemoveModal group={group} onRemoved={() => router.replace('/groups')} />)}
+              onPress={() =>
+                openModal(<GroupExitModal action="remove" group={group} onSuccess={() => router.replace('/groups')} />)
+              }
             >
               <Icon.Trash size={18} aria-hidden />
               {t('groups.details.removeGroup')}
             </Button>
-          </Row>
+          </WrappingRow>
         ) : null}
 
         {canLeaveGroup ? (
-          <Row>
+          <WrappingRow>
             <Button
               variant="destructive"
-              onPress={() => openModal(<GroupLeaveModal group={group} onLeft={() => router.replace('/groups')} />)}
+              onPress={() =>
+                openModal(<GroupExitModal action="leave" group={group} onSuccess={() => router.replace('/groups')} />)
+              }
             >
               {t('groups.details.leaveGroup')}
             </Button>
-          </Row>
+          </WrappingRow>
         ) : null}
       </Card>
 
-      <Members>
-        <MembersHeader>
+      <Section>
+        <SectionHeader>
           <Text.H3>{t('groups.details.members')}</Text.H3>
           <Text color={theme.colors.text.secondary}>{group.members.length}</Text>
-        </MembersHeader>
+        </SectionHeader>
 
         {group.members.length === 0 ? (
           <EmptyState
@@ -343,7 +324,7 @@ export default function SingleGroupPage() {
             }
           />
         ) : (
-          <Members>
+          <Section>
             {group.members.map((member, index) => {
               const memberIsOwner = member.userId === group.ownerId;
 
@@ -353,15 +334,15 @@ export default function SingleGroupPage() {
                   style={{ zIndex: group.members.length - index }}
                   leading={<Avatar alt={member.user.name ?? member.user.email} />}
                   title={
-                    <Row>
+                    <WrappingRow>
                       <Text weight={500}>{member.user.name ?? member.user.email}</Text>
                       {memberIsOwner ? <Badge variant="success">{t('owner')}</Badge> : null}
-                    </Row>
+                    </WrappingRow>
                   }
                   description={member.user.email}
                   trailing={
                     canAdminGroup && !memberIsOwner ? (
-                      <Row>
+                      <WrappingRow>
                         <AccessSelect value={member.access} onChange={(value) => handleAccessChange(member, value)} />
                         <Button
                           variant="tertiary"
@@ -378,7 +359,7 @@ export default function SingleGroupPage() {
                             aria-hidden
                           />
                         </Button>
-                      </Row>
+                      </WrappingRow>
                     ) : (
                       <Badge variant={memberIsOwner ? 'success' : 'neutral'}>
                         {memberIsOwner ? t('groups.details.fullAccess') : member.access}
@@ -388,9 +369,9 @@ export default function SingleGroupPage() {
                 />
               );
             })}
-          </Members>
+          </Section>
         )}
-      </Members>
+      </Section>
     </BaseLayout>
   );
 }

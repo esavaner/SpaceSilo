@@ -87,7 +87,7 @@ async function mountGrid(os = 'android') {
       spacing: { 400: '16px' },
       zIndex: {},
       borderWeight: {},
-      colors: { surface: {}, primary: {}, neutral: {} },
+      colors: { surface: {}, primary: {}, neutral: {}, text: {} },
     },
     useThemeColors: () => ({ success: {}, text: {}, warning: {}, error: {}, surface: { medium: '#ccc' } }),
     outlineOffset: () => '',

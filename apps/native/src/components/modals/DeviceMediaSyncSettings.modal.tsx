@@ -1,19 +1,11 @@
+import { SecondaryText, Section } from '../layout';
 import { useState } from 'react';
-import { Button, Modal, ModalButtons, ModalTitle, Select, Switch, Text, theme, useModal } from '@repo/shared/native';
+import { Button, Modal, ModalButtons, ModalTitle, Select, Switch, useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
-
-const Description = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
-
-const FieldGroup = styled.View`
-  gap: ${theme.spacing[300]};
-`;
 
 export const DeviceMediaSyncSettingsModal = () => {
   const { t } = useTranslation();
@@ -68,9 +60,9 @@ export const DeviceMediaSyncSettingsModal = () => {
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('settingsLabel')}>
       <ModalTitle>{t('settingsLabel')}</ModalTitle>
-      <Description>{t('deviceMedia.sync.settings.description')}</Description>
-      <Description>{t('deviceMedia.sync.settings.accountChangeWarning')}</Description>
-      <FieldGroup>
+      <SecondaryText>{t('deviceMedia.sync.settings.description')}</SecondaryText>
+      <SecondaryText>{t('deviceMedia.sync.settings.accountChangeWarning')}</SecondaryText>
+      <Section>
         <UploadDestinationFields
           destination={destination}
           groupRequired={t('deviceMedia.sync.settings.noPersonalGroup')}
@@ -108,7 +100,7 @@ export const DeviceMediaSyncSettingsModal = () => {
           onValueChange={setDraftChargingOnly}
           label={t('deviceMedia.sync.settings.chargingOnly')}
         />
-      </FieldGroup>
+      </Section>
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal}>
           {t('cancel')}

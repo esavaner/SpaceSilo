@@ -1,7 +1,7 @@
+import { SecondaryText } from '../layout';
 import { useEffect, useState } from 'react';
-import { Button, Modal, ModalButtons, ModalTitle, Select, Text, theme, useModal } from '@repo/shared/native';
+import { Button, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
 import {
@@ -10,10 +10,6 @@ import {
   type DeviceMediaSourceAlbum,
 } from '@/lib/device-media-library';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
-
-const Description = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
 
 export const DeviceMediaSyncAlbumModal = () => {
   const { t } = useTranslation();
@@ -64,11 +60,11 @@ export const DeviceMediaSyncAlbumModal = () => {
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('addSyncAlbum')}>
       <ModalTitle>{t('addSyncAlbum')}</ModalTitle>
-      <Description>{t('deviceMedia.sync.mapping.description')}</Description>
-      {!destinationBound ? <Description>{t('deviceMedia.sync.mapping.originalAccount')}</Description> : null}
+      <SecondaryText>{t('deviceMedia.sync.mapping.description')}</SecondaryText>
+      {!destinationBound ? <SecondaryText>{t('deviceMedia.sync.mapping.originalAccount')}</SecondaryText> : null}
       {!permissionGranted && !loadingAlbums ? (
         <>
-          <Description>{t('deviceMedia.sync.mapping.permission')}</Description>
+          <SecondaryText>{t('deviceMedia.sync.mapping.permission')}</SecondaryText>
           <Button
             onPress={() => {
               void requestDeviceMediaPermission().then(loadAlbums);
@@ -94,7 +90,7 @@ export const DeviceMediaSyncAlbumModal = () => {
         />
       )}
       {!destination.isAlbumsPending && destination.albums.length === 0 ? (
-        <Description>{t('deviceMedia.sync.mapping.noTargetAlbums')}</Description>
+        <SecondaryText>{t('deviceMedia.sync.mapping.noTargetAlbums')}</SecondaryText>
       ) : null}
       <GalleryAlbumTreePicker
         albums={destination.albums}

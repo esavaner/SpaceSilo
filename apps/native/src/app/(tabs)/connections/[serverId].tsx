@@ -1,3 +1,4 @@
+import { CompactStack, Panel, SecondaryText, WrappingGrid } from '@/components/layout';
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
 import { Badge, Button, LoadingState, Select, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
@@ -63,20 +64,6 @@ const ServerDetails = styled.View`
   flex-wrap: wrap;
 `;
 
-const NotFoundMessage = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
-
-const UnavailableMessage = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
-
-const StatsGrid = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[300]};
-`;
-
 const StatCardContainer = styled.View`
   flex: 1;
   min-width: 160px;
@@ -94,13 +81,6 @@ const StatCard = ({ label, value }: { label: string; value: string }) => (
   </StatCardContainer>
 );
 
-const ActionsPanel = styled.View`
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[200]};
-`;
-
 const ActionButtons = styled.View`
   align-items: flex-start;
   gap: ${theme.spacing[200]};
@@ -113,10 +93,6 @@ const ScanStatusPanel = styled.View`
   border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.medium};
-`;
-
-const ScanFailureList = styled.View`
-  gap: ${theme.spacing[200]};
 `;
 
 const ScanFailureItem = styled.View`
@@ -151,12 +127,7 @@ export default function ConnectionDetailsPage() {
   const authErrorMessage = (error: unknown, fallback: string) =>
     error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
 
-  const {
-    control,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<LoginForm>({
+  const { control, handleSubmit, reset } = useForm<LoginForm>({
     resolver: yupResolver(yup.object({ email: validators.email, password: validators.password })),
     defaultValues: { email: server?.client.account?.email ?? '', password: '' },
   });
@@ -183,9 +154,7 @@ export default function ConnectionDetailsPage() {
     mutationFn: (disabled: boolean) => server!.client.serverState.update({ disabled }),
     onSuccess: (state) => {
       queryClient.setQueryData(['server-state', serverId], state);
-      toast.success(
-        t(state.disabled ? 'serverDisabled' : 'connections.details.availability.enabled')
-      );
+      toast.success(t(state.disabled ? 'serverDisabled' : 'connections.details.availability.enabled'));
     },
     onError: (error) => toast.error(tApiErr(t, error, 'connections.details.availability.updateFailed')),
   });
@@ -260,13 +229,7 @@ export default function ConnectionDetailsPage() {
     },
     onError: (error, variables) => {
       toast.error(
-        tApiErr(
-          t,
-          error,
-          variables.reset
-            ? 'connections.details.messages.resetAndScanFailed'
-            : 'scanFailed'
-        )
+        tApiErr(t, error, variables.reset ? 'connections.details.messages.resetAndScanFailed' : 'scanFailed')
       );
     },
   });
@@ -367,7 +330,7 @@ export default function ConnectionDetailsPage() {
   if (!server) {
     return (
       <BaseLayout header={<Text.H1>{t('navigation.connection')}</Text.H1>}>
-        <NotFoundMessage>{t('connections.details.messages.Err.NotFound')}</NotFoundMessage>
+        <SecondaryText>{t('connections.details.messages.Err.NotFound')}</SecondaryText>
       </BaseLayout>
     );
   }
@@ -434,7 +397,7 @@ export default function ConnectionDetailsPage() {
   ];
   const loginForm = (
     <>
-      <EmailPasswordFields control={control} errors={errors} />
+      <EmailPasswordFields control={control} />
       <ActionButtons>
         <Button onPress={handleSubmit((values) => login(values))} loading={isLoggingIn}>
           {t('connections.actions.relogin')}
@@ -443,7 +406,7 @@ export default function ConnectionDetailsPage() {
     </>
   );
   const accountPanel = (
-    <ActionsPanel>
+    <Panel>
       <Text.H3>{t('account')}</Text.H3>
       {server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner) ? (
         <ActionButtons>
@@ -481,7 +444,7 @@ export default function ConnectionDetailsPage() {
           </ActionButtons>
         </>
       )}
-    </ActionsPanel>
+    </Panel>
   );
   const tabItems = [
     { label: t('connections.details.tabs.overview'), value: 'overview' },
@@ -519,14 +482,14 @@ export default function ConnectionDetailsPage() {
           {isStatsPending ? (
             <LoadingState label={t('common.status.loading')} />
           ) : isStatsError ? (
-            <UnavailableMessage>{t('connections.details.messages.statsLoadFailed')}</UnavailableMessage>
+            <SecondaryText>{t('connections.details.messages.statsLoadFailed')}</SecondaryText>
           ) : (
-            <StatsGrid>
+            <WrappingGrid>
               <StatCard label={t('connections.details.stats.storedFiles')} value={String(statValues.totalFiles)} />
               <StatCard label={t('imageFiles')} value={String(statValues.totalImages)} />
               <StatCard label={t('connections.details.stats.indexedImages')} value={String(statValues.indexedImages)} />
               <StatCard label={t('connections.details.stats.storageSize')} value={fileSize(statValues.storageSize)} />
-            </StatsGrid>
+            </WrappingGrid>
           )}
 
           {canManageScan && scanStatus && (
@@ -570,11 +533,11 @@ export default function ConnectionDetailsPage() {
                     {t('connections.details.scanStatus.progress')}: {scanProgress}%
                   </Text.S>
                   <Text.H3>{t('connections.details.scanStatus.finalCounters')}</Text.H3>
-                  <StatsGrid>
+                  <WrappingGrid>
                     {finalCounters.map(([label, value]) => (
                       <StatCard key={String(label)} label={String(label)} value={String(value)} />
                     ))}
-                  </StatsGrid>
+                  </WrappingGrid>
                   {reservedRoots.length > 0 && (
                     <Text.S color={theme.colors.text.secondary}>
                       {t('connections.details.scanStatus.reservedRoots')}: {reservedRoots.join(', ')}
@@ -589,7 +552,7 @@ export default function ConnectionDetailsPage() {
               )}
 
               {scanFailures.length > 0 && (
-                <ScanFailureList>
+                <CompactStack>
                   <Text.H3>{t('connections.details.scanStatus.failures')}</Text.H3>
                   {scanFailures.map((failure, index) => (
                     <ScanFailureItem key={`${failure.path}-${index}`}>
@@ -601,13 +564,13 @@ export default function ConnectionDetailsPage() {
                       </Text.S>
                     </ScanFailureItem>
                   ))}
-                </ScanFailureList>
+                </CompactStack>
               )}
             </ScanStatusPanel>
           )}
 
           {canManageScan && (
-            <ActionsPanel>
+            <Panel>
               <Text.H3>{t('common.labels.actions')}</Text.H3>
               <Text.S color={theme.colors.text.secondary}>{t('connections.details.actionDescription')}</Text.S>
               <Select
@@ -642,7 +605,7 @@ export default function ConnectionDetailsPage() {
                   {t('scan')}
                 </Button>
               </ActionButtons>
-            </ActionsPanel>
+            </Panel>
           )}
         </>
       )}
@@ -659,7 +622,7 @@ export default function ConnectionDetailsPage() {
 
       {selectedTab === 'settings' && canManageServerSettings && (
         <>
-          <ActionsPanel>
+          <Panel>
             <Text.H3>{t('connections.details.availability.title')}</Text.H3>
             <Text.S color={theme.colors.text.secondary}>{t('connections.details.availability.description')}</Text.S>
             <Text.S>
@@ -683,7 +646,7 @@ export default function ConnectionDetailsPage() {
                 )}
               </Button>
             </ActionButtons>
-          </ActionsPanel>
+          </Panel>
           <ServerSettings server={server} />
         </>
       )}

@@ -2769,6 +2769,7 @@ async function syncRoute(sync, view) {
     useModal: () => ({}),
     useThemeColors: () => ({ error: {} }),
   }));
+  vi.doMock('@/components/layout', () => vi.importActual('../src/components/layout'));
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
   vi.doMock('@/components/UploadQueue', () => ({ UploadQueue: () => null }));
   for (const modal of ['Album', 'Settings'])

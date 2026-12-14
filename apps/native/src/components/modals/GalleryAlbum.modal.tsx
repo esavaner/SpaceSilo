@@ -1,3 +1,4 @@
+import { CompactStack, SecondaryText } from '../layout';
 import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { toast } from '@repo/shared/native/toast';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -8,37 +9,27 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type TFunction } from 'i18next';
 import styled from 'styled-components/native';
-import { GalleryAlbumTreePicker, getAlbumAndDescendantIds } from '@/components/gallery/GalleryAlbumTreePicker';
+import {
+  GalleryAlbumTreePicker,
+  getAlbumAndDescendantIds,
+  groupAlbumsByParent,
+} from '@/components/gallery/GalleryAlbumTreePicker';
 import { tApiErr } from '@/i18n/translate';
-import { Button, Input, Modal, ModalButtons, ModalTitle, Select, Text, theme, useModal } from '@repo/shared/native';
-
-const Field = styled.View`
-  gap: ${theme.spacing[200]};
-`;
-
-const SecondaryText = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
+import { Button, Input, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
 
 const Actions = styled(ModalButtons)`
   justify-content: flex-end;
 `;
 
-type AlbumParentContext = {
-  id: string;
-  name: string;
-  serverId: string;
-  groupId: string;
-};
-
-type SelectedPhoto = {
+type GalleryItem = {
   id: string;
   serverId: string;
   groupId: string;
 };
 
-type SelectedAlbum = SelectedPhoto & {
-  name: string;
+type AlbumParentContext = GalleryItem & { name: string };
+
+type SelectedAlbum = AlbumParentContext & {
   parentAlbumId?: string | null;
 };
 
@@ -56,10 +47,21 @@ type GallerySelectionTask = {
   run: () => Promise<unknown>;
 };
 
-type AlbumPathItem = {
-  id: string;
-  name: string;
-};
+type AlbumPathItem = Pick<AlbumResponse, 'id' | 'name'>;
+
+function useGroupAlbums(server: ServerConnectionWithClient | null, groupId?: string, enabled = true) {
+  const canLoad = enabled && !!server && groupId !== undefined;
+  const {
+    data: albums = [],
+    isPending,
+    error: albumsError,
+  } = useQuery({
+    queryKey: ['albums', server?.id, groupId],
+    queryFn: () => server!.client.album.findAll({ groupId }),
+    enabled: canLoad,
+  });
+  return { albums, albumsError, isLoadingAlbums: canLoad && isPending };
+}
 
 const SubalbumActionField = ({
   value,
@@ -72,7 +74,7 @@ const SubalbumActionField = ({
 }) => {
   const { t } = useTranslation();
   return (
-    <Field>
+    <CompactStack>
       <Select
         label={t('gallery.albumModal.subalbumAction')}
         placeholder={t('gallery.albumModal.selectSubalbumAction')}
@@ -86,7 +88,7 @@ const SubalbumActionField = ({
         onValueChange={(next) => onChange(next as AlbumChildDeletionAction)}
       />
       <SecondaryText>{t('gallery.albumModal.photoDeleteSafety')}</SecondaryText>
-    </Field>
+    </CompactStack>
   );
 };
 
@@ -157,7 +159,7 @@ type GalleryCreateAlbumModalProps = {
   servers: ServerConnectionWithClient[];
   groups: GroupListItem[];
   parentAlbum?: AlbumParentContext | null;
-  selectedPhotos?: SelectedPhoto[];
+  selectedPhotos?: GalleryItem[];
   selectedAlbums?: SelectedAlbum[];
   onCreated?: (result: GallerySelectionActionResult) => void;
 };
@@ -219,74 +221,39 @@ export const GalleryCreateAlbumModal = ({
     return parts.join(' · ');
   };
 
-  const {
-    data: albums = [],
-    isPending: isAlbumsPending,
-    error: albumsError,
-  } = useQuery({
-    queryKey: ['albums', selectedGroup?.serverId, selectedGroup?.id],
-    queryFn: () => selectedServer!.client.album.findAll({ groupId: selectedGroup!.id }),
-    enabled: Boolean(selectedServer && selectedGroup),
-  });
-  const isLoadingAlbums = Boolean(selectedServer && selectedGroup && isAlbumsPending);
+  const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(selectedServer, selectedGroup?.id);
 
   const albumContext = selectedGroup
     ? [selectedGroup.name, selectedServer?.label].filter(Boolean).join(' · ')
     : undefined;
-  const selectedParentIsCurrentContext =
-    Boolean(parentAlbum && selectedGroup) &&
-    parentAlbum?.serverId === selectedGroup?.serverId &&
-    parentAlbum?.groupId === selectedGroup?.id;
-  const disabledDestinationIds = getAlbumAndDescendantIds(
-    albums,
-    selectedAlbums.map((album) => album.id)
-  );
+  const currentParentId = selectedGroup && parentAlbum ? parentAlbum.id : null;
+  const selectedAlbumIds = selectedAlbums.map((album) => album.id);
+  const disabledDestinationIds = selectedAlbumIds.length
+    ? getAlbumAndDescendantIds(groupAlbumsByParent(albums), selectedAlbumIds)
+    : null;
   const selectedParentExists =
     !selectedParentId ||
-    (!disabledDestinationIds.has(selectedParentId) &&
+    (!disabledDestinationIds?.has(selectedParentId) &&
       (albums.some((album) => album.id === selectedParentId && album.groupId === selectedGroup?.id) ||
-        (isLoadingAlbums && selectedParentIsCurrentContext && parentAlbum?.id === selectedParentId)));
+        (isLoadingAlbums && currentParentId === selectedParentId)));
   const validSelectedParentId = selectedParentExists ? selectedParentId : null;
 
   const handleGroupChange = (groupKey: string) => {
-    const nextGroup = selectableGroups.find((group) => getGroupKey(group) === groupKey);
     setSelectedGroupKey(groupKey);
-    setSelectedParentId(
-      parentAlbum && nextGroup && parentAlbum.serverId === nextGroup.serverId && parentAlbum.groupId === nextGroup.id
-        ? parentAlbum.id
-        : null
-    );
+    setSelectedParentId(parentAlbum?.id ?? null);
   };
 
   useEffect(() => {
-    if (!selectableGroups.some((group) => getGroupKey(group) === selectedGroupKey)) {
-      setSelectedGroupKey(initialGroup ? getGroupKey(initialGroup) : '');
-    }
-  }, [initialGroup, selectableGroups, selectedGroupKey]);
+    if (!selectedGroup) setSelectedGroupKey(initialGroup ? getGroupKey(initialGroup) : '');
+  }, [initialGroup, selectedGroup]);
 
   useEffect(() => {
-    const nextParentId =
-      parentAlbum &&
-      selectedGroup &&
-      parentAlbum.serverId === selectedGroup.serverId &&
-      parentAlbum.groupId === selectedGroup.id
-        ? (parentAlbum.id ?? null)
-        : null;
-    setSelectedParentId(nextParentId);
-  }, [parentAlbum?.groupId, parentAlbum?.id, parentAlbum?.serverId, selectedGroup?.id, selectedGroup?.serverId]);
+    setSelectedParentId(currentParentId);
+  }, [currentParentId, selectedGroup?.id, selectedGroup?.serverId]);
 
   useEffect(() => {
-    if (!selectedParentId || !selectedGroup || isLoadingAlbums) {
-      return;
-    }
-
-    const stillExists =
-      !disabledDestinationIds.has(selectedParentId) &&
-      albums.some((album) => album.id === selectedParentId && album.groupId === selectedGroup.id);
-    if (!stillExists) {
-      setSelectedParentId(null);
-    }
-  }, [albums, disabledDestinationIds, isLoadingAlbums, selectedGroup, selectedParentId]);
+    if (selectedGroup && !isLoadingAlbums && !selectedParentExists) setSelectedParentId(null);
+  }, [selectedGroup, isLoadingAlbums, selectedParentExists, selectedParentId]);
 
   const { mutate: createAlbum, isPending } = useMutation({
     mutationFn: async () => {
@@ -304,18 +271,19 @@ export const GalleryCreateAlbumModal = ({
       }
 
       const server = selectedServer;
+      const photoIds = selectedPhotos.map((photo) => photo.id);
       const createdAlbum = await server.client.album.create({
         name: trimmedName,
         groupId: selectedGroup.id,
         parentId: validSelectedParentId,
-        photoIds: selectedPhotos.map((photo) => photo.id),
+        photoIds,
       });
       const result = await runGallerySelectionTasks(
         selectedAlbums.map((album) => ({
           albumIds: [album.id],
           run: () => server.client.album.update(album.id, { parentId: createdAlbum.id }),
         })),
-        { completedPhotoIds: selectedPhotos.map((photo) => photo.id) }
+        { completedPhotoIds: photoIds }
       );
 
       return { album: createdAlbum, result };
@@ -358,7 +326,7 @@ export const GalleryCreateAlbumModal = ({
       <ModalTitle>{createAlbumCopy.title}</ModalTitle>
       <SecondaryText>{createAlbumCopy.description}</SecondaryText>
 
-      <Field>
+      <CompactStack>
         {selectableGroups.length ? (
           <Select
             label={t('common.labels.belongsTo')}
@@ -375,9 +343,9 @@ export const GalleryCreateAlbumModal = ({
         ) : (
           <SecondaryText>{t('gallery.albumModal.noWritableGroups')}</SecondaryText>
         )}
-      </Field>
+      </CompactStack>
 
-      <Field>
+      <CompactStack>
         <Input
           label={t('common.labels.albumName')}
           value={name}
@@ -385,9 +353,9 @@ export const GalleryCreateAlbumModal = ({
           placeholder={parentAlbum ? t('gallery.albumModal.subalbumName') : t('common.labels.albumName')}
           autoFocus
         />
-      </Field>
+      </CompactStack>
 
-      <Field>
+      <CompactStack>
         {albumsError ? (
           <SecondaryText>{tApiErr(t, albumsError, 'gallery.albumModal.loadDestinationsFailure')}</SecondaryText>
         ) : (
@@ -396,7 +364,7 @@ export const GalleryCreateAlbumModal = ({
             label={t('common.labels.parentAlbum')}
             value={validSelectedParentId}
             onValueChange={setSelectedParentId}
-            disabledAlbumIds={selectedAlbums.map((album) => album.id)}
+            disabledAlbumIds={selectedAlbumIds}
             rootOption={{
               label: selectionCount ? t('gallery.albumModal.topLevelAlbum') : t('gallery.albumModal.noParent'),
               description: t('gallery.albumModal.rootLevelDescription'),
@@ -408,7 +376,7 @@ export const GalleryCreateAlbumModal = ({
             accessibilityContext={albumContext}
           />
         )}
-      </Field>
+      </CompactStack>
 
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
@@ -444,42 +412,22 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
   const [selectedParentId, setSelectedParentId] = useState<string | null>(album.parentId ?? null);
   const currentParentId = album.parentId ?? null;
   const trimmedName = name.trim();
-  const {
-    data: albums = [],
-    isPending: isLoadingAlbums,
-    error: albumsError,
-  } = useQuery({
-    queryKey: ['albums', server.id, album.groupId],
-    queryFn: () => server.client.album.findAll({ groupId: album.groupId }),
-    enabled: !isRename,
-  });
+  const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, album.groupId, !isRename);
   const { mutate: updateAlbum, isPending } = useMutation({
     mutationFn: async () => {
-      if (isRename) {
-        if (!trimmedName) {
-          throw new Error(t('gallery.albumModal.nameRequired'));
-        }
-
-        return {
-          album: await server.client.album.update(album.id, { name: trimmedName }),
-          parentPath: [] as AlbumPathItem[],
-        };
-      }
-
-      const updatedAlbum = await server.client.album.update(album.id, { parentId: selectedParentId });
-      return {
-        album: updatedAlbum,
-        parentPath: buildAlbumPath(albums, updatedAlbum.parentId ?? null),
-      };
+      if (isRename && !trimmedName) throw new Error(t('gallery.albumModal.nameRequired'));
+      const updated = await server.client.album.update(
+        album.id,
+        isRename ? { name: trimmedName } : { parentId: selectedParentId }
+      );
+      return { updated, parentPath: isRename ? [] : buildAlbumPath(albums, updated.parentId ?? null) };
     },
-    onSuccess: (result) => {
-      if (isRename) {
-        onRenamed?.(result.album);
-        toast.success(t('gallery.toasts.renameAlbumSuccess', { name: result.album.name }));
-      } else {
-        onMoved?.(result.album, result.parentPath);
-        toast.success(t('gallery.toasts.moveAlbumSuccess', { name: result.album.name }));
-      }
+    onSuccess: ({ updated, parentPath }) => {
+      if (isRename) onRenamed?.(updated);
+      else onMoved?.(updated, parentPath);
+      toast.success(
+        t(isRename ? 'gallery.toasts.renameAlbumSuccess' : 'gallery.toasts.moveAlbumSuccess', { name: updated.name })
+      );
       closeModal();
     },
     onError: (error) => {
@@ -488,9 +436,9 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
     },
   });
   const title = isRename ? t('renameAlbum') : t('moveAlbum');
-  const description = isRename
-    ? t('gallery.albumModal.renameDescription', { name: album.name })
-    : t('gallery.albumModal.moveDescription', { name: album.name });
+  const description = t(isRename ? 'gallery.albumModal.renameDescription' : 'gallery.albumModal.moveDescription', {
+    name: album.name,
+  });
   const submitDisabled = isRename
     ? !trimmedName || trimmedName === album.name
     : isLoadingAlbums || Boolean(albumsError) || selectedParentId === currentParentId;
@@ -501,7 +449,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
       <SecondaryText>{description}</SecondaryText>
 
       {isRename ? (
-        <Field>
+        <CompactStack>
           <Input
             label={t('common.labels.albumName')}
             value={name}
@@ -513,9 +461,9 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
             }}
             autoFocus
           />
-        </Field>
+        </CompactStack>
       ) : (
-        <Field>
+        <CompactStack>
           {albumsError ? (
             <SecondaryText>{tApiErr(t, albumsError, 'gallery.albumModal.loadDestinationsFailure')}</SecondaryText>
           ) : (
@@ -536,7 +484,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
               accessibilityContext={`${album.groupName} · ${server.label}`}
             />
           )}
-        </Field>
+        </CompactStack>
       )}
 
       <ModalButtons>
@@ -544,7 +492,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
           {t('cancel')}
         </Button>
         <Button onPress={() => updateAlbum()} loading={isPending} disabled={submitDisabled}>
-          {isRename ? t('renameAlbum') : t('moveAlbum')}
+          {title}
         </Button>
       </ModalButtons>
     </Modal>
@@ -555,7 +503,7 @@ type GalleryAddToAlbumModalProps = {
   server: ServerConnectionWithClient;
   groupId: string;
   groupName: string;
-  selectedPhotos: SelectedPhoto[];
+  selectedPhotos: GalleryItem[];
   selectedAlbums?: SelectedAlbum[];
   onAdded?: (result: GallerySelectionActionResult) => void;
 };
@@ -572,14 +520,7 @@ export const GalleryAddToAlbumModal = ({
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
   const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
-  const {
-    data: albums = [],
-    isPending: isLoadingAlbums,
-    error: albumsError,
-  } = useQuery({
-    queryKey: ['albums', server.id, groupId],
-    queryFn: () => server.client.album.findAll({ groupId }),
-  });
+  const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, groupId);
 
   const { mutate: addItems, isPending } = useMutation({
     mutationFn: async (albumId: string) => {
@@ -672,7 +613,7 @@ type GalleryTrashSelectionModalProps = {
   server: ServerConnectionWithClient;
   groupId: string;
   groupName: string;
-  selectedPhotos: SelectedPhoto[];
+  selectedPhotos: GalleryItem[];
   selectedAlbums: SelectedAlbum[];
   onCompleted: (result: GallerySelectionActionResult) => void;
 };
@@ -687,7 +628,7 @@ const groupAlbumsForDeletion = (
   }
 
   const albumById = new Map(albums.map((album) => [album.id, album]));
-  const selectedById = new Map(selectedAlbums.map((album) => [album.id, album]));
+  const selectedIds = new Set(selectedAlbums.map((album) => album.id));
   const grouped = new Map<string, string[]>();
 
   for (const album of selectedAlbums) {
@@ -697,7 +638,7 @@ const groupAlbumsForDeletion = (
 
     while (parentId && !visited.has(parentId)) {
       visited.add(parentId);
-      if (selectedById.has(parentId)) {
+      if (selectedIds.has(parentId)) {
         rootId = parentId;
       }
       parentId = albumById.get(parentId)?.parentId ?? null;
@@ -721,37 +662,19 @@ export const GalleryTrashSelectionModal = ({
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
   const [childAction, setChildAction] = useState<AlbumChildDeletionAction | undefined>();
-  const {
-    data: albums = [],
-    isPending: isLoadingAlbums,
-    error: albumsError,
-  } = useQuery({
-    queryKey: ['albums', server.id, groupId],
-    queryFn: () => server.client.album.findAll({ groupId }),
-  });
+  const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, groupId);
 
   const { mutate: trashSelection, isPending } = useMutation({
     mutationFn: async (selectedAction: AlbumChildDeletionAction) => {
       const tasks: GallerySelectionTask[] = [];
 
-      if (selectedPhotos.length) {
-        tasks.push({
-          photoIds: selectedPhotos.map((photo) => photo.id),
-          run: () =>
-            server.client.photo.trashMany({
-              photoIds: selectedPhotos.map((photo) => photo.id),
-            }),
-        });
+      const photoIds = selectedPhotos.map((photo) => photo.id);
+      if (photoIds.length) {
+        tasks.push({ photoIds, run: () => server.client.photo.trashMany({ photoIds }) });
       }
 
-      for (const albumGroup of groupAlbumsForDeletion(selectedAlbums, albums, selectedAction)) {
-        tasks.push({
-          albumIds: albumGroup.albumIds,
-          run: () =>
-            server.client.album.remove(albumGroup.rootId, {
-              childAction: selectedAction,
-            }),
-        });
+      for (const { rootId, albumIds } of groupAlbumsForDeletion(selectedAlbums, albums, selectedAction)) {
+        tasks.push({ albumIds, run: () => server.client.album.remove(rootId, { childAction: selectedAction }) });
       }
 
       return runGallerySelectionTasks(tasks);

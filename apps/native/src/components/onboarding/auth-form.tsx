@@ -1,5 +1,6 @@
-import { Button, Input, Text, theme } from '@repo/shared/native';
-import { Controller, useForm, type Control, type FieldErrors, type FieldValues, type Path } from 'react-hook-form';
+import { FormInput } from '@/components/FormInput';
+import { Button, Text, theme } from '@repo/shared/native';
+import { type UseControllerProps, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { useValidators } from '@/hooks/useValidators';
@@ -11,55 +12,37 @@ type CredentialValues = FieldValues & {
 
 export function EmailPasswordFields<T extends CredentialValues>({
   control,
-  errors,
   passwordAutoComplete,
   emailRules,
   passwordRules,
 }: {
   control: Control<T>;
-  errors: FieldErrors<T>;
   passwordAutoComplete?: 'current-password' | 'new-password';
-  emailRules?: React.ComponentProps<typeof Controller<T>>['rules'];
-  passwordRules?: React.ComponentProps<typeof Controller<T>>['rules'];
+  emailRules?: UseControllerProps<T>['rules'];
+  passwordRules?: UseControllerProps<T>['rules'];
 }) {
   const { t } = useTranslation();
   return (
     <>
-      <Controller
+      <FormInput
         control={control}
         name={'email' as Path<T>}
         rules={emailRules}
-        render={({ field }) => (
-          <Input
-            label={t('inputs.email')}
-            placeholder={t('placeholders.email')}
-            keyboardType="email-address"
-            autoCapitalize="none"
-            autoCorrect={false}
-            autoComplete="email"
-            value={field.value}
-            onBlur={field.onBlur}
-            onChangeText={field.onChange}
-            error={typeof errors.email?.message === 'string' ? errors.email.message : undefined}
-          />
-        )}
+        label={t('inputs.email')}
+        placeholder={t('placeholders.email')}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoCorrect={false}
+        autoComplete="email"
       />
-      <Controller
+      <FormInput
         control={control}
         name={'password' as Path<T>}
         rules={passwordRules}
-        render={({ field }) => (
-          <Input
-            label={t('inputs.password')}
-            placeholder={t('placeholders.password')}
-            secureTextEntry
-            autoComplete={passwordAutoComplete}
-            value={field.value}
-            onBlur={field.onBlur}
-            onChangeText={field.onChange}
-            error={typeof errors.password?.message === 'string' ? errors.password.message : undefined}
-          />
-        )}
+        label={t('inputs.password')}
+        placeholder={t('placeholders.password')}
+        secureTextEntry
+        autoComplete={passwordAutoComplete}
       />
     </>
   );
@@ -98,11 +81,7 @@ export function OnboardingAuthForm({
 }) {
   const { t } = useTranslation();
   const validators = useValidators();
-  const {
-    control,
-    handleSubmit,
-    formState: { errors },
-  } = useForm<OnboardingFormValues>({
+  const { control, handleSubmit } = useForm<OnboardingFormValues>({
     defaultValues: { name: '', serverName: '', serverUrl: '', email: '', password: '' },
   });
 
@@ -110,7 +89,7 @@ export function OnboardingAuthForm({
     <Form>
       <Text.H1>{title}</Text.H1>
       {includeServerUrl && (
-        <Controller
+        <FormInput
           control={control}
           name="serverUrl"
           rules={{
@@ -123,61 +102,37 @@ export function OnboardingAuthForm({
               }
             },
           }}
-          render={({ field }) => (
-            <Input
-              label={t('inputs.serverUrl')}
-              placeholder={t('placeholders.serverUrl')}
-              keyboardType="url"
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoFocus
-              value={field.value}
-              onBlur={field.onBlur}
-              onChangeText={field.onChange}
-              error={errors.serverUrl?.message}
-            />
-          )}
+          label={t('inputs.serverUrl')}
+          placeholder={t('placeholders.serverUrl')}
+          keyboardType="url"
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoFocus
         />
       )}
       {includeServerName && (
-        <Controller
+        <FormInput
           control={control}
           name="serverName"
           rules={{
             required: t('serverNameRequired'),
             validate: (value) => value.trim().length > 0 || t('serverNameRequired'),
           }}
-          render={({ field }) => (
-            <Input
-              label={t('inputs.serverName')}
-              placeholder={t('placeholders.serverName')}
-              autoFocus
-              value={field.value}
-              onBlur={field.onBlur}
-              onChangeText={field.onChange}
-              error={errors.serverName?.message}
-            />
-          )}
+          label={t('inputs.serverName')}
+          placeholder={t('placeholders.serverName')}
+          autoFocus
         />
       )}
       {includeName && (
-        <Controller
+        <FormInput
           control={control}
           name="name"
-          render={({ field }) => (
-            <Input
-              label={t('inputs.displayName')}
-              placeholder={t('onboarding.setup.namePlaceholder')}
-              value={field.value}
-              onBlur={field.onBlur}
-              onChangeText={field.onChange}
-            />
-          )}
+          label={t('inputs.displayName')}
+          placeholder={t('onboarding.setup.namePlaceholder')}
         />
       )}
       <EmailPasswordFields
         control={control}
-        errors={errors}
         passwordAutoComplete={includeName ? 'new-password' : 'current-password'}
         emailRules={{
           required: t('errors.emailRequired'),

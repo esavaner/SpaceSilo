@@ -6,14 +6,22 @@ import {
   IsBoolean,
   IsDate,
   IsIn,
-  IsInt,
   IsNumber,
   IsOptional,
   IsString,
   Max,
   Min,
 } from 'class-validator';
-import { NonNegativeInt, OptionalBoolean, OptionalDate, OptionalString, StringArray } from './validation';
+import {
+  NonNegativeInt,
+  OptionalBoolean,
+  OptionalCount,
+  OptionalDate,
+  OptionalNumber,
+  OptionalString,
+  PageSize,
+  StringArray,
+} from './validation';
 import {
   galleryItemTypes,
   galleryScanModes,
@@ -42,14 +50,10 @@ export class FindGalleryImagesRequest {
   @IsString({ each: true })
   itemIds?: string[];
 
-  @IsOptional()
-  @NonNegativeInt()
+  @OptionalCount()
   skip?: number;
 
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(200)
+  @PageSize()
   take?: number;
 
   @OptionalString()
@@ -118,14 +122,12 @@ export class GalleryImageResponse {
   @OptionalBoolean()
   displayable?: boolean;
 
-  @IsOptional()
-  @IsNumber()
+  @OptionalNumber()
   @Min(0)
   duration?: number;
 
   // Number of files besides the main one.
-  @IsOptional()
-  @NonNegativeInt()
+  @OptionalCount()
   sidecarCount?: number;
 
   @OptionalDate()
@@ -138,12 +140,10 @@ export class GalleryImageResponse {
   @OptionalString()
   parentAlbumId?: string | null;
 
-  @IsOptional()
-  @NonNegativeInt()
+  @OptionalCount()
   photoCount?: number;
 
-  @IsOptional()
-  @NonNegativeInt()
+  @OptionalCount()
   subalbumCount?: number;
 }
 
@@ -154,12 +154,11 @@ export class GalleryImagePageResponse {
   @IsBoolean()
   hasMore!: boolean;
 
-  @IsOptional()
-  @NonNegativeInt()
+  @OptionalCount()
   nextSkip?: number;
 }
 
-export class GalleryStatsResponse {
+class GalleryTotals {
   @IsNumber()
   totalFiles!: number;
 
@@ -171,29 +170,19 @@ export class GalleryStatsResponse {
 
   @IsNumber()
   storageSize!: number;
+}
 
+export class GalleryStatsResponse extends GalleryTotals {
   @IsArray()
   groups!: GalleryGroupStatsResponse[];
 }
 
-export class GalleryGroupStatsResponse {
+export class GalleryGroupStatsResponse extends GalleryTotals {
   @IsString()
   groupId!: string;
 
   @IsString()
   groupName!: string;
-
-  @IsNumber()
-  totalFiles!: number;
-
-  @IsNumber()
-  totalImages!: number;
-
-  @IsNumber()
-  indexedImages!: number;
-
-  @IsNumber()
-  storageSize!: number;
 }
 
 export class GalleryScanFailureResponse {

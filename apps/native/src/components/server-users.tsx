@@ -1,3 +1,6 @@
+import { ActionRow, CompactStack, Section } from './layout';
+import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
+import { FormInput } from '@/components/FormInput';
 import { tApiErr } from '@/i18n/translate';
 import { useValidators } from '@/hooks/useValidators';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -7,7 +10,6 @@ import {
   Avatar,
   Button,
   EmptyState,
-  Input,
   LoadingState,
   Modal,
   ModalButtons,
@@ -15,7 +17,6 @@ import {
   Select,
   SetPasswordInput,
   Text,
-  defaultPasswordRequirements,
   theme,
   useModal,
   useThemeColors,
@@ -23,7 +24,7 @@ import {
 import { toast } from '@repo/shared/native/toast';
 import { type PersonalGroupDeleteAction, type UpdateUserRequest, type UserResponse } from '@repo/shared/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -36,10 +37,6 @@ type CreateUserForm = {
   password: string;
   role: ManagedRole;
 };
-
-const Users = styled.View`
-  gap: ${theme.spacing[300]};
-`;
 
 const UserCard = styled.View`
   gap: ${theme.spacing[300]};
@@ -74,16 +71,6 @@ const RoleControl = styled.View`
   max-width: 220px;
 `;
 
-const HeaderActions = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[200]};
-`;
-
-const DeleteChoices = styled.View`
-  gap: ${theme.spacing[200]};
-`;
-
 const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithClient; onCreated: () => void }) => {
   const { t } = useTranslation();
   const validators = useValidators();
@@ -105,16 +92,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
     defaultValues: { email: '', name: '', password: '', role: 'user' },
   });
   const password = watch('password');
-  const passwordRequirements = useMemo(
-    () =>
-      defaultPasswordRequirements.map((requirement) => ({
-        ...requirement,
-        label: t(`connections.details.profile.password.requirements.${requirement.id}`),
-        errorMessage: t(`connections.details.profile.password.requirements.${requirement.id}`),
-      })),
-    [t]
-  );
-  const passwordError = passwordRequirements.find((requirement) => !requirement.validate(password))?.errorMessage;
+  const { passwordError, passwordProps } = usePasswordRequirements(password);
   const roleOptions = [
     { label: t('user'), value: 'user' },
     { label: t('admin'), value: 'admin' },
@@ -136,41 +114,18 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
   });
 
   return (
-    <Modal
-      closeLabel={t('close')}
-      accessibilityLabel={t('addUser')}
-      disableClickOutside={isPending}
-    >
+    <Modal closeLabel={t('close')} accessibilityLabel={t('addUser')} disableClickOutside={isPending}>
       <ModalTitle>{t('addUser')}</ModalTitle>
       <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.create.description')}</Text.S>
-      <Controller
+      <FormInput
         control={control}
         name="email"
-        render={({ field }) => (
-          <Input
-            label={t('inputs.email')}
-            value={field.value}
-            onChangeText={field.onChange}
-            onBlur={field.onBlur}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            error={errors.email?.message}
-          />
-        )}
+        label={t('inputs.email')}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="email-address"
       />
-      <Controller
-        control={control}
-        name="name"
-        render={({ field }) => (
-          <Input
-            label={t('connections.details.users.create.name')}
-            value={field.value}
-            onChangeText={field.onChange}
-            onBlur={field.onBlur}
-          />
-        )}
-      />
+      <FormInput control={control} name="name" label={t('connections.details.users.create.name')} />
       <Controller
         control={control}
         name="password"
@@ -181,13 +136,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
             onChangeText={field.onChange}
             onBlur={field.onBlur}
             error={field.value ? passwordError : errors.password?.message}
-            requirements={passwordRequirements}
-            requirementsLabel={t('connections.details.profile.password.requirementsLabel')}
-            requirementStatusLabel={(requirement, met) =>
-              t(`connections.details.profile.password.${met ? 'requirementMet' : 'requirementUnmet'}`, { requirement })
-            }
-            showPasswordLabel={t('connections.details.profile.password.show')}
-            hidePasswordLabel={t('connections.details.profile.password.hide')}
+            {...passwordProps}
           />
         )}
       />
@@ -249,14 +198,10 @@ const DeleteUserModal = ({
   ];
 
   return (
-    <Modal
-      closeLabel={t('close')}
-      accessibilityLabel={t('deleteUser')}
-      disableClickOutside={isPending}
-    >
+    <Modal closeLabel={t('close')} accessibilityLabel={t('deleteUser')} disableClickOutside={isPending}>
       <ModalTitle>{t('deleteUser')}</ModalTitle>
       <Text.S>{t('connections.details.users.delete.description', { name: user.name || user.email })}</Text.S>
-      <DeleteChoices>
+      <CompactStack>
         <Select
           label={t('connections.details.users.delete.dataAction')}
           value={personalGroupAction}
@@ -271,7 +216,7 @@ const DeleteUserModal = ({
               : 'connections.details.users.delete.removeDataHelp'
           )}
         </Text.S>
-      </DeleteChoices>
+      </CompactStack>
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
@@ -328,11 +273,11 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
   return (
     <>
       <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.description')}</Text.S>
-      <HeaderActions>
+      <ActionRow>
         <Button onPress={() => openModal(<CreateUserModal server={server} onCreated={refreshUsers} />)}>
           {t('addUser')}
         </Button>
-      </HeaderActions>
+      </ActionRow>
 
       {isError && <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.loadFailed')}</Text.S>}
       {listState === 'loading' ? (
@@ -340,16 +285,14 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
       ) : !isError && listState === 'empty' ? (
         <EmptyState description={t('connections.details.users.empty')} />
       ) : (
-        <Users>
+        <Section>
           {users.map((user) => {
             const isSelf = user.id === server.client.account?.id;
             const canManageUser = !isSelf && user.role !== 'owner' && (isOwner || user.role === 'user');
             const isDisabled = !!user.disabledAt;
             const displayName = user.name || user.email;
             const roleLabel = t(user.role);
-            const stateLabel = t(
-              isDisabled ? 'disabled' : 'connections.details.users.states.active'
-            );
+            const stateLabel = t(isDisabled ? 'disabled' : 'connections.details.users.states.active');
 
             return (
               <UserCard key={user.id}>
@@ -418,7 +361,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
               </UserCard>
             );
           })}
-        </Users>
+        </Section>
       )}
     </>
   );

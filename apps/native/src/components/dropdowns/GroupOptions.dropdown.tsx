@@ -3,7 +3,7 @@ import { Icon, useModal, useThemeColors } from '@repo/shared/native';
 import { ItemActionsDropdown } from './ItemActions.dropdown';
 import { GroupAddMembersModal } from '../modals/GroupAddMembers.modal';
 import { GroupFormModal } from '../modals/GroupForm.modal';
-import { GroupRemoveModal } from '../modals/GroupRemove.modal';
+import { GroupExitModal } from '../modals/GroupExit.modal';
 import { type GroupListItem } from '@/hooks/useGroupList';
 
 type Props = {
@@ -38,7 +38,7 @@ export const GroupOptionsDropdown = ({ group, canManage, onOpenChange }: Props) 
       label: t('groups.details.removeGroup'),
       icon: <Icon.Trash size={18} color={colors.error.default} aria-hidden />,
       color: colors.error.default,
-      onPress: () => openModal(<GroupRemoveModal group={group} />),
+      onPress: () => openModal(<GroupExitModal action="remove" group={group} />),
     },
   ];
 

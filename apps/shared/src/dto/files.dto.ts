@@ -1,18 +1,15 @@
 import { Type } from 'class-transformer';
+import { IsArray, IsBoolean, IsDate, IsDefined, IsIn, IsOptional, IsString, ValidateNested } from 'class-validator';
 import {
-  IsArray,
-  IsBoolean,
-  IsDate,
-  IsDefined,
-  IsInt,
-  IsIn,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-  ValidateNested,
-} from 'class-validator';
-import { NonEmptyString, NonNegativeInt, OptionalBoolean, OptionalString, uploadConflicts } from './validation';
+  NonEmptyString,
+  NonNegativeInt,
+  OptionalBoolean,
+  OptionalCount,
+  OptionalString,
+  PageSize,
+  SearchLimit,
+  uploadConflicts,
+} from './validation';
 import { fileSortFields, type FileSort } from '../constants/files';
 
 /* ------------------------- Requests -------------------------- */
@@ -87,14 +84,10 @@ export class FindAllFilesRequest {
   items!: FindAllFilesItemRequest[];
 
   // Applied across all requested groups after any per-folder limits.
-  @IsOptional()
-  @NonNegativeInt()
+  @OptionalCount()
   skip?: number;
 
-  @IsOptional()
-  @IsInt()
-  @Min(1)
-  @Max(200)
+  @PageSize()
   take?: number;
 
   @IsOptional()
@@ -113,11 +106,7 @@ export class SearchFilesRequest {
   @NonEmptyString()
   query!: string;
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(100)
+  @SearchLimit()
   limit?: number;
 }
 
@@ -140,27 +129,12 @@ export class FileSearchResponse {
   type?: string;
 }
 
-export class FileEntryResponse {
-  @IsString()
-  name!: string;
-
-  @IsString()
-  uri!: string;
-
+export class FileEntryResponse extends FileSearchResponse {
   @IsOptional()
   size?: number;
 
   @IsDate()
   modificationTime!: Date;
-
-  @IsBoolean()
-  isDirectory!: boolean;
-
-  @IsString()
-  groupId!: string;
-
-  @OptionalString()
-  type?: string;
 
   @OptionalString()
   mimeType?: string;

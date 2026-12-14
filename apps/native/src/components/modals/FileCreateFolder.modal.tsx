@@ -1,9 +1,10 @@
-import { Controller, useForm } from 'react-hook-form';
+import { FormInput } from '@/components/FormInput';
+import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import { yupResolver } from '@hookform/resolvers/yup';
 import * as yup from 'yup';
 import { useFileActions } from '@/hooks/useFileActions';
-import { Button, EmptyState, Input, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
+import { Button, EmptyState, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
 import { useGroupDestination } from '@/hooks/useGroupDestination';
 import { GroupDestinationFields } from '../GroupDestinationFields';
 import { toast } from '@repo/shared/native/toast';
@@ -26,11 +27,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
     folder: yup.string().required(t('files.createFolder.validation.folderRequired')),
   });
 
-  const {
-    handleSubmit,
-    control,
-    formState: { errors },
-  } = useForm<CreateFolderForm>({
+  const { handleSubmit, control } = useForm<CreateFolderForm>({
     resolver: yupResolver(schema),
     defaultValues: {
       folder: t('files.createFolder.defaultName'),
@@ -62,19 +59,11 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
         ) : (
           <EmptyState description={t('noWritableGroups')} />
         ))}
-      <Controller
+      <FormInput
         control={control}
         name="folder"
-        render={({ field }) => (
-          <Input
-            label={t('common.labels.folderName')}
-            value={field.value}
-            onChangeText={field.onChange}
-            onBlur={field.onBlur}
-            error={errors.folder?.message}
-            onSubmitEditing={handleSubmit(onSubmit)}
-          />
-        )}
+        label={t('common.labels.folderName')}
+        onSubmitEditing={handleSubmit(onSubmit)}
       />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>

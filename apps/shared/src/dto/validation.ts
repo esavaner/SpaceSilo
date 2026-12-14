@@ -1,12 +1,24 @@
-import { IsArray, IsBoolean, IsDate, IsInt, IsNotEmpty, IsOptional, IsString, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsDate,
+  IsInt,
+  IsNotEmpty,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 
 // Stacked property decorators run from bottom to top.
-const combine =
-  (first: PropertyDecorator, second: PropertyDecorator): PropertyDecorator =>
-  (target, key) => {
-    second(target, key);
-    first(target, key);
+const combine = (...decorators: PropertyDecorator[]): PropertyDecorator => {
+  decorators.reverse();
+  return (target, key) => {
+    for (const decorate of decorators) decorate(target, key);
   };
+};
 
 export const uploadConflicts = ['rename', 'replace', 'skip'] as const;
 
@@ -16,3 +28,15 @@ export const NonNegativeInt = () => combine(IsInt(), Min(0));
 export const OptionalBoolean = () => combine(IsOptional(), IsBoolean());
 export const OptionalDate = () => combine(IsOptional(), IsDate());
 export const StringArray = () => combine(IsArray(), IsString({ each: true }));
+export const OptionalNumber = () => combine(IsOptional(), IsNumber());
+export const OptionalCount = () => combine(IsOptional(), NonNegativeInt());
+export const OptionalStrings = () => combine(IsOptional(), StringArray());
+export const PageSize = () => combine(IsOptional(), IsInt(), Min(1), Max(200));
+export const SearchLimit = () =>
+  combine(
+    IsOptional(),
+    Type(() => Number),
+    IsInt(),
+    Min(1),
+    Max(100)
+  );

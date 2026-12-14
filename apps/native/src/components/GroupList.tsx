@@ -1,3 +1,4 @@
+import { ActionRow, Row } from './layout';
 import { useWindowDimensions } from 'react-native';
 import { Link } from 'expo-router';
 import styled from 'styled-components/native';
@@ -52,23 +53,11 @@ const Options = styled.View`
   z-index: ${theme.zIndex.raised};
 `;
 
-const Row = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
 const CardHeading = styled.View`
   flex: 1;
   flex-direction: row;
   flex-wrap: wrap;
   align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
-const Badges = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
   gap: ${theme.spacing[200]};
 `;
 
@@ -126,12 +115,12 @@ export const GroupList = ({ groups, loading, emptyAction, emptyText, scrollable 
                       {isOwnedByViewer && <Badge variant="info">{t('groups.badges.owned')}</Badge>}
                     </CardHeading>
                   </Row>
-                  <Badges>
+                  <ActionRow>
                     <ServerBadge serverId={group.serverId} />
                     <Badge>{formatCount(group.members?.length ?? 0, 'member')}</Badge>
                     <Badge>{formatCount(group.albumIds?.length ?? 0, 'album')}</Badge>
                     <Badge>{formatCount(group.photoIds?.length ?? 0, 'photo')}</Badge>
-                  </Badges>
+                  </ActionRow>
                   <CardFooter>
                     <ColorSwatch $color={group.color ?? undefined} />
                     <Row>

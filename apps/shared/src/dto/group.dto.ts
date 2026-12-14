@@ -1,6 +1,6 @@
 import { Type } from 'class-transformer';
 import { IsArray, IsDate, IsEnum, IsOptional, IsString, ValidateNested } from 'class-validator';
-import { NonEmptyString, OptionalBoolean, OptionalDate, OptionalString, StringArray } from './validation';
+import { NonEmptyString, OptionalBoolean, OptionalDate, OptionalString, OptionalStrings } from './validation';
 
 import { GroupAccessLevel } from '../prisma/generated/client';
 import { GroupMemberResponse } from './group-member.dto';
@@ -97,11 +97,9 @@ export class GroupResponse {
   @Type(() => GroupMemberResponse)
   members?: GroupMemberResponse[];
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   albumIds?: string[];
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   photoIds?: string[];
 }

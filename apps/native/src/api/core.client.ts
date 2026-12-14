@@ -8,90 +8,88 @@ import {
   type UploadRequestOptions,
 } from './_client';
 import { buildQuery } from '../utils/requests';
-import {
-  type AddGroupMemberRequest,
-  type AddGroupMembersRequest,
-  type AddPhotosToAlbumRequest,
-  type AlbumBulkActionResponse,
-  type AlbumResponse,
-  type AlbumSearchResponse,
-  type SyncAlbumMembershipRequest,
-  type SyncAlbumMembershipResponse,
-  type AuthResponse,
-  type BackupResponse,
-  type ChangePasswordRequest,
-  type CopyFileRequest,
-  type CreateAlbumRequest,
-  type CreateBackupRequest,
-  type CreateFileRequest,
-  type CreateUserRequest,
-  type DeleteAlbumRequest,
-  type DeleteAllTrashedAlbumsRequest,
-  type UploadFileRequest,
-  type CreateGroupRequest,
-  type CreateFolderRequest,
-  type DownloadFileRequest,
-  type FileActionResponse,
-  type FileInfoResponse,
-  type FileUploadCheckResponse,
-  type FileUploadResponse,
-  type FileEntryResponse,
-  type FileResponse,
-  type FindAlbumsRequest,
-  type FindAllFilesRequest,
-  type FindFileRequest,
-  type FindGalleryImagesRequest,
-  type GalleryImageResponse,
-  type GalleryImagePageResponse,
-  type GalleryScanRequest,
-  type GalleryScanResponse,
-  type GalleryStatsResponse,
-  type GroupInviteResponse,
-  type GroupResponse,
-  type MoveFileRequest,
-  type NoteResponse,
-  type MediaBulkActionRequest,
-  type MediaBulkActionResponse,
-  type MediaBulkScopeRequest,
-  type MediaInfoResponse,
-  type RefreshResponse,
-  type RemoveGroupMemberRequest,
-  type RemoveFileRequest,
-  type RemovePhotosFromAlbumRequest,
-  type SearchFilesRequest,
-  type SettingsResponse,
-  type ServerStateResponse,
-  type SessionResponse,
-  type CreateNoteRequest,
-  type UpdateAlbumRequest,
-  type UpdateBackupRequest,
-  type UpdateGroupRequest,
-  type UpdateGroupMemberRequest,
-  type UpdateNoteRequest,
-  type UpdateProfileRequest,
-  type DeleteUserRequest,
-  type DeviceMediaHashCheckRequest,
-  type DeviceMediaHashCheckResponse,
-  type DeviceMediaUploadChunkResponse,
-  type DeviceMediaUploadFinalizeRequest,
-  type DeviceMediaUploadFinalizeResponse,
-  type DeviceMediaUploadStartRequest,
-  type DeviceMediaUploadStartResponse,
-  type UpdateUserRequest,
-  type TransferGroupOwnershipRequest,
-  type UserResponse,
-  type UserSearchResponse,
-  type UpdateSettingsRequest,
-  type UpdateServerStateRequest,
-  type FileSearchResponse,
-  type ViewerTokenResponse,
-  type UploadConflict,
+import type {
+  AddGroupMembersRequest,
+  AddPhotosToAlbumRequest,
+  AlbumBulkActionResponse,
+  AlbumResponse,
+  AlbumSearchResponse,
+  SyncAlbumMembershipRequest,
+  SyncAlbumMembershipResponse,
+  AuthResponse,
+  BackupResponse,
+  ChangePasswordRequest,
+  CopyFileRequest,
+  CreateAlbumRequest,
+  CreateBackupRequest,
+  CreateFileRequest,
+  CreateUserRequest,
+  DeleteAlbumRequest,
+  DeleteAllTrashedAlbumsRequest,
+  UploadFileRequest,
+  CreateGroupRequest,
+  CreateFolderRequest,
+  DownloadFileRequest,
+  FileActionResponse,
+  FileInfoResponse,
+  FileUploadCheckResponse,
+  FileUploadResponse,
+  FileEntryResponse,
+  FileResponse,
+  FindAlbumsRequest,
+  FindAllFilesRequest,
+  FindFileRequest,
+  FindGalleryImagesRequest,
+  GalleryImageResponse,
+  GalleryImagePageResponse,
+  GalleryScanRequest,
+  GalleryScanResponse,
+  GalleryStatsResponse,
+  GroupInviteResponse,
+  GroupResponse,
+  MoveFileRequest,
+  NoteResponse,
+  MediaBulkActionRequest,
+  MediaBulkActionResponse,
+  MediaBulkScopeRequest,
+  MediaInfoResponse,
+  RefreshResponse,
+  RemoveGroupMemberRequest,
+  RemoveFileRequest,
+  RemovePhotosFromAlbumRequest,
+  SearchFilesRequest,
+  SettingsResponse,
+  ServerStateResponse,
+  SessionResponse,
+  CreateNoteRequest,
+  UpdateAlbumRequest,
+  UpdateBackupRequest,
+  UpdateGroupRequest,
+  UpdateGroupMemberRequest,
+  UpdateNoteRequest,
+  UpdateProfileRequest,
+  DeleteUserRequest,
+  DeviceMediaHashCheckRequest,
+  DeviceMediaHashCheckResponse,
+  DeviceMediaUploadChunkResponse,
+  DeviceMediaUploadFinalizeRequest,
+  DeviceMediaUploadFinalizeResponse,
+  DeviceMediaUploadStartRequest,
+  DeviceMediaUploadStartResponse,
+  UpdateUserRequest,
+  TransferGroupOwnershipRequest,
+  UserResponse,
+  UserSearchResponse,
+  UpdateSettingsRequest,
+  UpdateServerStateRequest,
+  FileSearchResponse,
+  ViewerTokenResponse,
+  UploadConflict,
 } from '@repo/shared/common';
 import { File as ExpoFile, UploadType } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 export const endpoints = {
-  auth: '/auth',
   login: '/auth/login',
   refresh: '/auth/refresh',
   logout: '/auth/logout',
@@ -154,22 +152,22 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     }
   }
 
-  private rawJsonPost(path: string, body: unknown) {
-    return fetch(this.buildApiUrl(path), {
+  private async authPost<T>(path: string, body: unknown) {
+    const response = await fetch(this.buildApiUrl(path), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     });
-  }
-
-  private async login(email: string, password: string) {
-    const response = await this.rawJsonPost(endpoints.login, { email, password });
     if (!response.ok) {
       const error = await createApiError(response);
       this.markServerDisabledError(error);
       throw error;
     }
-    await this.applyAuthResponse((await response.json()) as AuthResponse);
+    return (await response.json()) as T;
+  }
+
+  private async login(email: string, password: string) {
+    await this.applyAuthResponse(await this.authPost<AuthResponse>(endpoints.login, { email, password }));
   }
 
   private setSessionCredentials(result: AuthResponse | RefreshResponse | null | undefined, errorMessage: string) {
@@ -241,13 +239,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     if (!refreshToken) {
       return false;
     }
-    const response = await this.rawJsonPost(endpoints.refresh, { refreshToken });
-    if (!response.ok) {
-      const error = await createApiError(response);
-      this.markServerDisabledError(error);
-      throw error;
-    }
-    const refreshed = (await response.json()) as RefreshResponse | null;
+    const refreshed = await this.authPost<RefreshResponse | null>(endpoints.refresh, { refreshToken });
     const nextRefreshToken = this.setSessionCredentials(refreshed, 'Invalid refresh response');
     this.unsavedRefreshToken = true;
     await this.saveRefreshToken(nextRefreshToken);
@@ -445,8 +437,6 @@ export class CoreApiClient extends ApiClient<UserResponse> {
 
   public readonly groups = {
     create: (dto: CreateGroupRequest) => this.post<CreateGroupRequest, GroupResponse>(endpoints.groups, dto),
-    addMember: (id: string, dto: AddGroupMemberRequest) =>
-      this.patch<AddGroupMemberRequest, GroupResponse>(`${endpoints.groups}/${id}/add_member`, dto),
     addMembers: (id: string, dto: AddGroupMembersRequest) =>
       this.patch<AddGroupMembersRequest, GroupResponse>(`${endpoints.groups}/${id}/add_members`, dto),
     removeMember: (id: string, dto: RemoveGroupMemberRequest) =>
@@ -475,7 +465,6 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   public readonly notes = {
     create: (dto: CreateNoteRequest) => this.post<CreateNoteRequest, NoteResponse>(endpoints.notes, dto),
     findAll: () => this.get<NoteResponse[]>(endpoints.notes),
-    findOne: (id: string) => this.get<NoteResponse>(`${endpoints.notes}/${id}`),
     update: (id: string, dto: UpdateNoteRequest) =>
       this.patch<UpdateNoteRequest, NoteResponse>(`${endpoints.notes}/${id}`, dto),
     remove: (id: string) => this.delete<undefined, NoteResponse>(`${endpoints.notes}/${id}`),
@@ -567,7 +556,6 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       ),
     search: (query: string, groupId?: string) =>
       this.get<AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query, groupId })),
-    findOne: (id: string) => this.get<AlbumResponse>(`${endpoints.album}/${id}`),
     addPhotos: (id: string, dto: AddPhotosToAlbumRequest, signal?: AbortSignal) =>
       this.post<AddPhotosToAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}/photos`, dto, { signal }),
     removePhotos: (id: string, dto: RemovePhotosFromAlbumRequest) =>
@@ -585,7 +573,6 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   };
 
   public readonly photo = {
-    findOne: (id: string) => this.get<GalleryImageResponse>(`${endpoints.photo}/${id}`),
     info: (id: string) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`),
     fileUrl: (id: string, viewerToken?: string) =>
       this.buildApiUrl(buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/file`, { viewerToken })),
@@ -619,6 +606,5 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       this.delete<MediaBulkActionRequest, MediaBulkActionResponse>(`${endpoints.photo}/permanent`, dto),
     removeAllTrashed: (dto: MediaBulkScopeRequest = {}) =>
       this.delete<MediaBulkScopeRequest, MediaBulkActionResponse>(`${endpoints.photo}/trash`, dto),
-    remove: (id: string) => this.delete<undefined, unknown>(`${endpoints.photo}/${id}`),
   };
 }

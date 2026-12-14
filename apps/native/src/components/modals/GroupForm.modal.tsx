@@ -1,10 +1,11 @@
+import { FormInput } from '@/components/FormInput';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import * as yup from 'yup';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { type GroupListItem } from '@/hooks/useGroupList';
-import { Button, ColorPicker, Input, Modal, ModalButtons, ModalTitle, baseColors, useModal } from '@repo/shared/native';
+import { Button, ColorPicker, Modal, ModalButtons, ModalTitle, baseColors, useModal } from '@repo/shared/native';
 
 export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | 'name' | 'color' | 'serverId'> }) => {
   const { t } = useTranslation();
@@ -32,34 +33,8 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={title}>
       <ModalTitle>{title}</ModalTitle>
-      <Controller
-        control={control}
-        name="name"
-        render={({ field }) => (
-          <Input
-            label={t('name')}
-            value={field.value}
-            onChangeText={field.onChange}
-            onBlur={field.onBlur}
-            error={errors.name?.message}
-          />
-        )}
-      />
-      {!group && (
-        <Controller
-          control={control}
-          name="id"
-          render={({ field }) => (
-            <Input
-              label={t('groupId')}
-              value={field.value}
-              onChangeText={field.onChange}
-              onBlur={field.onBlur}
-              error={errors.id?.message}
-            />
-          )}
-        />
-      )}
+      <FormInput control={control} name="name" label={t('name')} />
+      {!group && <FormInput control={control} name="id" label={t('groupId')} />}
       <Controller
         control={control}
         name="color"

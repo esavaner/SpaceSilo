@@ -1,16 +1,12 @@
-import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
+import { SecondaryText } from '../layout';
+import { Button, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
 
 type DeviceMediaUploadDestinationModalProps = {
   onSelect: (target: { serverId: string; albumId?: string }) => void;
 };
-
-const Description = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
 
 export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploadDestinationModalProps) => {
   const { t } = useTranslation();
@@ -33,7 +29,7 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('deviceMedia.upload.destination.title')}>
       <ModalTitle>{t('deviceMedia.upload.destination.title')}</ModalTitle>
-      <Description>{t('deviceMedia.upload.destination.description')}</Description>
+      <SecondaryText>{t('deviceMedia.upload.destination.description')}</SecondaryText>
       <UploadDestinationFields
         destination={destination}
         groupRequired={t('deviceMedia.upload.destination.noPersonalGroup')}

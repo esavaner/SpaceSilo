@@ -1,24 +1,19 @@
+import { SearchField } from '@/components/layout';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
 import { Button, Icon, Input, useModal, useThemeColors } from '@repo/shared/native';
 import { GroupFormModal } from '@/components/modals/GroupForm.modal';
 import { GroupList } from '@/components/GroupList';
 import { ServerErrors } from '@/components/ServerErrors';
-import { useGroupList } from '@/hooks/useGroupList';
-import { GroupFilterOptions, type GroupFilter } from '@/components/dropdowns/GroupFilter.dropdown';
-import { PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
+import { useGroupList, type GroupListItem } from '@/hooks/useGroupList';
+import { OptionSection, PageOptionsDropdown, type LabelledOption } from '@/components/dropdowns/PageOptions.dropdown';
 import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { useServerContext } from '@/providers/ServerProvider';
-import { type GroupListItem } from '@/hooks/useGroupList';
 import { PendingGroupInvites } from '@/components/PendingGroupInvites';
 import { getListState } from '@/utils/list-state';
 
-const SearchField = styled.View`
-  flex: 1;
-  min-width: 200px;
-`;
+type GroupFilter = 'all' | 'owned' | 'personal' | 'shared' | 'with-members';
 
 export default function GroupsPage() {
   const { t } = useTranslation();
@@ -28,6 +23,14 @@ export default function GroupsPage() {
   const { groups, groupErrors, isGroupsFetching } = useGroupList({ enabled: useIsFocused() });
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<GroupFilter>('all');
+
+  const filters: LabelledOption<GroupFilter>[] = [
+    { label: t('groups.filters.all'), value: 'all' },
+    { label: t('groups.filters.owned'), value: 'owned' },
+    { label: t('personal'), value: 'personal' },
+    { label: t('shared'), value: 'shared' },
+    { label: t('groups.filters.withMembers'), value: 'with-members' },
+  ];
 
   const viewerIds = servers
     .map((server) => server.client.account?.id)
@@ -61,7 +64,7 @@ export default function GroupsPage() {
     }
   };
 
-  const visibleGroups = [...(groups ?? [])]
+  const visibleGroups = groups
     .filter(matchesFilters)
     .sort((left, right) => Number(Boolean(right.personal)) - Number(Boolean(left.personal)));
   const listState = getListState(visibleGroups.length, isGroupsFetching);
@@ -83,7 +86,15 @@ export default function GroupsPage() {
             />
           </SearchField>
           <PageOptionsDropdown>
-            {({ close }) => <GroupFilterOptions value={filter} onChange={setFilter} close={close} />}
+            {({ close }) => (
+              <OptionSection
+                label={t('groups.filters.trigger')}
+                options={filters}
+                value={filter}
+                onChange={setFilter}
+                close={close}
+              />
+            )}
           </PageOptionsDropdown>
           <BaseLayoutHeaderActions>
             {refreshButton}

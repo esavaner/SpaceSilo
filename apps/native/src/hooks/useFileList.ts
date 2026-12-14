@@ -4,7 +4,7 @@ import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '@/utils/file-pages';
-import { getListState } from '@/utils/list-state';
+import { getListState, mergeServerErrors } from '@/utils/list-state';
 
 export { getFileKey, type FileListItem };
 
@@ -16,9 +16,6 @@ type Props = {
   serverId?: string;
   directoriesOnly?: boolean;
 };
-
-export type SortBy = FileSort['sort'];
-export type Comparator = FileSort;
 
 export const useFileList = ({
   enabled = true,
@@ -33,8 +30,6 @@ export const useFileList = ({
   const {
     groups,
     groupErrors,
-    groupsPersonal,
-    groupsShared,
     handleToggleIncludedGroup,
     includedGroups,
     isGroupIncluded,
@@ -43,7 +38,7 @@ export const useFileList = ({
   } = useGroupList({ enabled, serverId });
   const [currentPath, setCurrentPath] = useState(path);
   const [selectedKeys, setSelectedKeys] = useState(() => new Set<string>());
-  const [comparator, setComparator] = useState<Comparator>({ sort: 'name', order: 1 });
+  const [comparator, setComparator] = useState<FileSort>({ sort: 'name', order: 1 });
 
   const groupIdsByServer = new Map<string, string[]>();
   for (const group of includedGroups) {
@@ -131,7 +126,7 @@ export const useFileList = ({
     setSelectedKeys(new Set(items.map(getFileKey)));
   };
 
-  const handleSort = (sort: SortBy) => {
+  const handleSort = (sort: FileSort['sort']) => {
     setComparator((prev) => ({ sort, order: prev.sort === sort && prev.order === 1 ? -1 : 1 }));
   };
 
@@ -156,14 +151,8 @@ export const useFileList = ({
       isGroupsFetching || isFilesFetching,
       sources.some((source) => source.isLoadingMore)
     ),
-    serverErrors: [
-      ...groupErrors,
-      ...fileErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
-    ],
+    serverErrors: mergeServerErrors(groupErrors, fileErrors),
     groups,
-    groupsPersonal,
-    groupsShared,
-    includedGroups,
     handleItemClick,
     handleClearSelection,
     handleToggleIncludedGroup,

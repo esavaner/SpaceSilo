@@ -1,3 +1,4 @@
+import { CompactStack, ItemDetails, Row } from './layout';
 import { Button, Icon, ProgressBar, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -38,28 +39,12 @@ type QueueItem = {
   status: string;
 };
 
-const Queue = styled.View`
-  gap: ${theme.spacing[200]};
-`;
-
 const QueueItemContainer = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
   border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.weak};
-`;
-
-const ItemHeader = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
-const ItemDetails = styled.View`
-  flex: 1;
-  min-width: 0;
-  gap: ${theme.spacing[50]};
 `;
 
 const ItemActions = styled.View`
@@ -122,13 +107,13 @@ export const UploadQueue = (props: UploadQueueProps) => {
 
   return (
     <>
-      <Queue accessibilityLabel={t('uploadQueue')}>
+      <CompactStack accessibilityLabel={t('uploadQueue')}>
         {items.map((item) => {
           const progress = Math.max(0, Math.min(100, item.progress));
           const color = statusColor(item.status);
           return (
             <QueueItemContainer key={item.id}>
-              <ItemHeader>
+              <Row>
                 {item.status === 'uploaded' ? (
                   <Icon.CircleCheck size={18} color={color} aria-hidden />
                 ) : item.status === 'failed' ? (
@@ -148,7 +133,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
                     {item.status === 'uploading' ? ` · ${progress}%` : ''}
                   </Text.Caption>
                 </ItemDetails>
-              </ItemHeader>
+              </Row>
               <ProgressBar label={t('uploads.queue.progress', { name: item.name })} value={progress} />
               {item.error ? <Text.Caption color={colors.error.default}>{item.error}</Text.Caption> : null}
               {item.note ? <Text.Caption color={colors.text.secondary}>{item.note}</Text.Caption> : null}
@@ -180,7 +165,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
             </QueueItemContainer>
           );
         })}
-      </Queue>
+      </CompactStack>
       {pageCount > 1 ? (
         <PageActions>
           <Button

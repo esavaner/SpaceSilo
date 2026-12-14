@@ -69,9 +69,7 @@ export class ApiError extends Error {
 }
 
 export const isServerDisabledError = (error: unknown) =>
-  error instanceof ApiError &&
-  error.status === 503 &&
-  error.responseBody?.message === SERVER_DISABLED_MESSAGE;
+  error instanceof ApiError && error.status === 503 && error.responseBody?.message === SERVER_DISABLED_MESSAGE;
 
 export const createApiErrorFromText = (status: number, statusText: string, body: string) =>
   new ApiError(status, statusText, body, parseApiErrorResponse(body));
@@ -102,8 +100,7 @@ export type ApiClientOptions = {
 
 export class ApiClient<TAccount extends { id: string } = { id: string }> {
   public readonly baseUrl: string;
-  public status: ClientStatus = ClientStatus.LOGGED_OUT;
-  public enabled = true;
+  public status: ClientStatus = ClientStatus.INITIALIZING;
   public serverDisabled = false;
   public account?: TAccount;
   public loginError?: Error;
@@ -115,17 +112,9 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
   private readonly onStatusChange?: ApiClientOptions['onStatusChange'];
   private readonly onServerDisabledChange?: ApiClientOptions['onServerDisabledChange'];
 
-  private readonly defaultConfig: RequestInit = {};
   private initializationPromise?: Promise<boolean>;
 
-  constructor({
-    baseUrl,
-    saveRefreshToken,
-    refreshToken,
-    onStatusChange,
-    onServerDisabledChange,
-  }: ApiClientOptions) {
-    this.status = ClientStatus.INITIALIZING;
+  constructor({ baseUrl, saveRefreshToken, refreshToken, onStatusChange, onServerDisabledChange }: ApiClientOptions) {
     this.baseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
     this.apiBaseUrl = `${this.baseUrl}${API_PREFIX_PATH}`;
     this.saveRefreshToken = saveRefreshToken;
@@ -154,18 +143,12 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
     return `${this.apiBaseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
   }
 
-  protected startLogin(login: () => Promise<void | boolean>) {
+  protected startLogin(login: () => Promise<void>) {
     this.status = ClientStatus.INITIALIZING;
     this.loginError = undefined;
     this.initializationPromise = (async () => {
       try {
-        const loginResult = await login();
-        if (loginResult === false) {
-          this.status = ClientStatus.ERROR;
-          this.loginError = new Error('Login failed');
-          this.notifyStatusChange();
-          return false;
-        }
+        await login();
         this.status = ClientStatus.LOGGED_IN;
         this.notifyStatusChange();
         return true;
@@ -216,7 +199,6 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
 
   private buildHeaders(config: RequestInit) {
     const headers: Record<string, string> = {
-      ...this.headersToRecord(this.defaultConfig.headers),
       ...this.headersToRecord(config.headers),
       ...this.getAuthHeaders(),
     };
@@ -239,15 +221,12 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
         ? new AbortController()
         : undefined;
     const timer = timeout ? setTimeout(() => timeout.abort(), GET_TIMEOUT_MS) : undefined;
-    const doFetch = () =>
-      fetch(this.buildApiUrl(path), {
-        ...this.defaultConfig,
+    try {
+      const response = await fetch(this.buildApiUrl(path), {
         ...config,
         ...(timeout ? { signal: timeout.signal } : {}),
         headers: this.buildHeaders(config),
       });
-    try {
-      const response = await doFetch();
       if (!response.ok) {
         const error = await createApiError(response);
         this.markServerDisabledError(error);
@@ -369,24 +348,12 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
     return this.bodyRequest<Req, Res>('POST', path, body, config);
   }
 
-  public postFormData<Res>(path: string, body: FormData, config?: RequestInit) {
-    return this.request<Res>(path, {
-      ...config,
-      method: 'POST',
-      body,
-    });
-  }
-
   protected postFormDataWithProgress<Res>(
     path: string,
     createBody: () => FormData,
     options: UploadRequestOptions = {}
   ) {
     return this.authenticatedRequest(() => this.rawFormDataRequest<Res>(path, createBody, options));
-  }
-
-  public put<Req, Res>(path: string, body?: Req, config?: RequestInit) {
-    return this.bodyRequest<Req, Res>('PUT', path, body, config);
   }
 
   public patch<Req, Res>(path: string, body?: Req, config?: RequestInit) {

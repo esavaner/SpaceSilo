@@ -1,9 +1,10 @@
+import { WrappingRow, CompactStack, SearchField } from '@/components/layout';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
-import { PageOptionsDropdown, type PageOptionsGroupOption } from '@/components/dropdowns/PageOptions.dropdown';
+import { PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
 import { NoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
@@ -12,7 +13,7 @@ import { ServerBadge } from '@/components/ServerBadge';
 import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
-import { getListState } from '@/utils/list-state';
+import { getListState, mergeServerErrors } from '@/utils/list-state';
 import { useTranslation } from 'react-i18next';
 import {
   Badge,
@@ -26,11 +27,6 @@ import {
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
-
-const SearchField = styled.View`
-  flex: 1;
-  min-width: 200px;
-`;
 
 const NotesGrid = styled.View`
   flex-direction: row;
@@ -56,21 +52,6 @@ const NoteRow = styled.View`
 const NoteContent = styled.Pressable`
   flex: 1;
   gap: ${theme.spacing[300]};
-`;
-
-const NoteDetails = styled.View`
-  gap: ${theme.spacing[200]};
-`;
-
-const TitleRow = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
-const NoteActions = styled.View`
-  gap: ${theme.spacing[200]};
 `;
 
 const getNoteTitle = (note: Pick<NoteListItem, 'title' | 'content'>, untitledLabel: string) => {
@@ -105,25 +86,16 @@ export default function NotesPage() {
   const { allServers } = useServerContext();
   const isFocused = useIsFocused();
   const { notes, isNotesFetching, noteErrors } = useNoteList(isFocused);
-  const { groups, groupErrors, includedGroups, isGroupsFetching, handleToggleIncludedGroup } = useGroupList({
-    enabled: isFocused,
-  });
-  const serverErrors = [
-    ...groupErrors,
-    ...noteErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
-  ];
+  const { groups, groupErrors, includedGroups, isGroupIncluded, isGroupsFetching, handleToggleIncludedGroup } =
+    useGroupList({
+      enabled: isFocused,
+    });
+  const serverErrors = mergeServerErrors(groupErrors, noteErrors);
   const [query, setQuery] = useState('');
 
   const groupLookup = new Map(groups.map((group) => [getGroupKey(group), group]));
   const serverLookup = new Map(allServers.map((server) => [server.id, server]));
-  const groupFilterOptions: PageOptionsGroupOption[] = groups.map((group) => ({
-    key: getGroupKey(group),
-    label: group.name,
-    serverId: group.serverId,
-    serverLabel: serverLookup.get(group.serverId)?.label ?? t('common.messages.connectedServer'),
-  }));
-  const includedGroupKeys = includedGroups.map(getGroupKey);
-  const includedGroupKeySet = new Set(includedGroupKeys);
+  const includedGroupKeySet = new Set(includedGroups.map(getGroupKey));
   const normalizedQuery = query.trim().toLowerCase();
   const columnCount = width > 1480 ? 4 : width > 1120 ? 3 : width > 720 ? 2 : 1;
   const availableWidth = Math.min(Math.max(width - 32, 280), theme.breakpointNumbers.lg);
@@ -193,19 +165,7 @@ export default function NotesPage() {
             />
           </SearchField>
           <PageOptionsDropdown
-            groupFilter={{
-              options: groupFilterOptions,
-              includedKeys: includedGroupKeys,
-              includeLabel: t('includedGroups'),
-              emptyLabel: t('noGroupsAvailable'),
-              onToggleIncluded: (key) => {
-                const group = groupLookup.get(key);
-
-                if (group) {
-                  handleToggleIncludedGroup(group);
-                }
-              },
-            }}
+            groupFilter={{ groups, servers: allServers, isGroupIncluded, handleToggleIncludedGroup }}
           />
           <BaseLayoutHeaderActions>
             {refreshButton}
@@ -248,25 +208,25 @@ export default function NotesPage() {
               >
                 <NoteRow>
                   <NoteContent onPress={() => openDetailsModal(note)}>
-                    <NoteDetails>
-                      <TitleRow>
+                    <CompactStack>
+                      <WrappingRow>
                         <Text.L weight={700}>{getNoteTitle(note, t('notes.details.untitled'))}</Text.L>
                         <Badge>{t('common.messages.unknownGroup')}</Badge>
                         <ServerBadge serverId={note.serverId} />
                         {note.pinned ? <Badge>{t('notes.badges.pinned')}</Badge> : null}
-                      </TitleRow>
+                      </WrappingRow>
 
                       <Text.S color={colors.text.secondary} numberOfLines={3}>
                         {getNotePreview(note.content)}
                       </Text.S>
-                    </NoteDetails>
+                    </CompactStack>
 
                     <Text.Caption color={colors.text.secondary}>
                       {t('notes.details.updated', { value: formatUpdatedAt(note.updatedAt, i18n.language) })}
                     </Text.Caption>
                   </NoteContent>
 
-                  <NoteActions>
+                  <CompactStack>
                     <Button
                       variant="tertiary"
                       size="small"
@@ -295,7 +255,7 @@ export default function NotesPage() {
                         <Icon.Trash size={18} color={colors.primary.default} />
                       </Button>
                     ) : null}
-                  </NoteActions>
+                  </CompactStack>
                 </NoteRow>
               </NoteCard>
             );

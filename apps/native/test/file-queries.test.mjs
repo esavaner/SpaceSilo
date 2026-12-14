@@ -5,7 +5,7 @@ import { expect, it, vi } from 'vitest';
 import { useServerQueries } from '../src/hooks/useServerQueries';
 import { useGroupDestination } from '../src/hooks/useGroupDestination';
 import { useFileList } from '../src/hooks/useFileList';
-import { getListState } from '../src/utils/list-state';
+import { getListState, mergeServerErrors } from '../src/utils/list-state';
 
 const servers = vi.hoisted(() => [
   { id: 'a', label: 'Home', client: { account: { id: 'user' } } },
@@ -15,6 +15,13 @@ const servers = vi.hoisted(() => [
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers, filteredServers: servers }) }));
 vi.mock('@/utils/file-pages', () => import('../src/utils/file-pages'));
 vi.mock('@/utils/list-state', () => import('../src/utils/list-state'));
+
+it('shows the first error per server with its original retry action', () => {
+  const group = { serverId: 'a', refetch: vi.fn() };
+  const file = { serverId: 'b', refetch: vi.fn() };
+  const errors = mergeServerErrors([group], [file, { serverId: 'a' }], [{ serverId: 'b' }]);
+  expect(errors).toEqual([group, file]);
+});
 
 function capture(client, useHook) {
   let result;

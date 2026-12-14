@@ -1,14 +1,10 @@
+import { SecondaryText } from './layout';
 import { EmptyState, Text, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { ServerErrors } from '@/components/ServerErrors';
 import { GroupDestinationFields } from './GroupDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
-
-const Description = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
 
 type UploadDestinationFieldsProps = {
   albumLabel?: string;
@@ -62,7 +58,7 @@ export const UploadDestinationFields = ({
 
       {!destination.targetGroup ? (
         destination.isGroupsLoading ? (
-          <Description>{t('common.status.loading')}</Description>
+          <SecondaryText>{t('common.status.loading')}</SecondaryText>
         ) : (
           <EmptyState description={groupRequired} />
         )

@@ -1,3 +1,4 @@
+import { CompactStack } from '../layout';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize, formatMediaLocation } from '@/utils/common';
 import { getViewerFileKind, type FileInfoResponse, type MediaFileInfoResponse } from '@repo/shared/common';
@@ -19,10 +20,6 @@ const PanelHeader = styled.View`
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-`;
-
-const Files = styled.View`
-  gap: ${theme.spacing[200]};
 `;
 
 const FileOption = styled(Button)<{ $selected: boolean }>`
@@ -233,7 +230,7 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
       )}
 
       {source.kind === 'media' && mediaFiles.length > 1 && (
-        <Files>
+        <CompactStack>
           <Text.S color={theme.colors.text.secondary}>{t('filesLabel')}</Text.S>
           {mediaFiles.map((file) => {
             const selected = file.id === selectedFile?.id;
@@ -255,7 +252,7 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
               </FileOption>
             );
           })}
-        </Files>
+        </CompactStack>
       )}
 
       {rows.length > 0 && (

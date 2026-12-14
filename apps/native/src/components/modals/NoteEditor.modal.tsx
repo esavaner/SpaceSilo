@@ -1,3 +1,4 @@
+import { CompactStack, SecondaryText } from '../layout';
 import type { GroupListItem } from '@/hooks/useGroupList';
 import { useGroupDestination } from '@/hooks/useGroupDestination';
 import { GroupDestinationFields } from '../GroupDestinationFields';
@@ -15,21 +16,12 @@ import {
   ModalButtons,
   ModalTitle,
   Switch,
-  Text,
   Textarea,
   theme,
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
 import styled from 'styled-components/native';
-
-const Field = styled.View`
-  gap: ${theme.spacing[200]};
-`;
-
-const Description = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
 
 const NoGroups = styled.View`
   padding: ${theme.spacing[400]};
@@ -98,9 +90,11 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
       accessibilityLabel={isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}
     >
       <ModalTitle>{isEditing ? t('notes.editor.titleEdit') : t('notes.editor.titleCreate')}</ModalTitle>
-      <Description>{isEditing ? t('notes.editor.descriptionEdit') : t('notes.editor.descriptionCreate')}</Description>
+      <SecondaryText>
+        {isEditing ? t('notes.editor.descriptionEdit') : t('notes.editor.descriptionCreate')}
+      </SecondaryText>
 
-      <Field>
+      <CompactStack>
         <Input
           label={t('common.labels.title')}
           value={title}
@@ -108,24 +102,24 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
           placeholder={t('notes.editor.optionalTitle')}
           autoFocus={!isEditing}
         />
-      </Field>
+      </CompactStack>
 
-      <Field>
+      <CompactStack>
         <GroupDestinationFields destination={destination} groupPlaceholder={t('selectGroup')} />
         {!selectedGroup && (
           <NoGroups>
             {!isEditing && isGroupsLoading ? (
-              <Description>{t('common.status.loading')}</Description>
+              <SecondaryText>{t('common.status.loading')}</SecondaryText>
             ) : (
               <EmptyState description={t('notes.editor.noAccessibleGroups')} />
             )}
           </NoGroups>
         )}
-      </Field>
+      </CompactStack>
 
-      <Field>
+      <CompactStack>
         <Switch checked={pinned} onValueChange={setPinned} label={t('notes.editor.pinned')} />
-      </Field>
+      </CompactStack>
 
       <ColorRow>
         <ColorPicker
@@ -139,7 +133,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
         </Button>
       </ColorRow>
 
-      <Field>
+      <CompactStack>
         <NoteTextarea
           label={t('common.labels.content')}
           value={content}
@@ -147,7 +141,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
           placeholder={t('notes.editor.writeHere')}
           numberOfLines={10}
         />
-      </Field>
+      </CompactStack>
 
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>

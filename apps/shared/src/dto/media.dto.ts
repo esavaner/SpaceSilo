@@ -1,20 +1,11 @@
-import {
-  IsArray,
-  IsBoolean,
-  IsDate,
-  IsDateString,
-  IsIn,
-  IsInt,
-  IsNumber,
-  IsOptional,
-  IsString,
-  Min,
-} from 'class-validator';
+import { IsArray, IsBoolean, IsDate, IsDateString, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import {
   NonEmptyString,
   NonNegativeInt,
   OptionalDate,
+  OptionalNumber,
   OptionalString,
+  OptionalStrings,
   StringArray,
   uploadConflicts,
 } from './validation';
@@ -42,8 +33,7 @@ export class MediaBulkActionRequest {
 }
 
 export class MediaBulkScopeRequest {
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   groupIds?: string[];
 }
 
@@ -106,8 +96,7 @@ export class MediaFileInfoResponse {
   @IsInt()
   height?: number;
 
-  @IsOptional()
-  @IsNumber()
+  @OptionalNumber()
   @Min(0)
   duration?: number;
 
@@ -117,28 +106,22 @@ export class MediaFileInfoResponse {
   @OptionalString()
   lens?: string;
 
-  @IsOptional()
-  @IsNumber()
+  @OptionalNumber()
   iso?: number;
 
-  @IsOptional()
-  @IsNumber()
+  @OptionalNumber()
   aperture?: number;
 
-  @IsOptional()
-  @IsNumber()
+  @OptionalNumber()
   exposureTime?: number;
 
-  @IsOptional()
-  @IsNumber()
+  @OptionalNumber()
   focalLength?: number;
 
-  @IsOptional()
-  @IsNumber()
+  @OptionalNumber()
   latitude?: number;
 
-  @IsOptional()
-  @IsNumber()
+  @OptionalNumber()
   longitude?: number;
 }
 

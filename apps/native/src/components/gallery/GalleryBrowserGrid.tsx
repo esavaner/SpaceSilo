@@ -1,3 +1,4 @@
+import { Row } from '../layout';
 import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
 import { Badge, Button, Icon, outlineOffset, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
@@ -123,12 +124,6 @@ const AlbumCaption = styled.View`
   gap: ${theme.spacing[100]};
   padding: ${theme.spacing[300]};
   background-color: ${theme.colors.overlay};
-`;
-
-const AlbumName = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
 `;
 
 const Groups = styled.View`
@@ -631,12 +626,12 @@ function GalleryTileContent({
 
           {item.type === 'album' ? (
             <AlbumCaption>
-              <AlbumName>
+              <Row>
                 <Icon.Folder size={16} aria-hidden />
                 <Text color={theme.colors.text.default} style={{ flex: 1 }}>
                   {item.name}
                 </Text>
-              </AlbumName>
+              </Row>
               <Text.Caption color={theme.colors.text.default}>
                 {[
                   item.subalbumCount ? `${item.subalbumCount} ${t('common.nouns.albums')}` : '',

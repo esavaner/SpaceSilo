@@ -1,3 +1,4 @@
+import { ActionRow, CompactStack, Row } from '../layout';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { resolveDeviceMediaItemDetails } from '@/lib/device-media-library';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -175,16 +176,6 @@ const ViewerCard = styled.View`
   background-color: ${theme.colors.surface.default};
 `;
 
-const CardHeading = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
-const Details = styled.View`
-  gap: ${theme.spacing[200]};
-`;
-
 const DetailRow = styled.View`
   flex-direction: row;
   justify-content: space-between;
@@ -194,12 +185,6 @@ const DetailRow = styled.View`
 const DetailValue = styled.View`
   flex: 1;
   align-items: flex-end;
-`;
-
-const Actions = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[200]};
 `;
 
 const TextScroll = styled.ScrollView`
@@ -333,17 +318,17 @@ function ViewerMessage({ title, message, onRetry }: { title: string; message: st
   const colors = useThemeColors();
   return (
     <ViewerCard>
-      <CardHeading>
+      <Row>
         <Icon.TriangleExclamationPoint color={colors.error.default} size={24} aria-hidden />
         <Text.H3>{title}</Text.H3>
-      </CardHeading>
+      </Row>
       <Text color={theme.colors.text.secondary}>{message}</Text>
       {onRetry ? (
-        <Actions>
+        <ActionRow>
           <Button variant="secondary" onPress={onRetry}>
             {t('retry')}
           </Button>
-        </Actions>
+        </ActionRow>
       ) : null}
     </ViewerCard>
   );
@@ -423,14 +408,14 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
 
   return (
     <ViewerCard>
-      <CardHeading>
+      <Row>
         <Icon.FileText size={28} color={colors.primary.default} aria-hidden />
         <Text.H3 numberOfLines={2} style={{ flex: 1 }}>
           {media.name}
         </Text.H3>
-      </CardHeading>
+      </Row>
       {reason ? <Text color={theme.colors.text.secondary}>{reason}</Text> : null}
-      <Details>
+      <CompactStack>
         <DetailRow>
           <Text.S color={theme.colors.text.secondary}>{t('name')}</Text.S>
           <DetailValue>
@@ -449,8 +434,8 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
             </DetailValue>
           </DetailRow>
         ) : null}
-      </Details>
-      <Actions>
+      </CompactStack>
+      <ActionRow>
         {!media.local && !Platform.isTV ? (
           <Button onPress={runDownload} loading={pending === 'download'} disabled={Boolean(pending)}>
             <Icon.Download size={18} aria-hidden />
@@ -463,7 +448,7 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
             {t('viewer.openWithAction')}
           </Button>
         ) : null}
-      </Actions>
+      </ActionRow>
     </ViewerCard>
   );
 }

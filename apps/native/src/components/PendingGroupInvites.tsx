@@ -1,3 +1,4 @@
+import { SectionHeader } from './layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -12,13 +13,6 @@ const Invites = styled.View`
   border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
   background-color: ${theme.colors.surface.medium};
-`;
-
-const Heading = styled.View`
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${theme.spacing[300]};
 `;
 
 const InviteActions = styled.View`
@@ -48,12 +42,12 @@ export const PendingGroupInvites = () => {
 
   return (
     <Invites>
-      <Heading>
+      <SectionHeader>
         <Text.H3>{t('groups.invites.title')}</Text.H3>
         {isLoading && invites.length === 0 ? (
           <Text.S color={theme.colors.text.secondary}>{t('groups.invites.loading')}</Text.S>
         ) : null}
-      </Heading>
+      </SectionHeader>
 
       {invites.map((invite) => {
         const inviterName = invite.inviter.name ?? invite.inviter.email;

@@ -1,3 +1,4 @@
+import { ItemDetails } from './layout';
 import { useEffect, useRef } from 'react';
 import { Button, ProgressBar, Text, theme, useModal } from '@repo/shared/native';
 import type { UploadConflict } from '@repo/shared/common';
@@ -28,12 +29,6 @@ const Banner = styled.View`
   box-shadow: 0 4px 20px ${theme.colors.shadow.base};
 `;
 
-const BannerDetails = styled.View`
-  flex: 1;
-  min-width: 0;
-  gap: ${theme.spacing[50]};
-`;
-
 export const UploadStatusBanner = () => {
   const { t } = useTranslation();
   const { openModal } = useModal();
@@ -48,10 +43,10 @@ export const UploadStatusBanner = () => {
 
   return (
     <Banner accessibilityLiveRegion="polite">
-      <BannerDetails>
+      <ItemDetails>
         <Text.M weight={600}>{t('uploads.summary.progress', { completed, total, progress })}</Text.M>
         <ProgressBar label={t('uploadProgress')} value={progress} />
-      </BannerDetails>
+      </ItemDetails>
       <Button size="small" variant="secondary" onPress={() => openModal(<UploadDetailsModal />)}>
         {t('uploads.summary.details')}
       </Button>

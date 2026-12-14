@@ -36,16 +36,14 @@ export class NotesService {
     user: TokenPayload,
     access: GroupAccessRequirement = GroupAccess.read
   ): Promise<NoteResponse> {
-    const note = await this.prisma.note.findUnique({
-      where: { id: noteId },
-      select: NOTE_RESPONSE_SELECT,
-    });
-
-    if (!note) {
-      throw Err.NotFound('api.notesErrorNotFound');
-    }
-
+    const note = await this.getNoteOrThrow(noteId);
     await this.groupAccess.assert(user, note.groupId, access);
+    return note;
+  }
+
+  private async getNoteOrThrow(id: string) {
+    const note = await this.prisma.note.findUnique({ where: { id }, select: NOTE_RESPONSE_SELECT });
+    if (!note) throw Err.NotFound('api.notesErrorNotFound');
     return note;
   }
 
@@ -107,12 +105,7 @@ export class NotesService {
       throw Err.Conflict('api.notesStaleUpdate');
     }
 
-    const updated = await this.prisma.note.findUnique({
-      where: { id },
-      select: NOTE_RESPONSE_SELECT,
-    });
-    if (!updated) throw Err.NotFound('api.notesErrorNotFound');
-    return updated;
+    return this.getNoteOrThrow(id);
   }
 
   async remove(id: string, user: TokenPayload): Promise<NoteResponse> {

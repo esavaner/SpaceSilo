@@ -1,9 +1,11 @@
+import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { Fragment, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import {
   Button,
   Dropdown,
+  DropdownOption,
   Icon,
   Switch,
   Text,
@@ -12,19 +14,13 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 
-export type PageOptionsGroupOption = {
-  key: string;
-  label: string;
-  serverId: string;
-  serverLabel: string;
-};
+export type LabelledOption<T extends string> = { label: string; value: T };
 
 export type PageOptionsGroupFilter = {
-  options: PageOptionsGroupOption[];
-  includedKeys: string[];
-  includeLabel: string;
-  emptyLabel: string;
-  onToggleIncluded: (key: string) => void;
+  groups: GroupListItem[];
+  servers: { id: string; label: string }[];
+  isGroupIncluded: (group: GroupListItem) => boolean;
+  handleToggleIncludedGroup: (group: GroupListItem) => void;
 };
 
 type Props = {
@@ -68,52 +64,77 @@ const SwitchWrapper = styled.View`
   padding: 0 ${theme.spacing[400]} ${theme.spacing[100]};
 `;
 
-const GroupFilterSection = ({
+export function OptionSection<T extends string>({
+  label,
   options,
-  includedKeys,
-  includeLabel,
-  emptyLabel,
-  onToggleIncluded,
+  value,
+  onChange,
+  close,
+  selectedIcon = <Icon.Check size={18} aria-hidden />,
+}: {
+  label: string;
+  options: LabelledOption<T>[];
+  value: T;
+  onChange: (value: T) => void;
+  close: () => void;
+  selectedIcon?: ReactNode;
+}) {
+  return (
+    <PageOptionsSection>
+      <PageOptionsLabel>{label}</PageOptionsLabel>
+      {options.map((option) => (
+        <DropdownOption
+          key={option.value}
+          selected={option.value === value}
+          onPress={() => {
+            onChange(option.value);
+            close();
+          }}
+        >
+          <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
+          {option.value === value ? selectedIcon : null}
+        </DropdownOption>
+      ))}
+    </PageOptionsSection>
+  );
+}
+
+const GroupFilterSection = ({
+  groups,
+  servers,
+  isGroupIncluded,
+  handleToggleIncludedGroup,
 }: PageOptionsGroupFilter) => {
+  const { t } = useTranslation();
   const colors = useThemeColors();
-  const includedKeySet = new Set(includedKeys);
-  const serverGroups = new Map<string, { id: string; label: string; options: PageOptionsGroupOption[] }>();
-
-  for (const option of options) {
-    let serverGroup = serverGroups.get(option.serverId);
-
-    if (!serverGroup) {
-      serverGroup = { id: option.serverId, label: option.serverLabel, options: [] };
-      serverGroups.set(option.serverId, serverGroup);
-    }
-
-    serverGroup.options.push(option);
+  const serverGroups = new Map<string, GroupListItem[]>();
+  for (const group of groups) {
+    const items = serverGroups.get(group.serverId);
+    if (items) items.push(group);
+    else serverGroups.set(group.serverId, [group]);
   }
 
   return (
     <PageOptionsSection>
-      <PageOptionsLabel>{includeLabel}</PageOptionsLabel>
-      {options.length > 0 ? (
-        <>
-          {[...serverGroups.values()].map((serverGroup, index) => (
-            <Fragment key={serverGroup.id + index}>
-              <ServerLabel color={colors.text.secondary}>{serverGroup.label}</ServerLabel>
-              {serverGroup.options.map((option, keyIndex) => (
-                <SwitchWrapper key={option.key + keyIndex}>
-                  <Switch
-                    label={option.label}
-                    checked={includedKeySet.has(option.key)}
-                    onValueChange={() => onToggleIncluded(option.key)}
-                    reverse
-                  />
-                </SwitchWrapper>
-              ))}
-            </Fragment>
+      <PageOptionsLabel>{t('includedGroups')}</PageOptionsLabel>
+      {[...serverGroups].map(([serverId, items]) => (
+        <Fragment key={serverId}>
+          <ServerLabel color={colors.text.secondary}>
+            {servers.find((server) => server.id === serverId)?.label ?? t('common.messages.connectedServer')}
+          </ServerLabel>
+          {items.map((group) => (
+            <SwitchWrapper key={getGroupKey(group)}>
+              <Switch
+                label={group.name}
+                checked={isGroupIncluded(group)}
+                onValueChange={() => handleToggleIncludedGroup(group)}
+                reverse
+              />
+            </SwitchWrapper>
           ))}
-        </>
-      ) : (
-        <Text color={colors.text.secondary}>{emptyLabel}</Text>
-      )}
+        </Fragment>
+      ))}
+      {!groups.length && <Text color={colors.text.secondary}>{t('noGroupsAvailable')}</Text>}
     </PageOptionsSection>
   );
 };

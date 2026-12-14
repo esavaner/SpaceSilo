@@ -68,8 +68,6 @@ export const useGroupList = ({
   });
 
   const excludedGroupKeySet = new Set(excludedGroupKeys);
-  const groupsPersonal = groupList.filter((group) => group.personal);
-  const groupsShared = groupList.filter((group) => !group.personal);
   const isGroupIncluded = (group: Pick<GroupListItem, 'id' | 'serverId'>) =>
     !excludedGroupKeySet.has(getGroupKey(group));
 
@@ -97,8 +95,6 @@ export const useGroupList = ({
   return {
     groups: groupList,
     groupErrors,
-    groupsPersonal,
-    groupsShared,
     includedGroups: groupList.filter(isGroupIncluded),
     isGroupsLoading,
     isGroupsFetching,

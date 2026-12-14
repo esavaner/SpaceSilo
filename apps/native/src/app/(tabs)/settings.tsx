@@ -1,3 +1,4 @@
+import { CompactStack, Section } from '@/components/layout';
 import { BaseLayout } from '@/components/base-layout';
 import { getConnectionStatus } from '@/api/_client';
 import { serverIcons } from '@/constants/server-icons';
@@ -25,16 +26,8 @@ import styled from 'styled-components/native';
 
 const THEME_MODES: ThemeMode[] = ['system', 'light', 'dark'];
 
-const Section = styled.View`
-  gap: ${theme.spacing[300]};
-`;
-
 const SectionHeader = styled.View`
   gap: ${theme.spacing[100]};
-`;
-
-const ServerList = styled.View`
-  gap: ${theme.spacing[200]};
 `;
 
 const SectionActions = styled.View`
@@ -108,7 +101,7 @@ export default function SettingsPage() {
           <Text.H2>{t('serverSettings')}</Text.H2>
           <Text.S color={theme.colors.text.secondary}>{t('settings.servers.description')}</Text.S>
         </SectionHeader>
-        <ServerList>
+        <CompactStack>
           {allServers.map((server) => (
             <ListRow
               key={server.id}
@@ -120,7 +113,7 @@ export default function SettingsPage() {
               onPress={() => router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })}
             />
           ))}
-        </ServerList>
+        </CompactStack>
         <SectionActions>
           <Button variant="secondary" onPress={() => router.push('/connections')}>
             {t('settings.servers.manage')}

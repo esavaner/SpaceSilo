@@ -230,21 +230,11 @@ export class DeviceMediaUploadSessionResponse {
   expiresAt!: Date;
 }
 
-export class DeviceMediaUploadStartResponse {
+class DeviceMediaUploadResult {
+  // A committed response with null reused content or has no automatic run.
   @IsOptional()
   @Matches(/^[a-f0-9]{64}$/)
   creationKey?: string | null;
-
-  @IsIn(['upload', 'blocked', 'committed', 'skipped'])
-  outcome!: 'upload' | 'blocked' | 'committed' | 'skipped';
-
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => DeviceMediaUploadSessionResponse)
-  session?: DeviceMediaUploadSessionResponse;
-
-  @OptionalString()
-  errorKey?: string;
 
   @OptionalString()
   mediaId?: string;
@@ -255,6 +245,19 @@ export class DeviceMediaUploadStartResponse {
   @IsOptional()
   @IsIn(deviceMediaPlacementStatuses)
   placement?: DeviceMediaPlacementStatus;
+}
+
+export class DeviceMediaUploadStartResponse extends DeviceMediaUploadResult {
+  @IsIn(['upload', 'blocked', 'committed', 'skipped'])
+  outcome!: 'upload' | 'blocked' | 'committed' | 'skipped';
+
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DeviceMediaUploadSessionResponse)
+  session?: DeviceMediaUploadSessionResponse;
+
+  @OptionalString()
+  errorKey?: string;
 }
 
 export class DeviceMediaUploadChunkResponse {
@@ -270,12 +273,7 @@ export class DeviceMediaUploadChunkResponse {
   chunkSize!: number;
 }
 
-export class DeviceMediaUploadFinalizeResponse {
-  // A committed response with null reused content or has no automatic run.
-  @IsOptional()
-  @Matches(/^[a-f0-9]{64}$/)
-  creationKey?: string | null;
-
+export class DeviceMediaUploadFinalizeResponse extends DeviceMediaUploadResult {
   @IsIn(['committed', 'collision', 'skipped'])
   outcome!: 'committed' | 'collision' | 'skipped';
 
@@ -283,14 +281,4 @@ export class DeviceMediaUploadFinalizeResponse {
   @ValidateNested()
   @Type(() => DeviceMediaUploadCollisionResponse)
   collision?: DeviceMediaUploadCollisionResponse;
-
-  @OptionalString()
-  mediaId?: string;
-
-  @OptionalString()
-  receiptId?: string;
-
-  @IsOptional()
-  @IsIn(deviceMediaPlacementStatuses)
-  placement?: DeviceMediaPlacementStatus;
 }

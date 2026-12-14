@@ -1,3 +1,5 @@
+import { ActionRow, TitleDetails, WrappingGrid } from '@/components/layout';
+import { FormInput } from '@/components/FormInput';
 import { BaseLayout } from '@/components/base-layout';
 import { ServerLogo } from '@/components/general/server-logo';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
@@ -11,9 +13,9 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
-import { Controller, useForm } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
-import { Badge, Button, Input, Text, outlineOffset, theme, useModal } from '@repo/shared/native';
+import { Badge, Button, Text, outlineOffset, theme, useModal } from '@repo/shared/native';
 import { Platform } from 'react-native';
 import * as yup from 'yup';
 
@@ -83,11 +85,6 @@ const ProviderIcon = styled.View`
   margin-top: ${theme.spacing[100]};
 `;
 
-const ProviderDetails = styled.View`
-  flex: 1;
-  gap: ${theme.spacing[50]};
-`;
-
 const ProviderConfig = styled.View`
   gap: ${theme.spacing[300]};
   margin-top: ${theme.spacing[400]};
@@ -103,12 +100,6 @@ const FormActions = styled.View`
 
 const ExistingHeading = styled(Text.H2)`
   margin-bottom: ${theme.spacing[300]};
-`;
-
-const ExistingGrid = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[300]};
 `;
 
 const ServerCard = styled.View`
@@ -132,12 +123,6 @@ const ServerTitle = styled(Text.L)`
   flex: 1;
 `;
 
-const ServerActions = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[200]};
-`;
-
 export default function ConnectionsPage() {
   const { t } = useTranslation();
   const { openModal } = useModal();
@@ -150,12 +135,7 @@ export default function ConnectionsPage() {
   const isTv = Platform.isTV;
   const providerEntries: Provider[] = isTv ? ['coreNas'] : ['coreNas', 'googleDrive', 'dropbox'];
 
-  const {
-    control,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<CoreNasForm>({
+  const { control, handleSubmit, reset } = useForm<CoreNasForm>({
     resolver: yupResolver(
       yup.object({
         serverUrl: validators.serverUrl,
@@ -222,25 +202,17 @@ export default function ConnectionsPage() {
   const providerConfig = selectedProvider ? (
     selectedProvider === 'coreNas' ? (
       <ProviderConfig>
-        <Controller
+        <FormInput
           control={control}
           name="serverUrl"
-          render={({ field }) => (
-            <Input
-              label={t('inputs.serverUrl')}
-              placeholder={t('placeholders.serverUrl')}
-              autoFocus={isTv}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              value={field.value}
-              onBlur={field.onBlur}
-              onChangeText={field.onChange}
-              error={errors.serverUrl?.message}
-            />
-          )}
+          label={t('inputs.serverUrl')}
+          placeholder={t('placeholders.serverUrl')}
+          autoFocus={isTv}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType="url"
         />
-        <EmailPasswordFields control={control} errors={errors} />
+        <EmailPasswordFields control={control} />
         <FormActions>
           <Button variant="secondary" onPress={() => setSelectedProvider(null)}>
             {t('connections.actions.chooseOther')}
@@ -294,10 +266,10 @@ export default function ConnectionsPage() {
                 hasTVPreferredFocus={isTv && provider === 'coreNas'}
               >
                 <ProviderIcon>{providerMeta[provider].icon}</ProviderIcon>
-                <ProviderDetails>
+                <TitleDetails>
                   <Text.H3>{t(providerMeta[provider].titleKey)}</Text.H3>
                   <Text.S color={theme.colors.text.secondary}>{t(providerMeta[provider].descriptionKey)}</Text.S>
-                </ProviderDetails>
+                </TitleDetails>
               </ProviderCard>
             ))}
           </ProvidersGrid>
@@ -306,7 +278,7 @@ export default function ConnectionsPage() {
         )}
       </AddPanel>
       <ExistingHeading>{t('connections.existing')}</ExistingHeading>
-      <ExistingGrid>
+      <WrappingGrid>
         {allServers.map((server) => {
           const connectionStatus = getConnectionStatus(server.client.status, server.client.serverDisabled);
           const signedOut = connectionStatus === ConnectionStatus.SIGNED_OUT;
@@ -327,7 +299,7 @@ export default function ConnectionsPage() {
                 </Badge>
               </ServerHeading>
               <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
-              <ServerActions>
+              <ActionRow>
                 {!isTv || connectionStatus !== ConnectionStatus.ONLINE ? (
                   <Button
                     variant={signedOut ? undefined : 'secondary'}
@@ -345,11 +317,11 @@ export default function ConnectionsPage() {
                 >
                   {t('remove')}
                 </Button>
-              </ServerActions>
+              </ActionRow>
             </ServerCard>
           );
         })}
-      </ExistingGrid>
+      </WrappingGrid>
     </BaseLayout>
   );
 }

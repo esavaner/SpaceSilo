@@ -1,6 +1,9 @@
+import { SearchField } from '../layout';
 import { Breadcrumb, type BreadcrumbItem } from '@/components/breadcrumb';
 import {
   PageOptionsDropdown,
+  OptionSection,
+  type LabelledOption,
   type PageOptionsGroupFilter,
   PageOptionsLabel,
   PageOptionsSection,
@@ -15,20 +18,10 @@ import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 
-const SearchField = styled.View`
-  flex: 1;
-  min-width: 200px;
-`;
-
 const BreadcrumbField = styled.View`
   width: 100%;
   margin-top: ${theme.spacing[100]};
 `;
-
-type LabelledOption<T extends string> = {
-  label: string;
-  value: T;
-};
 
 type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, PendingAction extends string> = {
   refreshButton: ReactNode;
@@ -74,39 +67,6 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   onRestoreAll: () => void;
   onDeleteAll: () => void;
 };
-
-function OptionSection<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-  close,
-}: {
-  label: string;
-  options: LabelledOption<T>[];
-  value: T;
-  onChange: (value: T) => void;
-  close: () => void;
-}) {
-  return (
-    <PageOptionsSection>
-      <PageOptionsLabel>{label}</PageOptionsLabel>
-      {options.map((option) => (
-        <DropdownOption
-          key={option.value}
-          selected={option.value === value}
-          onPress={() => {
-            onChange(option.value);
-            close();
-          }}
-        >
-          <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
-          {option.value === value ? <Icon.Check size={18} aria-hidden /> : null}
-        </DropdownOption>
-      ))}
-    </PageOptionsSection>
-  );
-}
 
 function ActionOption({
   label,

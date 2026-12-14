@@ -1,3 +1,4 @@
+import { Row } from '../layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -30,12 +31,6 @@ const MemberName = styled(Text.M)`
   flex: 1;
 `;
 
-const MemberActions = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
 const AccessField = styled.View`
   width: 130px;
 `;
@@ -56,9 +51,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
 
   const handleSelect = (user: UserSearchResponse) => {
     setSelectedMembers((current) =>
-      current.some((member) => member.id === user.id)
-        ? current
-        : [...current, { ...user, access: 'edit' }]
+      current.some((member) => member.id === user.id) ? current : [...current, { ...user, access: 'edit' }]
     );
   };
 
@@ -101,7 +94,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
           title={<MemberName>{member.name ?? member.email}</MemberName>}
           description={member.name ? member.email : undefined}
           trailing={
-            <MemberActions>
+            <Row>
               <AccessField>
                 <Select
                   label={t('groups.membersModal.access')}
@@ -129,7 +122,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
               >
                 <Icon.X size={18} color={isPending ? colors.text.disabled : colors.primary.default} aria-hidden />
               </Button>
-            </MemberActions>
+            </Row>
           }
         />
       ))}

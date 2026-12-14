@@ -1,3 +1,4 @@
+import { WrappingRow, CompactStack, TitleDetails } from '../layout';
 import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
 import { GalleryBrowserHeader } from '@/components/gallery/GalleryBrowserHeader';
@@ -31,7 +32,7 @@ import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { GALLERY_PAGE_SIZE, useGalleryFeed } from '@/hooks/useGalleryFeed';
-import { getListState } from '@/utils/list-state';
+import { getListState, mergeServerErrors } from '@/utils/list-state';
 import { useDeviceMediaGallery, useGalleryPairReservations } from '@/hooks/useDeviceMediaGallery';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
@@ -112,15 +113,6 @@ const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   }
 `;
 
-const AlbumSearchDetails = styled.View`
-  flex: 1;
-  gap: ${theme.spacing[50]};
-`;
-
-const TrashAlbumList = styled.View`
-  gap: ${theme.spacing[200]};
-`;
-
 const TrashAlbumCard = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
@@ -144,13 +136,6 @@ const DeviceMediaControls = styled.View`
   border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.weak};
-`;
-
-const DeviceMediaRow = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[200]};
 `;
 
 const DeviceMediaMessage = styled(Text.S)`
@@ -303,14 +288,8 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   const awaitingPermissionSettingsRef = useRef(false);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState(defaultServer?.id ?? filteredServers[0]?.id ?? '');
   const isTv = Platform.isTV;
-  const {
-    groups,
-    groupErrors,
-    isGroupsFetching,
-    includedGroups,
-    isGroupIncluded,
-    handleToggleIncludedGroup: toggleGroup,
-  } = useGroupList({ enabled: isFocused, serverScope: galleryServers });
+  const { groups, groupErrors, isGroupsFetching, includedGroups, isGroupIncluded, handleToggleIncludedGroup } =
+    useGroupList({ enabled: isFocused, serverScope: galleryServers });
 
   const currentAlbum = isTrashMode || albumPath.length === 0 ? null : albumPath[albumPath.length - 1];
   const deviceTargets = [
@@ -511,12 +490,6 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   const visibleServerIds = JSON.stringify(galleryServers.map((server) => [server.id, server.client.account?.id]));
   const columnCount = Math.max(3, Math.floor(width / (width > theme.breakpointNumbers.md ? 250 : 190)));
   const serversById = new Map(servers.map((server) => [server.id, server]));
-  const groupFilterOptions = groups.map((group) => ({
-    key: getGroupKey(group),
-    label: group.name,
-    serverId: group.serverId,
-    serverLabel: serversById.get(group.serverId)?.label ?? t('common.messages.connectedServer'),
-  }));
   const excludedGroupIdsByServer = new Map<string, string[]>();
 
   for (const group of groups) {
@@ -526,8 +499,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   }
 
   const excludedGroupFilterKey = JSON.stringify([...excludedGroupIdsByServer.entries()]);
-  const includedGroupKeys = includedGroups.map(getGroupKey);
-  const includedGroupKeySet = new Set(includedGroupKeys);
+  const includedGroupKeySet = new Set(includedGroups.map(getGroupKey));
   const {
     data: trashedAlbums,
     isFetching: isFetchingTrashedAlbums,
@@ -769,15 +741,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     windowFull,
     showDeviceItems,
   ]);
-  const serverErrors = [
-    ...groupErrors,
-    ...feedErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),
-    ...trashedAlbumErrors.filter(
-      (error) =>
-        !groupErrors.some((groupError) => groupError.serverId === error.serverId) &&
-        !feedErrors.some((feedError) => feedError.serverId === error.serverId)
-    ),
-  ];
+  const serverErrors = mergeServerErrors(groupErrors, feedErrors, trashedAlbumErrors);
   const photos = galleryItems.filter(
     (item): item is GalleryPhotoItem | GalleryDevicePhotoItem =>
       item.type === 'photo' || (item.type === 'device-photo' && Boolean(item.localUri))
@@ -964,11 +928,6 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     setSelectedPhotoIndex(null);
   };
 
-  const handleToggleIncludedGroup = (groupKey: string) => {
-    const group = groups.find((item) => getGroupKey(item) === groupKey);
-    if (group) toggleGroup(group);
-  };
-
   const handleOpenAlbum = useCallback(
     (item: GalleryAlbumItem) => {
       if (!isTrashMode) {
@@ -1104,12 +1063,12 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
           focusable
         >
           <Icon.Folder color={colors.primary.default} size={18} aria-hidden />
-          <AlbumSearchDetails>
+          <TitleDetails>
             <Text numberOfLines={1}>{album.name}</Text>
             <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
               {album.path.map((pathItem) => pathItem.name).join(' / ')}
             </Text.Caption>
-          </AlbumSearchDetails>
+          </TitleDetails>
         </AlbumSearchResult>
       );
     });
@@ -1633,13 +1592,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       groupByOptions={groupByOptions}
       groupBy={effectiveGroupBy}
       onGroupByChange={setGroupBy}
-      groupFilter={{
-        options: groupFilterOptions,
-        includedKeys: includedGroupKeys,
-        includeLabel: t('includedGroups'),
-        emptyLabel: t('noGroupsAvailable'),
-        onToggleIncluded: handleToggleIncludedGroup,
-      }}
+      groupFilter={{ groups, servers, isGroupIncluded, handleToggleIncludedGroup }}
       canUpload={!isTv && servers.length > 0}
       canCreateAlbum={!isTv && canCreateAlbum && (!isSelectionMode || (Boolean(selectedGroup) && canEditSelection))}
       canDeleteAlbum={!isTv && canEditAlbum}
@@ -1706,7 +1659,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                   ? t('deviceMedia.permission.description')
                   : t('deviceMedia.permission.denied')}
               </DeviceMediaMessage>
-              <DeviceMediaRow>
+              <WrappingRow>
                 {!deviceMediaServer ? <DeviceMediaMessage>{t('deviceMedia.noServer')}</DeviceMediaMessage> : null}
                 <Button
                   onPress={
@@ -1725,12 +1678,12 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                     {t('deviceMedia.refresh')}
                   </Button>
                 ) : null}
-              </DeviceMediaRow>
+              </WrappingRow>
             </>
           ) : (
             <>
               {deviceMediaPermissionMode === 'limited' ? (
-                <DeviceMediaRow>
+                <WrappingRow>
                   <DeviceMediaMessage>{t('deviceMedia.permission.limited')}</DeviceMediaMessage>
                   <Button
                     variant="secondary"
@@ -1739,7 +1692,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                   >
                     {t('deviceMedia.permission.manage')}
                   </Button>
-                </DeviceMediaRow>
+                </WrappingRow>
               ) : null}
 
               {/* Let the account label measure its full height as the grid below it grows. */}
@@ -1761,11 +1714,11 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                 />
               ) : null}
 
-              <DeviceMediaRow>
+              <WrappingRow>
                 <Button variant="secondary" onPress={() => void deviceMedia.refresh()} loading={deviceMedia.loading}>
                   {t('deviceMedia.refresh')}
                 </Button>
-              </DeviceMediaRow>
+              </WrappingRow>
 
               {!deviceMedia.items.length && !deviceMedia.loading && !deviceMedia.error ? (
                 <EmptyState description={t('deviceMedia.noAssets')} />
@@ -1813,7 +1766,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       ) : null}
 
       {isTrashMode && visibleTrashedAlbums.length > 0 ? (
-        <TrashAlbumList>
+        <CompactStack>
           <Text.H3>{t('gallery.trashAlbums.title')}</Text.H3>
           {visibleTrashedAlbums.map((album) => {
             const server = serversById.get(album.serverId);
@@ -1847,7 +1800,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
               </TrashAlbumCard>
             );
           })}
-        </TrashAlbumList>
+        </CompactStack>
       ) : null}
 
       <GalleryGrid

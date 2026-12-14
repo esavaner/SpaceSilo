@@ -1,5 +1,5 @@
 import { IsDate, IsEmail, IsEnum, IsHexColor, IsIn, IsOptional, IsString, IsStrongPassword } from 'class-validator';
-import { NonEmptyString, OptionalBoolean, OptionalDate, OptionalString, StringArray } from './validation';
+import { NonEmptyString, OptionalBoolean, OptionalDate, OptionalString, OptionalStrings } from './validation';
 
 import { Prisma, Role } from '../prisma/generated/client';
 
@@ -94,16 +94,7 @@ export class UserSearchResponse {
   name?: string | null;
 }
 
-export class UserResponse {
-  @IsString()
-  id!: string;
-
-  @IsEmail()
-  email!: string;
-
-  @OptionalString()
-  name?: string | null;
-
+export class UserResponse extends UserSearchResponse {
   @OptionalString()
   color?: string | null;
 
@@ -125,19 +116,15 @@ export class UserResponse {
   @IsOptional()
   settings?: Prisma.JsonValue | null;
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   photoIds?: string[];
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   albumIds?: string[];
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   ownerGroupIds?: string[];
 
-  @IsOptional()
-  @StringArray()
+  @OptionalStrings()
   memberGroupIds?: string[];
 }

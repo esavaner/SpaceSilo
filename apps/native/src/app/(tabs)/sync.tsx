@@ -1,3 +1,4 @@
+import { ActionRow, ItemDetails, SecondaryText, Section, SectionHeader, WrappingGrid } from '@/components/layout';
 import { Platform } from 'react-native';
 import { Redirect, useIsFocused } from 'expo-router';
 import {
@@ -61,37 +62,10 @@ const Muted = styled(Text.M)`
   color: ${theme.colors.text.secondary};
 `;
 
-const SmallMuted = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
-
-const StatusGrid = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[300]};
-`;
-
 const StatusCell = styled.View`
   flex: 1;
   min-width: 150px;
   gap: ${theme.spacing[50]};
-`;
-
-const ActionRow = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[200]};
-`;
-
-const Section = styled.View`
-  gap: ${theme.spacing[300]};
-`;
-
-const SectionHeader = styled.View`
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${theme.spacing[300]};
 `;
 
 const MappingCard = styled.View`
@@ -104,23 +78,11 @@ const MappingCard = styled.View`
   background-color: ${theme.colors.surface.weak};
 `;
 
-const MappingDetails = styled.View`
-  flex: 1;
-  min-width: 0;
-  gap: ${theme.spacing[50]};
-`;
-
 const EmptyPanel = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[400]};
   border: ${theme.borderWeight[25]} dashed ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
-`;
-
-const Summary = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[300]};
 `;
 
 const formatTimestamp = (value: number | null, never: string) => (value ? new Date(value).toLocaleString() : never);
@@ -219,9 +181,9 @@ const SyncPage = () => {
               />
             </HeaderRow>
 
-            <StatusGrid>
+            <WrappingGrid>
               <StatusCell>
-                <SmallMuted>{t('deviceMedia.sync.target')}</SmallMuted>
+                <SecondaryText>{t('deviceMedia.sync.target')}</SecondaryText>
                 <Text.M numberOfLines={2}>
                   {server?.label && personalGroup
                     ? t('deviceMedia.sync.targetValue', {
@@ -234,34 +196,34 @@ const SyncPage = () => {
                 </Text.M>
               </StatusCell>
               <StatusCell>
-                <SmallMuted>{t('deviceMedia.sync.nextRun')}</SmallMuted>
+                <SecondaryText>{t('deviceMedia.sync.nextRun')}</SecondaryText>
                 <Text.M>{formatTimestamp(profile.nextRunAt, t('notScheduled'))}</Text.M>
               </StatusCell>
               <StatusCell>
-                <SmallMuted>{t('deviceMedia.sync.lastRun')}</SmallMuted>
+                <SecondaryText>{t('deviceMedia.sync.lastRun')}</SecondaryText>
                 <Text.M>{formatTimestamp(profile.lastRunAt, t('never'))}</Text.M>
               </StatusCell>
               <StatusCell>
-                <SmallMuted>{t('schedule')}</SmallMuted>
+                <SecondaryText>{t('schedule')}</SecondaryText>
                 <Text.M>{t(intervalLabelKeyByMinutes[profile.intervalMinutes] ?? 'schedule')}</Text.M>
               </StatusCell>
               <StatusCell>
-                <SmallMuted>{t('deviceMedia.sync.runState')}</SmallMuted>
+                <SecondaryText>{t('deviceMedia.sync.runState')}</SecondaryText>
                 <Text.M>{t(`deviceMedia.sync.states.${runStatus}`)}</Text.M>
               </StatusCell>
-            </StatusGrid>
+            </WrappingGrid>
 
             {['running', 'retrying'].includes(sync.runtime.status) && sync.runtime.limitedExecution ? (
-              <SmallMuted>{t('deviceMedia.sync.limitedExecution')}</SmallMuted>
+              <SecondaryText>{t('deviceMedia.sync.limitedExecution')}</SecondaryText>
             ) : null}
             {sync.runtime.error ? (
               <Text.S color={colors.error.default}>{syncErrorText(t, sync.runtime.error)}</Text.S>
             ) : null}
             {active || sync.runtime.status === 'canceled' ? (
-              <SmallMuted>
+              <SecondaryText>
                 {formatSyncProgress(t, sync.runtime)}
                 {album && runStatus === 'running' ? ` · ${album}` : ''}
-              </SmallMuted>
+              </SecondaryText>
             ) : null}
 
             <ActionRow>
@@ -284,14 +246,14 @@ const SyncPage = () => {
                 </Button>
               ) : null}
             </ActionRow>
-            {profile.enabled ? <SmallMuted>{t('deviceMedia.sync.disableToEdit')}</SmallMuted> : null}
+            {profile.enabled ? <SecondaryText>{t('deviceMedia.sync.disableToEdit')}</SecondaryText> : null}
           </Hero>
 
           <Section>
             <SectionHeader>
               <TitleBlock>
                 <Text.H2>{t('deviceMedia.sync.mappings')}</Text.H2>
-                <SmallMuted>{t('deviceMedia.sync.mappingHelp')}</SmallMuted>
+                <SecondaryText>{t('deviceMedia.sync.mappingHelp')}</SecondaryText>
               </TitleBlock>
               <Button
                 variant="secondary"
@@ -305,7 +267,7 @@ const SyncPage = () => {
             {profile.mappings.length === 0 ? (
               <EmptyPanel>
                 <Text.M weight={600}>{t('deviceMedia.sync.noMappingsTitle')}</Text.M>
-                <SmallMuted>{t('deviceMedia.sync.noMappingsDescription')}</SmallMuted>
+                <SecondaryText>{t('deviceMedia.sync.noMappingsDescription')}</SecondaryText>
               </EmptyPanel>
             ) : (
               profile.mappings.map((mapping) => {
@@ -314,18 +276,18 @@ const SyncPage = () => {
                 return (
                   <MappingCard key={mapping.id}>
                     {healthIcon(health)}
-                    <MappingDetails>
+                    <ItemDetails>
                       <Text.M weight={600} numberOfLines={1}>
                         {mapping.sourceAlbumTitle}
                       </Text.M>
-                      <SmallMuted numberOfLines={2}>
+                      <SecondaryText numberOfLines={2}>
                         {t('deviceMedia.sync.mapping.destinationLine', { album: mapping.targetAlbumName })}
-                      </SmallMuted>
-                      <SmallMuted>{t(`deviceMedia.sync.health.${health}`)}</SmallMuted>
+                      </SecondaryText>
+                      <SecondaryText>{t(`deviceMedia.sync.health.${health}`)}</SecondaryText>
                       {mapping.lastError ? (
                         <Text.S color={colors.error.default}>{syncErrorText(t, mapping.lastError)}</Text.S>
                       ) : null}
-                    </MappingDetails>
+                    </ItemDetails>
                     <Button
                       variant="tertiary"
                       disabled={!canRemoveDeviceMediaSyncMapping(profile.enabled, mapping.status)}
@@ -345,7 +307,7 @@ const SyncPage = () => {
           {!active && profile.lastResult && sync.runtime.status !== 'canceled' ? (
             <Section>
               <Text.H2>{t('deviceMedia.sync.lastResult')}</Text.H2>
-              <Summary>
+              <WrappingGrid>
                 {(
                   [
                     ['uploaded', profile.lastResult.uploaded],
@@ -362,20 +324,20 @@ const SyncPage = () => {
                   ] as const
                 ).map(([key, value]) => (
                   <StatusCell key={key}>
-                    <SmallMuted>{t(`deviceMedia.sync.results.${key}`)}</SmallMuted>
+                    <SecondaryText>{t(`deviceMedia.sync.results.${key}`)}</SecondaryText>
                     <Text.M>{value}</Text.M>
                   </StatusCell>
                 ))}
-              </Summary>
+              </WrappingGrid>
               {canEnable && sync.baseline ? (
-                <SmallMuted>
+                <SecondaryText>
                   {t('deviceMedia.sync.baseline', {
                     ...sync.baseline,
                     firstDigestMs: sync.baseline.firstDigestMs ?? '—',
                     firstProgressMs: sync.baseline.firstProgressMs ?? '—',
                   })}
                   {sync.baseline.windows.map((window) => '\n' + t('deviceMedia.sync.baselineWindow', window))}
-                </SmallMuted>
+                </SecondaryText>
               ) : null}
             </Section>
           ) : null}

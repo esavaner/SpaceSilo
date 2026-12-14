@@ -1,9 +1,10 @@
+import { FormInput } from '@/components/FormInput';
 import { yupResolver } from '@hookform/resolvers/yup';
-import { Button, Input, LoadingState, Text, theme } from '@repo/shared/native';
+import { Button, LoadingState, Text, theme } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import * as yup from 'yup';
@@ -50,12 +51,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
         (value) => Number(value) <= MAX_MEBIBYTES
       ),
   });
-  const {
-    control,
-    handleSubmit,
-    reset,
-    formState: { errors },
-  } = useForm<SettingsForm>({
+  const { control, handleSubmit, reset } = useForm<SettingsForm>({
     resolver: yupResolver(schema),
     defaultValues: { serverName: '', maxUploadSizeMb: '' },
   });
@@ -82,6 +78,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
     onError: (error) => toast.error(tApiErr(t, error, 'connections.details.serverSettings.saveFailed')),
   });
 
+  const submit = handleSubmit((values) => mutate(values));
   return (
     <Panel>
       <Text.H3>{t('serverSettings')}</Text.H3>
@@ -92,41 +89,25 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
         <Text.S color={theme.colors.error.default}>{t('connections.details.serverSettings.loadFailed')}</Text.S>
       ) : (
         <>
-          <Controller
+          <FormInput
             control={control}
             name="serverName"
-            render={({ field }) => (
-              <Input
-                label={t('inputs.serverName')}
-                placeholder={t('placeholders.serverName')}
-                value={field.value}
-                onChangeText={field.onChange}
-                onBlur={field.onBlur}
-                disabled={isSaving}
-                error={errors.serverName?.message}
-                onSubmitEditing={handleSubmit((values) => mutate(values))}
-              />
-            )}
+            label={t('inputs.serverName')}
+            placeholder={t('placeholders.serverName')}
+            disabled={isSaving}
+            onSubmitEditing={submit}
           />
-          <Controller
+          <FormInput
             control={control}
             name="maxUploadSizeMb"
-            render={({ field }) => (
-              <Input
-                label={t('connections.details.serverSettings.maxUploadSize')}
-                info={t('connections.details.serverSettings.maxUploadSizeInfo')}
-                value={field.value}
-                onChangeText={field.onChange}
-                onBlur={field.onBlur}
-                keyboardType="number-pad"
-                disabled={isSaving}
-                error={errors.maxUploadSizeMb?.message}
-                onSubmitEditing={handleSubmit((values) => mutate(values))}
-              />
-            )}
+            label={t('connections.details.serverSettings.maxUploadSize')}
+            info={t('connections.details.serverSettings.maxUploadSizeInfo')}
+            keyboardType="number-pad"
+            disabled={isSaving}
+            onSubmitEditing={submit}
           />
           <Actions>
-            <Button onPress={handleSubmit((values) => mutate(values))} loading={isSaving}>
+            <Button onPress={submit} loading={isSaving}>
               {t('save')}
             </Button>
           </Actions>

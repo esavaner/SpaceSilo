@@ -1,3 +1,4 @@
+import { CompactStack, ItemDetails, SecondaryText } from '../layout';
 import {
   Button,
   Dropzone,
@@ -40,19 +41,11 @@ type SelectedFile = {
   previewObjectUrl: boolean;
 };
 
-const Description = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
-
 const Destination = styled.View`
   gap: ${theme.spacing[100]};
   padding: ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.medium};
-`;
-
-const SelectionList = styled.View`
-  gap: ${theme.spacing[200]};
 `;
 
 const SelectionItem = styled.View`
@@ -73,12 +66,6 @@ const Preview = styled.View`
   overflow: hidden;
   border-radius: ${theme.radius[150]};
   background-color: ${theme.colors.surface.medium};
-`;
-
-const SelectionDetails = styled.View`
-  flex: 1;
-  min-width: 0;
-  gap: ${theme.spacing[50]};
 `;
 
 const getImagePreview = (source: FileUploadSource) => {
@@ -192,7 +179,7 @@ export const UploadPickerModal = ({
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t(`${translationPrefix}.title`)}>
       <ModalTitle>{t(`${translationPrefix}.title`)}</ModalTitle>
-      <Description>{t(`${translationPrefix}.description`)}</Description>
+      <SecondaryText>{t(`${translationPrefix}.description`)}</SecondaryText>
       <UploadDestinationFields
         destination={destination}
         groupRequired={t('noWritableGroups')}
@@ -232,11 +219,11 @@ export const UploadPickerModal = ({
                 : `${translationPrefix}.chooseFiles`
           )}
         </Text.L>
-        <Description center>{t(`${translationPrefix}.multipleHint`)}</Description>
+        <SecondaryText center>{t(`${translationPrefix}.multipleHint`)}</SecondaryText>
       </Dropzone>
 
       {files.length > 0 ? (
-        <SelectionList accessibilityLabel={t(`${translationPrefix}.selectedFiles`)}>
+        <CompactStack accessibilityLabel={t(`${translationPrefix}.selectedFiles`)}>
           {files.map((file) => (
             <SelectionItem key={file.id}>
               {gallery ? (
@@ -255,12 +242,12 @@ export const UploadPickerModal = ({
               ) : (
                 <Icon.FileText size={18} aria-hidden />
               )}
-              <SelectionDetails>
+              <ItemDetails>
                 <Text.M numberOfLines={1}>{file.name}</Text.M>
                 {typeof file.size === 'number' ? (
                   <Text.Caption color={colors.text.secondary}>{fileSize(file.size)}</Text.Caption>
                 ) : null}
-              </SelectionDetails>
+              </ItemDetails>
               <Button
                 variant="tertiary"
                 size="small"
@@ -271,7 +258,7 @@ export const UploadPickerModal = ({
               </Button>
             </SelectionItem>
           ))}
-        </SelectionList>
+        </CompactStack>
       ) : null}
 
       {Platform.OS === 'web' ? (

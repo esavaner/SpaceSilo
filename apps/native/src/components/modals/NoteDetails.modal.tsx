@@ -1,3 +1,4 @@
+import { ActionRow } from '../layout';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useNoteActions } from '@/hooks/useNoteActions';
@@ -30,12 +31,6 @@ type NoteDetailsModalProps = {
   canEdit?: boolean;
   canDelete?: boolean;
 };
-
-const Metadata = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[200]};
-`;
 
 const NoteContent = styled.ScrollView`
   max-height: 320px;
@@ -110,7 +105,7 @@ export const NoteDetailsModal = ({
       <Text.S color={colors.text.secondary}>
         {t('notes.details.sharedVia', { group: groupName, server: serverLabel })}
       </Text.S>
-      <Metadata>
+      <ActionRow>
         <Badge>{t('notes.details.updated', { value: formatDate(currentNote.updatedAt, i18n.language) })}</Badge>
         <Badge>{t('notes.details.created', { value: formatDate(currentNote.createdAt, i18n.language) })}</Badge>
         {currentNote.pinned ? <Badge>{t('notes.badges.pinned')}</Badge> : null}
@@ -119,7 +114,7 @@ export const NoteDetailsModal = ({
             <ColorSwatch aria-hidden style={{ backgroundColor: currentNote.color }} />
           </Badge>
         ) : null}
-      </Metadata>
+      </ActionRow>
       <NoteContent style={currentNote.color ? { borderColor: currentNote.color } : undefined}>
         <MarkdownContent
           markdown={currentNote.content}

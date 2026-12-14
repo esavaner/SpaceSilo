@@ -1,11 +1,7 @@
-import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
+import { SecondaryText } from '../layout';
+import { Button, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
-
-const Description = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
 
 type ConfirmModalProps = {
   title: string;
@@ -55,7 +51,7 @@ export const ConfirmModal = ({
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={busy}>
       <ModalTitle>{title}</ModalTitle>
-      {message ? <Description>{message}</Description> : null}
+      {message ? <SecondaryText>{message}</SecondaryText> : null}
       {children}
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={busy}>

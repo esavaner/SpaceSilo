@@ -1,3 +1,5 @@
+import { CompactStack, Panel } from './layout';
+import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import {
@@ -9,22 +11,14 @@ import {
   PasswordInput,
   SetPasswordInput,
   Text,
-  defaultPasswordRequirements,
   theme,
   useThemeColors,
 } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-
-const Panel = styled.View`
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[200]};
-`;
 
 const ProfilePreview = styled.View`
   flex-direction: row;
@@ -33,11 +27,7 @@ const ProfilePreview = styled.View`
   gap: ${theme.spacing[300]};
 `;
 
-const Section = styled.View`
-  gap: ${theme.spacing[200]};
-`;
-
-const PasswordSection = styled(Section)`
+const PasswordSection = styled(CompactStack)`
   margin-top: ${theme.spacing[200]};
   padding-top: ${theme.spacing[300]};
   border-top-width: ${theme.borderWeight[25]};
@@ -98,15 +88,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
       toast.error(tApiErr(t, mutationError, 'connections.details.profile.password.changeFailed')),
   });
 
-  const passwordRequirements = useMemo(
-    () =>
-      defaultPasswordRequirements.map((requirement) => {
-        const label = t(`connections.details.profile.password.requirements.${requirement.id}`);
-        return { ...requirement, label, errorMessage: label };
-      }),
-    [t]
-  );
-  const passwordError = passwordRequirements.find((requirement) => !requirement.validate(newPassword))?.errorMessage;
+  const { passwordError, passwordProps } = usePasswordRequirements(newPassword);
   const trimmedName = name.trim();
 
   return (
@@ -119,7 +101,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
         <Text.S>{tApiErr(t, error, 'connections.details.profile.loadFailed')}</Text.S>
       ) : profile ? (
         <>
-          <Section>
+          <CompactStack>
             <Input label={t('inputs.email')} value={profile.email} editable={false} />
             <Input
               label={t('name')}
@@ -150,7 +132,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
                 {t('save')}
               </Button>
             </Actions>
-          </Section>
+          </CompactStack>
 
           <PasswordSection>
             <Text.H3>{t('changePassword')}</Text.H3>
@@ -167,14 +149,8 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
               label={t('connections.details.profile.password.new')}
               value={newPassword}
               onChangeText={setNewPassword}
-              requirements={passwordRequirements}
-              requirementsLabel={t('connections.details.profile.password.requirementsLabel')}
-              requirementStatusLabel={(requirement, met) =>
-                t(`connections.details.profile.password.${met ? 'requirementMet' : 'requirementUnmet'}`, { requirement })
-              }
+              {...passwordProps}
               error={newPassword ? passwordError : undefined}
-              showPasswordLabel={t('connections.details.profile.password.show')}
-              hidePasswordLabel={t('connections.details.profile.password.hide')}
             />
             <Actions>
               <Button

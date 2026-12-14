@@ -1,3 +1,12 @@
+import {
+  WrappingRow,
+  CompactStack,
+  SecondaryText,
+  Section,
+  SectionHeader,
+  TitleDetails,
+  WrappingGrid,
+} from '@/components/layout';
 import { useIsFocused } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
@@ -25,35 +34,14 @@ import { useTranslation } from 'react-i18next';
 const MutedText = styled(Text.M)`
   color: ${theme.colors.text.secondary};
 `;
-const SmallText = styled(Text.S)`
-  color: ${theme.colors.text.secondary};
-`;
 const CaptionText = styled(Text.Caption)`
   color: ${theme.colors.text.secondary};
-`;
-const FormHeader = styled.View`
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: ${theme.spacing[300]};
-`;
-const FormHeaderText = styled.View`
-  flex: 1;
-  gap: ${theme.spacing[50]};
-`;
-const FormSection = styled.View`
-  gap: ${theme.spacing[300]};
 `;
 const ServerSummary = styled.View`
   padding: ${theme.spacing[300]};
   border: 1px solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.weak};
-`;
-const MediaOptions = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[300]};
 `;
 const MediaOption = styled.Pressable<{ $selected: boolean }>`
   flex: 1;
@@ -76,9 +64,6 @@ const FormActions = styled.View`
   justify-content: flex-end;
   gap: ${theme.spacing[300]};
 `;
-const ListSection = styled.View`
-  gap: ${theme.spacing[300]};
-`;
 const BackupList = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
@@ -99,15 +84,6 @@ const CardHeader = styled.View`
 `;
 const CardMain = styled.View`
   flex: 1;
-  gap: ${theme.spacing[200]};
-`;
-const BadgeRow = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-const CardActions = styled.View`
   gap: ${theme.spacing[200]};
 `;
 const ActionButton = styled(Button)`
@@ -159,9 +135,8 @@ const TriggerRow = styled.View`
 `;
 
 type BackupListItem = BackupResponse & {
-  ownerServerId: string;
+  serverId: string;
   ownerServerLabel: string;
-  ownerServerBaseUrl: string;
 };
 
 const DEFAULT_SCHEDULE = '0 2 * * *';
@@ -176,22 +151,12 @@ const getServerKey = (server: ServerConnectionWithClient) => {
   }
 };
 
-const formatDateTime = (value: string | Date | null | undefined, language: string, fallback: string) => {
-  if (!value) {
-    return fallback;
-  }
-
-  return new Date(value).toLocaleString(language);
-};
+const formatDateTime = (value: string | Date | null | undefined, language: string, fallback: string) =>
+  value ? new Date(value).toLocaleString(language) : fallback;
 
 const compareBackups = (left: BackupListItem, right: BackupListItem) => {
-  const updatedDifference = +new Date(right.updatedAt) - +new Date(left.updatedAt);
-
-  if (updatedDifference !== 0) {
-    return updatedDifference;
-  }
-
-  return right.id.localeCompare(left.id);
+  const updated = +new Date(right.updatedAt) - +new Date(left.updatedAt);
+  return updated === 0 ? right.id.localeCompare(left.id) : updated;
 };
 
 export default function BackupsPage() {
@@ -221,15 +186,7 @@ export default function BackupsPage() {
     enabled: useIsFocused(),
     servers: adminServers,
     queryFn: async (server) =>
-      (await server.client.backups.findAll()).map(
-        (backup) =>
-          ({
-            ...backup,
-            ownerServerId: server.id,
-            ownerServerLabel: server.label,
-            ownerServerBaseUrl: server.baseUrl,
-          }) satisfies BackupListItem
-      ),
+      (await server.client.backups.findAll()).map((backup) => ({ ...backup, ownerServerLabel: server.label })),
   });
   const backups = [...backupItems].sort(compareBackups);
 
@@ -296,8 +253,7 @@ export default function BackupsPage() {
     const incoming = incomingByPairId.get(backup.pairId);
     return {
       sourceServer:
-        adminServers.find((server) => server.id === backup.ownerServerId) ??
-        findServerByBaseUrl(backup.sourceServerBaseUrl),
+        adminServers.find((server) => server.id === backup.serverId) ?? findServerByBaseUrl(backup.sourceServerBaseUrl),
       destinationServer: findServerByBaseUrl(backup.destinationServerBaseUrl),
       sourceConfigId: backup.id,
       destinationConfigId: incoming?.id ?? backup.remoteConfigId ?? null,
@@ -308,7 +264,7 @@ export default function BackupsPage() {
   const buildPayload = (
     sourceServer: ServerConnectionWithClient,
     destinationServer: ServerConnectionWithClient,
-    overrides: Partial<CreateBackupRequest & UpdateBackupRequest> = {}
+    overrides: UpdateBackupRequest = {}
   ) => ({
     schedule: schedule.trim(),
     copyPhotos,
@@ -323,8 +279,19 @@ export default function BackupsPage() {
     ...overrides,
   });
 
-  const refreshBackups = async () => {
-    await queryClient.invalidateQueries({ queryKey: ['backups'] });
+  const refreshBackups = () => queryClient.invalidateQueries({ queryKey: ['backups'] });
+
+  const updatePair = async (backup: BackupListItem, overrides: UpdateBackupRequest, errorKey: string) => {
+    const { sourceServer, destinationServer, sourceConfigId, destinationConfigId } = resolveOutgoingTargets(backup);
+    if (!sourceServer || !destinationServer || !sourceConfigId || !destinationConfigId) {
+      throw new Error(t(errorKey));
+    }
+
+    const payload = buildPayload(sourceServer, destinationServer, overrides);
+    await Promise.all([
+      sourceServer.client.backups.update(sourceConfigId, payload),
+      destinationServer.client.backups.update(destinationConfigId, payload),
+    ]);
   };
 
   const startEditing = (backup: BackupListItem) => {
@@ -367,22 +334,11 @@ export default function BackupsPage() {
       }
 
       if (currentEditingBackup) {
-        const { sourceServer, destinationServer, sourceConfigId, destinationConfigId } =
-          resolveOutgoingTargets(currentEditingBackup);
-
-        if (!sourceServer || !destinationServer || !sourceConfigId || !destinationConfigId) {
-          throw new Error(t('errors.backupsConnectedForEdit'));
-        }
-
-        const payload = buildPayload(sourceServer, destinationServer, {
-          active: currentEditingBackup.active,
-        });
-
-        await Promise.all([
-          sourceServer.client.backups.update(sourceConfigId, payload),
-          destinationServer.client.backups.update(destinationConfigId, payload),
-        ]);
-
+        await updatePair(
+          currentEditingBackup,
+          { active: currentEditingBackup.active },
+          'errors.backupsConnectedForEdit'
+        );
         toast.success(t('backups.toasts.updateSuccess'));
       } else {
         if (!selectedSourceServer || !selectedDestinationServer) {
@@ -393,12 +349,10 @@ export default function BackupsPage() {
           throw new Error(t('serversMustDiffer'));
         }
 
-        const pairId = createId();
-        const pairSecret = createId();
         const basePayload = {
           ...buildPayload(selectedSourceServer, selectedDestinationServer),
-          pairId,
-          pairSecret,
+          pairId: createId(),
+          pairSecret: createId(),
         } satisfies CreateBackupRequest;
 
         const incoming = await selectedDestinationServer.client.backups.createIncoming(basePayload);
@@ -423,28 +377,18 @@ export default function BackupsPage() {
 
   const toggleBackup = (backup: BackupListItem) =>
     runAction(`toggle:${backup.id}`, 'errors.backupsToggle', async () => {
-      const { sourceServer, destinationServer, sourceConfigId, destinationConfigId } = resolveOutgoingTargets(backup);
-
-      if (!sourceServer || !destinationServer || !sourceConfigId || !destinationConfigId) {
-        throw new Error(t('errors.backupsConnectedForToggle'));
-      }
-
       const nextActive = !backup.active;
-      const payload = {
-        ...buildPayload(sourceServer, destinationServer, {
+      await updatePair(
+        backup,
+        {
           schedule: backup.schedule,
           copyPhotos: backup.copyPhotos,
           copyFiles: backup.copyFiles,
           copyNotes: backup.copyNotes,
-        }),
-        active: nextActive,
-      } satisfies UpdateBackupRequest;
-
-      await Promise.all([
-        sourceServer.client.backups.update(sourceConfigId, payload),
-        destinationServer.client.backups.update(destinationConfigId, payload),
-      ]);
-
+          active: nextActive,
+        },
+        'errors.backupsConnectedForToggle'
+      );
       toast.success(nextActive ? t('backups.toasts.enableSuccess') : t('backups.toasts.disableSuccess'));
       await refreshBackups();
     });
@@ -469,10 +413,7 @@ export default function BackupsPage() {
       const results = await Promise.allSettled(actions);
       const rejected = results.filter((result) => result.status === 'rejected');
 
-      if (rejected.length === results.length) {
-        const [first] = rejected;
-        throw first.status === 'rejected' ? first.reason : new Error(t('errors.backupsDelete'));
-      }
+      if (rejected.length === results.length) throw rejected[0].reason;
 
       if (editingBackupId === backup.id) {
         resetForm();
@@ -500,39 +441,34 @@ export default function BackupsPage() {
 
   const mediaOptions = [
     {
-      key: 'photos',
+      key: 'copyPhotos',
       selected: copyPhotos,
       toggle: () => setCopyPhotos((value) => !value),
       title: t('backups.media.photos.title'),
       description: t('backups.media.photos.description'),
     },
     {
-      key: 'files',
+      key: 'copyFiles',
       selected: copyFiles,
       toggle: () => setCopyFiles((value) => !value),
       title: t('filesLabel'),
       description: t('backups.media.files.description'),
     },
     {
-      key: 'notes',
+      key: 'copyNotes',
       selected: copyNotes,
       toggle: () => setCopyNotes((value) => !value),
       title: t('notesLabel'),
       description: t('backups.media.notes.description'),
     },
-  ];
+  ] as const;
 
   const sourceOptions = adminServers.map((server) => ({
     value: server.id,
     label: `${server.label} (${server.baseUrl})`,
   }));
 
-  const destinationOptions = adminServers
-    .filter((server) => server.id !== selectedSourceId)
-    .map((server) => ({
-      value: server.id,
-      label: `${server.label} (${server.baseUrl})`,
-    }));
+  const destinationOptions = sourceOptions.filter((option) => option.value !== selectedSourceId);
 
   const formHeading = currentEditingBackup ? t('backups.form.editTitle') : t('backups.form.createTitle');
   const formDescription = currentEditingBackup
@@ -559,11 +495,11 @@ export default function BackupsPage() {
         />
       ) : (
         <>
-          <FormHeader>
-            <FormHeaderText>
+          <SectionHeader>
+            <TitleDetails>
               <Text.H3>{formHeading}</Text.H3>
-              <SmallText>{formDescription}</SmallText>
-            </FormHeaderText>
+              <SecondaryText>{formDescription}</SecondaryText>
+            </TitleDetails>
 
             {currentEditingBackup ? (
               <Button variant="tertiary" onPress={resetForm} disabled={busyAction !== null}>
@@ -571,75 +507,59 @@ export default function BackupsPage() {
                 {t('cancel')}
               </Button>
             ) : null}
-          </FormHeader>
+          </SectionHeader>
 
-          <FormSection>
-            <SmallText>{t('backups.form.sourceServer')}</SmallText>
-            {currentEditingBackup ? (
-              <ServerSummary>
-                <Text>{selectedSourceServer?.label ?? currentEditingBackup.sourceServerLabel}</Text>
-                <CaptionText>{selectedSourceServer?.baseUrl ?? currentEditingBackup.sourceServerBaseUrl}</CaptionText>
-              </ServerSummary>
-            ) : (
-              <Select
-                label={t('backups.form.sourceServer')}
-                hideLabel
-                placeholder={t('backups.form.sourceServer')}
-                options={sourceOptions}
-                value={selectedSourceId}
-                onValueChange={setSelectedSourceId}
-                disabled={adminServers.length < 2}
-                containerStyle={{ width: '100%' }}
-              />
-            )}
-          </FormSection>
+          {(['source', 'destination'] as const).map((role) => {
+            const source = role === 'source';
+            const server = source ? selectedSourceServer : selectedDestinationServer;
+            const label = t(source ? 'backups.form.sourceServer' : 'backups.form.destinationServer');
+            return (
+              <Section key={role}>
+                <SecondaryText>{label}</SecondaryText>
+                {currentEditingBackup ? (
+                  <ServerSummary>
+                    <Text>{server?.label ?? currentEditingBackup[`${role}ServerLabel`]}</Text>
+                    <CaptionText>{server?.baseUrl ?? currentEditingBackup[`${role}ServerBaseUrl`]}</CaptionText>
+                  </ServerSummary>
+                ) : (
+                  <Select
+                    label={label}
+                    hideLabel
+                    placeholder={label}
+                    options={source ? sourceOptions : destinationOptions}
+                    value={source ? selectedSourceId : selectedDestinationId}
+                    onValueChange={source ? setSelectedSourceId : setSelectedDestinationId}
+                    disabled={adminServers.length < 2}
+                    containerStyle={{ width: '100%' }}
+                  />
+                )}
+              </Section>
+            );
+          })}
 
-          <FormSection>
-            <SmallText>{t('backups.form.destinationServer')}</SmallText>
-            {currentEditingBackup ? (
-              <ServerSummary>
-                <Text>{selectedDestinationServer?.label ?? currentEditingBackup.destinationServerLabel}</Text>
-                <CaptionText>
-                  {selectedDestinationServer?.baseUrl ?? currentEditingBackup.destinationServerBaseUrl}
-                </CaptionText>
-              </ServerSummary>
-            ) : (
-              <Select
-                label={t('backups.form.destinationServer')}
-                hideLabel
-                placeholder={t('backups.form.destinationServer')}
-                options={destinationOptions}
-                value={selectedDestinationId}
-                onValueChange={setSelectedDestinationId}
-                disabled={adminServers.length < 2}
-                containerStyle={{ width: '100%' }}
-              />
-            )}
-          </FormSection>
-
-          <FormSection>
-            <SmallText>{t('backups.media.title')}</SmallText>
-            <MediaOptions>
+          <Section>
+            <SecondaryText>{t('backups.media.title')}</SecondaryText>
+            <WrappingGrid>
               {mediaOptions.map((option) => (
                 <MediaOption key={option.key} onPress={option.toggle} $selected={option.selected}>
                   <OptionTitle>{option.title}</OptionTitle>
                   <CaptionText>{option.description}</CaptionText>
                 </MediaOption>
               ))}
-            </MediaOptions>
-          </FormSection>
+            </WrappingGrid>
+          </Section>
 
-          <FormSection>
-            <SmallText>{t('schedule')}</SmallText>
+          <Section>
+            <SecondaryText>{t('schedule')}</SecondaryText>
             <Input
               hideLabel
               label={t('schedule')}
               value={schedule}
               onChangeText={setSchedule}
-              placeholder="0 2 * * *"
+              placeholder={DEFAULT_SCHEDULE}
               autoCapitalize="none"
             />
-          </FormSection>
+          </Section>
 
           <FormActions>
             {currentEditingBackup ? (
@@ -664,9 +584,9 @@ export default function BackupsPage() {
         </>
       )}
 
-      <ListSection>
+      <Section>
         <Text.H3>{t('backups.list.title')}</Text.H3>
-        <SmallText>{t('backups.list.description')}</SmallText>
+        <SecondaryText>{t('backups.list.description')}</SecondaryText>
 
         {adminServers.length === 0 ? (
           <EmptyState title={t('backups.list.noServersTitle')} description={t('backups.list.noServersDescription')} />
@@ -692,37 +612,29 @@ export default function BackupsPage() {
               const displayedStats = incoming?.stats ?? backup.stats;
               const displayedDestinationPath =
                 incoming?.destinationPath ?? backup.destinationPath ?? t('backups.list.notLinkedYet');
-              const enabledMedia = [
-                { key: 'photos', enabled: backup.copyPhotos, label: t('backups.media.photos.title') },
-                { key: 'files', enabled: backup.copyFiles, label: t('filesLabel') },
-                { key: 'notes', enabled: backup.copyNotes, label: t('notesLabel') },
-              ].filter((item) => item.enabled);
+              const enabledMedia = mediaOptions.filter((option) => backup[option.key]);
 
               return (
-                <BackupCard key={`${backup.ownerServerId}:${backup.id}`} style={{ width: cardWidth }}>
+                <BackupCard key={`${backup.serverId}:${backup.id}`} style={{ width: cardWidth }}>
                   <CardHeader>
                     <CardMain>
-                      <BadgeRow>
+                      <WrappingRow>
                         <SourceTitle>{backup.sourceServerLabel}</SourceTitle>
-                        {backup.active ? (
-                          <Badge>{t('enabled')}</Badge>
-                        ) : (
-                          <Badge>{t('disabled')}</Badge>
-                        )}
+                        <Badge>{t(backup.active ? 'enabled' : 'disabled')}</Badge>
                         {backup.running ? <Badge variant="warning">{t('running')}</Badge> : null}
-                      </BadgeRow>
-                      <SmallText>
+                      </WrappingRow>
+                      <SecondaryText>
                         {t('backups.list.route', {
                           source: backup.sourceServerLabel,
                           destination: backup.destinationServerLabel,
                         })}
-                      </SmallText>
+                      </SecondaryText>
                       <CaptionText>
                         {t('backups.list.storedOn', { server: sourceServer?.label ?? backup.ownerServerLabel })}
                       </CaptionText>
                     </CardMain>
 
-                    <CardActions>
+                    <CompactStack>
                       <ActionButton
                         variant="tertiary"
                         onPress={() => startEditing(backup)}
@@ -744,64 +656,66 @@ export default function BackupsPage() {
                       >
                         <Icon.Trash size={18} />
                       </ActionButton>
-                    </CardActions>
+                    </CompactStack>
                   </CardHeader>
 
                   <MediaTags>
                     {enabledMedia.map((item) => (
-                      <Badge key={item.key}>{item.label}</Badge>
+                      <Badge key={item.key}>{item.title}</Badge>
                     ))}
                   </MediaTags>
 
                   <CardDetails>
-                    <SmallText>{t('backups.list.schedule', { schedule: backup.schedule })}</SmallText>
-                    <SmallText>{t('backups.list.runCount', { runTotal: backup.runCount })}</SmallText>
-                    <SmallText>
+                    <SecondaryText>{t('backups.list.schedule', { schedule: backup.schedule })}</SecondaryText>
+                    <SecondaryText>{t('backups.list.runCount', { runTotal: backup.runCount })}</SecondaryText>
+                    <SecondaryText>
                       {t('backups.list.lastExecution', {
                         value: formatDateTime(backup.lastRunAt, i18n.language, t('never')),
                       })}
-                    </SmallText>
-                    <SmallText>
+                    </SecondaryText>
+                    <SecondaryText>
                       {t('backups.list.nextExecution', {
                         value: formatDateTime(backup.nextRunAt, i18n.language, t('notScheduled')),
                       })}
-                    </SmallText>
-                    <SmallText>{t('backups.list.destinationPath', { path: displayedDestinationPath })}</SmallText>
+                    </SecondaryText>
+                    <SecondaryText>
+                      {t('backups.list.destinationPath', { path: displayedDestinationPath })}
+                    </SecondaryText>
                   </CardDetails>
 
                   <InfoPanel>
                     <OptionTitle>{t('backups.stats.title')}</OptionTitle>
                     <StatsContent>
-                      <SmallText>
+                      <SecondaryText>
                         {t('backups.stats.photos', {
                           fileCount: `${displayedStats?.photos.count ?? 0} ${t('common.nouns.files')}`,
                           size: fileSize(displayedStats?.photos.sizeBytes),
                         })}
-                      </SmallText>
-                      <SmallText>
+                      </SecondaryText>
+                      <SecondaryText>
                         {t('backups.stats.files', {
                           fileCount: `${displayedStats?.files.count ?? 0} ${t('common.nouns.files')}`,
                           size: fileSize(displayedStats?.files.sizeBytes),
                         })}
-                      </SmallText>
-                      <SmallText>
+                      </SecondaryText>
+                      <SecondaryText>
                         {t('backups.stats.notes', {
                           itemCount: `${displayedStats?.notes.count ?? 0} ${t('common.nouns.items')}`,
                           size: fileSize(displayedStats?.notes.sizeBytes),
                         })}
-                      </SmallText>
-                      <SmallText>
+                      </SecondaryText>
+                      <SecondaryText>
                         {t('backups.stats.total', {
                           itemCount: `${displayedStats?.totalCount ?? 0} ${t('common.nouns.items')}`,
                           size: fileSize(displayedStats?.totalSizeBytes),
                         })}
-                      </SmallText>
+                      </SecondaryText>
                     </StatsContent>
                   </InfoPanel>
 
                   {!incoming ? (
                     <InfoPanel>
-                      <SmallText>{t('backups.list.destinationRecordMissing')}</SmallText>
+                      <SecondaryText>{t('backups.list.destinationRecordMissing')}</SecondaryText>
                     </InfoPanel>
                   ) : null}
 
@@ -830,7 +744,7 @@ export default function BackupsPage() {
             })}
           </BackupList>
         )}
-      </ListSection>
+      </Section>
     </BaseLayout>
   );
 }

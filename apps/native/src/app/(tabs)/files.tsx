@@ -1,3 +1,4 @@
+import { SearchField, TitleDetails } from '@/components/layout';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { FileList } from '@/components/FileList';
 import { useFilesContext } from '@/providers/FilesProvider';
@@ -11,19 +12,14 @@ import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
 import { Search } from '@/components/search';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
 import { Button, Checkbox, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
-import { canEditGroup, getGroupKey } from '@/hooks/useGroupList';
+import { canEditGroup } from '@/hooks/useGroupList';
 import { getFileKey } from '@/hooks/useFileList';
 import { ServerBadge } from '@/components/ServerBadge';
 import { useServerContext } from '@/providers/ServerProvider';
 import { FileAddDropdown } from '@/components/dropdowns/FileAdd.dropdown';
-import { PageOptionsDropdown, type PageOptionsGroupOption } from '@/components/dropdowns/PageOptions.dropdown';
-import { FileFilterOptions } from '@/components/dropdowns/FileFilter.dropdown';
+import { OptionSection, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
+import { fileSortFields } from '@repo/shared/common';
 import { ServerErrors } from '@/components/ServerErrors';
-
-const SearchField = styled.View`
-  flex: 1;
-  min-width: 200px;
-`;
 
 const Controls = styled.View`
   flex-direction: row;
@@ -44,11 +40,6 @@ const SearchResult = styled.Pressable`
   &:active {
     background-color: ${theme.colors.surface.medium};
   }
-`;
-
-const SearchResultDetails = styled.View`
-  flex: 1;
-  gap: ${theme.spacing[50]};
 `;
 
 export default function FilesPage() {
@@ -78,19 +69,13 @@ export default function FilesPage() {
     serverErrors,
     setCurrentPath,
   } = useFilesContext();
+  const Direction = comparator.order === 1 ? Icon.ChevronUp : Icon.ChevronDown;
   const canEditSelection =
     selectedItems.length > 0 &&
     selectedItems.every((item) => {
       const group = groups.find((candidate) => candidate.serverId === item.serverId && candidate.id === item.groupId);
       return Boolean(group && canEditGroup(group));
     });
-  const groupFilterOptions: PageOptionsGroupOption[] = groups.map((group) => ({
-    key: getGroupKey(group),
-    label: group.name,
-    serverId: group.serverId,
-    serverLabel: servers.find((server) => server.id === group.serverId)?.label ?? t('common.messages.connectedServer'),
-  }));
-  const includedGroupKeys = groups.filter((group) => isGroupIncluded(group)).map(getGroupKey);
 
   useEffect(() => {
     setCurrentPath(path ?? '');
@@ -111,13 +96,13 @@ export default function FilesPage() {
   const searchOptions = results.map((file) => (
     <SearchResult key={getFileKey(file)} onPress={() => handleSearchSelect(file)}>
       {file.isDirectory ? <Icon.Folder color={colors.primary.default} size={18} /> : <Icon.FileText size={18} />}
-      <SearchResultDetails>
+      <TitleDetails>
         <Text numberOfLines={1}>{file.name}</Text>
         <Text.S color={theme.colors.text.secondary} numberOfLines={1}>
           /{file.uri}
         </Text.S>
         <ServerBadge serverId={file.serverId} />
-      </SearchResultDetails>
+      </TitleDetails>
     </SearchResult>
   ));
 
@@ -178,19 +163,17 @@ export default function FilesPage() {
                   placeholder={t('files.searchPlaceholder')}
                 />
               </SearchField>
-              <PageOptionsDropdown
-                groupFilter={{
-                  options: groupFilterOptions,
-                  includedKeys: includedGroupKeys,
-                  includeLabel: t('includedGroups'),
-                  emptyLabel: t('noGroupsAvailable'),
-                  onToggleIncluded: (key) => {
-                    const group = groups.find((candidate) => `${candidate.serverId}:${candidate.id}` === key);
-                    if (group) handleToggleIncludedGroup(group);
-                  },
-                }}
-              >
-                {({ close }) => <FileFilterOptions handleSort={handleSort} comparator={comparator} close={close} />}
+              <PageOptionsDropdown groupFilter={{ groups, servers, isGroupIncluded, handleToggleIncludedGroup }}>
+                {({ close }) => (
+                  <OptionSection
+                    label={t('files.sort')}
+                    options={fileSortFields.map((value) => ({ value, label: t(`sort.${value}`) }))}
+                    value={comparator.sort}
+                    onChange={handleSort}
+                    close={close}
+                    selectedIcon={<Direction size={18} aria-hidden />}
+                  />
+                )}
               </PageOptionsDropdown>
               <BaseLayoutHeaderActions>
                 {refreshButton}
