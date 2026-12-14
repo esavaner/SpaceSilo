@@ -1712,14 +1712,15 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                 </DeviceMediaRow>
               ) : null}
 
-              <DeviceMediaMessage>
+              {/* Let the account label measure its full height as the grid below it grows. */}
+              <Text.S color={theme.colors.text.secondary}>
                 {deviceMediaServer?.client.account
                   ? t('deviceMedia.checkTarget', {
                       server: deviceMediaServer.label,
                       account: deviceMediaServer.client.account.email,
                     })
                   : t('deviceMedia.noServer')}
-              </DeviceMediaMessage>
+              </Text.S>
               {deviceTargets.length > 1 ? (
                 <Select
                   label={t('deviceMedia.server')}

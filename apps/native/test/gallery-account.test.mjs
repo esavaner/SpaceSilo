@@ -1,0 +1,156 @@
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { expect, it, onTestFinished, vi } from 'vitest';
+
+it('keeps the full account label at its natural height through Gallery checks, paging and refocus', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('window', { HTMLIFrameElement: class {} });
+  const root = createRoot({
+    nodeType: 1,
+    tagName: 'DIV',
+    addEventListener() {},
+    ownerDocument: { addEventListener() {} },
+  });
+  onTestFinished(async () => {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+  });
+
+  const server = {
+    id: 's',
+    label: 'Home',
+    client: { account: { id: 'a', email: 'a@example.test' }, getAuthHeaders: () => ({}) },
+  };
+  const servers = [server];
+  const photo = {
+    id: 'copy',
+    serverId: 's',
+    type: 'photo',
+    imagePath: '/image',
+    previewPath: '/preview',
+    createdAt: new Date(1),
+  };
+  const device = {
+    capability: 'available',
+    permission: { granted: true },
+    items: [{ id: 'one', filename: 'one.jpg', uri: 'content://one', creationTime: 1, modificationTime: 1 }],
+    statuses: {},
+    mediaIds: { one: 'copy' },
+  };
+  let focused = true;
+  const labels = [];
+  const Container = ({ children }) => children;
+  const styled = (Component) => (css) => (props) => createElement(Component, { ...props, css: css.join('') });
+  styled.View = styled.Pressable = () => Container;
+  vi.doMock('styled-components/native', () => ({ default: styled }));
+  vi.doMock('react-native', () => ({
+    AppState: { addEventListener: () => ({ remove() {} }) },
+    Platform: { OS: 'android' },
+    useWindowDimensions: () => ({ width: 390 }),
+  }));
+  vi.doMock('@repo/shared/native', () => ({
+    theme: {
+      spacing: {},
+      radius: {},
+      borderWeight: {},
+      colors: { text: {}, surface: {}, neutral: {} },
+      breakpointNumbers: {},
+    },
+    outlineOffset: () => '',
+    useThemeColors: () => ({}),
+    useModal: () => ({}),
+    Text: Object.assign(() => null, {
+      S: (props) => {
+        labels.push(props);
+        return null;
+      },
+    }),
+    Button: () => null,
+  }));
+  vi.doMock('expo-router', () => ({ useIsFocused: () => focused }));
+  vi.doMock('@/i18n', () => ({ resolveAppLanguage: () => 'en' }));
+  vi.doMock('react-i18next', () => ({
+    useTranslation: () => ({
+      i18n: { language: 'en' },
+      t: (key, params) => (key === 'deviceMedia.checkTarget' ? `${params.server} / ${params.account}` : key),
+    }),
+  }));
+  vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
+  const grid = vi.fn(() => null);
+  vi.doMock('@/components/gallery/GalleryBrowserGrid', () => ({ GalleryGrid: grid }));
+  vi.doMock('@/providers/ServerProvider', () => ({
+    useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
+  }));
+  vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({
+    useDeviceMediaSync: () => ({ profile: { enabled: false } }),
+  }));
+  vi.doMock('@/providers/DeviceMediaUploadProvider', () => ({ useDeviceMediaUpload: () => ({ items: [] }) }));
+  vi.doMock('@/providers/FileUploadProvider', () => ({ useFileUpload: () => ({}) }));
+  vi.doMock('@/hooks/useAlbumSearch', () => ({ useAlbumSearch: () => ({ results: [] }) }));
+  vi.doMock('@/hooks/useGalleryFeed', () => ({
+    GALLERY_PAGE_SIZE: 60,
+    useGalleryFeed: () => ({ items: [photo], errors: [] }),
+  }));
+  vi.doMock('@/hooks/useDeviceMediaGallery', () => ({ useDeviceMediaGallery: () => device }));
+  vi.doMock('@/hooks/useGroupList', () => ({
+    useGroupList: () => ({ groups: [], groupErrors: [], includedGroups: [] }),
+    getGroupKey: vi.fn(),
+    canEditGroup: vi.fn(),
+    canAdminGroup: vi.fn(),
+  }));
+  vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
+  vi.doMock('@tanstack/react-query', () => ({ useQueryClient: vi.fn(), useMutation: () => ({}) }));
+  for (const name of ['gallery-feed-merge', 'device-media-status', 'list-state'])
+    vi.doMock('@/utils/' + name, () => vi.importActual('../src/utils/' + name));
+  for (const name of [
+    '@/components/gallery/GalleryBrowserHeader',
+    '@/components/media/MediaViewer',
+    '@/components/modals/GalleryAlbum.modal',
+    '@/components/modals/Confirm.modal',
+    '@/components/modals/UploadPicker.modal',
+    '@/components/modals/DeviceMediaUploadDestination.modal',
+    '@/components/modals/DeviceMediaPermission.modal',
+    '@/lib/device-media-refresh',
+    '@/lib/device-media-store',
+    '@/lib/device-media-library',
+    '@/utils/gallery-upload',
+    '@/utils/device-media-upload-state',
+    '@/i18n/translate',
+    '@repo/shared/native/toast',
+  ])
+    vi.doMock(name, () => ({}));
+  vi.doMock('@/api/_client', () => ({ ClientStatus: { ERROR: 'error' } }));
+  vi.doMock('date-fns/locale', () => ({ enUS: {}, pl: {} }));
+  vi.doMock('date-fns', () => ({ format: () => 'day' }));
+  const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
+  function render(key) {
+    labels.length = 0;
+    act(() => root.render(createElement(GalleryBrowser, { key })));
+    expect(labels.length).toBeGreaterThan(0);
+    for (const label of labels) {
+      expect(label.children).toBe(`Home / ${server.client.account.email}`);
+      // A zero flex basis can collapse measured text in the ScrollView's vertical controls.
+      expect(label.css ?? '').not.toMatch(/flex(-basis)?\s*:\s*\d+\s*;/);
+      expect(label.style?.flexBasis).not.toBe(0);
+      expect(label.numberOfLines).toBeUndefined();
+      expect(label.allowFontScaling).not.toBe(false);
+    }
+  }
+  render();
+  expect(grid.mock.lastCall[0].galleryGroups[0].items).toHaveLength(2);
+  device.statuses.one = 'on-server';
+  device.loadingMore = true;
+  render();
+  expect(grid.mock.lastCall[0].galleryGroups[0].items).toMatchObject([{ deviceId: 'one', badgeStatus: 'on-server' }]);
+  focused = false;
+  render();
+  focused = true;
+  device.loadingMore = false;
+  device.loading = true;
+  render();
+  device.loading = false;
+  render('relaunch');
+  server.client.account = { id: 'b', email: 'another-long-account-name@example.test' };
+  device.statuses = {};
+  render('relaunch');
+});
