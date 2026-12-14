@@ -1,6 +1,16 @@
 import { Platform } from 'react-native';
 import { Redirect, useIsFocused } from 'expo-router';
-import { Button, EmptyState, Icon, Switch, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  EmptyState,
+  Icon,
+  LoadingState,
+  Switch,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
@@ -122,7 +132,7 @@ const SyncPage = () => {
   const { servers } = useServerContext();
   const sync = useDeviceMediaSync();
   const profile = sync.profile;
-  const { groups } = useGroupList({
+  const { groups, isGroupsFetching } = useGroupList({
     enabled: useIsFocused() && !!profile.serverId,
     includeAllServers: true,
     serverId: profile.serverId,
@@ -141,6 +151,7 @@ const SyncPage = () => {
       ? profile.mappings[sync.runtime.mappingIndex - 1]?.sourceAlbumTitle
       : null;
   const configured = Boolean(profile.serverId && profile.accountId && profile.personalGroupId);
+  const loadingTarget = configured && !personalGroup && isGroupsFetching;
 
   const healthIcon = (health: DeviceMediaSyncMappingHealth) => {
     if (health === 'healthy') {
@@ -176,9 +187,12 @@ const SyncPage = () => {
   return (
     <BaseLayout
       refresh={profile.serverId ? { page: 'sync', serverId: profile.serverId } : { page: 'connections' }}
+      refreshing={isGroupsFetching && Boolean(personalGroup || profile.mappings.length)}
       header={<Text.H1>{t('navigation.sync')}</Text.H1>}
     >
-      {!configured ? (
+      {loadingTarget && profile.mappings.length === 0 ? (
+        <LoadingState label={t('common.status.loading')} />
+      ) : !configured ? (
         <EmptyState
           title={t('deviceMedia.sync.setup.title')}
           description={t('deviceMedia.sync.setup.description')}
@@ -214,7 +228,9 @@ const SyncPage = () => {
                         server: server.label,
                         group: personalGroup.name,
                       })
-                    : t('deviceMedia.sync.notConfigured')}
+                    : loadingTarget
+                      ? t('common.status.loading')
+                      : t('deviceMedia.sync.notConfigured')}
                 </Text.M>
               </StatusCell>
               <StatusCell>

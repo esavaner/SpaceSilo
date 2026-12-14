@@ -1,5 +1,5 @@
 import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
-import { Badge, Button, Select, Tabs, Text, theme, useModal } from '@repo/shared/native';
+import { Badge, Button, LoadingState, Select, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
@@ -516,26 +516,16 @@ export default function ConnectionDetailsPage() {
 
       {selectedTab === 'overview' && (
         <>
-          {isStatsError ? (
+          {isStatsPending ? (
+            <LoadingState label={t('common.status.loading')} />
+          ) : isStatsError ? (
             <UnavailableMessage>{t('connections.details.messages.statsLoadFailed')}</UnavailableMessage>
           ) : (
             <StatsGrid>
-              <StatCard
-                label={t('connections.details.stats.storedFiles')}
-                value={isStatsPending ? '...' : String(statValues.totalFiles)}
-              />
-              <StatCard
-                label={t('imageFiles')}
-                value={isStatsPending ? '...' : String(statValues.totalImages)}
-              />
-              <StatCard
-                label={t('connections.details.stats.indexedImages')}
-                value={isStatsPending ? '...' : String(statValues.indexedImages)}
-              />
-              <StatCard
-                label={t('connections.details.stats.storageSize')}
-                value={isStatsPending ? '...' : fileSize(statValues.storageSize)}
-              />
+              <StatCard label={t('connections.details.stats.storedFiles')} value={String(statValues.totalFiles)} />
+              <StatCard label={t('imageFiles')} value={String(statValues.totalImages)} />
+              <StatCard label={t('connections.details.stats.indexedImages')} value={String(statValues.indexedImages)} />
+              <StatCard label={t('connections.details.stats.storageSize')} value={fileSize(statValues.storageSize)} />
             </StatsGrid>
           )}
 

@@ -9,6 +9,7 @@ export * from './empty-state';
 export * from './input';
 export * from './list-row';
 export * from './loader';
+export * from './loading-state';
 export * from './modal';
 export * from './overflow-fade';
 export * from './pagination';

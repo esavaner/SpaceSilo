@@ -1,7 +1,7 @@
 import { useWindowDimensions } from 'react-native';
 import { Link } from 'expo-router';
 import styled from 'styled-components/native';
-import { Avatar, Badge, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Avatar, Badge, EmptyState, Icon, LoadingState, Text, theme, useThemeColors } from '@repo/shared/native';
 import { GroupOptionsDropdown } from './dropdowns/GroupOptions.dropdown';
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
@@ -10,6 +10,7 @@ import { ServerBadge } from './ServerBadge';
 
 type Props = {
   groups?: GroupListItem[];
+  loading?: boolean;
   emptyAction?: ReactNode;
   emptyText?: string;
   scrollable?: boolean;
@@ -85,7 +86,7 @@ const ColorSwatch = styled.View<{ $color?: string }>`
   background-color: ${({ $color }) => $color ?? 'transparent'};
 `;
 
-export const GroupList = ({ groups, emptyAction, emptyText, scrollable = true, viewerIds = [] }: Props) => {
+export const GroupList = ({ groups, loading, emptyAction, emptyText, scrollable = true, viewerIds = [] }: Props) => {
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
   const colors = useThemeColors();
@@ -144,6 +145,8 @@ export const GroupList = ({ groups, emptyAction, emptyText, scrollable = true, v
           );
         })}
       </Grid>
+    ) : loading ? (
+      <LoadingState label={t('common.status.loading')} />
     ) : (
       <EmptyState action={emptyAction} description={emptyText ?? t('groups.emptyFiltered')} style={{ width: '100%' }} />
     );

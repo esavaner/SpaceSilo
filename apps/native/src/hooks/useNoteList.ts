@@ -33,7 +33,7 @@ export const useNoteList = (enabled: boolean) => {
 
   const {
     data,
-    isLoading: isNotesLoading,
+    isFetching: isNotesFetching,
     errors: noteErrors,
   } = useServerQueries({
     resource: 'notes',
@@ -44,7 +44,7 @@ export const useNoteList = (enabled: boolean) => {
 
   return {
     notes: [...data].sort(compareNotes),
-    isNotesLoading,
+    isNotesFetching,
     noteErrors,
   };
 };

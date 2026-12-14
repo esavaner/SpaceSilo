@@ -4,6 +4,7 @@ import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '@/utils/file-pages';
+import { getListState } from '@/utils/list-state';
 
 export { getFileKey, type FileListItem };
 
@@ -38,6 +39,7 @@ export const useFileList = ({
     includedGroups,
     isGroupIncluded,
     isGroupsLoading,
+    isGroupsFetching,
   } = useGroupList({ enabled, serverId });
   const [currentPath, setCurrentPath] = useState(path);
   const [selectedKeys, setSelectedKeys] = useState(() => new Set<string>());
@@ -72,6 +74,7 @@ export const useFileList = ({
   const {
     sources,
     isLoading: isFilesLoading,
+    isFetching: isFilesFetching,
     errors: fileErrors,
   } = useServerQueries({
     resource: 'files',
@@ -148,6 +151,11 @@ export const useFileList = ({
     hasMore: Boolean(next),
     canAdd: includedGroups.some(canEditGroup),
     isLoading: isGroupsLoading || isFilesLoading,
+    listState: getListState(
+      items.length,
+      isGroupsFetching || isFilesFetching,
+      sources.some((source) => source.isLoadingMore)
+    ),
     serverErrors: [
       ...groupErrors,
       ...fileErrors.filter((error) => !groupErrors.some((groupError) => groupError.serverId === error.serverId)),

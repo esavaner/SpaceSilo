@@ -72,6 +72,7 @@ export default function FilesPage() {
     hasSelectedAll,
     hasSelectedItems,
     isGroupIncluded,
+    listState,
     items,
     selectedItems,
     serverErrors,
@@ -134,6 +135,7 @@ export default function FilesPage() {
   return (
     <BaseLayout
       refresh={{ page: 'files', path: currentPath }}
+      refreshing={listState === 'refreshing'}
       renderList={(refreshControl) => <FileList refreshControl={refreshControl} />}
       header={(refreshButton) => (
         <>

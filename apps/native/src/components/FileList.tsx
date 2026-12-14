@@ -6,7 +6,17 @@ import { formatInTimeZone } from 'date-fns-tz';
 import { getCalendars } from 'expo-localization';
 import { FileOptionsDropdown } from './dropdowns/FileOptions.dropdown';
 import { useFilesContext } from '@/providers/FilesProvider';
-import { Button, Checkbox, EmptyState, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  Icon,
+  LoadingState,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import { getFileKey, type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { ServerBadge } from './ServerBadge';
@@ -120,7 +130,7 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
     handleItemClick,
     handleSelectItem,
     hasSelectedItems,
-    isLoading,
+    listState,
     listKey,
     loadMore,
     selectedKeys,
@@ -152,12 +162,14 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
       onEndReachedThreshold={0.75}
       contentContainerStyle={{ paddingBottom: 80 }}
       ListFooterComponent={
-        isLoading ? (
+        listState === 'loadingMore' ? (
           <ActivityIndicator color={colors.primary.default} accessibilityLabel={t('common.status.loading')} />
         ) : null
       }
       ListEmptyComponent={
-        !isLoading && !serverErrors.length ? (
+        listState === 'loading' ? (
+          <LoadingState label={t('common.status.loading')} />
+        ) : !serverErrors.length ? (
           <EmptyState
             description={t('files.empty')}
             action={

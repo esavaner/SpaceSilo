@@ -7,12 +7,13 @@ import { Animated, Easing, Platform, RefreshControl } from 'react-native';
 import { refreshPage, type PageRefresh } from '@/lib/page-refresh';
 import { useServerContext } from '@/providers/ServerProvider';
 
-export function usePageRefresh(target?: PageRefresh) {
+export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const client = useQueryClient();
   const { allServers } = useServerContext();
-  const [refreshing, setRefreshing] = useState(false);
+  const [manualRefresh, setManualRefresh] = useState(false);
+  const refreshing = manualRefresh || backgroundRefresh;
   const busy = useRef(false);
   const rotation = useRef(new Animated.Value(0)).current;
 
@@ -30,16 +31,16 @@ export function usePageRefresh(target?: PageRefresh) {
 
   if (!target) return {};
   const onRefresh = async () => {
-    if (busy.current) return;
+    if (busy.current || backgroundRefresh) return;
     busy.current = true;
-    setRefreshing(true);
+    setManualRefresh(true);
     try {
       await refreshPage(client, allServers, target, (server) =>
         toast.error(t('common.messages.serverLoadFailed', { server }))
       );
     } finally {
       busy.current = false;
-      setRefreshing(false);
+      setManualRefresh(false);
     }
   };
 
@@ -61,7 +62,7 @@ export function usePageRefresh(target?: PageRefresh) {
     refreshControl:
       Platform.OS !== 'web' && !Platform.isTV ? (
         <RefreshControl
-          refreshing={refreshing}
+          refreshing={manualRefresh}
           onRefresh={onRefresh}
           tintColor={colors.primary.default}
           colors={[colors.primary.default]}

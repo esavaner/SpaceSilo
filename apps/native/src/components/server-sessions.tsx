@@ -2,8 +2,9 @@ import { ApiError } from '@/api/_client';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
+import { getListState } from '@/utils/list-state';
 import { type SessionResponse } from '@repo/shared/common';
-import { Button, EmptyState, Text, theme, useModal } from '@repo/shared/native';
+import { Button, EmptyState, LoadingState, Text, theme, useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -35,8 +36,8 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
   const errorMessage = (error: unknown, fallback: string) =>
     error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
   const {
-    data: sessions,
-    isPending,
+    data: sessions = [],
+    isFetching,
     isError,
     error,
   } = useQuery({
@@ -74,16 +75,16 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
   };
 
   const formatDate = (date: string | Date) => new Date(date).toLocaleString(i18n.language);
+  const listState = getListState(sessions.length, isFetching);
 
   return (
     <Panel>
       <Text.H3>{t('connections.details.sessions.title')}</Text.H3>
       <Text.S color={theme.colors.text.secondary}>{t('connections.details.sessions.description')}</Text.S>
-      {isPending ? (
-        <Text.S>{t('common.status.loading')}</Text.S>
-      ) : isError ? (
-        <Text.S>{errorMessage(error, 'connections.details.sessions.loadFailed')}</Text.S>
-      ) : sessions.length === 0 ? (
+      {isError && <Text.S>{errorMessage(error, 'connections.details.sessions.loadFailed')}</Text.S>}
+      {listState === 'loading' ? (
+        <LoadingState label={t('common.status.loading')} />
+      ) : !isError && listState === 'empty' ? (
         <EmptyState description={t('connections.details.sessions.empty')} />
       ) : (
         sessions.map((session) => (

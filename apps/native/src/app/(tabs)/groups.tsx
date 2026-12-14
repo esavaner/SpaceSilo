@@ -13,6 +13,7 @@ import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { PendingGroupInvites } from '@/components/PendingGroupInvites';
+import { getListState } from '@/utils/list-state';
 
 const SearchField = styled.View`
   flex: 1;
@@ -24,7 +25,7 @@ export default function GroupsPage() {
   const colors = useThemeColors();
   const { openModal } = useModal();
   const { servers } = useServerContext();
-  const { groups, groupErrors } = useGroupList({ enabled: useIsFocused() });
+  const { groups, groupErrors, isGroupsFetching } = useGroupList({ enabled: useIsFocused() });
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<GroupFilter>('all');
 
@@ -63,10 +64,12 @@ export default function GroupsPage() {
   const visibleGroups = [...(groups ?? [])]
     .filter(matchesFilters)
     .sort((left, right) => Number(Boolean(right.personal)) - Number(Boolean(left.personal)));
+  const listState = getListState(visibleGroups.length, isGroupsFetching);
 
   return (
     <BaseLayout
       refresh={{ page: 'groups' }}
+      refreshing={listState === 'refreshing'}
       header={(refreshButton) => (
         <>
           <SearchField>
@@ -96,6 +99,7 @@ export default function GroupsPage() {
       <PendingGroupInvites />
       <GroupList
         groups={visibleGroups}
+        loading={listState === 'loading'}
         viewerIds={viewerIds}
         scrollable={false}
         emptyText={t('groups.emptyFiltered')}

@@ -57,16 +57,26 @@ type Props = ComponentProps<typeof ScrollView> & {
   children?: ReactNode;
   header?: ReactNode | ((refreshButton: ReactNode) => ReactNode);
   refresh?: PageRefresh;
+  refreshing?: boolean;
   renderList?: (refreshControl: ComponentProps<typeof ScrollView>['refreshControl']) => ReactNode;
   scrollerRef?: RefObject<ScrollView | null>;
   noMaxWidth?: boolean;
 };
 
-export const BaseLayout = ({ children, header, refresh, renderList, noMaxWidth, scrollerRef, ...props }: Props) => {
+export const BaseLayout = ({
+  children,
+  header,
+  refresh,
+  refreshing,
+  renderList,
+  noMaxWidth,
+  scrollerRef,
+  ...props
+}: Props) => {
   const navigation = useContext(NavigationToggleContext);
   const { t } = useTranslation();
   const { width } = useWindowDimensions();
-  const { refreshButton, refreshControl } = usePageRefresh(refresh);
+  const { refreshButton, refreshControl } = usePageRefresh(refresh, refreshing);
 
   return (
     <Layout>

@@ -12,6 +12,7 @@ import { ServerBadge } from '@/components/ServerBadge';
 import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
+import { getListState } from '@/utils/list-state';
 import { useTranslation } from 'react-i18next';
 import {
   Badge,
@@ -19,7 +20,7 @@ import {
   EmptyState,
   Icon,
   Input,
-  Skeleton,
+  LoadingState,
   Text,
   theme,
   useModal,
@@ -72,14 +73,6 @@ const NoteActions = styled.View`
   gap: ${theme.spacing[200]};
 `;
 
-const LoadingState = styled.View`
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[600]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[400]};
-  background-color: ${theme.colors.surface.medium};
-`;
-
 const getNoteTitle = (note: Pick<NoteListItem, 'title' | 'content'>, untitledLabel: string) => {
   const title = note.title?.trim();
 
@@ -111,8 +104,8 @@ export default function NotesPage() {
   const { openModal } = useModal();
   const { allServers } = useServerContext();
   const isFocused = useIsFocused();
-  const { notes, isNotesLoading, noteErrors } = useNoteList(isFocused);
-  const { groups, groupErrors, includedGroups, isGroupsLoading, handleToggleIncludedGroup } = useGroupList({
+  const { notes, isNotesFetching, noteErrors } = useNoteList(isFocused);
+  const { groups, groupErrors, includedGroups, isGroupsFetching, handleToggleIncludedGroup } = useGroupList({
     enabled: isFocused,
   });
   const serverErrors = [
@@ -154,6 +147,8 @@ export default function NotesPage() {
     );
   });
 
+  const listState = getListState(visibleNotes.length, isNotesFetching || isGroupsFetching);
+
   const openCreateModal = () => {
     openModal(<NoteEditorModal groups={groups} />);
   };
@@ -185,6 +180,7 @@ export default function NotesPage() {
   return (
     <BaseLayout
       refresh={{ page: 'notes' }}
+      refreshing={listState === 'refreshing'}
       header={(refreshButton) => (
         <>
           <SearchField>
@@ -222,14 +218,9 @@ export default function NotesPage() {
         </>
       )}
     >
-      {isNotesLoading || isGroupsLoading ? (
-        <LoadingState>
-          <Text.M color={colors.text.secondary}>{t('notes.loadingAll')}</Text.M>
-          <Skeleton height={20} width="72%" />
-          <Skeleton height={16} />
-          <Skeleton height={16} width="84%" />
-        </LoadingState>
-      ) : visibleNotes.length === 0 ? (
+      {listState === 'loading' ? (
+        <LoadingState label={t('notes.loadingAll')} />
+      ) : listState === 'empty' ? (
         <EmptyState
           title={query.trim() ? t('notes.empty.noMatchesTitle') : t('notes.empty.noneTitle')}
           description={query.trim() ? t('notes.empty.noMatchesDescription') : t('notes.empty.noneDescription')}

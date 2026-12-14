@@ -5,7 +5,7 @@ import { fileSize } from '@/utils/common';
 import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
-import { Button, Icon, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, LoadingState, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useQuery } from '@tanstack/react-query';
 import { useEvent, useEventListener } from 'expo';
@@ -585,7 +585,6 @@ function PlaybackRenderer({
 
 function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markdown?: boolean }) {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const text = useQuery({
     queryKey: ['viewer-text', media.serverId, media.key],
     queryFn: media.readText,
@@ -602,7 +601,7 @@ function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markd
   if (text.isLoading) {
     return (
       <Centered>
-        <ActivityIndicator size="large" color={colors.text.inverted} />
+        <LoadingState label={t('common.status.loading')} style={{ maxWidth: 520 }} />
       </Centered>
     );
   }
@@ -654,7 +653,6 @@ function ViewerContent({
   onPlaybackEnd: () => void;
 }) {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const { data: media, isLoading, isError, refetch, serverUnavailable } = resolved;
 
   if (serverUnavailable) {
@@ -667,7 +665,7 @@ function ViewerContent({
   if (isLoading) {
     return (
       <Centered>
-        <ActivityIndicator size="large" color={colors.text.inverted} />
+        <LoadingState label={t('common.status.loading')} style={{ maxWidth: 520 }} />
       </Centered>
     );
   }

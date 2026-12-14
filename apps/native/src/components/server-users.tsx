@@ -1,12 +1,14 @@
 import { tApiErr } from '@/i18n/translate';
 import { useValidators } from '@/hooks/useValidators';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
+import { getListState } from '@/utils/list-state';
 import { yupResolver } from '@hookform/resolvers/yup';
 import {
   Avatar,
   Button,
   EmptyState,
   Input,
+  LoadingState,
   Modal,
   ModalButtons,
   ModalTitle,
@@ -292,7 +294,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
   const usersQueryKey = ['users', server.id];
   const {
     data: users = [],
-    isPending,
+    isFetching,
     isError,
   } = useQuery({
     queryKey: usersQueryKey,
@@ -317,6 +319,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
   }
 
   const isOwner = accountRole === 'owner';
+  const listState = getListState(users.length, isFetching);
   const roleOptions = [
     { label: t('user'), value: 'user' },
     { label: t('admin'), value: 'admin' },
@@ -331,11 +334,10 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
         </Button>
       </HeaderActions>
 
-      {isPending ? (
-        <Text.S color={theme.colors.text.secondary}>{t('common.status.loading')}</Text.S>
-      ) : isError ? (
-        <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.loadFailed')}</Text.S>
-      ) : users.length === 0 ? (
+      {isError && <Text.S color={theme.colors.text.secondary}>{t('connections.details.users.loadFailed')}</Text.S>}
+      {listState === 'loading' ? (
+        <LoadingState label={t('common.status.loading')} />
+      ) : !isError && listState === 'empty' ? (
         <EmptyState description={t('connections.details.users.empty')} />
       ) : (
         <Users>

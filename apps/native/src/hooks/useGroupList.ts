@@ -45,6 +45,7 @@ export const useGroupList = ({
   const {
     data: groupList,
     isLoading: isGroupsLoading,
+    isFetching: isGroupsFetching,
     errors: groupErrors,
   } = useServerQueries({
     resource: 'groups',
@@ -100,6 +101,7 @@ export const useGroupList = ({
     groupsShared,
     includedGroups,
     isGroupsLoading,
+    isGroupsFetching,
     isGroupIncluded,
     handleIncludeAllGroups,
     handleToggleIncludedGroup,

@@ -8,7 +8,8 @@ import {
   type UpdateBackupRequest,
 } from '@repo/shared/common';
 import { fileSize } from '@/utils/common';
-import { Badge, Button, EmptyState, Icon, Input, Select, Text, theme } from '@repo/shared/native';
+import { getListState } from '@/utils/list-state';
+import { Badge, Button, EmptyState, Icon, Input, LoadingState, Select, Text, theme } from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
 import { ServerType } from '@/api/_client';
@@ -29,13 +30,6 @@ const SmallText = styled(Text.S)`
 `;
 const CaptionText = styled(Text.Caption)`
   color: ${theme.colors.text.secondary};
-`;
-const Panel = styled.View`
-  gap: ${theme.spacing[400]};
-  padding: ${theme.spacing[400]};
-  border: 1px solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[400]};
-  background-color: ${theme.colors.surface.medium};
 `;
 const FormHeader = styled.View`
   flex-direction: row;
@@ -220,7 +214,7 @@ export default function BackupsPage() {
 
   const {
     data: backupItems,
-    isLoading,
+    isFetching,
     errors: backupErrors,
   } = useServerQueries({
     resource: 'backups',
@@ -240,6 +234,7 @@ export default function BackupsPage() {
   const backups = [...backupItems].sort(compareBackups);
 
   const outgoingBackups = backups.filter((backup) => backup.direction === 'outgoing');
+  const listState = getListState(outgoingBackups.length, isFetching);
   const incomingByPairId = new Map(
     backups.filter((backup) => backup.direction === 'incoming').map((backup) => [backup.pairId, backup])
   );
@@ -547,6 +542,7 @@ export default function BackupsPage() {
   return (
     <BaseLayout
       refresh={{ page: 'backups', serverIds: adminServers.map((server) => server.id) }}
+      refreshing={listState === 'refreshing'}
       header={(refreshButton) => (
         <>
           <Text.H1>{t('navigation.backups')}</Text.H1>
@@ -674,11 +670,9 @@ export default function BackupsPage() {
 
         {adminServers.length === 0 ? (
           <EmptyState title={t('backups.list.noServersTitle')} description={t('backups.list.noServersDescription')} />
-        ) : isLoading ? (
-          <Panel>
-            <MutedText>{t('backups.list.loading')}</MutedText>
-          </Panel>
-        ) : outgoingBackups.length === 0 ? (
+        ) : listState === 'loading' ? (
+          <LoadingState label={t('backups.list.loading')} />
+        ) : listState === 'empty' ? (
           <EmptyState
             title={t('backups.list.emptyTitle')}
             description={t('backups.list.emptyDescription')}

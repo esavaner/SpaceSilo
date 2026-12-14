@@ -5,6 +5,7 @@ import {
   Button,
   ColorPicker,
   Input,
+  LoadingState,
   PasswordInput,
   SetPasswordInput,
   Text,
@@ -113,7 +114,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
       <Text.H3>{t('connections.details.profile.title')}</Text.H3>
       <Text.S color={theme.colors.text.secondary}>{t('connections.details.profile.description')}</Text.S>
       {!userId || isPending ? (
-        <Text.S>{t('common.status.loading')}</Text.S>
+        <LoadingState label={t('common.status.loading')} />
       ) : isError ? (
         <Text.S>{tApiErr(t, error, 'connections.details.profile.loadFailed')}</Text.S>
       ) : profile ? (

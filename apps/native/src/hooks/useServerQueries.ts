@@ -69,6 +69,7 @@ export const useServerQueries = <T extends object>({
     return {
       serverId: server.id,
       pages: pages.map((page) => page.data),
+      isLoadingMore: pages.some((page, index) => index > 0 && page.isLoading),
       isError: failed.length > 0,
       error: failed[0]?.error ?? null,
       refetch: () => failed.forEach((page) => void page.refetch()),

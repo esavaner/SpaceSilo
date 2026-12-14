@@ -28,6 +28,7 @@ import {
   Dropdown,
   Dropzone,
   EmptyState,
+  LoadingState,
   ListRow,
   SideDrawer,
   Skeleton,
@@ -549,6 +550,10 @@ export default function ComponentsPage() {
           <Switch label="Right-aligned toggle" reverse />
           <Switch label="Disabled switch" disabled checked />
           <Switch label="Invalid switch" error="Choose another value." />
+        </Section>
+        <Section>
+          <SectionHeader>Loading state</SectionHeader>
+          <LoadingState label="Loading projects..." />
         </Section>
         <Section>
           <SectionHeader>Empty state</SectionHeader>

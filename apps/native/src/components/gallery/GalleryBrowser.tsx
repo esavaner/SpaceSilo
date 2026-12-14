@@ -29,6 +29,7 @@ import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { GALLERY_PAGE_SIZE, useGalleryFeed } from '@/hooks/useGalleryFeed';
+import { getListState } from '@/utils/list-state';
 import { useDeviceMediaGallery } from '@/hooks/useDeviceMediaGallery';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
@@ -55,6 +56,7 @@ import {
   Button,
   EmptyState,
   Icon,
+  LoadingState,
   Select,
   Text,
   outlineOffset,
@@ -306,6 +308,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const {
     groups,
     groupErrors,
+    isGroupsFetching,
     includedGroups,
     isGroupIncluded,
     handleToggleIncludedGroup: toggleGroup,
@@ -538,7 +541,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
   const includedGroupKeySet = new Set(includedGroupKeys);
   const {
     data: trashedAlbums,
-    isLoading: isLoadingTrashedAlbums,
+    isFetching: isFetchingTrashedAlbums,
     errors: trashedAlbumErrors,
   } = useServerQueries({
     resource: 'albums',
@@ -585,6 +588,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     items: feedItems,
     errors: feedErrors,
     hasMore: hasMorePhotos,
+    isFetching,
     isPending,
     isLoadingMore,
     loadMore,
@@ -668,6 +672,8 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         return hydrated;
       })
     : [];
+  // An empty camera roll can refresh without hiding the server photos already on screen.
+  const devicePending = showDeviceItems && deviceMedia.loading && !deviceMedia.permission;
   const mixedFeed: { hasMore: boolean; items: GalleryItem[]; nextSourceId?: string } = showDeviceItems
     ? mergeGalleryFeedSources([
         {
@@ -680,7 +686,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
           id: 'device',
           items: deviceGalleryItems,
           hasMore: deviceMedia.hasMore,
-          pending: deviceMedia.loading && deviceMedia.items.length === 0,
+          pending: devicePending,
         },
       ])
     : { items: serverGalleryItems, hasMore: hasMorePhotos, nextSourceId: hasMorePhotos ? 'server' : undefined };
@@ -705,6 +711,15 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
     (isPending && !(showDeviceItems && deviceMedia.offline)) ||
     (showDeviceItems && deviceMedia.loading && deviceMedia.items.length === 0);
   const galleryLoadingMore = showDeviceItems ? isLoadingMore || deviceMedia.loadingMore : isLoadingMore;
+  const listState = getListState(
+    galleryItems.length + (isTrashMode ? visibleTrashedAlbums.length : 0),
+    galleryPending ||
+      isFetching ||
+      isGroupsFetching ||
+      (isTrashMode && isFetchingTrashedAlbums) ||
+      (showDeviceItems && deviceMedia.loading),
+    galleryLoadingMore
+  );
 
   useEffect(() => {
     if (
@@ -1609,6 +1624,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       onContentSizeChange={handleScrollContentSizeChange}
       scrollEventThrottle={32}
       removeClippedSubviews={Platform.OS !== 'web'}
+      refreshing={listState === 'refreshing'}
       refresh={
         isTrashMode
           ? { page: 'trash' }
@@ -1618,7 +1634,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       scrollerRef={galleryScrollViewRef}
       noMaxWidth
     >
-      {showDeviceItems ? (
+      {showDeviceItems && !devicePending ? (
         <DeviceMediaControls>
           {deviceMedia.capability === 'expo-go' ? (
             <>
@@ -1627,8 +1643,6 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
             </>
           ) : deviceMedia.capability === 'unsupported' ? (
             <DeviceMediaMessage>{t('deviceMedia.unsupported')}</DeviceMediaMessage>
-          ) : !deviceMedia.permission && deviceMedia.loading ? (
-            <DeviceMediaMessage>{t('deviceMedia.loading')}</DeviceMediaMessage>
           ) : deviceMediaPermissionMode === 'request' || deviceMediaPermissionMode === 'settings' ? (
             <>
               <Text.H3>{t('deviceMedia.permission.title')}</Text.H3>
@@ -1710,13 +1724,9 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
         </DeviceMediaControls>
       ) : null}
 
-      {galleryPending || (isTrashMode && isLoadingTrashedAlbums) ? (
-        <Text color={theme.colors.text.secondary}>{t('gallery.loading')}</Text>
-      ) : null}
-      {!galleryPending &&
-      !(isTrashMode && isLoadingTrashedAlbums) &&
-      galleryItems.length === 0 &&
-      (!isTrashMode || visibleTrashedAlbums.length === 0) ? (
+      {listState === 'loading' ? (
+        <LoadingState label={t(devicePending ? 'deviceMedia.loading' : 'gallery.loading')} />
+      ) : listState === 'empty' ? (
         <EmptyState
           description={
             isTrashMode
@@ -1811,7 +1821,7 @@ export function GalleryBrowser({ mode = 'gallery' }: { mode?: GalleryBrowserMode
       {showDeviceItems && deviceMedia.error === 'check' ? (
         <Text.S color={theme.colors.error.default}>{t('errors.deviceMediaCheck')}</Text.S>
       ) : null}
-      {galleryLoadingMore ? (
+      {listState === 'loadingMore' ? (
         <Text center color={theme.colors.text.secondary}>
           {t('gallery.loadingMore')}
         </Text>

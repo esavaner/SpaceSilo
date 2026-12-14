@@ -185,6 +185,7 @@ export const useGalleryFeed = ({
     items: holding ? previous : items,
     errors,
     hasMore,
+    isFetching,
     isPending: items.length === 0 && feeds.some((feed) => feed.isPending),
     isLoadingMore: needsMore && items.length > 0,
     loadMore,

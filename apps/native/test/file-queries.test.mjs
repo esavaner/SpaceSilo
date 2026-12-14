@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { useServerQueries } from '../src/hooks/useServerQueries';
 import { useFileList } from '../src/hooks/useFileList';
+import { getListState } from '../src/utils/list-state';
 
 const servers = vi.hoisted(() => [
   { id: 'a', label: 'Home', client: { account: { id: 'user' } } },
@@ -12,6 +13,7 @@ const servers = vi.hoisted(() => [
 
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers, filteredServers: servers }) }));
 vi.mock('@/utils/file-pages', () => import('../src/utils/file-pages'));
+vi.mock('@/utils/list-state', () => import('../src/utils/list-state'));
 
 function capture(client, useHook) {
   let result;
@@ -49,6 +51,42 @@ it('retries only the failed page on the named server', async () => {
   result.errors[0].refetch();
   await vi.waitFor(() => expect(client.getQueryData(failed)).toEqual([{ name: 'recovered', serverId: 'a' }]));
   expect(queryFn).toHaveBeenCalledExactlyOnceWith(servers[0], 1);
+  client.clear();
+});
+
+it('keeps files from a fast server visible while another server is still loading', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const folder = () => capture(client, () => useFileList({ path: 'music' }));
+  expect(folder().listState).toBe('loading');
+
+  client.setQueryData(['groups', 'a'], [{ id: 'g', serverId: 'a', access: 'read' }]);
+  const key = ['files', 'a', 'music', ['g'], 'user', { sort: 'name', order: 1 }, false, 0];
+  const file = { name: 'song', uri: 'music/song', groupId: 'g', serverId: 'a' };
+  client.setQueryData(key, [file]);
+  expect(folder()).toMatchObject({ listState: 'refreshing', items: [file] });
+  client.setQueryData(['groups', 'b'], []);
+  expect(folder()).toMatchObject({ listState: 'ready', items: [file] });
+
+  client.setQueryData(key, []);
+  expect(folder().listState).toBe('empty');
+  void client.invalidateQueries({ queryKey: key });
+  expect(folder().listState).toBe('loading');
+  client.clear();
+});
+
+it('distinguishes loading another page from refreshing cached pages', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const state = () => {
+    const { sources, data, isFetching } = capture(client, () =>
+      useServerQueries({ resource: 'files', servers: [servers[0]], pageCount: () => 2, queryFn: async () => [] })
+    );
+    return getListState(data.length, isFetching, sources[0].isLoadingMore);
+  };
+  client.setQueryData(['files', 'a', 0], [{ name: 'first' }]);
+  expect(state()).toBe('loadingMore');
+  client.setQueryData(['files', 'a', 1], [{ name: 'next' }]);
+  void client.invalidateQueries({ queryKey: ['files'] });
+  expect(state()).toBe('refreshing');
   client.clear();
 });
 

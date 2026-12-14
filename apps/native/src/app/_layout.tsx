@@ -4,6 +4,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { useEffect } from 'react';
 import { useRouter, useSegments } from 'expo-router';
 import { type ReactNode } from 'react';
+import { useTranslation } from 'react-i18next';
 import 'react-native-reanimated';
 
 import '@/i18n';
@@ -12,7 +13,7 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { FilesProvider } from '@/providers/FilesProvider';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
-import { ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/native';
+import { LoadingState, ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/native';
 import { Toaster } from '@repo/shared/native/toast';
 import { storage } from '@/utils/storage';
 import { useBundledHome } from '@/lib/home';
@@ -29,6 +30,7 @@ const savedThemeMode = storage.getSync(THEME_MODE_KEY);
 const initialThemeMode: ThemeMode = savedThemeMode === 'light' || savedThemeMode === 'dark' ? savedThemeMode : 'system';
 
 function BundledHomeGate({ children }: { children: ReactNode }) {
+  const { t } = useTranslation();
   const router = useRouter();
   const segments = useSegments();
   const home = useBundledHome();
@@ -46,7 +48,14 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
     if (destination && route !== destination) router.replace(destination);
   }, [destination, route, router]);
 
-  if (home === undefined || isLoading) return null;
+  if (home === undefined || isLoading) {
+    return (
+      <LoadingState
+        label={t('common.status.loading')}
+        style={{ marginVertical: 'auto', alignSelf: 'center', maxWidth: 520 }}
+      />
+    );
+  }
   if (route === destination || !destination) return children;
   return null;
 }

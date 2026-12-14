@@ -9,6 +9,7 @@ import {
   DropdownMenu,
   DropdownOption,
   EmptyState,
+  LoadingState,
   Icon,
   ListRow,
   Text,
@@ -149,7 +150,7 @@ export default function SingleGroupPage() {
 
   const getServerById = (id?: string) => (id ? allServers.find((server) => server.id === id) : undefined);
 
-  const { data: group, isLoading } = useQuery<GroupDetail | null>({
+  const { data: group, isFetching } = useQuery<GroupDetail | null>({
     queryKey: ['groups', serverId ?? null, 'detail', groupId],
     enabled: Boolean(groupId),
     queryFn: async () => {
@@ -215,10 +216,10 @@ export default function SingleGroupPage() {
     removeMember({ id: group.id, serverId: group.serverId, userId: member.userId });
   };
 
-  if (isLoading) {
+  if (!group && isFetching) {
     return (
       <BaseLayout refresh={refresh}>
-        <Text color={theme.colors.text.secondary}>{t('groups.details.loading')}</Text>
+        <LoadingState label={t('groups.details.loading')} />
       </BaseLayout>
     );
   }
@@ -240,6 +241,7 @@ export default function SingleGroupPage() {
   return (
     <BaseLayout
       refresh={refresh}
+      refreshing={isFetching}
       header={
         <Button variant="tertiary" onPress={() => router.replace('/groups')}>
           <Icon.ArrowLeft size={18} color={colors.primary.default} aria-hidden />
