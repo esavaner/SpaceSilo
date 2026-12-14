@@ -2,7 +2,7 @@ import type { DeviceMediaItemHashResult } from './device-media-library';
 
 type Stage = 'discovery' | 'hash' | 'check' | 'start' | 'chunk' | 'finalize' | 'waiting' | 'osWaiting';
 
-// One foreground run. Keep only numbers in memory, separate from the persisted queue and profile.
+// One foreground run. Only numeric aggregates leave this in-memory probe.
 export function startDeviceMediaBaseline() {
   if (process.env.EXPO_PUBLIC_DEVICE_MEDIA_BASELINE !== '1') return;
 
@@ -13,6 +13,7 @@ export function startDeviceMediaBaseline() {
   let firstDigestMs: number | null = null;
   let hashMs = 0;
   let firstProgressMs: number | null = null;
+  const offsets = new Map<string, number>();
   const windows = [0, 5, 30].map((minute) => ({
     minute,
     items: 0,
@@ -58,8 +59,13 @@ export function startDeviceMediaBaseline() {
       current().retries++;
       pausedAt = undefined;
     },
-    acknowledged(bytes: number) {
-      current().bytes += bytes;
+    observeOffset(componentId: string, offset: number, size: number) {
+      // The first start may already be partial. Later starts can confirm a lost chunk reply.
+      const previous = offsets.get(componentId);
+      if (previous !== undefined && offset <= previous) return;
+      if (previous !== undefined) current().bytes += offset - previous;
+      if (offset === size) offsets.delete(componentId);
+      else offsets.set(componentId, offset);
     },
     committed(video: boolean) {
       current().items++;

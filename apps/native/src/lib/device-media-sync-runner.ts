@@ -204,6 +204,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     if (!localComponent || !expected) throw new Error('errors.deviceMediaUploadLocal');
     let offset = serverComponent.bytesReceived;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > expected.size) throw new DeviceMediaUnavailable();
+    options.baseline?.observeOffset(serverComponent.id, offset, expected.size);
     while (offset < expected.size) {
       const control = await controlTransfer(options);
       if (control !== 'continue') {
@@ -245,9 +246,9 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
           uploaded.bytesReceived > expected.size
         )
           throw new DeviceMediaUnavailable();
-        options.baseline?.acknowledged(uploaded.bytesReceived - offset);
         transferred += uploaded.bytesReceived - offset;
         offset = uploaded.bytesReceived;
+        options.baseline?.observeOffset(serverComponent.id, offset, expected.size);
         await options.onCheckpoint?.({ componentId: serverComponent.id, bytesReceived: offset });
         options.onProgress?.(Math.round((transferred / total) * 100));
       } finally {

@@ -171,6 +171,7 @@ async function replay({ target, post }, manifests, totals, runId) {
     sample();
   });
   const { inspected, bytesHashed, elapsedMs } = baseline.finish();
+  expect(baseline.windows().reduce((sum, window) => sum + window.bytes, 0)).toBe(sentBytes);
   expect(result.completed).toBe(true);
   const { conflicts, ...durations } = totals;
   expect(result.summary.failed).toBe(conflicts);

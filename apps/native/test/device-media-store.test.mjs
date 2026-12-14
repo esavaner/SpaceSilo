@@ -882,7 +882,7 @@ it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s
     })),
     startDeviceMediaUpload: vi.fn(async ({ assetId }) => ({
       outcome: 'upload',
-      session: { id: assetId, components: [{ position: 0, id: 'main', bytesReceived: 0 }] },
+      session: { id: assetId, components: [{ position: 0, id: assetId + '-main', bytesReceived: 0 }] },
     })),
     uploadDeviceMediaChunk: vi.fn(async (_session, _component, _offset, file, { onProgress }) => {
       onProgress({ loaded: 0, total: 3 });
@@ -934,6 +934,7 @@ it.each([undefined, '1'])('replays 100 single-chunk photos with baseline flag %s
       expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledTimes(cold ? 100 : 0);
       expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledTimes(cold ? 100 : 0);
       if (flag) {
+        expect(baseline.windows()).toMatchObject([{ bytes: cold ? 300 : 0 }]);
         expect(baseline.finish()).toStrictEqual({
           inspected: 100,
           bytesHashed: cold ? 300 : 0,
@@ -2153,6 +2154,8 @@ it('shares one SecureStore read across concurrent and subsequent installation ID
 it.each(['start', 'chunk', 'finalize'])(
   'recovers a lost %s response with the same identity and no duplicate commit',
   async (stage) => {
+    vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
+    onTestFinished(() => vi.unstubAllEnvs());
     const [item] = galleryFixture(1);
     readInfo.mockReturnValue(42);
     const hashed = await hashDeviceMediaItem(item);
@@ -2191,6 +2194,7 @@ it.each(['start', 'chunk', 'finalize'])(
       cancelDeviceMediaUpload: vi.fn(),
     };
     const options = {
+      baseline: startDeviceMediaBaseline(),
       client: { gallery },
       item,
       hashed,
@@ -2207,7 +2211,9 @@ it.each(['start', 'chunk', 'finalize'])(
     if (stage === 'chunk') controller.abort();
     else await vi.advanceTimersByTimeAsync(120_000);
     await interrupted;
+    expect(options.baseline.windows()).toMatchObject([{ bytes: stage === 'finalize' ? 3 : 0 }]);
     expect(await transferDeviceMediaItem(options)).toMatchObject(committed);
+    expect(options.baseline.windows()).toMatchObject([{ bytes: 3 }]);
     expect(gallery.cancelDeviceMediaUpload).not.toHaveBeenCalled();
     expect(gallery.startDeviceMediaUpload.mock.calls.map(([dto]) => dto.clientUploadId)).toEqual(['fixed', 'fixed']);
     expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
@@ -2215,19 +2221,42 @@ it.each(['start', 'chunk', 'finalize'])(
   }
 );
 
+it('counts only newly confirmed bytes across fresh and partial starts, retries and duplicate replies', () => {
+  vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
+  onTestFinished(() => vi.unstubAllEnvs());
+  const chunk = 4 * 1024 * 1024;
+  const size = 82_801_209;
+  for (const initial of [0, chunk]) {
+    const probe = startDeviceMediaBaseline();
+    const observe = (offset) => probe.observeOffset('video', offset, size);
+    for (let offset = initial; offset <= 3 * chunk; offset += chunk) observe(offset);
+    observe(3 * chunk);
+    observe(2 * chunk);
+    expect(probe.windows()).toMatchObject([{ bytes: 3 * chunk - initial }]);
+    // Reconnect confirms the fourth chunk before transfer continues.
+    observe(4 * chunk);
+    observe(4 * chunk);
+    expect(probe.windows()).toMatchObject([{ bytes: 4 * chunk - initial }]);
+    observe(size);
+    observe(size);
+    expect(probe.windows()).toMatchObject([{ bytes: size - initial }]);
+  }
+});
+
 it('splits local counters at five and thirty minutes, including waits across an interval', () => {
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
   const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
   try {
     const probe = startDeviceMediaBaseline();
     probe.committed(false);
-    probe.acknowledged(30);
+    probe.observeOffset('main', 0, 100);
+    probe.observeOffset('main', 30, 100);
     clock.mockReturnValue(299900);
     const checked = probe.time('check');
     clock.mockReturnValue(300025);
     checked();
     probe.committed(true);
-    probe.acknowledged(70);
+    probe.observeOffset('main', 100, 100);
     probe.pause();
     clock.mockReturnValue(1800025);
     probe.resume();
@@ -2742,6 +2771,28 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false } = {})
 
 const advance = async (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
 
+it('includes a chunk confirmed only on Wi-Fi return in the same foreground measurement', async () => {
+  vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
+  onTestFinished(() => vi.unstubAllEnvs());
+  const { gallery, view, render, setWifi } = await mountInterruptedRun({ fresh: true });
+  const delayed = Promise.withResolvers();
+  gallery.uploadDeviceMediaChunk.mockReturnValueOnce(delayed.promise);
+  await render();
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+  await act(async () => setWifi(false));
+  gallery.startDeviceMediaUpload.mockResolvedValueOnce({
+    outcome: 'upload',
+    session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: 3 }] },
+  });
+  setWifi(true);
+  await advance(200);
+  await act(async () => delayed.resolve({ bytesReceived: 3 }));
+  expect(view.state.runtime.status).toBe('complete');
+  expect(view.state.baseline.windows).toMatchObject([{ bytes: 3, retries: 1 }]);
+  expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+  expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+});
+
 it('resumes the mounted Sync queue when Wi-Fi comes back before the server', async () => {
   const { gallery, view, profile, render, setWifi, page, completed, item } = await mountInterruptedRun({ fresh: true });
   const stalled = Promise.withResolvers();
@@ -2910,6 +2961,8 @@ it.each(['cancel', 'disable', 'switch account'])(
 );
 
 it('reopens the foreground providers and commits the suspended upload after queue and account restoration', async () => {
+  vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
+  onTestFinished(() => vi.unstubAllEnvs());
   const { item, completed, page, profile, prior, gallery, connections, view, server, render } =
     await mountInterruptedRun();
   discoveryHistory(async (previous) => ({
@@ -2941,6 +2994,7 @@ it('reopens the foreground providers and commits the suspended upload after queu
   connections.servers = [server];
   await render();
   expect(view.state.runtime).toMatchObject({ status: 'complete', error: null, startedAt: prior.lastRunAt });
+  expect(view.state.baseline).toBeUndefined();
   expect(profile()).toMatchObject({ activeRunId: null, lastResult: { uploaded: 2, collisionsKept: 1, pending: 0 } });
   expect(gallery.checkDeviceMedia).toHaveBeenCalledOnce();
   expect(gallery.startDeviceMediaUpload.mock.calls.map(([dto]) => dto.clientUploadId)).toEqual(['saved-upload']);
