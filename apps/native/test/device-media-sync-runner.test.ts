@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DeviceMediaItem } from '../src/lib/device-media-library';
 import { runDeviceMediaSync, runDeviceMediaUploadBatch } from '../src/lib/device-media-sync-runner';
+import { deviceMediaObservation, getDeviceMediaStatusVersion } from '../src/utils/device-media-status-cache';
 import { createSyncProgress } from '../src/lib/device-media-sync-progress';
 import { createDefaultSyncProfile, createSyncMapping } from '../src/utils/device-media-sync-state';
 
@@ -9,7 +10,6 @@ const mocks = vi.hoisted(() => ({
   hashItems: vi.fn(),
   listAlbums: vi.fn(),
   listPage: vi.fn(),
-  loadRoutineStatuses: vi.fn(),
   saveStatuses: vi.fn(),
   statuses: new Map<string, unknown>(),
   writePlacements: vi.fn(),
@@ -35,11 +35,6 @@ vi.mock('../src/lib/device-media-store', () => ({
 vi.mock('../src/lib/device-media-upload', () => ({
   buildDeviceMediaUploadRequest: vi.fn(),
   writeDeviceMediaChunk: vi.fn(),
-}));
-
-vi.mock('../src/utils/device-media-status-cache', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/utils/device-media-status-cache')>()),
-  loadRoutineDeviceMediaStatusCache: mocks.loadRoutineStatuses,
 }));
 
 const permission = {
@@ -83,6 +78,20 @@ const photo = (id: string): DeviceMediaItem => {
   };
 };
 
+function cacheStatus(item: DeviceMediaItem, installationId: string, status = 'local-only') {
+  mocks.statuses.set(item.platformAssetId, {
+    assetId: item.platformAssetId,
+    observation: deviceMediaObservation(installationId, item),
+    version: getDeviceMediaStatusVersion(item),
+    modificationTime: item.modificationTime,
+    status,
+    mediaId: status === 'on-server' ? 'server-photo' : null,
+    placedAlbumIds: [],
+    placementMappingIds: [],
+    lastVerifiedAt: Date.now(),
+  });
+}
+
 const hashed = (item: DeviceMediaItem) => ({
   itemId: item.id,
   item,
@@ -120,7 +129,6 @@ describe('device media sync runner', () => {
     let active = true;
     const item = photo('asset');
     mocks.listPage.mockResolvedValueOnce({ items: [item], hasMore: false, permission });
-    mocks.loadRoutineStatuses.mockResolvedValueOnce(new Map());
     mocks.hashItems.mockImplementationOnce(async (_items, options) => {
       expect(options.shouldContinue()).toBe(true);
       active = false;
@@ -163,31 +171,7 @@ describe('device media sync runner', () => {
       nextCursor: null,
       permission,
     });
-    mocks.loadRoutineStatuses.mockImplementation(
-      async (_serverId: string, _accountId: string, items: DeviceMediaItem[]) =>
-        items.length
-          ? new Map([
-              [
-                item.id,
-                {
-                  assetId: item.platformAssetId,
-                  version: JSON.stringify(
-                    item.components.map((component) =>
-                      JSON.stringify([component.platformAssetId, component.size, component.modificationTime])
-                    )
-                  ),
-                  modificationTime: item.modificationTime,
-                  status: 'on-server',
-                  mediaId: 'server-photo',
-                  receiptId: 'receipt',
-                  placedAlbumIds: [],
-                  placementMappingIds: [],
-                  lastVerifiedAt: Date.now(),
-                },
-              ],
-            ])
-          : new Map()
-    );
+    cacheStatus(item, 'installation', 'on-server');
     const check = vi.fn();
     const addPhotos = vi.fn(async (id, { photoIds }) => ({ id, groupId: 'group', photoIds }));
     const syncMembership = vi.fn(async (_albumId: string, request: { photoIds: string[] }) => ({
@@ -242,10 +226,7 @@ describe('device media sync runner', () => {
         nextCursor: start + 100 < remaining ? String(start + 100) : null,
       };
     });
-    mocks.loadRoutineStatuses.mockImplementation(
-      async (_server, _account, page: DeviceMediaItem[]) =>
-        new Map(page.map((item) => [item.id, { status: 'local-only' }]))
-    );
+    for (const item of items) cacheStatus(item, 'install');
     const run = await runDeviceMediaSync({
       client: { gallery: {} } as never,
       installationId: 'install',
@@ -272,7 +253,7 @@ describe('device media sync runner', () => {
   it('retains the rest of a suspended page, including successes after the first paused item', async () => {
     const items = ['waiting', 'committed', 'failed', 'canceled'].map(photo);
     mocks.listPage.mockResolvedValueOnce({ items, permission, hasMore: false });
-    mocks.loadRoutineStatuses.mockResolvedValueOnce(new Map(items.map((item) => [item.id, { status: 'local-only' }])));
+    for (const item of items) cacheStatus(item, 'install');
     const progress = createSyncProgress();
     const result = await runDeviceMediaSync({
       client: { gallery: {} } as never,
@@ -307,7 +288,6 @@ describe('device media sync runner', () => {
       nextCursor: null,
       permission,
     });
-    mocks.loadRoutineStatuses.mockResolvedValue(new Map());
     const batches: number[] = [];
     const checkDeviceMedia = vi.fn(async ({ assets }: { assets: Array<{ sourceId: string; assetId: string }> }) => {
       batches.push(assets.length);
@@ -401,7 +381,6 @@ it('starts photos while video hashing is blocked, bounds a slow server and drain
   mocks.listPage
     .mockResolvedValueOnce({ items: [video, ...photos.slice(0, 99)], permission, hasMore: true, nextCursor: 'next' })
     .mockResolvedValueOnce({ items: photos.slice(99), permission, hasMore: false });
-  mocks.loadRoutineStatuses.mockResolvedValue(new Map());
   mocks.hashItems.mockImplementation(async (items: DeviceMediaItem[], options) => {
     for (const item of items) {
       if (item === video) {
@@ -484,7 +463,6 @@ it('starts photos while video hashing is blocked, bounds a slow server and drain
 it('abandons an interrupted check and ignores its late answer after resume', async () => {
   const item = photo('interrupted');
   mocks.listPage.mockResolvedValue({ items: [item], permission, hasMore: false });
-  mocks.loadRoutineStatuses.mockResolvedValue(new Map());
   const pending = Promise.withResolvers<unknown>();
   const checking = Promise.withResolvers<void>();
   const controller = new AbortController();

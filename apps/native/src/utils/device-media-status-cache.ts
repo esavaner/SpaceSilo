@@ -64,12 +64,15 @@ export async function isDeviceMediaStatusVersionCurrent(version: string, item: D
   );
 }
 
+type StatusMatch = (item: DeviceMediaItem, row: DeviceMediaStatusRow) => void | Promise<void>;
+
 export async function loadDeviceMediaStatusCache(
   serverId: string,
   accountId: string,
   items: DeviceMediaItem[],
   routineAt?: number,
-  installationId?: string
+  installationId?: string,
+  onMatch?: StatusMatch
 ) {
   const rows = await readDeviceMediaStatuses(
     serverId,
@@ -77,13 +80,25 @@ export async function loadDeviceMediaStatusCache(
     items.map((item) => item.platformAssetId)
   );
   const cache = new Map<string, DeviceMediaStatusRow>();
+  const resolve = async (item: DeviceMediaItem) => {
+    const row = rows.get(item.platformAssetId);
+    if (!row || row.modificationTime !== item.modificationTime) return;
+    if (installationId && row.observation !== deviceMediaObservation(installationId, item)) return;
+    if (routineAt !== undefined && !isFreshDeviceMediaStatus(row, routineAt)) return;
+    if (!(await isDeviceMediaStatusVersionCurrent(row.version, item, routineAt !== undefined))) return;
+    cache.set(item.id, row);
+    return onMatch?.(item, row);
+  };
+  // Android File.info is synchronous. Interleave those reads with progress writes
+  // while keeping content provider and PhotoKit requests concurrent.
+  let localFiles = Promise.resolve();
   await Promise.all(
-    items.map(async (item) => {
-      const row = rows.get(item.platformAssetId);
-      if (!row || row.modificationTime !== item.modificationTime) return;
-      if (installationId && row.observation !== deviceMediaObservation(installationId, item)) return;
-      if (routineAt !== undefined && !isFreshDeviceMediaStatus(row, routineAt)) return;
-      if (await isDeviceMediaStatusVersionCurrent(row.version, item, routineAt !== undefined)) cache.set(item.id, row);
+    items.map((item) => {
+      if (onMatch && item.platform === 'android' && item.components.every((part) => part.uri?.startsWith('file://'))) {
+        localFiles = localFiles.then(() => resolve(item));
+        return localFiles;
+      }
+      return resolve(item);
     })
   );
   return cache;
@@ -94,9 +109,10 @@ export function loadRoutineDeviceMediaStatusCache(
   accountId: string,
   items: DeviceMediaItem[],
   now = Date.now(),
-  installationId?: string
+  installationId?: string,
+  onMatch?: StatusMatch
 ) {
-  return loadDeviceMediaStatusCache(serverId, accountId, items, now, installationId);
+  return loadDeviceMediaStatusCache(serverId, accountId, items, now, installationId, onMatch);
 }
 
 export const placementKey = (mappingId: string, albumId: string) => JSON.stringify([mappingId, albumId]);

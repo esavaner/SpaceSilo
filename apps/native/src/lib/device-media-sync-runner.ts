@@ -382,6 +382,61 @@ const outcomeFromCheckedStatus = (
   return { ...failedResult(item), status: 'uncertain' };
 };
 
+// One status read per page. Publish verified versions while slower metadata reads are still outstanding.
+async function loadCachedPage(
+  options: DeviceMediaSyncRunnerOptions,
+  progress: SyncProgressTracker,
+  items: DeviceMediaItem[]
+) {
+  const records = new Map<string, SeenDeviceMedia>();
+  const pending: (DeviceMediaSyncUploadResult & { version: string })[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
+  let writing = Promise.resolve();
+
+  function flush() {
+    clearTimeout(timer);
+    timer = undefined;
+    if (!pending.length || closed || options.signal?.aborted || !options.shouldContinue()) return;
+    // The tracker serializes writes. Observe timer failures now and propagate them at page exit.
+    writing = progress.record(pending.splice(0));
+    void writing.catch(() => {
+      closed = true;
+    });
+    return writing;
+  }
+
+  function match(item: DeviceMediaItem, row: DeviceMediaStatusRow) {
+    if (closed || (row.status !== 'on-server' && !suppressedStatuses.has(row.status))) return;
+    const mediaId = row.mediaId ?? undefined;
+    const result = outcomeFromCheckedStatus(item, row.status, mediaId, row.receiptId ?? undefined);
+    const { status, version, placementMappingIds } = row;
+    records.set(item.id, { item, status, mediaId, version, placementMappingIds, result });
+    pending.push({ ...result, version });
+    if (pending.length >= 25) return flush();
+    timer ??= setTimeout(flush, 200);
+  }
+
+  let statuses: Map<string, DeviceMediaStatusRow>;
+  try {
+    statuses = await loadRoutineDeviceMediaStatusCache(
+      options.profile.serverId,
+      options.profile.accountId,
+      items,
+      Date.now(),
+      options.installationId,
+      match
+    );
+    flush();
+  } finally {
+    closed = true;
+    clearTimeout(timer);
+    await writing;
+  }
+  if (options.signal?.aborted || !options.shouldContinue()) throw new DeviceMediaUnavailable();
+  return { statuses, records };
+}
+
 // Membership is authoritative only within this pass, for this account and target.
 type AlbumTarget = {
   available?: boolean;
@@ -761,35 +816,13 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
         }
       }
 
-      const routineStatuses = await loadRoutineDeviceMediaStatusCache(
-        options.profile.serverId,
-        options.profile.accountId,
-        uniqueItems,
-        Date.now(),
-        options.installationId
-      );
+      const { statuses: routineStatuses, records: pageRecords } = await loadCachedPage(options, progress, uniqueItems);
       const needsHash: DeviceMediaItem[] = [];
       const readyToUpload: DeviceMediaItem[] = [];
-      const pageRecords = new Map<string, SeenDeviceMedia>();
       for (const item of uniqueItems) {
+        if (pageRecords.has(item.id)) continue;
         const cached = routineStatuses.get(item.id);
-        if (cached && (cached.status === 'on-server' || suppressedStatuses.has(cached.status))) {
-          const result = outcomeFromCheckedStatus(
-            item,
-            cached.status,
-            cached.mediaId ?? undefined,
-            cached.receiptId ?? undefined
-          );
-          const record: SeenDeviceMedia = {
-            item,
-            status: cached.status,
-            mediaId: cached.mediaId ?? undefined,
-            version: cached.version,
-            placementMappingIds: cached.placementMappingIds,
-            result,
-          };
-          pageRecords.set(item.id, record);
-        } else if (
+        if (
           cached &&
           hasComponentVersions(item) &&
           (cached.status === 'local-only' || cached.status === 'partially-backed-up')
@@ -804,7 +837,6 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
         await checkMembership(options, target, mapping.targetAlbumId, [...pageRecords.values(), ...duplicateRecords]);
       }
       if (target.available === false) break;
-      await progress.record(Array.from(pageRecords.values(), ({ result, version }) => ({ ...result, version })));
       await processPage(options, scope, progress, needsHash, readyToUpload, routineStatuses, pageRecords, () => {
         if (page.nextCursor && !next) {
           next = discover(page.nextCursor);

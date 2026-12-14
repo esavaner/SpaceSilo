@@ -1205,6 +1205,155 @@ function scopedRunner(items, mappings = []) {
   return { run, checkDeviceMedia, page };
 }
 
+async function warmScan() {
+  const items = galleryFixture(205);
+  await cacheVerifiedDeviceMediaItems(items.map((item) => ({ ...target, item, mediaId: item.platformAssetId })));
+  const lightweight = items.map((item) =>
+    photo({ id: item.platformAssetId, uri: 'content://' + item.platformAssetId, size: null })
+  );
+  const { run, page, checkDeviceMedia } = scopedRunner([]);
+  page.mockImplementation(async ({ cursor = '0', limit }) => {
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const end = Number(cursor) + limit;
+    return {
+      items: lightweight.slice(Number(cursor), end),
+      permission: { granted: true, accessPrivileges: 'all' },
+      hasMore: end < items.length,
+      nextCursor: end < items.length ? String(end) : null,
+    };
+  });
+  const uploadBatch = vi.fn();
+  const open = (publish, runId = 'run') =>
+    openSyncProgress(createDefaultSyncProfile(target), target.installationId, runId, publish);
+  const writes = () => runAsync.mock.calls.filter(([sql]) => sql.includes('INSERT OR REPLACE INTO sync_outcomes'));
+  return {
+    run: (options) => run({ uploadBatch, ...options }),
+    open,
+    writes,
+    checkDeviceMedia,
+    uploadBatch,
+    items,
+    lightweight,
+  };
+}
+
+it.each(['slow', 'fast'])('publishes bounded warm counts across pages with %s version checks', async (speed) => {
+  const { run, open, writes, checkDeviceMedia, uploadBatch } = await warmScan();
+  contentSize.mockImplementation(async (uri) => {
+    const index = Number(uri.slice('content://'.length)) % 100;
+    if (speed === 'slow') await new Promise((resolve) => setTimeout(resolve, (index + 1) * 10));
+    return 3;
+  });
+  const updates = [];
+  const start = Date.now();
+  const progress = await open(({ summary }) => {
+    if (summary.deduplicated !== (updates.at(-1)?.count ?? 0)) {
+      updates.push({ count: summary.deduplicated, ms: Date.now() - start });
+    }
+  });
+  const pending = run({ progress });
+  await vi.runAllTimersAsync();
+  const result = await pending;
+  expect(result).toMatchObject({ completed: true, summary: { deduplicated: 205, uploaded: 0, attention: 0 } });
+  expect((await open()).summary).toEqual(result.summary);
+  expect(readsOf('statuses')).toHaveLength(3);
+  expect(contentSize).toHaveBeenCalledTimes(205);
+  expect(nativeHash).not.toHaveBeenCalled();
+  expect(checkDeviceMedia).not.toHaveBeenCalled();
+  expect(uploadBatch).not.toHaveBeenCalled();
+  expect(writes()).toHaveLength(updates.length);
+  expect(updates.length).toBeLessThan(15);
+  expect(updates.at(-1).ms).toBe(speed === 'slow' ? 2170 : 120);
+  expect(updates.map(({ count }) => count)).toEqual(expect.arrayContaining([100, 200, 205]));
+  for (const [index, update] of updates.entries()) {
+    const previous = updates[index - 1] ?? { count: 0, ms: 0 };
+    expect(update.count - previous.count).toBeLessThanOrEqual(25);
+    expect(update.ms - previous.ms).toBeLessThanOrEqual(250);
+  }
+});
+
+it('publishes progress before inspecting every local file on a warm page', async () => {
+  const { run, open, lightweight, items } = await warmScan();
+  for (const [index, item] of lightweight.entries()) item.components[0].uri = items[index].uri;
+  const inspections = [];
+  const progress = await open(({ summary }) => {
+    if (summary.deduplicated) inspections.push(readInfo.mock.calls.length);
+  });
+  const pending = run({ progress });
+  await vi.runAllTimersAsync();
+  expect((await pending).summary.deduplicated).toBe(205);
+  expect(inspections[0]).toBe(25);
+  expect(readInfo).toHaveBeenCalledTimes(205);
+});
+
+it('resumes a paused warm page from durable versions without counting late matches or repeating writes', async () => {
+  const { run, open, writes, checkDeviceMedia, uploadBatch } = await warmScan();
+  const blocked = Promise.withResolvers();
+  contentSize.mockImplementation(async (uri) => (Number(uri.slice('content://'.length)) < 87 ? blocked.promise : 3));
+  const controller = new AbortController();
+  const progress = await open();
+  const pending = run({ progress, signal: controller.signal });
+  await vi.advanceTimersByTimeAsync(250);
+  expect(progress.summary.deduplicated).toBe(13);
+  controller.abort();
+  blocked.resolve(3);
+  await vi.runAllTimersAsync();
+  expect(await pending).toMatchObject({ completed: false, waiting: true, summary: { deduplicated: 13 } });
+  const restored = await open();
+  expect(restored.summary).toEqual(progress.summary);
+  const resumed = run({ progress: restored });
+  await vi.runAllTimersAsync();
+  expect(await resumed).toMatchObject({ completed: true, summary: { deduplicated: 205, attention: 0 } });
+  const written = writes().length;
+  const repeat = run({ progress: await open() });
+  await vi.runAllTimersAsync();
+  expect((await repeat).summary).toEqual(restored.summary);
+  expect(writes()).toHaveLength(written);
+  const fresh = run({ progress: await open(undefined, 'next') });
+  await vi.runAllTimersAsync();
+  expect((await fresh).summary).toEqual(restored.summary);
+  expect(writes()).toHaveLength(written + 9);
+  expect(checkDeviceMedia).not.toHaveBeenCalled();
+  expect(uploadBatch).not.toHaveBeenCalled();
+  expect(nativeHash).not.toHaveBeenCalled();
+});
+
+it('keeps mixed warm page counts separate from exclusions, changed versions and queued transfers', async () => {
+  const { run, open, checkDeviceMedia, uploadBatch, items, lightweight } = await warmScan();
+  await saveDeviceMediaStatusCache('server', 'account', [
+    { ...target, item: items[0], status: 'in-server-trash' },
+    { ...target, item: items[1], status: 'local-only' },
+    { ...target, item: items[2], status: 'partially-backed-up' },
+    { ...target, item: items[200], status: 'deleted-on-server' },
+  ]);
+  lightweight[1] = items[1];
+  lightweight[2] = items[2];
+  lightweight[100] = photo({ id: '100', size: 4 });
+  bytesByUri.set(items[100].uri, new Uint8Array(4));
+  contentSize.mockResolvedValue(3);
+  const progress = await open();
+  uploadBatch.mockImplementation(async (batch) => {
+    expect(progress.summary).toMatchObject({ deduplicated: 97, pending: 2, excluded: 1 });
+    return batch.map((item, index) => ({ item, status: index ? 'failed' : 'uploaded' }));
+  });
+  const pending = run({ progress });
+  await vi.runAllTimersAsync();
+  expect((await pending).summary).toMatchObject({
+    deduplicated: 201,
+    uploaded: 1,
+    failed: 1,
+    excluded: 2,
+    pending: 0,
+    uncertain: 0,
+    attention: 3,
+  });
+  expect((await open()).summary).toEqual(progress.summary);
+  expect(uploadBatch).toHaveBeenCalledOnce();
+  expect(readBytes).toHaveBeenCalledExactlyOnceWith(4);
+  expect(checkDeviceMedia).toHaveBeenCalledOnce();
+  expect(checkDeviceMedia.mock.calls[0][0].assets.map(({ assetId }) => assetId)).toEqual(['100']);
+});
+
 function albumMapping(targetAlbumId = 'target', sourceAlbumId = 'camera') {
   return createSyncMapping({ sourceAlbumId, sourceAlbumTitle: 'Camera', targetAlbumId, targetAlbumName: 'Target' });
 }
