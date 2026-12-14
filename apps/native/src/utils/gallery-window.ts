@@ -35,9 +35,28 @@ export type GalleryLayout = {
 
 const deviceId = (tile: AnchorTile) => (tile.type === 'device-photo' ? tile.id : tile.deviceId);
 
-// Follow the first visible row through both data changes and subsequent native layout events.
-export function getAnchoredGalleryOffset(before: GalleryLayout, after: GalleryLayout, offset: number) {
-  if (before.origin === null || after.origin === null || offset <= before.origin) return offset;
+// The grid sets its own height. Reflow all dates in the same commit as the rows,
+// instead of combining the new rows with the previous native group positions.
+export function layoutGalleryGroups(
+  groups: { key: string; label: string; items: AnchorTile[] }[],
+  width: number,
+  columns: number,
+  headings: Record<string, number>,
+  gap: number
+) {
+  const layouts: GalleryLayout['layouts'] = {};
+  const defaultHeading = Object.values(headings)[0] ?? 0;
+  let y = 0;
+  for (const { key, label, items } of groups) {
+    const gridY = label ? (headings[key] ?? defaultHeading) : 0;
+    layouts[key] = { y, gridY, width };
+    y += gridY + Math.ceil(items.length / columns) * (width / columns) + gap;
+  }
+  return layouts;
+}
+
+export function getGalleryAnchor(before: GalleryLayout, offset: number) {
+  if (before.origin === null || offset <= before.origin) return;
   for (const group of before.groups) {
     const layout = before.layouts[group.key];
     if (layout?.y === undefined || !layout.width) continue;
@@ -45,27 +64,37 @@ export function getAnchoredGalleryOffset(before: GalleryLayout, after: GalleryLa
     const top = before.origin + layout.y + layout.gridY;
     const row = Math.max(0, Math.floor((offset - top) / height));
     if (row * before.columns >= group.items.length) continue;
-    const withinRow = offset - (top + row * height);
-    for (const tile of group.items.slice(row * before.columns, (row + 1) * before.columns)) {
-      const local = deviceId(tile);
-      for (const next of after.groups) {
-        const index = next.items.findIndex(
-          (item) =>
-            (tile.serverId === item.serverId && tile.id === item.id) ||
-            (local !== undefined && local === deviceId(item))
-        );
-        if (index < 0) continue;
-        const measured = after.layouts[next.key];
-        if (measured?.y === undefined || !measured.width) return offset;
-        const nextTop =
-          after.origin +
-          measured.y +
-          measured.gridY +
-          Math.floor(index / after.columns) * (measured.width / after.columns);
-        return Math.max(0, nextTop + withinRow);
-      }
+    return {
+      withinRow: offset - (top + row * height),
+      tiles: group.items.slice(row * before.columns, (row + 1) * before.columns),
+    };
+  }
+}
+
+export function getAnchoredGalleryOffset(
+  before: GalleryLayout,
+  after: GalleryLayout,
+  offset: number,
+  anchor = getGalleryAnchor(before, offset)
+) {
+  if (!anchor || after.origin === null) return offset;
+  for (const tile of anchor.tiles) {
+    const local = deviceId(tile);
+    for (const next of after.groups) {
+      const index = next.items.findIndex(
+        (item) =>
+          (tile.serverId === item.serverId && tile.id === item.id) || (local !== undefined && local === deviceId(item))
+      );
+      if (index < 0) continue;
+      const measured = after.layouts[next.key];
+      if (measured?.y === undefined || !measured.width) return offset;
+      const nextTop =
+        after.origin +
+        measured.y +
+        measured.gridY +
+        Math.floor(index / after.columns) * (measured.width / after.columns);
+      return Math.max(0, nextTop + anchor.withinRow);
     }
-    return offset;
   }
   return offset;
 }

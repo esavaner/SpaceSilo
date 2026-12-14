@@ -10,7 +10,9 @@ import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
 import { syncUploadId } from '../src/lib/device-media-sync-policy';
-import { createGalleryVerification } from '../src/lib/device-media-gallery';
+import { createGalleryVerification, restoreGalleryPairs } from '../src/lib/device-media-gallery';
+import { mergeGalleryFeedSources, mergeGalleryPairs } from '../src/utils/gallery-feed-merge';
+import { publishDeviceMediaStatuses } from '../src/lib/device-media-refresh';
 import { verifyDeviceMedia } from '../src/lib/device-media-verification';
 import * as library from '../src/lib/device-media-library';
 import * as request from '../src/lib/device-media-request';
@@ -268,10 +270,173 @@ it('publishes small ready batches ahead of a delayed file, drops a fling and reo
   const warm = gallerySession();
   warm.update(items.slice(1, 10));
   await vi.advanceTimersByTimeAsync(100);
-  expect(warm.updates[items[1].id]).toEqual({ status: 'on-server', mediaId: 'media' });
+  expect(warm.updates[items[1].id]).toMatchObject({ status: 'on-server', mediaId: 'media' });
   expect(readInfo).not.toHaveBeenCalled();
   expect(nativeHash).not.toHaveBeenCalled();
   expect(warm.check).not.toHaveBeenCalled();
+});
+
+it('restores only fresh complete SQLite pairs for this installation, source and signed-in target', async () => {
+  const [main, raw, other] = galleryFixture(3);
+  const full = { ...main, components: [...main.components, { ...raw.components[0], role: 'raw' }] };
+  const light = { ...full, components: full.components.map((part) => ({ ...part, size: null })) };
+  await cacheVerifiedDeviceMediaItems([{ ...target, item: full, mediaId: 'remote' }]);
+  const restore = (item = light, context = {}, active = () => true) =>
+    restoreGalleryPairs({ ...target, ...context }, [item], active);
+  expect(await restore()).toMatchObject({ [main.id]: { status: 'on-server', mediaId: 'remote' } });
+  expect(readInfo).toHaveBeenCalledTimes(2);
+  readInfo.mockClear();
+  for (const key of ['installationId', 'serverId', 'accountId'])
+    expect(await restore(light, { [key]: 'other' })).toEqual({});
+  expect(await restore({ ...light, sourceAlbums: [{ id: 'moved' }] })).toEqual({});
+  expect(await restore({ ...light, availability: 'unavailable' })).toEqual({});
+  expect(await restore(light, {}, () => false)).toEqual({});
+  expect(await restore({ ...other, filename: main.filename })).toEqual({});
+  expect(await restore(main)).toEqual({});
+  expect(readInfo).not.toHaveBeenCalled();
+  bytesByUri.set(raw.uri, Uint8Array.of(0, 1, 2, 3));
+  expect(await restore()).toEqual({});
+  bytesByUri.delete(raw.uri);
+  expect(await restore()).toEqual({});
+  await vi.advanceTimersByTimeAsync(DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
+  expect(await restore(full)).toEqual({});
+  for (const status of ['in-server-trash', 'deleted-on-server', 'partially-backed-up', 'on-server']) {
+    await saveDeviceMediaStatusCache('server', 'account', [
+      { ...target, item: full, status, mediaId: status === 'on-server' ? null : 'remote' },
+    ]);
+    expect(await restore(full)).toEqual({});
+  }
+  expect(nativeHash).not.toHaveBeenCalled();
+});
+
+it('publishes the first warm frame with one tile across relaunch, staggered pages and upload refresh', async () => {
+  const [first, second] = galleryFixture(2);
+  const light = (item) => ({ ...item, components: item.components.map((part) => ({ ...part, size: null })) });
+  const { AppState } = await import('react-native');
+  AppState.currentState = 'active';
+  const network = require.resolve('expo-network');
+  const previous = require.cache[network];
+  require.cache[network] = Object.assign(new Module(network), {
+    loaded: true,
+    exports: {
+      addNetworkStateListener: () => ({ remove: vi.fn() }),
+      getNetworkStateAsync: async () => ({ isConnected: true }),
+    },
+  });
+  const page = vi.fn(async ({ cursor }) => ({
+    permission: { granted: true },
+    items: [light(cursor ? second : first)],
+    nextCursor: cursor ? null : 'more',
+  }));
+  vi.doMock('expo-constants', () => ({ default: {} }));
+  vi.doMock('@/api/_client', () => ({ ClientStatus: { LOGGED_IN: 'logged_in' } }));
+  vi.doMock('@/utils/device-media-identity', () => ({
+    getDeviceMediaInstallationId: async () => target.installationId,
+  }));
+  vi.doMock('@/lib/device-media-library', () => ({
+    ...library,
+    listDeviceMediaPage: page,
+    subscribeDeviceMediaLibrary: () => () => {},
+  }));
+  for (const name of [
+    'lib/device-media-gallery',
+    'lib/device-media-refresh',
+    'utils/device-media-status',
+    'utils/device-media-status-cache',
+  ]) {
+    vi.doMock('@/' + name, () => vi.importActual('../src/' + name + '.ts'));
+  }
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('window', { HTMLIFrameElement: class {} });
+  const root = createRoot({
+    nodeType: 1,
+    tagName: 'DIV',
+    addEventListener() {},
+    ownerDocument: { addEventListener() {} },
+  });
+  onTestFinished(async () => {
+    await act(async () => root.unmount());
+    AppState.currentState = 'background';
+    if (previous) require.cache[network] = previous;
+    else delete require.cache[network];
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+  const { useDeviceMediaGallery } = await import('../src/hooks/useDeviceMediaGallery');
+  const check = vi.fn(async ({ assets }) => response(assets));
+  const server = {
+    id: 'server',
+    client: { account: { id: 'account' }, status: 'logged_in', gallery: { checkDeviceMedia: check } },
+  };
+  const remote = (id) => ({ id, serverId: 'server', type: 'photo', createdAt: new Date(500) });
+  const photos = [remote('media')];
+  let state;
+  const frames = [];
+  function Read() {
+    state = useDeviceMediaGallery({ enabled: true, server });
+    const mixed = mergeGalleryFeedSources([
+      { id: 'server', items: photos, hasMore: false, pending: false },
+      {
+        id: 'device',
+        items: state.items.map(({ id }) => ({
+          id,
+          serverId: 'device',
+          type: 'device-photo',
+          createdAt: new Date(id === first.id ? 200 : 100),
+        })),
+        hasMore: state.hasMore,
+        pending: state.loading && !state.items.length,
+      },
+    ]);
+    frames.push(
+      mergeGalleryPairs(mixed.items, 'server', state.statuses, state.mediaIds, (photo, local) => ({
+        ...photo,
+        deviceId: local.id,
+      })).map((tile) => tile.deviceId ?? tile.id)
+    );
+    return null;
+  }
+  const render = (key) => act(async () => root.render(createElement(Read, { key })));
+  const visible = async (...ids) => {
+    await act(async () => state.onVisibleDeviceIds(ids));
+    await act(async () => vi.advanceTimersByTimeAsync(100));
+  };
+  await render('cold');
+  expect(frames.at(-1)).toEqual(['media', first.id]);
+  expect(check).not.toHaveBeenCalled();
+  await visible(first.id);
+  expect(frames.at(-1)).toEqual([first.id]);
+  expect(check).toHaveBeenCalledOnce();
+  expect(nativeHash).toHaveBeenCalledOnce();
+  frames.length = 0;
+  await render('warm');
+  await visible(first.id);
+  await visible();
+  await visible(first.id);
+  expect(frames.at(-1)).toEqual([first.id]);
+  const painted = frames.slice(frames.findIndex((frame) => frame.length));
+  expect(painted.every((frame) => frame.length === 1 && frame[0] === first.id)).toBe(true);
+  await cacheVerifiedDeviceMediaItems([{ ...target, item: second, mediaId: 'later' }]);
+  await act(async () => state.loadMore());
+  expect(frames.at(-1)).toEqual([first.id, second.id]);
+  photos.push(remote('later'));
+  await render('warm');
+  await visible(second.id);
+  await cacheVerifiedDeviceMediaItems([{ ...target, item: second, mediaId: 'later' }]);
+  await act(async () => publishDeviceMediaStatuses(target, [second.platformAssetId]));
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(frames.at(-1)).toEqual([first.id, second.id]);
+  expect(frames.flat()).not.toContain('later');
+  expect(check).toHaveBeenCalledOnce();
+  expect(nativeHash).toHaveBeenCalledOnce();
+  const changed = await invalidateDeviceMediaMatches('server', 'account', ['media']);
+  await act(async () => publishDeviceMediaStatuses(target, changed));
+  expect(state.mediaIds[first.id]).toBeUndefined();
+  expect(state.mediaIds[second.id]).toBe('later');
+  server.client.account = { id: 'other' };
+  await render('warm');
+  expect(state.mediaIds[second.id]).toBeUndefined();
+  expect(state.mediaIds[first.id]).toBeUndefined();
 });
 
 it('keeps fresh lightweight badges during repeated reverse scroll and checks changed companions', async () => {
@@ -316,7 +481,7 @@ it('reads only affected visible assets for a burst and drops a delayed check aft
   expect(readsOf('statuses').map((args) => JSON.parse(args.at(-1)))).toEqual([['0'], ['1'], ['2'], ['3']]);
   slow.resolve(response(session.check.mock.calls[0][0].assets, 'local-only'));
   await vi.advanceTimersByTimeAsync(100);
-  expect(session.updates[items[0].id]).toEqual({ status: 'on-server', mediaId: 'new-' + items[0].id });
+  expect(session.updates[items[0].id]).toMatchObject({ status: 'on-server', mediaId: 'new-' + items[0].id });
 });
 
 it('shows provisional evidence before detail reads, keeps stale reasons offline and retries only visible items', async () => {

@@ -18,8 +18,58 @@ import {
 export type GalleryEvidence = {
   status: DeviceMediaStatus;
   mediaId?: string;
+  verifiedAt?: number;
   previous?: DeviceMediaResolvedStatus;
 };
+
+const completeVersion = (item: DeviceMediaItem) =>
+  hasComponentVersions(item) && item.components.every((part) => part.detailsResolved !== false && !part.inCloud);
+
+const evidence = (row: DeviceMediaStatusRow): GalleryEvidence => ({
+  status: row.status,
+  mediaId: row.status === 'on-server' ? (row.mediaId ?? undefined) : undefined,
+  verifiedAt: row.lastVerifiedAt,
+});
+
+const isPairCandidate = (row: DeviceMediaStatusRow, item: DeviceMediaItem, installationId: string) =>
+  row.status === 'on-server' &&
+  Boolean(row.mediaId) &&
+  row.modificationTime === item.modificationTime &&
+  row.observation === deviceMediaObservation(installationId, item);
+
+// Restore only confirmed pairs from the incoming Camera Roll page. A missing size
+// or unresolved companion needs local metadata, never a hash or HTTP request here.
+export async function restoreGalleryPairs(
+  target: Pick<VerificationTarget, 'serverId' | 'accountId' | 'installationId'>,
+  items: DeviceMediaItem[],
+  active: (item: DeviceMediaItem) => boolean
+) {
+  const { serverId, accountId, installationId } = target;
+  const stored = await readDeviceMediaStatuses(
+    serverId,
+    accountId,
+    items.map((item) => item.platformAssetId)
+  );
+  const pairs: Record<string, GalleryEvidence> = {};
+  for (const item of items) {
+    const row = stored.get(item.platformAssetId);
+    if (
+      !active(item) ||
+      item.availability !== 'available' ||
+      !row ||
+      !isFreshDeviceMediaStatus(row) ||
+      !isPairCandidate(row, item, installationId)
+    )
+      continue;
+    const resolved = completeVersion(item)
+      ? item
+      : await resolveDeviceMediaItemVersionDetails(item).catch(() => undefined);
+    if (resolved && completeVersion(resolved) && matchesObservation(row, resolved, installationId) && active(item)) {
+      pairs[item.id] = evidence(row);
+    }
+  }
+  return pairs;
+}
 
 type Job = {
   item: DeviceMediaItem;
@@ -78,7 +128,7 @@ export function createGalleryVerification(
     recent.delete(job.item.id);
     recent.set(job.item.id, { input: inputKey(job.item), row });
     if (recent.size > 160) recent.delete(recent.keys().next().value!);
-    return { status: row.status, mediaId: row.status === 'on-server' ? (row.mediaId ?? undefined) : undefined };
+    return evidence(row);
   };
 
   async function flush() {
@@ -129,15 +179,12 @@ export function createGalleryVerification(
       if (row && !job.force && isFreshDeviceMediaStatus(row)) {
         resolved = await resolveDeviceMediaItemVersionDetails(item);
         if (!active(job)) return;
-        if (
-          hasComponentVersions(resolved) &&
-          resolved.components.every((c) => c.detailsResolved !== false) &&
-          matchesObservation(row, resolved, target.installationId)
-        ) {
+        if (completeVersion(resolved) && matchesObservation(row, resolved, target.installationId)) {
           report({ [item.id]: accept(job, row) });
           return;
         }
-        if (recent.delete(item.id)) report({ [item.id]: stale(row) });
+        recent.delete(item.id);
+        report({ [item.id]: stale(row) });
       }
       const hash = await hashDeviceMediaItem(resolved, { shouldContinue: () => active(job) });
       if (!active(job)) return;
@@ -195,24 +242,23 @@ export function createGalleryVerification(
         !job.force &&
         row &&
         isFreshDeviceMediaStatus(row) &&
-        hasComponentVersions(item) &&
-        item.components.every((c) => c.detailsResolved !== false) &&
+        completeVersion(item) &&
         matchesObservation(row, item, target.installationId)
       ) {
         updates[item.id] = accept(job, row);
       } else {
         const last = recent.get(item.id);
         // Revalidate lightweight observations without flashing a stale badge on reverse scroll.
-        if (
-          job.force ||
-          !row ||
-          !isFreshDeviceMediaStatus(row) ||
-          !last ||
-          last.input !== inputKey(item) ||
-          last.row.observation !== row.observation ||
-          last.row.version !== row.version ||
-          (last.row.status === 'on-server' && row.status !== 'on-server')
-        ) {
+        const keep =
+          row &&
+          (last
+            ? last.input === inputKey(item) &&
+              last.row.observation === row.observation &&
+              last.row.version === row.version &&
+              last.row.mediaId === row.mediaId &&
+              last.row.status === row.status
+            : isPairCandidate(row, item, target.installationId) && !completeVersion(item));
+        if (job.force || !row || !isFreshDeviceMediaStatus(row) || !keep) {
           recent.delete(item.id);
           updates[item.id] = row ? stale(row) : { status: 'checking' };
         }
@@ -277,5 +323,5 @@ export function createGalleryVerification(
     pump();
   }
 
-  return { update, reload };
+  return { update, reload, has: (id: string) => jobs.has(id) };
 }

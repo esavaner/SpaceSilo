@@ -4,7 +4,7 @@ import { AppState, Platform } from 'react-native';
 import type { DeviceMediaStatus, DeviceMediaResolvedStatus } from '@repo/shared/common';
 import { ClientStatus } from '@/api/_client';
 import { subscribeDeviceMediaStatuses } from '@/lib/device-media-refresh';
-import { createGalleryVerification, type GalleryEvidence } from '@/lib/device-media-gallery';
+import { createGalleryVerification, restoreGalleryPairs, type GalleryEvidence } from '@/lib/device-media-gallery';
 import {
   appendDeviceMediaItems,
   listDeviceMediaPage,
@@ -17,6 +17,7 @@ import {
 } from '@/lib/device-media-library';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
+import { DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS } from '@/utils/device-media-status-cache';
 import { resolveDeviceMediaCapability, type DeviceMediaCapability } from '@/utils/device-media-status';
 
 const LIBRARY_PAGE_SIZE = 40;
@@ -50,6 +51,8 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const capability = resolveDeviceMediaCapability(Platform.OS, Constants.appOwnership, Platform.isTV);
   const serverId = server?.id ?? '';
   const accountId = server?.client.account?.id ?? '';
+  const client = server?.client;
+  const signedIn = client?.status === ClientStatus.LOGGED_IN;
   const serverContextKey = serverId && accountId ? `${serverId}\0${accountId}` : null;
   const [permission, setPermission] = useState<DeviceMediaPermissionState | null>(null);
   const [items, setItems] = useState<DeviceMediaItem[]>([]);
@@ -61,16 +64,18 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const [online, setOnline] = useState<boolean | null>(null);
   const [foreground, setForeground] = useState(AppState.currentState !== 'background');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(enabled && capability === 'available');
   const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<'load' | 'permission' | 'check' | null>(null);
   const operationRef = useRef(0);
   const loadMoreInFlightRef = useRef(false);
   const itemsRef = useRef<DeviceMediaItem[]>([]);
+  const itemIdsByAsset = useRef(new Map<string, string>());
   const nextCursorRef = useRef<string | null>(null);
   const verifier = useRef<ReturnType<typeof createGalleryVerification> | null>(null);
   const sessionRef = useRef<Promise<ReturnType<typeof createGalleryVerification> | void> | null>(null);
   const force = useRef(new Set<string>());
+  const pageChanges = useRef<Set<string> | null>(null);
   useEffect(() => {
     force.current.clear();
   }, [serverContextKey]);
@@ -105,6 +110,30 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         });
         if (operation !== operationRef.current) return;
 
+        const nextItems =
+          reset || !page.permission.granted ? page.items : appendDeviceMediaItems(itemsRef.current, page.items);
+        const added = reset ? nextItems : nextItems.slice(itemsRef.current.length);
+        let pairs: Record<string, GalleryEvidence> = {};
+        if (signedIn && serverContextKey && added.length) {
+          const changed = new Set<string>();
+          pageChanges.current = changed;
+          try {
+            const installationId = await getDeviceMediaInstallationId();
+            pairs = await restoreGalleryPairs(
+              { serverId, accountId, installationId },
+              added,
+              (item) =>
+                operation === operationRef.current && !force.current.has(item.id) && !changed.has(item.platformAssetId)
+            );
+            for (const item of added) if (changed.has(item.platformAssetId)) delete pairs[item.id];
+          } catch {
+            // A ledger failure must not block browsing. Visible jobs retry normally.
+          } finally {
+            if (pageChanges.current === changed) pageChanges.current = null;
+          }
+          if (operation !== operationRef.current) return;
+        }
+
         setPermission(page.permission);
         setNextCursor(page.nextCursor);
         nextCursorRef.current = page.nextCursor;
@@ -112,16 +141,22 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           setError('load');
           if (reset) {
             itemsRef.current = [];
+            itemIdsByAsset.current.clear();
             setItems([]);
             setBadges({ target: null, entries: {} });
           }
           return;
         }
 
-        const nextItems = reset ? page.items : appendDeviceMediaItems(itemsRef.current, page.items);
+        // Publish the page and its validated pairs together, before the grid can mount both copies.
+        if (reset || !page.permission.granted) itemIdsByAsset.current.clear();
+        for (const item of added) itemIdsByAsset.current.set(item.platformAssetId, item.id);
+        setBadges((current) => ({
+          target: serverContextKey,
+          entries: reset || current.target !== serverContextKey ? pairs : { ...current.entries, ...pairs },
+        }));
         itemsRef.current = nextItems;
         setItems(nextItems);
-        if (reset) setBadges({ target: null, entries: {} });
       } catch (error) {
         if (operation === operationRef.current) {
           console.error('Failed to read device media permissions', error);
@@ -135,7 +170,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         }
       }
     },
-    [capability, enabled]
+    [accountId, capability, enabled, serverContextKey, serverId, signedIn]
   );
 
   useEffect(() => {
@@ -183,8 +218,32 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     };
   }, [capability, enabled, loadPage]);
 
-  const client = server?.client;
-  const signedIn = client?.status === ClientStatus.LOGGED_IN;
+  useEffect(() => {
+    if (!enabled || !serverContextKey) return;
+    return subscribeDeviceMediaStatuses({ serverId, accountId }, (ids) => {
+      // Visible jobs read the winning row without first splitting a still-valid pair.
+      // Offscreen pairs have no job, so drop their old evidence without starting one.
+      const session = verifier.current;
+      const detached: string[] = [];
+      for (const assetId of ids) {
+        pageChanges.current?.add(assetId);
+        const id = itemIdsByAsset.current.get(assetId);
+        if (id && !session?.has(id)) detached.push(id);
+      }
+      if (detached.length) {
+        setBadges((current) => {
+          if (current.target !== serverContextKey || !detached.some((id) => current.entries[id])) return current;
+          const entries = { ...current.entries };
+          for (const id of detached) delete entries[id];
+          return { ...current, entries };
+        });
+      }
+      void session?.reload(ids).catch(() => {
+        if (session === verifier.current) setError('check');
+      });
+    });
+  }, [accountId, enabled, serverContextKey, serverId]);
+
   const canCheck = enabled && foreground && !loading && capability === 'available' && permission?.granted;
   useEffect(() => {
     if (!canCheck || !serverContextKey || !client || online === null) return;
@@ -211,7 +270,12 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
               if (
                 Object.entries(updates).every(([id, next]) => {
                   const old = entries[id];
-                  return old?.status === next.status && old.mediaId === next.mediaId && old.previous === next.previous;
+                  return (
+                    old?.status === next.status &&
+                    old.mediaId === next.mediaId &&
+                    old.previous === next.previous &&
+                    old.verifiedAt === next.verifiedAt
+                  );
                 })
               )
                 return current;
@@ -228,11 +292,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       })
       .catch(failed);
     sessionRef.current = session;
-    const unsubscribe = subscribeDeviceMediaStatuses({ serverId, accountId }, (ids) => {
-      if (active()) void verifier.current?.reload(ids).catch(failed);
-    });
     return () => {
-      unsubscribe();
       live = false;
       verifier.current?.update([]);
       verifier.current = null;
@@ -315,7 +375,18 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const mediaIds: Record<string, string | undefined> = {};
   const previous: Record<string, DeviceMediaResolvedStatus | undefined> = {};
   if (badges.target === serverContextKey && permission?.granted) {
+    const now = Date.now();
     for (const [id, evidence] of Object.entries(badges.entries)) {
+      if (
+        evidence.verifiedAt !== undefined &&
+        (!signedIn ||
+          online === false ||
+          evidence.verifiedAt > now ||
+          now - evidence.verifiedAt >= DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS)
+      ) {
+        statuses[id] = 'stale';
+        continue;
+      }
       statuses[id] = evidence.status;
       mediaIds[id] = evidence.mediaId;
       previous[id] = evidence.previous;
@@ -327,7 +398,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     previous,
     capability,
     permission,
-    items,
+    items: permission?.granted ? items : [],
     statuses,
     mediaIds,
     loading,

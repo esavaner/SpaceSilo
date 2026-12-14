@@ -15,7 +15,13 @@ import {
   updateGalleryThumbnails,
 } from '../src/utils/gallery-feed-merge';
 import { getGalleryUploadEntry } from '../src/utils/gallery-upload';
-import { getAnchoredGalleryOffset, getGalleryRowWindow, getVisibleDeviceIds } from '../src/utils/gallery-window';
+import {
+  getAnchoredGalleryOffset,
+  getGalleryAnchor,
+  getGalleryRowWindow,
+  getVisibleDeviceIds,
+  layoutGalleryGroups,
+} from '../src/utils/gallery-window';
 
 const item = (id: string, date: number, serverId = 'server') => ({
   id,
@@ -193,6 +199,60 @@ describe('mixed gallery feed merge', () => {
 });
 
 describe('native gallery row window', () => {
+  it('reflows dates and keeps the original photo through simultaneous and successive first matches', () => {
+    const remote = (id: string) => ({ ...item(id, 500, 's'), type: 'photo' });
+    const local = (id: string) => ({ ...item(id, 100, 'device'), type: 'device-photo' });
+    const day = (key: string, items: ReturnType<typeof remote>[]) => ({ key, label: key, items });
+    const layout = (groups: ReturnType<typeof day>[], columns = 3) => ({
+      groups,
+      columns,
+      origin: 50,
+      layouts: layoutGalleryGroups(groups, 300, columns, { today: 24, yesterday: 20 }, 16),
+    });
+    const today = day('today', [remote('A'), remote('B'), remote('C'), remote('D')]);
+    const yesterday = day('yesterday', [
+      remote('stay'),
+      remote('E'),
+      remote('F'),
+      local('a'),
+      local('b'),
+      local('e'),
+      local('f'),
+      local('d'),
+    ]);
+    const before = layout([today, yesterday]);
+    // The local anchor starts 15 px above the viewport. One row disappears
+    // above this date and another inside it, moving the anchor to column 3.
+    const offset = 50 + 24 + 200 + 16 + 20 + 100 + 15;
+    const anchor = getGalleryAnchor(before, offset);
+    const merged = mergeGalleryPairs(
+      [...today.items, ...yesterday.items],
+      's',
+      { a: 'on-server', b: 'on-server', e: 'on-server' },
+      { a: 'A', b: 'B', e: 'E' },
+      (photo, device) => ({ ...photo, deviceId: device.id, capturedAt: device.capturedAt })
+    );
+    expect(merged.map((photo) => photo.id)).toEqual(['C', 'D', 'stay', 'F', 'A', 'B', 'E', 'f', 'd']);
+    const first = layout([day('today', merged.slice(0, 2)), day('yesterday', merged.slice(2))]);
+    const next = getAnchoredGalleryOffset(before, first, offset, anchor);
+    expect(next).toBe(offset - 200);
+    // Upload refresh inserts a new date and a tile before the anchor, pushing it across a row boundary.
+    const refreshed = layout([
+      day('new', [remote('new')]),
+      first.groups[0],
+      day('yesterday', [remote('insert'), ...first.groups[1].items]),
+    ]);
+    const adjusted = getAnchoredGalleryOffset(first, refreshed, next, anchor);
+    expect(adjusted).toBe(next + 140 + 100);
+    expect(
+      getVisibleDeviceIds(refreshed.groups, refreshed.layouts, 3, 50, { offsetY: adjusted, viewportHeight: 60 })
+    ).toEqual(['a', 'b', 'e']);
+    const rotated = layout(refreshed.groups, 4);
+    expect(getAnchoredGalleryOffset(refreshed, rotated, adjusted, anchor)).toBe(adjusted - 150);
+    const collapsed = layout([refreshed.groups[2]]);
+    expect(getAnchoredGalleryOffset(refreshed, collapsed, adjusted, anchor)).toBe(50 + 20 + 100 + 15);
+  });
+
   it('anchors by device or server identity after merges, pagination and date group remeasurement', () => {
     const rows = Array.from({ length: 10 }, (_, index) => ({ type: 'photo', id: String(index), serverId: 's' }));
     const local = { type: 'device-photo', id: 'local', serverId: 'device' };

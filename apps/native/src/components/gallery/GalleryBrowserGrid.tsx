@@ -23,9 +23,10 @@ import { type DeviceMediaItem } from '@/lib/device-media-library';
 import { galleryThumbnailUri } from '@/utils/gallery-feed-merge';
 import {
   getAnchoredGalleryOffset,
+  getGalleryAnchor,
   getGalleryRowWindow,
   getVisibleDeviceIds,
-  type GalleryGroupLayout,
+  layoutGalleryGroups,
   type GalleryLayout,
 } from '@/utils/gallery-window';
 import { getDeviceMediaGalleryStatusTone, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
@@ -661,23 +662,37 @@ export const GalleryGrid = memo(function GalleryGrid({
 }) {
   const groupsRef = useRef<View>(null);
   const [originY, setOriginY] = useState<number | null>(null);
-  const [groupLayouts, setGroupLayouts] = useState<Record<string, GalleryGroupLayout>>({});
+  const [width, setWidth] = useState(0);
+  const [headings, setHeadings] = useState<Record<string, number>>({});
+  const groupLayouts = useMemo(
+    () => layoutGalleryGroups(galleryGroups, width, columnCount, headings, parseFloat(theme.spacing[400])),
+    [galleryGroups, width, columnCount, headings]
+  );
   const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
   const windowed = virtualize && !isSelectionMode && Platform.OS !== 'web' && !Platform.isTV;
-  const viewportStep = (groupLayouts[galleryGroups[0]?.key ?? '']?.width ?? 0) / columnCount || 1;
-  const previousLayout = useRef<GalleryLayout | null>(null);
+  const viewportStep = width / columnCount || 1;
+  const previousLayout = useRef<{
+    layout: GalleryLayout;
+    offset: number;
+    anchor: ReturnType<typeof getGalleryAnchor>;
+  } | null>(null);
+  const before = virtualize ? previousLayout.current : null;
+  const after = { groups: galleryGroups, layouts: groupLayouts, columns: columnCount, origin: originY };
+  const offset = scrollMetricsRef.current.offsetY;
+  // Keep the original photo across successive batches, even when it changes columns.
+  const anchor =
+    before && (Math.abs(before.offset - offset) < 0.5 ? before.anchor : getGalleryAnchor(before.layout, offset));
+  const anchoredOffset = before && anchor ? getAnchoredGalleryOffset(before.layout, after, offset, anchor) : offset;
   useLayoutEffect(() => {
-    const before = previousLayout.current;
-    const after = { groups: galleryGroups, layouts: groupLayouts, columns: columnCount, origin: originY };
-    previousLayout.current = virtualize ? after : null;
-    if (!before || !virtualize) return;
+    previousLayout.current = virtualize
+      ? { layout: after, offset: anchoredOffset, anchor: anchor ?? getGalleryAnchor(after, anchoredOffset) }
+      : null;
     const metrics = scrollMetricsRef.current;
-    const offset = getAnchoredGalleryOffset(before, after, metrics.offsetY);
-    if (Math.abs(offset - metrics.offsetY) < 0.5) return;
-    metrics.offsetY = offset;
+    if (!virtualize || metrics.offsetY !== offset || Math.abs(anchoredOffset - offset) < 0.5) return;
+    metrics.offsetY = anchoredOffset;
     setViewport({ ...metrics });
-    onScrollToOffset(offset);
-  }, [columnCount, galleryGroups, groupLayouts, onScrollToOffset, originY, scrollMetricsRef, virtualize]);
+    onScrollToOffset(anchoredOffset);
+  });
 
   const reportVisible = useCallback(() => {
     onVisibleDeviceIds(
@@ -710,16 +725,6 @@ export const GalleryGrid = memo(function GalleryGrid({
     [reportVisible, scrollMetricsRef, viewportStep, windowed]
   );
 
-  const updateGroupLayout = (key: string, update: Partial<{ y: number; gridY: number; width: number }>) => {
-    if (!virtualize || Platform.OS === 'web' || Platform.isTV) return;
-    setGroupLayouts((current) => {
-      const previous = current[key] ?? { gridY: 0, width: 0 };
-      const next = { ...previous, ...update };
-      return previous.y === next.y && previous.gridY === next.gridY && previous.width === next.width
-        ? current
-        : { ...current, [key]: next };
-    });
-  };
   const tileRegistryRef = useRef(new Map<string, TileRegistration>());
   const selectedItemKeysRef = useRef(selectedItemKeys);
   const toggleItemSelectionRef = useRef(onToggleItemSelection);
@@ -1025,7 +1030,14 @@ export const GalleryGrid = memo(function GalleryGrid({
     <Groups
       ref={groupsRef}
       collapsable={false}
-      onLayout={virtualize ? (event) => setOriginY(event.nativeEvent.layout.y) : undefined}
+      onLayout={
+        virtualize
+          ? ({ nativeEvent: { layout } }) => {
+              setWidth(layout.width);
+              setOriginY(layout.y);
+            }
+          : undefined
+      }
     >
       {galleryGroups.map((group) => {
         const layout = groupLayouts[group.key];
@@ -1036,7 +1048,7 @@ export const GalleryGrid = memo(function GalleryGrid({
               columnCount,
               rowHeight,
               (originY ?? 0) + (layout?.y ?? 0) + (layout?.gridY ?? 0),
-              viewport.offsetY,
+              anchoredOffset,
               viewport.viewportHeight
             )
           : null;
@@ -1044,12 +1056,7 @@ export const GalleryGrid = memo(function GalleryGrid({
           ? group.items.slice(window.start * columnCount, window.end * columnCount)
           : group.items;
         return (
-          <View
-            key={group.key}
-            onLayout={
-              virtualize ? (event) => updateGroupLayout(group.key, { y: event.nativeEvent.layout.y }) : undefined
-            }
-          >
+          <View key={group.key}>
             {group.label ? (
               <GroupHeading>
                 <Text weight={700}>{group.label}</Text>
@@ -1058,12 +1065,11 @@ export const GalleryGrid = memo(function GalleryGrid({
             ) : null}
             <Grid
               onLayout={
-                virtualize
-                  ? (event) =>
-                      updateGroupLayout(group.key, {
-                        gridY: event.nativeEvent.layout.y,
-                        width: event.nativeEvent.layout.width,
-                      })
+                virtualize && group.label
+                  ? ({ nativeEvent: { layout } }) =>
+                      setHeadings((current) =>
+                        current[group.key] === layout.y ? current : { ...current, [group.key]: layout.y }
+                      )
                   : undefined
               }
               style={window ? { height: window.height, alignContent: 'flex-start' } : undefined}
