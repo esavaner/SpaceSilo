@@ -2,8 +2,8 @@ import { Children, type KeyboardEventHandler, type MouseEventHandler, type React
 import { ActivityIndicator, Platform, type GestureResponderEvent, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { IconProvider } from '../assets/icons';
-import { theme, useThemeColors } from '../config/theme';
-import { useNativeInteraction } from './component-utils';
+import { outlineOffset, theme, useThemeColors } from '../config/theme';
+import { pressableFocus, useNativeInteraction } from './component-utils';
 import { TextProvider } from './text';
 
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'destructive' | 'link';
@@ -15,13 +15,6 @@ type StyleProps = {
   hover: ReturnType<typeof css>;
   clicked: ReturnType<typeof css>;
 };
-
-const webOutline = (color: string) =>
-  Platform.OS === 'web' &&
-  css`
-    outline: 1px solid ${color};
-    outline-offset: 4px;
-  `;
 
 const styles: Record<Variant, StyleProps> = {
   primary: {
@@ -38,7 +31,6 @@ const styles: Record<Variant, StyleProps> = {
     clicked: css`
       background-color: ${theme.colors.primary.active};
       border-color: ${theme.colors.primary.active};
-      ${webOutline(theme.colors.primary.active)}
     `,
   },
   secondary: {
@@ -54,7 +46,6 @@ const styles: Record<Variant, StyleProps> = {
     clicked: css`
       background-color: ${theme.colors.secondary.active};
       border-color: ${theme.colors.secondary.active};
-      ${webOutline(theme.colors.secondary.active)}
     `,
   },
   tertiary: {
@@ -85,7 +76,6 @@ const styles: Record<Variant, StyleProps> = {
     clicked: css`
       background-color: ${theme.colors.error.active};
       border-color: ${theme.colors.error.active};
-      ${webOutline(theme.colors.error.active)}
     `,
   },
   link: {
@@ -173,7 +163,7 @@ const StyledButton = styled.Pressable<StyledProps>`
   position: relative;
   border-width: 1px;
   border-radius: ${theme.radius[150]};
-  ${webOutline('transparent')}
+
   ${({ $variant }) => styles[$variant].default}
 
   ${({ $size }) =>
@@ -233,8 +223,12 @@ const StyledButton = styled.Pressable<StyledProps>`
       }
     `}
 
-  ${({ $disabled, $isActive, $variant }) =>
-    !$disabled && Platform.OS !== 'web' && $isActive ? styles[$variant].clicked : ''}
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.neutral.active};
+    ${outlineOffset('2px')}
+  }
+
+  ${({ $disabled, $isActive, $variant }) => (!$disabled && $isActive ? styles[$variant].clicked : '')}
 `;
 
 const ButtonText = styled.Text<{ $color: string; $size: Size; $underline?: boolean }>`
@@ -301,12 +295,12 @@ export const Button = ({
           }
         }
       : undefined;
-  const isFocusable = href ? !disabled : !disabled && !loading;
+  const unavailable = !!disabled || !!loading;
 
   return (
     <StyledButton
       {...props}
-      href={Platform.OS === 'web' ? href : undefined}
+      href={Platform.OS === 'web' && !unavailable ? href : undefined}
       hrefAttrs={
         Platform.OS === 'web' && href
           ? {
@@ -321,22 +315,21 @@ export const Button = ({
       $disabled={!!disabled}
       $isActive={isActive}
       $center={center}
-      disabled={href === undefined ? !!disabled || !!loading : !!disabled}
+      disabled={unavailable}
       onPress={handlePress}
       onKeyDown={Platform.OS === 'web' ? onKeyDown : undefined}
       accessibilityRole={accessibilityRole ?? (href ? 'link' : 'button')}
       accessible={accessible ?? true}
-      focusable={focusable ?? isFocusable}
-      tabIndex={tabIndex ?? (isFocusable ? undefined : -1)}
-      accessibilityState={{
-        ...accessibilityState,
-        disabled: !!disabled || (!!loading && href === undefined),
-        busy: !!loading,
-      }}
+      {...pressableFocus(!unavailable, { focusable, tabIndex })}
+      accessibilityState={accessibilityState}
+      aria-checked={props['aria-checked'] ?? accessibilityState?.checked}
+      aria-selected={props['aria-selected'] ?? accessibilityState?.selected}
+      aria-busy={loading || props['aria-busy'] || accessibilityState?.busy}
+      aria-expanded={props['aria-expanded'] ?? accessibilityState?.expanded}
       style={style}
       {...interactionHandlers}
     >
-      <SpinnerWrapper $active={!!loading} accessibilityElementsHidden={!loading} aria-hidden={!loading}>
+      <SpinnerWrapper $active={!!loading} aria-hidden>
         {loading && <ActivityIndicator size={18} color={textColor} />}
       </SpinnerWrapper>
       <TextProvider color={textColor}>

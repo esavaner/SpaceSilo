@@ -1,4 +1,5 @@
-import { compareNewest } from '@repo/shared/common';
+import { compareNewest, type GalleryImagePageResponse, type GalleryImageResponse } from '@repo/shared/common';
+import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
 type DatedGalleryItem = {
   capturedAt?: Date | string | null;
@@ -14,6 +15,47 @@ export type GalleryFeedSource<T extends DatedGalleryItem> = {
 };
 
 export const compareGalleryItems = compareNewest;
+
+export function galleryThumbnailUri(item: GalleryImageResponse & { baseUrl: string }) {
+  return !item.thumbnailPending && item.thumbnailPath && item.displayable !== false
+    ? `${item.baseUrl}${item.thumbnailPath}`
+    : null;
+}
+
+export async function refreshPendingThumbnails(
+  client: QueryClient,
+  key: QueryKey,
+  isCurrent: () => boolean,
+  load: (itemIds: string[]) => Promise<GalleryImagePageResponse>
+) {
+  const page = client.getQueryData<GalleryImagePageResponse>(key);
+  const itemIds = page?.items.filter((item) => item.thumbnailPending).map((item) => item.id);
+  if (!page || !itemIds?.length || !isCurrent()) return;
+  const result = await load(itemIds).catch(() => null);
+  if (!result || !isCurrent() || client.getQueryData(key) !== page) return;
+  const updated = updateGalleryThumbnails(page, result.items);
+  if (updated !== page) client.setQueryData(key, updated);
+}
+
+// Keep pagination, ordering and non-thumbnail fields from the current page.
+export function updateGalleryThumbnails(page: GalleryImagePageResponse, refreshed: GalleryImageResponse[]) {
+  const byId = new Map(refreshed.map((item) => [item.id, item]));
+  const items = page.items.map((item) => {
+    const next = byId.get(item.id);
+    if (!item.thumbnailPending || next?.thumbnailPending) {
+      return item;
+    }
+    if (!next || next.type !== item.type || next.groupId !== item.groupId) return { ...item, thumbnailPending: false };
+    return {
+      ...item,
+      thumbnailPending: false,
+      thumbnailPath: next.thumbnailPath,
+      displayable: next.displayable,
+      duration: next.duration,
+    };
+  });
+  return items.some((item, index) => item !== page.items[index]) ? { ...page, items } : page;
+}
 
 // A selection or open viewer can predate the match. Both keys must reach the same photo.
 export function indexGalleryPhotos(photos: { id: string; serverId: string; deviceId?: string }[]) {

@@ -1,8 +1,8 @@
 import { Children, forwardRef, type ReactNode } from 'react';
 import { View, type ViewProps } from 'react-native';
-import styled, { css } from 'styled-components/native';
+import styled from 'styled-components/native';
 import { IconProvider } from '../assets/icons';
-import { baseColors, type ThemeColors } from '../config/colors';
+import { baseColors } from '../config/colors';
 import { theme, useThemeColors } from '../config/theme';
 import { TextProvider } from './text';
 
@@ -17,10 +17,8 @@ export type BadgeProps = Omit<ViewProps, 'children'> & {
   backgroundColor?: string;
 };
 
-type ResolvedBadgeSize = 'sm' | 'md' | 'lg';
-
 type StyledProps = {
-  $size: ResolvedBadgeSize;
+  $size: BadgeSize;
   $backgroundColor: string;
   $borderColor: string;
 };
@@ -36,64 +34,27 @@ const Container = styled.View<StyledProps>`
   border-radius: ${theme.radius[600]};
   background-color: ${({ $backgroundColor }) => $backgroundColor};
   padding: 0 ${theme.spacing[200]};
-  ${({ $size }) =>
-    $size === 'sm'
-      ? css`
-          min-height: 18px;
-        `
-      : $size === 'lg'
-        ? css`
-            min-height: 32px;
-          `
-        : css`
-            min-height: 24px;
-          `}
+  min-height: ${({ $size }) => ($size === 'sm' ? 18 : $size === 'lg' ? 32 : 24)}px;
 `;
 
-const BadgeText = styled.Text<{ $size: ResolvedBadgeSize; $color: string }>`
+const BadgeText = styled.Text<{ $size: BadgeSize; $color: string }>`
   ${({ $size }) => ($size === 'sm' ? theme.text.caption : $size === 'lg' ? theme.text.M : theme.text.S)}
   color: ${({ $color }) => $color};
 `;
 
-const getVariantStyles = (colors: ThemeColors, variant: BadgeVariant) => {
-  const styles: Record<BadgeVariant, { backgroundColor: string; borderColor: string; textColor: string }> = {
-    neutral: {
-      backgroundColor: colors.surface.default,
-      borderColor: colors.surface.darker,
-      textColor: colors.text.secondary,
-    },
-    success: {
-      backgroundColor: colors.success.default,
-      borderColor: colors.success.default,
-      textColor: colors.text.light,
-    },
-    warning: {
-      backgroundColor: colors.warning.default,
-      borderColor: colors.warning.default,
-      textColor: baseColors.base.black,
-    },
-    error: {
-      backgroundColor: colors.error.default,
-      borderColor: colors.error.default,
-      textColor: colors.text.light,
-    },
-    info: {
-      backgroundColor: colors.info.default,
-      borderColor: colors.info.default,
-      textColor: colors.text.light,
-    },
-  };
-
-  return styles[variant];
-};
-
 export const Badge = forwardRef<View, BadgeProps>(
   ({ children, size = 'md', variant = 'neutral', textColor, backgroundColor, style, ...props }, ref) => {
     const colors = useThemeColors();
-    const variantStyles = getVariantStyles(colors, variant);
-    const resolvedBackgroundColor = backgroundColor ?? variantStyles.backgroundColor;
-    const resolvedBorderColor = backgroundColor ?? variantStyles.borderColor;
-    const resolvedTextColor = textColor ?? variantStyles.textColor;
+    const neutral = variant === 'neutral';
+    const resolvedBackgroundColor = backgroundColor ?? (neutral ? colors.surface.default : colors[variant].default);
+    const resolvedBorderColor = neutral && !backgroundColor ? colors.surface.darker : resolvedBackgroundColor;
+    const resolvedTextColor =
+      textColor ??
+      (neutral
+        ? colors.text.secondary
+        : variant === 'warning' || variant === 'success'
+          ? baseColors.base.black
+          : colors.text.light);
 
     return (
       <Container

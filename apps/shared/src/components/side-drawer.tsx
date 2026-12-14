@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
 import Animated, { cancelAnimation, useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { theme } from '../config/theme';
-import { modalBackdropStyle, useWebScrollLock } from './component-utils';
+import { useWebScrollLock } from './component-utils';
+import { ModalBackdrop } from './modal-backdrop';
 
 const Frame = styled.View`
   flex: 1;
@@ -35,7 +36,7 @@ type DrawerPanelProps = {
 };
 
 export type SideDrawerProps = Pick<DrawerPanelProps, 'open' | 'panel'> &
-  Partial<Pick<DrawerPanelProps, 'side' | 'width'>> & { children?: ReactNode } & (
+  Partial<Pick<DrawerPanelProps, 'side' | 'width'>> & { children?: ReactNode; accessibilityLabel?: string } & (
     { mode?: 'push'; onClose?: () => void } | { mode: 'overlay'; onClose: () => void }
   );
 
@@ -85,8 +86,10 @@ const OverlayPanel = ({
   side,
   width,
   panel,
+  accessibilityLabel,
   onClose,
 }: DrawerPanelProps & {
+  accessibilityLabel?: string;
   onClose: () => void;
 }) => {
   const { width: screenWidth } = useWindowDimensions();
@@ -96,7 +99,6 @@ const OverlayPanel = ({
   const visible = open || shown;
   useWebScrollLock(visible);
   const progress = useDrawerProgress(open, shown, 0, setShown);
-  const backdrop = useAnimatedStyle(() => ({ opacity: progress.value }));
   const slide = useAnimatedStyle(() => ({
     transform: [{ translateX: (side === 'left' ? -1 : 1) * panelWidth * (1 - progress.value) }],
   }));
@@ -112,16 +114,17 @@ const OverlayPanel = ({
       statusBarTranslucent
       navigationBarTranslucent
       hardwareAccelerated
+      accessibilityLabel={accessibilityLabel}
       onRequestClose={dismiss}
       onShow={() => setShown(true)}
     >
       <View style={styles.overlay}>
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, modalBackdropStyle, backdrop]} />
-        <Pressable style={StyleSheet.absoluteFill} onPress={dismiss} accessible={false} aria-hidden tabIndex={-1} />
+        <ModalBackdrop progress={progress} onPress={dismiss} />
         <Animated.View style={[styles.panel, { width: panelWidth, [side]: 0 }, slide]}>
           <Panel
             accessibilityViewIsModal
-            role="dialog"
+            role={Platform.OS === 'web' ? undefined : 'dialog'}
+            accessibilityLabel={accessibilityLabel}
             onAccessibilityEscape={dismiss}
             style={{
               paddingTop: insets.top,
@@ -155,7 +158,14 @@ export const SideDrawer = (props: SideDrawerProps) => {
         </Frame>
       )}
       {props.mode === 'overlay' && (
-        <OverlayPanel open={open} side={side} width={width} panel={panel} onClose={props.onClose} />
+        <OverlayPanel
+          accessibilityLabel={props.accessibilityLabel}
+          open={open}
+          side={side}
+          width={width}
+          panel={panel}
+          onClose={props.onClose}
+        />
       )}
     </>
   );

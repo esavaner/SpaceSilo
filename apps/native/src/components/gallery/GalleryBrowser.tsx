@@ -191,14 +191,13 @@ const hydrateGalleryItem = (
     return item.name ? [{ ...base, type: 'album', name: item.name }] : [];
   }
 
-  return item.imagePath && item.previewPath && item.thumbnailPath
+  return item.imagePath && item.previewPath
     ? [
         {
           ...base,
           type: 'photo',
           imagePath: item.imagePath,
           previewPath: item.previewPath,
-          thumbnailPath: item.thumbnailPath,
         },
       ]
     : [];

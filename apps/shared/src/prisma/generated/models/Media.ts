@@ -20,8 +20,18 @@ export type MediaModel = runtime.Types.Result.DefaultSelection<Prisma.$MediaPayl
 
 export type AggregateMedia = {
   _count: MediaCountAggregateOutputType | null
+  _avg: MediaAvgAggregateOutputType | null
+  _sum: MediaSumAggregateOutputType | null
   _min: MediaMinAggregateOutputType | null
   _max: MediaMaxAggregateOutputType | null
+}
+
+export type MediaAvgAggregateOutputType = {
+  derivativeAttempts: number | null
+}
+
+export type MediaSumAggregateOutputType = {
+  derivativeAttempts: number | null
 }
 
 export type MediaMinAggregateOutputType = {
@@ -29,6 +39,8 @@ export type MediaMinAggregateOutputType = {
   url: string | null
   path: string | null
   thumbnailPath: string | null
+  derivativeDueAt: Date | null
+  derivativeAttempts: number | null
   hash: string | null
   stemKey: string | null
   capturedAt: Date | null
@@ -44,6 +56,8 @@ export type MediaMaxAggregateOutputType = {
   url: string | null
   path: string | null
   thumbnailPath: string | null
+  derivativeDueAt: Date | null
+  derivativeAttempts: number | null
   hash: string | null
   stemKey: string | null
   capturedAt: Date | null
@@ -59,6 +73,8 @@ export type MediaCountAggregateOutputType = {
   url: number
   path: number
   thumbnailPath: number
+  derivativeDueAt: number
+  derivativeAttempts: number
   hash: number
   stemKey: number
   metadata: number
@@ -72,11 +88,21 @@ export type MediaCountAggregateOutputType = {
 }
 
 
+export type MediaAvgAggregateInputType = {
+  derivativeAttempts?: true
+}
+
+export type MediaSumAggregateInputType = {
+  derivativeAttempts?: true
+}
+
 export type MediaMinAggregateInputType = {
   id?: true
   url?: true
   path?: true
   thumbnailPath?: true
+  derivativeDueAt?: true
+  derivativeAttempts?: true
   hash?: true
   stemKey?: true
   capturedAt?: true
@@ -92,6 +118,8 @@ export type MediaMaxAggregateInputType = {
   url?: true
   path?: true
   thumbnailPath?: true
+  derivativeDueAt?: true
+  derivativeAttempts?: true
   hash?: true
   stemKey?: true
   capturedAt?: true
@@ -107,6 +135,8 @@ export type MediaCountAggregateInputType = {
   url?: true
   path?: true
   thumbnailPath?: true
+  derivativeDueAt?: true
+  derivativeAttempts?: true
   hash?: true
   stemKey?: true
   metadata?: true
@@ -156,6 +186,18 @@ export type MediaAggregateArgs<ExtArgs extends runtime.Types.Extensions.Internal
   _count?: true | MediaCountAggregateInputType
   /**
    * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   *
+   * Select which fields to average
+  **/
+  _avg?: MediaAvgAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
+   *
+   * Select which fields to sum
+  **/
+  _sum?: MediaSumAggregateInputType
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/aggregations Aggregation Docs}
    * 
    * Select which fields to find the minimum value
   **/
@@ -187,6 +229,8 @@ export type MediaGroupByArgs<ExtArgs extends runtime.Types.Extensions.InternalAr
   take?: number
   skip?: number
   _count?: MediaCountAggregateInputType | true
+  _avg?: MediaAvgAggregateInputType
+  _sum?: MediaSumAggregateInputType
   _min?: MediaMinAggregateInputType
   _max?: MediaMaxAggregateInputType
 }
@@ -196,6 +240,8 @@ export type MediaGroupByOutputType = {
   url: string
   path: string
   thumbnailPath: string | null
+  derivativeDueAt: Date | null
+  derivativeAttempts: number
   hash: string
   stemKey: string
   metadata: runtime.JsonValue | null
@@ -206,6 +252,8 @@ export type MediaGroupByOutputType = {
   ownerId: string
   groupId: string
   _count: MediaCountAggregateOutputType | null
+  _avg: MediaAvgAggregateOutputType | null
+  _sum: MediaSumAggregateOutputType | null
   _min: MediaMinAggregateOutputType | null
   _max: MediaMaxAggregateOutputType | null
 }
@@ -233,6 +281,8 @@ export type MediaWhereInput = {
   url?: Prisma.StringFilter<"Media"> | string
   path?: Prisma.StringFilter<"Media"> | string
   thumbnailPath?: Prisma.StringNullableFilter<"Media"> | string | null
+  derivativeDueAt?: Prisma.DateTimeNullableFilter<"Media"> | Date | string | null
+  derivativeAttempts?: Prisma.IntFilter<"Media"> | number
   hash?: Prisma.StringFilter<"Media"> | string
   stemKey?: Prisma.StringFilter<"Media"> | string
   metadata?: Prisma.JsonNullableFilter<"Media">
@@ -253,6 +303,8 @@ export type MediaOrderByWithRelationInput = {
   url?: Prisma.SortOrder
   path?: Prisma.SortOrder
   thumbnailPath?: Prisma.SortOrderInput | Prisma.SortOrder
+  derivativeDueAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  derivativeAttempts?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   stemKey?: Prisma.SortOrder
   metadata?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -277,6 +329,8 @@ export type MediaWhereUniqueInput = Prisma.AtLeast<{
   url?: Prisma.StringFilter<"Media"> | string
   path?: Prisma.StringFilter<"Media"> | string
   thumbnailPath?: Prisma.StringNullableFilter<"Media"> | string | null
+  derivativeDueAt?: Prisma.DateTimeNullableFilter<"Media"> | Date | string | null
+  derivativeAttempts?: Prisma.IntFilter<"Media"> | number
   hash?: Prisma.StringFilter<"Media"> | string
   stemKey?: Prisma.StringFilter<"Media"> | string
   metadata?: Prisma.JsonNullableFilter<"Media">
@@ -297,6 +351,8 @@ export type MediaOrderByWithAggregationInput = {
   url?: Prisma.SortOrder
   path?: Prisma.SortOrder
   thumbnailPath?: Prisma.SortOrderInput | Prisma.SortOrder
+  derivativeDueAt?: Prisma.SortOrderInput | Prisma.SortOrder
+  derivativeAttempts?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   stemKey?: Prisma.SortOrder
   metadata?: Prisma.SortOrderInput | Prisma.SortOrder
@@ -307,8 +363,10 @@ export type MediaOrderByWithAggregationInput = {
   ownerId?: Prisma.SortOrder
   groupId?: Prisma.SortOrder
   _count?: Prisma.MediaCountOrderByAggregateInput
+  _avg?: Prisma.MediaAvgOrderByAggregateInput
   _max?: Prisma.MediaMaxOrderByAggregateInput
   _min?: Prisma.MediaMinOrderByAggregateInput
+  _sum?: Prisma.MediaSumOrderByAggregateInput
 }
 
 export type MediaScalarWhereWithAggregatesInput = {
@@ -319,6 +377,8 @@ export type MediaScalarWhereWithAggregatesInput = {
   url?: Prisma.StringWithAggregatesFilter<"Media"> | string
   path?: Prisma.StringWithAggregatesFilter<"Media"> | string
   thumbnailPath?: Prisma.StringNullableWithAggregatesFilter<"Media"> | string | null
+  derivativeDueAt?: Prisma.DateTimeNullableWithAggregatesFilter<"Media"> | Date | string | null
+  derivativeAttempts?: Prisma.IntWithAggregatesFilter<"Media"> | number
   hash?: Prisma.StringWithAggregatesFilter<"Media"> | string
   stemKey?: Prisma.StringWithAggregatesFilter<"Media"> | string
   metadata?: Prisma.JsonNullableWithAggregatesFilter<"Media">
@@ -335,6 +395,8 @@ export type MediaCreateInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -353,6 +415,8 @@ export type MediaUncheckedCreateInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -371,6 +435,8 @@ export type MediaUpdateInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -389,6 +455,8 @@ export type MediaUncheckedUpdateInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -407,6 +475,8 @@ export type MediaCreateManyInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -423,6 +493,8 @@ export type MediaUpdateManyMutationInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -437,6 +509,8 @@ export type MediaUncheckedUpdateManyInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -468,6 +542,8 @@ export type MediaCountOrderByAggregateInput = {
   url?: Prisma.SortOrder
   path?: Prisma.SortOrder
   thumbnailPath?: Prisma.SortOrder
+  derivativeDueAt?: Prisma.SortOrder
+  derivativeAttempts?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   stemKey?: Prisma.SortOrder
   metadata?: Prisma.SortOrder
@@ -479,11 +555,17 @@ export type MediaCountOrderByAggregateInput = {
   groupId?: Prisma.SortOrder
 }
 
+export type MediaAvgOrderByAggregateInput = {
+  derivativeAttempts?: Prisma.SortOrder
+}
+
 export type MediaMaxOrderByAggregateInput = {
   id?: Prisma.SortOrder
   url?: Prisma.SortOrder
   path?: Prisma.SortOrder
   thumbnailPath?: Prisma.SortOrder
+  derivativeDueAt?: Prisma.SortOrder
+  derivativeAttempts?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   stemKey?: Prisma.SortOrder
   capturedAt?: Prisma.SortOrder
@@ -499,6 +581,8 @@ export type MediaMinOrderByAggregateInput = {
   url?: Prisma.SortOrder
   path?: Prisma.SortOrder
   thumbnailPath?: Prisma.SortOrder
+  derivativeDueAt?: Prisma.SortOrder
+  derivativeAttempts?: Prisma.SortOrder
   hash?: Prisma.SortOrder
   stemKey?: Prisma.SortOrder
   capturedAt?: Prisma.SortOrder
@@ -507,6 +591,10 @@ export type MediaMinOrderByAggregateInput = {
   deletedAt?: Prisma.SortOrder
   ownerId?: Prisma.SortOrder
   groupId?: Prisma.SortOrder
+}
+
+export type MediaSumOrderByAggregateInput = {
+  derivativeAttempts?: Prisma.SortOrder
 }
 
 export type MediaScalarRelationFilter = {
@@ -655,6 +743,8 @@ export type MediaCreateWithoutOwnerInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -672,6 +762,8 @@ export type MediaUncheckedCreateWithoutOwnerInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -718,6 +810,8 @@ export type MediaScalarWhereInput = {
   url?: Prisma.StringFilter<"Media"> | string
   path?: Prisma.StringFilter<"Media"> | string
   thumbnailPath?: Prisma.StringNullableFilter<"Media"> | string | null
+  derivativeDueAt?: Prisma.DateTimeNullableFilter<"Media"> | Date | string | null
+  derivativeAttempts?: Prisma.IntFilter<"Media"> | number
   hash?: Prisma.StringFilter<"Media"> | string
   stemKey?: Prisma.StringFilter<"Media"> | string
   metadata?: Prisma.JsonNullableFilter<"Media">
@@ -734,6 +828,8 @@ export type MediaCreateWithoutFilesInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -751,6 +847,8 @@ export type MediaUncheckedCreateWithoutFilesInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -784,6 +882,8 @@ export type MediaUpdateWithoutFilesInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -801,6 +901,8 @@ export type MediaUncheckedUpdateWithoutFilesInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -818,6 +920,8 @@ export type MediaCreateWithoutAlbumsInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -835,6 +939,8 @@ export type MediaUncheckedCreateWithoutAlbumsInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -873,6 +979,8 @@ export type MediaCreateWithoutGroupInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -890,6 +998,8 @@ export type MediaUncheckedCreateWithoutGroupInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -933,6 +1043,8 @@ export type MediaCreateManyOwnerInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -948,6 +1060,8 @@ export type MediaUpdateWithoutOwnerInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -965,6 +1079,8 @@ export type MediaUncheckedUpdateWithoutOwnerInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -982,6 +1098,8 @@ export type MediaUncheckedUpdateManyWithoutOwnerInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -997,6 +1115,8 @@ export type MediaUpdateWithoutAlbumsInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -1014,6 +1134,8 @@ export type MediaUncheckedUpdateWithoutAlbumsInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -1031,6 +1153,8 @@ export type MediaUncheckedUpdateManyWithoutAlbumsInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -1047,6 +1171,8 @@ export type MediaCreateManyGroupInput = {
   url: string
   path: string
   thumbnailPath?: string | null
+  derivativeDueAt?: Date | string | null
+  derivativeAttempts?: number
   hash: string
   stemKey: string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -1062,6 +1188,8 @@ export type MediaUpdateWithoutGroupInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -1079,6 +1207,8 @@ export type MediaUncheckedUpdateWithoutGroupInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -1096,6 +1226,8 @@ export type MediaUncheckedUpdateManyWithoutGroupInput = {
   url?: Prisma.StringFieldUpdateOperationsInput | string
   path?: Prisma.StringFieldUpdateOperationsInput | string
   thumbnailPath?: Prisma.NullableStringFieldUpdateOperationsInput | string | null
+  derivativeDueAt?: Prisma.NullableDateTimeFieldUpdateOperationsInput | Date | string | null
+  derivativeAttempts?: Prisma.IntFieldUpdateOperationsInput | number
   hash?: Prisma.StringFieldUpdateOperationsInput | string
   stemKey?: Prisma.StringFieldUpdateOperationsInput | string
   metadata?: Prisma.NullableJsonNullValueInput | runtime.InputJsonValue
@@ -1151,6 +1283,8 @@ export type MediaSelect<ExtArgs extends runtime.Types.Extensions.InternalArgs = 
   url?: boolean
   path?: boolean
   thumbnailPath?: boolean
+  derivativeDueAt?: boolean
+  derivativeAttempts?: boolean
   hash?: boolean
   stemKey?: boolean
   metadata?: boolean
@@ -1172,6 +1306,8 @@ export type MediaSelectCreateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   url?: boolean
   path?: boolean
   thumbnailPath?: boolean
+  derivativeDueAt?: boolean
+  derivativeAttempts?: boolean
   hash?: boolean
   stemKey?: boolean
   metadata?: boolean
@@ -1190,6 +1326,8 @@ export type MediaSelectUpdateManyAndReturn<ExtArgs extends runtime.Types.Extensi
   url?: boolean
   path?: boolean
   thumbnailPath?: boolean
+  derivativeDueAt?: boolean
+  derivativeAttempts?: boolean
   hash?: boolean
   stemKey?: boolean
   metadata?: boolean
@@ -1208,6 +1346,8 @@ export type MediaSelectScalar = {
   url?: boolean
   path?: boolean
   thumbnailPath?: boolean
+  derivativeDueAt?: boolean
+  derivativeAttempts?: boolean
   hash?: boolean
   stemKey?: boolean
   metadata?: boolean
@@ -1219,7 +1359,7 @@ export type MediaSelectScalar = {
   groupId?: boolean
 }
 
-export type MediaOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "url" | "path" | "thumbnailPath" | "hash" | "stemKey" | "metadata" | "capturedAt" | "createdAt" | "updatedAt" | "deletedAt" | "ownerId" | "groupId", ExtArgs["result"]["media"]>
+export type MediaOmit<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = runtime.Types.Extensions.GetOmit<"id" | "url" | "path" | "thumbnailPath" | "derivativeDueAt" | "derivativeAttempts" | "hash" | "stemKey" | "metadata" | "capturedAt" | "createdAt" | "updatedAt" | "deletedAt" | "ownerId" | "groupId", ExtArgs["result"]["media"]>
 export type MediaInclude<ExtArgs extends runtime.Types.Extensions.InternalArgs = runtime.Types.Extensions.DefaultArgs> = {
   owner?: boolean | Prisma.UserDefaultArgs<ExtArgs>
   group?: boolean | Prisma.GroupDefaultArgs<ExtArgs>
@@ -1249,6 +1389,8 @@ export type $MediaPayload<ExtArgs extends runtime.Types.Extensions.InternalArgs 
     url: string
     path: string
     thumbnailPath: string | null
+    derivativeDueAt: Date | null
+    derivativeAttempts: number
     hash: string
     stemKey: string
     metadata: runtime.JsonValue | null
@@ -1689,6 +1831,8 @@ export interface MediaFieldRefs {
   readonly url: Prisma.FieldRef<"Media", 'String'>
   readonly path: Prisma.FieldRef<"Media", 'String'>
   readonly thumbnailPath: Prisma.FieldRef<"Media", 'String'>
+  readonly derivativeDueAt: Prisma.FieldRef<"Media", 'DateTime'>
+  readonly derivativeAttempts: Prisma.FieldRef<"Media", 'Int'>
   readonly hash: Prisma.FieldRef<"Media", 'String'>
   readonly stemKey: Prisma.FieldRef<"Media", 'String'>
   readonly metadata: Prisma.FieldRef<"Media", 'Json'>

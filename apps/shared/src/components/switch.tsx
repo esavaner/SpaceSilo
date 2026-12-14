@@ -3,7 +3,7 @@ import { View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
 import { getFieldA11y, InputInfo } from './input';
-import { useNativeInteraction, webSpaceActivation } from './component-utils';
+import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
 
 type StyledProps = {
   $active: boolean;
@@ -16,7 +16,7 @@ const Wrapper = styled.View`
   flex-direction: column;
 `;
 
-const Control = styled.Pressable<{ $disabled?: boolean; $reverse?: boolean }>`
+const Control = styled.Pressable<{ $reverse?: boolean }>`
   flex-direction: ${({ $reverse }) => ($reverse ? 'row-reverse' : 'row')};
   align-items: center;
   gap: ${theme.spacing[300]};
@@ -47,8 +47,8 @@ const Track = styled.View<StyledProps>`
       : $error
         ? theme.colors.error.default
         : $checked
-          ? theme.colors.primary.default
-          : theme.colors.neutral.base};
+          ? theme.colors.primary.inverted
+          : theme.colors.neutral.active};
   background-color: ${({ $checked, $disabled, $error }) =>
     $disabled
       ? theme.colors.disabled
@@ -65,7 +65,7 @@ const Track = styled.View<StyledProps>`
       : ''}
 `;
 
-const Thumb = styled.View<StyledProps>`
+const Thumb = styled.View<Pick<StyledProps, '$checked' | '$disabled'>>`
   position: absolute;
   left: ${({ $checked }) => ($checked ? '21px' : '2px')};
   width: 18px;
@@ -103,7 +103,6 @@ export const Switch = forwardRef<View, Props>(
   (
     {
       accessibilityLabel,
-      accessibilityState,
       checked,
       children,
       defaultChecked,
@@ -146,18 +145,18 @@ export const Switch = forwardRef<View, Props>(
           {...rest}
           ref={ref}
           nativeID={inputId}
-          $disabled={disabled}
           $reverse={reverse}
           disabled={disabled}
-          focusable={!disabled}
+          {...pressableFocus(!disabled, rest)}
           accessibilityRole="switch"
           accessibilityLabel={accessibilityLabel ?? label}
-          accessibilityHint={accessibilityHint}
-          accessibilityState={{ ...accessibilityState, checked: isChecked, disabled: !!disabled }}
+          accessibilityHint={rest.accessibilityHint ?? accessibilityHint}
           aria-checked={isChecked}
           aria-describedby={describedBy}
           aria-invalid={!!error || undefined}
-          aria-labelledby={hideLabel ? undefined : labelId}
+          aria-labelledby={
+            rest['aria-labelledby'] ?? (hideLabel || accessibilityLabel || rest['aria-label'] ? undefined : labelId)
+          }
           aria-required={required || undefined}
           {...interactionHandlers}
           {...webSpaceActivation}
@@ -168,9 +167,13 @@ export const Switch = forwardRef<View, Props>(
           }}
         >
           <Track $active={isActive} $checked={isChecked} $disabled={disabled} $error={!!error}>
-            <Thumb $active={isActive} $checked={isChecked} $disabled={disabled} />
+            <Thumb $checked={isChecked} $disabled={disabled} />
           </Track>
-          {!hideLabel ? <LabelText nativeID={labelId}>{children || label}</LabelText> : null}
+          {!hideLabel ? (
+            <LabelText nativeID={labelId} $disabled={disabled}>
+              {children || label}
+            </LabelText>
+          ) : null}
         </Control>
         {hasInfo ? (
           <InputInfo id={infoId} style={{ paddingLeft: 0 }}>

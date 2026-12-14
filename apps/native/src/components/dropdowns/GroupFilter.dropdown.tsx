@@ -25,9 +25,7 @@ export const GroupFilterOptions = ({ value, onChange, close }: Props) => {
       {filters.map((option) => (
         <DropdownOption
           key={option.value}
-          role="menuitem"
-          accessibilityState={{ selected: option.value === value }}
-          $selected={option.value === value}
+          selected={option.value === value}
           onPress={() => {
             onChange(option.value);
             close();

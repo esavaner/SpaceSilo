@@ -204,6 +204,7 @@ export default function ComponentsPage() {
   return (
     <>
       <SideDrawer
+        accessibilityLabel="Right drawer"
         open={rightDrawerOpen}
         side="right"
         mode="overlay"
@@ -215,6 +216,7 @@ export default function ComponentsPage() {
               Open nested left drawer
             </Button>
             <SideDrawer
+              accessibilityLabel="Left drawer"
               open={leftDrawerOpen}
               mode="overlay"
               onClose={() => setLeftDrawerOpen(false)}
@@ -361,7 +363,11 @@ export default function ComponentsPage() {
             onValueChange={setPhone}
             info="Enter a 10-digit phone number."
           />
-          <SetPasswordInput label="Password" defaultValue="Example1" />
+          <SetPasswordInput
+            label="Password"
+            defaultValue="Example1"
+            requirementStatusLabel={(label, met) => [label, met ? 'Met' : 'Unmet'].join(', ')}
+          />
         </Section>
         <Section>
           <SectionHeader>Select and dropdown</SectionHeader>

@@ -131,6 +131,7 @@ export const OverflowFade = ({
           $rightPadding={rightPadding}
           $bottom={edge === 'bottom'}
           $visible={edge === 'top' ? !atTop : !atBottom}
+          aria-hidden
           pointerEvents="none"
         >
           <Svg width="100%" height="100%">

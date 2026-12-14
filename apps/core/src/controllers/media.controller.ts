@@ -96,17 +96,29 @@ export class MediaController {
 
   @Get(':id/preview')
   @Auth(AuthType.Bearer, AuthType.Viewer)
-  @Header('Cache-Control', GALLERY_CACHE_CONTROL_HEADER)
   @Header('Vary', 'Authorization')
-  async findPreview(@Param('id') id: string, @User() user: TokenPayload) {
-    return await this.mediaService.findPreview(id, user);
+  async findPreview(
+    @Param('id') id: string,
+    @User() user: TokenPayload,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
+    const preview = await this.mediaService.findPreview(id, user);
+    response.setHeader('Cache-Control', GALLERY_CACHE_CONTROL_HEADER);
+    return preview;
   }
 
   @Get(':id/thumbnail')
-  @Header('Cache-Control', GALLERY_CACHE_CONTROL_HEADER)
   @Header('Vary', 'Authorization')
-  async findThumbnail(@Param('id') id: string, @User() user: TokenPayload) {
-    return await this.mediaService.findThumbnail(id, user);
+  async findThumbnail(
+    @Param('id') id: string,
+    @User() user: TokenPayload,
+    @Res({ passthrough: true }) response: Response
+  ) {
+    response.setHeader('Cache-Control', 'no-store');
+    const thumbnail = await this.mediaService.findThumbnail(id, user);
+    response.setHeader('Cache-Control', GALLERY_CACHE_CONTROL_HEADER);
+    return thumbnail;
   }
 
   // @Patch(":id")

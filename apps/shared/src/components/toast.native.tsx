@@ -41,7 +41,7 @@ export const Toaster = ({ closeButton, icons, richColors, theme: themeProp, toas
           ...toastOptions?.actionButtonStyle,
         },
         actionButtonTextStyle: {
-          color: colors.text.inverted,
+          color: colors.text.light,
           ...toastOptions?.actionButtonTextStyle,
         },
         cancelButtonTextStyle: {

@@ -31,7 +31,7 @@ type TextProps = Omit<React.ComponentPropsWithoutRef<typeof NativeText>, 'color'
 
 const emStyles: Record<EmVariant, RuleSet<object>> = {
   primary: css`
-    color: ${theme.colors.primary.default};
+    color: ${theme.colors.primary.inverted};
     font-style: italic;
   `,
   underline: css`
@@ -94,7 +94,7 @@ const emStyles: Record<EmVariant, RuleSet<object>> = {
   `,
 };
 
-const create = (style: RuleSet<object>) => {
+const create = (style: RuleSet<object>, level?: number) => {
   const Component = styled.Text<StyledProps>`
     ${style}
     color: ${({ $color }) => $color ?? theme.colors.text.default};
@@ -123,6 +123,8 @@ const create = (style: RuleSet<object>) => {
     return (
       <Component
         ref={ref}
+        role={level && !rest.accessibilityRole ? 'heading' : undefined}
+        aria-level={rest.role || rest.accessibilityRole ? undefined : level}
         $color={color ?? inheritedColor}
         $italic={italic}
         $weight={weight}
@@ -140,9 +142,9 @@ const create = (style: RuleSet<object>) => {
 export const Text = Object.assign(create(theme.text.M), {
   DisplayXL: create(theme.text.displayXL),
   DisplayL: create(theme.text.displayL),
-  H1: create(theme.text.H1),
-  H2: create(theme.text.H2),
-  H3: create(theme.text.H3),
+  H1: create(theme.text.H1, 1),
+  H2: create(theme.text.H2, 2),
+  H3: create(theme.text.H3, 3),
   L: create(theme.text.L),
   M: create(theme.text.M),
   S: create(theme.text.S),

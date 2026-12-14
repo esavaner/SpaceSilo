@@ -85,28 +85,16 @@ type Props = ViewProps & {
   size?: number;
   color?: string;
   onRequestClose?: () => void;
-} & (
-    | {
-        block?: false;
-        fullPage?: false;
-      }
-    | {
-        block: true;
-        fullPage?: false;
-      }
-    | {
-        block?: false;
-        fullPage: true;
-      }
-  );
+} & ({ block?: boolean; fullPage?: false } | { block?: false; fullPage: true });
 
 export const Loader = ({ block, fullPage, size, color: colorProp, onRequestClose, ...rest }: Props) => {
   const colors = useThemeColors();
-  const color = colorProp ?? colors.primary.default;
+  const color = colorProp ?? colors.primary.inverted;
   useWebScrollLock(!!fullPage);
 
   const props = {
-    accessibilityRole: 'progressbar' as const,
+    accessible: true,
+    role: 'progressbar' as const,
     accessibilityLiveRegion: 'polite' as const,
     accessibilityLabel: 'Loading',
     ...rest,
@@ -115,17 +103,23 @@ export const Loader = ({ block, fullPage, size, color: colorProp, onRequestClose
   if (fullPage) {
     return (
       // Loading remains blocking unless the caller explicitly allows dismissal.
-      <Modal transparent statusBarTranslucent navigationBarTranslucent onRequestClose={onRequestClose ?? (() => {})}>
+      <Modal
+        accessibilityLabel={props.accessibilityLabel}
+        transparent
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={onRequestClose ?? (() => {})}
+      >
         <FullPageWrapper {...props}>
           <LogoContainer>
-            <Icon.Orbit size={24} color={colors.primary.default} />
+            <Icon.Orbit aria-hidden size={24} color={colors.primary.inverted} />
           </LogoContainer>
         </FullPageWrapper>
       </Modal>
     );
   }
 
-  const indicator = <ActivityIndicator size={size ?? (block ? 28 : 18)} color={color} />;
+  const indicator = <ActivityIndicator aria-hidden size={size ?? (block ? 28 : 18)} color={color} />;
 
   return block ? (
     <BlockWrapper {...props}>{indicator}</BlockWrapper>

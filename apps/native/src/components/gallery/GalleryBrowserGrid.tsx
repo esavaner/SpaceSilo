@@ -20,6 +20,7 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
+import { galleryThumbnailUri } from '@/utils/gallery-feed-merge';
 import {
   getAnchoredGalleryOffset,
   getGalleryRowWindow,
@@ -167,7 +168,6 @@ export type GalleryPhotoItem = HydratedGalleryBase & {
   type: 'photo';
   imagePath: string;
   previewPath: string;
-  thumbnailPath: string;
   deviceStatus?: DeviceMediaGalleryBadgeStatus;
   deviceId?: string;
   deviceUri?: string | null;
@@ -319,18 +319,13 @@ const GalleryTile = memo(function GalleryTile({
   const [failedLocalUri, setFailedLocalUri] = useState<string | null>(null);
   const localUri = isDevicePhoto ? item.localUri : item.type === 'photo' ? item.deviceUri : null;
   const deviceUri = localUri === failedLocalUri ? null : localUri;
-  const imageUri =
-    deviceUri ??
-    (isDevicePhoto
-      ? null
-      : item.thumbnailPath && item.displayable !== false
-        ? `${item.baseUrl}${item.thumbnailPath}`
-        : null);
+  const imageUri = deviceUri ?? (isDevicePhoto ? null : galleryThumbnailUri(item));
   const supportsHoverSelection = useSupportsHoverSelection();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [imageFailed, setImageFailed] = useState(false);
   const [imageLoaded, setImageLoaded] = useState(false);
+  const pendingThumbnail = !isDevicePhoto && !deviceUri && item.thumbnailPending;
   const backupStatus = isDevicePhoto
     ? (item.badgeStatus ?? item.status)
     : item.type === 'photo'
@@ -511,12 +506,12 @@ const GalleryTile = memo(function GalleryTile({
               cachePolicy={deviceUri ? 'memory' : 'memory-disk'}
               allowDownscaling
               enforceEarlyResizing={Boolean(deviceUri)}
-              recyclingKey={item.type === 'photo' ? (item.deviceId ?? item.id) : item.id}
+              recyclingKey={imageUri ?? item.id}
               contentFit="cover"
               transition={0}
               style={{ width: '100%', height: '100%' }}
             />
-          ) : (
+          ) : pendingThumbnail ? null : (
             <EmptyTile>
               {isEmptyBox ? (
                 <Icon.FileText size={36} aria-hidden />
@@ -525,7 +520,9 @@ const GalleryTile = memo(function GalleryTile({
               ) : null}
             </EmptyTile>
           )}
-          {imageSource && !imageFailed && !imageLoaded ? <ImagePlaceholder pointerEvents="none" /> : null}
+          {pendingThumbnail || (imageSource && !imageFailed && !imageLoaded) ? (
+            <ImagePlaceholder pointerEvents="none" />
+          ) : null}
 
           {!isDevicePhoto ? (
             <ServerBadgeOverlay pointerEvents="none">

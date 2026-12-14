@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Navigation, NavigationToggleContext } from '@/components/navigation';
 import { BackHandler, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions } from 'react-native';
 import { Redirect, Tabs, usePathname, useRouter } from 'expo-router';
@@ -7,6 +8,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { isTvRoute, routeHref, routes } from '@/constants/routes';
 
 function RegularTabLayout() {
+  const { t } = useTranslation();
   const { width } = useWindowDimensions();
   const wide = width > theme.breakpointNumbers.md;
   const [wideOpen, setWideOpen] = useState(true);
@@ -18,6 +20,7 @@ function RegularTabLayout() {
 
   return (
     <SideDrawer
+      accessibilityLabel={t('navigation.title')}
       open={open}
       mode={wide ? 'push' : 'overlay'}
       onClose={closeNarrowDrawer}
@@ -36,6 +39,7 @@ function RegularTabLayout() {
 }
 
 function TvTabLayout() {
+  const { t } = useTranslation();
   const pathname = usePathname();
   const router = useRouter();
   const { allServers, servers } = useServerContext();
@@ -83,6 +87,7 @@ function TvTabLayout() {
 
   return (
     <SideDrawer
+      accessibilityLabel={t('navigation.title')}
       open={navigationOpen}
       mode="overlay"
       width={320}

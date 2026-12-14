@@ -2,9 +2,10 @@ import { JwtService } from '@nestjs/jwt';
 import type { DeviceMediaAssetCheckRequest, DeviceMediaHashCheckResult } from '@repo/shared/server';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
+import sharp from 'sharp';
 import { beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { coreFixture, importBuilt } from './core-fixture';
 
@@ -12,6 +13,8 @@ const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService | undefined;
 let deviceMedia: import('../src/services/device-media.service').DeviceMediaService | undefined;
 let deviceMediaUpload: import('../src/services/device-media-upload.service').DeviceMediaUploadService;
+let mediaService: import('../src/services/media.service').MediaService;
+let derivatives: import('../src/services/device-media-derivatives.service').DeviceMediaDerivativesService;
 let tempDir: string | undefined;
 let baseUrl: string;
 let token: string;
@@ -20,7 +23,8 @@ let personalGroupId: string;
 let assetCounter = 0;
 
 const jsonHeaders = { 'Content-Type': 'application/json' };
-const hash = (content: string) => createHash('sha256').update(content).digest('hex');
+type Content = string | Uint8Array<ArrayBuffer>;
+const hash = (content: Content) => createHash('sha256').update(content).digest('hex');
 
 function manifestFor(main: string, pairedVideo?: string) {
   return [
@@ -44,7 +48,7 @@ async function requestCheck(assets: unknown[], installationId = 'device-installa
 async function startUpload(input: {
   id: string;
   filename: string;
-  content: string;
+  content: Content;
   role?: string;
   sourceId?: string;
   assetId?: string;
@@ -87,7 +91,7 @@ async function startUpload(input: {
   });
 }
 
-async function sendUploadChunk(sessionId: string, componentId: string, offset: number, content: string) {
+async function sendUploadChunk(sessionId: string, componentId: string, offset: number, content: Content) {
   const body = new FormData();
   body.append('offset', String(offset));
   body.append('chunk', new Blob([content]), 'chunk.bin');
@@ -119,7 +123,7 @@ async function uploadGalleryFile(name: string, content: string, conflict?: 'rena
   });
 }
 
-async function stageUpload(started: Response, contents: string[], chunkSize = Number.POSITIVE_INFINITY) {
+async function stageUpload(started: Response, contents: Content[], chunkSize = Number.POSITIVE_INFINITY) {
   const body = (await started.json()) as {
     outcome: string;
     session?: {
@@ -145,7 +149,7 @@ async function stageUpload(started: Response, contents: string[], chunkSize = Nu
   return body.session!.id;
 }
 
-async function finishUpload(started: Response, contents: string[], chunkSize?: number) {
+async function finishUpload(started: Response, contents: Content[], chunkSize?: number) {
   const sessionId = await stageUpload(started, contents, chunkSize);
   return { sessionId, finalized: await finalizeUpload(sessionId) };
 }
@@ -219,6 +223,12 @@ beforeAll(async () => {
     'services/device-media-upload.service'
   );
   deviceMediaUpload = app.get(DeviceMediaUploadService);
+  const { MediaService } = await importBuilt<typeof import('../src/services/media.service')>('services/media.service');
+  mediaService = app.get(MediaService);
+  const { DeviceMediaDerivativesService } = await importBuilt<
+    typeof import('../src/services/device-media-derivatives.service')
+  >('services/device-media-derivatives.service');
+  derivatives = app.get(DeviceMediaDerivativesService);
 
   const user = await prisma.user.create({
     data: { email: 'device-user@example.test', password: 'irrelevant', role: 'user', name: 'Device User' },
@@ -1133,4 +1143,339 @@ describe('device media backup checks', () => {
     expect(duplicate.status).toBe(201);
     expect(await duplicate.json()).toMatchObject({ id: originalBody.id });
   });
+});
+
+describe('deferred device derivatives', () => {
+  const capturedAt = '2024-08-12T12:00:00.000Z';
+  const image = async (color: string, width = 2100) =>
+    new Uint8Array(
+      await sharp({ create: { width, height: 480, channels: 3, background: color } })
+        .jpeg()
+        .toBuffer()
+    );
+  const getMedia = (id: string) => prisma!.media.findUniqueOrThrow({ where: { id }, include: { files: true } });
+  const headers = () => ({ ...jsonHeaders, Authorization: `Bearer ${token}` });
+  const read = (path: string) => fetch(`${baseUrl}/api/gallery${path}`, { headers: headers() });
+  const change = async (id: string, action: 'trash' | 'restore' | 'permanent') => {
+    const response = await fetch(`${baseUrl}/api/gallery/photo/${action}`, {
+      headers: headers(),
+      method: action === 'permanent' ? 'DELETE' : 'PATCH',
+      body: JSON.stringify({ photoIds: [id] }),
+    });
+    expect(response.ok).toBe(true);
+  };
+
+  function stall(suffix: string) {
+    // Hold a real, already-selected version without blocking the commit or other fixture jobs.
+    const worker = derivatives as unknown as { process: (typeof derivatives)['process'] };
+    const processJob = worker.process.bind(worker);
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const finished = Promise.withResolvers<void>();
+    let active = 0;
+    let peak = 0;
+    const spy = vi.spyOn(worker, 'process').mockImplementation(async (job) => {
+      if (!job.path.endsWith(suffix)) return processJob(job);
+      peak = Math.max(peak, ++active);
+      started.resolve();
+      await gate.promise;
+      const published = await processJob(job);
+      active--;
+      finished.resolve();
+      return published;
+    });
+    onTestFinished(() => {
+      gate.resolve();
+      spy.mockRestore();
+    });
+    return {
+      started: started.promise,
+      release: () => gate.resolve(),
+      finished: finished.promise,
+      spy,
+      peak: () => peak,
+    };
+  }
+
+  it('commits and verifies the whole pair while blocked, then publishes one tile and its album covers', async () => {
+    const filename = 'delayed.jpg';
+    const blocked = stall(filename);
+    const content = await image('red');
+    const companion = { filename: 'delayed.mov', role: 'paired-video', content: 'delayed video' };
+    const root = await prisma!.album.create({ data: { name: 'Root', ownerId: userId, groupId: personalGroupId } });
+    const album = await prisma!.album.create({
+      data: { name: 'Child', ownerId: userId, groupId: personalGroupId, parentId: root.id },
+    });
+    const input = { id: 'delayed', filename, content, companion, capturedAt, albumId: album.id };
+    const { finalized, sessionId } = await finishUpload(await startUpload(input), [content, companion.content]);
+    const result = await finalized.json();
+    expect(result).toMatchObject({ outcome: 'committed', placement: 'placed' });
+    await blocked.started;
+    const { mediaId, receiptId } = result;
+    expect(await (await finalizeUpload(sessionId)).json()).toEqual(result);
+    expect(await prisma!.deviceMediaUploadSession.findUnique({ where: { id: sessionId } })).toMatchObject({
+      status: 'committed',
+      mediaId,
+      receiptId,
+      placement: 'placed',
+      completedAt: expect.any(Date),
+    });
+    expect(await prisma!.deviceMediaReceipt.findUnique({ where: { id: receiptId } })).toMatchObject({
+      mediaId,
+      state: 'active',
+    });
+    const pending = await getMedia(mediaId);
+    expect(pending).toMatchObject({
+      thumbnailPath: null,
+      derivativeDueAt: expect.any(Date),
+      capturedAt: new Date(capturedAt),
+    });
+    expect(pending.files).toHaveLength(2);
+    for (const file of pending.files) {
+      expect(hash(new Uint8Array(await readFile(join(tempDir!, 'storage', file.path))))).toBe(file.hash);
+    }
+    const check = await requestCheck(
+      [
+        {
+          assetId: input.id,
+          sourceId: 'camera',
+          components: [
+            { role: 'main', sha256: hash(content) },
+            { role: companion.role, sha256: hash(companion.content) },
+          ],
+        },
+      ],
+      'installation-delayed'
+    );
+    expect(await check.json()).toMatchObject({ results: [{ status: 'on-server', verifiedComponents: 2, mediaId }] });
+    const gallery = async (id: string, parent = '') => {
+      const response = await read(
+        `?itemIds=${id}&viewMode=photos-and-albums${parent ? '&parentAlbumId=' + parent : ''}`
+      );
+      const { items } = await response.json();
+      expect(items).toHaveLength(1);
+      return items[0];
+    };
+    for (const path of ['thumbnail', 'preview']) {
+      const missing = await read(`/photo/${mediaId}/${path}`);
+      expect(missing.status).toBe(404);
+      expect(missing.headers.get('cache-control')).toBe('no-store');
+    }
+    expect(await gallery(mediaId, album.id)).toMatchObject({ thumbnailPending: true, displayable: false });
+    expect(await gallery(album.id, root.id)).toMatchObject({ thumbnailPending: true });
+    expect(await gallery(root.id)).toMatchObject({ thumbnailPending: true });
+    blocked.release();
+    await blocked.finished;
+    const ready = await getMedia(mediaId);
+    expect(ready).toMatchObject({
+      derivativeDueAt: null,
+      updatedAt: pending.updatedAt,
+      capturedAt: pending.capturedAt,
+    });
+    expect(ready.files.find((file) => file.role === 'main')?.displayable).toBe(true);
+    expect(blocked.spy.mock.calls.filter(([job]) => job.id === mediaId)).toHaveLength(1);
+    const cover = { thumbnailPending: false, thumbnailPath: `/api/gallery/photo/${mediaId}/thumbnail` };
+    expect(await gallery(mediaId, album.id)).toMatchObject({ ...cover, displayable: true });
+    expect(await gallery(album.id, root.id)).toMatchObject(cover);
+    expect(await gallery(root.id)).toMatchObject(cover);
+    for (const [path, dimensions] of [
+      ['thumbnail', { height: 300 }],
+      ['preview', { width: 1920 }],
+    ] as const) {
+      const response = await read(`/photo/${mediaId}/${path}`);
+      expect(await sharp(Buffer.from(await response.arrayBuffer())).metadata()).toMatchObject(dimensions);
+    }
+  });
+
+  it('rechecks the personal destination before committing a delayed rename', async () => {
+    const filename = 'delayed-access.jpg';
+    const input = { id: 'existing-access', filename, content: 'first version', capturedAt };
+    await finishUpload(await startUpload(input), [input.content]);
+    const changed = { ...input, id: 'lost-access', content: 'second version' };
+    const { finalized, sessionId } = await finishUpload(await startUpload(changed), [changed.content]);
+    expect(await finalized.json()).toMatchObject({ outcome: 'collision' });
+    const where = { id: personalGroupId };
+    await prisma!.group.update({ where, data: { personal: false } });
+    try {
+      expect((await finalizeUpload(sessionId, { conflict: 'rename' })).status).toBe(403);
+      expect(await prisma!.media.count({ where: { hash: hash(changed.content) } })).toBe(0);
+    } finally {
+      await prisma!.group.update({ where, data: { personal: true } });
+    }
+  });
+
+  it('recovers interrupted small stills on bootstrap without waiting for a needless preview', async () => {
+    const wake = vi.spyOn(derivatives, 'wake').mockImplementation(() => {});
+    onTestFinished(() => wake.mockRestore());
+    const content = await image('green', 640);
+    const { finalized } = await finishUpload(
+      await startUpload({ id: 'restart', filename: 'restart.jpg', capturedAt, content }),
+      [content]
+    );
+    const { mediaId } = await finalized.json();
+    const row = await getMedia(mediaId);
+    const { getThumbnailOutputPath, getPreviewOutputPath } =
+      await importBuilt<typeof import('../src/common/media-assets')>('common/media-assets');
+    const preview = getPreviewOutputPath(row);
+    await mkdir(dirname(preview), { recursive: true });
+    await writeFile(`${preview}.${mediaId}.pending.jpg`, 'partial');
+    const { DeviceMediaDerivativesService } = await importBuilt<
+      typeof import('../src/services/device-media-derivatives.service')
+    >('services/device-media-derivatives.service');
+    const restarted = new DeviceMediaDerivativesService(prisma!);
+    onTestFinished(() => restarted.onModuleDestroy());
+    restarted.onApplicationBootstrap();
+    await vi.waitFor(async () => expect((await getMedia(mediaId)).derivativeDueAt).toBeNull());
+    expect(await sharp(getThumbnailOutputPath(row)).metadata()).toMatchObject({ height: 300 });
+    expect(fs.existsSync(preview)).toBe(false);
+    expect(new Uint8Array(await (await read(`/photo/${mediaId}/preview`)).arrayBuffer())).toEqual(content);
+  });
+
+  it('limits concurrent generation and drains a burst despite repeated wakeups', async () => {
+    const blocked = stall('-burst.jpg');
+    const ids: string[] = [];
+    for (let i = 0; i < 6; i++) {
+      const id = i + '-burst';
+      const content = await image('navy', 600 + i * 10);
+      const { finalized } = await finishUpload(await startUpload({ id, filename: id + '.jpg', content, capturedAt }), [
+        content,
+      ]);
+      ids.push((await finalized.json()).mediaId);
+      derivatives.wake();
+    }
+    await blocked.started;
+    const where = { id: { in: ids }, derivativeDueAt: { not: null } };
+    expect(await prisma!.media.count({ where })).toBe(6);
+    blocked.release();
+    await vi.waitFor(async () => expect(await prisma!.media.count({ where })).toBe(0), { timeout: 5000 });
+    expect(blocked.peak()).toBe(2);
+    expect(blocked.spy.mock.calls.filter(([job]) => ids.includes(job.id))).toHaveLength(6);
+  });
+
+  it('rolls back publication on a disk error and retries without another finalize', async () => {
+    const filename = 'blocked-output.jpg';
+    const blocked = stall(filename);
+    const content = await image('pink');
+    const { finalized } = await finishUpload(
+      await startUpload({ id: 'blocked-output', filename, content, capturedAt }),
+      [content]
+    );
+    const { mediaId } = await finalized.json();
+    await blocked.started;
+    const row = await getMedia(mediaId);
+    const { getThumbnailOutputPath } =
+      await importBuilt<typeof import('../src/common/media-assets')>('common/media-assets');
+    const target = getThumbnailOutputPath(row);
+    await mkdir(target, { recursive: true });
+    blocked.release();
+    await blocked.finished;
+    expect(await getMedia(mediaId)).toMatchObject({
+      derivativeAttempts: 1,
+      thumbnailPath: null,
+      files: [{ displayable: false }],
+      updatedAt: row.updatedAt,
+    });
+    await rmdir(target);
+    await vi.waitFor(async () => expect((await getMedia(mediaId)).thumbnailPath).toBeTruthy(), { timeout: 5000 });
+    expect(await sharp(target).metadata()).toMatchObject({ height: 300 });
+    expect(new Uint8Array(await readFile(join(tempDir!, 'storage', row.path)))).toEqual(content);
+  });
+
+  it('bounds codec failures without changing the receipt, original or timestamps', async () => {
+    const input = { id: 'broken', filename: 'broken.heic', content: 'unreadable image', capturedAt };
+    const { finalized } = await finishUpload(await startUpload(input), [input.content]);
+    const { mediaId, receiptId } = await finalized.json();
+    const original = await getMedia(mediaId);
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      if (attempt > 1) {
+        await prisma!.media.update({
+          where: { id: mediaId },
+          data: { derivativeDueAt: new Date(), updatedAt: original.updatedAt },
+        });
+        derivatives.wake();
+      }
+      await vi.waitFor(async () => expect((await getMedia(mediaId)).derivativeAttempts).toBe(attempt), {
+        timeout: 5000,
+      });
+    }
+    expect(await getMedia(mediaId)).toMatchObject({
+      thumbnailPath: null,
+      derivativeDueAt: null,
+      capturedAt: new Date(capturedAt),
+      updatedAt: original.updatedAt,
+      files: [{ displayable: false }],
+    });
+    expect(await readFile(join(tempDir!, 'storage', original.path), 'utf8')).toBe(input.content);
+    expect(await prisma!.deviceMediaReceipt.findUnique({ where: { id: receiptId } })).toMatchObject({
+      mediaId,
+      state: 'active',
+    });
+    expect(await (await read(`/photo/${mediaId}`)).json()).toMatchObject({
+      thumbnailPending: false,
+      displayable: false,
+    });
+  });
+
+  it.each(['restore', 'permanent', 'replace', 'scan'] as const)(
+    'rejects stale worker output during %s',
+    async (action) => {
+      const id = 'pending-' + action;
+      const filename = id + '.jpg';
+      const blocked = stall(filename);
+      const content = await image({ restore: 'blue', permanent: 'purple', replace: 'yellow', scan: 'orange' }[action]);
+      const { finalized } = await finishUpload(await startUpload({ id, filename, content, capturedAt }), [content]);
+      const { mediaId } = await finalized.json();
+      await blocked.started;
+      const row = await getMedia(mediaId);
+      const { getThumbnailOutputPath } =
+        await importBuilt<typeof import('../src/common/media-assets')>('common/media-assets');
+      if (action === 'replace') {
+        const next = await image('cyan');
+        const replacement = await finishUpload(
+          await startUpload({ id: 'new-version', filename, content: next, capturedAt }),
+          [next]
+        );
+        const { collision } = await replacement.finalized.json();
+        const committed = await finalizeUpload(replacement.sessionId, {
+          conflict: 'replace',
+          collisionVersion: collision.version,
+        });
+        expect(await committed.json()).toMatchObject({ outcome: 'committed' });
+      } else if (action === 'scan') {
+        const filePath = join(tempDir!, 'storage', row.path);
+        const changed = await image('brown');
+        await writeFile(filePath, changed);
+        await mediaService.indexScannedFile({
+          existingFileId: row.files[0].id,
+          groupId: row.groupId,
+          ownerId: row.ownerId,
+          filePath,
+          originalName: filename,
+          stemKey: row.stemKey,
+          hash: hash(changed),
+          size: changed.length,
+          modifiedAt: (await stat(filePath)).mtime,
+        });
+      } else {
+        await change(mediaId, 'trash');
+        if (action === 'permanent') await change(mediaId, 'permanent');
+      }
+      blocked.release();
+      await blocked.finished;
+      expect(fs.existsSync(getThumbnailOutputPath(row))).toBe(false);
+      if (action === 'restore') {
+        expect((await getMedia(mediaId)).thumbnailPath).toBeNull();
+        await change(mediaId, 'restore');
+        await vi.waitFor(async () => expect((await getMedia(mediaId)).thumbnailPath).toBeTruthy());
+      } else if (action === 'scan') {
+        const current = await getMedia(mediaId);
+        expect(current.hash).not.toBe(row.hash);
+        expect(current.derivativeDueAt).toBeNull();
+        expect(current.thumbnailPath).toBeTruthy();
+        expect(fs.existsSync(getThumbnailOutputPath(current))).toBe(true);
+      } else {
+        expect(await prisma!.media.findUnique({ where: { id: mediaId } })).toBeNull();
+      }
+    }
+  );
 });

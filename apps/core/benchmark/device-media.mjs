@@ -243,6 +243,16 @@ it('backs up local originals and repeats unchanged', async () => {
   const { DeviceMediaUploadService } = await importBuilt('services/device-media-upload.service');
   const service = app.get(DeviceMediaUploadService);
   const finalize = service.finalize.bind(service);
+  const finalizeMs = [];
+  const { DeviceMediaDerivativesService } = await importBuilt('services/device-media-derivatives.service');
+  const worker = app.get(DeviceMediaDerivativesService);
+  const processJob = worker.process.bind(worker);
+  const readyAt = new Map();
+  worker.process = async (job) => {
+    const published = await processJob(job);
+    if (published) readyAt.set(job.id, Date.now());
+    return published;
+  };
   service.finalize = async (...args) => {
     const start = now();
     try {
@@ -251,7 +261,9 @@ it('backs up local originals and repeats unchanged', async () => {
       if (e.code === 'P2034') totals.conflicts++;
       throw e;
     } finally {
-      totals.serverFinalize += now() - start;
+      const duration = now() - start;
+      finalizeMs.push(duration);
+      totals.serverFinalize += duration;
     }
   };
   measure(library, 'hashDeviceMediaItems', totals, 'hash');
@@ -273,6 +285,7 @@ it('backs up local originals and repeats unchanged', async () => {
     report(label, result);
     return result;
   }
+  const cpuStart = process.cpuUsage();
   const cold = await run('Cold');
   expect(cold).toMatchObject({ inspected: files.length, bytesHashed: bytes, sentBytes: bytes });
   expect(cold.uploaded + cold.finalizeConflicts).toBe(files.length);
@@ -286,6 +299,30 @@ it('backs up local originals and repeats unchanged', async () => {
     pending = recovery.finalizeConflicts;
   }
   expect(pending).toBe(0);
+  const coldEnd = Date.now();
+  const backlog = files.length - readyAt.size;
+  await vi.waitFor(() => expect(readyAt.size).toBe(files.length), { timeout: 300_000 });
+  const cpu = process.cpuUsage(cpuStart);
+  const sessions = await prisma.deviceMediaUploadSession.findMany({
+    where: { status: 'committed' },
+    select: { mediaId: true, completedAt: true },
+  });
+  expect(sessions).toHaveLength(files.length);
+  expect(
+    await prisma.media.count({ where: { OR: [{ thumbnailPath: null }, { derivativeDueAt: { not: null } }] } })
+  ).toBe(0);
+  const readyMs = sessions.map(({ mediaId, completedAt }) => readyAt.get(mediaId) - completedAt.getTime());
+  const percentile = (values, p) => Math.round(values.sort((a, b) => a - b)[Math.ceil(values.length * p) - 1]);
+  report('Processing', {
+    finalizeP50: percentile(finalizeMs, 0.5),
+    finalizeP95: percentile(finalizeMs, 0.95),
+    readyP50: percentile(readyMs, 0.5),
+    readyP95: percentile(readyMs, 0.95),
+    backlog,
+    drainMs: Math.max(0, Math.max(...readyAt.values()) - coldEnd),
+    cpuMs: Math.round((cpu.user + cpu.system) / 1000),
+    peakMiB: Math.round(process.resourceUsage().maxRSS / 1024),
+  });
   const warm = await run('Unchanged');
   expect(warm).toMatchObject({
     inspected: files.length,

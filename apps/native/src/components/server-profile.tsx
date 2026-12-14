@@ -181,6 +181,9 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
               onChangeText={setNewPassword}
               requirements={passwordRequirements}
               requirementsLabel={t('connections.details.profile.password.requirementsLabel')}
+              requirementStatusLabel={(requirement, met) =>
+                t(`connections.details.profile.password.${met ? 'requirementMet' : 'requirementUnmet'}`, { requirement })
+              }
               error={newPassword ? passwordError : undefined}
               showPasswordLabel={t('connections.details.profile.password.show')}
               hidePasswordLabel={t('connections.details.profile.password.hide')}

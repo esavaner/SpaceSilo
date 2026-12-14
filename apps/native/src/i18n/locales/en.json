@@ -63,6 +63,7 @@
     "serverVisibility": "Show {{server}} in app",
     "serverVisibilitySaveFailed": "Could not save server visibility",
     "sync": "Sync",
+    "title": "Navigation",
     "toggle": "Toggle navigation"
   },
   "connections": {
@@ -228,6 +229,8 @@
           "show": "Show password",
           "hide": "Hide password",
           "requirementsLabel": "Password requirements",
+          "requirementMet": "Requirement met. {{requirement}}",
+          "requirementUnmet": "Requirement unmet. {{requirement}}",
           "requirements": {
             "length": "8 or more characters",
             "mixed-case": "Upper and lowercase letters",

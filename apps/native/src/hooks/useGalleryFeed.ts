@@ -1,9 +1,9 @@
-import { useQueries } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { type FindGalleryImagesRequest, type GalleryImageResponse } from '@repo/shared/common';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type ServerQueryError } from './useServerQueries';
-import { compareGalleryItems } from '@/utils/gallery-feed-merge';
+import { compareGalleryItems, refreshPendingThumbnails } from '@/utils/gallery-feed-merge';
 
 export const GALLERY_PAGE_SIZE = 60;
 
@@ -52,14 +52,44 @@ export const useGalleryFeed = ({
   const entries = requests.flatMap(({ server, request }) =>
     Array.from({ length: getPageCount(server.id) }, (_, page) => ({ server, request, page }))
   );
-  const results = useQueries({
-    queries: entries.map(({ server, request, page }) => ({
-      queryKey: ['gallery', server.id, server.client.account?.id, request, page],
-      queryFn: () =>
-        server.client.gallery.findAll({ ...request, skip: page * GALLERY_PAGE_SIZE, take: GALLERY_PAGE_SIZE }),
-      enabled,
-    })),
-  });
+  const client = useQueryClient();
+  const queries = entries.map(({ server, request, page }) => ({
+    queryKey: ['gallery', server.id, server.client.account?.id, request, page] as const,
+    queryFn: () =>
+      server.client.gallery.findAll({ ...request, skip: page * GALLERY_PAGE_SIZE, take: GALLERY_PAGE_SIZE }),
+    enabled,
+  }));
+  const results = useQueries({ queries });
+
+  // Refresh only pending IDs, scoped to the same account and page. A late response
+  // cannot replace a page refreshed by upload, navigation or an account change.
+  const pages = useRef({ entries, queries });
+  pages.current = { entries, queries };
+  const pending = enabled && results.some((result) => result.data?.items.some((item) => item.thumbnailPending));
+  useEffect(() => {
+    if (!pending) return;
+    let active = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      const { entries, queries } = pages.current;
+      for (const [index, { server, request }] of entries.entries()) {
+        if (!active) return;
+        const key = queries[index].queryKey;
+        await refreshPendingThumbnails(
+          client,
+          key,
+          () => active && server.client.account?.id === key[2],
+          (itemIds) => server.client.gallery.findAll({ ...request, itemIds, take: itemIds.length })
+        );
+      }
+      if (active) timer = setTimeout(refresh, 2000);
+    };
+    timer = setTimeout(refresh, 1500);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [client, feedKey, pending]);
 
   const feeds = servers.map((server) => {
     const serverResults = results.filter((_, index) => entries[index]?.server.id === server.id);

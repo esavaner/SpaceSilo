@@ -1,8 +1,7 @@
-import type { KeyboardEvent } from 'react';
-import { Platform, type PressableProps, type ViewProps } from 'react-native';
+import { Platform, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
-import { useNativeInteraction } from './component-utils';
+import { useNativeInteraction, webGroupNavigation, webSpaceActivation } from './component-utils';
 import { Text } from './text';
 
 type StyledProps = {
@@ -61,15 +60,15 @@ export type TabItem = {
   value: string;
 };
 
-type TabProps = Pick<PressableProps, 'onBlur' | 'onFocus' | 'onPressIn' | 'onPressOut'> & {
+type TabProps = {
   item: TabItem;
   onValueChange: (value: string) => void;
   selected: boolean;
   tabIndex: 0 | -1;
 };
 
-const Tab = ({ item, onBlur, onFocus, onPressIn, onPressOut, onValueChange, selected, tabIndex }: TabProps) => {
-  const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
+const Tab = ({ item, onValueChange, selected, tabIndex }: TabProps) => {
+  const { isActive, ...interactionHandlers } = useNativeInteraction({});
 
   return (
     <TabButton
@@ -77,15 +76,13 @@ const Tab = ({ item, onBlur, onFocus, onPressIn, onPressOut, onValueChange, sele
       $disabled={!!item.disabled}
       $selected={selected}
       accessibilityLabel={item.accessibilityLabel ?? item.label}
-      accessibilityRole="tab"
-      accessibilityState={{ disabled: !!item.disabled, selected }}
-      aria-disabled={item.disabled || undefined}
       aria-selected={selected}
       disabled={item.disabled}
       focusable={!item.disabled}
       onPress={() => onValueChange(item.value)}
       role="tab"
-      tabIndex={tabIndex}
+      tabIndex={Platform.OS === 'web' ? tabIndex : undefined}
+      {...webSpaceActivation}
       {...interactionHandlers}
     >
       <Text.M
@@ -109,35 +106,7 @@ export const Tabs = ({ items, onValueChange, value, ...rest }: Props) => {
   const tabStop = items.find((item) => item.value === value && !item.disabled) ?? items.find((item) => !item.disabled);
 
   return (
-    <Container
-      {...rest}
-      role="tablist"
-      {...(Platform.OS === 'web'
-        ? {
-            onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-              const direction =
-                event.key === 'ArrowRight' || event.key === 'ArrowDown'
-                  ? 1
-                  : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
-                    ? -1
-                    : 0;
-              if (!direction) return;
-
-              const enabled = Array.from(
-                event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]:not([aria-disabled="true"])')
-              );
-              const index = enabled.findIndex((tab) => tab === event.target);
-              if (index < 0 || !enabled.length) return;
-
-              event.preventDefault();
-              const next = enabled[(index + direction + enabled.length) % enabled.length];
-              if (!next) return;
-              next.focus();
-              next.click();
-            },
-          }
-        : {})}
-    >
+    <Container {...rest} role="tablist" {...webGroupNavigation('tab')}>
       {items.map((item) => (
         <Tab
           key={item.value}

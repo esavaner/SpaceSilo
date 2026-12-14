@@ -33,7 +33,6 @@ export const ItemActionsDropdown = ({
           variant="tertiary"
           size="small"
           accessibilityLabel={label}
-          accessibilityState={{ expanded: isOpen }}
           aria-haspopup="menu"
           aria-expanded={isOpen}
           aria-controls={isOpen ? menuId : undefined}
@@ -48,11 +47,10 @@ export const ItemActionsDropdown = ({
       )}
     >
       {({ close, menuId }) => (
-        <View nativeID={menuId} role="menu">
+        <View nativeID={menuId} role="menu" accessibilityLabel={label}>
           {items.map(({ label, icon, color, onPress }) => (
             <DropdownOption
               key={label}
-              role="menuitem"
               onPress={(event) => {
                 event.stopPropagation();
                 pendingAction.current = onPress;

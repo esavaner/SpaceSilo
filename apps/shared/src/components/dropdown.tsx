@@ -1,10 +1,26 @@
-import { forwardRef, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactNode,
+} from 'react';
 import { Dimensions, Platform, View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
 import { Text } from './text';
 import { Modal, ModalTitle } from './modal';
-import { useNativeInteraction, webSpaceActivation } from './component-utils';
+import {
+  menuOptionSelector,
+  pressableFocus,
+  useNativeInteraction,
+  webGroupNavigation,
+  webSpaceActivation,
+} from './component-utils';
 
 export type DropdownItem =
   | {
@@ -48,7 +64,6 @@ const TriggerVisual = styled.Pressable<{ $disabled?: boolean; $isActive: boolean
   ${({ $isActive, $disabled }) =>
     $isActive &&
     !$disabled &&
-    Platform.OS !== 'web' &&
     css`
       background-color: ${theme.colors.surface.medium};
     `}
@@ -67,42 +82,43 @@ const DropdownOptionVisual = styled.Pressable<{
   background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
   opacity: ${({ $disabled }) => ($disabled ? 0.5 : 1)};
   cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};
-  &:hover:not([aria-disabled='true']),
-  &:focus-visible:not([aria-disabled='true']) {
-    background-color: ${theme.colors.surface.medium};
-    outline: none;
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.neutral.active};
+    ${outlineOffset('-2px')}
   }
+  &:hover:not([aria-disabled='true']),
   &:active:not([aria-disabled='true']) {
     background-color: ${theme.colors.surface.medium};
   }
   ${({ $active, $disabled }) =>
     $active &&
     !$disabled &&
-    Platform.OS !== 'web' &&
     css`
       background-color: ${theme.colors.surface.medium};
     `}
 `;
 
 type DropdownOptionProps = PressableProps & {
-  $selected?: boolean;
-  $disabled?: boolean;
+  selected?: boolean;
 };
 
 export const DropdownOption = forwardRef<View, DropdownOptionProps>(
-  ({ $disabled, disabled, onBlur, onFocus, onPressIn, onPressOut, accessibilityState, ...rest }, ref) => {
+  ({ disabled, selected, role = 'menuitem', onBlur, onFocus, onPressIn, onPressOut, ...rest }, ref) => {
     const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
-    const isDisabled = !!disabled || !!$disabled;
 
+    const choice = role === 'menuitem' && selected !== undefined;
     return (
       <DropdownOptionVisual
         {...rest}
         ref={ref}
+        role={choice ? ((Platform.OS === 'web' ? 'menuitemradio' : 'radio') as PressableProps['role']) : role}
+        aria-checked={choice ? selected : rest['aria-checked']}
+        aria-selected={role === 'option' ? selected : rest['aria-selected']}
+        $selected={selected}
         $active={isActive}
-        $disabled={isDisabled}
-        disabled={isDisabled}
-        focusable={!isDisabled}
-        accessibilityState={{ ...accessibilityState, disabled: isDisabled }}
+        $disabled={!!disabled}
+        disabled={disabled}
+        {...pressableFocus(!disabled, rest)}
         {...interactionHandlers}
         {...webSpaceActivation}
       />
@@ -146,13 +162,11 @@ export const DropdownMenu = ({
   const menuId = `${rootId}-menu`;
   const anchorName = `--${rootId}`;
   const [presentation, setPresentation] = useState<{ isMobile: boolean; closing?: boolean } | null>(null);
-  const onCloseRef = useRef(onClose);
   const popoverRef = useRef<HTMLDivElement>(null);
   const isOpen = presentation !== null;
+  const openAtEnd = useRef(false);
 
-  useEffect(() => {
-    onCloseRef.current = onClose;
-  }, [onClose]);
+  const desktop = presentation?.isMobile === false;
 
   useLayoutEffect(() => {
     const popover = popoverRef.current;
@@ -160,23 +174,48 @@ export const DropdownMenu = ({
     const root = document.getElementById(rootId);
     root?.style.setProperty('anchor-name', anchorName);
     popover.showPopover();
+    const options = popover.querySelectorAll<HTMLElement>(menuOptionSelector);
+    const initial = openAtEnd.current
+      ? options[options.length - 1]
+      : (popover.querySelector<HTMLElement>('input:not(:disabled)') ??
+        popover.querySelector<HTMLElement>('[role="option"][aria-selected="true"]:not([aria-disabled="true"])'));
+    (initial ?? options[0] ?? popover.querySelector<HTMLElement>('[tabindex="0"]') ?? popover).focus();
     return () => {
       popover.hidePopover();
       root?.style.removeProperty('anchor-name');
     };
   }, [isOpen, rootId, anchorName]);
 
-  const finishClose = () => {
-    setPresentation(null);
-    onCloseRef.current?.();
-    if (Platform.OS === 'web' && presentation && !presentation.isMobile) {
-      document.getElementById(rootId)?.querySelector<HTMLElement>('[aria-haspopup]')?.focus();
-    }
-  };
+  const finishClose = useCallback(
+    (restoreFocus = true) => {
+      openAtEnd.current = false;
+      setPresentation(null);
+      if (desktop && restoreFocus) {
+        document.getElementById(rootId)?.querySelector<HTMLElement>('[aria-haspopup]')?.focus();
+      }
+      onClose?.();
+    },
+    [desktop, onClose, rootId]
+  );
   // Mobile lets Modal play its exit animation; Modal calls finishClose when done.
   const close = () => {
     if (presentation?.isMobile) setPresentation({ isMobile: true, closing: true });
     else finishClose();
+  };
+  const onTriggerKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+    if (
+      isOpen ||
+      (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') ||
+      event.altKey ||
+      event.ctrlKey ||
+      event.metaKey
+    )
+      return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !target.matches('[aria-haspopup]:not([aria-disabled="true"])')) return;
+    event.preventDefault();
+    openAtEnd.current = event.key === 'ArrowUp';
+    target.click();
   };
   const toggle = () => {
     if (isOpen) close();
@@ -192,55 +231,40 @@ export const DropdownMenu = ({
   };
 
   useEffect(() => {
-    if (Platform.OS !== 'web' || !presentation || presentation.isMobile) return;
+    if (!desktop) return;
     const root = document.getElementById(rootId);
-    const dismiss = () => {
-      setPresentation(null);
-      onCloseRef.current?.();
+    const onOutside = (event: Event) => {
+      if (event.target instanceof Node && !root?.contains(event.target)) finishClose(false);
     };
-    const onOutsidePress = (event: PointerEvent) => {
-      if (event.target instanceof Node && !root?.contains(event.target)) dismiss();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        dismiss();
-        root?.querySelector<HTMLElement>('[aria-haspopup]')?.focus();
+    // React Native Web closes its enclosing modal on Escape keyup.
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === 'Tab' && document.activeElement === root?.querySelector('[aria-haspopup]')) {
+        finishClose(false);
         return;
       }
-      if (!root?.contains(document.activeElement)) return;
-      const options = Array.from(
-        root.querySelectorAll<HTMLElement>(
-          '[role="option"]:not([aria-disabled="true"]), [role="menuitem"]:not([aria-disabled="true"])'
-        )
-      );
-      if (!options.length) return;
-      const index = options.findIndex((option) => option === document.activeElement);
-      let nextIndex: number;
-      if (event.key === 'ArrowDown') nextIndex = (index + 1) % options.length;
-      else if (event.key === 'ArrowUp') nextIndex = index <= 0 ? options.length - 1 : index - 1;
-      else if (index >= 0 && event.key === 'Home') nextIndex = 0;
-      else if (index >= 0 && event.key === 'End') nextIndex = options.length - 1;
-      else return;
-      event.preventDefault();
-      options[nextIndex]?.focus();
+      if (event.key !== 'Escape') return;
+      event.stopPropagation();
+      finishClose();
     };
-    document.addEventListener('pointerdown', onOutsidePress, true);
-    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('pointerdown', onOutside, true);
+    document.addEventListener('focusin', onOutside, true);
+    document.addEventListener('keyup', onKeyUp, true);
     return () => {
-      document.removeEventListener('pointerdown', onOutsidePress, true);
-      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('pointerdown', onOutside, true);
+      document.removeEventListener('focusin', onOutside, true);
+      document.removeEventListener('keyup', onKeyUp, true);
     };
-  }, [presentation, rootId]);
+  }, [desktop, finishClose, rootId]);
 
   const state = { isOpen, isMobile: presentation?.isMobile ?? Platform.OS !== 'web', toggle, close, menuId };
 
   return (
-    <View nativeID={rootId} style={style}>
+    <View nativeID={rootId} style={style} {...(Platform.OS === 'web' ? { onKeyDown: onTriggerKeyDown } : {})}>
       {trigger(state)}
       {isOpen &&
         (state.isMobile ? (
           <Modal
+            {...webGroupNavigation('menu')}
             closeOverride={finishClose}
             closing={presentation.closing}
             accessibilityLabel={label}
@@ -253,9 +277,8 @@ export const DropdownMenu = ({
           <div
             ref={popoverRef}
             popover="manual"
+            tabIndex={-1}
             style={{
-              // Let React autofocus the search input before the layout effect shows the popover.
-              display: 'block',
               position: 'fixed',
               positionAnchor: anchorName,
               top: 'anchor(bottom)',
@@ -270,7 +293,7 @@ export const DropdownMenu = ({
               overflow: 'visible',
             }}
           >
-            <Menu>{children(state)}</Menu>
+            <Menu {...webGroupNavigation('menu')}>{children(state)}</Menu>
           </div>
         ))}
     </View>
@@ -282,23 +305,15 @@ export type DropdownTriggerProps = PressableProps & {
   'aria-controls'?: string;
 };
 
-const DropdownTrigger = ({
-  $disabled,
-  onBlur,
-  onFocus,
-  onPressIn,
-  onPressOut,
-  ...rest
-}: DropdownTriggerProps & { $disabled?: boolean }) => {
-  const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
+const DropdownTrigger = (props: DropdownTriggerProps) => {
+  const { isActive, ...interactionHandlers } = useNativeInteraction({});
   return (
     <TriggerVisual
-      {...rest}
+      {...props}
       $isActive={isActive}
-      $disabled={$disabled}
-      focusable={!rest.disabled}
+      $disabled={!!props.disabled}
+      focusable={!props.disabled}
       {...interactionHandlers}
-      {...webSpaceActivation}
     />
   );
 };
@@ -334,21 +349,22 @@ export const Dropdown = ({
     trigger={({ isOpen, toggle, menuId }) => {
       const triggerProps: DropdownTriggerProps = {
         role: 'button',
-        accessibilityRole: 'button',
         accessibilityLabel: label,
-        accessibilityState: { expanded: isOpen, disabled },
         'aria-haspopup': 'menu',
         'aria-expanded': isOpen,
         'aria-controls': isOpen ? menuId : undefined,
         disabled,
         onPress: toggle,
-        hasTVPreferredFocus: Platform.isTV && !isOpen,
       };
       return typeof trigger === 'function' ? (
         trigger(triggerProps)
       ) : (
-        <DropdownTrigger {...triggerProps} $disabled={disabled}>
-          {trigger ?? <Text.H3>{'\u22EE'}</Text.H3>}
+        <DropdownTrigger {...triggerProps}>
+          {trigger ?? (
+            <Text.H3 role="presentation" aria-hidden>
+              {'\u22EE'}
+            </Text.H3>
+          )}
         </DropdownTrigger>
       );
     }}
@@ -364,12 +380,10 @@ export const Dropdown = ({
                 item && (
                   <DropdownOption
                     key={index}
-                    role="menuitem"
                     disabled={item.disabled}
-                    $disabled={item.disabled}
-                    accessibilityState={{ disabled: item.disabled }}
+                    tabIndex={state.isMobile ? undefined : -1}
                     hasTVPreferredFocus={
-                      Platform.isTV && index === items?.findIndex((candidate) => candidate && !candidate.disabled)
+                      Platform.isTV && index === items.findIndex((candidate) => candidate && !candidate.disabled)
                     }
                     onPress={() => {
                       state.close();

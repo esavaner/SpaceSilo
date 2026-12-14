@@ -189,6 +189,8 @@ export const lightColors = {
   },
   text: {
     default: baseColors.brown[900],
+    success: baseColors.green[700],
+    error: baseColors.red[600],
     inverted: baseColors.base.white,
     secondary: baseColors.brown[700],
     assistive: baseColors.brown[600],
@@ -262,6 +264,8 @@ export const darkColors: ThemeColors = {
   },
   text: {
     default: baseColors.brown[50],
+    success: baseColors.green[500],
+    error: baseColors.red[400],
     inverted: baseColors.grey[900],
     secondary: baseColors.brown[300],
     assistive: baseColors.brown[400],

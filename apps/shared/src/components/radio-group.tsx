@@ -1,18 +1,10 @@
-import {
-  Children,
-  cloneElement,
-  isValidElement,
-  useId,
-  useState,
-  type KeyboardEvent,
-  type ReactElement,
-  type ReactNode,
-} from 'react';
+import { Children, cloneElement, isValidElement, useId, useState, type ReactElement, type ReactNode } from 'react';
 import { Platform, type ViewProps } from 'react-native';
 import styled from 'styled-components/native';
 import { theme } from '../config/theme';
 import { Radio, type RadioProps } from './radio';
 import { InputInfo } from './input';
+import { webGroupNavigation } from './component-utils';
 
 const Group = styled.View`
   gap: ${theme.spacing[400]};
@@ -54,32 +46,7 @@ export const RadioGroup = ({ id, nativeID, name, legend, children, error, ...res
       aria-labelledby={legend != null ? legendId : rest['aria-labelledby']}
       aria-invalid={isError || rest['aria-invalid']}
       aria-describedby={[rest['aria-describedby'], isError && messageId].filter(Boolean).join(' ') || undefined}
-      {...(Platform.OS === 'web'
-        ? {
-            onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-              const direction =
-                event.key === 'ArrowRight' || event.key === 'ArrowDown'
-                  ? 1
-                  : event.key === 'ArrowLeft' || event.key === 'ArrowUp'
-                    ? -1
-                    : 0;
-              if (!direction) return;
-
-              const enabled = Array.from(
-                event.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]:not([aria-disabled="true"])')
-              );
-              const index = enabled.findIndex((radio) => radio === event.target);
-              if (index < 0) return;
-
-              event.preventDefault();
-              const next = enabled[(index + direction + enabled.length) % enabled.length];
-              if (next) {
-                next.focus();
-                next.click();
-              }
-            },
-          }
-        : {})}
+      {...webGroupNavigation('radio')}
     >
       {legend != null && <Legend nativeID={legendId}>{legend}</Legend>}
       {items.map((child) => {

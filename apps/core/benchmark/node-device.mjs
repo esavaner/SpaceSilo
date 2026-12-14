@@ -24,13 +24,13 @@ export function readFixture() {
   const root = process.env.DEVICE_MEDIA_BENCHMARK_DIR || join(homedir(), 'Documents', 'sample_photos');
   const mode = process.env.DEVICE_MEDIA_BENCHMARK_MODE || 'photos';
   const limit = Number(process.env.DEVICE_MEDIA_BENCHMARK_LIMIT ?? Number.MAX_SAFE_INTEGER);
-  if (!['photos', 'videos', 'all'].includes(mode) || !Number.isSafeInteger(limit) || limit < 1) {
-    throw new Error('Use photos, videos or all and a positive integer limit.');
+  if (!['photos', 'videos', 'all', 'heic'].includes(mode) || !Number.isSafeInteger(limit) || limit < 1) {
+    throw new Error('Use photos, videos, all or heic and a positive integer limit.');
   }
   let files;
   try {
     files = readdirSync(root, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && /\.(jpe?g|mp4)$/i.test(entry.name))
+      .filter((entry) => entry.isFile() && (mode === 'heic' ? /\.heic$/i : /\.(jpe?g|mp4)$/i).test(entry.name))
       .map(({ name }) => {
         const path = join(root, name);
         const { size, mtimeMs } = statSync(path);
@@ -42,10 +42,10 @@ export function readFixture() {
   } catch {
     throw new Error('Cannot read the fixture. Check DEVICE_MEDIA_BENCHMARK_DIR.');
   }
-  if (!files.length) throw new Error('No matching JPEG or MP4 files in the fixture.');
+  if (!files.length) throw new Error('No matching files in the fixture.');
   return files.map(({ path, date, video, size }, index) => {
     const id = String(index + 1);
-    const filename = 'sample-' + id + (video ? '.mp4' : '.jpg');
+    const filename = 'sample-' + id + (video ? '.mp4' : mode === 'heic' ? '.heic' : '.jpg');
     const uri = 'file:///storage/emulated/0/DCIM/Camera/' + filename;
     sources.set(uri, path);
     return {

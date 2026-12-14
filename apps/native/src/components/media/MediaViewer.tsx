@@ -1179,6 +1179,7 @@ const MediaViewerShell = forwardRef<
       )}
 
       <SideDrawer
+        accessibilityLabel={source.kind === 'file' ? t('files.infoModal.title') : t('details')}
         open={infoOpen}
         side="right"
         mode="overlay"

@@ -631,7 +631,14 @@ export default function BackupsPage() {
 
           <FormSection>
             <SmallText>{t('schedule')}</SmallText>
-            <Input value={schedule} onChangeText={setSchedule} placeholder="0 2 * * *" autoCapitalize="none" />
+            <Input
+              hideLabel
+              label={t('schedule')}
+              value={schedule}
+              onChangeText={setSchedule}
+              placeholder="0 2 * * *"
+              autoCapitalize="none"
+            />
           </FormSection>
 
           <FormActions>

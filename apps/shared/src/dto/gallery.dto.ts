@@ -1,5 +1,18 @@
 import { Transform } from 'class-transformer';
-import { IsArray, IsBoolean, IsDate, IsIn, IsInt, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
+import {
+  ArrayMaxSize,
+  ArrayNotEmpty,
+  IsArray,
+  IsBoolean,
+  IsDate,
+  IsIn,
+  IsInt,
+  IsNumber,
+  IsOptional,
+  IsString,
+  Max,
+  Min,
+} from 'class-validator';
 import {
   galleryItemTypes,
   galleryScanModes,
@@ -18,6 +31,14 @@ export * from '../constants/gallery';
 /* ------------------------- Requests -------------------------- */
 
 export class FindGalleryImagesRequest {
+  @IsOptional()
+  @Transform(({ value }) => (value === undefined ? undefined : Array.isArray(value) ? value : [value]))
+  @IsArray()
+  @ArrayNotEmpty()
+  @ArrayMaxSize(60)
+  @IsString({ each: true })
+  itemIds?: string[];
+
   @IsOptional()
   @IsInt()
   @Min(0)
@@ -95,6 +116,10 @@ export class GalleryImageResponse {
   @IsOptional()
   @IsString()
   thumbnailPath?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  thumbnailPending?: boolean;
 
   // False when no file in the group can be rendered; the tile is an empty box.
   @IsOptional()

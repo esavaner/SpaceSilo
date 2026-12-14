@@ -7,13 +7,13 @@ import {
   type TextInputProps,
   type ViewProps,
   type PressableProps,
-  type View,
+  View,
 } from 'react-native';
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
 import { Icon } from '../assets/icons';
 import { forwardRef, type JSX, type ReactNode, useId, useRef } from 'react';
-import { useNativeInteraction, webSpaceActivation } from './component-utils';
+import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
 
 type InputInfoProps = {
   $isError?: boolean;
@@ -21,10 +21,9 @@ type InputInfoProps = {
   $hasIconLeft?: boolean;
   $disabled?: boolean;
   $isActive?: boolean;
-  $customInputDefaultStyle?: boolean;
 };
 
-const InputWrapper = styled.Pressable.attrs({ accessible: false, focusable: false, tabIndex: -1 })``;
+const InputWrapper = Platform.OS === 'web' ? View : Pressable;
 const InputLabel = styled(Text.FormLabel)`
   padding-bottom: ${theme.spacing[100]};
   padding-left: ${theme.spacing[150]};
@@ -98,7 +97,7 @@ const inputStateStyles = css`
   &:active:not(:disabled),
   &:focus:not(:disabled) {
     border: 1px solid ${theme.colors.neutral.active};
-    outline: none;
+    outline: 1px solid ${theme.colors.neutral.active};
   }
   &:disabled {
     background-color: ${theme.colors.disabled};
@@ -112,28 +111,22 @@ const StyledInput = styled.TextInput<InputInfoProps>`
   ${inputStateStyles}
 `;
 const CustomInputWrapper = styled.View<InputInfoProps>`
-  ${({ $customInputDefaultStyle, $disabled }) =>
-    $customInputDefaultStyle
-      ? ''
+  ${commonInputStyles}
+  padding-top: 0;
+  padding-bottom: 0;
+  ${({ $disabled }) =>
+    $disabled
+      ? 'cursor: not-allowed;'
       : css`
-          ${commonInputStyles}
-          padding-top: 0;
-          padding-bottom: 0;
-          ${
-            !$disabled &&
-            css`
-              &:hover {
-                border: 1px solid ${theme.colors.neutral.hover};
-                box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};
-              }
-              &:focus-within {
-                border: 1px solid ${theme.colors.neutral.active};
-                outline: 1px solid ${theme.colors.neutral.active};
-                ${outlineOffset('-1px')}
-              }
-            `
+          &:hover {
+            border: 1px solid ${theme.colors.neutral.hover};
+            box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};
           }
-          ${$disabled && 'cursor: not-allowed;'}
+          &:focus-within {
+            border: 1px solid ${theme.colors.neutral.active};
+            outline: 1px solid ${theme.colors.neutral.active};
+            ${outlineOffset('-1px')}
+          }
         `}
 `;
 const InputInfoRow = styled.View`
@@ -155,7 +148,7 @@ export const InputInfo = ({
   style?: ViewProps['style'];
 }) => {
   const colors = useThemeColors();
-  const color = error ? colors.error.default : colors.text.secondary;
+  const color = error ? colors.text.error : colors.text.secondary;
 
   return (
     <InputInfoRow
@@ -204,7 +197,6 @@ export type InputProps = TextInputProps & {
   leftIcon?: JSX.Element;
   leftIconComponent?: JSX.Element;
   customInput?: JSX.Element;
-  customInputDefaultStyle?: boolean;
   wrapperStyle?: ViewProps['style'];
   wrapperOnPress?: PressableProps['onPress'];
 };
@@ -220,7 +212,6 @@ export const Input = forwardRef<TextInput, InputProps>(
       leftIcon,
       leftIconComponent,
       customInput,
-      customInputDefaultStyle = false,
       wrapperStyle,
       wrapperOnPress,
       id,
@@ -255,19 +246,14 @@ export const Input = forwardRef<TextInput, InputProps>(
     const isError = !!error;
     const hasIcon = !!icon || !!iconComponent;
     const hasLeftIcon = !!leftIcon || !!leftIconComponent;
-    const handleInputPress = onPress
-      ? (e: GestureResponderEvent) => {
-          e.stopPropagation();
-          onPress(e);
-        }
-      : undefined;
     const handleWrapperPress = (event: GestureResponderEvent) => {
       if (!customInput && !isDisabled) inputRef.current?.focus();
-      wrapperOnPress?.(event);
-      if (!wrapperOnPress) onPress?.(event);
+      (wrapperOnPress ?? onPress)?.(event);
     };
-    const wrapperPressHandler =
-      wrapperOnPress || onPress || (!customInput && !isDisabled) ? handleWrapperPress : undefined;
+    const wrapperProps =
+      Platform.OS === 'web'
+        ? { onClick: isDisabled ? undefined : handleWrapperPress }
+        : { onPress: handleWrapperPress, disabled: isDisabled, accessible: false, focusable: false };
 
     const inputProps = {
       nativeID: inputId,
@@ -281,16 +267,16 @@ export const Input = forwardRef<TextInput, InputProps>(
         }
       },
       editable: !isDisabled,
+      focusable: !isDisabled,
       ...(Platform.OS === 'web' ? { disabled: isDisabled } : {}),
       accessibilityState: { ...accessibilityState, disabled: isDisabled },
-      onPress: handleInputPress,
+      onPress,
       ...interactionHandlers,
       placeholder: placeholder || label,
       placeholderTextColor: isDisabled ? colors.text.disabled : colors.text.secondary,
       accessibilityLabel: label,
       accessibilityHint,
-      'aria-labelledby': !hideLabel ? labelId : undefined,
-      'aria-label': hideLabel ? label : undefined,
+      'aria-labelledby': !hideLabel && label && !props.accessibilityLabel && !props['aria-label'] ? labelId : undefined,
       'aria-describedby': describedBy,
       'aria-invalid': isError || undefined,
       'aria-required': required || undefined,
@@ -303,11 +289,11 @@ export const Input = forwardRef<TextInput, InputProps>(
     };
 
     return (
-      <InputWrapper style={wrapperStyle} onPress={wrapperPressHandler} disabled={isDisabled}>
-        {!hideLabel && (
+      <InputWrapper style={wrapperStyle} {...wrapperProps}>
+        {!hideLabel && !!label && (
           <InputLabel nativeID={labelId}>
             {label}
-            {required && <Text.FormLabel color={theme.colors.error.default}>*</Text.FormLabel>}
+            {required && <Text.FormLabel color={theme.colors.text.error}>*</Text.FormLabel>}
           </InputLabel>
         )}
         <InputContainer>
@@ -316,34 +302,20 @@ export const Input = forwardRef<TextInput, InputProps>(
             {customInput ? (
               <CustomInputWrapper
                 nativeID={inputId}
-                role="group"
-                aria-labelledby={!hideLabel ? labelId : undefined}
-                aria-label={hideLabel ? label : undefined}
-                aria-describedby={describedBy}
-                aria-invalid={isError || undefined}
-                accessibilityState={{ disabled: isDisabled }}
-                accessibilityLabel={label}
-                accessibilityHint={accessibilityHint}
                 style={props.style}
                 $isError={isError}
                 $hasIcon={hasIcon}
                 $hasIconLeft={hasLeftIcon}
                 $disabled={isDisabled}
-                $customInputDefaultStyle={customInputDefaultStyle}
               >
                 {customInput}
               </CustomInputWrapper>
-            ) : (
-              // React Native Web's TextInput does not dispatch onPress.
-              <Pressable
-                accessible={false}
-                focusable={false}
-                tabIndex={-1}
-                disabled={isDisabled}
-                onPress={handleInputPress}
-              >
+            ) : Platform.OS === 'web' && onPress ? (
+              <Pressable accessible={false} focusable={false} tabIndex={-1} disabled={isDisabled} onPress={onPress}>
                 <StyledInput {...inputProps} />
               </Pressable>
+            ) : (
+              <StyledInput {...inputProps} />
             )}
             {iconComponent ? iconComponent : icon && <IconSlot>{icon}</IconSlot>}
           </InputField>
@@ -405,7 +377,7 @@ export const InputIconButton = forwardRef<View, PressableProps>(
         accessibilityRole={accessibilityRole ?? 'button'}
         accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
         disabled={disabled}
-        focusable={!disabled}
+        {...pressableFocus(!disabled, rest)}
         role={role ?? 'button'}
         {...interactionHandlers}
         {...webSpaceActivation}

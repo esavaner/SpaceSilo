@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ViewProps } from 'react-native';
 import styled from 'styled-components/native';
 import { theme, useThemeColors } from '../config/theme';
@@ -26,6 +26,10 @@ const StaticPage = styled.View`
   min-height: 40px;
   align-items: center;
   justify-content: center;
+`;
+const CurrentPage = styled(StaticPage)`
+  background-color: ${theme.colors.primary.default};
+  border-radius: ${theme.radius[150]};
 `;
 const PageJumpInput = ({
   totalPages,
@@ -93,8 +97,14 @@ export const Pagination = ({
   const totalPages = Math.ceil(totalCount / perPage);
   const prevDisabled = currentPage <= 0;
   const nextDisabled = currentPage >= totalPages - 1;
-  const prevIconColor = prevDisabled ? colors.text.disabled : colors.primary.default;
-  const nextIconColor = nextDisabled ? colors.text.disabled : colors.primary.default;
+  const prevIconColor = prevDisabled ? colors.text.disabled : colors.primary.inverted;
+  const nextIconColor = nextDisabled ? colors.text.disabled : colors.primary.inverted;
+
+  const current = (
+    <CurrentPage accessible aria-current="page" aria-live="polite">
+      <Text.Button color={theme.colors.text.light}>{currentPage + 1}</Text.Button>
+    </CurrentPage>
+  );
 
   if (variant === 'simple') {
     return (
@@ -110,11 +120,11 @@ export const Pagination = ({
         {jumper ? (
           <PageJumpInput key={currentPage} totalPages={totalPages} defaultPage={currentPage + 1} onJump={paginate} />
         ) : (
-          <Button aria-current="page">{currentPage + 1}</Button>
+          current
         )}
         <Text.M>/</Text.M>
         <StaticPage>
-          <Text.Button color={theme.colors.primary.default}>{totalPages}</Text.Button>
+          <Text.Button color={theme.colors.primary.inverted}>{totalPages}</Text.Button>
         </StaticPage>
         <ArrowButton
           variant="tertiary"
@@ -142,7 +152,7 @@ export const Pagination = ({
             1
           </Button>
           <StaticPage accessible={false} aria-hidden>
-            <Text.Button color={theme.colors.primary.default}>...</Text.Button>
+            <Text.Button color={theme.colors.primary.inverted}>...</Text.Button>
           </StaticPage>
           <Button onPress={() => paginate(currentPage - 1)} variant="tertiary">
             {currentPage}
@@ -156,7 +166,7 @@ export const Pagination = ({
             {page + 1}
           </Button>
         ))}
-      <Button aria-current="page">{currentPage + 1}</Button>
+      {current}
       {rightDistance > 0 &&
         rightDistance < 4 &&
         Array.from({ length: rightDistance }, (_, index) => {
@@ -173,7 +183,7 @@ export const Pagination = ({
             {currentPage + 2}
           </Button>
           <StaticPage accessible={false} aria-hidden>
-            <Text.Button color={theme.colors.primary.default}>...</Text.Button>
+            <Text.Button color={theme.colors.primary.inverted}>...</Text.Button>
           </StaticPage>
           <Button onPress={() => paginate(totalPages - 1)} variant="tertiary">
             {totalPages}
@@ -192,37 +202,4 @@ export const Pagination = ({
       )}
     </Container>
   );
-};
-
-export const usePagination = <T,>(data: T[] = [], itemsPerPage = 10) => {
-  const [unsafeCurrent, setCurrent] = useState(0);
-  const totalCount = data.length;
-  const totalPages = Math.ceil(totalCount / itemsPerPage);
-  const lastPage = Math.max(totalPages - 1, 0);
-  const currentPage = Math.min(unsafeCurrent, lastPage);
-
-  const paginate = useCallback(
-    (pageNumber: number) => {
-      setCurrent(Math.min(Math.max(pageNumber, 0), lastPage));
-    },
-    [lastPage]
-  );
-
-  const start = currentPage * itemsPerPage;
-  const end = start + itemsPerPage;
-  const currentItems = data.slice(start, end);
-
-  useEffect(() => {
-    if (unsafeCurrent !== currentPage) {
-      setCurrent(currentPage);
-    }
-  }, [unsafeCurrent, currentPage]);
-
-  return {
-    totalCount,
-    currentPage,
-    currentItems,
-    paginate,
-    itemsPerPage,
-  };
 };

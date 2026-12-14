@@ -1,6 +1,7 @@
 import { useState, type DragEvent, type ReactNode } from 'react';
 import { Platform, View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
+import { pressableFocus } from './component-utils';
 import { outlineOffset, theme } from '../config/theme';
 
 const Target = styled.Pressable<{ $active: boolean }>`
@@ -12,7 +13,7 @@ const Target = styled.Pressable<{ $active: boolean }>`
   padding: ${theme.spacing[600]};
   border-radius: ${theme.radius[300]};
   border: ${theme.borderWeight[50]} dashed
-    ${({ $active }) => ($active ? theme.colors.primary.default : theme.colors.neutral.base)};
+    ${({ $active }) => ($active ? theme.colors.primary.inverted : theme.colors.neutral.base)};
   background-color: ${({ $active }) => ($active ? theme.colors.surface.stronger : theme.colors.surface.weak)};
 
   ${({ disabled }) =>
@@ -35,8 +36,15 @@ type Props = Omit<PressableProps, 'children' | 'style'> & {
 
 export const Dropzone = ({ children, disabled, onFilesDrop, ...props }: Props) => {
   const [dragActive, setDragActive] = useState(false);
+  const interactive = !!props.onPress || !!props.onLongPress;
   const target = (
-    <Target {...props} $active={dragActive} disabled={disabled}>
+    <Target
+      accessibilityRole={interactive ? 'button' : undefined}
+      {...props}
+      $active={dragActive}
+      disabled={disabled}
+      {...pressableFocus(interactive && !disabled, props)}
+    >
       {children}
     </Target>
   );

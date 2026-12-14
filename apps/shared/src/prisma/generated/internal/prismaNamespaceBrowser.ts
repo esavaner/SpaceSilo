@@ -168,6 +168,8 @@ export const MediaScalarFieldEnum = {
   url: 'url',
   path: 'path',
   thumbnailPath: 'thumbnailPath',
+  derivativeDueAt: 'derivativeDueAt',
+  derivativeAttempts: 'derivativeAttempts',
   hash: 'hash',
   stemKey: 'stemKey',
   metadata: 'metadata',

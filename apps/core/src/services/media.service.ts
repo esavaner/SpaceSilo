@@ -53,6 +53,7 @@ import { resolveStorageGroupPath } from '@/common/group-path';
 import { JwtService } from '@nestjs/jwt';
 import { signViewerToken } from '@/common/viewer-token';
 import { DeviceMediaService } from './device-media.service';
+import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 
 const MEDIA_SUMMARY_SELECT = {
   id: true,
@@ -61,6 +62,7 @@ const MEDIA_SUMMARY_SELECT = {
   metadata: true,
   path: true,
   thumbnailPath: true,
+  derivativeDueAt: true,
   groupId: true,
   group: { select: { id: true, name: true } },
   _count: { select: { files: true } },
@@ -102,7 +104,7 @@ type PreparedDeviceMediaManifest = {
   path: string;
   hash: string;
   stemKey: string;
-  thumbnailPath: string | null;
+  derivativeDueAt: Date | null;
   capturedAt: Date;
   metadata?: Prisma.InputJsonValue;
   files: Array<{
@@ -188,7 +190,8 @@ export class MediaService {
     private readonly albumService: AlbumService,
     private readonly jwtService: JwtService,
     private readonly groupAccess: GroupAccessService,
-    private readonly deviceMedia: DeviceMediaService
+    private readonly deviceMedia: DeviceMediaService,
+    private readonly derivatives: DeviceMediaDerivativesService
   ) {}
 
   private async ensureCapturedAt(photo: {
@@ -277,6 +280,8 @@ export class MediaService {
     capturedAt: Date;
     metadata?: unknown;
     thumbnailPath?: string | null;
+    derivativeDueAt?: Date | null;
+    deletedAt?: Date | null;
     group: { id: string; name: string };
     _count: { files: number };
   }): GalleryImageResponse {
@@ -285,7 +290,8 @@ export class MediaService {
       type: 'photo',
       imagePath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/file`,
       previewPath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/preview`,
-      thumbnailPath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/thumbnail`,
+      thumbnailPath: media.thumbnailPath ? `${API_PREFIX_PATH}/gallery/photo/${media.id}/thumbnail` : undefined,
+      thumbnailPending: Boolean(media.derivativeDueAt && !media.deletedAt),
       groupId: media.group.id,
       groupName: media.group.name,
       displayable: Boolean(media.thumbnailPath) || asStoredMetadata(media.metadata).mediaType === 'video',
@@ -418,6 +424,7 @@ export class MediaService {
       ).count;
     }
 
+    if (action === 'restore' && count) this.derivatives.wake();
     await this.albumService.refreshAlbums(albumIds);
 
     return { action, photoIds, scope, status: 'success', count };
@@ -649,7 +656,14 @@ export class MediaService {
     for (let attempt = 0; ; attempt += 1) {
       const existing = await this.prisma.media.findUnique({
         where: { groupId_stemKey: { groupId, stemKey } },
-        select: { id: true, createdAt: true, capturedAt: true, metadata: true, thumbnailPath: true },
+        select: {
+          id: true,
+          createdAt: true,
+          capturedAt: true,
+          metadata: true,
+          thumbnailPath: true,
+          derivativeDueAt: true,
+        },
       });
       const createdAt = existing?.createdAt ?? new Date();
       const fallbackCapturedAt = existing ? resolveCapturedAt(existing) : createdAt;
@@ -661,6 +675,7 @@ export class MediaService {
             fallbackCapturedAt,
           })
         : null;
+      const promote = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
       const fileData = {
         originalName,
         path: getStoredMediaPath(filePath),
@@ -669,13 +684,11 @@ export class MediaService {
         modifiedAt,
         available: true,
         displayable: assets !== null,
-        role:
-          input.role ?? storedComponentRole(originalName, !existing || (assets !== null && !existing.thumbnailPath)),
+        role: input.role ?? storedComponentRole(originalName, !existing || promote),
       };
 
       if (existing) {
         // The main file is the first displayable one; a later displayable file only takes over from a non-displayable main.
-        const promote = assets !== null && !existing.thumbnailPath;
         const media = await this.prisma.media.update({
           where: { id: existing.id },
           data: {
@@ -750,21 +763,19 @@ export class MediaService {
       throw new Error('Device media manifest must contain a main file.');
     }
     const storedPath = getStoredMediaPath(main.filePath);
-    const assets = isSupportedMedia(main.originalName)
-      ? await this.prepareDisplayableAssets(main.filePath, main.filePath, {
-          groupId: input.groupId,
-          hash: main.hash,
-          capturedAtHint: input.capturedAt,
-          fallbackCapturedAt: input.capturedAt,
-        })
-      : null;
+    const supported = isSupportedMedia(main.originalName);
+    const video = isSupportedVideo(main.originalName);
     return {
       path: storedPath,
       hash: main.hash,
       stemKey: getStemKeyForStoredPath(storedPath, input.groupId),
-      thumbnailPath: assets?.thumbnailPath ?? null,
-      capturedAt: assets?.resolvedCapturedAt ?? input.capturedAt,
-      metadata: withAssetMetadata(null, assets?.capturedAt ?? input.capturedAt, assets?.metadata),
+      derivativeDueAt: supported ? new Date() : null,
+      capturedAt: input.capturedAt,
+      metadata: withAssetMetadata(
+        null,
+        input.capturedAt,
+        supported ? { mediaType: video ? 'video' : 'image' } : undefined
+      ),
       files: input.files.map((component) => ({
         originalName: component.originalName,
         path: getStoredMediaPath(component.filePath),
@@ -772,7 +783,7 @@ export class MediaService {
         size: component.size,
         modifiedAt: component.modifiedAt,
         available: true,
-        displayable: component === main ? assets !== null : isSupportedMedia(component.originalName),
+        displayable: component === main ? video : isSupportedMedia(component.originalName),
         role: component.role,
       })),
     };
@@ -827,6 +838,7 @@ export class MediaService {
             stemKey: input.stemKey,
             thumbnailPath: assets?.thumbnailPath ?? null,
             capturedAt: assets?.resolvedCapturedAt ?? existing.media.capturedAt,
+            derivativeDueAt: null,
             metadata: withAssetMetadata(existing.media.metadata, assets?.capturedAt ?? null, assets?.metadata),
           }
         : {};
@@ -852,13 +864,14 @@ export class MediaService {
           id: true,
           hash: true,
           thumbnailPath: true,
+          derivativeDueAt: true,
           createdAt: true,
           capturedAt: true,
           metadata: true,
         },
       });
       const { assets, fileData } = await prepareFile(resolveCapturedAt(target));
-      const promote = target.hash === input.hash || !target.thumbnailPath;
+      const promote = target.hash === input.hash || (!target.thumbnailPath && !target.derivativeDueAt);
       const [file, media] = await this.prisma.$transaction([
         this.prisma.mediaFile.create({
           data: {
@@ -875,6 +888,7 @@ export class MediaService {
                 hash: input.hash,
                 stemKey: input.stemKey,
                 thumbnailPath: assets?.thumbnailPath ?? null,
+                derivativeDueAt: null,
                 capturedAt: assets?.resolvedCapturedAt ?? target.capturedAt,
                 metadata: withAssetMetadata(target.metadata, assets?.capturedAt ?? null, assets?.metadata),
               }
@@ -905,6 +919,7 @@ export class MediaService {
         path: true,
         hash: true,
         thumbnailPath: true,
+        derivativeDueAt: true,
         capturedAt: true,
         stemKey: true,
         files: {
@@ -922,7 +937,7 @@ export class MediaService {
           return [
             this.prisma.media.update({
               where: { id: item.id },
-              data: { thumbnailPath: null },
+              data: { thumbnailPath: null, derivativeDueAt: null },
             }),
           ];
         }
@@ -949,7 +964,9 @@ export class MediaService {
               path: main.path,
               hash: main.hash,
               stemKey: getStemKeyForStoredPath(main.path, groupId),
-              thumbnailPath: main.displayable ? thumbnailPath : null,
+              ...(item.derivativeDueAt && item.path === main.path && item.hash === main.hash
+                ? {}
+                : { thumbnailPath: main.displayable ? thumbnailPath : null, derivativeDueAt: null }),
             },
           }),
         ];

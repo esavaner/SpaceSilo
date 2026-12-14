@@ -36,7 +36,7 @@ export const EmptyState = ({ action, description, title, ...rest }: Props) => (
     <Illustration source={EmptyImage} resizeMode="contain" alt="" style={{ width: 128, height: 128 }} />
     {title ? <Text.L center>{title}</Text.L> : null}
     {description ? (
-      <Text.S center color={theme.colors.text.assistive}>
+      <Text.S center color={theme.colors.text.secondary}>
         {description}
       </Text.S>
     ) : null}

@@ -3,7 +3,7 @@ import { Image, Platform, type PressableProps, type View } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
 import { Text } from './text';
-import { useNativeInteraction } from './component-utils';
+import { pressableFocus, useNativeInteraction } from './component-utils';
 
 type Props = PressableProps & {
   src?: string;
@@ -65,7 +65,7 @@ export const Avatar = forwardRef<View, Props>(
     ref
   ) => {
     const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
-    const isInteractive = !!onPress;
+    const isInteractive = !!onPress || !!rest.onLongPress;
 
     return (
       <Container
@@ -76,20 +76,19 @@ export const Avatar = forwardRef<View, Props>(
         $active={isActive}
         onPress={onPress}
         disabled={disabled}
-        accessible={accessible ?? isInteractive}
-        accessibilityLabel={accessibilityLabel ?? (isInteractive ? alt : undefined)}
-        accessibilityRole={accessibilityRole ?? (isInteractive ? 'button' : undefined)}
+        accessible={accessible ?? (isInteractive || !!alt)}
+        accessibilityLabel={accessibilityLabel ?? alt}
+        accessibilityRole={accessibilityRole ?? (isInteractive ? 'button' : alt ? 'image' : undefined)}
         accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
-        focusable={focusable ?? (isInteractive && !disabled)}
-        tabIndex={tabIndex ?? (isInteractive && !disabled ? undefined : -1)}
+        {...pressableFocus(isInteractive && !disabled, { focusable, tabIndex })}
         {...interactionHandlers}
       >
         {src ? (
-          <Image source={{ uri: src }} alt={alt} style={{ width: '100%', height: '100%' }} />
+          <Image source={{ uri: src }} alt="" style={{ width: '100%', height: '100%' }} />
         ) : size === 'lg' ? (
-          <Text.H1>{getInitials(alt)}</Text.H1>
+          <Text.H1 role="presentation">{getInitials(alt)}</Text.H1>
         ) : size === 'md' ? (
-          <Text.H3>{getInitials(alt)}</Text.H3>
+          <Text.H3 role="presentation">{getInitials(alt)}</Text.H3>
         ) : (
           <Text>{getInitials(alt)}</Text>
         )}

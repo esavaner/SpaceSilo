@@ -2,7 +2,7 @@ import { forwardRef, type ReactNode } from 'react';
 import { View, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
-import { useNativeInteraction } from './component-utils';
+import { pressableFocus, useNativeInteraction } from './component-utils';
 import { Text } from './text';
 
 type StyledProps = {
@@ -19,7 +19,7 @@ const Container = styled.Pressable<StyledProps>`
   gap: ${theme.spacing[300]};
   padding: ${({ $bordered }) => ($bordered ? theme.spacing[400] : '0px')};
   border-width: ${({ $bordered }) => ($bordered ? theme.borderWeight[25] : '0px')};
-  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.neutral.base)};
+  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.inverted : theme.colors.neutral.base)};
   border-radius: ${theme.radius[200]};
   background-color: ${({ $bordered, $selected }) =>
     !$bordered ? 'transparent' : $selected ? theme.colors.surface.stronger : theme.colors.surface.medium};
@@ -97,6 +97,7 @@ export const ListRow = forwardRef<View, Props>(
   ) => {
     const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
 
+    const interactive = !!onPress || !!rest.onLongPress;
     return (
       <Container
         {...rest}
@@ -104,14 +105,13 @@ export const ListRow = forwardRef<View, Props>(
         $active={isActive}
         $bordered={bordered}
         $disabled={!!disabled}
-        $pressable={!!onPress}
+        $pressable={interactive}
         $selected={selected}
         disabled={disabled}
-        accessible={accessible ?? !!onPress}
-        accessibilityRole={accessibilityRole ?? (onPress ? 'button' : undefined)}
+        accessible={accessible ?? interactive}
+        accessibilityRole={accessibilityRole ?? (interactive ? 'button' : undefined)}
         onPress={onPress}
-        focusable={focusable ?? (!!onPress && !disabled)}
-        tabIndex={tabIndex ?? (onPress && !disabled ? undefined : -1)}
+        {...pressableFocus(interactive && !disabled, { focusable, tabIndex })}
         accessibilityState={{
           ...accessibilityState,
           disabled: !!disabled,

@@ -20,6 +20,7 @@ const Item = styled.View`
 type Props = PasswordInputProps & {
   requirements?: PasswordRequirement[];
   requirementsLabel?: string;
+  requirementStatusLabel?: (label: string, met: boolean) => string;
 };
 
 export const SetPasswordInput = forwardRef<TextInput, Props>(
@@ -27,6 +28,7 @@ export const SetPasswordInput = forwardRef<TextInput, Props>(
     {
       requirements = defaultPasswordRequirements,
       requirementsLabel = 'Password requirements',
+      requirementStatusLabel,
       value,
       defaultValue,
       onChangeText,
@@ -39,10 +41,6 @@ export const SetPasswordInput = forwardRef<TextInput, Props>(
     const [internalValue, setInternalValue] = useState(defaultValue ?? '');
     const colors = useThemeColors();
     const passwordValue = value ?? internalValue;
-    const requirementStatuses = requirements.map((requirement) => ({
-      ...requirement,
-      isMet: requirement.validate(passwordValue),
-    }));
 
     return (
       <View style={style}>
@@ -59,20 +57,18 @@ export const SetPasswordInput = forwardRef<TextInput, Props>(
           {...inputProps}
         />
         <RequirementList role="list" accessibilityLabel={requirementsLabel}>
-          {requirementStatuses.map((requirement) => {
-            const color = requirement.isMet
-              ? colors.success.default
-              : error
-                ? colors.error.default
-                : colors.text.secondary;
+          {requirements.map((requirement) => {
+            const met = requirement.validate(passwordValue);
+            const color = met ? colors.text.success : error ? colors.text.error : colors.text.secondary;
 
             return (
-              <Item key={requirement.id} role="listitem">
-                {requirement.isMet ? (
-                  <Icon.Check size={16} color={color} aria-hidden />
-                ) : (
-                  <Icon.Dot color={color} aria-hidden />
-                )}
+              <Item
+                key={requirement.id}
+                role="listitem"
+                accessible
+                accessibilityLabel={requirementStatusLabel?.(requirement.label, met)}
+              >
+                {met ? <Icon.Check size={16} color={color} aria-hidden /> : <Icon.Dot color={color} aria-hidden />}
                 <Text.Caption color={color} style={{ flexShrink: 1 }}>
                   {requirement.label}
                 </Text.Caption>

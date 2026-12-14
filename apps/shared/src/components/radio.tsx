@@ -1,9 +1,9 @@
 import { Children, forwardRef, useId, useState, type AriaAttributes, type ReactNode } from 'react';
 import { View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { theme, useThemeColors } from '../config/theme';
+import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { Icon } from '../assets/icons';
-import { useNativeInteraction, webSpaceActivation } from './component-utils';
+import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
 
 type Variant = 'horizontal' | 'vertical';
 
@@ -66,12 +66,16 @@ const Label = styled.Pressable<StyledProps>`
             box-shadow: 0 0 0 4px ${theme.colors.shadow.hover};
           }
 
-          &:active,
-          &:focus-visible {
+          &:active {
             ${activeStyles}
           }
 
           ${$isActive && activeStyles}
+          &:focus-visible {
+            ${activeStyles}
+            outline: 2px solid ${theme.colors.neutral.active};
+            ${outlineOffset('2px')}
+          }
         `}
 `;
 const LabelText = styled.Text<{ $disabled?: boolean }>`
@@ -88,7 +92,7 @@ const Circle = styled.View<{ $disabled?: boolean }>`
   position: absolute;
   border-radius: ${theme.radius.full};
   border: ${theme.borderWeight[25]} solid
-    ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.primary.default)};
+    ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.primary.inverted)};
   top: 10px;
   right: 14px;
   width: 20px;
@@ -126,7 +130,6 @@ export const Radio = forwardRef<View, RadioProps>(
       onPressIn,
       onPressOut,
       required,
-      accessibilityState,
       accessibilityHint,
       style,
       variant = 'horizontal',
@@ -150,8 +153,7 @@ export const Radio = forwardRef<View, RadioProps>(
         nativeID={inputId}
         role="radio"
         disabled={disabled}
-        focusable={!disabled}
-        accessibilityState={{ ...accessibilityState, checked: isChecked, disabled: !!disabled }}
+        {...pressableFocus(!disabled, rest)}
         accessibilityHint={accessibilityHint || error}
         aria-checked={isChecked}
         aria-invalid={isError || rest['aria-invalid']}
@@ -179,7 +181,7 @@ export const Radio = forwardRef<View, RadioProps>(
           )
         )}
         {isChecked ? (
-          <Checkmark size={24} color={disabled ? colors.text.disabled : colors.primary.default} aria-hidden />
+          <Checkmark size={24} color={disabled ? colors.text.disabled : colors.primary.inverted} aria-hidden />
         ) : (
           <Circle $disabled={!!disabled} aria-hidden />
         )}

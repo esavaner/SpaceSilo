@@ -68,6 +68,7 @@ type OrganizationFile = {
 type OrganizationMedia = {
   id: string;
   path: string;
+  derivativeDueAt: Date | null;
   capturedAt: Date;
   createdAt: Date;
   files: OrganizationFile[];
@@ -331,7 +332,7 @@ export class GalleryService {
     });
     const existingMedia = await this.prisma.media.findMany({
       where: { groupId },
-      select: { id: true, hash: true, path: true, thumbnailPath: true },
+      select: { id: true, hash: true, path: true, thumbnailPath: true, derivativeDueAt: true },
     });
     const filesByPath = new Map(existingFiles.map((file) => [file.path, file]));
     const filesByHash = new Map<string, typeof existingFiles>();
@@ -350,6 +351,7 @@ export class GalleryService {
       const needsDerivativeIndexing = Boolean(
         existingAtPath &&
         isSupportedMedia(file.originalName) &&
+        !(existingMain?.path === existingAtPath.path && existingMain.derivativeDueAt) &&
         (!existingAtPath.displayable || (existingMain?.path === existingAtPath.path && !existingMain.thumbnailPath))
       );
       try {
@@ -698,7 +700,7 @@ export class GalleryService {
   ) {
     const { mainMove } = plan;
     let thumbnailPath: string | null = null;
-    if (mainMove.file.displayable) {
+    if (!media.derivativeDueAt && mainMove.file.displayable) {
       const asset = { groupId, capturedAt: media.capturedAt, hash: mainMove.file.hash };
       try {
         await prepareMediaDerivatives({
@@ -730,7 +732,8 @@ export class GalleryService {
           path: mainMove.targetStoredPath,
           hash: mainMove.file.hash,
           stemKey: plan.stemKey,
-          thumbnailPath,
+          // A move doesn't change the hash or capture date. Preserve any concurrent publication.
+          ...(!media.derivativeDueAt && { thumbnailPath }),
         },
       }),
     ]);
@@ -747,6 +750,7 @@ export class GalleryService {
       select: {
         id: true,
         path: true,
+        derivativeDueAt: true,
         capturedAt: true,
         createdAt: true,
         files: {
@@ -859,7 +863,7 @@ export class GalleryService {
     const excludedGroupIds = uniqueIds(query.excludedGroupIds);
     const groupIds = uniqueIds(query.groupIds);
 
-    if (skip === 0) {
+    if (skip === 0 && !query.itemIds) {
       const readableGroups = await this.accessibleGroups(user);
       await this.mediaService.repairCapturedAtFromMetadata(
         readableGroups.map((group) => group.id).filter((groupId) => !groupIds.length || groupIds.includes(groupId))
@@ -913,8 +917,10 @@ export class GalleryService {
     }
 
     const accessScope = await this.groupAccess.scope(user, GroupAccess.read);
-    const photoWhere =
-      albumScope && ({ AND: [accessScope, deletedFilter, groupFilter, albumScope] } satisfies Prisma.MediaWhereInput);
+    const photoWhere = albumScope && {
+      AND: [accessScope, deletedFilter, groupFilter, albumScope],
+      ...(query.itemIds && { id: { in: query.itemIds } }),
+    };
 
     const [photos, albums] = await Promise.all([
       photoWhere
@@ -928,6 +934,8 @@ export class GalleryService {
               capturedAt: true,
               metadata: true,
               thumbnailPath: true,
+              derivativeDueAt: true,
+              deletedAt: true,
               groupId: true,
               group: { select: { id: true, name: true } },
               _count: { select: { files: true } },
@@ -939,6 +947,7 @@ export class GalleryService {
             user,
             parentId: query.parentAlbumId ?? null,
             take: fetchLimit,
+            itemIds: query.itemIds,
             groupIds,
             excludedGroupIds,
           })

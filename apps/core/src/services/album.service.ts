@@ -65,11 +65,10 @@ const GALLERY_ALBUM_SELECT = {
   capturedAt: true,
   createdAt: true,
   media: {
-    // Only displayable media can serve as a cover thumbnail.
-    where: { deletedAt: null, thumbnailPath: { not: null } },
+    where: { deletedAt: null, OR: [{ thumbnailPath: { not: null } }, { derivativeDueAt: { not: null } }] },
     orderBy: MEDIA_ORDER_BY,
     take: 1,
-    select: { id: true },
+    select: { id: true, derivativeDueAt: true },
   },
   _count: {
     select: {
@@ -95,7 +94,7 @@ type GalleryAlbumRecord = Prisma.AlbumGetPayload<{
   select: typeof GALLERY_ALBUM_SELECT;
 }> & {
   // Newest eligible photo in active same-group descendant albums; used when the album has no direct cover.
-  fallbackCoverMediaId?: string;
+  fallbackCover?: { id: string; derivativeDueAt: Date | null };
 };
 
 type AlbumSearchRecord = Prisma.AlbumGetPayload<{
@@ -129,7 +128,7 @@ export class AlbumService {
   }
 
   toGalleryItemResponse(album: GalleryAlbumRecord): GalleryImageResponse {
-    const coverMediaId = album.media[0]?.id ?? album.fallbackCoverMediaId;
+    const cover = album.media[0] ?? album.fallbackCover;
 
     return {
       id: album.id,
@@ -137,7 +136,9 @@ export class AlbumService {
       name: album.name,
       groupId: album.groupId,
       groupName: album.group.name,
-      thumbnailPath: coverMediaId ? `${API_PREFIX_PATH}/gallery/photo/${coverMediaId}/thumbnail` : undefined,
+      thumbnailPath:
+        cover && !cover.derivativeDueAt ? `${API_PREFIX_PATH}/gallery/photo/${cover.id}/thumbnail` : undefined,
+      thumbnailPending: Boolean(cover?.derivativeDueAt),
       capturedAt: album.capturedAt,
       createdAt: album.createdAt,
       parentAlbumId: album.parentId,
@@ -342,13 +343,13 @@ export class AlbumService {
   }
 
   // One recursive query resolves fallback covers for all requested roots: the newest eligible photo
-  // (active, same group, thumbnail generated) reachable through active descendant albums.
-  private async findDescendantCoverIds(rootIds: string[]) {
+  // (active, same group, thumbnail ready or pending) reachable through active descendant albums.
+  private async findDescendantCovers(rootIds: string[]) {
     if (!rootIds.length) {
-      return new Map<string, string>();
+      return new Map<string, GalleryAlbumRecord['fallbackCover']>();
     }
 
-    const rows = await this.prisma.$queryRaw<Array<{ rootId: string; mediaId: string }>>`
+    const rows = await this.prisma.$queryRaw<Array<{ rootId: string; id: string; derivativeDueAt: Date | null }>>`
       WITH RECURSIVE album_tree AS (
         SELECT a."id" AS "rootId", a."id", a."groupId"
         FROM "Album" a
@@ -359,29 +360,31 @@ export class AlbumService {
         JOIN album_tree t ON child."parentId" = t."id"
         WHERE child."deletedAt" IS NULL AND child."groupId" = t."groupId"
       )
-      SELECT DISTINCT ON (t."rootId") t."rootId", m."id" AS "mediaId"
+      SELECT DISTINCT ON (t."rootId") t."rootId", m."id", m."derivativeDueAt"
       FROM album_tree t
       JOIN "_AlbumToMedia" am ON am."A" = t."id"
       JOIN "Media" m ON m."id" = am."B"
       WHERE m."deletedAt" IS NULL
-        AND m."thumbnailPath" IS NOT NULL
+        AND (m."thumbnailPath" IS NOT NULL OR m."derivativeDueAt" IS NOT NULL)
         AND m."groupId" = t."groupId"
       ORDER BY t."rootId", m."capturedAt" DESC, m."createdAt" DESC, m."id" DESC
     `;
 
-    return new Map(rows.map((row) => [row.rootId, row.mediaId]));
+    return new Map(rows.map((row) => [row.rootId, row]));
   }
 
   async findGalleryAlbums({
     user,
     parentId,
     take,
+    itemIds,
     groupIds,
     excludedGroupIds,
   }: {
     user: TokenPayload;
     parentId?: string | null;
     take: number;
+    itemIds?: string[];
     groupIds?: string[];
     excludedGroupIds?: string[];
   }) {
@@ -391,6 +394,7 @@ export class AlbumService {
         AND: [
           accessScope,
           { deletedAt: null, parentId: parentId ?? null },
+          ...(itemIds ? [{ id: { in: itemIds } }] : []),
           ...(groupIds?.length ? [{ groupId: { in: groupIds } }] : []),
           ...(excludedGroupIds?.length ? [{ groupId: { notIn: excludedGroupIds } }] : []),
         ],
@@ -399,13 +403,13 @@ export class AlbumService {
     });
 
     const pagedAlbums = albums.sort(compareNewest).slice(0, take);
-    const fallbackCoverIds = await this.findDescendantCoverIds(
+    const fallbackCovers = await this.findDescendantCovers(
       pagedAlbums.filter((album) => !album.media.length).map((album) => album.id)
     );
 
     return pagedAlbums.map((album): GalleryAlbumRecord => ({
       ...album,
-      fallbackCoverMediaId: fallbackCoverIds.get(album.id),
+      fallbackCover: fallbackCovers.get(album.id),
     }));
   }
 

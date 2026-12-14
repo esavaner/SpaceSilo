@@ -14,7 +14,7 @@ const Fill = styled.View<{ $progress: number }>`
   width: ${({ $progress }) => `${$progress}%`};
   height: 100%;
   border-radius: ${theme.radius.full};
-  background-color: ${theme.colors.primary.default};
+  background-color: ${theme.colors.primary.inverted};
 `;
 
 type Props = Omit<ViewProps, 'children'> & {
@@ -27,9 +27,12 @@ export const ProgressBar = ({ label, value, ...props }: Props) => {
   return (
     <Track
       {...props}
-      accessibilityRole="progressbar"
+      accessible
+      role="progressbar"
       accessibilityLabel={label}
-      accessibilityValue={{ min: 0, max: 100, now: progress }}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={progress}
     >
       <Fill $progress={progress} />
     </Track>

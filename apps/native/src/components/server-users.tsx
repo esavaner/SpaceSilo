@@ -181,6 +181,9 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
             error={field.value ? passwordError : errors.password?.message}
             requirements={passwordRequirements}
             requirementsLabel={t('connections.details.profile.password.requirementsLabel')}
+            requirementStatusLabel={(requirement, met) =>
+              t(`connections.details.profile.password.${met ? 'requirementMet' : 'requirementUnmet'}`, { requirement })
+            }
             showPasswordLabel={t('connections.details.profile.password.show')}
             hidePasswordLabel={t('connections.details.profile.password.hide')}
           />

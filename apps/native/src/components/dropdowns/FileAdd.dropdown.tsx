@@ -38,9 +38,8 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
       )}
     >
       {({ close, menuId }) => (
-        <View nativeID={menuId} role="menu">
+        <View nativeID={menuId} role="menu" accessibilityLabel={t('add')}>
           <DropdownOption
-            role="menuitem"
             onPress={() => {
               pendingAction.current = () => openModal(<FileCreateFolderModal currentPath={currentPath} />);
               close();
@@ -50,7 +49,6 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
             <Text.S>{t('folder')}</Text.S>
           </DropdownOption>
           <DropdownOption
-            role="menuitem"
             onPress={() => {
               pendingAction.current = () => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />);
               close();

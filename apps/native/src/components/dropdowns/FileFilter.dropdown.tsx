@@ -19,9 +19,7 @@ export const FileFilterOptions = ({ handleSort, comparator, close }: Props) => {
       {sortOptions.map((sort) => (
         <DropdownOption
           key={sort}
-          role="menuitem"
-          $selected={sort === comparator.sort}
-          accessibilityState={{ selected: sort === comparator.sort }}
+          selected={sort === comparator.sort}
           onPress={() => {
             handleSort(sort);
             close();

@@ -12,7 +12,8 @@ export type PasswordInputProps = Omit<InputProps, 'secureTextEntry' | 'icon' | '
 export const PasswordInput = forwardRef<TextInput, PasswordInputProps>(
   (
     {
-      disabled,
+      disabled: disabledProp,
+      editable,
       autoComplete = 'current-password',
       hidePasswordLabel = 'Hide password',
       showPasswordLabel = 'Show password',
@@ -20,6 +21,7 @@ export const PasswordInput = forwardRef<TextInput, PasswordInputProps>(
     },
     ref
   ) => {
+    const disabled = disabledProp || editable === false;
     const [isVisible, setIsVisible] = useState(false);
     const colors = useThemeColors();
     const VisibilityIcon = isVisible ? Icon.Eye : Icon.EyeOff;

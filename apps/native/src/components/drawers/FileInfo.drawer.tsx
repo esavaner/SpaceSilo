@@ -1,4 +1,5 @@
 import { useWindowDimensions } from 'react-native';
+import { useTranslation } from 'react-i18next';
 import { SideDrawer } from '@repo/shared/native';
 import { type FileListItem } from '@/hooks/useFileList';
 import { MediaViewerInfo } from '../media/MediaViewerInfo';
@@ -10,10 +11,12 @@ type FileInfoDrawerProps = {
 };
 
 export const FileInfoDrawer = ({ file, open, onClose }: FileInfoDrawerProps) => {
+  const { t } = useTranslation();
   const { width } = useWindowDimensions();
 
   return (
     <SideDrawer
+      accessibilityLabel={t('files.infoModal.title')}
       open={open}
       side="right"
       mode="overlay"

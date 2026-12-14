@@ -1,27 +1,28 @@
-import { forwardRef, useId, useState } from 'react';
-import { Platform, View, type PressableProps, type ViewProps } from 'react-native';
+import { forwardRef, useId, useImperativeHandle, useRef, useState } from 'react';
+import { Platform, StyleSheet, View, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { theme, useThemeColors } from '../config/theme';
+import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
 import { getFieldA11y, Input, type InputProps } from './input';
 import { Icon } from '../assets/icons';
 import { OverflowFade } from './overflow-fade';
 import { DropdownMenu, DropdownOption } from './dropdown';
-import { useNativeInteraction, webSpaceActivation } from './component-utils';
+import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
 
-const Trigger = styled.Pressable<{ $active: boolean }>`
+const TriggerContent = styled.View`
   min-height: 38px;
   justify-content: center;
+`;
+const Trigger = styled.Pressable<{ $active: boolean }>`
   border-radius: ${theme.radius[150]};
   ${({ $active }) =>
     $active &&
-    Platform.OS !== 'web' &&
     css`
       background-color: ${theme.colors.surface.medium};
     `}
-  &:focus,
   &:focus-visible {
-    outline: none;
+    outline: 2px solid ${theme.colors.neutral.active};
+    ${outlineOffset('1px')}
   }
 `;
 const SelectedValues = styled.View`
@@ -43,41 +44,27 @@ const ChipRemoveVisual = styled.Pressable<{ $active: boolean }>`
   padding: ${theme.spacing[50]};
   border-radius: ${theme.radius[150]};
   cursor: pointer;
-  &:hover,
-  &:focus-visible {
+  &:hover {
     background-color: ${theme.colors.surface.darker};
-    outline: none;
+  }
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.neutral.active};
+    ${outlineOffset('1px')}
   }
   &:active {
     opacity: 0.7;
   }
   ${({ $active }) =>
     $active &&
-    Platform.OS !== 'web' &&
     css`
       background-color: ${theme.colors.surface.darker};
     `}
 `;
 
-const ChipRemove = forwardRef<View, PressableProps>(
-  ({ onBlur, onFocus, onPressIn, onPressOut, disabled, accessibilityState, ...rest }, ref) => {
-    const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
-    return (
-      <ChipRemoveVisual
-        {...rest}
-        ref={ref}
-        $active={isActive}
-        disabled={disabled}
-        focusable={!disabled}
-        accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
-        {...interactionHandlers}
-        {...webSpaceActivation}
-      />
-    );
-  }
-);
-
-ChipRemove.displayName = 'ChipRemove';
+const ChipRemove = (props: PressableProps) => {
+  const { isActive, ...interactionHandlers } = useNativeInteraction({});
+  return <ChipRemoveVisual {...props} $active={isActive} role="button" {...interactionHandlers} />;
+};
 
 type SelectValue = string | number | readonly string[];
 
@@ -115,7 +102,6 @@ export type SelectProps = Omit<InputProps, 'onChange' | 'onBlur' | 'value' | 'de
   onValueChange?: (value: string) => void;
   onValuesChange?: (values: string[]) => void;
   onOptionChange?: (option: SelectOption) => void;
-  onOptionsChange?: (options: SelectOption[]) => void;
   onSearchChange?: (query: string) => void;
   containerStyle?: ViewProps['style'];
 };
@@ -138,20 +124,23 @@ export const Select = forwardRef<View, SelectProps>(
       noOptionsLabel = 'No matches found',
       closeLabel,
       removeLabel = (label) => `Remove ${label}`,
-      disabled,
+      disabled: disabledProp,
+      editable,
       onBlur,
       onChangeText,
       onValueChange,
       onValuesChange,
       onOptionChange,
-      onOptionsChange,
       onSearchChange,
       containerStyle,
       ...rest
     },
     ref
   ) => {
+    const disabled = disabledProp || editable === false;
     const generatedId = useId();
+    const triggerRef = useRef<View>(null);
+    useImperativeHandle(ref, () => triggerRef.current!, []);
     const colors = useThemeColors();
     const selectId = id || rest.nativeID || name || `select-${generatedId.replace(/:/g, '')}`;
     const { describedBy, accessibilityHint } = getFieldA11y(selectId, { info: rest.info, error, disabled });
@@ -163,9 +152,11 @@ export const Select = forwardRef<View, SelectProps>(
       onPressOut: rest.onPressOut,
     });
     const selectedValues = value === undefined ? internalValues : parseValue(value, multiple);
-    const valuesToOptions = (values: string[]) =>
-      values.map((entry) => options.find((option) => option.value === entry)).filter((entry) => entry !== undefined);
-    const selectedOptions = valuesToOptions(selectedValues);
+    const selectedOptions = selectedValues
+      .map((entry) => options.find((option) => option.value === entry))
+      .filter((entry) => entry !== undefined);
+    const selection = selectedOptions.map((option) => option.label).join(', ') || placeholder;
+    const triggerLabel = rest['aria-label'] ?? rest.accessibilityLabel ?? label;
     const filteredOptions =
       !searchable || !search.trim()
         ? options
@@ -183,7 +174,6 @@ export const Select = forwardRef<View, SelectProps>(
       onValueChange?.(nextValue);
       onValuesChange?.(nextValues);
       onOptionChange?.(option);
-      onOptionsChange?.(valuesToOptions(nextValues));
     };
 
     return (
@@ -213,47 +203,54 @@ export const Select = forwardRef<View, SelectProps>(
             }
             wrapperOnPress={toggle}
             customInput={
-              <Trigger
-                ref={ref}
-                $active={isTriggerActive}
-                role="combobox"
-                accessibilityRole="button"
-                accessibilityLabel={label}
-                accessibilityHint={accessibilityHint}
-                accessibilityState={{ expanded: isOpen, disabled }}
-                aria-haspopup="listbox"
-                aria-expanded={isOpen}
-                aria-controls={isOpen ? menuId : undefined}
-                aria-invalid={!!error || undefined}
-                aria-required={rest.required || undefined}
-                aria-describedby={describedBy}
-                disabled={disabled}
-                focusable={!disabled}
-                hasTVPreferredFocus={Platform.isTV && !isOpen}
-                {...triggerInteractionHandlers}
-                {...webSpaceActivation}
-                onPress={(event) => {
-                  event.stopPropagation();
-                  toggle();
-                }}
-              >
+              <TriggerContent>
+                <Trigger
+                  style={StyleSheet.absoluteFill}
+                  ref={triggerRef}
+                  $active={isTriggerActive}
+                  role="combobox"
+                  accessibilityLabel={
+                    Platform.OS === 'web' ? [triggerLabel, selection].filter(Boolean).join(', ') : triggerLabel
+                  }
+                  accessibilityValue={{ text: selection }}
+                  aria-labelledby={rest['aria-labelledby']}
+                  hasTVPreferredFocus={rest.hasTVPreferredFocus}
+                  accessibilityHint={rest.accessibilityHint ?? accessibilityHint}
+                  aria-haspopup="listbox"
+                  aria-expanded={isOpen}
+                  aria-controls={isOpen ? menuId : undefined}
+                  aria-invalid={!!error || undefined}
+                  aria-required={rest.required || undefined}
+                  aria-describedby={describedBy}
+                  disabled={disabled}
+                  {...pressableFocus(!disabled, rest)}
+                  {...triggerInteractionHandlers}
+                  {...webSpaceActivation}
+                  onPress={(event) => {
+                    event.stopPropagation();
+                    toggle();
+                  }}
+                />
                 {multiple && selectedOptions.length ? (
-                  <SelectedValues>
+                  <SelectedValues pointerEvents="box-none">
                     {selectedOptions.map((option) => (
-                      <SelectedValueChip key={option.value}>
-                        <Text.Label color={disabled ? theme.colors.text.disabled : theme.colors.text.default}>
+                      <SelectedValueChip key={option.value} pointerEvents="box-none">
+                        <Text.Label
+                          pointerEvents="none"
+                          aria-hidden
+                          color={disabled ? theme.colors.text.disabled : theme.colors.text.default}
+                        >
                           {option.label}
                         </Text.Label>
                         {!disabled && (
                           <ChipRemove
-                            role="button"
                             accessibilityLabel={removeLabel(option.label)}
                             hitSlop={8}
                             onPress={(event) => {
                               event.stopPropagation();
+                              triggerRef.current?.focus();
                               selectOption(option);
                             }}
-                            style={({ pressed }) => (pressed ? { backgroundColor: colors.surface.darker } : null)}
                           >
                             <Icon.X size={16} color={colors.text.secondary} aria-hidden />
                           </ChipRemove>
@@ -263,6 +260,8 @@ export const Select = forwardRef<View, SelectProps>(
                   </SelectedValues>
                 ) : (
                   <Text.FormPlaceholder
+                    pointerEvents="none"
+                    aria-hidden
                     color={
                       disabled
                         ? theme.colors.text.disabled
@@ -274,7 +273,7 @@ export const Select = forwardRef<View, SelectProps>(
                     {selectedOptions[0]?.label || placeholder || label}
                   </Text.FormPlaceholder>
                 )}
-              </Trigger>
+              </TriggerContent>
             }
           />
         )}
@@ -287,19 +286,19 @@ export const Select = forwardRef<View, SelectProps>(
             accessibilityLabel: label,
             'aria-multiselectable': multiple || undefined,
           };
+          const preferred =
+            filteredOptions.find((option) => selectedValues.includes(option.value)) ?? filteredOptions[0];
           const optionList = (
             <View {...listProps}>
-              {filteredOptions.length === 0 && <Text.FormMessage>{noOptionsLabel}</Text.FormMessage>}
-              {filteredOptions.map((option, index) => {
+              {filteredOptions.map((option) => {
                 const isSelected = selectedValues.includes(option.value);
                 return (
                   <DropdownOption
                     key={option.value}
                     role="option"
-                    accessibilityState={{ selected: isSelected }}
-                    aria-selected={isSelected}
-                    $selected={isSelected}
-                    hasTVPreferredFocus={Platform.isTV && index === 0}
+                    selected={isSelected}
+                    tabIndex={isMobile ? undefined : -1}
+                    hasTVPreferredFocus={Platform.isTV && option === preferred}
                     onPress={() => {
                       selectOption(option);
                       if (!multiple) close();
@@ -325,8 +324,12 @@ export const Select = forwardRef<View, SelectProps>(
                     onSearchChange?.(query);
                   }}
                   inputMode="search"
-                  autoFocus={!isMobile}
                 />
+              )}
+              {filteredOptions.length === 0 && (
+                <Text.FormMessage role="status" aria-live="polite">
+                  {noOptionsLabel}
+                </Text.FormMessage>
               )}
               {isMobile ? optionList : <OverflowFade maxHeight={260}>{optionList}</OverflowFade>}
             </View>

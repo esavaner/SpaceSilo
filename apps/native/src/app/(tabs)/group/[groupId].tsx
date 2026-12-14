@@ -123,9 +123,7 @@ const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (valu
             <DropdownOption
               key={option.value}
               role="option"
-              accessibilityState={{ selected: option.value === value }}
-              aria-selected={option.value === value}
-              $selected={option.value === value}
+              selected={option.value === value}
               onPress={() => {
                 close();
                 onChange(option.value);

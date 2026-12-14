@@ -3,8 +3,6 @@ import {
   KeyboardAvoidingView,
   Modal as NativeModal,
   Platform,
-  Pressable,
-  StyleSheet,
   View,
   useWindowDimensions,
   type ViewProps,
@@ -24,7 +22,8 @@ import { ModalContext } from '../context/modal-provider';
 import { theme, useThemeColors } from '../config/theme';
 import { Button } from './button';
 import { Text } from './text';
-import { modalBackdropStyle, useWebScrollLock } from './component-utils';
+import { useWebScrollLock } from './component-utils';
+import { ModalBackdrop } from './modal-backdrop';
 
 type StyledProps = {
   $drawer: boolean;
@@ -118,7 +117,6 @@ export const Modal = ({
     paddingLeft: 24 + (drawer ? insets.left : 0),
     paddingRight: 24 + (drawer ? insets.right : 0),
   };
-  const backdropStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
   const cardStyle = useAnimatedStyle(() =>
     drawer
       ? { transform: [{ translateY: (1 - progress.value) * cardHeight }], opacity: cardHeight === 0 ? 0 : 1 }
@@ -180,7 +178,6 @@ export const Modal = ({
         accessibilityLabel={closeLabel}
         onPress={handleClose}
         disabled={isClosing}
-        hasTVPreferredFocus={Platform.isTV}
         style={{
           position: 'absolute',
           top: 12,
@@ -189,7 +186,7 @@ export const Modal = ({
           padding: 4,
         }}
       >
-        <Icon.X color={isClosing ? colors.text.disabled : colors.primary.default} aria-hidden />
+        <Icon.X color={isClosing ? colors.text.disabled : colors.primary.inverted} aria-hidden />
       </Button>
     </>
   );
@@ -207,14 +204,7 @@ export const Modal = ({
       aria-labelledby={labelledBy}
     >
       <Wrapper behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
-        <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, modalBackdropStyle, backdropStyle]} />
-        <Pressable
-          style={StyleSheet.absoluteFill}
-          onPress={disableClickOutside ? undefined : handleClose}
-          accessible={false}
-          aria-hidden
-          tabIndex={-1}
-        />
+        <ModalBackdrop progress={progress} onPress={disableClickOutside ? undefined : handleClose} />
         <View
           pointerEvents="box-none"
           style={{
@@ -242,7 +232,9 @@ export const Modal = ({
             <ModalCard
               {...props}
               $drawer={drawer}
-              role="dialog"
+              role={Platform.OS === 'web' ? undefined : 'dialog'}
+              accessibilityLabel={accessibilityLabel || ariaLabel}
+              aria-labelledby={labelledBy}
               onLayout={(event) => {
                 setCardHeight(event.nativeEvent.layout.height);
                 props.onLayout?.(event);
@@ -264,8 +256,8 @@ export const ModalTitle = styled(Text.H2)`
   margin-right: ${theme.spacing[800]};
 `;
 
-export const ModalError = styled(Text.M)`
-  color: ${theme.colors.error.default};
+export const ModalError = styled(Text.M).attrs({ role: 'alert' })`
+  color: ${theme.colors.text.error};
   margin: ${theme.spacing[200]} auto;
 `;
 

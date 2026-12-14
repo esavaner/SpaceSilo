@@ -67,6 +67,8 @@ CREATE TABLE "Media" (
     "url" TEXT NOT NULL,
     "path" TEXT NOT NULL,
     "thumbnailPath" TEXT,
+    "derivativeDueAt" TIMESTAMP(3),
+    "derivativeAttempts" INTEGER NOT NULL DEFAULT 0,
     "hash" TEXT NOT NULL,
     "stemKey" TEXT NOT NULL,
     "metadata" JSONB,
@@ -294,6 +296,9 @@ CREATE INDEX "Session_userId_idx" ON "Session"("userId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Media_groupId_stemKey_key" ON "Media"("groupId", "stemKey");
+
+-- CreateIndex
+CREATE INDEX "Media_derivativeDueAt_idx" ON "Media"("derivativeDueAt");
 
 -- CreateIndex
 CREATE INDEX "Media_groupId_capturedAt_createdAt_idx" ON "Media"("groupId", "capturedAt", "createdAt");

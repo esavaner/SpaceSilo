@@ -30,6 +30,7 @@ import { SettingsService } from './settings.service';
 import { DeviceMediaService, manifestKey, normalizeManifest } from './device-media.service';
 import { AlbumService } from './album.service';
 import { MediaService } from './media.service';
+import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 
 const UPLOAD_STAGING_DIRECTORY = 'device-media-uploads';
 const RESUMABLE_STATUSES = ['open', 'collision', 'expired'];
@@ -67,7 +68,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     private readonly settings: SettingsService,
     private readonly deviceMedia: DeviceMediaService,
     private readonly album: AlbumService,
-    private readonly media: MediaService
+    private readonly media: MediaService,
+    private readonly derivatives: DeviceMediaDerivativesService
   ) {}
 
   async onApplicationBootstrap() {
@@ -241,6 +243,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       },
       user
     );
+    if (check.personalGroupId !== personalGroupId) throw Err.Forbidden('api.groupsAccessDenied');
     const result = check.results[0];
     if (result?.status === 'unknown') {
       return { blocked: true, errorKey: 'api.deviceMediaBackupUnverifiable' };
@@ -729,7 +732,14 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       });
 
       committed = await this.commitUpload(async (tx) => {
-        await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${user.sub} FOR UPDATE`;
+        // A collision choice can arrive long after the manifest check. Lock the owner
+        // as before and confirm this session still targets their active personal group.
+        const owners = await tx.$queryRaw<{ id: string }[]>`
+          SELECT u."id" FROM "User" u JOIN "Group" g ON g."ownerId" = u."id"
+          WHERE u."id" = ${user.sub} AND u."disabledAt" IS NULL AND u."deletedAt" IS NULL
+            AND g."id" = ${session.personalGroupId} AND g."personal" AND g."deletedAt" IS NULL
+          FOR UPDATE OF u`;
+        if (!owners.length) throw Err.Forbidden('api.groupsAccessDenied');
         const key = session.manifestKey;
         const marker = await tx.deviceMediaDeletionMarker.findUnique({
           where: { userId_manifestKey: { userId: user.sub, manifestKey: key } },
@@ -799,7 +809,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
             path: prepared.path,
             hash: prepared.hash,
             stemKey: prepared.stemKey,
-            thumbnailPath: prepared.thumbnailPath,
+            derivativeDueAt: prepared.derivativeDueAt,
             capturedAt: prepared.capturedAt,
             metadata: prepared.metadata,
             ownerId: user.sub,
@@ -861,6 +871,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         });
         return { outcome: 'committed' as const, mediaId: created.id, receiptId: receipt.id, placement };
       });
+      if (prepared.derivativeDueAt) this.derivatives.wake();
 
       if (target.existing && dto.conflict === 'replace') {
         await Promise.all(replacementBackups.map(({ backup }) => fs.promises.rm(backup, { force: true })));

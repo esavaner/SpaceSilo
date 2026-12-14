@@ -93,10 +93,7 @@ function OptionSection<T extends string>({
       {options.map((option) => (
         <DropdownOption
           key={option.value}
-          role="menuitem"
-          accessibilityState={{ checked: option.value === value }}
-          aria-checked={option.value === value}
-          $selected={option.value === value}
+          selected={option.value === value}
           onPress={() => {
             onChange(option.value);
             close();
@@ -129,13 +126,7 @@ function ActionOption({
   const color = disabled ? colors.text.disabled : destructive ? colors.error.default : undefined;
 
   return (
-    <DropdownOption
-      role="menuitem"
-      disabled={disabled}
-      $disabled={disabled}
-      accessibilityState={{ disabled }}
-      onPress={() => close(onPress)}
-    >
+    <DropdownOption disabled={disabled} onPress={() => close(onPress)}>
       {icon}
       <Text.S color={color}>{label}</Text.S>
     </DropdownOption>

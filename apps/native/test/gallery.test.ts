@@ -6,10 +6,13 @@ import {
   subscribeDeviceMediaStatuses,
 } from '../src/lib/device-media-refresh';
 import {
+  galleryThumbnailUri,
   indexGalleryPhotos,
   matchDeviceMediaToServerGallery,
   mergeGalleryFeedSources,
   mergeGalleryPairs,
+  refreshPendingThumbnails,
+  updateGalleryThumbnails,
 } from '../src/utils/gallery-feed-merge';
 import { getGalleryUploadEntry } from '../src/utils/gallery-upload';
 import { getAnchoredGalleryOffset, getGalleryRowWindow, getVisibleDeviceIds } from '../src/utils/gallery-window';
@@ -22,6 +25,77 @@ const item = (id: string, date: number, serverId = 'server') => ({
 });
 
 describe('mixed gallery feed merge', () => {
+  it('only refreshes pending IDs and drops late results after an account switch or page replacement', async () => {
+    const client = new QueryClient();
+    const key = ['gallery', 'server', 'one', {}, 0];
+    const pending = {
+      ...item('p', 1),
+      type: 'photo' as const,
+      groupId: 'g',
+      groupName: 'Group',
+      thumbnailPending: true,
+    };
+    const ready = { ...pending, thumbnailPending: false, thumbnailPath: '/ready' };
+    const page = { items: [pending, { ...ready, id: 'existing' }], hasMore: false };
+    client.setQueryData(key, page);
+    let account = 'one';
+    const load = vi.fn(async () => ({ items: [ready], hasMore: false }));
+    const refresh = () => refreshPendingThumbnails(client, key, () => account === key[2], load);
+    const old = refresh();
+    account = 'two';
+    await old;
+    expect(client.getQueryData(key)).toEqual(page);
+    await refresh();
+    expect(load).toHaveBeenCalledExactlyOnceWith(['p']);
+    account = 'one';
+    const stale = refresh();
+    client.setQueryData(key, { ...page, hasMore: true });
+    await stale;
+    expect(client.getQueryData(key)).toEqual({ ...page, hasMore: true });
+    load.mockRejectedValueOnce(new Error('offline'));
+    await refresh();
+    await refresh();
+    expect(client.getQueryData(key)).toMatchObject({ items: [ready, page.items[1]], hasMore: true });
+    await refresh();
+    expect(load).toHaveBeenCalledTimes(4);
+    client.clear();
+  });
+
+  it('keeps pending covers and photos in place and requests only ready thumbnails', () => {
+    const base = { groupId: 'group', groupName: 'Group', thumbnailPending: true, baseUrl: 'https://server' };
+    const photo = { ...base, ...item('p', 300), type: 'photo' as const, displayable: false };
+    const album = { ...base, ...item('a', 200), type: 'album' as const, photoCount: 2 };
+    const failed = { ...photo, id: 'failed' };
+    const video = { ...photo, id: 'video', displayable: true };
+    const page = { items: [photo, album, failed, video], hasMore: true, nextSkip: 4 };
+    expect(page.items.map(galleryThumbnailUri)).toEqual([null, null, null, null]);
+    expect(updateGalleryThumbnails(page, page.items)).toBe(page);
+    const ready = { ...photo, thumbnailPending: false, displayable: true, thumbnailPath: '/p/thumbnail' };
+    const updated = updateGalleryThumbnails(page, [
+      { ...album, thumbnailPending: false, thumbnailPath: ready.thumbnailPath, photoCount: 1 },
+      { ...ready, createdAt: new Date(500) },
+      { ...failed, thumbnailPending: false },
+      { ...video, thumbnailPending: false, duration: 7 },
+    ]);
+    expect(updated).toMatchObject({
+      hasMore: true,
+      nextSkip: 4,
+      items: [
+        { id: 'p', createdAt: photo.createdAt, displayable: true },
+        { id: 'a', photoCount: 2 },
+        { id: 'failed', thumbnailPending: false, displayable: false },
+        { id: 'video', duration: 7, displayable: true },
+      ],
+    });
+    expect(updated.items.map((row) => galleryThumbnailUri({ ...row, baseUrl: base.baseUrl }))).toEqual([
+      'https://server/p/thumbnail',
+      'https://server/p/thumbnail',
+      null,
+      null,
+    ]);
+    expect(updateGalleryThumbnails(page, [{ ...ready, groupId: 'other' }]).items[0].thumbnailPath).toBeUndefined();
+  });
+
   it('detaches an old account and filters unrelated server and account changes', () => {
     const first = { serverId: 's', accountId: 'one' };
     const next = { ...first, accountId: 'two' };

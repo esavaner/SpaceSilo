@@ -60,7 +60,7 @@ export const Toaster = ({
           ...toastOptions?.style,
         },
         actionButtonStyle: {
-          color: colors.text.inverted,
+          color: colors.text.light,
           background: colors.primary.default,
           borderRadius: theme.radius[200],
           ...toastOptions?.actionButtonStyle,

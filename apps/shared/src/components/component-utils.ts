@@ -1,14 +1,17 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Platform, type PressableProps, type ViewStyle } from 'react-native';
+import { Platform, type PressableProps } from 'react-native';
 import { useEffect, useState } from 'react';
 
-// Animate opacity on this same layer; an opacity ancestor isolates the blur.
-export const modalBackdropStyle: ViewStyle & { backdropFilter?: string } = {
-  backgroundColor: 'rgba(0, 0, 0, 0.4)',
-  ...(Platform.OS === 'web' ? { backdropFilter: 'blur(10px)' } : {}),
+// Web Pressable assigns tabIndex=0 even when focusable is false. TV uses focusable for D-pad navigation.
+export const pressableFocus = (
+  enabled: boolean,
+  { focusable, tabIndex }: Pick<PressableProps, 'focusable' | 'tabIndex'>
+) => {
+  const canFocus = enabled && focusable !== false;
+  return { focusable: canFocus, tabIndex: canFocus ? tabIndex : (-1 as const) };
 };
 
-// React Native Web handles Enter and Space for buttons; synthesize Space for other interactive roles.
+// React Native Web already handles Space on buttons and Enter on all pressables.
 export const webSpaceActivation =
   Platform.OS === 'web'
     ? {
@@ -25,6 +28,38 @@ export const webSpaceActivation =
         },
       }
     : {};
+
+export const menuOptionSelector =
+  ':is([role="option"], [role="menuitem"], [role="menuitemradio"]):not([aria-disabled="true"])';
+
+export const webGroupNavigation = (role: 'radio' | 'tab' | 'menu') => {
+  if (Platform.OS !== 'web') return {};
+  const selector = role === 'menu' ? menuOptionSelector : `[role="${role}"]:not([aria-disabled="true"])`;
+  return {
+    onKeyDownCapture(event: ReactKeyboardEvent<HTMLElement>) {
+      const { key, currentTarget, target } = event;
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const forward = (role !== 'tab' && key === 'ArrowDown') || (role !== 'menu' && key === 'ArrowRight');
+      const backward = (role !== 'tab' && key === 'ArrowUp') || (role !== 'menu' && key === 'ArrowLeft');
+      if (!forward && !backward && key !== 'Home' && key !== 'End') return;
+
+      const items = Array.from(currentTarget.querySelectorAll<HTMLElement>(selector));
+      if (!items.length) return;
+      const index = items.findIndex((item) => item === target);
+      if (index < 0 && !(role === 'menu' && target instanceof HTMLInputElement && (forward || backward))) return;
+
+      let next: HTMLElement | undefined;
+      if (key === 'Home') next = items[0];
+      else if (key === 'End') next = items.at(-1);
+      else if (forward) next = items[(index + 1) % items.length];
+      else next = items.at(index <= 0 ? -1 : index - 1);
+      if (!next) return;
+      event.preventDefault();
+      next.focus();
+      if (role !== 'menu' && next !== target) next.click();
+    },
+  };
+};
 
 let locks = 0;
 let previousOverflow = '';

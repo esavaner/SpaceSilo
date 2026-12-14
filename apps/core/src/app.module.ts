@@ -26,6 +26,7 @@ import { BackupsService } from './services/backups.service';
 import { FilesService } from './services/files.service';
 import { GalleryService } from './services/gallery.service';
 import { DeviceMediaService } from './services/device-media.service';
+import { DeviceMediaDerivativesService } from './services/device-media-derivatives.service';
 import { DeviceMediaUploadService } from './services/device-media-upload.service';
 import { GroupAccessService } from './services/group-access.service';
 import { GroupsService } from './services/groups.service';
@@ -80,6 +81,7 @@ import { FilesUploadInterceptor } from './common/files-upload.interceptor';
     FilesUploadInterceptor,
     GalleryService,
     DeviceMediaService,
+    DeviceMediaDerivativesService,
     DeviceMediaUploadService,
     GroupAccessService,
     GroupsService,
