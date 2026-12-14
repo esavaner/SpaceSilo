@@ -13,7 +13,7 @@ import { syncUploadId } from '../src/lib/device-media-sync-policy';
 import { createGalleryVerification, restoreGalleryPairs } from '../src/lib/device-media-gallery';
 import { getDeviceMediaGalleryBadgeStatus } from '../src/utils/device-media-status';
 import { mergeGalleryFeedSources, mergeGalleryPairs } from '../src/utils/gallery-feed-merge';
-import { publishDeviceMediaStatuses } from '../src/lib/device-media-refresh';
+import * as refresh from '../src/lib/device-media-refresh';
 import { verifyDeviceMedia } from '../src/lib/device-media-verification';
 import * as library from '../src/lib/device-media-library';
 import * as request from '../src/lib/device-media-request';
@@ -314,9 +314,33 @@ it('restores only fresh complete SQLite pairs for this installation, source and 
   expect(nativeHash).not.toHaveBeenCalled();
 });
 
-it('publishes the first warm frame with one tile across relaunch, staggered pages and upload refresh', async () => {
-  const [first, second] = galleryFixture(2);
-  const light = (item) => ({ ...item, components: item.components.map((part) => ({ ...part, size: null })) });
+it('overlaps a bounded number of pair reads and drops invalidated or interrupted work', async () => {
+  const items = galleryFixture(12).map((item) => ({
+    ...item,
+    components: [{ ...item.components[0], uri: 'content://' + item.platformAssetId }],
+  }));
+  await cacheVerifiedDeviceMediaItems(items.map((item) => ({ ...target, item, mediaId: item.id })));
+  const light = items.map((item) => ({ ...item, components: [{ ...item.components[0], size: null }] }));
+  const slow = Promise.withResolvers();
+  const rest = Promise.withResolvers();
+  contentSize.mockImplementationOnce(() => slow.promise).mockImplementation(() => rest.promise);
+  const active = new Set(light);
+  const pending = restoreGalleryPairs(target, light, (item) => active.has(item));
+  await vi.advanceTimersByTimeAsync(1);
+  expect(contentSize).toHaveBeenCalledTimes(4);
+  active.delete(light[0]);
+  slow.resolve(3);
+  await vi.advanceTimersByTimeAsync(1);
+  expect(contentSize).toHaveBeenCalledTimes(5);
+  active.clear();
+  rest.resolve(3);
+  expect(await pending).toEqual({});
+  expect(contentSize).toHaveBeenCalledTimes(5);
+  expect(readsOf('statuses')).toHaveLength(1);
+  expect(nativeHash).not.toHaveBeenCalled();
+});
+
+async function mountDeviceGallery(page) {
   const { AppState } = await import('react-native');
   AppState.currentState = 'active';
   const network = require.resolve('expo-network');
@@ -328,11 +352,6 @@ it('publishes the first warm frame with one tile across relaunch, staggered page
       getNetworkStateAsync: async () => ({ isConnected: true }),
     },
   });
-  const page = vi.fn(async ({ cursor }) => ({
-    permission: { granted: true },
-    items: [light(cursor ? second : first)],
-    nextCursor: cursor ? null : 'more',
-  }));
   vi.doMock('expo-constants', () => ({ default: {} }));
   vi.doMock('@/api/_client', () => ({ ClientStatus: { LOGGED_IN: 'logged_in' } }));
   vi.doMock('@/utils/device-media-identity', () => ({
@@ -343,12 +362,8 @@ it('publishes the first warm frame with one tile across relaunch, staggered page
     listDeviceMediaPage: page,
     subscribeDeviceMediaLibrary: () => () => {},
   }));
-  for (const name of [
-    'lib/device-media-gallery',
-    'lib/device-media-refresh',
-    'utils/device-media-status',
-    'utils/device-media-status-cache',
-  ]) {
+  vi.doMock('@/lib/device-media-refresh', () => refresh);
+  for (const name of ['lib/device-media-gallery', 'utils/device-media-status', 'utils/device-media-status-cache']) {
     vi.doMock('@/' + name, () => vi.importActual('../src/' + name + '.ts'));
   }
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -373,6 +388,85 @@ it('publishes the first warm frame with one tile across relaunch, staggered page
     id: 'server',
     client: { account: { id: 'account' }, status: 'logged_in', gallery: { checkDeviceMedia: check } },
   };
+  return { root, useDeviceMediaGallery, server, check };
+}
+
+it('keeps limited rows usable, retries the failed cursor and isolates overlapping loads across accounts', async () => {
+  const [first, second, third] = galleryFixture(3);
+  const permission = { status: 'limited', granted: true };
+  const initial = { permission, items: [first], nextCursor: 'more' };
+  const old = Promise.withResolvers();
+  const current = Promise.withResolvers();
+  const page = vi
+    .fn()
+    .mockResolvedValueOnce(initial)
+    .mockReturnValueOnce(old.promise)
+    .mockResolvedValueOnce(initial)
+    .mockReturnValueOnce(current.promise)
+    .mockResolvedValueOnce({ permission, items: [], nextCursor: null, error: 'enumeration-failed' })
+    .mockResolvedValueOnce({ permission, items: [second, third], nextCursor: 'repeat' })
+    .mockResolvedValueOnce({ permission, items: [], nextCursor: 'repeat' })
+    .mockResolvedValueOnce({ permission: { granted: false }, items: [], nextCursor: null, error: 'permission-denied' });
+  const { root, useDeviceMediaGallery, server, check } = await mountDeviceGallery(page);
+  let state;
+  function Read() {
+    state = useDeviceMediaGallery({ enabled: true, server });
+    return null;
+  }
+  await act(async () => root.render(createElement(Read)));
+  await act(async () => {
+    void state.loadMore();
+  });
+  expect(state.loadingMore).toBe(true);
+  expect(state.items).toEqual([first]);
+  server.client.account = { id: 'other' };
+  await act(async () => root.render(createElement(Read)));
+  await act(async () => {
+    void state.loadMore();
+  });
+  expect(page).toHaveBeenCalledTimes(4);
+  await act(async () => old.resolve({ permission, items: [third], nextCursor: null }));
+  await act(async () => {
+    void state.loadMore();
+  });
+  expect(page).toHaveBeenCalledTimes(4);
+  expect(state.items).toEqual([first]);
+  await act(async () => current.resolve({ permission, items: [first, second], nextCursor: 'last' }));
+  expect(state.items).toEqual([first, second]);
+  await act(async () => state.loadMore());
+  expect(state.error).toBe('load');
+  expect(state.items).toEqual([first, second]);
+  expect(state.hasMore).toBe(true);
+  await act(async () => state.refresh());
+  expect(page.mock.calls.map(([options]) => options.cursor)).toEqual([
+    undefined,
+    'more',
+    undefined,
+    'more',
+    'last',
+    'last',
+  ]);
+  expect(state.items).toEqual([first, second, third]);
+  await act(async () => state.loadMore());
+  expect(state.error).toBe('load');
+  expect(state.items).toEqual([first, second, third]);
+  await act(async () => state.refresh());
+  expect(state.items).toEqual([]);
+  expect(state.permission.granted).toBe(false);
+  expect(state.hasMore).toBe(false);
+  expect(check).not.toHaveBeenCalled();
+  expect(nativeHash).not.toHaveBeenCalled();
+});
+
+it('publishes the first warm frame with one tile across relaunch, staggered pages and upload refresh', async () => {
+  const [first, second] = galleryFixture(2);
+  const light = (item) => ({ ...item, components: item.components.map((part) => ({ ...part, size: null })) });
+  const page = vi.fn(async ({ cursor }) => ({
+    permission: { granted: true },
+    items: [light(cursor ? second : first)],
+    nextCursor: cursor ? null : 'more',
+  }));
+  const { root, useDeviceMediaGallery, server, check } = await mountDeviceGallery(page);
   const remote = (id) => ({ id, serverId: 'server', type: 'photo', createdAt: new Date(500) });
   const photos = [remote('media')];
   let state;
@@ -428,14 +522,14 @@ it('publishes the first warm frame with one tile across relaunch, staggered page
   await render('warm');
   await visible(second.id);
   await cacheVerifiedDeviceMediaItems([{ ...target, item: second, mediaId: 'later' }]);
-  await act(async () => publishDeviceMediaStatuses(target, [second.platformAssetId]));
+  await act(async () => refresh.publishDeviceMediaStatuses(target, [second.platformAssetId]));
   await act(async () => vi.advanceTimersByTimeAsync(100));
   expect(frames.at(-1)).toEqual([first.id, second.id]);
   expect(frames.flat()).not.toContain('later');
   expect(check).toHaveBeenCalledOnce();
   expect(nativeHash).toHaveBeenCalledOnce();
   const changed = await invalidateDeviceMediaMatches('server', 'account', ['media']);
-  await act(async () => publishDeviceMediaStatuses(target, changed));
+  await act(async () => refresh.publishDeviceMediaStatuses(target, changed));
   expect(state.mediaIds[first.id]).toBeUndefined();
   expect(getDeviceMediaGalleryBadgeStatus(state.statuses[first.id])).toBeUndefined();
   expect(state.mediaIds[second.id]).toBe('later');

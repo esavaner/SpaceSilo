@@ -66,6 +66,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loading, setLoading] = useState(enabled && capability === 'available');
   const [loadingMore, setLoadingMore] = useState(false);
+  const [interrupted, setInterrupted] = useState(false);
   const [error, setError] = useState<'load' | 'permission' | 'check' | null>(null);
   const operationRef = useRef(0);
   const loadMoreInFlightRef = useRef(false);
@@ -94,9 +95,11 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       }
       const operation = ++operationRef.current;
       if (reset) {
+        loadMoreInFlightRef.current = false;
         verifier.current?.update([]);
         nextCursorRef.current = null;
       }
+      setInterrupted(false);
       setError(null);
       if (reset) setLoading(true);
       else setLoadingMore(true);
@@ -109,6 +112,17 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           resolveDetails: false,
         });
         if (operation !== operationRef.current) return;
+
+        // Keep the chronological boundary and retry the same cursor on refresh.
+        if (
+          !reset &&
+          page.permission.granted &&
+          (page.error === 'enumeration-failed' || page.nextCursor === nextCursorRef.current)
+        ) {
+          setPermission(page.permission);
+          setInterrupted(true);
+          return;
+        }
 
         const nextItems =
           reset || !page.permission.granted ? page.items : appendDeviceMediaItems(itemsRef.current, page.items);
@@ -139,12 +153,10 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         nextCursorRef.current = page.nextCursor;
         if (page.error === 'enumeration-failed') {
           setError('load');
-          if (reset) {
-            itemsRef.current = [];
-            itemIdsByAsset.current.clear();
-            setItems([]);
-            setBadges({ target: null, entries: {} });
-          }
+          itemsRef.current = [];
+          itemIdsByAsset.current.clear();
+          setItems([]);
+          setBadges({ target: null, entries: {} });
           return;
         }
 
@@ -153,18 +165,22 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         for (const item of added) itemIdsByAsset.current.set(item.platformAssetId, item.id);
         setBadges((current) => ({
           target: serverContextKey,
-          entries: reset || current.target !== serverContextKey ? pairs : { ...current.entries, ...pairs },
+          entries:
+            reset || !page.permission.granted || current.target !== serverContextKey
+              ? pairs
+              : { ...current.entries, ...pairs },
         }));
         itemsRef.current = nextItems;
         setItems(nextItems);
       } catch (error) {
         if (operation === operationRef.current) {
+          if (!reset) setInterrupted(true);
           console.error('Failed to read device media permissions', error);
           setError('permission');
         }
       } finally {
-        if (!reset) loadMoreInFlightRef.current = false;
         if (operation === operationRef.current) {
+          loadMoreInFlightRef.current = false;
           setLoading(false);
           setLoadingMore(false);
         }
@@ -361,6 +377,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     }
   };
   const refresh = useCallback(async () => {
+    if (interrupted) return loadPage(false);
     if (!items.length || !permission?.granted) return loadPage(true);
     setError(null);
     const ids = new Set(visibleIds);
@@ -368,7 +385,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       items.filter((item) => ids.has(item.id)),
       ids
     );
-  }, [items, loadPage, permission?.granted, visibleIds]);
+  }, [interrupted, items, loadPage, permission?.granted, visibleIds]);
   const loadMore = useCallback(() => loadPage(false), [loadPage]);
 
   const statuses: Record<string, DeviceMediaStatus> = {};
@@ -404,7 +421,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     loading,
     loadingMore,
     offline: online === false,
-    error,
+    error: interrupted ? 'load' : error,
     hasMore: nextCursor !== null,
     requestPermission,
     changeLimitedSelection,

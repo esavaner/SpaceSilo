@@ -187,6 +187,8 @@ type LabelledOption<T extends string> = {
 };
 
 const LOAD_MORE_THRESHOLD_PX = 720;
+// A 60-tile window can need two Camera Roll pages and one server page.
+const nextWindow = (start = 0) => ({ start, target: start + GALLERY_PAGE_SIZE, remaining: 3 });
 
 const hydrateGalleryItem = (
   item: GalleryImageResponse,
@@ -287,7 +289,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     viewportHeight: 0,
   });
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
-  const [mixedTargetCount, setMixedTargetCount] = useState(GALLERY_PAGE_SIZE);
+  const [mixedWindow, setMixedWindow] = useState(() => nextWindow());
   const [viewMode, setViewMode] = useState<GalleryViewMode>('photos-and-albums');
   const [albumPath, setAlbumPath] = useState<AlbumPathEntry[]>([]);
   const [viewerKey, setViewerKey] = useState<string | null>(null);
@@ -580,6 +582,8 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   }, [currentAlbum?.id, effectiveViewMode, excludedGroupFilterKey, isTrashMode, visibleServerIds]);
 
   const {
+    feedKey,
+    paused: feedPaused,
     items: feedItems,
     errors: feedErrors,
     hasMore: hasMorePhotos,
@@ -705,7 +709,9 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   const galleryPending =
     (isPending && !(showDeviceItems && deviceMedia.offline)) ||
     (showDeviceItems && deviceMedia.loading && deviceMedia.items.length === 0);
-  const galleryLoadingMore = showDeviceItems ? isLoadingMore || deviceMedia.loadingMore : isLoadingMore;
+  const serverAvailable = !showDeviceItems || !deviceMedia.offline;
+  const serverPaused = serverAvailable && feedPaused;
+  const galleryLoadingMore = (serverAvailable && isLoadingMore) || (showDeviceItems && deviceMedia.loadingMore);
   const listState = getListState(
     galleryItems.length + (isTrashMode ? visibleTrashedAlbums.length : 0),
     galleryPending ||
@@ -716,13 +722,24 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     galleryLoadingMore
   );
 
+  const deviceInterrupted = showDeviceItems && deviceMedia.error === 'load' && deviceMedia.hasMore;
+  const windowFull = galleryItems.length >= mixedWindow.target;
+  const paused = serverPaused || (showDeviceItems && mixedWindow.remaining <= 0 && !windowFull);
+  useEffect(() => {
+    setMixedWindow(nextWindow());
+  }, [feedKey, deviceMedia.loading, showDeviceItems]);
+
   useEffect(() => {
     if (
+      !isFocused ||
       !showDeviceItems ||
       galleryPending ||
       !mixedFeed.hasMore ||
       galleryLoadingMore ||
-      galleryItems.length >= mixedTargetCount
+      deviceMedia.loading ||
+      deviceInterrupted ||
+      paused ||
+      windowFull
     ) {
       return;
     }
@@ -731,15 +748,19 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     } else if (mixedFeed.nextSourceId === 'server') {
       loadMore();
     }
+    setMixedWindow((current) => ({ ...current, remaining: current.remaining - 1 }));
   }, [
+    isFocused,
+    deviceInterrupted,
+    deviceMedia.loading,
     deviceMedia.loadMore,
-    galleryItems.length,
     galleryLoadingMore,
     galleryPending,
     loadMore,
     mixedFeed.hasMore,
     mixedFeed.nextSourceId,
-    mixedTargetCount,
+    paused,
+    windowFull,
     showDeviceItems,
   ]);
   const serverErrors = [
@@ -1394,6 +1415,12 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     );
   };
 
+  const requestMore = () => {
+    if (galleryPending || galleryLoadingMore || !mixedFeed.hasMore || deviceInterrupted) return;
+    if (showDeviceItems) setMixedWindow(nextWindow(galleryItems.length));
+    if (!showDeviceItems || serverPaused) loadMore();
+  };
+
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     galleryScrollMetricsRef.current = {
@@ -1403,12 +1430,12 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     };
     galleryGridRef.current?.updateViewport();
     const distanceFromBottom = contentSize.height - (contentOffset.y + layoutMeasurement.height);
-    if (distanceFromBottom <= LOAD_MORE_THRESHOLD_PX) {
-      if (showDeviceItems && mixedFeed.hasMore) {
-        setMixedTargetCount((current) => Math.max(current, galleryItems.length + GALLERY_PAGE_SIZE));
-      } else if (hasMorePhotos) {
-        loadMore();
-      }
+    if (
+      distanceFromBottom <= LOAD_MORE_THRESHOLD_PX &&
+      !serverPaused &&
+      (!showDeviceItems || windowFull || (paused && galleryItems.length > mixedWindow.start))
+    ) {
+      requestMore();
     }
   };
 
@@ -1811,9 +1838,15 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       />
 
       {!galleryPending && mixedFeed.hasMore && !galleryLoadingMore ? (
-        <Text center color={theme.colors.text.secondary}>
-          {t('gallery.scrollToLoadMore')}
-        </Text>
+        deviceInterrupted || paused ? (
+          <Button variant="secondary" onPress={deviceInterrupted ? deviceMedia.refresh : requestMore}>
+            {t(deviceInterrupted ? 'retry' : 'gallery.loadMore')}
+          </Button>
+        ) : (
+          <Text center color={theme.colors.text.secondary}>
+            {t('gallery.scrollToLoadMore')}
+          </Text>
+        )
       ) : null}
       {showDeviceItems && deviceMedia.error === 'check' ? (
         <Text.S color={theme.colors.error.default}>{t('errors.deviceMediaCheck')}</Text.S>

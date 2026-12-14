@@ -15,7 +15,18 @@ type FeedState = {
   feedKey: string;
   pageCounts: Record<string, number>;
   targetCount: number;
+  remaining: number;
 };
+
+// Allow an overlapping offset page to be filled in, but never chase a
+// repeating or empty result indefinitely without another user request.
+const PAGE_LIMIT = 2;
+const initialFeed = (feedKey: string): FeedState => ({
+  feedKey,
+  pageCounts: {},
+  targetCount: GALLERY_PAGE_SIZE,
+  remaining: PAGE_LIMIT,
+});
 
 /** Newest first, matching the backend gallery order (capturedAt ?? createdAt desc, then id desc). */
 export { compareGalleryItems };
@@ -44,9 +55,8 @@ export const useGalleryFeed = ({
     requests.map(({ server, request }) => [server.id, server.client.account?.id, request])
   );
   const settled = useRef<{ feedKey: string; items: GalleryFeedItem[] } | null>(null);
-  const [storedState, setState] = useState<FeedState>({ feedKey, pageCounts: {}, targetCount: GALLERY_PAGE_SIZE });
-  const state =
-    storedState.feedKey === feedKey ? storedState : { feedKey, pageCounts: {}, targetCount: GALLERY_PAGE_SIZE };
+  const [storedState, setState] = useState(() => initialFeed(feedKey));
+  const state = storedState.feedKey === feedKey ? storedState : initialFeed(feedKey);
   const getPageCount = (serverId: string) => state.pageCounts[serverId] ?? 1;
 
   const entries = requests.flatMap(({ server, request }) =>
@@ -122,13 +132,14 @@ export const useGalleryFeed = ({
   // Servers that can still contribute older items limit how far the merged feed may be shown.
   const blockers = feeds.filter((feed) => !feed.isComplete && !feed.isError);
   const isBlockedByPending = blockers.some((feed) => feed.isPending);
+  const empty = blockers.find((feed) => !feed.items.length);
   const watermark = blockers
     .map((feed) => feed.items[feed.items.length - 1])
     .filter((item): item is GalleryFeedItem => Boolean(item))
     .sort(compareGalleryItems)[0];
 
   const seen = new Set<string>();
-  const items = isBlockedByPending
+  const items = empty
     ? []
     : feeds
         .flatMap((feed) => feed.items)
@@ -152,29 +163,33 @@ export const useGalleryFeed = ({
   const boundary = previous?.[Math.min(state.targetCount, previous.length) - 1];
   const shifted = Boolean(boundary && watermark && compareGalleryItems(watermark, boundary) < 0);
   const needsMore = hasMore && (items.length < state.targetCount || shifted);
+  const paused = needsMore && !isFetching && state.remaining === 0;
   const holding = enabled && previous?.length && (isFetching || shifted);
   useEffect(() => {
     if (!holding) settled.current = preserveWindow ? { feedKey, items } : null;
   }, [feedKey, holding, items, preserveWindow]);
   const nextServerId =
-    enabled && needsMore && !isFetching && !isBlockedByPending
-      ? blockers.find((feed) => feed.items[feed.items.length - 1] === watermark)?.server.id
+    enabled && needsMore && !paused && !isFetching && !isBlockedByPending
+      ? (empty ?? blockers.find((feed) => feed.items[feed.items.length - 1] === watermark))?.server.id
       : undefined;
 
   useEffect(() => {
+    // A later upload refresh may shift the settled boundary again.
+    if (!needsMore && !isFetching && state.remaining !== PAGE_LIMIT) {
+      setState({ ...state, remaining: PAGE_LIMIT });
+      return;
+    }
     if (!nextServerId) return;
-    setState((current) => {
-      const base = current.feedKey === feedKey ? current : { feedKey, pageCounts: {}, targetCount: GALLERY_PAGE_SIZE };
-      return {
-        ...base,
-        pageCounts: { ...base.pageCounts, [nextServerId]: (base.pageCounts[nextServerId] ?? 1) + 1 },
-      };
+    setState({
+      ...state,
+      remaining: state.remaining - 1,
+      pageCounts: { ...state.pageCounts, [nextServerId]: (state.pageCounts[nextServerId] ?? 1) + 1 },
     });
-  }, [feedKey, nextServerId, items.length]);
+  }, [isFetching, needsMore, nextServerId, state]);
 
   const loadMore = () => {
-    if (!hasMore || needsMore) return;
-    setState({ ...state, targetCount: items.length + GALLERY_PAGE_SIZE });
+    if (!hasMore || (needsMore && !paused)) return;
+    setState({ ...state, targetCount: items.length + GALLERY_PAGE_SIZE, remaining: PAGE_LIMIT });
   };
 
   const errors: ServerQueryError[] = feeds.flatMap((feed) =>
@@ -182,12 +197,14 @@ export const useGalleryFeed = ({
   );
 
   return {
+    feedKey,
+    paused,
     items: holding ? previous : items,
     errors,
     hasMore,
     isFetching,
     isPending: items.length === 0 && feeds.some((feed) => feed.isPending),
-    isLoadingMore: needsMore && items.length > 0,
+    isLoadingMore: needsMore && !paused,
     loadMore,
   };
 };

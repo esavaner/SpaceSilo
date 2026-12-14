@@ -51,23 +51,29 @@ export async function restoreGalleryPairs(
     items.map((item) => item.platformAssetId)
   );
   const pairs: Record<string, GalleryEvidence> = {};
-  for (const item of items) {
-    const row = stored.get(item.platformAssetId);
-    if (
-      !active(item) ||
-      item.availability !== 'available' ||
-      !row ||
-      !isFreshDeviceMediaStatus(row) ||
-      !isPairCandidate(row, item, installationId)
-    )
-      continue;
-    const resolved = completeVersion(item)
-      ? item
-      : await resolveDeviceMediaItemVersionDetails(item).catch(() => undefined);
-    if (resolved && completeVersion(resolved) && matchesObservation(row, resolved, installationId) && active(item)) {
-      pairs[item.id] = evidence(row);
+  // Share the page iterator so a slow PhotoKit or content provider read holds
+  // only one slot. Keep publication atomic with the device page.
+  const pending = items.values();
+  const restore = async () => {
+    for (const item of pending) {
+      const row = stored.get(item.platformAssetId);
+      if (
+        !active(item) ||
+        item.availability !== 'available' ||
+        !row ||
+        !isFreshDeviceMediaStatus(row) ||
+        !isPairCandidate(row, item, installationId)
+      )
+        continue;
+      const resolved = completeVersion(item)
+        ? item
+        : await resolveDeviceMediaItemVersionDetails(item).catch(() => undefined);
+      if (resolved && completeVersion(resolved) && matchesObservation(row, resolved, installationId) && active(item)) {
+        pairs[item.id] = evidence(row);
+      }
     }
-  }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, items.length) }, restore));
   return pairs;
 }
 

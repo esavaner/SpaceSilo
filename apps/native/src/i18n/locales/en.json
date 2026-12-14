@@ -533,6 +533,7 @@
     "loading": "Loading gallery...",
     "loadingMore": "Loading more items...",
     "scrollToLoadMore": "Scroll to load more items",
+    "loadMore": "Load more items",
     "searchAlbumsPlaceholder": "Search albums",
     "a11y": {
       "selectPhoto": "Select photo",
