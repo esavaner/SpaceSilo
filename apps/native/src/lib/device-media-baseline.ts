@@ -1,5 +1,7 @@
 import type { DeviceMediaItemHashResult } from './device-media-library';
 
+type Stage = 'discovery' | 'hash' | 'check' | 'start' | 'chunk' | 'finalize' | 'waiting';
+
 // One foreground run. Keep only numbers in memory, separate from the persisted queue and profile.
 export function startDeviceMediaBaseline() {
   if (process.env.EXPO_PUBLIC_DEVICE_MEDIA_BASELINE !== '1') return;
@@ -11,13 +13,71 @@ export function startDeviceMediaBaseline() {
   let firstDigestMs: number | null = null;
   let hashMs = 0;
   let firstProgressMs: number | null = null;
+  const windows = [0, 5, 30].map((minute) => ({
+    minute,
+    items: 0,
+    videos: 0,
+    bytes: 0,
+    retries: 0,
+    discovery: 0,
+    hash: 0,
+    check: 0,
+    start: 0,
+    chunk: 0,
+    finalize: 0,
+    waiting: 0,
+  }));
+  const current = () => windows[elapsed() < 300_000 ? 0 : elapsed() < 1_800_000 ? 1 : 2];
+  const duration = (stage: Stage, start: number) => {
+    const end = performance.now() - started;
+    for (const [index, window] of windows.entries()) {
+      const until = windows[index + 1]?.minute * 60_000 || end;
+      window[stage] += Math.max(0, Math.min(end, until) - Math.max(start - started, window.minute * 60_000));
+    }
+  };
+  let pausedAt: number | undefined;
   return {
+    time(stage: Stage) {
+      const start = performance.now();
+      return () => duration(stage, start);
+    },
+    pause() {
+      pausedAt ??= performance.now();
+    },
+    resume() {
+      if (pausedAt === undefined) return;
+      duration('waiting', pausedAt);
+      current().retries++;
+      pausedAt = undefined;
+    },
+    acknowledged(bytes: number) {
+      current().bytes += bytes;
+    },
+    committed(video: boolean) {
+      current().items++;
+      if (video) current().videos++;
+    },
+    windows() {
+      return windows
+        .filter(({ minute }) => minute * 60_000 <= elapsed())
+        .map((window) => ({
+          ...window,
+          discovery: Math.round(window.discovery),
+          hash: Math.round(window.hash),
+          check: Math.round(window.check),
+          start: Math.round(window.start),
+          chunk: Math.round(window.chunk),
+          finalize: Math.round(window.finalize),
+          waiting: Math.round(window.waiting),
+        }));
+    },
     inspect(count: number) {
       inspected += count;
     },
     digest(start: number) {
       firstDigestMs ??= elapsed();
       hashMs += performance.now() - start;
+      duration('hash', start);
     },
     hashed({ componentResults }: DeviceMediaItemHashResult) {
       for (const { result } of componentResults) {

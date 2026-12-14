@@ -766,8 +766,10 @@
         "incompleteScopes_one": "{{count}} incomplete scan",
         "incompleteScopes_other": "{{count}} incomplete scans"
       },
+      "baselineWindow": "From minute {{minute}} · Commits {{items}} (with video {{videos}}) · Acknowledged bytes {{bytes}} · Resumes {{retries}} · Summed ms · Discovery {{discovery}} · Hash {{hash}} · Check {{check}} · Start {{start}} · Transfer {{chunk}} · Finalize {{finalize}} · Waiting {{waiting}}",
       "activity": {
         "scanning": "Finding photos and videos",
+        "hashing": "Reading originals",
         "checking": "Checking originals",
         "uploading": "Uploading",
         "placing": "Checking album placement",

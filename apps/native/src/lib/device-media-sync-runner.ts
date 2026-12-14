@@ -18,6 +18,7 @@ import {
   type DeviceMediaItemHashResult,
 } from './device-media-library';
 import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from './device-media-upload';
+import { deviceMediaRequest, DeviceMediaUnavailable } from './device-media-request';
 import { verifyDeviceMedia } from './device-media-verification';
 import { createSyncProgress, type SyncProgressTracker } from './device-media-sync-progress';
 import { writeDeviceMediaPlacements } from './device-media-store';
@@ -81,7 +82,7 @@ export type DeviceMediaTransferResult = {
 };
 
 const controlTransfer = async (options: DeviceMediaTransferOptions): Promise<DeviceMediaTransferControl> => {
-  if (options.signal?.aborted) return 'cancel';
+  if (options.signal?.aborted) throw new DeviceMediaUnavailable();
   return options.shouldContinue ? await options.shouldContinue() : 'continue';
 };
 
@@ -122,7 +123,7 @@ async function resolveTransferHash(options: DeviceMediaTransferOptions) {
       return { ...prepared, item: current };
   }
   const hashed = await hashDeviceMediaItem(source, {
-    shouldContinue: options.signal ? () => !options.signal?.aborted : options.shouldContinueHash,
+    shouldContinue: () => !options.signal?.aborted && options.shouldContinueHash?.() !== false,
     baseline: options.baseline,
   });
   options.baseline?.hashed(hashed);
@@ -149,7 +150,13 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   if (!request) throw new Error('errors.deviceMediaUploadLocal');
 
   options.onState?.('checking');
-  const started = await options.client.gallery.startDeviceMediaUpload(request);
+  const gallery = options.client.gallery;
+  const startDone = options.baseline?.time('start');
+  const started = await deviceMediaRequest(
+    (signal) => gallery.startDeviceMediaUpload(request, signal),
+    options.signal
+  ).finally(startDone);
+  if (!started?.outcome) throw new DeviceMediaUnavailable();
   if (started.outcome === 'blocked') {
     return { outcome: 'blocked', hashed, errorKey: started.errorKey };
   }
@@ -164,9 +171,13 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
       deduplicated: started.outcome === 'committed',
     };
   }
-  if (!started.session) throw new Error('errors.deviceMediaUploadSingle');
+  if (!started.session || started.session.components.length !== request.components.length)
+    throw new DeviceMediaUnavailable();
 
-  await options.onSession?.(started.session.id);
+  const sessionId = started.session.id;
+  const cancel = () =>
+    deviceMediaRequest((signal) => gallery.cancelDeviceMediaUpload(sessionId, signal)).catch(() => undefined);
+  await options.onSession?.(sessionId);
   options.onState?.('uploading');
   const total = request.components.reduce((sum, component) => sum + component.size, 0);
   let transferred = started.session.components.reduce((sum, component) => sum + component.bytesReceived, 0);
@@ -175,13 +186,12 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     const expected = request.components[serverComponent.position];
     if (!localComponent || !expected) throw new Error('errors.deviceMediaUploadLocal');
     let offset = serverComponent.bytesReceived;
+    if (!Number.isSafeInteger(offset) || offset < 0 || offset > expected.size) throw new DeviceMediaUnavailable();
     while (offset < expected.size) {
       const control = await controlTransfer(options);
       if (control !== 'continue') {
         if (control === 'cancel') {
-          await options.client.gallery
-            .cancelDeviceMediaUpload(started.session.id)
-            .catch((error) => console.warn('Failed to cancel device media upload session', error));
+          await cancel();
         }
         return { outcome: control === 'cancel' ? 'canceled' : 'suspended', hashed };
       }
@@ -195,22 +205,30 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
         'errors.deviceMediaUploadLocal'
       );
       try {
-        const uploaded = await options.client.gallery.uploadDeviceMediaChunk(
-          started.session.id,
-          serverComponent.id,
-          offset,
-          chunk.file,
-          {
-            signal: options.signal,
-            onProgress: ({ loaded, total: uploadTotal }) => {
-              options.baseline?.progress(loaded);
-              if (!uploadTotal) return;
-              const partial = Math.min(length, Math.max(0, (loaded / uploadTotal) * length));
-              options.onProgress?.(Math.round(((transferred + partial) / total) * 100));
-            },
-          }
-        );
-        transferred += Math.max(0, uploaded.bytesReceived - offset);
+        const chunkDone = options.baseline?.time('chunk');
+        const uploaded = await deviceMediaRequest(
+          (signal) =>
+            gallery.uploadDeviceMediaChunk(sessionId, serverComponent.id, offset, chunk.file, {
+              signal,
+              onProgress: ({ loaded, total: uploadTotal }) => {
+                if (signal.aborted) return;
+                options.baseline?.progress(loaded);
+                if (!uploadTotal) return;
+                const partial = Math.min(length, Math.max(0, (loaded / uploadTotal) * length));
+                options.onProgress?.(Math.round(((transferred + partial) / total) * 100));
+              },
+            }),
+          options.signal,
+          120_000
+        ).finally(chunkDone);
+        if (
+          !Number.isSafeInteger(uploaded?.bytesReceived) ||
+          uploaded.bytesReceived <= offset ||
+          uploaded.bytesReceived > expected.size
+        )
+          throw new DeviceMediaUnavailable();
+        options.baseline?.acknowledged(uploaded.bytesReceived - offset);
+        transferred += uploaded.bytesReceived - offset;
         offset = uploaded.bytesReceived;
         await options.onCheckpoint?.({ componentId: serverComponent.id, bytesReceived: offset });
         options.onProgress?.(Math.round((transferred / total) * 100));
@@ -223,16 +241,22 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   const finalControl = await controlTransfer(options);
   if (finalControl !== 'continue') {
     if (finalControl === 'cancel') {
-      await options.client.gallery
-        .cancelDeviceMediaUpload(started.session.id)
-        .catch((error) => console.warn('Failed to cancel device media upload session', error));
+      await cancel();
     }
     return { outcome: finalControl === 'cancel' ? 'canceled' : 'suspended', hashed };
   }
 
-  let finalized = await options.client.gallery.finalizeDeviceMediaUpload(started.session.id, {});
+  const finalize = (dto: Parameters<typeof gallery.finalizeDeviceMediaUpload>[1]) =>
+    deviceMediaRequest(
+      (signal) => gallery.finalizeDeviceMediaUpload(sessionId, dto, signal),
+      options.signal,
+      120_000
+    ).finally(options.baseline?.time('finalize'));
+  let finalized = await finalize({});
+  let collisions = 0;
   let collisionAction: 'rename' | 'skip' | undefined;
-  while (finalized.outcome === 'collision' && finalized.collision) {
+  while (finalized?.outcome === 'collision' && finalized.collision) {
+    if (options.collisionPolicy && ++collisions > 3) throw new Error('errors.deviceMediaUploadSingle');
     const collision = {
       kind: 'filename' as const,
       suggestedName: finalized.collision.suggestedName,
@@ -247,17 +271,19 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
             throw new Error('errors.deviceMediaUploadSingle');
           })());
     if (action === 'cancel') {
-      await options.client.gallery
-        .cancelDeviceMediaUpload(started.session.id)
-        .catch((error) => console.warn('Failed to cancel device media upload session', error));
+      await cancel();
       return { outcome: 'canceled', hashed };
     }
-    finalized = await options.client.gallery.finalizeDeviceMediaUpload(started.session.id, {
+    const control = await controlTransfer(options);
+    if (control !== 'continue') return { outcome: control === 'cancel' ? 'canceled' : 'suspended', hashed };
+    finalized = await finalize({
       conflict: action,
       collisionVersion: finalized.collision.version,
     });
     collisionAction = action === 'replace' ? undefined : action;
   }
+  if (finalized?.outcome !== 'committed' && finalized?.outcome !== 'skipped') throw new DeviceMediaUnavailable();
+  if (finalized.outcome === 'committed') options.baseline?.committed(isDeviceMediaVideo(hashed.item));
   await options.onSession?.();
   await options.onCheckpoint?.(undefined);
   return {
@@ -283,6 +309,7 @@ export type DeviceMediaSyncRunnerOptions = {
   profile: DeviceMediaSyncProfile;
   runId: string;
   startScopeIndex?: number;
+  signal?: AbortSignal;
   progress?: SyncProgressTracker;
   shouldContinue: () => boolean;
   shouldContinueHash?: () => boolean;
@@ -290,7 +317,8 @@ export type DeviceMediaSyncRunnerOptions = {
   uploadBatch: (
     items: DeviceMediaItem[],
     scope: DeviceMediaSyncScope,
-    prepared: ReadonlyMap<string, DeviceMediaItemHashResult>
+    prepared: ReadonlyMap<string, DeviceMediaItemHashResult>,
+    workers: 1 | 2 | 3
   ) => Promise<DeviceMediaSyncUploadResult[]>;
   onScopeStart?: (scope: DeviceMediaSyncScope, index: number, total: number) => Promise<void> | void;
   onScopeComplete?: (
@@ -352,17 +380,34 @@ async function ensureScopePlacements(
   const ids = eligible.map((record) => record.mediaId);
   const placed = new Set<string>();
   for (let offset = 0; offset < ids.length; offset += DEVICE_MEDIA_CHECK_BATCH_MAX) {
-    const membership = await options.client.album.syncMembership(mapping.targetAlbumId, {
-      photoIds: ids.slice(offset, offset + DEVICE_MEDIA_CHECK_BATCH_MAX),
-    });
+    const membership = await deviceMediaRequest(
+      (signal) =>
+        options.client.album.syncMembership(
+          mapping.targetAlbumId,
+          {
+            photoIds: ids.slice(offset, offset + DEVICE_MEDIA_CHECK_BATCH_MAX),
+          },
+          signal
+        ),
+      options.signal
+    );
     if (!membership.available) throw new Error('errors.deviceMediaSyncTargetAlbumUnavailable');
     for (const id of membership.photoIds) placed.add(id);
   }
   const missing = eligible.filter((record) => !placed.has(record.mediaId));
   if (missing.length) {
-    await options.client.album.addPhotos(mapping.targetAlbumId, {
-      photoIds: missing.map((record) => record.mediaId),
-    });
+    if (!options.shouldContinue() || !(await options.canContinue())) throw new DeviceMediaUnavailable();
+    await deviceMediaRequest(
+      (signal) =>
+        options.client.album.addPhotos(
+          mapping.targetAlbumId,
+          {
+            photoIds: missing.map((record) => record.mediaId),
+          },
+          signal
+        ),
+      options.signal
+    );
     options.onPlacementChanged?.();
   }
   if (eligible.length) {
@@ -389,13 +434,208 @@ async function ensureScopePlacements(
   );
 }
 
+// A single check can run ahead of the current upload batch. Hold at most one
+// more batch of metadata while the server is busy. Only the transfer workers
+// open chunks (three at most, one per worker).
+const READY_LIMIT = 24;
+type ReadyItem = { item: DeviceMediaItem; hash?: DeviceMediaItemHashResult };
+
+async function processPage(
+  options: DeviceMediaSyncRunnerOptions,
+  scope: DeviceMediaSyncScope,
+  progress: SyncProgressTracker,
+  needsHash: DeviceMediaItem[],
+  cachedUploads: DeviceMediaItem[],
+  records: Map<string, SeenDeviceMedia>,
+  readAhead: () => void
+) {
+  let ready: ReadyItem[] = [];
+  let checking: Promise<void> | undefined;
+  let uploading: Promise<void> | undefined;
+  let video: Promise<void> | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let limit = needsHash.length ? 3 : READY_LIMIT;
+  let failure: unknown;
+  const active = () => !failure && !options.signal?.aborted && options.shouldContinue();
+  const fail = (error: unknown) => {
+    failure ??= error;
+  };
+  const eligible = async () => {
+    if (!active()) return false;
+    if (!(await options.canContinue())) throw new DeviceMediaUnavailable();
+    return active();
+  };
+
+  async function upload(
+    items: DeviceMediaItem[],
+    prepared: Map<string, DeviceMediaItemHashResult>,
+    workers: 1 | 2 | 3
+  ) {
+    progress.activity('uploading');
+    const pending = options.uploadBatch(items, scope, prepared, workers);
+    readAhead();
+    const resultsByItem = new Map((await pending).map((result) => [result.item.id, result]));
+    if (!options.shouldContinue()) return;
+    const results = items.map((item) => resultsByItem.get(item.id) ?? { ...failedResult(item), status: 'uncertain' });
+    await progress.record(results);
+    for (const result of results) {
+      records.set(result.item.id, {
+        item: result.item,
+        status: result.status === 'uploaded' ? 'on-server' : 'failed',
+        mediaId: result.mediaId,
+        receiptId: result.receiptId,
+        result,
+      });
+    }
+    if (results.some((result) => result.status === 'suspended')) throw new DeviceMediaUnavailable();
+  }
+
+  async function check(batch: ReadyItem[]) {
+    if (!(await eligible())) return;
+    const hashes = batch.flatMap(({ hash }) => (hash?.complete ? [hash] : []));
+    if (hashes.length && !uploading && !video) progress.activity('checking');
+    const checked = await verifyDeviceMedia(
+      {
+        serverId: options.profile.serverId,
+        accountId: options.profile.accountId,
+        installationId: options.installationId,
+        check: options.client.gallery.checkDeviceMedia,
+        signal: options.signal,
+      },
+      hashes,
+      active
+    ).finally(hashes.length ? options.baseline?.time('check') : undefined);
+    if (!active()) return;
+    if (checked.size) options.onStatusesUpdated?.([...checked.values()].map((row) => row.assetId));
+    const items: DeviceMediaItem[] = [];
+    const outcomes: DeviceMediaSyncUploadResult[] = [];
+    for (const { item, hash } of batch) {
+      const row = checked.get(item.id);
+      if (!hash || row?.status === 'local-only' || row?.status === 'partially-backed-up') {
+        items.push(item);
+        outcomes.push({ item, status: 'queued' });
+      } else {
+        const result = row
+          ? outcomeFromCheckedStatus(item, row.status, row.mediaId ?? undefined, row.receiptId ?? undefined)
+          : { ...failedResult(item), status: 'uncertain' };
+        records.set(item.id, {
+          item,
+          status: row?.status ?? 'failed',
+          mediaId: result.mediaId,
+          receiptId: result.receiptId,
+          result,
+        });
+        outcomes.push(result);
+      }
+    }
+    await progress.record(outcomes);
+    if (!items.length) return;
+    // A long video owns one slot. Keep feeding the other two across
+    // batch boundaries, without starting another video or another pool.
+    const videos = items.filter(isDeviceMediaVideo);
+    const photos = items.filter((item) => !isDeviceMediaVideo(item));
+    await uploading;
+    if (videos.length) await video;
+    if (!(await eligible())) return;
+    const prepared = new Map(hashes.map((hash) => [hash.itemId, hash]));
+    if (videos.length) {
+      video = upload(videos, prepared, 1)
+        .catch(fail)
+        .finally(() => {
+          video = undefined;
+        });
+    }
+    if (photos.length) {
+      uploading = upload(photos, prepared, video ? 2 : 3)
+        .catch(fail)
+        .finally(() => {
+          uploading = undefined;
+        });
+    }
+  }
+
+  function flush() {
+    if (checking || !ready.length || !active()) return;
+    clearTimeout(timer);
+    timer = undefined;
+    const batch = ready;
+    ready = [];
+    limit = Math.min(READY_LIMIT, limit * 2);
+    checking = check(batch)
+      .catch(fail)
+      .finally(() => {
+        checking = undefined;
+        if (ready.length >= limit || !timer) flush();
+      });
+  }
+
+  async function offer(entry: ReadyItem) {
+    while (active() && ready.length >= limit) await checking;
+    if (!active()) return;
+    ready.push(entry);
+    if (ready.length >= limit) flush();
+    else
+      timer ??= setTimeout(() => {
+        timer = undefined;
+        flush();
+      }, 350);
+  }
+
+  async function hash(items: DeviceMediaItem[]) {
+    if (!items.length) return;
+    let lastYield = performance.now();
+    let remaining = items.length;
+    await hashDeviceMediaItems(items, {
+      baseline: options.baseline,
+      shouldContinue: () =>
+        !failure && !options.signal?.aborted && (options.shouldContinueHash ?? options.shouldContinue)(),
+      onResult: async (hash) => {
+        options.baseline?.hashed(hash);
+        await offer({ item: hash.item, hash });
+        // Let pending network callbacks and policy changes run on fast cache reads too.
+        if (--remaining && performance.now() - lastYield >= 100) {
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          lastYield = performance.now();
+        }
+      },
+    });
+  }
+
+  if (needsHash.length) progress.activity('hashing');
+  // Each reader owns a batched SQLite lookup. Video cannot hold the first
+  // photo check hostage, and neither reader can outrun the ready queue.
+  await Promise.all([
+    hash(needsHash.filter((item) => !isDeviceMediaVideo(item))).catch(fail),
+    hash(needsHash.filter(isDeviceMediaVideo)).catch(fail),
+    (async () => {
+      for (const item of cachedUploads) await offer({ item });
+    })().catch(fail),
+  ]);
+  clearTimeout(timer);
+  while (checking || (active() && ready.length)) {
+    flush();
+    await checking;
+  }
+  await Promise.all([video, uploading]);
+  if (failure) throw failure;
+}
+
 export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions): Promise<DeviceMediaSyncRunnerResult> {
+  const progress = options.progress ?? createSyncProgress();
+  try {
+    return await runScopes(options, progress);
+  } catch (error) {
+    if (error instanceof DeviceMediaUnavailable || options.signal?.aborted || !options.shouldContinue())
+      return { summary: progress.summary, completed: false, waiting: options.shouldContinue() };
+    throw error;
+  }
+}
+
+async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncProgressTracker) {
   const scopes = getDeviceMediaSyncScopes(options.profile.mappings);
   const sourceAlbums = options.profile.mappings.length ? await listDeviceMediaAlbums() : null;
   const sourceIds = new Set(sourceAlbums?.albums.map((album) => album.id));
   const seen = new Map<string, { version: string; record: SeenDeviceMedia }>();
-  const progress = options.progress ?? createSyncProgress();
-
   for (let index = options.startScopeIndex ?? 0; index < scopes.length; index += 1) {
     if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
     if (!(await options.canContinue())) return { summary: progress.summary, completed: false, waiting: true };
@@ -407,7 +647,12 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
     if (
       mapping &&
       (!sourceIds.has(mapping.sourceAlbumId) ||
-        !(await options.client.album.syncMembership(mapping.targetAlbumId, { photoIds: [] })).available)
+        !(
+          await deviceMediaRequest(
+            (signal) => options.client.album.syncMembership(mapping.targetAlbumId, { photoIds: [] }, signal),
+            options.signal
+          )
+        ).available)
     ) {
       const result = summarizeDeviceMediaSyncBatch(
         [
@@ -428,16 +673,21 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
     const scopeResults: DeviceMediaSyncUploadResult[] = [];
     let completeScope = true;
     let cursor: string | undefined;
+    const discover = (cursor?: string) =>
+      listDeviceMediaPage({
+        scope: mapping ? { albumId: mapping.sourceAlbumId } : 'camera-roll',
+        cursor,
+        limit: DEVICE_MEDIA_CHECK_BATCH_MAX,
+        resolveDetails: false,
+      }).finally(options.baseline?.time('discovery'));
+    let next: ReturnType<typeof discover> | undefined;
     do {
       if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
       if (!(await options.canContinue())) return { summary: progress.summary, completed: false, waiting: true };
       if (cursor) progress.activity('scanning');
-      const page = await listDeviceMediaPage({
-        scope: mapping ? { albumId: mapping.sourceAlbumId } : 'camera-roll',
-        cursor,
-        limit: 100,
-        resolveDetails: false,
-      });
+      const page = await (next ?? discover(cursor));
+      next = undefined;
+      if (!options.shouldContinue() || options.signal?.aborted) throw new DeviceMediaUnavailable();
       if (page.error) {
         completeScope = false;
         break;
@@ -450,10 +700,14 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
         completeScope = false;
       }
       const uniqueItems: DeviceMediaItem[] = [];
+      const pageIds = new Set<string>();
       options.baseline?.inspect(page.items.length);
       const duplicateRecords: SeenDeviceMedia[] = [];
       for (const item of page.items) {
-        const existing = seen.get(deviceMediaObservation(options.installationId, item));
+        const observation = deviceMediaObservation(options.installationId, item);
+        if (pageIds.has(observation)) continue;
+        pageIds.add(observation);
+        const existing = seen.get(observation);
         if (existing && (await isDeviceMediaStatusVersionCurrent(existing.version, item))) {
           duplicateRecords.push(existing.record);
         } else {
@@ -488,91 +742,29 @@ export async function runDeviceMediaSync(options: DeviceMediaSyncRunnerOptions):
             result,
           };
           pageRecords.set(item.id, record);
-        } else if (cached && (cached.status === 'local-only' || cached.status === 'partially-backed-up')) {
+        } else if (
+          cached &&
+          hasComponentVersions(item) &&
+          (cached.status === 'local-only' || cached.status === 'partially-backed-up')
+        ) {
           readyToUpload.push(item);
         } else {
           needsHash.push(item);
         }
       }
 
-      if (needsHash.length) progress.activity('checking');
-      const hashed = await hashDeviceMediaItems(needsHash, {
-        shouldContinue: options.shouldContinueHash ?? options.shouldContinue,
-        baseline: options.baseline,
-      });
-      if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
-      if (options.baseline) hashed.forEach(options.baseline.hashed);
-      const hashedByItem = new Map(hashed.map((result) => [result.itemId, result]));
-      const toCheck: DeviceMediaItemHashResult[] = [];
-      for (const item of needsHash) {
-        const result = hashedByItem.get(item.id);
-        if (!result || !result.complete) {
-          const record = { item, status: 'failed' as const, result: { ...failedResult(item), status: 'uncertain' } };
-          pageRecords.set(item.id, record);
-          continue;
-        }
-        toCheck.push(result);
-      }
-
-      const checked = await verifyDeviceMedia(
-        {
-          serverId: options.profile.serverId,
-          accountId: options.profile.accountId,
-          installationId: options.installationId,
-          check: options.client.gallery.checkDeviceMedia,
-        },
-        toCheck,
-        options.shouldContinue
+      await progress.record(
+        Array.from(pageRecords, ([id, record]) => ({ ...record.result, version: routineStatuses.get(id)?.version }))
       );
-      if (checked.size) options.onStatusesUpdated?.([...checked.values()].map((row) => row.assetId));
-      if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
-      for (const hashedItem of toCheck) {
-        const row = checked.get(hashedItem.itemId);
-        const status = row?.status;
-        const outcome = row
-          ? outcomeFromCheckedStatus(hashedItem.item, row.status, row.mediaId ?? undefined, row.receiptId ?? undefined)
-          : { ...failedResult(hashedItem.item), status: 'uncertain' };
-        if (status === 'local-only' || status === 'partially-backed-up') {
-          readyToUpload.push(hashedItem.item);
-        } else {
-          const record: SeenDeviceMedia = {
-            item: hashedItem.item,
-            status: status ?? 'failed',
-            mediaId: outcome.mediaId,
-            receiptId: outcome.receiptId,
-            result: outcome,
-          };
-          pageRecords.set(hashedItem.itemId, record);
+      await processPage(options, scope, progress, needsHash, readyToUpload, pageRecords, () => {
+        if (page.nextCursor && !next) {
+          next = discover(page.nextCursor);
+          // Surface a read failure when consuming this page, even if upload pauses first.
+          void next.catch(() => undefined);
         }
-      }
-
-      await progress.record([
-        ...Array.from(pageRecords, ([id, record]) => ({ ...record.result, version: routineStatuses.get(id)?.version })),
-        ...readyToUpload.map((item) => ({ item, status: 'queued' })),
-      ]);
-      if (readyToUpload.length) {
-        if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
-        progress.activity('uploading');
-        const uploadResults = await options.uploadBatch(readyToUpload, scope, hashedByItem);
-        if (!options.shouldContinue()) return { summary: progress.summary, completed: false, waiting: false };
-        const resultsByItem = new Map(uploadResults.map((result) => [result.item.id, result]));
-        const results = readyToUpload.map((item) => resultsByItem.get(item.id) ?? failedResult(item));
-        await progress.record(results);
-        for (const result of results) {
-          const item = result.item;
-          const completed = result.status === 'uploaded';
-          const record: SeenDeviceMedia = {
-            item: result.item,
-            status: completed ? 'on-server' : result.status === 'suspended' ? undefined : 'failed',
-            mediaId: result.mediaId,
-            receiptId: result.receiptId,
-            placement: result.placement,
-            result,
-          };
-          pageRecords.set(item.id, record);
-          if (result.status === 'suspended') return { summary: progress.summary, completed: false, waiting: true };
-        }
-      }
+      });
+      if (!options.shouldContinue() || options.signal?.aborted || !(await options.canContinue()))
+        throw new DeviceMediaUnavailable();
 
       for (const [id, record] of pageRecords) {
         const cached = routineStatuses.get(id);
@@ -612,13 +804,14 @@ export const isDeviceMediaVideo = (item: DeviceMediaItem) =>
 
 export async function runDeviceMediaUploadBatch<T>(
   items: DeviceMediaItem[],
-  upload: (item: DeviceMediaItem) => Promise<T>
+  upload: (item: DeviceMediaItem) => Promise<T>,
+  workers: 1 | 2 | 3 = 3
 ) {
   const results = new Array<T>(items.length);
   const pending = items.map((item, index) => ({ item, index }));
   const active = new Map<number, Promise<void>>();
   while (pending.length || active.size) {
-    while (active.size < 3) {
+    while (active.size < workers) {
       const videoActive = [...active.keys()].some((index) => isDeviceMediaVideo(items[index]));
       const nextIndex = pending.findIndex(({ item }) => !isDeviceMediaVideo(item) || !videoActive);
       if (nextIndex < 0) break;
@@ -630,7 +823,14 @@ export async function runDeviceMediaUploadBatch<T>(
         .finally(() => active.delete(index));
       active.set(index, task);
     }
-    if (active.size) await Promise.race(active.values());
+    if (active.size) {
+      try {
+        await Promise.race(active.values());
+      } catch (error) {
+        await Promise.allSettled(active.values());
+        throw error;
+      }
+    }
   }
   return results;
 }

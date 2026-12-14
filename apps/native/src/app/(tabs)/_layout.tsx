@@ -1,11 +1,36 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigation, NavigationToggleContext } from '@/components/navigation';
-import { BackHandler, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions } from 'react-native';
-import { Redirect, Tabs, usePathname, useRouter } from 'expo-router';
+import { BackHandler, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions, View } from 'react-native';
+import { Redirect, Tabs, useIsFocused, usePathname, useRouter } from 'expo-router';
 import { SideDrawer, theme } from '@repo/shared/native';
 import { useServerContext } from '@/providers/ServerProvider';
 import { isTvRoute, routeHref, routes } from '@/constants/routes';
+import { webDrawerNavigation } from '@/utils/drawer-navigation';
+
+function WebTabScreen({
+  children,
+  contentRef,
+  drawerRef,
+  open,
+}: {
+  children: ReactNode;
+  contentRef: RefObject<View | null>;
+  drawerRef: RefObject<View | null>;
+  open: boolean;
+}) {
+  const focused = useIsFocused();
+  // The router keeps visited tabs mounted. aria-hidden alone still allows Tab into them.
+  return (
+    <View
+      style={{ flex: 1 }}
+      ref={focused ? contentRef : undefined}
+      {...(focused ? webDrawerNavigation('content', open, drawerRef) : { inert: true })}
+    >
+      {children}
+    </View>
+  );
+}
 
 function RegularTabLayout() {
   const { t } = useTranslation();
@@ -15,6 +40,8 @@ function RegularTabLayout() {
   const [narrowOpen, setNarrowOpen] = useState(false);
   const open = wide ? wideOpen : narrowOpen;
   const setOpen = wide ? setWideOpen : setNarrowOpen;
+  const drawerRef = useRef<View>(null);
+  const contentRef = useRef<View>(null);
 
   const closeNarrowDrawer = useCallback(() => setNarrowOpen(false), []);
 
@@ -24,13 +51,30 @@ function RegularTabLayout() {
       open={open}
       mode={wide ? 'push' : 'overlay'}
       onClose={closeNarrowDrawer}
-      panel={<Navigation onClose={wide ? undefined : closeNarrowDrawer} />}
+      panel={
+        <View
+          style={{ flex: 1 }}
+          ref={drawerRef}
+          {...webDrawerNavigation('drawer', open, contentRef, wide ? undefined : closeNarrowDrawer)}
+        >
+          <Navigation onClose={wide ? undefined : closeNarrowDrawer} />
+        </View>
+      }
     >
       <NavigationToggleContext.Provider value={{ open, toggle: () => setOpen(!open) }}>
         <Tabs
           initialRouteName={routes.gallery}
           backBehavior="firstRoute"
           screenOptions={{ headerShown: false }}
+          screenLayout={
+            Platform.OS === 'web'
+              ? ({ children }) => (
+                  <WebTabScreen contentRef={contentRef} drawerRef={drawerRef} open={open && wide}>
+                    {children}
+                  </WebTabScreen>
+                )
+              : undefined
+          }
           tabBar={() => null}
         />
       </NavigationToggleContext.Provider>

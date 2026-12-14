@@ -19,7 +19,7 @@ it('renders English fallback, plural counts, placement and exclusion notes and a
     'deviceMedia.sync.states': 'running waiting interrupted delayed failed canceled complete',
     'deviceMedia.sync.navigation': 'running waiting interrupted delayed failed canceled',
     'deviceMedia.sync.health': 'healthy attention disabled pending',
-    'deviceMedia.sync.activity': 'scanning checking uploading placing waiting',
+    'deviceMedia.sync.activity': 'scanning hashing checking uploading placing waiting',
     'deviceMedia.sync.results': Object.keys(createEmptySyncRunSummary())
       .filter((key) => key !== 'attention')
       .join(' '),

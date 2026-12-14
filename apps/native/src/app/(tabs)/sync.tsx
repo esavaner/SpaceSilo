@@ -348,6 +348,7 @@ const SyncPage = () => {
                     firstDigestMs: sync.baseline.firstDigestMs ?? '—',
                     firstProgressMs: sync.baseline.firstProgressMs ?? '—',
                   })}
+                  {sync.baseline.windows.map((window) => '\n' + t('deviceMedia.sync.baselineWindow', window))}
                 </SmallMuted>
               ) : null}
             </Section>

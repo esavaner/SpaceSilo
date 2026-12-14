@@ -909,6 +909,7 @@ const hashOutcome = (
 type HashOptions = {
   shouldContinue?: () => boolean;
   onProgress?: (completed: number) => void;
+  onResult?: (result: DeviceMediaItemHashResult) => Promise<void>;
   baseline?: DeviceMediaBaseline;
 };
 
@@ -1063,6 +1064,7 @@ export async function hashDeviceMediaItems(
         componentResults,
       });
       onProgress?.(results.length);
+      await options.onResult?.(results[results.length - 1]);
     }
 
     return results;

@@ -109,7 +109,10 @@ beforeEach(() => {
     for (const row of rows) mocks.statuses.set(row.assetId, row);
   });
   mocks.writePlacements.mockResolvedValue(undefined);
-  mocks.hashItems.mockImplementation(async (items: DeviceMediaItem[]) => items.map(hashed));
+  mocks.hashItems.mockImplementation(async (items: DeviceMediaItem[], options) => {
+    for (const item of items) await options.onResult(hashed(item));
+    return items.map(hashed);
+  });
 });
 
 describe('device media sync runner', () => {
@@ -223,14 +226,14 @@ describe('device media sync runner', () => {
     expect(mocks.writePlacements).toHaveBeenCalledTimes(2);
   });
 
-  it('counts past 100 while the library grows, before reading the next page, and marks a limited scan', async () => {
+  it('counts past 100 while the library grows, with page read-ahead, and marks a limited scan', async () => {
     const items = Array.from({ length: 205 }, (_, index) => photo(String(index)));
     const counts: number[] = [];
     const progress = createSyncProgress(({ summary }) => counts.push(summary.uploaded));
     let remaining = 200;
     mocks.listPage.mockImplementation(async ({ cursor = '0' }) => {
       const start = Number(cursor);
-      expect(progress.summary.uploaded).toBe(start);
+      if (start) expect(progress.summary.uploaded).toBeLessThan(start);
       if (start === 100) remaining = 205;
       return {
         items: items.slice(start, start + 100),
@@ -294,7 +297,7 @@ describe('device media sync runner', () => {
     expect(await progress.finish()).toMatchObject({ pending: 0, uncertain: 1, uploaded: 1, failed: 1, canceled: 1 });
   });
 
-  it('splits unverified checks into 100-item requests before uploading local-only media', async () => {
+  it('grows checks under load and avoids one request per asset', async () => {
     const items = Array.from({ length: 205 }, (_, index) => photo(String(index)));
     mocks.listPage.mockResolvedValue({
       items,
@@ -344,9 +347,10 @@ describe('device media sync runner', () => {
       uploadBatch,
     });
 
-    expect(batches).toEqual([100, 100, 5]);
-    expect(uploadBatch).toHaveBeenCalledTimes(1);
-    expect(uploadBatch.mock.calls[0][0]).toHaveLength(205);
+    expect(batches[0]).toBe(3);
+    expect(Math.max(...batches)).toBeLessThanOrEqual(100);
+    expect(batches.length).toBeLessThan(15);
+    expect(uploadBatch.mock.calls.flatMap(([items]) => items)).toEqual(items);
   });
 });
 
@@ -376,4 +380,147 @@ it('runs at most three transfers and one video transfer at a time', async () => 
   expect(maxActive).toBeLessThanOrEqual(3);
   expect(maxVideos).toBe(1);
   expect(results).toEqual(items.map((item) => item.id));
+});
+
+it('starts photos while video hashing is blocked, bounds a slow server and drains before completing', async () => {
+  const video = { ...photo('video'), type: 'video' as const };
+  const photos = Array.from({ length: 100 }, (_, i) => photo(String(i)));
+  const videoHash = Promise.withResolvers<void>();
+  const firstTransfer = Promise.withResolvers<void>();
+  const server = Promise.withResolvers<void>();
+  const checks: number[] = [];
+  const completed: string[] = [];
+  const activities = new Set<string>();
+  let reads = 0;
+  const videoTransfer = Promise.withResolvers<void>();
+  let activeWorkers = 0;
+  let peakWorkers = 0;
+  let videoActive = false;
+  let parallelPhotos = 0;
+  let waitingOnVideo = false;
+  mocks.listPage
+    .mockResolvedValueOnce({ items: [video, ...photos.slice(0, 99)], permission, hasMore: true, nextCursor: 'next' })
+    .mockResolvedValueOnce({ items: photos.slice(99), permission, hasMore: false });
+  mocks.loadRoutineStatuses.mockResolvedValue(new Map());
+  mocks.hashItems.mockImplementation(async (items: DeviceMediaItem[], options) => {
+    for (const item of items) {
+      if (item === video) {
+        waitingOnVideo = true;
+        await videoHash.promise;
+        waitingOnVideo = false;
+      }
+      reads++;
+      await options.onResult(hashed(item));
+    }
+  });
+  const onScopeComplete = vi.fn();
+  const run = runDeviceMediaSync({
+    profile: createDefaultSyncProfile(),
+    installationId: 'install',
+    runId: 'run',
+    client: {
+      gallery: {
+        checkDeviceMedia: async ({ assets }: { assets: object[] }) => {
+          checks.push(assets.length);
+          return {
+            results: assets.map((asset) => ({
+              ...asset,
+              status: 'local-only',
+              requiredComponents: 1,
+              verifiedComponents: 0,
+            })),
+          };
+        },
+      },
+    } as never,
+    progress: createSyncProgress(({ activity }) => activities.add(activity)),
+    shouldContinue: () => true,
+    canContinue: async () => true,
+    onScopeComplete,
+    uploadBatch: async (items, _scope, prepared, workers) => {
+      expect(items.length).toBeLessThanOrEqual(24);
+      firstTransfer.resolve();
+      await server.promise;
+      return runDeviceMediaUploadBatch(
+        items,
+        async (item) => {
+          expect(prepared.get(item.id)).toEqual(hashed(item));
+          peakWorkers = Math.max(peakWorkers, ++activeWorkers);
+          if (item === video) {
+            videoActive = true;
+            await videoTransfer.promise;
+            videoActive = false;
+          } else if (videoActive) parallelPhotos++;
+          await Promise.resolve();
+          activeWorkers--;
+          completed.push(item.id);
+          return { item, status: 'uploaded', result: 'uploaded' as const, mediaId: item.id };
+        },
+        workers
+      );
+    },
+  });
+  await firstTransfer.promise;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  expect(waitingOnVideo).toBe(true);
+  expect(mocks.listPage).toHaveBeenCalledTimes(2);
+  expect(checks).toEqual([3, 6]);
+  expect(reads).toBeLessThanOrEqual(3 + 6 + 12 + 1);
+  expect(onScopeComplete).not.toHaveBeenCalled();
+  videoHash.resolve();
+  server.resolve();
+  await vi.waitFor(() => expect(parallelPhotos).toBeGreaterThan(24));
+  expect(peakWorkers).toBe(3);
+  expect(onScopeComplete).not.toHaveBeenCalled();
+  videoTransfer.resolve();
+  expect(await run).toMatchObject({ completed: true, summary: { uploaded: 101, pending: 0 } });
+  expect(new Set(completed).size).toBe(101);
+  expect(completed.indexOf(video.id)).toBeGreaterThan(0);
+  expect(checks.length).toBeLessThan(12);
+  expect(onScopeComplete).toHaveBeenCalledOnce();
+  expect(activities).toEqual(new Set(['scanning', 'hashing', 'checking', 'uploading']));
+});
+
+it('abandons an interrupted check and ignores its late answer after resume', async () => {
+  const item = photo('interrupted');
+  mocks.listPage.mockResolvedValue({ items: [item], permission, hasMore: false });
+  mocks.loadRoutineStatuses.mockResolvedValue(new Map());
+  const pending = Promise.withResolvers<unknown>();
+  const checking = Promise.withResolvers<void>();
+  const controller = new AbortController();
+  const check = vi
+    .fn()
+    .mockImplementationOnce((_request, signal) => {
+      signal.addEventListener('abort', () => pending.resolve({ results: [] }));
+      checking.resolve();
+      return pending.promise;
+    })
+    .mockImplementationOnce(async ({ assets }) => ({
+      results: [
+        { ...assets[0], requiredComponents: 1, verifiedComponents: 1, status: 'on-server', mediaId: 'matched' },
+      ],
+    }));
+  const options = {
+    client: { gallery: { checkDeviceMedia: check } } as never,
+    profile: createDefaultSyncProfile(),
+    runId: 'same',
+    installationId: 'install',
+    shouldContinue: () => true,
+    canContinue: async () => true,
+    uploadBatch: vi.fn(),
+    progress: createSyncProgress(),
+    onScopeComplete: vi.fn(),
+  };
+  const interrupted = runDeviceMediaSync({ ...options, signal: controller.signal });
+  await checking.promise;
+  controller.abort();
+  expect(await interrupted).toMatchObject({ completed: false, waiting: true });
+  expect(options.onScopeComplete).not.toHaveBeenCalled();
+  expect(mocks.saveStatuses).not.toHaveBeenCalled();
+  expect(await runDeviceMediaSync(options)).toMatchObject({
+    completed: true,
+    summary: { deduplicated: 1, pending: 0 },
+  });
+  expect(options.uploadBatch).not.toHaveBeenCalled();
+  expect(mocks.saveStatuses).toHaveBeenCalledOnce();
 });

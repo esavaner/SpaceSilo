@@ -556,15 +556,17 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     scan: (dto?: GalleryScanRequest) =>
       this.post<GalleryScanRequest, GalleryScanResponse>(`${endpoints.gallery}/scan`, dto),
     getScanStatus: () => this.get<GalleryScanResponse>(`${endpoints.gallery}/scan/status`),
-    checkDeviceMedia: (dto: DeviceMediaHashCheckRequest) =>
+    checkDeviceMedia: (dto: DeviceMediaHashCheckRequest, signal?: AbortSignal) =>
       this.post<DeviceMediaHashCheckRequest, DeviceMediaHashCheckResponse>(
         `${endpoints.gallery}/device-media/check`,
-        dto
+        dto,
+        { signal }
       ),
-    startDeviceMediaUpload: (dto: DeviceMediaUploadStartRequest) =>
+    startDeviceMediaUpload: (dto: DeviceMediaUploadStartRequest, signal?: AbortSignal) =>
       this.post<DeviceMediaUploadStartRequest, DeviceMediaUploadStartResponse>(
         `${endpoints.gallery}/device-media/upload`,
-        dto
+        dto,
+        { signal }
       ),
     uploadDeviceMediaChunk: (
       sessionId: string,
@@ -574,28 +576,34 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       options: UploadRequestOptions = {}
     ) =>
       this.authenticatedRequest(() => this.uploadDeviceMediaChunkNative(sessionId, componentId, offset, file, options)),
-    finalizeDeviceMediaUpload: (sessionId: string, dto: DeviceMediaUploadFinalizeRequest) =>
+    finalizeDeviceMediaUpload: (sessionId: string, dto: DeviceMediaUploadFinalizeRequest, signal?: AbortSignal) =>
       this.post<DeviceMediaUploadFinalizeRequest, DeviceMediaUploadFinalizeResponse>(
         `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/finalize`,
-        dto
+        dto,
+        { signal }
       ),
-    cancelDeviceMediaUpload: (sessionId: string) =>
-      this.delete<undefined, void>(`${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}`),
+    cancelDeviceMediaUpload: (sessionId: string, signal?: AbortSignal) =>
+      this.delete<undefined, void>(
+        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}`,
+        undefined,
+        { signal }
+      ),
   };
 
   public readonly album = {
     create: (dto: CreateAlbumRequest) => this.post<CreateAlbumRequest, AlbumResponse>(endpoints.album, dto),
     findAll: (dto?: FindAlbumsRequest) => this.get<AlbumResponse[]>(buildQuery(endpoints.album, { ...(dto ?? {}) })),
-    syncMembership: (id: string, dto: SyncAlbumMembershipRequest) =>
+    syncMembership: (id: string, dto: SyncAlbumMembershipRequest, signal?: AbortSignal) =>
       this.post<SyncAlbumMembershipRequest, SyncAlbumMembershipResponse>(
         `${endpoints.album}/${encodeURIComponent(id)}/sync-membership`,
-        dto
+        dto,
+        { signal }
       ),
     search: (query: string, groupId?: string) =>
       this.get<AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query, groupId })),
     findOne: (id: string) => this.get<AlbumResponse>(`${endpoints.album}/${id}`),
-    addPhotos: (id: string, dto: AddPhotosToAlbumRequest) =>
-      this.post<AddPhotosToAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}/photos`, dto),
+    addPhotos: (id: string, dto: AddPhotosToAlbumRequest, signal?: AbortSignal) =>
+      this.post<AddPhotosToAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}/photos`, dto, { signal }),
     removePhotos: (id: string, dto: RemovePhotosFromAlbumRequest) =>
       this.delete<RemovePhotosFromAlbumRequest, AlbumResponse>(
         `${endpoints.album}/${encodeURIComponent(id)}/photos`,

@@ -690,3 +690,16 @@ describe('server connections', () => {
     expect(storedToken).toBe('refresh-2');
   });
 });
+
+it('never replays a pending device upload under a different account after reconnect', async () => {
+  const start = vi.fn(() => apiError(401, 'expired'));
+  stubServer({
+    '/api/gallery/device-media/upload': start,
+    '/api/auth/refresh': () => loginResponse({ ...member, id: 'other' }, 'other-access', 'other-refresh'),
+  });
+  const client = new CoreApiClient({ ...input, saveRefreshToken: vi.fn() });
+  await client.waitForLogin();
+  await expect(client.gallery.startDeviceMediaUpload({})).rejects.toMatchObject({ status: 401 });
+  expect(client.account.id).toBe('other');
+  expect(start).toHaveBeenCalledOnce();
+});

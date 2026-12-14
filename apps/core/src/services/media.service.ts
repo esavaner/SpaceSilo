@@ -1013,7 +1013,8 @@ export class MediaService {
         ],
       });
       const camera = [exif?.Make, exif?.Model].filter((part) => typeof part === 'string' && part.trim()).join(' ');
-      const numberOrUndefined = (value: unknown) => (typeof value === 'number' ? value : undefined);
+      const numberOrUndefined = (value: unknown) =>
+        typeof value === 'number' && Number.isFinite(value) ? value : undefined;
 
       details.camera = camera || undefined;
       details.lens = typeof exif?.LensModel === 'string' ? exif.LensModel : undefined;

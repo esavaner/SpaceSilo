@@ -100,7 +100,7 @@ export type ApiClientOptions = {
   onServerDisabledChange?: (disabled: boolean) => void;
 };
 
-export class ApiClient<TAccount = unknown> {
+export class ApiClient<TAccount extends { id: string } = { id: string }> {
   public readonly baseUrl: string;
   public status: ClientStatus = ClientStatus.LOGGED_OUT;
   public enabled = true;
@@ -314,6 +314,12 @@ export class ApiClient<TAccount = unknown> {
   protected async authenticatedRequest<Res>(requestAction: () => Promise<Res>) {
     if (this.initializationPromise) await this.initializationPromise;
     const requestToken = this.accessToken;
+    const accountId = this.account?.id;
+    const retry = (error: ApiError) => {
+      // A token refresh may have loaded a different account while an upload was pending.
+      if (accountId && this.account?.id !== accountId) throw error;
+      return requestAction();
+    };
     try {
       return await requestAction();
     } catch (error) {
@@ -322,14 +328,14 @@ export class ApiClient<TAccount = unknown> {
         throw error;
       }
       if (this.accessToken && this.accessToken !== requestToken) {
-        return requestAction();
+        return retry(error);
       }
       const refreshed = await this.reconnect();
       if (!refreshed) {
         if (this.status !== ClientStatus.LOGGED_OUT && !this.refreshToken) await this.logout();
         throw this.loginError ?? error;
       }
-      return requestAction();
+      return retry(error);
     }
   }
 

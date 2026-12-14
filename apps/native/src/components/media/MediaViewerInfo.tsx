@@ -1,5 +1,5 @@
 import { useServerContext } from '@/providers/ServerProvider';
-import { fileSize } from '@/utils/common';
+import { fileSize, formatMediaLocation } from '@/utils/common';
 import { getViewerFileKind, type FileInfoResponse, type MediaFileInfoResponse } from '@repo/shared/common';
 import { Button, Icon, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
@@ -184,30 +184,26 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
     }
     if (selectedFile.camera) rows.push({ label: t('gallery.info.labels.camera'), value: selectedFile.camera });
     if (selectedFile.lens) rows.push({ label: t('gallery.info.labels.lens'), value: selectedFile.lens });
-    if (selectedFile.iso !== undefined) {
+    if (selectedFile.iso != null) {
       rows.push({ label: t('gallery.info.labels.iso'), value: String(selectedFile.iso) });
     }
-    if (selectedFile.aperture !== undefined) {
+    if (selectedFile.aperture != null) {
       rows.push({ label: t('gallery.info.labels.aperture'), value: `f/${selectedFile.aperture}` });
     }
-    if (selectedFile.exposureTime !== undefined) {
+    if (selectedFile.exposureTime != null) {
       rows.push({
         label: t('gallery.info.labels.exposureTime'),
         value: formatExposureTime(selectedFile.exposureTime),
       });
     }
-    if (selectedFile.focalLength !== undefined) {
+    if (selectedFile.focalLength != null) {
       rows.push({
         label: t('gallery.info.labels.focalLength'),
         value: `${selectedFile.focalLength} mm`,
       });
     }
-    if (selectedFile.latitude !== undefined && selectedFile.longitude !== undefined) {
-      rows.push({
-        label: t('gallery.info.labels.location'),
-        value: `${selectedFile.latitude.toFixed(5)}, ${selectedFile.longitude.toFixed(5)}`,
-      });
-    }
+    const location = formatMediaLocation(selectedFile.latitude, selectedFile.longitude);
+    if (location) rows.push({ label: t('gallery.info.labels.location'), value: location });
 
     rows.push(
       { label: t('path'), value: selectedFile.path },

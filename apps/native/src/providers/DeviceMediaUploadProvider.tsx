@@ -4,6 +4,8 @@ import { toast } from '@repo/shared/native/toast';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createDeviceMediaRefresh, publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { useTranslation } from 'react-i18next';
+import { syncUploadId } from '@/lib/device-media-sync-policy';
+import { DeviceMediaUnavailable } from '@/lib/device-media-request';
 import { ApiError, ClientStatus } from '@/api/_client';
 import { useServerContext } from '@/providers/ServerProvider';
 import type { DeviceMediaBaseline } from '@/lib/device-media-baseline';
@@ -119,7 +121,12 @@ type DeviceMediaUploadContextType = {
   cancelRun: (runId: string) => void;
   cancelMapping: (mappingId: string) => void;
   cancelAutomatic: () => void;
-  resumeRun: (runId: string, progress: SyncProgressTracker, baseline?: DeviceMediaBaseline) => Promise<boolean>;
+  resumeRun: (
+    runId: string,
+    progress: SyncProgressTracker,
+    controller: AbortController,
+    baseline?: DeviceMediaBaseline
+  ) => Promise<boolean>;
   releaseRun: () => void;
   setAutomaticEligibility: (callback: ((item: DeviceMediaUploadItem) => Promise<boolean>) | null) => void;
   retryItem: (id: string, waitForRun?: boolean) => void;
@@ -151,8 +158,8 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   const [restored, setRestored] = useState(false);
   const itemsRef = useRef(items);
   const collisionRef = useRef(collision);
-  const processing = useRef<Promise<void> | null>(null);
-  const drainRef = useRef<() => Promise<void>>(async () => {});
+  const activeUploads = useRef(new Map<string, DeviceMediaUploadItem>());
+  const drainRef = useRef<() => void>(() => {});
   const controllers = useRef(new Map<string, AbortController>());
   const prepared = useRef(new Map<string, DeviceMediaItemHashResult>());
   const collisionResolvers = useRef(new Map<string, (action: UploadConflict | 'cancel') => void>());
@@ -166,9 +173,12 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     >()
   );
   const automaticEligibility = useRef<((item: DeviceMediaUploadItem) => Promise<boolean>) | null>(null);
-  const activeRun = useRef<{ runId: string; progress: SyncProgressTracker; baseline?: DeviceMediaBaseline } | null>(
-    null
-  );
+  const activeRun = useRef<{
+    runId: string;
+    progress: SyncProgressTracker;
+    controller: AbortController;
+    baseline?: DeviceMediaBaseline;
+  } | null>(null);
   const settledBatches = useRef(new Map<string, Promise<DeviceMediaUploadItem[]>>());
   const durableItems = useRef(new Map<string, DeviceMediaUploadItem>());
   const persistedItems = useRef(new Map<string, DeviceMediaUploadItem>());
@@ -263,8 +273,10 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     const queuedItem = item;
     const hashed = prepared.current.get(id);
     prepared.current.delete(id);
-    const server = servers.find((candidate) => candidate.id === queuedItem.serverId);
+    const run = item.automatic && activeRun.current?.runId === item.automatic.runId ? activeRun.current : null;
+    const server = serversRef.current.find((candidate) => candidate.id === queuedItem.serverId);
     if (
+      (item.automatic && (!run || run.controller.signal.aborted)) ||
       !server ||
       server.client.status !== ClientStatus.LOGGED_IN ||
       server.client.account?.id !== queuedItem.accountId
@@ -275,9 +287,12 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
 
     const controller = new AbortController();
     controllers.current.set(id, controller);
+    const pause = () => controller.abort();
+    run?.controller.signal.addEventListener('abort', pause);
     try {
       if (!(await queueWrite.current)) throw new Error(t('errors.deviceMediaUploadPersist'));
       const installationId = await getDeviceMediaInstallationId();
+      if (controller.signal.aborted) throw new DeviceMediaUnavailable();
       const transferOptions: Omit<DeviceMediaTransferOptions, 'allowDeletionOverride'> = {
         baseline:
           item.automatic && activeRun.current?.runId === item.automatic.runId ? activeRun.current.baseline : undefined,
@@ -291,7 +306,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         signal: controller.signal,
         shouldContinue: async () => {
           const current = itemsRef.current.find((candidate) => candidate.id === id);
-          if (controller.signal.aborted) return 'cancel';
+          if (controller.signal.aborted) throw new DeviceMediaUnavailable();
           if (current?.automatic && (!automaticEligibility.current || !(await automaticEligibility.current(current)))) {
             return 'suspend';
           }
@@ -398,7 +413,14 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       });
     } catch (error) {
       const current = itemsRef.current.find((candidate) => candidate.id === id);
-      if (controller.signal.aborted || isAbortError(error)) {
+      if (
+        run &&
+        current?.status !== 'canceled' &&
+        (run.controller.signal.aborted || error instanceof DeviceMediaUnavailable || isAbortError(error))
+      ) {
+        run.controller.abort();
+        updateItem(id, { status: 'suspended', error: t('deviceMedia.sync.waiting') });
+      } else if (controller.signal.aborted || isAbortError(error)) {
         if (current?.status !== 'suspended') {
           updateItem(id, { status: 'canceled', error: undefined });
         }
@@ -406,54 +428,43 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         updateItem(id, {
           status: 'failed',
           error:
-            error instanceof ApiError
-              ? tApiErr(t, error, 'errors.deviceMediaUploadSingle')
-              : error instanceof Error && error.message
-                ? error.message
-                : t('errors.deviceMediaUploadSingle'),
+            error instanceof DeviceMediaUnavailable
+              ? t('errors.deviceMediaUploadSingle')
+              : error instanceof ApiError
+                ? tApiErr(t, error, 'errors.deviceMediaUploadSingle')
+                : error instanceof Error && error.message
+                  ? error.message
+                  : t('errors.deviceMediaUploadSingle'),
         });
       }
     } finally {
+      run?.controller.signal.removeEventListener('abort', pause);
       controllers.current.delete(id);
     }
   };
 
+  // A new photo batch can arrive while a video is still uploading. Fill free
+  // slots on enqueue as well as settlement, using one owner per queue item.
   const drainQueue = () => {
-    if (processing.current) return processing.current;
-    processing.current = (async () => {
-      const active = new Map<string, Promise<void>>();
-      while (true) {
-        const candidates = itemsRef.current.filter(
-          (item) => canRunDeviceMediaUpload(item.status) && !active.has(item.id)
-        );
-        while (active.size < 3) {
-          const activeItems = [...active.keys()].flatMap((id) => {
-            const activeItem = itemsRef.current.find((item) => item.id === id);
-            return activeItem ? [activeItem] : [];
-          });
-          if (activeItems.some((item) => !item.automatic)) break;
-          const hasVideo = activeItems.some((item) => isDeviceMediaVideo(item.deviceItem));
-          const next = candidates.find(
-            (item) =>
-              (item.automatic || active.size === 0) &&
-              (!isDeviceMediaVideo(item.deviceItem) || !hasVideo || active.size === 0)
-          );
-          if (!next) break;
-          candidates.splice(candidates.indexOf(next), 1);
-          const task = uploadItem(next.id).finally(() => active.delete(next.id));
-          active.set(next.id, task);
-        }
-        if (!active.size) return;
-        await Promise.race(active.values());
-        if ([...itemsRef.current].some((item) => item.automatic && item.status === 'suspended')) {
-          return;
-        }
-      }
-    })().finally(() => {
-      processing.current = null;
-      if (itemsRef.current.some((item) => canRunDeviceMediaUpload(item.status))) void drainRef.current();
-    });
-    return processing.current;
+    const active = activeUploads.current;
+    while (active.size < 3) {
+      const running = [...active.values()];
+      if (running.some((item) => !item.automatic)) return;
+      const hasVideo = running.some((item) => isDeviceMediaVideo(item.deviceItem));
+      const next = itemsRef.current.find(
+        (item) =>
+          canRunDeviceMediaUpload(item.status) &&
+          !active.has(item.id) &&
+          (item.automatic || active.size === 0) &&
+          (!hasVideo || !isDeviceMediaVideo(item.deviceItem))
+      );
+      if (!next) return;
+      active.set(next.id, next);
+      void uploadItem(next.id).finally(() => {
+        active.delete(next.id);
+        drainRef.current();
+      });
+    }
   };
   drainRef.current = drainQueue;
 
@@ -466,7 +477,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       if (!automatic) toast.error(t('errors.deviceMediaUploadPersist'));
       return null;
     }
-    const server = servers.find((candidate) => candidate.id === target.serverId);
+    const server = serversRef.current.find((candidate) => candidate.id === target.serverId);
     const accountId = server?.client.account?.id;
     if (!server || !accountId || (automatic && automatic.accountId !== accountId)) {
       if (!automatic) toast.error(t('errors.deviceMediaUploadTarget'));
@@ -518,7 +529,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         {
           id: createId(),
           batchId,
-          clientUploadId: createId(),
+          clientUploadId: automatic
+            ? syncUploadId(automatic.runId, automatic.profileRevision, automatic.mappingId, deviceItem)
+            : createId(),
           sourceIdentity,
           accountId,
           serverId: target.serverId,
@@ -545,10 +558,16 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       const hash = automatic?.prepared.get(entry.deviceItem.id);
       if (hash?.complete) prepared.current.set(entry.id, hash);
     }
-    updateItems((current) => [
-      ...(current.some((item) => !isDeviceMediaUploadTerminal(item.status)) ? current : []),
-      ...next,
-    ]);
+    updateItems((current) => {
+      const manualActive = current.some((item) => !item.automatic && !isDeviceMediaUploadTerminal(item.status));
+      const keep = current.filter(
+        (item) =>
+          !settledBatches.current.has(item.batchId) ||
+          !isDeviceMediaUploadTerminal(item.status) ||
+          (!item.automatic && manualActive)
+      );
+      return [...keep, ...next];
+    });
     if (!automatic) toast.info(t('deviceMedia.upload.toasts.started', { count: next.length }));
     void drainQueue();
     return batchId;
@@ -604,8 +623,13 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       .forEach((item) => cancelItem(item.id));
   };
 
-  const resumeRun = async (runId: string, progress: SyncProgressTracker, baseline?: DeviceMediaBaseline) => {
-    activeRun.current = { runId, progress, baseline };
+  const resumeRun = async (
+    runId: string,
+    progress: SyncProgressTracker,
+    controller: AbortController,
+    baseline?: DeviceMediaBaseline
+  ) => {
+    activeRun.current = { runId, progress, controller, baseline };
     const suspended = itemsRef.current.filter((item) => item.automatic?.runId === runId && item.status === 'suspended');
     if (!suspended.length) return true;
     progress.activity('uploading');
@@ -685,7 +709,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         const bound = server?.client.status === ClientStatus.LOGGED_IN && server.client.account?.id === item.accountId;
         if (!isDeviceMediaUploadTerminal(item.status) && item.status !== 'failed' && !bound) {
           prepared.current.delete(item.id);
-          controllers.current.get(item.id)?.abort();
+          const controller = controllers.current.get(item.id);
+          controller?.abort();
+          if (controller && item.automatic) return item;
           return { ...item, status: 'suspended' as const, error: t('errors.deviceMediaUploadSuspended') };
         }
         if (item.status === 'suspended' && bound && !item.automatic) {
@@ -706,6 +732,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       batch.push(item);
       batches.set(item.batchId, batch);
     });
+    for (const id of settledBatches.current.keys()) {
+      if (!batches.has(id)) settledBatches.current.delete(id);
+    }
     batches.forEach((batch, batchId) => {
       const settled =
         batch.length > 0 &&

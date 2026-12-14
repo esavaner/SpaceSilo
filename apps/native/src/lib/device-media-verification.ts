@@ -3,6 +3,7 @@ import {
   deviceMediaObservationKey,
   type DeviceMediaAssetCheckRequest,
 } from '@repo/shared/common';
+import { deviceMediaRequest } from './device-media-request';
 import type { CoreApiClient } from '../api/core.client';
 import {
   getDeviceMediaManifestRole,
@@ -23,6 +24,7 @@ export type VerificationTarget = {
   serverId: string;
   accountId: string;
   installationId: string;
+  signal?: AbortSignal;
   check: CoreApiClient['gallery']['checkDeviceMedia'];
 };
 
@@ -46,8 +48,18 @@ export function matchesObservation(row: DeviceMediaStatusRow, item: DeviceMediaI
 async function checkBatch(target: VerificationTarget, batch: Check[]) {
   const { serverId, accountId, installationId } = target;
   const checkedAt = Date.now();
-  const response = await target.check({ installationId, assets: batch.map(({ asset }) => asset) });
-  const results = new Map(response.results.map((result) => [deviceMediaObservationKey(result), result]));
+  // A Gallery consumer can still need the same check after backup pauses.
+  const controller = new AbortController();
+  const detach = () => {
+    if (!batch.some(wanted)) controller.abort();
+  };
+  if (target.signal?.aborted) detach();
+  target.signal?.addEventListener('abort', detach);
+  const response = await deviceMediaRequest(
+    (signal) => target.check({ installationId, assets: batch.map(({ asset }) => asset) }, signal),
+    controller.signal
+  ).finally(() => target.signal?.removeEventListener('abort', detach));
+  const results = new Map((response?.results ?? []).map((result) => [deviceMediaObservationKey(result), result]));
   const records = batch.flatMap((check) => {
     const { item, asset } = check;
     const result = results.get(deviceMediaObservationKey(asset));

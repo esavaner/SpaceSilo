@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Platform } from 'react-native';
 import { pressableFocus, webGroupNavigation, webSpaceActivation } from '../../shared/src/components/component-utils';
+import { webDrawerNavigation } from '../src/utils/drawer-navigation';
 
 vi.mock('react-native', () => ({
   Platform: {
@@ -16,6 +17,68 @@ afterEach(() => {
 });
 
 const item = () => ({ focus: vi.fn(), click: vi.fn() });
+
+describe('drawer keyboard navigation', () => {
+  function setup() {
+    vi.stubGlobal('HTMLElement', class {});
+    const first = item();
+    const selected = item();
+    const pane = Object.assign(new HTMLElement(), {
+      querySelector: (selector) => (selector === '[aria-selected="true"]' ? selected : first),
+    });
+    const event = {
+      target: Object.assign(new HTMLElement(), { closest: () => null }),
+      currentTarget: { contains: () => true },
+      preventDefault: vi.fn(),
+    };
+    return { first, selected, destination: { current: pane }, event };
+  }
+
+  it('jumps to the active screen and back to the selected route without activating either', () => {
+    const { first, selected, destination, event } = setup();
+    webDrawerNavigation('drawer', true, destination).onKeyDown({ ...event, key: 'ArrowRight' });
+    expect(first.focus).toHaveBeenCalledOnce();
+    webDrawerNavigation('content', true, destination).onKeyDown({ ...event, key: 'ArrowLeft' });
+    expect(selected.focus).toHaveBeenCalledOnce();
+    expect(event.preventDefault).toHaveBeenCalledTimes(2);
+    expect(first.click).not.toHaveBeenCalled();
+    expect(selected.click).not.toHaveBeenCalled();
+  });
+
+  it('dismisses the overlay instead of focusing content behind its focus trap', () => {
+    const { first, destination, event } = setup();
+    const close = vi.fn();
+    webDrawerNavigation('drawer', true, destination, close).onKeyDown({ ...event, key: 'ArrowRight' });
+    expect(close).toHaveBeenCalledOnce();
+    expect(first.focus).not.toHaveBeenCalled();
+  });
+
+  it('keeps closing drawers out of the tab order and leaves closed-drawer arrows alone', () => {
+    expect(webDrawerNavigation('drawer', false, { current: null })).toEqual({ inert: true });
+    expect(webDrawerNavigation('content', false, { current: null })).toEqual({});
+  });
+
+  it('leaves normal tabbing, text editing, local navigation, shortcuts and modal events alone', () => {
+    const { destination, event } = setup();
+    const { onKeyDown } = webDrawerNavigation('content', true, destination);
+    for (const override of [
+      { key: 'Tab' },
+      { key: 'ArrowRight' },
+      { altKey: true },
+      { shiftKey: true },
+      { defaultPrevented: true },
+      { target: Object.assign(new HTMLElement(), { isContentEditable: true }) },
+      { currentTarget: { contains: () => false } },
+    ]) {
+      onKeyDown({ ...event, key: 'ArrowLeft', ...override });
+    }
+    for (const control of ['input', 'textarea', '[role="slider"]', '[role="tab"]', '[popover]']) {
+      event.target.closest = (selector) => selector.includes(control);
+      onKeyDown({ ...event, key: 'ArrowLeft' });
+    }
+    expect(event.preventDefault).not.toHaveBeenCalled();
+  });
+});
 
 function navigate(role, key, target, enabled) {
   const preventDefault = vi.fn();
@@ -85,6 +148,7 @@ describe('shared control navigation', () => {
 
   it('keeps directional navigation native on Android TV', () => {
     vi.spyOn(Platform, 'OS', 'get').mockReturnValue('android');
+    expect(webDrawerNavigation('drawer', true, { current: null })).toEqual({});
     expect(webGroupNavigation('tab')).toEqual({});
     expect(webGroupNavigation('radio')).toEqual({});
     expect(webGroupNavigation('menu')).toEqual({});

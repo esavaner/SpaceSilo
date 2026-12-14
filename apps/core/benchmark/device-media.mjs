@@ -67,6 +67,16 @@ async function replay({ target, post }, manifests, totals, runId) {
   const counts = { check: 0, start: 0, chunk: 0, finalize: 0 };
   const started = now();
   const baseline = startDeviceMediaBaseline();
+  let firstCheckMs = null;
+  let peakBatch = 0;
+  let lastTick = started;
+  let maxLagMs = 0;
+  const sample = () => {
+    const time = now();
+    maxLagMs = Math.max(maxLagMs, Math.round(time - lastTick) - 10);
+    lastTick = time;
+  };
+  const timer = setInterval(sample, 10);
   let firstChunkMs = null;
   let firstCommitMs = null;
   let sentBytes = 0;
@@ -86,6 +96,7 @@ async function replay({ target, post }, manifests, totals, runId) {
   }
   const gallery = {
     checkDeviceMedia(dto) {
+      firstCheckMs ??= Math.round(now() - started);
       manifests.push(dto);
       return request('check', '/check', dto);
     },
@@ -111,36 +122,45 @@ async function replay({ target, post }, manifests, totals, runId) {
     runId,
     shouldContinue: () => true,
     canContinue: async () => true,
-    uploadBatch: (items, _scope, prepared) =>
-      runDeviceMediaUploadBatch(items, async (item) => {
-        let transfer;
-        try {
-          transfer = await transferDeviceMediaItem({
-            ...shared,
+    uploadBatch: (items, _scope, prepared, workers) => {
+      peakBatch = Math.max(peakBatch, items.length);
+      return runDeviceMediaUploadBatch(
+        items,
+        async (item) => {
+          let transfer;
+          try {
+            transfer = await transferDeviceMediaItem({
+              ...shared,
+              item,
+              hashed: prepared.get(item.id),
+              clientUploadId: item.platformAssetId,
+            });
+          } catch (error) {
+            // Finish the batch just like the queue. Only confirmed transaction conflicts can enter recovery.
+            if (error.stage === 'finalize' && error.status === 500) return { item, status: 'failed' };
+            throw error;
+          }
+          if (transfer.outcome !== 'committed') throw new Error('Transfer did not commit');
+          const { mediaId, receiptId } = transfer;
+          await cacheVerifiedDeviceMediaItems([
+            { ...target, installationId: shared.installationId, item: transfer.hashed.item, mediaId, receiptId },
+          ]);
+          const outcome = {
             item,
-            hashed: prepared.get(item.id),
-            clientUploadId: item.platformAssetId,
-          });
-        } catch (error) {
-          // Finish the batch just like the queue. Only confirmed transaction conflicts can enter recovery.
-          if (error.stage === 'finalize' && error.status === 500) return { item, status: 'failed' };
-          throw error;
-        }
-        if (transfer.outcome !== 'committed') throw new Error('Transfer did not commit');
-        const { mediaId, receiptId } = transfer;
-        await cacheVerifiedDeviceMediaItems([
-          { ...target, installationId: shared.installationId, item: transfer.hashed.item, mediaId, receiptId },
-        ]);
-        const outcome = {
-          item,
-          mediaId,
-          receiptId,
-          status: 'uploaded',
-          result: transfer.deduplicated ? 'deduplicated' : 'uploaded',
-        };
-        await progress.record([outcome]);
-        return outcome;
-      }),
+            mediaId,
+            receiptId,
+            status: 'uploaded',
+            result: transfer.deduplicated ? 'deduplicated' : 'uploaded',
+          };
+          await progress.record([outcome]);
+          return outcome;
+        },
+        workers
+      );
+    },
+  }).finally(() => {
+    clearInterval(timer);
+    sample();
   });
   const { inspected, bytesHashed, elapsedMs } = baseline.finish();
   expect(result.completed).toBe(true);
@@ -151,6 +171,9 @@ async function replay({ target, post }, manifests, totals, runId) {
     inspected,
     bytesHashed,
     sentBytes,
+    firstCheckMs,
+    peakBatch,
+    maxLagMs,
     firstChunkMs,
     firstCommitMs,
     elapsedMs,

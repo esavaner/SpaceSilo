@@ -8,7 +8,7 @@ import {
 } from '../utils/device-media-sync-state';
 import type { DeviceMediaSyncBatchItem } from '../utils/device-media-sync-run';
 
-export type SyncActivity = 'scanning' | 'checking' | 'uploading' | 'placing' | 'waiting';
+export type SyncActivity = 'scanning' | 'hashing' | 'checking' | 'uploading' | 'placing' | 'waiting';
 export type SyncProgress = { activity: SyncActivity; summary: SyncRunSummary };
 
 type Outcome = Exclude<keyof SyncRunSummary, 'attention'> | 'resolved';

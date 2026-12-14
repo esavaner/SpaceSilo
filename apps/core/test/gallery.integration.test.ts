@@ -206,6 +206,26 @@ describe('automatic album covers', () => {
   });
 });
 
+describe('media info', () => {
+  it('omits invalid EXIF numbers before JSON can turn them into null', async () => {
+    const image = await sharp({ create: { width: 10, height: 10, channels: 3, background: 'red' } })
+      .jpeg()
+      .withExif({
+        IFD3: {
+          GPSLatitudeRef: 'N',
+          GPSLatitude: '0/0 0/0 0/0',
+          GPSLongitudeRef: 'E',
+          GPSLongitude: '0/1 0/1 0/1',
+        },
+      })
+      .toBuffer();
+    const { media } = await indexFile('invalid-gps.jpg', image);
+    const { files } = await mediaService.findInfo(media.id, user);
+    expect(files[0]?.longitude).toBe(0);
+    expect(files[0]?.latitude).toBeUndefined();
+  });
+});
+
 describe('media derivative indexing', () => {
   it('keeps a video displayable when ffmpeg cannot produce derivatives', async () => {
     const { media } = await indexFile('clip.mp4', Buffer.from('not a real video'));

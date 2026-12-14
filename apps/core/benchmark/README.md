@@ -34,12 +34,13 @@ Set `DEVICE_MEDIA_BENCHMARK_DIR` to an absolute directory to override the defaul
 ## Reading results
 
 - **Cold** starts with an empty SQLite ledger, test account and destination. Compare wall time (`elapsedMs`), time to dispatch the first chunk (`firstChunkMs`), first committed response (`firstCommitMs`), requests, bytes and first-pass uploads. Dispatch precedes actual receipt. OS file caches can already be warm.
+- **Pipeline** reports the first status request dispatch (`firstCheckMs`), largest batch handed to the uploader (`peakBatch`) and maximum delay beyond a 10 ms Node timer (`maxLagMs`). Photo and video batches can overlap. The timer includes synchronous Node hashing and server work in the same process. Measure mobile JS stalls separately.
 - **Recovery** appears only after failed finalizations matching server-side Prisma P2034 conflicts. Up to three additional runner passes reuse the same ledger and upload identities. File bytes must never be resent. These are explicit benchmark passes. A passing result with conflicts still indicates a production problem.
 - **Processing** reports server finalize and commit-to-ready p50/p95 in milliseconds. Readiness runs from the session completion timestamp inside the transaction through worker completion. Backlog counts unfinished items when the runner returns. Drain measures additional milliseconds until the last worker finishes. CPU covers the Node process through drain. Peak RSS covers its lifetime in MiB. Both exclude external processes such as PostgreSQL and FFmpeg.
 - **Unchanged** must inspect the same items with zero new hash bytes and zero status or transfer requests.
 - **Complete** includes summed cold and recovery run times and throughput. Independent source and stored SHA-256 checks, original sizes, receipt links and a fresh server manifest recheck run outside these timings. Thumbnail and preview counts show files present at verification. A video normally has a poster and no still-image preview.
 
-`summedMs` adds elapsed durations per operation. Hashing includes resolution and SQLite hash lookups. HTTP timings include local request processing. Server finalize time includes manifest preparation and is inside HTTP finalize time. Device derivatives run after commit and drain before the unchanged pass. Concurrent durations overlap, so never add these columns to estimate wall time.
+`summedMs` adds elapsed durations per operation. Hashing includes resolution, SQLite hash lookups and time waiting for space in the ready queue. HTTP timings include local request processing. Server finalize time includes manifest preparation and is inside HTTP finalize time. Device derivatives run after commit and drain before the unchanged pass. Concurrent durations overlap, so never add these columns to estimate wall time.
 
 ## What this covers
 

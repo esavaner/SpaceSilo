@@ -4,7 +4,13 @@ import Foundation
 import Photos
 
 public class SpaceSiloMediaHashModule: Module {
-  private static let reader = DispatchQueue(label: "SpaceSilo.mediaHash", qos: .utility)
+  private static let reader: OperationQueue = {
+    let queue = OperationQueue()
+    queue.name = "SpaceSilo.mediaHash"
+    queue.qualityOfService = .utility
+    queue.maxConcurrentOperationCount = 2
+    return queue
+  }()
   private let lock = NSLock()
   private var active = Set<Int>()
 
@@ -13,7 +19,7 @@ public class SpaceSiloMediaHashModule: Module {
 
     AsyncFunction("hash") { (id: Int, uri: String, size: Double, assetId: String, modified: Double?, promise: Promise) in
       self.lock.withLock { _ = self.active.insert(id) }
-      Self.reader.async {
+      Self.reader.addOperation {
         let digest = try? hashLocal(uri, size, assetId, modified) {
           !self.lock.withLock { self.active.contains(id) }
         }

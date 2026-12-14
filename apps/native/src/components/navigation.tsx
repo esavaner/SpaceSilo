@@ -118,6 +118,7 @@ const NavigationRoute = ({
       $tv={tv}
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
+      aria-selected={active}
       focusable
       hasTVPreferredFocus={tv && active}
     >

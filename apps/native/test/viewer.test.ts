@@ -1,5 +1,6 @@
 import { getFileMimeType, getViewerFileKind } from '@repo/shared/common';
 import { describe, expect, it } from 'vitest';
+import { formatMediaLocation } from '../src/utils/common';
 import {
   DEFAULT_SLIDESHOW_DURATION_SECONDS,
   getSlideshowAdvanceIndex,
@@ -7,6 +8,17 @@ import {
   resolveSlideshowDurationSeconds,
 } from '../src/utils/viewer-slideshow';
 import { mediaViewerSourceNeedsServer } from '../src/components/media/MediaViewer.types';
+
+describe('media info', () => {
+  it.each([null, undefined, NaN, Infinity])('omits a location with a missing or invalid coordinate (%s)', (value) => {
+    expect(formatMediaLocation(value, 12)).toBeNull();
+    expect(formatMediaLocation(12, value)).toBeNull();
+  });
+
+  it('keeps zero coordinates and rounds to five decimal places', () => {
+    expect(formatMediaLocation(0, -12.345678)).toBe('0.00000, -12.34568');
+  });
+});
 
 describe('viewer slideshow', () => {
   it('accepts supported local durations and falls back for invalid values', () => {

@@ -6,6 +6,11 @@ export const fileSize = (bytes = 0) => {
   return (bytes / Math.pow(k, i)).toFixed(1) + ' ' + sizes[i];
 };
 
+export const formatMediaLocation = (latitude?: number | null, longitude?: number | null) => {
+  if (latitude == null || longitude == null || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+  return `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+};
+
 export const createId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()

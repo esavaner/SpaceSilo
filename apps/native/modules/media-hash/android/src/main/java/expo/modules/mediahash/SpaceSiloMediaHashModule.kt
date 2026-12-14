@@ -21,9 +21,9 @@ import java.util.concurrent.Executors
 class SpaceSiloMediaHashModule : Module() {
   private val jobs = ConcurrentHashMap<Int, CancellationSignal>()
 
-  // Foreground and headless runtimes share a single reader, separate from Expo's module queue.
+  // Keep a photo moving alongside a long video. All runtimes share this limit.
   private companion object {
-    val reader = Executors.newSingleThreadExecutor()
+    val reader = Executors.newFixedThreadPool(2)
   }
 
   override fun definition() = ModuleDefinition {
