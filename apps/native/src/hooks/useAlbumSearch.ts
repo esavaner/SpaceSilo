@@ -15,13 +15,11 @@ export const useAlbumSearch = ({
   serverScope?: ServerConnectionWithClient[];
 } = {}) => {
   const { filteredServers } = useServerContext();
-  const { clearSearch, query, results, setQuery } = useDebouncedServerSearch({
+  return useDebouncedServerSearch({
     resource: 'album-search',
     servers: serverScope ?? filteredServers,
     queryFn: async (server, search) =>
       (await server.client.album.search(search)).map((album) => ({ ...album, label: server.label })),
     enabled,
   });
-
-  return { clearSearch, query, results, searchAlbums: setQuery };
 };

@@ -8,7 +8,11 @@ const borderWeight = Number.parseFloat(theme.borderWeight[25]);
 export const Toaster = ({ closeButton, icons, richColors, theme: themeProp, toastOptions, ...rest }: ToasterProps) => {
   const colors = useThemeColors();
   const { scheme } = useThemeMode();
-  const richColorsResolved = richColors ?? true;
+  const variant = (kind: 'success' | 'error' | 'warning' | 'info' | 'loading') => ({
+    borderColor: colors[kind === 'loading' ? 'info' : kind].default,
+    backgroundColor: colors.surface.default,
+    ...toastOptions?.[kind],
+  });
 
   return (
     <SonnerToaster
@@ -21,7 +25,7 @@ export const Toaster = ({ closeButton, icons, richColors, theme: themeProp, toas
         info: <Icon.Info size={20} color={colors.info.default} aria-hidden />,
         ...icons,
       }}
-      richColors={richColorsResolved}
+      richColors={richColors ?? true}
       theme={themeProp ?? scheme}
       toastOptions={{
         ...toastOptions,
@@ -48,31 +52,11 @@ export const Toaster = ({ closeButton, icons, richColors, theme: themeProp, toas
           color: colors.text.secondary,
           ...toastOptions?.cancelButtonTextStyle,
         },
-        success: {
-          borderColor: colors.success.default,
-          backgroundColor: colors.surface.default,
-          ...toastOptions?.success,
-        },
-        error: {
-          borderColor: colors.error.default,
-          backgroundColor: colors.surface.default,
-          ...toastOptions?.error,
-        },
-        warning: {
-          borderColor: colors.warning.default,
-          backgroundColor: colors.surface.default,
-          ...toastOptions?.warning,
-        },
-        info: {
-          borderColor: colors.info.default,
-          backgroundColor: colors.surface.default,
-          ...toastOptions?.info,
-        },
-        loading: {
-          borderColor: colors.info.default,
-          backgroundColor: colors.surface.default,
-          ...toastOptions?.loading,
-        },
+        success: variant('success'),
+        error: variant('error'),
+        warning: variant('warning'),
+        info: variant('info'),
+        loading: variant('loading'),
       }}
     />
   );

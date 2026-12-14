@@ -1,7 +1,8 @@
+import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { toast } from '@repo/shared/native/toast';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { canEditGroup, getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { canEditGroup, compareGroups, getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { uniqueIds, type AlbumChildDeletionAction, type AlbumResponse } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -60,32 +61,6 @@ type AlbumPathItem = {
   name: string;
 };
 
-const formatCount = (t: TFunction, count: number, type: 'album' | 'photo') => t(`common.counts.${type}`, { count });
-
-const formatSelectionCount = (t: TFunction, photoCount: number, albumCount: number) => {
-  const photoLabel = photoCount ? formatCount(t, photoCount, 'photo') : '';
-  const albumLabel = albumCount ? formatCount(t, albumCount, 'album') : '';
-
-  if (photoLabel && albumLabel) {
-    return t('gallery.selectionCountMixed', { photoCount: photoLabel, albumCount: albumLabel });
-  }
-
-  return photoLabel || albumLabel;
-};
-
-const invalidateGalleryQueries = (
-  queryClient: QueryClient,
-  albumsKey: readonly unknown[] = ['albums'],
-  includeSearchAndStats = true
-) => {
-  queryClient.invalidateQueries({ queryKey: ['gallery'] });
-  queryClient.invalidateQueries({ queryKey: albumsKey });
-  if (includeSearchAndStats) {
-    queryClient.invalidateQueries({ queryKey: ['album-search'] });
-    queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
-  }
-};
-
 const SubalbumActionField = ({
   value,
   disabled,
@@ -124,12 +99,7 @@ const runGallerySelectionTasks = async (
   const failedPhotoIds = new Set<string>();
   const failedAlbumIds = new Set<string>();
   const errors: unknown[] = [];
-  const settled = await Promise.allSettled(
-    tasks.map(async (task) => {
-      await task.run();
-      return task;
-    })
-  );
+  const settled = await Promise.allSettled(tasks.map(async (task) => task.run()));
 
   settled.forEach((result, index) => {
     const task = tasks[index];
@@ -153,8 +123,18 @@ const runGallerySelectionTasks = async (
   };
 };
 
-const formatSelectionErrors = (t: TFunction, errors: unknown[], fallbackKey = 'genericError') =>
-  [...new Set(errors.map((error) => tApiErr(t, error, fallbackKey)))].join('; ');
+const reportSelectionFailure = (
+  t: TFunction,
+  result: GallerySelectionActionResult,
+  key: string,
+  group: string,
+  server: string
+) => {
+  const itemCount = formatSelectionCount(t, result.failedPhotoIds.length, result.failedAlbumIds.length);
+  if (!itemCount) return;
+  const reason = [...new Set(result.errors.map((error) => tApiErr(t, error)))].join('; ');
+  toast.error(t(key, { itemCount, group, server, reason }));
+};
 
 const buildAlbumPath = (albums: AlbumResponse[], albumId: string | null) => {
   const albumsById = new Map(albums.map((album) => [album.id, album]));
@@ -196,7 +176,7 @@ export const GalleryCreateAlbumModal = ({
   const [name, setName] = useState('');
   const serverIds = new Set(servers.map((server) => server.id));
   const selectedItemGroupKeys = new Set([...selectedPhotos, ...selectedAlbums].map(getGroupKey));
-  const selectableGroups = [...groups]
+  const selectableGroups = groups
     .filter(
       (group) =>
         serverIds.has(group.serverId) &&
@@ -205,23 +185,11 @@ export const GalleryCreateAlbumModal = ({
         (!selectedItemGroupKeys.size ||
           (selectedItemGroupKeys.size === 1 && selectedItemGroupKeys.has(getGroupKey(group))))
     )
-    .sort((left, right) => {
-      const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
-      return personalDifference || left.name.localeCompare(right.name);
-    });
-  const initialGroup =
-    selectableGroups.find(
-      (group) =>
-        (parentAlbum && group.serverId === parentAlbum.serverId && group.id === parentAlbum.groupId) ||
-        (selectedItemGroupKeys.size === 1 &&
-          group.serverId === (selectedPhotos[0] ?? selectedAlbums[0])?.serverId &&
-          group.id === (selectedPhotos[0] ?? selectedAlbums[0])?.groupId)
-    ) ?? selectableGroups[0];
+    .sort(compareGroups);
+  const initialGroup = selectableGroups[0];
   const [selectedGroupKey, setSelectedGroupKey] = useState(initialGroup ? getGroupKey(initialGroup) : '');
   const [selectedParentId, setSelectedParentId] = useState<string | null>(parentAlbum?.id ?? null);
-  const selectedPhotoCount = selectedPhotos.length;
-  const selectedAlbumCount = selectedAlbums.length;
-  const selectionCount = formatSelectionCount(t, selectedPhotoCount, selectedAlbumCount);
+  const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
   const createAlbumCopy = selectionCount
     ? {
         title: t('gallery.albumModal.createFromSelectionTitle'),
@@ -367,17 +335,13 @@ export const GalleryCreateAlbumModal = ({
             : t('gallery.toasts.createAlbumSuccess')
       );
 
-      const failedCount = formatSelectionCount(t, result.failedPhotoIds.length, result.failedAlbumIds.length);
-      if (failedCount) {
-        toast.error(
-          t('gallery.toasts.organizeSelectionFailure', {
-            itemCount: failedCount,
-            group: selectedGroup?.name ?? '',
-            server: selectedServer?.label ?? '',
-            reason: formatSelectionErrors(t, result.errors),
-          })
-        );
-      }
+      reportSelectionFailure(
+        t,
+        result,
+        'gallery.toasts.organizeSelectionFailure',
+        selectedGroup?.name ?? '',
+        selectedServer?.label ?? ''
+      );
 
       onCreated?.(result);
       closeModal();
@@ -390,11 +354,7 @@ export const GalleryCreateAlbumModal = ({
   const submitDisabled = !selectedGroup || !name.trim() || isLoadingAlbums || Boolean(albumsError) || isPending;
 
   return (
-    <Modal
-      closeLabel={t('close')}
-      accessibilityLabel={createAlbumCopy.title}
-      disableClickOutside={isPending}
-    >
+    <Modal closeLabel={t('close')} accessibilityLabel={createAlbumCopy.title} disableClickOutside={isPending}>
       <ModalTitle>{createAlbumCopy.title}</ModalTitle>
       <SecondaryText>{createAlbumCopy.description}</SecondaryText>
 
@@ -623,24 +583,17 @@ export const GalleryAddToAlbumModal = ({
 
   const { mutate: addItems, isPending } = useMutation({
     mutationFn: async (albumId: string) => {
-      const noOpAlbumIds = selectedAlbums
-        .filter((album) => (album.parentAlbumId ?? null) === albumId)
-        .map((album) => album.id);
-      const noOpAlbumIdSet = new Set(noOpAlbumIds);
+      const noOpAlbumIds: string[] = [];
       const tasks: GallerySelectionTask[] = [];
-
-      if (selectedPhotos.length) {
-        tasks.push({
-          photoIds: selectedPhotos.map((photo) => photo.id),
-          run: () =>
-            server.client.album.addPhotos(albumId, {
-              photoIds: selectedPhotos.map((photo) => photo.id),
-            }),
-        });
+      const photoIds = selectedPhotos.map((photo) => photo.id);
+      if (photoIds.length) {
+        tasks.push({ photoIds, run: () => server.client.album.addPhotos(albumId, { photoIds }) });
       }
 
       for (const album of selectedAlbums) {
-        if (!noOpAlbumIdSet.has(album.id)) {
+        if ((album.parentAlbumId ?? null) === albumId) {
+          noOpAlbumIds.push(album.id);
+        } else {
           tasks.push({
             albumIds: [album.id],
             run: () => server.client.album.update(album.id, { parentId: albumId }),
@@ -668,17 +621,7 @@ export const GalleryAddToAlbumModal = ({
         );
       }
 
-      const failedCount = formatSelectionCount(t, result.failedPhotoIds.length, result.failedAlbumIds.length);
-      if (failedCount) {
-        toast.error(
-          t('gallery.toasts.organizeSelectionFailure', {
-            itemCount: failedCount,
-            group: groupName,
-            server: server.label,
-            reason: formatSelectionErrors(t, result.errors),
-          })
-        );
-      }
+      reportSelectionFailure(t, result, 'gallery.toasts.organizeSelectionFailure', groupName, server.label);
 
       onAdded?.(result);
       closeModal();
@@ -689,11 +632,7 @@ export const GalleryAddToAlbumModal = ({
   });
 
   return (
-    <Modal
-      closeLabel={t('close')}
-      accessibilityLabel={t('addToAlbum')}
-      disableClickOutside={isPending}
-    >
+    <Modal closeLabel={t('close')} accessibilityLabel={t('addToAlbum')} disableClickOutside={isPending}>
       <ModalTitle>{t('addToAlbum')}</ModalTitle>
       <SecondaryText>
         {t('gallery.albumModal.selectedInGroupOnServer', {
@@ -825,17 +764,7 @@ export const GalleryTrashSelectionModal = ({
         toast.success(t('gallery.toasts.trashSelectionSuccess', { itemCount: completedCount }));
       }
 
-      const failedCount = formatSelectionCount(t, result.failedPhotoIds.length, result.failedAlbumIds.length);
-      if (failedCount) {
-        toast.error(
-          t('gallery.toasts.trashSelectionFailure', {
-            itemCount: failedCount,
-            group: groupName,
-            server: server.label,
-            reason: formatSelectionErrors(t, result.errors),
-          })
-        );
-      }
+      reportSelectionFailure(t, result, 'gallery.toasts.trashSelectionFailure', groupName, server.label);
 
       onCompleted(result);
       closeModal();
@@ -917,11 +846,7 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
   });
 
   return (
-    <Modal
-      closeLabel={t('close')}
-      accessibilityLabel={t('deleteAlbum')}
-      disableClickOutside={isPending}
-    >
+    <Modal closeLabel={t('close')} accessibilityLabel={t('deleteAlbum')} disableClickOutside={isPending}>
       <ModalTitle>{t('deleteAlbum')}</ModalTitle>
       <SecondaryText>{t('gallery.albumModal.deleteDescription', { name: album.name })}</SecondaryText>
       <SubalbumActionField value={childAction} disabled={isPending} onChange={setChildAction} />

@@ -1,0 +1,21 @@
+import { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { onTestFinished, vi } from 'vitest';
+
+// Mount providers and hooks without rendering host views.
+export function createTestRoot(afterUnmount) {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('window', { HTMLIFrameElement: class {} });
+  const root = createRoot({
+    nodeType: 1,
+    tagName: 'DIV',
+    addEventListener() {},
+    ownerDocument: { addEventListener() {} },
+  });
+  onTestFinished(async () => {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    afterUnmount?.();
+  });
+  return root;
+}

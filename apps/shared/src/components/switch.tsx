@@ -1,9 +1,8 @@
-import { forwardRef, useId, useState, type ReactNode } from 'react';
-import { View, type PressableProps, type ViewProps } from 'react-native';
+import { forwardRef } from 'react';
+import { type View } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
-import { getFieldA11y, InputInfo } from './input';
-import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
+import { type ToggleProps, useToggleField } from './use-toggle-field';
 
 type StyledProps = {
   $active: boolean;
@@ -82,112 +81,26 @@ const LabelText = styled.Text<{ $disabled?: boolean }>`
   flex: 1;
 `;
 
-type Props = Omit<PressableProps, 'children' | 'disabled' | 'onPress' | 'style'> & {
-  checked?: boolean;
-  children?: ReactNode;
-  defaultChecked?: boolean;
-  disabled?: boolean;
-  error?: string;
-  hideLabel?: boolean;
-  id?: string;
-  info?: string;
-  label?: string;
-  onPress?: PressableProps['onPress'];
-  onValueChange?: (checked: boolean) => void;
-  reverse?: boolean;
-  required?: boolean;
-  style?: ViewProps['style'];
-};
+type Props = ToggleProps & { reverse?: boolean };
 
-export const Switch = forwardRef<View, Props>(
-  (
-    {
-      accessibilityLabel,
-      checked,
-      children,
-      defaultChecked,
-      disabled,
-      error,
-      hideLabel,
-      id,
-      info,
-      label,
-      nativeID,
-      onBlur,
-      onFocus,
-      onPress,
-      onPressIn,
-      onPressOut,
-      onValueChange,
-      reverse,
-      required,
-      style,
-      ...rest
-    },
-    ref
-  ) => {
-    const generatedId = useId();
-    const inputId = id || nativeID || `switch-${generatedId.replace(/:/g, '')}`;
-    const labelId = `${inputId}-label`;
-    const [internalChecked, setInternalChecked] = useState(!!defaultChecked);
-    const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
-    const isControlled = checked !== undefined;
-    const isChecked = isControlled ? checked : internalChecked;
-    const { hasInfo, hasError, infoId, errorId, describedBy, accessibilityHint } = getFieldA11y(inputId, {
-      info,
-      error,
-      disabled,
-    });
-
-    return (
-      <Wrapper style={style}>
-        <Control
-          {...rest}
-          ref={ref}
-          nativeID={inputId}
-          $reverse={reverse}
-          disabled={disabled}
-          {...pressableFocus(!disabled, rest)}
-          accessibilityRole="switch"
-          accessibilityLabel={accessibilityLabel ?? label}
-          accessibilityHint={rest.accessibilityHint ?? accessibilityHint}
-          aria-checked={isChecked}
-          aria-describedby={describedBy}
-          aria-invalid={!!error || undefined}
-          aria-labelledby={
-            rest['aria-labelledby'] ?? (hideLabel || accessibilityLabel || rest['aria-label'] ? undefined : labelId)
-          }
-          aria-required={required || undefined}
-          {...interactionHandlers}
-          {...webSpaceActivation}
-          onPress={(event) => {
-            if (!isControlled) setInternalChecked(!isChecked);
-            onValueChange?.(!isChecked);
-            onPress?.(event);
-          }}
-        >
-          <Track $active={isActive} $checked={isChecked} $disabled={disabled} $error={!!error}>
-            <Thumb $checked={isChecked} $disabled={disabled} />
-          </Track>
-          {!hideLabel ? (
-            <LabelText nativeID={labelId} $disabled={disabled}>
-              {children || label}
-            </LabelText>
-          ) : null}
-        </Control>
-        {hasInfo ? (
-          <InputInfo id={infoId} style={{ paddingLeft: 0 }}>
-            {info}
-          </InputInfo>
+export const Switch = forwardRef<View, Props>(({ reverse, ...props }, ref) => {
+  const { disabled, error, hideLabel } = props;
+  const { controlProps, isActive, isChecked, labelId, style, label, messages } = useToggleField('switch', props);
+  return (
+    <Wrapper style={style}>
+      <Control {...controlProps} ref={ref} $reverse={reverse}>
+        <Track $active={isActive} $checked={isChecked} $disabled={disabled} $error={!!error}>
+          <Thumb $checked={isChecked} $disabled={disabled} />
+        </Track>
+        {!hideLabel ? (
+          <LabelText nativeID={labelId} $disabled={disabled}>
+            {label}
+          </LabelText>
         ) : null}
-        {hasError ? (
-          <InputInfo id={errorId} error style={{ paddingLeft: 0 }}>
-            {error}
-          </InputInfo>
-        ) : null}
-      </Wrapper>
-    );
-  }
-);
+      </Control>
+      {messages}
+    </Wrapper>
+  );
+});
 
 Switch.displayName = 'Switch';

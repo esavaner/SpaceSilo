@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ClientStatus } from '@/api/_client';
-import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
+import { canEditGroup, compareGroups, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
 
 type UseUploadDestinationOptions = {
@@ -35,19 +35,15 @@ export const useUploadDestination = ({
     ? requestedServerId
     : (availableServers.find((server) => server.id === defaultServer?.id)?.id ?? availableServers[0]?.id ?? '');
   const selectedServer = availableServers.find((server) => server.id === selectedServerId) ?? null;
-  const writableGroups = groups.filter(canEditGroup);
-  const serverGroups = writableGroups
-    .filter((group) => group.serverId === selectedServerId && (!personalGroupOnly || group.personal))
-    .sort((left, right) => {
-      const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
-      return personalDifference || left.name.localeCompare(right.name);
-    });
-  const initialGroup = serverGroups.find((group) => group.id === initialGroupId);
+  const serverGroups = groups
+    .filter(
+      (group) => group.serverId === selectedServerId && canEditGroup(group) && (!personalGroupOnly || group.personal)
+    )
+    .sort(compareGroups);
   const targetGroup = personalGroupOnly
-    ? (serverGroups.find((group) => group.personal) ?? null)
+    ? (serverGroups[0] ?? null)
     : (serverGroups.find((group) => getGroupKey(group) === requestedGroupKey) ??
-      initialGroup ??
-      serverGroups.find((group) => group.personal) ??
+      serverGroups.find((group) => group.id === initialGroupId) ??
       serverGroups[0] ??
       null);
   const {

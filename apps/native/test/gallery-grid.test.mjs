@@ -1,6 +1,6 @@
 import { act, createElement, useLayoutEffect } from 'react';
-import { createRoot } from 'react-dom/client';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { createTestRoot } from './react-root.mjs';
+import { expect, it, vi } from 'vitest';
 
 const local = (id) => ({
   deviceItem: { id, uri: 'content://' + id, modificationTime: 1 },
@@ -28,18 +28,7 @@ const pair = (id) => ({
 
 async function mountGrid(os = 'android') {
   vi.resetModules();
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('window', { HTMLIFrameElement: class {} });
-  const root = createRoot({
-    nodeType: 1,
-    tagName: 'DIV',
-    addEventListener() {},
-    ownerDocument: { addEventListener() {} },
-  });
-  onTestFinished(async () => {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
-  });
+  const root = createTestRoot();
 
   const images = new Map();
   const retry = vi.fn(() => null);

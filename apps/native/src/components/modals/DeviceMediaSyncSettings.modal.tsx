@@ -25,12 +25,7 @@ export const DeviceMediaSyncSettingsModal = () => {
     loggedInOnly: true,
     personalGroupOnly: true,
   });
-  const [intervalMinutes, wifiOnly, chargingOnly, collisionPolicy] = [
-    sync.profile.intervalMinutes,
-    sync.profile.wifiOnly,
-    sync.profile.chargingOnly,
-    sync.profile.collisionPolicy,
-  ];
+  const { intervalMinutes, wifiOnly, chargingOnly, collisionPolicy } = sync.profile;
   const [draftInterval, setDraftInterval] = useState(String(intervalMinutes));
   const [draftWifiOnly, setDraftWifiOnly] = useState(sync.profile.serverId ? wifiOnly : true);
   const [draftChargingOnly, setDraftChargingOnly] = useState(chargingOnly);

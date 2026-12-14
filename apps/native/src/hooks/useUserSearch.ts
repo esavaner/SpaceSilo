@@ -23,15 +23,11 @@ export const useUserSearch = (serverId?: string) => {
     enabled: normalizedQuery.length > 0 && Boolean(server),
   });
 
-  const searchUsers = (text: string) => {
-    setQuery(text);
-  };
-
   return {
     isSearchLoading: isLoading,
     query,
     searchError: error,
     results: normalizedQuery.length > 0 ? (data ?? []) : [],
-    searchUsers,
+    searchUsers: setQuery,
   };
 };

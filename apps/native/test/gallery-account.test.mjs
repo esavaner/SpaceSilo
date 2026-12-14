@@ -1,19 +1,9 @@
 import { act, createElement } from 'react';
-import { createRoot } from 'react-dom/client';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { createTestRoot } from './react-root.mjs';
+import { expect, it, vi } from 'vitest';
 
 async function setupGallery() {
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('window', { HTMLIFrameElement: class {} });
-  const root = createRoot({
-    nodeType: 1,
-    tagName: 'DIV',
-    addEventListener() {},
-    ownerDocument: { addEventListener() {} },
-  });
-  onTestFinished(async () => {
-    await act(async () => root.unmount());
-    vi.unstubAllGlobals();
+  const root = createTestRoot(() => {
     vi.resetModules();
   });
 
@@ -110,7 +100,7 @@ async function setupGallery() {
   }));
   vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: vi.fn(), useMutation: () => ({}) }));
-  for (const name of ['gallery-feed-merge', 'device-media-status', 'list-state'])
+  for (const name of ['gallery-actions', 'gallery-feed-merge', 'device-media-status', 'list-state'])
     vi.doMock('@/utils/' + name, () => vi.importActual('../src/utils/' + name));
   for (const name of [
     '@/components/gallery/GalleryBrowserHeader',

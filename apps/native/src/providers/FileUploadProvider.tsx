@@ -3,10 +3,12 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from '@repo/shared/native/toast';
 import type { FileUploadCheckResponse, UploadConflict } from '@repo/shared/common';
-import { ApiError } from '@/api/_client';
+import { ApiError, type UploadRequestOptions } from '@/api/_client';
 import type { FileUploadSource } from '@/api/core.client';
 import { tApiErr } from '@/i18n/translate';
 import { useServerContext } from '@/providers/ServerProvider';
+import { useUploadCollision } from '@/hooks/useUploadCollision';
+import { countUploadResults, groupUploadBatches } from '@/utils/upload-summary';
 import { createId } from '@/utils/common';
 
 export type FileUploadStatus =
@@ -66,10 +68,8 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
   const { servers } = useServerContext();
   const queryClient = useQueryClient();
   const [items, setItems] = useState<FileUploadItem[]>([]);
-  const [collision, setCollision] = useState<FileUploadCollision | null>(null);
+  const { collision, requestCollision, resolveCollision } = useUploadCollision<FileUploadCollision>();
   const itemsRef = useRef(items);
-  const collisionRef = useRef(collision);
-  const collisionResolvers = useRef(new Map<string, (action: UploadConflict | 'cancel') => void>());
   const controllers = useRef(new Map<string, AbortController>());
   const processing = useRef<Promise<void> | null>(null);
   const notifiedBatches = useRef(new Set<string>());
@@ -85,31 +85,17 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
     updateItems((current) => current.map((item) => (item.id === id ? { ...item, ...patch } : item)));
   };
 
-  const setCurrentCollision = (next: FileUploadCollision | null) => {
-    collisionRef.current = next;
-    setCollision(next);
+  const chooseConflict = async (item: FileUploadItem, result: FileUploadCheckResponse) => {
+    updateItem(item.id, { status: 'collision' });
+    const action = await requestCollision({ ...result, id: item.id, name: item.name, kind: item.target.kind });
+    if (action === 'cancel') {
+      updateItem(item.id, { status: 'canceled', error: undefined });
+    } else if (action === 'skip') {
+      updateItem(item.id, { status: 'skipped', progress: 100, error: undefined });
+    } else {
+      return item.target.kind === 'gallery' ? 'rename' : action;
+    }
   };
-
-  const resolvePendingCollision = (id: string, action: UploadConflict | 'cancel') => {
-    if (collisionRef.current?.id === id) setCurrentCollision(null);
-    const resolve = collisionResolvers.current.get(id);
-    collisionResolvers.current.delete(id);
-    resolve?.(action);
-  };
-
-  const awaitCollision = (item: FileUploadItem, result: FileUploadCheckResponse, kind: FileUploadCollision['kind']) =>
-    new Promise<UploadConflict | 'cancel'>((resolve) => {
-      collisionResolvers.current.set(item.id, resolve);
-      updateItem(item.id, { status: 'collision' });
-      setCurrentCollision({
-        id: item.id,
-        name: item.name,
-        kind,
-        collision: result.collision,
-        canReplace: result.canReplace,
-        suggestedName: result.suggestedName,
-      });
-    });
 
   const getClient = (serverId: string) => {
     const server = servers.find((candidate) => candidate.id === serverId);
@@ -123,6 +109,13 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
 
     const controller = new AbortController();
     controllers.current.set(id, controller);
+    const options: UploadRequestOptions = {
+      signal: controller.signal,
+      onProgress: ({ loaded, total }) => {
+        if (controller.signal.aborted || total <= 0) return;
+        updateItem(id, { progress: Math.max(1, Math.min(99, Math.round((loaded / total) * 100))) });
+      },
+    };
 
     try {
       const client = getClient(item.target.serverId);
@@ -132,45 +125,19 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
         let result;
         while (true) {
           try {
-            result = await client.photo.uploadFile(
-              item.target.groupId,
-              item.source,
-              item.name,
-              {
-                signal: controller.signal,
-                onProgress: ({ loaded, total }) => {
-                  if (controller.signal.aborted || total <= 0) return;
-                  updateItem(id, {
-                    progress: Math.max(1, Math.min(99, Math.round((loaded / total) * 100))),
-                  });
-                },
-              },
-              conflict
-            );
+            result = await client.photo.uploadFile(item.target.groupId, item.source, item.name, options, conflict);
             break;
           } catch (error) {
             if (!(error instanceof ApiError) || error.status !== 409) throw error;
             const extensionIndex = item.name.lastIndexOf('.');
             const stem = extensionIndex > 0 ? item.name.slice(0, extensionIndex) : item.name;
             const extension = extensionIndex > 0 ? item.name.slice(extensionIndex) : '';
-            const action = await awaitCollision(
-              item,
-              {
-                collision: true,
-                canReplace: false,
-                suggestedName: `${stem} (1)${extension}`,
-              },
-              'gallery'
-            );
-            if (action === 'cancel') {
-              updateItem(id, { status: 'canceled', error: undefined });
-              return;
-            }
-            if (action === 'skip') {
-              updateItem(id, { status: 'skipped', progress: 100, error: undefined });
-              return;
-            }
-            conflict = 'rename';
+            conflict = await chooseConflict(item, {
+              collision: true,
+              canReplace: false,
+              suggestedName: `${stem} (1)${extension}`,
+            });
+            if (!conflict) return;
           }
         }
         let warning: string | undefined;
@@ -204,28 +171,14 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
 
       let conflict: UploadConflict | undefined;
       if (check.collision) {
-        const action = await awaitCollision(item, check, 'file');
-        if (action === 'cancel') {
-          updateItem(id, { status: 'canceled', error: undefined });
-          return;
-        }
-        if (action === 'skip') {
-          updateItem(id, { status: 'skipped', progress: 100, error: undefined });
-          return;
-        }
-        conflict = action;
+        conflict = await chooseConflict(item, check);
+        if (!conflict) return;
       }
 
       updateItem(id, { status: 'uploading', progress: 0, error: undefined });
       while (!controller.signal.aborted) {
         try {
-          const result = await client.files.createFile({ ...checkDto, conflict }, item.source, item.name, {
-            signal: controller.signal,
-            onProgress: ({ loaded, total }) => {
-              if (controller.signal.aborted || total <= 0) return;
-              updateItem(id, { progress: Math.max(1, Math.min(99, Math.round((loaded / total) * 100))) });
-            },
-          });
+          const result = await client.files.createFile({ ...checkDto, conflict }, item.source, item.name, options);
           updateItem(id, {
             name: result.file.name,
             status: result.skipped ? 'skipped' : 'uploaded',
@@ -236,16 +189,8 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
         } catch (error) {
           if (!(error instanceof ApiError) || error.status !== 409) throw error;
           const latest = await client.files.checkUpload(checkDto, { signal: controller.signal });
-          const action = await awaitCollision(item, latest, 'file');
-          if (action === 'cancel') {
-            updateItem(id, { status: 'canceled', error: undefined });
-            return;
-          }
-          if (action === 'skip') {
-            updateItem(id, { status: 'skipped', progress: 100, error: undefined });
-            return;
-          }
-          conflict = action;
+          conflict = await chooseConflict(item, latest);
+          if (!conflict) return;
         }
       }
     } catch (error) {
@@ -304,26 +249,22 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
     void drainQueue();
   };
 
-  const cancelItem = (id: string) => {
+  const abortItem = (id: string) => {
     controllers.current.get(id)?.abort();
-    resolvePendingCollision(id, 'cancel');
+    resolveCollision(id, 'cancel');
+  };
+
+  const cancelItem = (id: string) => {
+    abortItem(id);
     updateItem(id, { status: 'canceled', error: undefined });
   };
 
   const cancelRemaining = () => {
-    const batchIds = new Set(itemsRef.current.filter((item) => !isTerminal(item.status)).map((item) => item.batchId));
-    itemsRef.current
-      .filter((item) => batchIds.has(item.batchId) && !isTerminal(item.status))
-      .forEach((item) => {
-        controllers.current.get(item.id)?.abort();
-        resolvePendingCollision(item.id, 'cancel');
-      });
+    for (const item of itemsRef.current) {
+      if (!isTerminal(item.status)) abortItem(item.id);
+    }
     updateItems((current) =>
-      current.map((item) =>
-        batchIds.has(item.batchId) && !isTerminal(item.status)
-          ? { ...item, status: 'canceled', error: undefined }
-          : item
-      )
+      current.map((item) => (isTerminal(item.status) ? item : { ...item, status: 'canceled', error: undefined }))
     );
   };
 
@@ -336,12 +277,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
   };
 
   useEffect(() => {
-    const batches = new Map<string, FileUploadItem[]>();
-    items.forEach((item) => {
-      const batch = batches.get(item.batchId) ?? [];
-      batch.push(item);
-      batches.set(item.batchId, batch);
-    });
+    const batches = groupUploadBatches(items);
 
     batches.forEach((batch, batchId) => {
       if (notifiedBatches.current.has(batchId) || batch.some((item) => !isTerminal(item.status))) return;
@@ -352,16 +288,13 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
         void queryClient.invalidateQueries({ queryKey: ['albums'] });
         void queryClient.invalidateQueries({ queryKey: ['album-search'] });
       }
-      const uploaded = batch.filter((item) => item.status === 'uploaded').length;
-      const skipped = batch.filter((item) => item.status === 'skipped').length;
-      const failed = batch.filter((item) => item.status === 'failed').length;
-      const canceled = batch.filter((item) => item.status === 'canceled').length;
-      if (canceled === batch.length) {
+      const counts = countUploadResults(batch);
+      if (counts.canceled === batch.length) {
         toast.info(t('uploads.toasts.canceled'));
-      } else if (failed > 0 || skipped > 0 || canceled > 0) {
-        toast.warning(t('uploads.toasts.summary', { uploaded, skipped, failed, canceled }));
+      } else if (counts.failed || counts.skipped || counts.canceled) {
+        toast.warning(t('uploads.toasts.summary', counts));
       } else {
-        toast.success(t('uploads.toasts.summary', { uploaded, skipped, failed, canceled }));
+        toast.success(t('uploads.toasts.summary', counts));
       }
     });
   }, [items, queryClient, t]);
@@ -369,7 +302,6 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
   useEffect(
     () => () => {
       controllers.current.forEach((controller) => controller.abort());
-      collisionResolvers.current.forEach((resolve) => resolve('cancel'));
     },
     []
   );
@@ -386,7 +318,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
         cancelItem,
         cancelRemaining,
         retryItem,
-        resolveCollision: resolvePendingCollision,
+        resolveCollision,
       }}
     >
       {children}

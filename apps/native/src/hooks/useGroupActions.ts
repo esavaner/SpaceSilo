@@ -5,35 +5,17 @@ import { useModal } from '@repo/shared/native';
 import { useQueryClient, useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
-  type AddGroupMemberRequest,
   type AddGroupMembersRequest,
   type CreateGroupRequest,
-  type GroupResponse,
   type RemoveGroupMemberRequest,
-  type GroupInviteResponse,
   type TransferGroupOwnershipRequest,
   type UpdateGroupRequest,
   type UpdateGroupMemberRequest,
 } from '@repo/shared/common';
 import { tApiErr } from '@/i18n/translate';
 
-type GroupMutationBase = {
-  id: string;
-  serverId?: string;
-};
-
-type AddMemberMutation = GroupMutationBase & AddGroupMemberRequest;
-type AddMembersMutation = GroupMutationBase & AddGroupMembersRequest;
-type RemoveGroupMutation = GroupMutationBase;
-type RemoveMemberMutation = GroupMutationBase & RemoveGroupMemberRequest;
-type UpdateGroupMutation = GroupMutationBase & UpdateGroupRequest;
-type UpdateMemberMutation = GroupMutationBase & UpdateGroupMemberRequest;
-type InviteMutationBase = {
-  inviteId: string;
-  serverId?: string;
-};
-type LeaveGroupMutation = GroupMutationBase;
-type TransferOwnershipMutation = GroupMutationBase & TransferGroupOwnershipRequest;
+type GroupTarget = { id: string; serverId: string };
+type InviteTarget = { inviteId: string; serverId: string };
 
 export const useGroupActions = () => {
   const { t } = useTranslation();
@@ -42,94 +24,34 @@ export const useGroupActions = () => {
   const { allServers, servers } = useServerContext();
   const getServerClient = useServerClient();
 
-  const getDefaultServerClient = () => {
-    const server = servers[0] ?? allServers[0];
-    if (!server) {
-      throw new Error(t('noActiveServerConnections'));
-    }
-    return server.client;
-  };
-
-  const resolveGroupClient = async ({ id, serverId }: GroupMutationBase) => {
-    if (serverId) {
-      return getServerClient(serverId);
-    }
-
-    for (const server of servers) {
-      try {
-        await server.client.groups.findOne(id);
-        return server.client;
-      } catch {
-        continue;
-      }
-    }
-
-    throw new Error(t('api.groupsErrorNotFound'));
-  };
-
-  const resolveInviteClient = async ({ inviteId, serverId }: InviteMutationBase) => {
-    if (serverId) {
-      return getServerClient(serverId);
-    }
-
-    for (const server of servers) {
-      try {
-        const invites = await server.client.groups.findInvites();
-        if (invites.some((invite) => invite.id === inviteId)) {
-          return server.client;
-        }
-      } catch {
-        continue;
-      }
-    }
-
-    throw new Error(t('api.groupsInviteErrorNotFound'));
-  };
-
-  const invalidateMembershipQueries = () => {
-    queryClient.invalidateQueries({ queryKey: ['groupInvites'] });
-    queryClient.invalidateQueries({ queryKey: ['groups'] });
-    queryClient.invalidateQueries({ queryKey: ['files'] });
-    queryClient.invalidateQueries({ queryKey: ['notes'] });
-    queryClient.invalidateQueries({ queryKey: ['gallery'] });
-    queryClient.invalidateQueries({ queryKey: ['albums'] });
-  };
-
   const success = (message: string) => {
     closeModal();
     toast.success(message);
-    invalidateMembershipQueries();
+    for (const resource of ['groupInvites', 'groups', 'files', 'notes', 'gallery', 'albums']) {
+      queryClient.invalidateQueries({ queryKey: [resource] });
+    }
   };
 
-  const { mutate: addMember, isPending: isAddingMember } = useMutation<GroupResponse, Error, AddMemberMutation>({
-    mutationKey: ['addMember'],
-    mutationFn: async ({ id, serverId, ...dto }) => {
-      const client = await resolveGroupClient({ id, serverId });
-      return client.groups.addMember(id, dto);
-    },
-    onSuccess: () => success(t('groups.toasts.addMemberSuccess')),
-    onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.groupsAddMember'));
+  const feedback = (successKey: string, errorKey: string) => ({
+    onSuccess: () => success(t(successKey)),
+    onError: (error: Error) => {
+      toast.error(tApiErr(t, error, errorKey));
     },
   });
 
-  const { mutate: addMembers, isPending: isAddingMembers } = useMutation<GroupResponse, Error, AddMembersMutation>({
+  const { mutate: addMembers, isPending: isAddingMembers } = useMutation({
     mutationKey: ['addMembers'],
-    mutationFn: async ({ id, serverId, ...dto }) => {
-      const client = await resolveGroupClient({ id, serverId });
-      return client.groups.addMembers(id, dto);
-    },
-    onSuccess: () => success(t('groups.toasts.addMembersSuccess')),
-    onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.groupsAddMembers'));
-    },
+    mutationFn: ({ id, serverId, ...dto }: GroupTarget & AddGroupMembersRequest) =>
+      getServerClient(serverId).groups.addMembers(id, dto),
+    ...feedback('groups.toasts.addMembersSuccess', 'errors.groupsAddMembers'),
   });
 
-  const { mutate: createGroup, isPending: isCreatingGroup } = useMutation<GroupResponse, Error, CreateGroupRequest>({
+  const { mutate: createGroup, isPending: isCreatingGroup } = useMutation({
     mutationKey: ['createGroup'],
-    mutationFn: async (data) => {
-      const client = getDefaultServerClient();
-      return client.groups.create(data);
+    mutationFn: async (data: CreateGroupRequest) => {
+      const server = servers[0] ?? allServers[0];
+      if (!server) throw new Error(t('noActiveServerConnections'));
+      return server.client.groups.create(data);
     },
     onSuccess: (_, { name }) => success(t('groups.toasts.createSuccess', { name })),
     onError: (error, { name }) => {
@@ -138,120 +60,59 @@ export const useGroupActions = () => {
     },
   });
 
-  const { mutate: removeGroup, isPending: isRemovingGroup } = useMutation<GroupResponse, Error, RemoveGroupMutation>({
+  const { mutate: removeGroup, isPending: isRemovingGroup } = useMutation({
     mutationKey: ['removeGroup'],
-    mutationFn: async ({ id, serverId }) => {
-      const client = await resolveGroupClient({ id, serverId });
-      return client.groups.remove(id);
-    },
-    onSuccess: () => success(t('groups.toasts.removeSuccess')),
-    onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.groupsRemove'));
-    },
+    mutationFn: ({ id, serverId }: GroupTarget) => getServerClient(serverId).groups.remove(id),
+    ...feedback('groups.toasts.removeSuccess', 'errors.groupsRemove'),
   });
 
-  const { mutate: updateGroup, isPending: isUpdatingGroup } = useMutation<GroupResponse, Error, UpdateGroupMutation>({
+  const { mutate: updateGroup, isPending: isUpdatingGroup } = useMutation({
     mutationKey: ['updateGroup'],
-    mutationFn: async ({ id, serverId, ...dto }) => {
-      const client = await resolveGroupClient({ id, serverId });
-      return client.groups.update(id, dto);
-    },
-    onSuccess: () => success(t('groups.toasts.updateSuccess')),
-    onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.groupsUpdate'));
-    },
+    mutationFn: ({ id, serverId, ...dto }: GroupTarget & UpdateGroupRequest) =>
+      getServerClient(serverId).groups.update(id, dto),
+    ...feedback('groups.toasts.updateSuccess', 'errors.groupsUpdate'),
   });
 
-  const { mutate: removeMember, isPending: isRemovingMember } = useMutation<GroupResponse, Error, RemoveMemberMutation>(
-    {
-      mutationKey: ['removeMember'],
-      mutationFn: async ({ id, serverId, ...dto }) => {
-        const client = await resolveGroupClient({ id, serverId });
-        return client.groups.removeMember(id, dto);
-      },
-      onSuccess: () => success(t('groups.toasts.removeMemberSuccess')),
-      onError: (error) => {
-        toast.error(tApiErr(t, error, 'errors.groupsRemoveMember'));
-      },
-    }
-  );
+  const { mutate: removeMember, isPending: isRemovingMember } = useMutation({
+    mutationKey: ['removeMember'],
+    mutationFn: ({ id, serverId, ...dto }: GroupTarget & RemoveGroupMemberRequest) =>
+      getServerClient(serverId).groups.removeMember(id, dto),
+    ...feedback('groups.toasts.removeMemberSuccess', 'errors.groupsRemoveMember'),
+  });
 
-  const { mutate: updateMember, isPending: isUpdatingMember } = useMutation<GroupResponse, Error, UpdateMemberMutation>(
-    {
-      mutationKey: ['updateMember'],
-      mutationFn: async ({ id, serverId, ...dto }) => {
-        const client = await resolveGroupClient({ id, serverId });
-        return client.groups.updateMember(id, dto);
-      },
-      onSuccess: () => success(t('groups.toasts.updateMemberSuccess')),
-      onError: (error) => {
-        toast.error(tApiErr(t, error, 'errors.groupsUpdateMember'));
-      },
-    }
-  );
+  const { mutate: updateMember, isPending: isUpdatingMember } = useMutation({
+    mutationKey: ['updateMember'],
+    mutationFn: ({ id, serverId, ...dto }: GroupTarget & UpdateGroupMemberRequest) =>
+      getServerClient(serverId).groups.updateMember(id, dto),
+    ...feedback('groups.toasts.updateMemberSuccess', 'errors.groupsUpdateMember'),
+  });
 
-  const { mutate: acceptInvite, isPending: isAcceptingInvite } = useMutation<
-    GroupInviteResponse,
-    Error,
-    InviteMutationBase
-  >({
+  const { mutate: acceptInvite, isPending: isAcceptingInvite } = useMutation({
     mutationKey: ['acceptGroupInvite'],
-    mutationFn: async ({ inviteId, serverId }) => {
-      const client = await resolveInviteClient({ inviteId, serverId });
-      return client.groups.acceptInvite(inviteId);
-    },
-    onSuccess: () => success(t('groups.invites.toasts.acceptSuccess')),
-    onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.groupsInvitesAccept'));
-    },
+    mutationFn: ({ inviteId, serverId }: InviteTarget) => getServerClient(serverId).groups.acceptInvite(inviteId),
+    ...feedback('groups.invites.toasts.acceptSuccess', 'errors.groupsInvitesAccept'),
   });
 
-  const { mutate: declineInvite, isPending: isDecliningInvite } = useMutation<
-    GroupInviteResponse,
-    Error,
-    InviteMutationBase
-  >({
+  const { mutate: declineInvite, isPending: isDecliningInvite } = useMutation({
     mutationKey: ['declineGroupInvite'],
-    mutationFn: async ({ inviteId, serverId }) => {
-      const client = await resolveInviteClient({ inviteId, serverId });
-      return client.groups.declineInvite(inviteId);
-    },
-    onSuccess: () => success(t('groups.invites.toasts.declineSuccess')),
-    onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.groupsInvitesDecline'));
-    },
+    mutationFn: ({ inviteId, serverId }: InviteTarget) => getServerClient(serverId).groups.declineInvite(inviteId),
+    ...feedback('groups.invites.toasts.declineSuccess', 'errors.groupsInvitesDecline'),
   });
 
-  const { mutate: leaveGroup, isPending: isLeavingGroup } = useMutation<GroupResponse, Error, LeaveGroupMutation>({
+  const { mutate: leaveGroup, isPending: isLeavingGroup } = useMutation({
     mutationKey: ['leaveGroup'],
-    mutationFn: async ({ id, serverId }) => {
-      const client = await resolveGroupClient({ id, serverId });
-      return client.groups.leave(id);
-    },
-    onSuccess: () => success(t('groups.toasts.leaveSuccess')),
-    onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.groupsLeave'));
-    },
+    mutationFn: ({ id, serverId }: GroupTarget) => getServerClient(serverId).groups.leave(id),
+    ...feedback('groups.toasts.leaveSuccess', 'errors.groupsLeave'),
   });
 
-  const { mutate: transferOwnership, isPending: isTransferringOwnership } = useMutation<
-    GroupResponse,
-    Error,
-    TransferOwnershipMutation
-  >({
+  const { mutate: transferOwnership, isPending: isTransferringOwnership } = useMutation({
     mutationKey: ['transferGroupOwnership'],
-    mutationFn: async ({ id, serverId, ...dto }) => {
-      const client = await resolveGroupClient({ id, serverId });
-      return client.groups.transferOwnership(id, dto);
-    },
-    onSuccess: () => success(t('groups.toasts.transferOwnershipSuccess')),
-    onError: (error) => {
-      toast.error(tApiErr(t, error, 'errors.groupsTransferOwnership'));
-    },
+    mutationFn: ({ id, serverId, ...dto }: GroupTarget & TransferGroupOwnershipRequest) =>
+      getServerClient(serverId).groups.transferOwnership(id, dto),
+    ...feedback('groups.toasts.transferOwnershipSuccess', 'errors.groupsTransferOwnership'),
   });
 
   return {
-    addMember,
     addMembers,
     createGroup,
     removeGroup,
@@ -263,7 +124,6 @@ export const useGroupActions = () => {
     leaveGroup,
     transferOwnership,
     isPending:
-      isAddingMember ||
       isAddingMembers ||
       isCreatingGroup ||
       isRemovingGroup ||

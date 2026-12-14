@@ -351,91 +351,56 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     return normalized;
   }
 
-  private async uploadFileNative(
-    dto: UploadFileRequest,
+  private uploadNative<T>(
+    path: string,
     file: ExpoFile,
-    options: UploadRequestOptions
-  ): Promise<FileUploadResponse> {
-    const task = file.createUploadTask(this.buildApiUrl(endpoints.files), {
-      uploadType: UploadType.MULTIPART,
-      fieldName: 'file',
-      headers: this.getAuthHeaders(),
-      mimeType: file.type || 'application/octet-stream',
-      parameters: {
-        newPath: dto.newPath,
-        name: dto.name,
-        groupId: dto.groupId,
-        ...(dto.conflict ? { conflict: dto.conflict } : {}),
-      },
-      onProgress: ({ bytesSent, totalBytes }) => options.onProgress?.({ loaded: bytesSent, total: totalBytes }),
-      signal: options.signal,
-      sessionType: 'background',
-    });
-
-    try {
-      const result = await task.uploadAsync();
-      return parseApiResponse<FileUploadResponse>(result.status, '', result.body);
-    } finally {
-      task.release();
-    }
-  }
-
-  private async uploadDeviceMediaChunkNative(
-    sessionId: string,
-    componentId: string,
-    offset: number,
-    file: ExpoFile,
-    options: UploadRequestOptions & { automatic?: boolean }
-  ): Promise<DeviceMediaUploadChunkResponse> {
-    const task = file.createUploadTask(
-      this.buildApiUrl(
-        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/chunks/${encodeURIComponent(componentId)}`
-      ),
-      {
+    parameters: Record<string, string>,
+    options: UploadRequestOptions & { automatic?: boolean },
+    fieldName: 'file' | 'chunk'
+  ) {
+    return this.authenticatedRequest(async () => {
+      const task = file.createUploadTask(this.buildApiUrl(path), {
         uploadType: UploadType.MULTIPART,
-        fieldName: 'chunk',
+        fieldName,
         headers: this.getAuthHeaders(),
-        mimeType: 'application/octet-stream',
-        parameters: { offset: String(offset) },
+        mimeType: (fieldName === 'file' && file.type) || 'application/octet-stream',
+        parameters,
         onProgress: ({ bytesSent, totalBytes }) => options.onProgress?.({ loaded: bytesSent, total: totalBytes }),
         signal: options.signal,
-        // Automatic chunks must stop with the policy owner. An iOS background
-        // session can outlive that process and replay after its account changes.
-        sessionType: options.automatic ? 'foreground' : 'background',
+        // A background session can replay automatic chunks after the account changes.
+        sessionType: fieldName === 'chunk' && options.automatic ? 'foreground' : 'background',
+      });
+      try {
+        const result = await task.uploadAsync();
+        return parseApiResponse<T>(result.status, '', result.body);
+      } finally {
+        task.release();
       }
-    );
-
-    try {
-      const result = await task.uploadAsync();
-      return parseApiResponse<DeviceMediaUploadChunkResponse>(result.status, '', result.body);
-    } finally {
-      task.release();
-    }
+    });
   }
 
-  private async uploadGalleryFileNative(
-    groupId: string,
-    file: ExpoFile,
-    options: UploadRequestOptions,
-    conflict?: UploadConflict
-  ): Promise<GalleryImageResponse> {
-    const task = file.createUploadTask(this.buildApiUrl(endpoints.photo), {
-      uploadType: UploadType.MULTIPART,
-      fieldName: 'file',
-      headers: this.getAuthHeaders(),
-      mimeType: file.type || 'application/octet-stream',
-      parameters: { groupId, ...(conflict ? { conflict } : {}) },
-      onProgress: ({ bytesSent, totalBytes }) => options.onProgress?.({ loaded: bytesSent, total: totalBytes }),
-      signal: options.signal,
-      sessionType: 'background',
-    });
-
-    try {
-      const result = await task.uploadAsync();
-      return parseApiResponse<GalleryImageResponse>(result.status, '', result.body);
-    } finally {
-      task.release();
+  private async uploadFile<T>(
+    path: string,
+    parameters: Record<string, string>,
+    file: FileUploadSource,
+    fileName: string,
+    options: UploadRequestOptions
+  ) {
+    if (Platform.OS !== 'web' && file instanceof ExpoFile) {
+      return this.uploadNative<T>(path, file, parameters, options, 'file');
     }
+    if (!(file instanceof Blob)) throw new Error('Unsupported upload file');
+
+    return this.postFormDataWithProgress<T>(
+      path,
+      () => {
+        const formData = new FormData();
+        for (const [key, value] of Object.entries(parameters)) formData.append(key, value);
+        formData.append('file', file, fileName);
+        return formData;
+      },
+      options
+    );
   }
 
   public readonly files = {
@@ -447,32 +412,24 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       this.post<CreateFileRequest, FileUploadCheckResponse>(`${endpoints.files}/upload-check`, dto, config),
     search: (dto: SearchFilesRequest) =>
       this.get<FileSearchResponse[]>(buildQuery(`${endpoints.files}/search`, { ...dto })),
-    createFile: async (
+    createFile: (
       dto: UploadFileRequest,
       file: FileUploadSource,
       fileName: string,
       options: UploadRequestOptions = {}
-    ) => {
-      if (Platform.OS !== 'web' && file instanceof ExpoFile) {
-        return this.authenticatedRequest(() => this.uploadFileNative(dto, file, options));
-      }
-      if (!(file instanceof Blob)) {
-        throw new Error('Unsupported upload file');
-      }
-      return this.postFormDataWithProgress<FileUploadResponse>(
+    ) =>
+      this.uploadFile<FileUploadResponse>(
         endpoints.files,
-        () => {
-          const formData = new FormData();
-          formData.append('newPath', dto.newPath);
-          formData.append('name', dto.name);
-          formData.append('groupId', dto.groupId);
-          if (dto.conflict) formData.append('conflict', dto.conflict);
-          formData.append('file', file, fileName);
-          return formData;
+        {
+          newPath: dto.newPath,
+          name: dto.name,
+          groupId: dto.groupId,
+          ...(dto.conflict ? { conflict: dto.conflict } : {}),
         },
+        file,
+        fileName,
         options
-      );
-    },
+      ),
     createFolder: (dto: CreateFolderRequest) =>
       this.post<CreateFolderRequest, FileActionResponse>(`${endpoints.files}/folder`, dto),
     move: (dto: MoveFileRequest) => this.patch<MoveFileRequest, FileActionResponse>(endpoints.files, dto),
@@ -578,7 +535,13 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       file: ExpoFile,
       options: UploadRequestOptions & { automatic?: boolean } = {}
     ) =>
-      this.authenticatedRequest(() => this.uploadDeviceMediaChunkNative(sessionId, componentId, offset, file, options)),
+      this.uploadNative<DeviceMediaUploadChunkResponse>(
+        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/chunks/${encodeURIComponent(componentId)}`,
+        file,
+        { offset: String(offset) },
+        options,
+        'chunk'
+      ),
     finalizeDeviceMediaUpload: (sessionId: string, dto: DeviceMediaUploadFinalizeRequest, signal?: AbortSignal) =>
       this.post<DeviceMediaUploadFinalizeRequest, DeviceMediaUploadFinalizeResponse>(
         `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/finalize`,
@@ -632,31 +595,20 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       this.post<undefined, ViewerTokenResponse>(`${endpoints.photo}/${encodeURIComponent(id)}/viewer-token`),
     download: (id: string) => this.getBlob(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
     downloadText: (id: string) => this.getText(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
-    uploadFile: async (
+    uploadFile: (
       groupId: string,
       file: FileUploadSource,
       fileName: string,
       options: UploadRequestOptions = {},
       conflict?: UploadConflict
-    ) => {
-      if (Platform.OS !== 'web' && file instanceof ExpoFile) {
-        return this.authenticatedRequest(() => this.uploadGalleryFileNative(groupId, file, options, conflict));
-      }
-      if (!(file instanceof Blob)) {
-        throw new Error('Unsupported upload file');
-      }
-      return this.postFormDataWithProgress<GalleryImageResponse>(
+    ) =>
+      this.uploadFile<GalleryImageResponse>(
         endpoints.photo,
-        () => {
-          const formData = new FormData();
-          formData.append('groupId', groupId);
-          if (conflict) formData.append('conflict', conflict);
-          formData.append('file', file, fileName);
-          return formData;
-        },
+        { groupId, ...(conflict ? { conflict } : {}) },
+        file,
+        fileName,
         options
-      );
-    },
+      ),
     trashMany: (dto: MediaBulkActionRequest) =>
       this.patch<MediaBulkActionRequest, MediaBulkActionResponse>(`${endpoints.photo}/trash`, dto),
     restoreMany: (dto: MediaBulkActionRequest) =>

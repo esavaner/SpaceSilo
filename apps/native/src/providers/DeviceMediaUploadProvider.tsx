@@ -27,6 +27,8 @@ import {
   writeDeviceMediaUploadQueue,
 } from '@/lib/device-media-store';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
+import { useUploadCollision } from '@/hooks/useUploadCollision';
+import { countUploadResults, groupUploadBatches } from '@/utils/upload-summary';
 import { createId } from '@/utils/common';
 import { tApiErr } from '@/i18n/translate';
 import {
@@ -122,7 +124,6 @@ type DeviceMediaUploadContextType = {
     automatic?: DeviceMediaAutomaticUploadOptions
   ) => string | null;
   waitForBatch: (batchId: string) => Promise<DeviceMediaUploadItem[]>;
-  hasBatch: (batchId: string) => boolean;
   cancelItem: (id: string) => void;
   cancelRemaining: () => void;
   cancelRun: (runId: string) => void;
@@ -156,15 +157,13 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     [queryClient]
   );
   useEffect(() => refresh.clear, [refresh]);
-  const [collision, setCollision] = useState<DeviceMediaUploadCollision | null>(null);
+  const { collision, requestCollision, resolveCollision } = useUploadCollision<DeviceMediaUploadCollision>();
   const [restored, setRestored] = useState(false);
   const itemsRef = useRef(items);
-  const collisionRef = useRef(collision);
   const activeUploads = useRef(new Map<string, DeviceMediaUploadItem>());
   const drainRef = useRef<() => void>(() => {});
   const controllers = useRef(new Map<string, AbortController>());
   const prepared = useRef(new Map<string, DeviceMediaItemHashResult>());
-  const collisionResolvers = useRef(new Map<string, (action: UploadConflict | 'cancel') => void>());
   const batchWaiters = useRef(
     new Map<
       string,
@@ -226,23 +225,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     }
   };
 
-  const setCurrentCollision = (next: DeviceMediaUploadCollision | null) => {
-    collisionRef.current = next;
-    setCollision(next);
-  };
-
-  const awaitCollision = (item: DeviceMediaUploadItem, next: Omit<DeviceMediaUploadCollision, 'id' | 'name'>) =>
-    new Promise<UploadConflict | 'cancel'>((resolve) => {
-      collisionResolvers.current.set(item.id, resolve);
-      updateItem(item.id, { status: 'collision' }, false);
-      setCurrentCollision({ id: item.id, name: item.name, ...next });
-    });
-
-  const resolveCollision = (id: string, action: UploadConflict | 'cancel') => {
-    if (collisionRef.current?.id === id) setCurrentCollision(null);
-    const resolve = collisionResolvers.current.get(id);
-    collisionResolvers.current.delete(id);
-    resolve?.(action);
+  const awaitCollision = (item: DeviceMediaUploadItem, next: Omit<DeviceMediaUploadCollision, 'id' | 'name'>) => {
+    updateItem(item.id, { status: 'collision' }, false);
+    return requestCollision({ id: item.id, name: item.name, ...next });
   };
 
   const persistVerifiedUpload = async (
@@ -350,7 +335,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           updateItem(id, { checkpoint });
           if (!(await queueWrite.current)) throw new Error(t('errors.deviceMediaUploadPersist'));
         },
-        resolveCollision: (collision) => awaitCollision(queuedItem, { ...collision }),
+        resolveCollision: (collision) => awaitCollision(queuedItem, collision),
       };
       let transfer = await transferDeviceMediaItem({
         ...transferOptions,
@@ -738,12 +723,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   }, [restored, servers, t]);
 
   function settleBatches(items: DeviceMediaUploadItem[]) {
-    const batches = new Map<string, DeviceMediaUploadItem[]>();
-    items.forEach((item) => {
-      const batch = batches.get(item.batchId) ?? [];
-      batch.push(item);
-      batches.set(item.batchId, batch);
-    });
+    const batches = groupUploadBatches(items);
     for (const id of settledBatches.current.keys()) {
       if (!batches.has(id)) settledBatches.current.delete(id);
     }
@@ -781,14 +761,11 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         }
       );
       if (batch.every((item) => item.automatic)) return;
-      const uploaded = batch.filter((item) => item.status === 'uploaded').length;
-      const skipped = batch.filter((item) => item.status === 'skipped').length;
-      const failed = batch.filter((item) => item.status === 'failed').length;
-      const canceled = batch.filter((item) => item.status === 'canceled').length;
-      if (failed || skipped || canceled) {
-        toast.warning(t('deviceMedia.upload.toasts.summary', { uploaded, skipped, failed, canceled }));
+      const counts = countUploadResults(batch);
+      if (counts.failed || counts.skipped || counts.canceled) {
+        toast.warning(t('deviceMedia.upload.toasts.summary', counts));
       } else {
-        toast.success(t('deviceMedia.upload.toasts.summary', { uploaded, skipped, failed, canceled }));
+        toast.success(t('deviceMedia.upload.toasts.summary', counts));
       }
     });
   }
@@ -796,7 +773,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   useEffect(
     () => () => {
       controllers.current.forEach((controller) => controller.abort());
-      collisionResolvers.current.forEach((resolve) => resolve('cancel'));
       batchWaiters.current.clear();
     },
     []
@@ -816,7 +792,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         hasActiveUploads,
         startUploads,
         waitForBatch,
-        hasBatch: (batchId) => itemsRef.current.some((item) => item.batchId === batchId),
         cancelItem,
         cancelRemaining,
         cancelRun,

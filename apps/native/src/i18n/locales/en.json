@@ -18,16 +18,6 @@
     "counts": {
       "album_one": "{{count}} album",
       "album_other": "{{count}} albums",
-      "file_one": "{{count}} file",
-      "file_other": "{{count}} files",
-      "group_one": "{{count}} group",
-      "group_other": "{{count}} groups",
-      "item_one": "{{count}} item",
-      "item_other": "{{count}} items",
-      "member_one": "{{count}} member",
-      "member_other": "{{count}} members",
-      "note_one": "{{count}} note",
-      "note_other": "{{count}} notes",
       "photo_one": "{{count}} photo",
       "photo_other": "{{count}} photos",
       "server_one": "{{count}} server",
@@ -45,12 +35,9 @@
     "nouns": {
       "albums": "albums",
       "files": "files",
-      "groups": "groups",
       "items": "items",
       "members": "members",
-      "notes": "notes",
-      "photos": "photos",
-      "servers": "servers"
+      "photos": "photos"
     }
   },
   "navigation": {
@@ -472,7 +459,6 @@
       "description": "This permanently removes the group and its membership references."
     },
     "toasts": {
-      "addMemberSuccess": "Invitation sent",
       "addMembersSuccess": "Invitations sent",
       "createSuccess": "Group {{name}} created",
       "leaveSuccess": "Left the group",
@@ -1046,7 +1032,6 @@
     "filesUploadPick": "Could not open the file picker.",
     "galleryAddToAlbumDifferentGroup": "Select writable photos and albums from a single group to add them to an album",
     "galleryCreateAlbumDifferentGroup": "Select writable photos and albums from a single group to create an album",
-    "groupsAddMember": "Error sending invitation",
     "groupsAddMembers": "Error sending invitations",
     "groupsCreate": "Error creating group: {{name}}",
     "groupsInvitesAccept": "Error accepting invitation",
@@ -1291,15 +1276,11 @@
   "needsAttention": "Needs attention",
   "serverDisabled": "Server disabled",
   "serverSettings": "Server settings",
-  "skipThisPhoto": "Skip this photo",
   "uploadProgress": "Upload progress",
   "removeFromAlbum": "Remove from album",
   "deletePermanently": "Delete permanently",
-  "keepBothWillUse": "Keep both will use",
   "noGroupsAvailable": "No groups available",
   "genericError": "Something went wrong",
-  "photoAlreadyExists": "A photo already exists",
-  "replaceExistingPhoto": "Replace existing photo",
   "restoredPhotos": "Restored {{photoCount}}",
   "serverNameRequired": "Server name is required",
   "resetAndIndexAllFiles": "Reset and index all files",
@@ -1307,7 +1288,6 @@
   "noActiveServerConnections": "No active server connections",
   "deleteEverythingPermanently": "Delete everything permanently",
   "photosMissing": "One or more photos do not exist",
-  "removeNameFromSelection": "Remove {{name}} from the selection",
   "resetAndIndexAndOrganizeAllFiles": "Reset, index and organize all files",
   "noWritableGroups": "No writable group is available on this server.",
   "serversMustDiffer": "Source and destination servers must be different",

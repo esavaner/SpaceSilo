@@ -80,24 +80,10 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
       return Boolean(group && canEditGroup(group));
     });
 
-  const handleMove = () => {
+  const applyToSelection = (action: typeof move) => {
     if (!canEditSelection) return;
     selectedItems.forEach((item) => {
-      move({
-        fileUri: item.uri,
-        newPath: currentPath,
-        name: item.name,
-        groupId: item.groupId,
-        serverId: item.serverId,
-      });
-    });
-  };
-
-  const handleCopy = () => {
-    if (!canEditSelection) return;
-    // @TODO copy files between groups
-    selectedItems.forEach((item) => {
-      copy({
+      action({
         fileUri: item.uri,
         newPath: currentPath,
         name: item.name,
@@ -154,10 +140,10 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
         <Button onPress={closeModal} variant="secondary" disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={handleCopy} disabled={isPending || !canEditSelection}>
+        <Button onPress={() => applyToSelection(copy)} disabled={isPending || !canEditSelection}>
           {t('files.moveCopy.copyHere')}
         </Button>
-        <Button onPress={handleMove} disabled={isPending || !canEditSelection}>
+        <Button onPress={() => applyToSelection(move)} disabled={isPending || !canEditSelection}>
           {t('files.moveCopy.moveHere')}
         </Button>
       </ModalButtons>

@@ -56,7 +56,7 @@ export default function FilesPage() {
   const { path } = useLocalSearchParams<{ path?: string }>();
   const { openModal } = useModal();
   const colors = useThemeColors();
-  const { clearSearch, query, results, searchFiles } = useFileSearch();
+  const { clearSearch, query, results, setQuery: searchFiles } = useFileSearch();
   const { servers } = useServerContext();
 
   const {

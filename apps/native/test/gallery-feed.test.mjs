@@ -1,26 +1,16 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
-import { createRoot } from 'react-dom/client';
-import { expect, it, onTestFinished, vi } from 'vitest';
+import { createTestRoot } from './react-root.mjs';
+import { expect, it, vi } from 'vitest';
 import { useGalleryFeed } from '../src/hooks/useGalleryFeed';
 
 vi.mock('@/utils/gallery-feed-merge', () => vi.importActual('../src/utils/gallery-feed-merge'));
 
 it('holds settled rows across slow offset pages, bounds overlap and drops late results on account change', async () => {
   vi.useFakeTimers();
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('window', { HTMLIFrameElement: class {} });
-  const root = createRoot({
-    nodeType: 1,
-    tagName: 'DIV',
-    addEventListener() {},
-    ownerDocument: { addEventListener() {} },
-  });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  onTestFinished(async () => {
-    await act(async () => root.unmount());
+  const root = createTestRoot(() => {
     client.clear();
-    vi.unstubAllGlobals();
     vi.useRealTimers();
   });
   const items = Array.from({ length: 60 }, (_, i) => ({ id: String(i), createdAt: new Date(100 - i) }));

@@ -3,6 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { useServerQueries } from '../src/hooks/useServerQueries';
+import { useGroupDestination } from '../src/hooks/useGroupDestination';
 import { useFileList } from '../src/hooks/useFileList';
 import { getListState } from '../src/utils/list-state';
 
@@ -99,5 +100,22 @@ it.each(['read', 'edit'])('offers empty folder actions according to %s access', 
   expect(result.items).toEqual([]);
   expect(result.isLoading).toBe(false);
   expect(result.canAdd).toBe(access === 'edit');
+  client.clear();
+});
+
+it('prefers writable personal groups for new folders and preserves the server and group of an existing note', () => {
+  const client = new QueryClient();
+  const groups = [
+    { serverId: 'a', id: 'public', name: 'A', access: 'edit' },
+    { serverId: 'a', id: 'private', name: 'Z', personal: true, access: 'owner' },
+    { serverId: 'b', id: 'other', name: 'B', access: 'edit' },
+    { serverId: 'b', id: 'public', name: 'C', access: 'edit' },
+  ];
+  client.setQueryData(['groups', 'a'], groups.slice(0, 2));
+  expect(capture(client, () => useGroupDestination()).targetGroup).toEqual(groups[1]);
+  const current = { serverId: 'b', groupId: 'public' };
+  const editor = capture(client, () => useGroupDestination({ current, groups }));
+  expect(editor.targetGroup).toEqual(groups[3]);
+  expect(editor.availableServers).toEqual([]);
   client.clear();
 });

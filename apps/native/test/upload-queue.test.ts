@@ -6,7 +6,7 @@ import {
   prioritizeDeviceMediaUploadQueue,
   restoreDeviceMediaUploadQueue,
 } from '../src/utils/device-media-upload-state';
-import { getUploadSummary } from '../src/utils/upload-summary';
+import { countUploadResults, getUploadSummary, groupUploadBatches } from '../src/utils/upload-summary';
 
 describe('device media upload queue state', () => {
   it('restores interrupted work to queued without retargeting its account or destination', () => {
@@ -39,6 +39,18 @@ describe('device media upload queue state', () => {
       manual: [manual],
       automatic: [automatic],
     });
+  });
+
+  it('counts outcomes per batch even when uploads are interleaved', () => {
+    const batches = groupUploadBatches(
+      ['uploaded', 'failed', 'skipped', 'canceled', 'suspended'].map((status) => ({
+        status,
+        batchId: status === 'failed' ? 'b' : 'a',
+        progress: 0,
+      }))
+    );
+    expect(countUploadResults(batches.get('a')!)).toEqual({ uploaded: 1, skipped: 1, failed: 0, canceled: 1 });
+    expect(countUploadResults(batches.get('b')!)).toEqual({ uploaded: 0, skipped: 0, failed: 1, canceled: 0 });
   });
 
   describe('combined upload summary', () => {

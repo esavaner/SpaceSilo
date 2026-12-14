@@ -1,4 +1,6 @@
-import { canEditGroup, getGroupKey, type GroupListItem, useGroupList } from '@/hooks/useGroupList';
+import type { GroupListItem } from '@/hooks/useGroupList';
+import { useGroupDestination } from '@/hooks/useGroupDestination';
+import { GroupDestinationFields } from '../GroupDestinationFields';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
 import { toast } from '@repo/shared/native/toast';
@@ -12,7 +14,6 @@ import {
   Modal,
   ModalButtons,
   ModalTitle,
-  Select,
   Switch,
   Text,
   Textarea,
@@ -21,7 +22,6 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import styled from 'styled-components/native';
-import { useServerContext } from '@/providers/ServerProvider';
 
 const Field = styled.View`
   gap: ${theme.spacing[200]};
@@ -57,60 +57,15 @@ type NoteEditorModalProps = {
 export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const { servers, defaultServer } = useServerContext();
   const isEditing = Boolean(note);
-  const { groups: queriedGroups, isGroupsLoading } = useGroupList({
-    serverId: note?.serverId,
-    includeAllServers: !note,
-  });
-  const editorGroups = note ? groups : queriedGroups;
-  const availableGroups = [
-    ...(note
-      ? editorGroups.filter((group) => group.serverId === note.serverId && canEditGroup(group))
-      : editorGroups.filter(canEditGroup)),
-  ].sort((left, right) => {
-    const personalDifference = Number(Boolean(right.personal)) - Number(Boolean(left.personal));
-
-    if (personalDifference !== 0) {
-      return personalDifference;
-    }
-
-    return left.name.localeCompare(right.name);
-  });
-  const [requestedServerId, setRequestedServerId] = useState(
-    note?.serverId ?? defaultServer?.id ?? servers[0]?.id ?? ''
-  );
-  const selectedServerId = isEditing
-    ? (note?.serverId ?? '')
-    : servers.some((server) => server.id === requestedServerId)
-      ? requestedServerId
-      : (defaultServer?.id ?? servers[0]?.id ?? '');
-  const serverGroups = availableGroups.filter((group) => group.serverId === selectedServerId);
-  const preferredCreateGroup = serverGroups.find((group) => group.personal) ?? serverGroups[0] ?? null;
-  const initialGroupKey = note
-    ? getGroupKey({ id: note.groupId, serverId: note.serverId })
-    : preferredCreateGroup
-      ? getGroupKey(preferredCreateGroup)
-      : '';
+  const destination = useGroupDestination({ current: note, groups });
+  const { targetGroup: selectedGroup, isGroupsLoading } = destination;
   const [title, setTitle] = useState(note?.title ?? '');
   const [content, setContent] = useState(note?.content ?? '');
   const [pinned, setPinned] = useState(note?.pinned ?? false);
   const [color, setColor] = useState(note?.color ?? '');
-  const [requestedGroupKey, setRequestedGroupKey] = useState(initialGroupKey);
   const { createNote, updateNote, isPending } = useNoteActions();
   const { closeModal } = useModal();
-
-  const selectedGroup = serverGroups.find((group) => getGroupKey(group) === requestedGroupKey) ?? preferredCreateGroup;
-
-  const getGroupLabel = (group: GroupListItem) => {
-    const parts = [group.name];
-
-    if (group.personal) {
-      parts.push(t('personal'));
-    }
-
-    return parts.join(' · ');
-  };
 
   const handleSubmit = () => {
     const trimmedContent = content.trim();
@@ -125,28 +80,16 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
       return;
     }
 
-    if (note) {
-      updateNote({
-        id: note.id,
-        serverId: note.serverId,
-        groupId: selectedGroup.id,
-        title,
-        content: trimmedContent,
-        pinned,
-        color: color || null,
-        updatedAt: note.updatedAt,
-      });
-      return;
-    }
-
-    createNote({
+    const data = {
       serverId: selectedGroup.serverId,
       groupId: selectedGroup.id,
       title,
       content: trimmedContent,
       pinned,
       color: color || null,
-    });
+    };
+    if (note) updateNote({ ...data, id: note.id, updatedAt: note.updatedAt });
+    else createNote(data);
   };
 
   return (
@@ -168,16 +111,8 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
       </Field>
 
       <Field>
-        {!isEditing && servers.length > 1 ? (
-          <Select
-            label={t('server')}
-            closeLabel={t('close')}
-            options={servers.map((server) => ({ value: server.id, label: server.label }))}
-            value={selectedServerId}
-            onValueChange={setRequestedServerId}
-          />
-        ) : null}
-        {serverGroups.length === 0 ? (
+        <GroupDestinationFields destination={destination} groupPlaceholder={t('selectGroup')} />
+        {!selectedGroup && (
           <NoGroups>
             {!isEditing && isGroupsLoading ? (
               <Description>{t('common.status.loading')}</Description>
@@ -185,15 +120,6 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
               <EmptyState description={t('notes.editor.noAccessibleGroups')} />
             )}
           </NoGroups>
-        ) : (
-          <Select
-            label={t('common.labels.belongsTo')}
-            placeholder={t('selectGroup')}
-            closeLabel={t('close')}
-            options={serverGroups.map((group) => ({ value: getGroupKey(group), label: getGroupLabel(group) }))}
-            value={selectedGroup ? getGroupKey(selectedGroup) : ''}
-            onValueChange={setRequestedGroupKey}
-          />
         )}
       </Field>
 

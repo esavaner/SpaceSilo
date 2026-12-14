@@ -1,3 +1,4 @@
+import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
 import { GalleryBrowserHeader } from '@/components/gallery/GalleryBrowserHeader';
 import {
@@ -274,7 +275,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     clearSearch,
     query: albumSearchQuery,
     results: albumSearchResults,
-    searchAlbums,
+    setQuery: searchAlbums,
   } = useAlbumSearch({
     enabled: isFocused,
     serverScope: galleryServers,
@@ -388,17 +389,6 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   const appLanguage = resolveAppLanguage(i18n.language);
   const dateLocale = appLanguage === 'pl' ? pl : enUS;
   const formatPhotoCount = (count: number) => t('common.counts.photo', { count });
-  const formatAlbumCount = (count: number) => t('common.counts.album', { count });
-  const formatSelectionCount = (photoCount: number, albumCount: number) => {
-    const photoLabel = photoCount ? formatPhotoCount(photoCount) : '';
-    const albumLabel = albumCount ? formatAlbumCount(albumCount) : '';
-
-    if (photoLabel && albumLabel) {
-      return t('gallery.selectionCountMixed', { photoCount: photoLabel, albumCount: albumLabel });
-    }
-
-    return photoLabel || albumLabel;
-  };
   const formatServerCount = (count: number) => t('common.counts.server', { count });
   const groupByOptions: LabelledOption<GroupBy>[] = [
     { label: t('gallery.groupBy.day'), value: 'day' },
@@ -503,7 +493,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       run: (server, groupIds) => server.client.photo.removeAllTrashed({ groupIds }),
       success: (_count, { photoCount, albumCount }) =>
         t('gallery.toasts.allDeleteSuccess', {
-          itemCount: formatSelectionCount(photoCount, albumCount),
+          itemCount: formatSelectionCount(t, photoCount, albumCount),
         }),
       failure: (count) => t('gallery.toasts.allDeleteFailure', { serverCount: formatServerCount(count) }),
       empty: t('gallery.toasts.allDeleteEmpty'),
@@ -828,6 +818,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     selectedItems.length > 0 && selectedGroups.every((group) => Boolean(group && canAdminGroup(group)));
   const canTrashSelection = canEditSelection && (selectedAlbums.length === 0 || Boolean(selectedGroup));
   const selectionCount = formatSelectionCount(
+    t,
     selectedPhotos.length + selectedDevicePhotos.length,
     selectedAlbums.length
   );
@@ -896,14 +887,6 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
     setViewerKey(photo ? `${photo.serverId}:${photo.id}` : null);
   }, []);
 
-  const refreshGalleryQueries = () => {
-    void queryClient.invalidateQueries({ queryKey: ['gallery'] });
-    void queryClient.invalidateQueries({ queryKey: ['albums'] });
-    void queryClient.invalidateQueries({ queryKey: ['album-search'] });
-    // The server page stays mounted in the tab navigator, so it won't refetch on its own.
-    void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
-  };
-
   const {
     mutate: restoreAlbum,
     isPending: isRestoringAlbum,
@@ -913,7 +896,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       server.client.album.restore(album.id),
     onSuccess: (_, { album }) => {
       toast.success(t('gallery.toasts.restoreAlbumSuccess', { name: album.name }));
-      refreshGalleryQueries();
+      invalidateGalleryQueries(queryClient);
     },
     onError: (error) => {
       toast.error(tApiErr(t, error, 'gallery.toasts.restoreAlbumFailure'));
@@ -1079,7 +1062,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
               index === current.length - 1 ? { ...entry, name: updatedAlbum.name } : entry
             )
           );
-          refreshGalleryQueries();
+          invalidateGalleryQueries(queryClient);
         }}
         onMoved={(updatedAlbum, parentPath) => {
           setAlbumPath([
@@ -1098,7 +1081,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
             },
           ]);
           setSelectedPhotoIndex(null);
-          refreshGalleryQueries();
+          invalidateGalleryQueries(queryClient);
         }}
       />
     );
@@ -1265,7 +1248,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
           Object.fromEntries(Object.entries(current).filter(([key]) => !successfulKeys.has(key)))
         );
         setSelectedPhotoIndex(null);
-        refreshGalleryQueries();
+        invalidateGalleryQueries(queryClient);
       },
     });
   };
@@ -1320,7 +1303,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       onSuccess: () => {
         handleClearSelection();
         setSelectedPhotoIndex(null);
-        refreshGalleryQueries();
+        invalidateGalleryQueries(queryClient);
       },
     });
   };
@@ -1372,7 +1355,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
             if (selectedServer) {
               handleSelectionActionCompleted(selectedServer.id, result);
             } else {
-              refreshGalleryQueries();
+              invalidateGalleryQueries(queryClient);
             }
           }}
         />

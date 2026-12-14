@@ -10,12 +10,10 @@ export type FileSearchItem = FileSearchResponse & {
 export const useFileSearch = () => {
   const isFocused = useIsFocused();
   const { filteredServers } = useServerContext();
-  const { clearSearch, isSearching, query, results, setQuery } = useDebouncedServerSearch({
+  return useDebouncedServerSearch({
     resource: 'file-search',
     enabled: isFocused,
     servers: filteredServers,
     queryFn: (server, search) => server.client.files.search({ query: search }),
   });
-
-  return { clearSearch, isSearching, query, results, searchFiles: setQuery };
 };

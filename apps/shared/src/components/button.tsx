@@ -16,85 +16,49 @@ type StyleProps = {
   clicked: ReturnType<typeof css>;
 };
 
+const surface = (background: string, border = background) => css`
+  background-color: ${background};
+  border-color: ${border};
+`;
+
+const linkSurface = (background: string) => css`
+  ${surface(background, 'transparent')}
+  text-decoration: underline;
+`;
+
 const styles: Record<Variant, StyleProps> = {
   primary: {
     textColor: 'light',
-    default: css`
-      background-color: ${theme.colors.primary.default};
-      border-color: ${theme.colors.primary.default};
-    `,
+    default: surface(theme.colors.primary.default),
     hover: css`
-      background-color: ${theme.colors.primary.hover};
-      border-color: ${theme.colors.primary.hover};
+      ${surface(theme.colors.primary.hover)}
       box-shadow: 0 0 0 4px ${theme.colors.shadow.hover};
     `,
-    clicked: css`
-      background-color: ${theme.colors.primary.active};
-      border-color: ${theme.colors.primary.active};
-    `,
+    clicked: surface(theme.colors.primary.active),
   },
   secondary: {
     textColor: 'default',
-    default: css`
-      background-color: ${theme.colors.secondary.default};
-      border-color: ${theme.colors.secondary.base};
-    `,
-    hover: css`
-      background-color: ${theme.colors.secondary.hover};
-      border-color: ${theme.colors.secondary.hover};
-    `,
-    clicked: css`
-      background-color: ${theme.colors.secondary.active};
-      border-color: ${theme.colors.secondary.active};
-    `,
+    default: surface(theme.colors.secondary.default, theme.colors.secondary.base),
+    hover: surface(theme.colors.secondary.hover),
+    clicked: surface(theme.colors.secondary.active),
   },
   tertiary: {
     textColor: 'primary',
-    default: css`
-      background-color: ${theme.colors.tertiary.default};
-      border-color: transparent;
-    `,
-    hover: css`
-      background-color: ${theme.colors.tertiary.hover};
-      border-color: transparent;
-    `,
-    clicked: css`
-      background-color: ${theme.colors.tertiary.active};
-      border-color: transparent;
-    `,
+    default: surface(theme.colors.tertiary.default, 'transparent'),
+    hover: surface(theme.colors.tertiary.hover, 'transparent'),
+    clicked: surface(theme.colors.tertiary.active, 'transparent'),
   },
   destructive: {
     textColor: 'light',
-    default: css`
-      background-color: ${theme.colors.error.base};
-      border-color: ${theme.colors.error.base};
-    `,
-    hover: css`
-      background-color: ${theme.colors.error.hover};
-      border-color: ${theme.colors.error.hover};
-    `,
-    clicked: css`
-      background-color: ${theme.colors.error.active};
-      border-color: ${theme.colors.error.active};
-    `,
+    default: surface(theme.colors.error.base),
+    hover: surface(theme.colors.error.hover),
+    clicked: surface(theme.colors.error.active),
   },
   link: {
     textColor: 'default',
-    default: css`
-      background-color: transparent;
-      border-color: transparent;
-      text-decoration: underline;
-    `,
-    hover: css`
-      background-color: ${theme.colors.tertiary.hover};
-      border-color: transparent;
-      text-decoration: underline;
-    `,
-    clicked: css`
-      background-color: ${theme.colors.tertiary.active};
-      border-color: transparent;
-      text-decoration: underline;
-    `,
+    default: linkSurface('transparent'),
+    hover: linkSurface(theme.colors.tertiary.hover),
+    clicked: linkSurface(theme.colors.tertiary.active),
   },
 };
 
@@ -184,19 +148,11 @@ const StyledButton = styled.Pressable<StyledProps>`
           `}
 
   ${({ $disabled, $variant }) =>
-    $disabled
-      ? $variant === 'tertiary' || $variant === 'link'
-        ? css`
-            color: ${theme.colors.text.disabled};
-            background-color: transparent;
-            border-color: transparent;
-          `
-        : css`
-            color: ${theme.colors.text.disabled};
-            background-color: ${theme.colors.disabled};
-            border-color: ${theme.colors.disabled};
-          `
-      : ''}
+    $disabled &&
+    css`
+      color: ${theme.colors.text.disabled};
+      ${surface($variant === 'tertiary' || $variant === 'link' ? 'transparent' : theme.colors.disabled)}
+    `}
 
   ${({ $variant }) =>
     Platform.OS === 'web' &&

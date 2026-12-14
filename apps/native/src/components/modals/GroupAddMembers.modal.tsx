@@ -14,22 +14,16 @@ import {
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
-import { type AddGroupMemberRequest, type GroupResponse, type UserSearchResponse } from '@repo/shared/common';
+import { type AddGroupMemberRequest, type UserSearchResponse } from '@repo/shared/common';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useUserSearch } from '@/hooks/useUserSearch';
 
 type AccessLevel = NonNullable<AddGroupMemberRequest['access']>;
-type SearchUserResult = UserSearchResponse;
-type ExistingGroupMember = NonNullable<GroupResponse['members']>[number] & { user?: SearchUserResult };
-type GroupWithMembers = Omit<GroupResponse, 'members'> & {
-  members?: ExistingGroupMember[];
-  serverId?: GroupListItem['serverId'];
-};
-type SelectedUser = SearchUserResult & Required<Pick<AddGroupMemberRequest, 'userId'>> & { access: AccessLevel };
+type SelectedUser = UserSearchResponse & { access: AccessLevel };
 
 type Props = {
-  group: GroupWithMembers;
+  group: Pick<GroupListItem, 'id' | 'serverId' | 'ownerId' | 'members' | 'personal'>;
 };
 
 const MemberName = styled(Text.M)`
@@ -60,11 +54,11 @@ export const GroupAddMembersModal = ({ group }: Props) => {
     { label: t('groups.membersModal.levels.read'), value: 'read' },
   ] as const satisfies { label: string; value: AccessLevel }[];
 
-  const handleSelect = (user: SearchUserResult) => {
+  const handleSelect = (user: UserSearchResponse) => {
     setSelectedMembers((current) =>
       current.some((member) => member.id === user.id)
         ? current
-        : [...current, { ...user, userId: user.id, access: 'edit' }]
+        : [...current, { ...user, access: 'edit' }]
     );
   };
 
@@ -74,7 +68,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
     addMembers({
       id: group.id,
       serverId: group.serverId,
-      members: selectedMembers.map((member) => ({ userId: member.userId, access: member.access })),
+      members: selectedMembers.map((member) => ({ userId: member.id, access: member.access })),
     });
   };
 

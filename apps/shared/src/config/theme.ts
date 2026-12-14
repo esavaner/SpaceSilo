@@ -39,8 +39,35 @@ const fontSize = {
   '4xl': '2.625rem',
 } as const;
 
-// Resolve against the font-size token; native percentages use the inherited font size.
-const lineHeight = (size: (typeof fontSize)[keyof typeof fontSize], ratio: number) => `${parseFloat(size) * ratio}rem`;
+type FontSize = (typeof fontSize)[keyof typeof fontSize];
+
+// Native percentages use the inherited font size, so resolve the line height in rem.
+const lineHeight = (size: FontSize, ratio: number) => `${parseFloat(size) * ratio}rem`;
+
+const heading = (size: FontSize, ratio: number) => css`
+  font-family: ${family.title};
+  font-size: ${size};
+  font-weight: 600;
+  line-height: ${lineHeight(size, ratio)};
+`;
+
+const body = (size: FontSize, ratio: number, spacing?: string, weight?: number) => css`
+  font-family: ${family.body};
+  font-size: ${size};
+  ${
+    weight &&
+    css`
+      font-weight: ${weight};
+    `
+  }
+  line-height: ${lineHeight(size, ratio)};
+  ${
+    spacing &&
+    css`
+      letter-spacing: ${spacing};
+    `
+  }
+`;
 
 export const theme = {
   family,
@@ -74,93 +101,20 @@ export const theme = {
     100: '4px',
   },
   text: {
-    // base font sizes
-    displayXL: css`
-      font-family: ${family.title};
-      font-size: ${fontSize['4xl']};
-      font-weight: 600;
-      line-height: ${lineHeight(fontSize['4xl'], 1.15)};
-    `,
-    displayL: css`
-      font-family: ${family.title};
-      font-size: ${fontSize['3xl']};
-      font-weight: 600;
-      line-height: ${lineHeight(fontSize['3xl'], 1.15)};
-    `,
-    H1: css`
-      font-family: ${family.title};
-      font-size: ${fontSize['2xl']};
-      font-weight: 600;
-      line-height: ${lineHeight(fontSize['2xl'], 1.2)};
-    `,
-    H2: css`
-      font-family: ${family.title};
-      font-size: ${fontSize.xl};
-      font-weight: 600;
-      line-height: ${lineHeight(fontSize.xl, 1.25)};
-    `,
-    H3: css`
-      font-family: ${family.title};
-      font-size: ${fontSize.lg};
-      font-weight: 600;
-      line-height: ${lineHeight(fontSize.lg, 1.35)};
-    `,
-    L: css`
-      font-family: ${family.body};
-      font-size: ${fontSize.lg};
-      line-height: ${lineHeight(fontSize.lg, 1.6)};
-    `,
-    M: css`
-      font-family: ${family.body};
-      font-size: ${fontSize.base};
-      line-height: ${lineHeight(fontSize.base, 1.6)};
-    `,
-    S: css`
-      font-family: ${family.body};
-      font-size: ${fontSize.sm};
-      line-height: ${lineHeight(fontSize.sm, 1.45)};
-    `,
-
-    // expanded font sizes
-    button: css`
-      font-family: ${family.body};
-      font-size: ${fontSize.base};
-      font-weight: 700;
-      line-height: ${lineHeight(fontSize.base, 1.5)};
-      letter-spacing: 0.3px;
-    `,
-    label: css`
-      font-family: ${family.body};
-      font-size: ${fontSize.sm};
-      font-weight: 700;
-      line-height: ${lineHeight(fontSize.sm, 1.2)};
-      letter-spacing: 0.3px;
-    `,
-    caption: css`
-      font-family: ${family.body};
-      font-size: ${fontSize.xs};
-      line-height: ${lineHeight(fontSize.xs, 1.4)};
-      letter-spacing: 0.25px;
-    `,
-    formLabel: css`
-      font-family: ${family.body};
-      font-size: ${fontSize.xs};
-      font-weight: 700;
-      line-height: ${lineHeight(fontSize.xs, 1.4)};
-      letter-spacing: 0.25px;
-    `,
-    formPlaceholder: css`
-      font-family: ${family.body};
-      font-size: ${fontSize.base};
-      line-height: ${lineHeight(fontSize.base, 1.5)};
-      letter-spacing: 0.3px;
-    `,
-    formMessage: css`
-      font-family: ${family.body};
-      font-size: ${fontSize.sm};
-      line-height: ${lineHeight(fontSize.sm, 1.4)};
-      letter-spacing: 0.25px;
-    `,
+    displayXL: heading(fontSize['4xl'], 1.15),
+    displayL: heading(fontSize['3xl'], 1.15),
+    H1: heading(fontSize['2xl'], 1.2),
+    H2: heading(fontSize.xl, 1.25),
+    H3: heading(fontSize.lg, 1.35),
+    L: body(fontSize.lg, 1.6),
+    M: body(fontSize.base, 1.6),
+    S: body(fontSize.sm, 1.45),
+    button: body(fontSize.base, 1.5, '0.3px', 700),
+    label: body(fontSize.sm, 1.2, '0.3px', 700),
+    caption: body(fontSize.xs, 1.4, '0.25px'),
+    formLabel: body(fontSize.xs, 1.4, '0.25px', 700),
+    formPlaceholder: body(fontSize.base, 1.5, '0.3px'),
+    formMessage: body(fontSize.sm, 1.4, '0.25px'),
   },
   zIndex: {
     fullPageLoader: 10000,

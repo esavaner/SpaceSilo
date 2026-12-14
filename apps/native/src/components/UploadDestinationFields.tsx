@@ -1,9 +1,9 @@
-import { EmptyState, Select, Text, theme } from '@repo/shared/native';
+import { EmptyState, Text, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { ServerErrors } from '@/components/ServerErrors';
-import { getGroupKey } from '@/hooks/useGroupList';
+import { GroupDestinationFields } from './GroupDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
 
 const Description = styled(Text.S)`
@@ -39,29 +39,11 @@ export const UploadDestinationFields = ({
   return (
     <>
       <ServerErrors errors={destination.groupErrors} />
-      {destination.availableServers.length > 1 ? (
-        <Select
-          label={t('server')}
-          closeLabel={t('close')}
-          options={destination.availableServers.map((server) => ({ value: server.id, label: server.label }))}
-          value={destination.selectedServerId}
-          onValueChange={destination.selectServer}
-        />
-      ) : null}
-
-      {showGroupSelect && destination.serverGroups.length > 0 ? (
-        <Select
-          label={t('common.labels.belongsTo')}
-          placeholder={groupPlaceholder}
-          closeLabel={t('close')}
-          options={destination.serverGroups.map((group) => ({
-            value: getGroupKey(group),
-            label: group.personal ? `${group.name} · ${t('personal')}` : group.name,
-          }))}
-          value={destination.targetGroup ? getGroupKey(destination.targetGroup) : ''}
-          onValueChange={destination.selectGroup}
-        />
-      ) : null}
+      <GroupDestinationFields
+        destination={destination}
+        groupPlaceholder={groupPlaceholder}
+        showGroupSelect={showGroupSelect}
+      />
 
       {destination.targetGroup && includeAlbums ? (
         <GalleryAlbumTreePicker

@@ -728,3 +728,22 @@ it('ties automatic native chunks to the current process and preserves manual bac
   }
   expect(release).toHaveBeenCalledTimes(2);
 });
+
+it('sends only the multipart fields for the chosen file or gallery destination on web', async () => {
+  stubServer();
+  const client = new CoreApiClient({ ...input, saveRefreshToken: vi.fn() });
+  await client.waitForLogin();
+  const file = new File(['image'], 'photo.jpg');
+  const fields = vi.spyOn(client, 'postFormDataWithProgress').mockImplementation(async (path, body) => {
+    const data = body();
+    expect(data.get('file').name).toBe(file.name);
+    data.delete('file');
+    return { path, fields: Object.fromEntries(data) };
+  });
+  const dto = { name: file.name, groupId: 'group', newPath: 'images', conflict: 'rename' };
+  await expect(client.files.createFile(dto, file, file.name)).resolves.toEqual({ path: '/files', fields: dto });
+  await expect(client.photo.uploadFile('group', file, file.name)).resolves.toEqual({
+    path: '/gallery/photo', fields: { groupId: 'group' },
+  });
+  fields.mockRestore();
+});

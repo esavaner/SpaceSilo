@@ -21,6 +21,9 @@ const getGroupAccess = (group: GroupResponse, account: UserResponse | undefined)
 
 export const canEditGroup = (group: Pick<GroupListItem, 'access'>) => group.access !== GroupAccessLevel.read;
 
+export const compareGroups = (left: GroupListItem, right: GroupListItem) =>
+  Number(Boolean(right.personal)) - Number(Boolean(left.personal)) || left.name.localeCompare(right.name);
+
 export const canAdminGroup = (group: Pick<GroupListItem, 'access'>) =>
   group.access === GroupAccessLevel.admin || group.access === 'owner';
 
@@ -65,7 +68,6 @@ export const useGroupList = ({
   });
 
   const excludedGroupKeySet = new Set(excludedGroupKeys);
-  const includedGroups = groupList.filter((group) => !excludedGroupKeySet.has(getGroupKey(group)));
   const groupsPersonal = groupList.filter((group) => group.personal);
   const groupsShared = groupList.filter((group) => !group.personal);
   const isGroupIncluded = (group: Pick<GroupListItem, 'id' | 'serverId'>) =>
@@ -84,8 +86,6 @@ export const useGroupList = ({
     });
   }, [availableGroupKeys, canPruneExcluded]);
 
-  const handleIncludeAllGroups = () => setExcludedGroupKeys([]);
-
   const handleToggleIncludedGroup = (group: Pick<GroupListItem, 'id' | 'serverId'>) => {
     const groupKey = getGroupKey(group);
 
@@ -99,11 +99,10 @@ export const useGroupList = ({
     groupErrors,
     groupsPersonal,
     groupsShared,
-    includedGroups,
+    includedGroups: groupList.filter(isGroupIncluded),
     isGroupsLoading,
     isGroupsFetching,
     isGroupIncluded,
-    handleIncludeAllGroups,
     handleToggleIncludedGroup,
   };
 };

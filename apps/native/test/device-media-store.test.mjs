@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { act, createElement } from 'react';
-import { createRoot } from 'react-dom/client';
+import { createTestRoot } from './react-root.mjs';
 import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
 import { startDeviceMediaBaseline } from '../src/lib/device-media-baseline';
 import { openSyncProgress } from '../src/lib/device-media-sync-progress';
@@ -377,20 +377,10 @@ async function mountDeviceGallery(page) {
   for (const name of ['lib/device-media-gallery', 'utils/device-media-status', 'utils/device-media-status-cache']) {
     vi.doMock('@/' + name, () => vi.importActual('../src/' + name + '.ts'));
   }
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('window', { HTMLIFrameElement: class {} });
-  const root = createRoot({
-    nodeType: 1,
-    tagName: 'DIV',
-    addEventListener() {},
-    ownerDocument: { addEventListener() {} },
-  });
-  onTestFinished(async () => {
-    await act(async () => root.unmount());
+  const root = createTestRoot(() => {
     AppState.currentState = 'background';
     if (previous) require.cache[network] = previous;
     else delete require.cache[network];
-    vi.unstubAllGlobals();
     vi.resetModules();
   });
   const { useDeviceMediaGallery, useGalleryPairReservations } = await import('../src/hooks/useDeviceMediaGallery');
@@ -2617,6 +2607,8 @@ async function interruptedRun() {
     'lib/device-media-library',
     'lib/device-media-refresh',
     'lib/device-media-store',
+    'hooks/useUploadCollision',
+    'utils/upload-summary',
     'utils/device-media-upload-state',
     'utils/device-media-status',
     'lib/device-media-sync-progress',
@@ -2934,19 +2926,8 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false, enable
   });
   gallery.uploadDeviceMediaChunk.mockResolvedValue({ bytesReceived: 3 });
   const server = { id: target.serverId, client: { status: 'initializing', gallery, reconnect } };
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('window', { HTMLIFrameElement: class {} });
-  // Mount only providers and a context reader. No host views are rendered.
-  const root = createRoot({
-    nodeType: 1,
-    tagName: 'DIV',
-    addEventListener() {},
-    ownerDocument: { addEventListener() {} },
-  });
-  onTestFinished(async () => {
-    await act(async () => root.unmount());
+  const root = createTestRoot(() => {
     AppState.currentState = 'background';
-    vi.unstubAllGlobals();
   });
   const view = {};
   const Route = fresh && (await syncRoute(sync, view));

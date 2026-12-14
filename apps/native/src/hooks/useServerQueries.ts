@@ -17,26 +17,8 @@ type UseServerQueriesOptions<T> = {
   params?: (server: ServerConnectionWithClient) => readonly unknown[];
   pageCount?: (server: ServerConnectionWithClient) => number;
   queryFn: (server: ServerConnectionWithClient, page: number) => Promise<T[]>;
-  enabled?: boolean | ((server: ServerConnectionWithClient) => boolean);
+  enabled?: boolean;
 };
-
-export const toServerQueryErrors = (
-  servers: ServerConnectionWithClient[],
-  results: { isError: boolean; error: Error | null; refetch: () => unknown }[]
-): ServerQueryError[] =>
-  results.flatMap((result, index) => {
-    const server = servers[index];
-    return result.isError && server
-      ? [
-          {
-            serverId: server.id,
-            label: server.label,
-            error: result.error ?? new Error('Request failed'),
-            refetch: () => void result.refetch(),
-          },
-        ]
-      : [];
-  });
 
 /**
  * Runs one query per server (or per requested page) so a slow or failing server
@@ -56,23 +38,30 @@ export const useServerQueries = <T extends object>({
       Array.from({ length: counts[index] }, (_, page) => ({
         queryKey: [resource, server.id, ...(params?.(server) ?? []), ...(pageCount ? [page] : [])],
         queryFn: async () => (await queryFn(server, page)).map((item) => ({ ...item, serverId: server.id })),
-        enabled: typeof enabled === 'function' ? enabled(server) : enabled,
+        enabled,
       }))
     ),
   });
 
+  const errors: ServerQueryError[] = [];
   let offset = 0;
   const sources = servers.map((server, index) => {
     const pages = results.slice(offset, offset + counts[index]);
     offset += counts[index];
     const failed = pages.filter((page) => page.isError);
+    if (failed.length) {
+      errors.push({
+        serverId: server.id,
+        label: server.label,
+        error: failed[0].error ?? new Error('Request failed'),
+        refetch: () => failed.forEach((page) => void page.refetch()),
+      });
+    }
     return {
       serverId: server.id,
       pages: pages.map((page) => page.data),
       isLoadingMore: pages.some((page, index) => index > 0 && page.isLoading),
       isError: failed.length > 0,
-      error: failed[0]?.error ?? null,
-      refetch: () => failed.forEach((page) => void page.refetch()),
     };
   });
 
@@ -81,8 +70,7 @@ export const useServerQueries = <T extends object>({
     data: results.flatMap((result) => result.data ?? []),
     isLoading: results.some((result) => result.isLoading),
     isFetching: results.some((result) => result.isFetching),
-    errors: toServerQueryErrors(servers, sources),
-    refetch: () => results.forEach((result) => void result.refetch()),
+    errors,
   };
 };
 
@@ -91,13 +79,11 @@ export const useDebouncedServerSearch = <T extends object>({
   servers,
   queryFn,
   enabled = true,
-  delayMs = 1000,
 }: {
   resource: string;
   servers: ServerConnectionWithClient[];
   queryFn: (server: ServerConnectionWithClient, query: string) => Promise<T[]>;
   enabled?: boolean;
-  delayMs?: number;
 }) => {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
@@ -108,11 +94,11 @@ export const useDebouncedServerSearch = <T extends object>({
       setQuery('');
       return;
     }
-    const timeout = setTimeout(() => setQuery(normalizedInput), delayMs);
+    const timeout = setTimeout(() => setQuery(normalizedInput), 1000);
     return () => clearTimeout(timeout);
-  }, [normalizedInput, delayMs]);
+  }, [normalizedInput]);
 
-  const { data, isLoading } = useServerQueries({
+  const { data } = useServerQueries({
     resource,
     servers,
     params: () => [query],
@@ -122,7 +108,6 @@ export const useDebouncedServerSearch = <T extends object>({
 
   return {
     clearSearch: () => setInput(''),
-    isSearching: Boolean(normalizedInput) && (normalizedInput !== query || isLoading),
     query: input,
     results: normalizedInput === query ? data : [],
     setQuery: setInput,

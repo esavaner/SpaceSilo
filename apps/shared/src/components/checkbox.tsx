@@ -1,10 +1,9 @@
-import { forwardRef, useId, useState, type ReactNode } from 'react';
-import { View, type PressableProps, type ViewProps } from 'react-native';
+import { forwardRef } from 'react';
+import { type View } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
-import { getFieldA11y, InputInfo } from './input';
-import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
+import { type ToggleProps, useToggleField } from './use-toggle-field';
 
 type CheckboxVisualProps = {
   $isActive: boolean;
@@ -64,113 +63,29 @@ const LabelText = styled.Text`
   flex: 1;
 `;
 
-type Props = Omit<PressableProps, 'children' | 'disabled' | 'onPress' | 'style'> & {
-  children?: ReactNode;
-  defaultChecked?: boolean;
-  disabled?: boolean;
-  error?: string;
-  id?: string;
-  info?: string;
-  label?: string;
-  hideLabel?: boolean;
-  name?: string;
-  onPress?: PressableProps['onPress'];
-  onValueChange?: (checked: boolean) => void;
-  required?: boolean;
-  checked?: boolean;
-  style?: ViewProps['style'];
-};
+type Props = ToggleProps & { name?: string };
 
-export const Checkbox = forwardRef<View, Props>(
-  (
-    {
-      id,
-      nativeID,
-      name,
-      children,
-      label,
-      hideLabel,
-      checked,
-      defaultChecked,
-      info,
-      error,
-      disabled,
-      style,
-      onPress,
-      onValueChange,
-      required,
-      onFocus,
-      onBlur,
-      onPressIn,
-      onPressOut,
-      ...rest
-    },
-    ref
-  ) => {
-    const generatedId = useId();
-    const colors = useThemeColors();
-    const inputId = id || nativeID || name || `checkbox-${generatedId.replace(/:/g, '')}`;
-    const labelId = `${inputId}-label`;
-    const [internalChecked, setInternalChecked] = useState(() => !!defaultChecked);
-    const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
-    const isControlled = checked !== undefined;
-    const isChecked = isControlled ? checked : internalChecked;
-    const { hasInfo, hasError, infoId, errorId, describedBy, accessibilityHint } = getFieldA11y(inputId, {
-      info,
-      error,
-      disabled,
-    });
-
-    return (
-      <Wrapper style={style}>
-        <Label
-          {...rest}
-          ref={ref}
-          nativeID={inputId}
-          $disabled={disabled}
-          disabled={disabled}
-          {...pressableFocus(!disabled, rest)}
-          accessibilityRole="checkbox"
-          accessibilityLabel={rest.accessibilityLabel ?? label}
-          accessibilityHint={rest.accessibilityHint ?? accessibilityHint}
-          aria-labelledby={
-            rest['aria-labelledby'] ??
-            (hideLabel || rest.accessibilityLabel || rest['aria-label'] ? undefined : labelId)
-          }
-          aria-checked={isChecked}
-          aria-describedby={describedBy}
-          aria-invalid={!!error || undefined}
-          aria-required={required || undefined}
-          {...interactionHandlers}
-          {...webSpaceActivation}
-          onPress={(event) => {
-            if (!isControlled) {
-              setInternalChecked(!isChecked);
-            }
-            onValueChange?.(!isChecked);
-            onPress?.(event);
-          }}
-        >
-          <CheckboxVisual $checked={isChecked} $disabled={disabled} $error={!!error} $isActive={isActive}>
-            {isChecked && (
-              <Icon.Check size={16} color={disabled ? colors.text.disabled : colors.text.light} aria-hidden />
-            )}
-          </CheckboxVisual>
-          {!hideLabel && <LabelText nativeID={labelId}>{children || label}</LabelText>}
-        </Label>
-        {hasInfo && (
-          <InputInfo id={infoId} style={{ paddingLeft: 0 }}>
-            {info}
-          </InputInfo>
-        )}
-        {hasError && (
-          <InputInfo id={errorId} error style={{ paddingLeft: 0 }}>
-            {error}
-          </InputInfo>
-        )}
-      </Wrapper>
-    );
-  }
-);
+export const Checkbox = forwardRef<View, Props>(({ name, ...props }, ref) => {
+  const colors = useThemeColors();
+  const { disabled, error, hideLabel } = props;
+  const { controlProps, isActive, isChecked, labelId, style, label, messages } = useToggleField(
+    'checkbox',
+    props,
+    name
+  );
+  return (
+    <Wrapper style={style}>
+      <Label {...controlProps} ref={ref} $disabled={disabled}>
+        <CheckboxVisual $checked={isChecked} $disabled={disabled} $error={!!error} $isActive={isActive}>
+          {isChecked && (
+            <Icon.Check size={16} color={disabled ? colors.text.disabled : colors.text.light} aria-hidden />
+          )}
+        </CheckboxVisual>
+        {!hideLabel && <LabelText nativeID={labelId}>{label}</LabelText>}
+      </Label>
+      {messages}
+    </Wrapper>
+  );
+});
 
 Checkbox.displayName = 'Checkbox';
