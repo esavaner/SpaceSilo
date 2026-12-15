@@ -4,17 +4,21 @@ import { View } from 'react-native';
 import { Button, DropdownMenu, DropdownOption, Icon, Text } from '@repo/shared/native';
 
 export const ItemActionsDropdown = ({
+  disabled,
   items,
+  label: customLabel,
   onOpenChange,
   style,
 }: {
+  disabled?: boolean;
   items: { label: string; icon: ReactNode; color?: string; onPress: () => void }[];
-  onOpenChange: (open: boolean) => void;
+  label?: string;
+  onOpenChange?: (open: boolean) => void;
   style?: React.ComponentProps<typeof DropdownMenu>['style'];
 }) => {
   const { t } = useTranslation();
   const pendingAction = useRef<(() => void) | null>(null);
-  const label = t('actions');
+  const label = customLabel ?? t('actions');
 
   return (
     <DropdownMenu
@@ -22,7 +26,7 @@ export const ItemActionsDropdown = ({
       label={label}
       closeLabel={t('close')}
       onClose={() => {
-        onOpenChange(false);
+        onOpenChange?.(false);
         const action = pendingAction.current;
         pendingAction.current = null;
         action?.();
@@ -32,13 +36,14 @@ export const ItemActionsDropdown = ({
           isIcon
           variant="tertiary"
           size="small"
+          disabled={disabled}
           accessibilityLabel={label}
           aria-haspopup="menu"
           aria-expanded={isOpen}
           aria-controls={isOpen ? menuId : undefined}
           onPress={(event) => {
             event.stopPropagation();
-            if (!isOpen) onOpenChange(true);
+            if (!isOpen) onOpenChange?.(true);
             toggle();
           }}
         >

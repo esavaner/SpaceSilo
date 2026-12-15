@@ -1,15 +1,18 @@
-import { ActionRow, CompactStack, Section } from './layout';
+import { ItemActionsDropdown } from './dropdowns/ItemActions.dropdown';
+import { CompactStack, Row, Section, WrappingRow } from './layout';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 import { FormInput } from '@/components/FormInput';
 import { tApiErr } from '@/i18n/translate';
 import { useValidators } from '@/hooks/useValidators';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { getListState } from '@/utils/list-state';
 import { yupResolver } from '@hookform/resolvers/yup';
 import {
   Avatar,
+  Badge,
   Button,
   EmptyState,
+  Icon,
+  ListRow,
   LoadingState,
   Modal,
   ModalButtons,
@@ -27,7 +30,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
 import * as yup from 'yup';
 
 type ManagedRole = 'admin' | 'user';
@@ -37,39 +39,6 @@ type CreateUserForm = {
   password: string;
   role: ManagedRole;
 };
-
-const UserCard = styled.View`
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[300]};
-  background-color: ${theme.colors.surface.medium};
-`;
-
-const UserHeader = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[300]};
-`;
-
-const UserDetails = styled.View`
-  flex: 1;
-  min-width: 0;
-  gap: ${theme.spacing[100]};
-`;
-
-const UserControls = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: ${theme.spacing[200]};
-`;
-
-const RoleControl = styled.View`
-  min-width: 150px;
-  flex: 1;
-  max-width: 220px;
-`;
 
 const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithClient; onCreated: () => void }) => {
   const { t } = useTranslation();
@@ -230,12 +199,12 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
   const colors = useThemeColors();
   const queryClient = useQueryClient();
   const { openModal } = useModal();
-  const accountRole = server.client.account?.role;
-  const canManage = server.client.status === 'logged_in' && (accountRole === 'owner' || accountRole === 'admin');
+  const account = server.client.account;
+  const canManage = server.client.status === 'logged_in' && (account?.role === 'owner' || account?.role === 'admin');
   const usersQueryKey = ['users', server.id];
   const {
     data: users = [],
-    isFetching,
+    isPending,
     isError,
   } = useQuery({
     queryKey: usersQueryKey,
@@ -259,104 +228,108 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
     return <Text.S color={theme.colors.text.secondary}>{t('users.denied')}</Text.S>;
   }
 
-  const isOwner = accountRole === 'owner';
-  const listState = getListState(users.length, isFetching);
-  const roleOptions = [
-    { label: t('user'), value: 'user' },
-    { label: t('admin'), value: 'admin' },
-  ];
+  const isOwner = account.role === 'owner';
+  const visibleUsers = isOwner
+    ? [users.find((user) => user.id === account.id) ?? account, ...users.filter((user) => user.id !== account.id)]
+    : users;
+  const showEmpty = !isPending && !isError && !visibleUsers.some((user) => user.role !== 'owner');
+  const addUser = (
+    <Button onPress={() => openModal(<CreateUserModal server={server} onCreated={refreshUsers} />)}>
+      <Icon.Plus size={18} aria-hidden />
+      {t('users.add')}
+    </Button>
+  );
+
+  const renderActions = (user: UserResponse) => {
+    const isSelf = user.id === account.id;
+    if (isSelf || user.role === 'owner' || (!isOwner && user.role !== 'user')) return null;
+
+    const isDisabled = !!user.disabledAt;
+    const actions = [
+      {
+        label: t(isDisabled ? 'enable' : 'disable'),
+        icon: isDisabled ? <Icon.CircleCheck size={18} aria-hidden /> : <Icon.Pause size={18} aria-hidden />,
+        onPress: () =>
+          updateUser({
+            id: user.id,
+            dto: { disabled: !isDisabled },
+            successKey: isDisabled ? 'users.enabled' : 'users.disabled',
+          }),
+      },
+      {
+        label: t('users.delete'),
+        icon: <Icon.Trash size={18} color={colors.error.default} aria-hidden />,
+        color: colors.error.default,
+        onPress: () => openModal(<DeleteUserModal server={server} user={user} onDeleted={refreshUsers} />),
+      },
+    ];
+    if (isOwner) {
+      actions.unshift({
+        label: t(user.role === 'admin' ? 'users.makeUser' : 'users.makeAdmin'),
+        icon: <Icon.User size={18} aria-hidden />,
+        onPress: () =>
+          updateUser({
+            id: user.id,
+            dto: { role: user.role === 'admin' ? 'user' : 'admin' },
+            successKey: 'users.updated',
+          }),
+      });
+    }
+
+    return (
+      <ItemActionsDropdown
+        label={t('users.actions', { name: user.name || user.email })}
+        disabled={isUpdating}
+        items={actions}
+      />
+    );
+  };
 
   return (
-    <>
-      <Text.S color={theme.colors.text.secondary}>{t('users.help')}</Text.S>
-      <ActionRow>
-        <Button onPress={() => openModal(<CreateUserModal server={server} onCreated={refreshUsers} />)}>
-          {t('users.add')}
-        </Button>
-      </ActionRow>
-
-      {isError && <Text.S color={theme.colors.text.secondary}>{t('users.loadFailed')}</Text.S>}
-      {listState === 'loading' ? (
-        <LoadingState label={t('loading')} />
-      ) : !isError && listState === 'empty' ? (
-        <EmptyState description={t('users.empty')} />
-      ) : (
-        <Section>
-          {users.map((user) => {
-            const isSelf = user.id === server.client.account?.id;
-            const canManageUser = !isSelf && user.role !== 'owner' && (isOwner || user.role === 'user');
-            const isDisabled = !!user.disabledAt;
-            const displayName = user.name || user.email;
-            const roleLabel = t(user.role);
-            const stateLabel = t(isDisabled ? 'disabled' : 'users.active');
-
-            return (
-              <UserCard key={user.id}>
-                <UserHeader>
-                  <Avatar alt={displayName} color={user.color ?? colors.primary.default} size="md" />
-                  <UserDetails>
-                    <Text.M weight={600}>{displayName}</Text.M>
-                    <Text.S color={theme.colors.text.secondary}>
-                      {t('users.summary', {
-                        email: user.email,
-                        role: roleLabel,
-                        state: stateLabel,
-                      })}
-                    </Text.S>
-                  </UserDetails>
-                </UserHeader>
-                {canManageUser && (
-                  <UserControls>
-                    {isOwner && (
-                      <RoleControl>
-                        <Select
-                          label={t('role')}
-                          hideLabel
-                          value={user.role}
-                          options={roleOptions}
-                          onValueChange={(value) =>
-                            updateUser({
-                              id: user.id,
-                              dto: { role: value as ManagedRole },
-                              successKey: 'users.updated',
-                            })
-                          }
-                          disabled={isUpdating}
-                          closeLabel={t('close')}
-                        />
-                      </RoleControl>
-                    )}
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      disabled={isUpdating}
-                      onPress={() =>
-                        updateUser({
-                          id: user.id,
-                          dto: { disabled: !isDisabled },
-                          successKey: isDisabled ? 'users.enabled' : 'users.disabled',
-                        })
-                      }
-                    >
-                      {t(isDisabled ? 'enable' : 'disable')}
-                    </Button>
-                    <Button
-                      variant="destructive"
-                      size="small"
-                      disabled={isUpdating}
-                      onPress={() =>
-                        openModal(<DeleteUserModal server={server} user={user} onDeleted={refreshUsers} />)
-                      }
-                    >
-                      {t('remove')}
-                    </Button>
-                  </UserControls>
-                )}
-              </UserCard>
-            );
-          })}
-        </Section>
+    <Section>
+      <WrappingRow style={{ justifyContent: 'space-between' }}>
+        <Row>
+          <Text.H3>{t('users.accounts')}</Text.H3>
+          {!isPending && !isError && <Badge>{visibleUsers.length}</Badge>}
+        </Row>
+        {!isPending && !showEmpty && addUser}
+      </WrappingRow>
+      {isError && (
+        <WrappingRow>
+          <Text.S color={theme.colors.error.default}>{t('users.loadFailed')}</Text.S>
+          <Button size="small" variant="secondary" onPress={refreshUsers}>
+            {t('retry')}
+          </Button>
+        </WrappingRow>
       )}
-    </>
+      {visibleUsers.map((user) => {
+        const isDisabled = !!user.disabledAt;
+        const displayName = user.name || user.email;
+
+        return (
+          <ListRow
+            key={user.id}
+            leading={<Avatar alt={displayName} color={user.color ?? colors.primary.default} size="md" />}
+            title={
+              <WrappingRow>
+                <Text.M weight={600} style={{ maxWidth: '100%' }}>
+                  {displayName}
+                </Text.M>
+                <Badge size="sm" variant={user.role === 'user' ? 'neutral' : 'info'}>
+                  {t(user.role)}
+                </Badge>
+                <Badge size="sm" variant={isDisabled ? 'warning' : 'success'}>
+                  {t(isDisabled ? 'disabled' : 'users.active')}
+                </Badge>
+              </WrappingRow>
+            }
+            description={displayName !== user.email ? user.email : undefined}
+            trailing={renderActions(user)}
+          />
+        );
+      })}
+      {isPending && <LoadingState label={t('loading')} />}
+      {showEmpty && <EmptyState title={t('users.empty')} description={t('users.emptyHelp')} action={addUser} />}
+    </Section>
   );
 }
