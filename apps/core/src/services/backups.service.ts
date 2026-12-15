@@ -1,7 +1,9 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import {
   BackupDirection,
+  readApiMessage,
   sanitizeServerKey,
+  type ApiMessageKey,
   type BackupResponse,
   type BackupStatsResponse,
   type CreateBackupRequest,
@@ -271,13 +273,13 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
         select: BACKUP_SELECT,
       });
     } catch (error) {
-      const message = this.toErrorMessage(error);
-      await this.failBackupRun(backup, startedAt, message);
+      const message = error instanceof HttpException ? readApiMessage(error.getResponse())?.message : undefined;
+      await this.failBackupRun(backup, startedAt, message ?? 'api.backupsRsyncFailed');
       throw error;
     }
   }
 
-  private async failBackupRun(backup: BackupRecord, startedAt: Date, message: string) {
+  private async failBackupRun(backup: BackupRecord, startedAt: Date, message: ApiMessageKey) {
     const finishedAt = new Date();
 
     await this.prisma.backup.update({
@@ -684,21 +686,11 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private toBackupResponse({ pairSecret: _pairSecret, lastStats, ...backup }: BackupRecord): BackupResponse {
-    return { ...backup, stats: this.parseStats(lastStats) };
+    const lastError = backup.lastError ? readApiMessage(backup.lastError)?.message ?? 'api.backupsRsyncFailed' : null;
+    return { ...backup, lastError, stats: this.parseStats(lastStats) };
   }
 
   private toRsyncDir(dirPath: string) {
     return dirPath.replace(/\\/g, '/').replace(/\/?$/, '/');
-  }
-
-  private toErrorMessage(error: unknown) {
-    if (error instanceof HttpException) {
-      const response = error.getResponse();
-      if (typeof response === 'object' && response !== null && 'message' in response) {
-        if (typeof response.message === 'string') return response.message;
-      }
-    }
-
-    return error instanceof Error ? error.message : 'api.backupsRsyncFailed';
   }
 }

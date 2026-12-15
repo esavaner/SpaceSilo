@@ -67,6 +67,7 @@ export const useGalleryFeed = ({
     queryKey: ['gallery', server.id, server.client.account?.id, request, page] as const,
     queryFn: () =>
       server.client.gallery.findAll({ ...request, skip: page * GALLERY_PAGE_SIZE, take: GALLERY_PAGE_SIZE }),
+    networkMode: 'always' as const,
     enabled,
   }));
   const results = useQueries({ queries });

@@ -158,7 +158,7 @@ export default function NotesPage() {
               <Text.S>{t('notes.new')}</Text.S>
             </Button>
           </BaseLayoutHeaderActions>
-          <ServerErrors errors={serverErrors} />
+          <ServerErrors disconnected="visible" errors={serverErrors} />
         </>
       )}
     >

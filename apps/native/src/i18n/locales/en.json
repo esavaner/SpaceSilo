@@ -188,7 +188,7 @@
       "removed": "Moved to Trash",
       "required": "Choose a file to upload",
       "skipped": "The file was skipped because that name already exists",
-      "tooLarge": "The file exceeds the server upload size limit"
+      "tooLarge": "The file exceeds the server upload limit of {{limit}}."
     },
     "group": {
       "denied": "You are not allowed to access this group",
@@ -275,6 +275,8 @@
     "name": "Your name (optional)",
     "retryHelp": "Your saved session could not be restored. Check the server connection and retry.",
     "setup": "Set up SpaceSilo",
+    "setupComplete": "Owner account created",
+    "signedIn": "Signed in",
     "title": "Sign in to SpaceSilo"
   },
   "availability": {
@@ -384,6 +386,7 @@
     "nas": "Core NAS",
     "nasHelp": "Connect to your self-hosted Core NAS server",
     "notFound": "Server connection not found.",
+    "offline": "{{server}} is offline",
     "offlineHelp": "The server cannot be reached right now. Retry when it is available.",
     "overview": "Overview",
     "refresh": "Refresh server information",

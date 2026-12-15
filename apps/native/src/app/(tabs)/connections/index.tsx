@@ -147,7 +147,7 @@ export default function ConnectionsPage() {
   const onRemoveCoreServer = async (serverId: string) => {
     setBusyServerId(serverId);
     try {
-      if (await removeServer(serverId)) toast.info(t('connections.removed'));
+      if (await removeServer(serverId)) toast.success(t('connections.removed'));
     } catch {
       toast.error(t('connections.removeFailed'));
     } finally {

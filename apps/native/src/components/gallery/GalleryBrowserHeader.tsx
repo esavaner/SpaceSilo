@@ -32,6 +32,7 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string> 
   albumSearch?: {
     value: string;
     options: ReactNode[];
+    errors: ServerQueryError[];
     onChangeText: (value: string) => void;
     placeholder: string;
   };
@@ -135,6 +136,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
             <SearchField>
               <Search
                 options={albumSearch.options}
+                errors={albumSearch.errors}
                 value={albumSearch.value}
                 onChangeText={albumSearch.onChangeText}
                 placeholder={albumSearch.placeholder}
@@ -227,7 +229,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
           ) : null}
         </>
       )}
-      <ServerErrors errors={serverErrors} />
+      <ServerErrors disconnected="visible" errors={serverErrors} />
     </>
   );
 }

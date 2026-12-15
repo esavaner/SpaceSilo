@@ -1782,6 +1782,7 @@ describe('backend permissions', () => {
     expect(storedBackup.destinationPath).toBe(join(tempDir, 'storage', '_backups', 'source-layout'));
     expect((await lstat(join(tempDir, 'storage', '_backups', 'source-layout', 'photos'))).isDirectory()).toBe(true);
 
+    await prisma.backup.update({ where: { id: backup.id }, data: { lastError: 'private path' } });
     const update = await expectRequest(200, `/backups/${backup.id}`, serverAdmin, 'PATCH', {
       active: false,
       sourceServerLabel: '  Renamed  ',
@@ -1793,6 +1794,7 @@ describe('backend permissions', () => {
       sourceServerLabel: 'Renamed',
       copyPhotos: true,
       destinationPath: storedBackup.destinationPath,
+      lastError: 'api.backupsRsyncFailed',
       nextRunAt: null,
     });
     expect(updated).not.toHaveProperty('pairSecret');
@@ -1884,6 +1886,28 @@ describe('backend permissions', () => {
       stdout.mockRestore();
       stderr.mockRestore();
     }
+  });
+
+  it('hides unexpected exceptions and raw HTTP errors from clients', async () => {
+    const findAll = vi.spyOn(usersService, 'findAll');
+    try {
+      for (const error of [new InternalServerErrorException('private path'), new Error('private path')]) {
+        findAll.mockRejectedValueOnce(error);
+        const response = await expectRequest(500, '/users', serverOwner);
+        const body = await response.json();
+        expect(body).toMatchObject({ statusCode: 500, message: 'api.commonInternalServerError' });
+        expect(JSON.stringify(body)).not.toContain('private path');
+      }
+    } finally {
+      findAll.mockRestore();
+    }
+  });
+
+  it('returns a stable key without framework text or query parameters for missing routes', async () => {
+    const response = await expectRequest(404, '/unknown-route?token=private', owner);
+    const body = await response.json();
+    expect(body).toMatchObject({ statusCode: 404, message: 'api.commonErrorNotFound' });
+    expect(JSON.stringify(body)).not.toContain('private');
   });
 
   it('rate limits auth endpoints without throttling authenticated resource routes', async () => {
@@ -2048,7 +2072,7 @@ describe('backend permissions', () => {
         413,
         uploadFile(owner, { groupId, newPath: pathPrefix, name: 'too-large.txt' }, 'too-large.txt', 'x'.repeat(129))
       );
-      expect(await tooLarge.json()).toMatchObject({ message: 'api.filesUploadTooLarge' });
+      expect(await tooLarge.json()).toMatchObject({ message: 'api.filesUploadTooLarge', params: { maxBytes: 128 } });
       expect(await readdir(join(tempDir, 'files', '_uploads'))).toEqual([]);
     } finally {
       await expectRequest(200, '/settings', serverOwner, 'PATCH', {

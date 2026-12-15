@@ -1,5 +1,4 @@
 import { Panel } from './layout';
-import { ApiError } from '@/api/_client';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -27,8 +26,6 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
   const { t, i18n } = useTranslation();
   const { openModal } = useModal();
   const queryClient = useQueryClient();
-  const errorMessage = (error: unknown, fallback: string) =>
-    error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
   const {
     data: sessions = [],
     isFetching,
@@ -49,7 +46,7 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
       toast.success(t('sessions.revoked'));
       void queryClient.invalidateQueries({ queryKey: ['sessions'] });
     },
-    onError: (mutationError) => toast.error(errorMessage(mutationError, 'sessions.revokeFailed')),
+    onError: (mutationError) => toast.error(tApiErr(t, mutationError, 'sessions.revokeFailed')),
   });
 
   const confirmRevoke = (session: SessionResponse) => {
@@ -73,7 +70,7 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
     <Panel>
       <Text.H3>{t('sessions.title')}</Text.H3>
       <Text.S color={theme.colors.text.secondary}>{t('sessions.help')}</Text.S>
-      {isError && <Text.S>{errorMessage(error, 'sessions.loadFailed')}</Text.S>}
+      {isError && <Text.S>{tApiErr(t, error, 'sessions.loadFailed')}</Text.S>}
       {listState === 'loading' ? (
         <LoadingState label={t('loading')} />
       ) : !isError && listState === 'empty' ? (

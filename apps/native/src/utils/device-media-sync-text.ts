@@ -1,3 +1,4 @@
+import { translateDescriptor } from '../i18n/translate';
 import { messageKey } from '../i18n/message-key';
 import type { TFunction } from 'i18next';
 import type { SyncProgress } from '../lib/device-media-sync-progress';
@@ -23,7 +24,8 @@ export function formatSyncProgress(t: TFunction, progress: SyncProgress & { stat
   return parts.join(' · ');
 }
 
-export const syncErrorText = (t: TFunction, error: string) =>
-  /^(errors|api|deviceMedia|phone|sync)\./.test(error)
-    ? t(messageKey(error), { defaultValue: t('sync.failed') })
-    : error;
+export const syncErrorText = (t: TFunction, error: string) => {
+  const key = messageKey(error);
+  if (/^(phone|sync)\.[a-zA-Z.]+$/.test(key)) return t(key, { defaultValue: t('sync.failed') });
+  return translateDescriptor(t, error, 'sync.failed');
+};

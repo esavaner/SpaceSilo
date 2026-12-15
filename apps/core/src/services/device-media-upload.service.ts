@@ -11,6 +11,7 @@ import {
   type DeviceMediaUploadStartResponse,
   type DeviceMediaUploadSessionResponse,
   type DeviceMediaUploadSession,
+  type ApiMessageKey,
   type TokenPayload,
   uniqueIds,
 } from '@repo/shared/server';
@@ -50,7 +51,7 @@ type ExistingMatch = {
   placement: DeviceMediaPlacementStatus;
 };
 
-type ExistingMatchResult = ExistingMatch | { blocked: true; errorKey: string } | null;
+type ExistingMatchResult = ExistingMatch | { blocked: true; errorKey: ApiMessageKey } | null;
 
 @Injectable()
 export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModuleDestroy {

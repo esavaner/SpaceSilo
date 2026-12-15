@@ -103,7 +103,7 @@ export default function GroupsPage() {
               {t('create')}
             </Button>
           </BaseLayoutHeaderActions>
-          <ServerErrors errors={groupErrors} />
+          <ServerErrors disconnected="visible" errors={groupErrors} />
         </>
       )}
     >

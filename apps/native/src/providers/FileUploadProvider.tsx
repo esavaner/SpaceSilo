@@ -5,7 +5,7 @@ import { toast } from '@repo/shared/native/toast';
 import type { FileUploadCheckResponse, UploadConflict } from '@repo/shared/common';
 import { ApiError, type UploadRequestOptions } from '@/api/_client';
 import type { FileUploadSource } from '@/api/core.client';
-import { tApiErr } from '@/i18n/translate';
+import { LocalMessageError, tApiErr } from '@/i18n/translate';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
 import { getUploadResult, groupUploadBatches } from '@/utils/upload-summary';
@@ -99,7 +99,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
 
   const getClient = (serverId: string) => {
     const server = servers.find((candidate) => candidate.id === serverId);
-    if (!server) throw new Error(t('uploads.noTarget'));
+    if (!server) throw new LocalMessageError('uploads.noTarget');
     return server.client;
   };
 
@@ -145,10 +145,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
           try {
             await client.album.addPhotos(item.target.albumId, { photoIds: [result.id] });
           } catch (error) {
-            warning =
-              error instanceof ApiError
-                ? tApiErr(t, error, 'gallery.upload.placeFailed')
-                : t('gallery.upload.placeFailed');
+            warning = tApiErr(t, error, 'gallery.upload.placeFailed');
           }
         }
         updateItem(id, {
@@ -199,7 +196,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
       } else {
         updateItem(id, {
           status: 'failed',
-          error: error instanceof ApiError ? tApiErr(t, error, 'uploads.failed') : t('uploads.failed'),
+          error: tApiErr(t, error, 'uploads.failed'),
         });
       }
     } finally {

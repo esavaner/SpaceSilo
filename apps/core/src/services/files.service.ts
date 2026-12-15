@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  Injectable,
-  InternalServerErrorException,
-  PayloadTooLargeException,
-} from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import {
   CopyFileRequest,
   CreateFileRequest,
@@ -193,9 +188,8 @@ export class FilesService {
       this.assertValidUploadName(name);
 
       const stats = await fs.promises.stat(file.path);
-      if (stats.size > this.settingsService.getMaxUploadSize()) {
-        throw new PayloadTooLargeException('api.filesUploadTooLarge');
-      }
+      const maxBytes = this.settingsService.getMaxUploadSize();
+      if (stats.size > maxBytes) throw Err.FileTooLarge(maxBytes);
 
       const groupPath = resolveGroupPath(dto.groupId);
       const targetDirectory = resolveGroupPath(dto.groupId, dto.newPath);

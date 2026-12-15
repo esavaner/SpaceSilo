@@ -2,7 +2,9 @@ import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { type ServerQueryError } from '@/hooks/useServerQueries';
-import { isServerDisabledError } from '@/api/_client';
+import { useReconnectServer } from '@/hooks/useReconnectServer';
+import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
+import { ClientStatus, isServerDisabledError } from '@/api/_client';
 
 const Banner = styled.View`
   width: 100%;
@@ -19,22 +21,56 @@ const Message = styled(Text)`
   flex: 1;
 `;
 
-export const ServerErrors = ({ errors }: { errors: ServerQueryError[] }) => {
+function RetryBanner({ message, retry, pending }: { message: string; retry: () => void; pending?: boolean }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
 
-  return errors.map(({ serverId, label, error, refetch }) => {
-    const serverDisabled = isServerDisabledError(error);
-    return (
-      <Banner key={serverId} accessibilityRole="alert">
-        <Icon.TriangleExclamationPoint color={colors.text.light} size={18} aria-hidden />
-        <Message color={colors.text.light}>
-          {t(serverDisabled ? 'connections.unavailable' : 'connections.loadFailed', { server: label })}
-        </Message>
-        <Button variant="tertiary" size="small" onPress={refetch}>
-          {t('retry')}
-        </Button>
-      </Banner>
-    );
-  });
+  return (
+    <Banner accessibilityRole="alert">
+      <Icon.TriangleExclamationPoint color={colors.text.light} size={18} aria-hidden />
+      <Message color={colors.text.light}>{message}</Message>
+      <Button variant="tertiary" size="small" onPress={retry} loading={pending}>
+        {t('retry')}
+      </Button>
+    </Banner>
+  );
+}
+
+function ConnectionError({ server }: { server: ServerConnectionWithClient }) {
+  const { t } = useTranslation();
+  const { mutate, isPending } = useReconnectServer(server);
+  const key = server.client.serverDisabled ? 'connections.unavailable' : 'connections.offline';
+  return <RetryBanner message={t(key, { server: server.label })} retry={() => mutate()} pending={isPending} />;
+}
+
+type Props = {
+  errors: ServerQueryError[];
+  disconnected?: 'visible' | 'backups';
 };
+
+export function ServerErrors({ errors, disconnected }: Props) {
+  const { t } = useTranslation();
+  const { allServers } = useServerContext();
+  // Offline sessions are absent from filteredServers, so there is no query to refetch.
+  const offline = disconnected
+    ? allServers.filter(({ hidden, client }) => {
+        if (hidden || client.status === ClientStatus.LOGGED_OUT || client.status === ClientStatus.INITIALIZING)
+          return false;
+        if (disconnected === 'backups' && client.account && client.account.role !== 'admin') return false;
+        return client.status === ClientStatus.ERROR || (client.serverDisabled && client.account?.role !== 'owner');
+      })
+    : [];
+
+  return (
+    <>
+      {offline.map((server) => (
+        <ConnectionError key={server.id} server={server} />
+      ))}
+      {errors.map(({ serverId, label, error, refetch }) => {
+        if (offline.some((server) => server.id === serverId)) return null;
+        const key = isServerDisabledError(error) ? 'connections.unavailable' : 'connections.loadFailed';
+        return <RetryBanner key={serverId} message={t(key, { server: label })} retry={refetch} />;
+      })}
+    </>
+  );
+}

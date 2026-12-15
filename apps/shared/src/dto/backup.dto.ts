@@ -1,3 +1,4 @@
+import type { ApiMessageKey } from '../constants/api';
 import { Type } from 'class-transformer';
 import { IsBoolean, IsEnum, IsOptional, IsString, IsUrl, ValidateNested } from 'class-validator';
 import { NonEmptyString, NonNegativeInt, OptionalBoolean, OptionalDate, OptionalString } from './validation';
@@ -202,7 +203,7 @@ export class BackupResponse {
   nextRunAt?: Date | null;
 
   @OptionalString()
-  lastError?: string | null;
+  lastError?: ApiMessageKey | null;
 
   @IsOptional()
   @ValidateNested()

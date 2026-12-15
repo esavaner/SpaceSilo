@@ -47,7 +47,7 @@ export default function FilesPage() {
   const { path } = useLocalSearchParams<{ path?: string }>();
   const { openModal } = useModal();
   const colors = useThemeColors();
-  const { clearSearch, query, results, setQuery: searchFiles } = useFileSearch();
+  const { clearSearch, query, results, errors: searchErrors, setQuery: searchFiles } = useFileSearch();
   const { servers } = useServerContext();
 
   const {
@@ -157,6 +157,7 @@ export default function FilesPage() {
             <>
               <SearchField>
                 <Search
+                  errors={searchErrors}
                   options={searchOptions}
                   value={query}
                   onChangeText={searchFiles}
@@ -189,7 +190,7 @@ export default function FilesPage() {
               </Controls>
             </>
           )}
-          <ServerErrors errors={serverErrors} />
+          <ServerErrors disconnected="visible" errors={serverErrors} />
         </>
       )}
     />

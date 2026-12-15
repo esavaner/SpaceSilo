@@ -23,7 +23,7 @@ import { Badge, Button, EmptyState, Icon, Input, LoadingState, Select, Text, the
 import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
 import { ServerType } from '@/api/_client';
-import { tApiErr, translateDescriptor } from '@/i18n/translate';
+import { LocalMessageError, tApiErr, translateDescriptor } from '@/i18n/translate';
 import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { ServerErrors } from '@/components/ServerErrors';
 import { useServerQueries } from '@/hooks/useServerQueries';
@@ -254,7 +254,7 @@ export default function BackupsPage() {
   const updatePair = async (backup: BackupListItem, overrides: UpdateBackupRequest, errorKey: string) => {
     const { sourceServer, destinationServer, sourceConfigId, destinationConfigId } = resolveOutgoingTargets(backup);
     if (!sourceServer || !destinationServer || !sourceConfigId || !destinationConfigId) {
-      throw new Error(t(errorKey));
+      throw new LocalMessageError(errorKey);
     }
 
     const payload = buildPayload(sourceServer, destinationServer, overrides);
@@ -308,11 +308,11 @@ export default function BackupsPage() {
         toast.success(t('backups.updated'));
       } else {
         if (!selectedSourceServer || !selectedDestinationServer) {
-          throw new Error(t('backups.serversRequired'));
+          throw new LocalMessageError('backups.serversRequired');
         }
 
         if (selectedSourceServer.id === selectedDestinationServer.id) {
-          throw new Error(t('api.backup.sameServer'));
+          throw new LocalMessageError('api.backup.sameServer');
         }
 
         const basePayload = {
@@ -373,7 +373,7 @@ export default function BackupsPage() {
       }
 
       if (!actions.length) {
-        throw new Error(t('backups.deleteOffline'));
+        throw new LocalMessageError('backups.deleteOffline');
       }
 
       const results = await Promise.allSettled(actions);
@@ -385,10 +385,8 @@ export default function BackupsPage() {
         resetForm();
       }
 
-      toast.success(t('backups.deleted'));
-      if (rejected.length > 0) {
-        toast.info(t('backups.partialDelete'));
-      }
+      if (rejected.length > 0) toast.error(t('backups.partialDelete'));
+      else toast.success(t('backups.deleted'));
       await refreshBackups();
     });
 
@@ -397,7 +395,7 @@ export default function BackupsPage() {
       const { sourceServer, sourceConfigId } = resolveOutgoingTargets(backup);
 
       if (!sourceServer || !sourceConfigId) {
-        throw new Error(t('backups.sourceOffline'));
+        throw new LocalMessageError('backups.sourceOffline');
       }
 
       await sourceServer.client.backups.trigger(sourceConfigId);
@@ -448,7 +446,7 @@ export default function BackupsPage() {
           <Text.H1>{t('nav.backups')}</Text.H1>
           <MutedText>{t('backups.help')}</MutedText>
           <BaseLayoutHeaderActions>{refreshButton}</BaseLayoutHeaderActions>
-          <ServerErrors errors={backupErrors} />
+          <ServerErrors disconnected="backups" errors={backupErrors} />
         </>
       )}
     >
@@ -677,9 +675,7 @@ export default function BackupsPage() {
                     >
                       {backup.lastError && (
                         <Text.S color={theme.colors.error.default}>
-                          {backup.lastError.startsWith('api.')
-                            ? translateDescriptor(t, backup.lastError)
-                            : backup.lastError}
+                          {translateDescriptor(t, backup.lastError)}
                         </Text.S>
                       )}
                       {!displayedStats && !backup.lastError && (

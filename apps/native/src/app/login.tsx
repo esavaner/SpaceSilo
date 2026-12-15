@@ -2,13 +2,13 @@ import { useRouter } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@repo/shared/native/toast';
-import { tApiErr } from '@/i18n/translate';
+import { LocalMessageError, tApiErr } from '@/i18n/translate';
 import { isSameOrigin, useBundledHome } from '@/lib/home';
 import { useServerContext } from '@/providers/ServerProvider';
 import { OnboardingAuthForm, type OnboardingFormValues } from '@/components/onboarding/auth-form';
 import { FullScreenPage, FullScreenPageContent } from '@/components/full-screen-page';
 import { Button, Text } from '@repo/shared/native';
-import { ApiError, ClientStatus, isServerDisabledError, ServerType } from '@/api/_client';
+import { ClientStatus, isServerDisabledError, ServerType } from '@/api/_client';
 import { useState } from 'react';
 import { normalizeServerUrl } from '@/lib/server-url';
 
@@ -25,7 +25,7 @@ export default function LoginScreen() {
     mutationFn: async (values: OnboardingFormValues) => {
       if (home === null) {
         const serverUrl = normalizeServerUrl(values.serverUrl);
-        if (!serverUrl) throw new Error(t('form.urlRequired'));
+        if (!serverUrl) throw new LocalMessageError('form.urlRequired');
         await loginAndSaveServer({
           type: ServerType.CORE,
           baseUrl: serverUrl,
@@ -34,16 +34,15 @@ export default function LoginScreen() {
         });
         router.replace('/gallery');
       } else {
-        if (!home) throw new Error(t('auth.hostedOnly'));
+        if (!home) throw new LocalMessageError('auth.hostedOnly');
         await loginAndSaveHomeServer(values.email, values.password, home.baseUrl);
         router.replace('/');
       }
     },
+    onSuccess: () => toast.success(t('auth.signedIn')),
     onError: (error) => {
       if (isServerDisabledError(error) && homeServer) homeServer.client.setServerDisabled(true);
-      toast.error(
-        error instanceof ApiError ? tApiErr(t, error, 'genericError') : t('genericError')
-      );
+      toast.error(tApiErr(t, error));
     },
   });
 

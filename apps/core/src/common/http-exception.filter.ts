@@ -1,28 +1,27 @@
-import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus } from '@nestjs/common';
+import { ExceptionFilter, Catch, ArgumentsHost, HttpException, HttpStatus, Logger } from '@nestjs/common';
+import { readApiMessage, type ApiErrorResponse } from '@repo/shared/common';
 import { Request, Response } from 'express';
 import { defaultMessageByStatus } from './api-message';
 
-@Catch(HttpException)
+@Catch()
 export class HttpExceptionFilter implements ExceptionFilter {
-  catch(exception: HttpException, host: ArgumentsHost) {
+  private readonly logger = new Logger(HttpExceptionFilter.name);
+
+  catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const request = ctx.getRequest<Request>();
-    const status = exception.getStatus();
-
-    const exceptionResponse = exception.getResponse();
-    const isObject = typeof exceptionResponse === 'object' && exceptionResponse !== null;
-    const responseBody = isObject ? (exceptionResponse as Record<string, unknown>) : undefined;
-    const message =
-      typeof responseBody?.message === 'string'
-        ? responseBody.message
-        : (defaultMessageByStatus[status as HttpStatus] ?? 'api.commonInternalServerError');
+    const http = exception instanceof HttpException ? exception : undefined;
+    const status = http?.getStatus() ?? HttpStatus.INTERNAL_SERVER_ERROR;
+    const descriptor = readApiMessage(http?.getResponse());
+    if (!http) this.logger.error(exception);
+    if (response.headersSent) return response.end();
 
     response.status(status).json({
       statusCode: status,
       timestamp: new Date().toISOString(),
-      path: request.url,
-      message,
-    });
+      path: request.path,
+      ...(descriptor ?? { message: defaultMessageByStatus[status] ?? 'api.commonInternalServerError' }),
+    } satisfies ApiErrorResponse);
   }
 }

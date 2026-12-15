@@ -2,7 +2,6 @@ import {
   ApiClient,
   ApiError,
   ClientStatus,
-  createApiError,
   parseApiResponse,
   type ApiClientOptions,
   type UploadRequestOptions,
@@ -156,18 +155,12 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     }
   }
 
-  private async authPost<T>(path: string, body: unknown) {
-    const response = await fetch(this.buildApiUrl(path), {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    if (!response.ok) {
-      const error = await createApiError(response);
-      this.markServerDisabledError(error);
-      throw error;
-    }
-    return (await response.json()) as T;
+  private authPost<T>(path: string, body: unknown) {
+    return this.rawRequest<T>(
+      path,
+      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
+      'auth'
+    );
   }
 
   private async login(email: string, password: string) {

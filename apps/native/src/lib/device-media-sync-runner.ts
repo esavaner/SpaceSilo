@@ -5,6 +5,7 @@ import {
   type DeviceMediaResolvedStatus,
   type UploadConflict,
 } from '@repo/shared/common';
+import { LocalMessageError } from '../i18n/translate';
 import type { CoreApiClient } from '../api/core.client';
 import type { DeviceMediaBaseline } from './device-media-baseline';
 import {
@@ -146,7 +147,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   options.onState?.('hashing');
   const hashed = await resolveTransferHash(options);
   options.onHashed?.(hashed);
-  if (!hashed.complete) throw new Error('phone.upload.missing');
+  if (!hashed.complete) throw new LocalMessageError('phone.upload.missing');
 
   const initialControl = await controlTransfer(options);
   if (initialControl !== 'continue') {
@@ -162,7 +163,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
         : options.albumId,
     allowDeletionOverride: options.allowDeletionOverride,
   });
-  if (!request) throw new Error('phone.upload.missing');
+  if (!request) throw new LocalMessageError('phone.upload.missing');
   const creationKey = options.runId && syncCreationKey(options.runId, getDeviceMediaStatusVersion(hashed.item));
 
   options.onState?.('checking');
@@ -201,7 +202,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   for (const serverComponent of started.session.components) {
     const localComponent = hashed.item.components[serverComponent.position];
     const expected = request.components[serverComponent.position];
-    if (!localComponent || !expected) throw new Error('phone.upload.missing');
+    if (!localComponent || !expected) throw new LocalMessageError('phone.upload.missing');
     let offset = serverComponent.bytesReceived;
     if (!Number.isSafeInteger(offset) || offset < 0 || offset > expected.size) throw new DeviceMediaUnavailable();
     options.baseline?.observeOffset(serverComponent.id, offset, expected.size);

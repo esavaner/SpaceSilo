@@ -13,6 +13,7 @@ import {
   type GalleryScanResponse,
   type GalleryStatsResponse,
   type Prisma,
+  type ApiMessageKey,
   type TokenPayload,
 } from '@repo/shared/server';
 import {
@@ -203,7 +204,7 @@ export class GalleryService {
     this.scanStatus = { ...this.scanStatus, ...update };
   }
 
-  private addFailure(path: string, messageKey = 'api.galleryScanFileFailed') {
+  private addFailure(path: string, messageKey: ApiMessageKey = 'api.galleryScanFileFailed') {
     this.scanStatus.failures.push({ path, messageKey });
     this.scanStatus.failedFiles = this.scanStatus.failures.length;
     this.logger.warn(`Gallery scan failed for ${path}: ${messageKey}`);

@@ -502,6 +502,29 @@ describe('server connections', () => {
     expect(savedRefreshToken(first.id)).toBe('refreshed-token');
   });
 
+  it('times out a stalled session restore and retries with the saved credentials', async () => {
+    vi.useFakeTimers();
+    try {
+      let available = false;
+      stubServer({
+        '/api/auth/refresh': ({ signal }) =>
+          available
+            ? loginResponse(member, 'access', 'new-refresh')
+            : new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('offline')))),
+      });
+      const client = new CoreApiClient({ baseUrl: input.baseUrl, refreshToken: 'saved', saveRefreshToken: vi.fn() });
+      const pending = client.reconnect();
+      await vi.advanceTimersByTimeAsync(15000);
+      expect(await pending).toBe(false);
+      expect(client.status).toBe(ClientStatus.ERROR);
+      available = true;
+      expect(await client.reconnect()).toBe(true);
+      expect(client.status).toBe(ClientStatus.LOGGED_IN);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps a refresh token after a temporary server failure and can retry', async () => {
     let available = false;
     stubServer({

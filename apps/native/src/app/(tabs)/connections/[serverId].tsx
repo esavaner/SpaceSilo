@@ -3,7 +3,7 @@ import { SummaryCard, SummaryRows } from '@/components/SummaryCard';
 import { CompactStack, Panel, SecondaryText } from '@/components/layout';
 import type { GalleryScanMode, GalleryScanResponse, GalleryStatsResponse } from '@repo/shared/common';
 import { Badge, Button, LoadingState, Select, Tabs, Text, theme, useModal } from '@repo/shared/native';
-import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
+import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { EmailPasswordFields } from '@/components/onboarding/auth-form';
@@ -22,6 +22,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
+import { useReconnectServer } from '@/hooks/useReconnectServer';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import * as yup from 'yup';
 import { ServerUsers } from '@/components/server-users';
@@ -76,8 +77,6 @@ export default function ConnectionDetailsPage() {
   const canManageScan = canQuery && server?.client.account?.role === 'owner';
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const canManageServerSettings = canQuery && server?.client.account?.role === 'owner';
-  const authErrorMessage = (error: unknown, fallback: string) =>
-    error instanceof ApiError ? tApiErr(t, error, fallback) : t(fallback);
 
   const { control, handleSubmit, reset } = useForm<LoginForm>({
     resolver: yupResolver(yup.object({ email: validators.email, password: validators.password })),
@@ -154,20 +153,10 @@ export default function ConnectionDetailsPage() {
   const { mutate: logout, isPending: isLoggingOut } = useMutation({
     mutationFn: () => server!.client.logout(),
     onSuccess: () => toast.success(t('connections.loggedOut')),
-    onError: (error) => toast.error(authErrorMessage(error, 'connections.logoutFailed')),
+    onError: (error) => toast.error(tApiErr(t, error, 'connections.logoutFailed')),
   });
 
-  const { mutate: retryConnection, isPending: isReconnecting } = useMutation({
-    mutationFn: async () => {
-      if (!(await server!.client.reconnect())) {
-        throw server!.client.loginError ?? new Error(t('connections.retryFailed'));
-      }
-    },
-    onSuccess: () => {
-      toast.success(t('connections.restored'));
-    },
-    onError: (error) => toast.error(authErrorMessage(error, 'connections.retryFailed')),
-  });
+  const { mutate: retryConnection, isPending: isReconnecting } = useReconnectServer(server);
 
   const { mutate: login, isPending: isLoggingIn } = useMutation({
     mutationFn: (values: LoginForm) =>
@@ -183,7 +172,7 @@ export default function ConnectionDetailsPage() {
     },
     onError: (error) => {
       if (isServerDisabledError(error) && server) server.client.setServerDisabled(true);
-      toast.error(authErrorMessage(error, 'connections.loginFailed'));
+      toast.error(tApiErr(t, error, 'connections.loginFailed'));
     },
   });
 

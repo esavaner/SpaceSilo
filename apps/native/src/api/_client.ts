@@ -1,9 +1,9 @@
-import { API_PREFIX_PATH, SERVER_DISABLED_MESSAGE, type ApiErrorResponse } from '@repo/shared/common';
+import { API_PREFIX_PATH, readApiMessage, SERVER_DISABLED_MESSAGE, type ApiErrorResponse } from '@repo/shared/common';
 import { normalizeServerUrl } from '../lib/server-url';
 
 export const ServerType = { CORE: 'core' } as const;
 
-const GET_TIMEOUT_MS = 15_000;
+const JSON_TIMEOUT_MS = 15_000;
 
 export const ClientStatus = {
   LOGGED_OUT: 'logged_out',
@@ -44,11 +44,14 @@ const parseApiErrorResponse = (body: string): ApiErrorResponse | undefined => {
   try {
     const parsed = JSON.parse(body) as Partial<ApiErrorResponse>;
 
-    if (typeof parsed.message !== 'string' || typeof parsed.statusCode !== 'number') {
-      return undefined;
-    }
-
-    return parsed as ApiErrorResponse;
+    const descriptor = readApiMessage(parsed);
+    if (!descriptor || typeof parsed.statusCode !== 'number') return;
+    return {
+      statusCode: parsed.statusCode,
+      timestamp: typeof parsed.timestamp === 'string' ? parsed.timestamp : '',
+      path: typeof parsed.path === 'string' ? parsed.path : '',
+      ...descriptor,
+    };
   } catch {
     return undefined;
   }
@@ -59,11 +62,10 @@ export class ApiError extends Error {
   public readonly statusText: string;
   public readonly responseBody?: ApiErrorResponse;
 
-  constructor(status: number, statusText: string, body: string, responseBody?: ApiErrorResponse) {
-    super(responseBody?.message ?? `API call failed: ${status} ${statusText} - ${body}`);
+  constructor(status: number, statusText: string, body: string, responseBody = parseApiErrorResponse(body)) {
+    super(responseBody?.message ?? '');
     this.status = status;
     this.statusText = statusText;
-    this.message = responseBody?.message || '';
     this.responseBody = responseBody;
   }
 }
@@ -72,7 +74,7 @@ export const isServerDisabledError = (error: unknown) =>
   error instanceof ApiError && error.status === 503 && error.responseBody?.message === SERVER_DISABLED_MESSAGE;
 
 export const createApiErrorFromText = (status: number, statusText: string, body: string) =>
-  new ApiError(status, statusText, body, parseApiErrorResponse(body));
+  new ApiError(status, statusText, body);
 
 export const createApiError = async (response: Response) =>
   createApiErrorFromText(response.status, response.statusText, await response.text());
@@ -214,25 +216,24 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
     return headers;
   }
 
-  protected async rawRequest<Res>(path: string, config: RequestInit = {}, unparsed = false) {
-    // Hung JSON reads should fail (and surface as a per-server error) instead of loading forever.
+  protected async rawRequest<Res>(path: string, config: RequestInit = {}, mode: 'json' | 'raw' | 'auth' = 'json') {
+    // A stalled session refresh also blocks the initial restore of other servers.
+    const timed = mode === 'auth' || (mode === 'json' && config.method === 'GET');
     const timeout =
-      config.method === 'GET' && !unparsed && !config.signal && typeof AbortController !== 'undefined'
-        ? new AbortController()
-        : undefined;
-    const timer = timeout ? setTimeout(() => timeout.abort(), GET_TIMEOUT_MS) : undefined;
+      timed && !config.signal && typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+    const timer = timeout ? setTimeout(() => timeout.abort(), JSON_TIMEOUT_MS) : undefined;
     try {
       const response = await fetch(this.buildApiUrl(path), {
         ...config,
         ...(timeout ? { signal: timeout.signal } : {}),
-        headers: this.buildHeaders(config),
+        headers: mode === 'auth' ? config.headers : this.buildHeaders(config),
       });
       if (!response.ok) {
         const error = await createApiError(response);
         this.markServerDisabledError(error);
         throw error;
       }
-      if (unparsed) return response as Res;
+      if (mode === 'raw') return response as Res;
       if (response.status === 204) return undefined as Res;
       return (await response.json()) as Res;
     } finally {
@@ -319,7 +320,7 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
   }
 
   private request<Res>(path: string, config: RequestInit = {}, unparsed = false) {
-    return this.authenticatedRequest(() => this.rawRequest<Res>(path, config, unparsed));
+    return this.authenticatedRequest(() => this.rawRequest<Res>(path, config, unparsed ? 'raw' : 'json'));
   }
 
   public get<Res>(path: string, config?: RequestInit) {

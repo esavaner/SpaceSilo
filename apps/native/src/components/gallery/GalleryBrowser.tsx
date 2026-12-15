@@ -42,7 +42,7 @@ import { getDeviceMediaSourceId, type DeviceMediaItem } from '@/lib/device-media
 import { isDeviceMediaUploadTerminal } from '@/utils/device-media-upload-state';
 import { getDeviceMediaGalleryBadgeStatus, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
-import { tApiErr } from '@/i18n/translate';
+import { LocalMessageError, tApiErr } from '@/i18n/translate';
 import { getFileMimeType, type GalleryViewMode } from '@repo/shared/common';
 import {
   Button,
@@ -183,6 +183,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     clearSearch,
     query: albumSearchQuery,
     results: albumSearchResults,
+    errors: albumSearchErrors,
     setQuery: searchAlbums,
   } = useAlbumSearch({
     enabled: isFocused,
@@ -296,7 +297,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     'remove-from-album': {
       run: async (server, photoIds) => {
         if (!currentAlbum) {
-          throw new Error(t('connections.empty'));
+          throw new LocalMessageError('connections.empty');
         }
         await server.client.album.removePhotos(currentAlbum.id, { photoIds });
         return { count: photoIds.length };
@@ -1228,6 +1229,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       albumSearch={{
         value: albumSearchQuery,
         options: albumSearchOptions,
+        errors: albumSearchErrors,
         onChangeText: searchAlbums,
         placeholder: t('albums.search'),
       }}

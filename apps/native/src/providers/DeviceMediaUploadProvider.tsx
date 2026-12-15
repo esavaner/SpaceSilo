@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type DeviceMediaPlacementStatus, type UploadConflict } from '@repo/shared/common';
+import { readApiMessage, type DeviceMediaPlacementStatus, type UploadConflict } from '@repo/shared/common';
 import { toast } from '@repo/shared/native/toast';
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createDeviceMediaRefresh, publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
@@ -30,7 +30,7 @@ import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
 import { getUploadResult, groupUploadBatches } from '@/utils/upload-summary';
 import { createId } from '@/utils/common';
-import { tApiErr, translateDescriptor } from '@/i18n/translate';
+import { LocalMessageError } from '@/i18n/translate';
 import {
   cacheVerifiedDeviceMediaItems,
   placementKey,
@@ -270,7 +270,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       server.client.status !== ClientStatus.LOGGED_IN ||
       server.client.account?.id !== queuedItem.accountId
     ) {
-      updateItem(id, { status: 'suspended', error: t('phone.upload.suspended') });
+      updateItem(id, { status: 'suspended', error: 'phone.upload.suspended' });
       return;
     }
 
@@ -279,7 +279,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     const pause = () => controller.abort();
     run?.controller.signal.addEventListener('abort', pause);
     try {
-      if (!(await queueWrite.current)) throw new Error(t('phone.upload.saveFailed'));
+      if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
       const installationId = await getDeviceMediaInstallationId();
       if (controller.signal.aborted) throw new DeviceMediaUnavailable();
       const transferOptions: Omit<DeviceMediaTransferOptions, 'allowDeletionOverride'> = {
@@ -327,13 +327,13 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
             checkpoint: item?.sessionId === sessionId ? item.checkpoint : undefined,
             status: 'uploading',
           });
-          if (!(await queueWrite.current)) throw new Error(t('phone.upload.saveFailed'));
+          if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
         },
         onProgress: (progress) => updateItem(id, { progress }, false),
         onCheckpoint: async (checkpoint) => {
           if (checkpoint) run?.acknowledged();
           updateItem(id, { checkpoint });
-          if (!(await queueWrite.current)) throw new Error(t('phone.upload.saveFailed'));
+          if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
         },
         resolveCollision: (collision) => awaitCollision(queuedItem, collision),
       };
@@ -376,10 +376,14 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           });
           return;
         }
-        throw new Error(translateDescriptor(t, transfer.errorKey, 'phone.upload.failed'));
+        updateItem(id, {
+          status: 'failed',
+          error: readApiMessage(transfer.errorKey)?.message ?? 'phone.upload.failed',
+        });
+        return;
       }
       if (transfer.outcome === 'suspended') {
-        updateItem(id, { status: 'suspended', error: t('sync.waiting') });
+        updateItem(id, { status: 'suspended', error: 'sync.waiting' });
         return;
       }
       if (transfer.outcome === 'canceled') {
@@ -409,7 +413,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         (run.controller.signal.aborted || error instanceof DeviceMediaUnavailable || isAbortError(error))
       ) {
         run.controller.abort();
-        updateItem(id, { status: 'suspended', error: t('sync.waiting') });
+        updateItem(id, { status: 'suspended', error: 'sync.waiting' });
       } else if (controller.signal.aborted || isAbortError(error)) {
         if (current?.status !== 'suspended') {
           updateItem(id, { status: 'canceled', error: undefined });
@@ -418,13 +422,11 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         updateItem(id, {
           status: 'failed',
           error:
-            error instanceof DeviceMediaUnavailable
-              ? t('phone.upload.failed')
+            error instanceof LocalMessageError
+              ? error.key
               : error instanceof ApiError
-                ? tApiErr(t, error, 'phone.upload.failed')
-                : !item.automatic && error instanceof Error && error.message
-                  ? error.message
-                  : t('phone.upload.failed'),
+                ? error.responseBody?.message ?? 'phone.upload.failed'
+                : 'phone.upload.failed',
         });
       }
     } finally {
@@ -709,7 +711,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           const controller = controllers.current.get(item.id);
           controller?.abort();
           if (controller && item.automatic) return item;
-          return { ...item, status: 'suspended' as const, error: t('phone.upload.suspended') };
+          return { ...item, status: 'suspended' as const, error: 'phone.upload.suspended' };
         }
         if (item.status === 'suspended' && bound && !item.automatic) {
           settledBatches.current.delete(item.batchId);
@@ -720,7 +722,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       })
     );
     if (shouldDrain || itemsRef.current.some((item) => item.status === 'queued')) void drainQueue();
-  }, [restored, servers, t]);
+  }, [restored, servers]);
 
   function settleBatches(items: DeviceMediaUploadItem[]) {
     const batches = groupUploadBatches(items);
@@ -738,7 +740,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       }
       const completion = queueWrite.current
         .then(async (persisted) => {
-          if (!persisted) throw new Error(t('phone.upload.saveFailed'));
+          if (!persisted) throw new LocalMessageError('phone.upload.saveFailed');
           const uncertain = batch.filter((entry) => entry.status !== 'uploaded').map((entry) => entry.deviceItem);
           if (uncertain.length) {
             const ids = await reconcileUnconfirmedUploads(batch[0], uncertain);

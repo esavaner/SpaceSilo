@@ -12,7 +12,7 @@ import {
   type UpdateGroupRequest,
   type UpdateGroupMemberRequest,
 } from '@repo/shared/common';
-import { tApiErr } from '@/i18n/translate';
+import { LocalMessageError, tApiErr } from '@/i18n/translate';
 
 type GroupTarget = { id: string; serverId: string };
 type InviteTarget = { inviteId: string; serverId: string };
@@ -50,7 +50,7 @@ export const useGroupActions = () => {
     mutationKey: ['createGroup'],
     mutationFn: async (data: CreateGroupRequest) => {
       const server = servers[0] ?? allServers[0];
-      if (!server) throw new Error(t('connections.empty'));
+      if (!server) throw new LocalMessageError('connections.empty');
       return server.client.groups.create(data);
     },
     onSuccess: (_, { name }) => success(t('groups.created', { name })),

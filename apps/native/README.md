@@ -13,7 +13,13 @@ pnpm.cmd --filter @repo/native test
 
 Keep shared words like `save` at the root of [en.json](src/i18n/locales/en.json). Use `feature.key` for most text, such as `notes.created` and `notes.createFailed`. Add one more level for a related set like `sync.status.running` or `api.user.credentials`. Use the feature name once and skip wrappers like `labels`, `messages` and `toasts`.
 
-Use camelCase unless a key follows a runtime value or i18next plural suffix. Sort words first, then groups, alphabetically within each. New API messages can use their `api` key directly. [message-key.ts](src/i18n/message-key.ts) translates existing server and saved error identifiers.
+Use camelCase unless a key follows a runtime value or i18next plural suffix. Sort words first, then groups, alphabetically within each. Register new API messages in the [shared catalog](../shared/src/constants/api.ts) and use the same `api` key in English. Declare and validate any public parameters in `readApiMessage`. Keep file paths, credentials and exception text out of responses.
+
+## React Query errors
+
+- Let query functions throw. In merged views use `useServerQueries` with keys shaped like `[resource, serverId, ...params]`. Render successful data alongside `ServerErrors` and retry only the failed source. Set `disconnected="visible"` on the page banner so an offline session can reconnect. Search shows its own errors for the current debounced term.
+- For user actions, import `toast` from `@repo/shared/native/toast`. In `onSuccess`, invalidate affected queries and call `toast.success(t('notes.created'))`. In `onError`, call `toast.error(tApiErr(t, error, 'notes.createFailed'))`. Use `LocalMessageError` for client validation that needs a specific message. Never render raw exception text.
+- Handle partial success once per batch. Report completed work and identify failed servers separately. Keep background refreshes and quiet saves free of success toasts.
 
 ## Native photo-library testing
 

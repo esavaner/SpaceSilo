@@ -1,3 +1,4 @@
+import type { ApiMessageKey } from '../constants/api';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -257,7 +258,7 @@ export class DeviceMediaUploadStartResponse extends DeviceMediaUploadResult {
   session?: DeviceMediaUploadSessionResponse;
 
   @OptionalString()
-  errorKey?: string;
+  errorKey?: ApiMessageKey;
 }
 
 export class DeviceMediaUploadChunkResponse {

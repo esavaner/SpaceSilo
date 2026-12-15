@@ -14,9 +14,9 @@ import { FilesProvider } from '@/providers/FilesProvider';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
 import { LoadingState, ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/native';
-import { Toaster } from '@repo/shared/native/toast';
+import { toast, Toaster } from '@repo/shared/native/toast';
 import { storage } from '@/utils/storage';
-import { useBundledHome } from '@/lib/home';
+import { SETUP_COMPLETE_KEY, useBundledHome } from '@/lib/home';
 import { useStartupPermissions } from '@/hooks/useStartupPermissions';
 import { FileUploadProvider } from '@/providers/FileUploadProvider';
 import { UploadCollisionHost, UploadStatusBanner } from '@/components/UploadOverlays';
@@ -48,6 +48,18 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (destination && route !== destination) router.replace(destination);
   }, [destination, route, router]);
+
+  useEffect(() => {
+    if (home?.state !== 'configured' || isLoading || destination) return;
+    try {
+      if (window.sessionStorage.getItem(SETUP_COMPLETE_KEY)) {
+        window.sessionStorage.removeItem(SETUP_COMPLETE_KEY);
+        toast.success(t('auth.setupComplete'));
+      }
+    } catch {
+      // Session storage is optional for setup feedback.
+    }
+  }, [destination, home, isLoading, t]);
 
   if (home === undefined || isLoading) {
     return <LoadingState label={t('loading')} style={{ marginVertical: 'auto', alignSelf: 'center', maxWidth: 520 }} />;

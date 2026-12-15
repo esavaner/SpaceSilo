@@ -258,7 +258,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
               </>
             )}
           </BaseLayoutHeaderActions>
-          <ServerErrors errors={errors} />
+          <ServerErrors disconnected="visible" errors={errors} />
         </>
       )}
     >

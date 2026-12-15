@@ -97,6 +97,7 @@ export const useFileActions = () => {
         toast.error(t('trashActions.failed', { server, reason: tApiErr(t, error, 'files.removeFailed') }));
       }
     },
+    onError: onError('files.removeFailed'),
   });
 
   const { mutate: rename, isPending: isRenamePending } = useMutation({

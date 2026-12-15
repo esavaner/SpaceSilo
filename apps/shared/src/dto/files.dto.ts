@@ -1,3 +1,4 @@
+import type { ApiMessageKey } from '../constants/api';
 import { Type } from 'class-transformer';
 import {
   IsArray,
@@ -202,7 +203,7 @@ export class FileInfoResponse extends FileResponse {
 
 export class FileActionResponse {
   @IsString()
-  message!: string;
+  message!: ApiMessageKey;
 
   @OptionalString()
   filePath?: string;
@@ -213,7 +214,7 @@ export class FileActionResponse {
 
 export class FileUploadResponse {
   @IsString()
-  message!: string;
+  message!: ApiMessageKey;
 
   @NonEmptyString()
   filePath!: string;

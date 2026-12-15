@@ -1,4 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import type React from 'react';
+import { ServerErrors } from './ServerErrors';
+import type { ServerQueryError } from '@/hooks/useServerQueries';
 import { TextInput } from 'react-native';
 import styled from 'styled-components/native';
 import { Input, theme } from '@repo/shared/native';
@@ -26,20 +28,22 @@ const Results = styled.ScrollView`
 
 type Props = React.ComponentProps<typeof TextInput> & {
   options: React.ReactNode[];
+  errors: ServerQueryError[];
 };
 
-export const Search = ({ options, ...rest }: Props) => {
+export const Search = ({ options, errors, ...rest }: Props) => {
   const { t } = useTranslation();
-  const [isDropdownOpen, setDropdownOpen] = useState(false);
-
-  useEffect(() => {
-    setDropdownOpen(options.length > 0);
-  }, [options]);
+  const isDropdownOpen = options.length > 0 || errors.length > 0;
 
   return (
     <SearchContainer $open={isDropdownOpen}>
       <Input {...rest} hideLabel label={rest.placeholder || t('search')} />
-      {isDropdownOpen && <Results keyboardShouldPersistTaps="handled">{options}</Results>}
+      {isDropdownOpen && (
+        <Results keyboardShouldPersistTaps="handled">
+          <ServerErrors errors={errors} />
+          {options}
+        </Results>
+      )}
     </SearchContainer>
   );
 };

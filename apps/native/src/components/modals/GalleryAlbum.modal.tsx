@@ -14,7 +14,7 @@ import {
   getAlbumAndDescendantIds,
   groupAlbumsByParent,
 } from '@/components/gallery/GalleryAlbumTreePicker';
-import { tApiErr } from '@/i18n/translate';
+import { LocalMessageError, tApiErr } from '@/i18n/translate';
 import { Button, Input, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
 
 const Actions = styled(ModalButtons)`
@@ -260,14 +260,14 @@ export const GalleryCreateAlbumModal = ({
       const trimmedName = name.trim();
 
       if (!trimmedName) {
-        throw new Error(t('albums.nameRequired'));
+        throw new LocalMessageError('albums.nameRequired');
       }
 
       if (!selectedServer) {
-        throw new Error(t('connections.selectFirst'));
+        throw new LocalMessageError('connections.selectFirst');
       }
       if (!selectedGroup) {
-        throw new Error(t('albums.groupRequired'));
+        throw new LocalMessageError('albums.groupRequired');
       }
 
       const server = selectedServer;
@@ -415,7 +415,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
   const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, album.groupId, !isRename);
   const { mutate: updateAlbum, isPending } = useMutation({
     mutationFn: async () => {
-      if (isRename && !trimmedName) throw new Error(t('albums.nameRequired'));
+      if (isRename && !trimmedName) throw new LocalMessageError('albums.nameRequired');
       const updated = await server.client.album.update(
         album.id,
         isRename ? { name: trimmedName } : { parentId: selectedParentId }

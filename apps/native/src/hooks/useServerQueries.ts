@@ -1,6 +1,6 @@
 import { useQueries } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { LocalMessageError } from '../i18n/translate';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 
 export type ServerQueryError = {
@@ -38,6 +38,8 @@ export const useServerQueries = <T extends object>({
       Array.from({ length: counts[index] }, (_, page) => ({
         queryKey: [resource, server.id, ...(params?.(server) ?? []), ...(pageCount ? [page] : [])],
         queryFn: async () => (await queryFn(server, page)).map((item) => ({ ...item, serverId: server.id })),
+        // A self-hosted server can still be reachable on a LAN without internet access.
+        networkMode: 'always' as const,
         enabled,
       }))
     ),
@@ -98,28 +100,29 @@ export const useDebouncedServerSearch = <T extends object>({
     return () => clearTimeout(timeout);
   }, [normalizedInput]);
 
-  const { data } = useServerQueries({
+  const active = enabled && Boolean(query) && normalizedInput === query;
+  const { data, errors } = useServerQueries({
     resource,
     servers,
     params: () => [query],
     queryFn: (server) => queryFn(server, query),
-    enabled: enabled && Boolean(query),
+    enabled: active,
   });
 
   return {
     clearSearch: () => setInput(''),
     query: input,
-    results: normalizedInput === query ? data : [],
+    results: active ? data : [],
+    errors: active ? errors : [],
     setQuery: setInput,
   };
 };
 
 export const useServerClient = () => {
-  const { t } = useTranslation();
   const { allServers } = useServerContext();
   return (serverId: string) => {
     const server = allServers.find((item) => item.id === serverId);
-    if (!server) throw new Error(t('connections.missing', { serverId }));
+    if (!server) throw new LocalMessageError('connections.missing', { serverId });
     return server.client;
   };
 };

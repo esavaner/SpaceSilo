@@ -3,6 +3,7 @@ import { API_PREFIX_PATH } from '@repo/shared/common';
 import { createApiError } from '../api/_client';
 import { useEffect, useState } from 'react';
 
+export const SETUP_COMPLETE_KEY = 'spacesilo-setup-complete';
 export const HOME_SETUP_STATES = ['unconfigured', 'configured'] as const;
 export type HomeSetupState = (typeof HOME_SETUP_STATES)[number];
 

@@ -1,3 +1,4 @@
+import type { ApiMessageKey } from '../constants/api';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -190,7 +191,7 @@ export class GalleryScanFailureResponse {
   path!: string;
 
   @IsString()
-  messageKey!: string;
+  messageKey!: ApiMessageKey;
 }
 
 export class GalleryScanResponse {
@@ -269,5 +270,5 @@ export class GalleryScanResponse {
   completedAt?: Date;
 
   @OptionalString()
-  errorKey?: string;
+  errorKey?: ApiMessageKey;
 }
