@@ -20,7 +20,12 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
   useEffect(() => {
     if (!refreshing) return;
     const animation = Animated.loop(
-      Animated.timing(rotation, { toValue: 1, duration: 800, easing: Easing.linear, useNativeDriver: true })
+      Animated.timing(rotation, {
+        toValue: 1,
+        duration: 800,
+        easing: Easing.linear,
+        useNativeDriver: Platform.OS !== 'web',
+      })
     );
     animation.start();
     return () => {
