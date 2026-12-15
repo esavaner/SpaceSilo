@@ -1,5 +1,5 @@
 import { Children, forwardRef, useId, useState, type AriaAttributes, type ReactNode } from 'react';
-import { View, type PressableProps, type ViewProps } from 'react-native';
+import { type ViewInstance, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { Icon } from '../assets/icons';
@@ -112,7 +112,7 @@ export type RadioProps = Omit<PressableProps, 'children' | 'style'> &
     style?: ViewProps['style'];
   };
 
-export const Radio = forwardRef<View, RadioProps>(
+export const Radio = forwardRef<ViewInstance, RadioProps>(
   (
     {
       id,

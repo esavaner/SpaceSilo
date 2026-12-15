@@ -1,5 +1,5 @@
 import { forwardRef, useId, useImperativeHandle, useRef, useState } from 'react';
-import { Platform, StyleSheet, View, type PressableProps, type ViewProps } from 'react-native';
+import { Platform, StyleSheet, View, type ViewInstance, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
@@ -107,7 +107,7 @@ export type SelectProps = Omit<InputProps, 'onChange' | 'onBlur' | 'value' | 'de
 };
 
 /** The ref targets the pressable trigger; use value callbacks rather than DOM form events. */
-export const Select = forwardRef<View, SelectProps>(
+export const Select = forwardRef<ViewInstance, SelectProps>(
   (
     {
       id,
@@ -139,7 +139,7 @@ export const Select = forwardRef<View, SelectProps>(
   ) => {
     const disabled = disabledProp || editable === false;
     const generatedId = useId();
-    const triggerRef = useRef<View>(null);
+    const triggerRef = useRef<ViewInstance>(null);
     useImperativeHandle(ref, () => triggerRef.current!, []);
     const colors = useThemeColors();
     const selectId = id || rest.nativeID || name || `select-${generatedId.replace(/:/g, '')}`;

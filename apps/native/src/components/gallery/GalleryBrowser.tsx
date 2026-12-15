@@ -79,7 +79,7 @@ import {
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
-  ScrollView,
+  type ScrollViewInstance,
   useWindowDimensions,
 } from 'react-native';
 import styled from 'styled-components/native';
@@ -267,7 +267,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   });
   const queryClient = useQueryClient();
   const { width } = useWindowDimensions();
-  const galleryScrollViewRef = useRef<ScrollView>(null);
+  const galleryScrollViewRef = useRef<ScrollViewInstance>(null);
   const galleryGridRef = useRef<GalleryGridHandle>(null);
   const galleryScrollMetricsRef = useRef<GalleryScrollMetrics & { pendingAnchorFeed?: string }>({
     contentHeight: 0,

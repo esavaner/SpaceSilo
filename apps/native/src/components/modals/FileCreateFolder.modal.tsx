@@ -34,7 +34,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
     },
   });
 
-  const onSubmit = (values: CreateFolderForm) => {
+  const submit = handleSubmit((values) => {
     if (!targetGroup) {
       toast.error(t('groups.noWritable'));
       return;
@@ -46,7 +46,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
       groupId: targetGroup.id,
       serverId: targetGroup.serverId,
     });
-  };
+  });
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('files.createFolder')}>
@@ -59,17 +59,12 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
         ) : (
           <EmptyState description={t('groups.noWritable')} />
         ))}
-      <FormInput
-        control={control}
-        name="folder"
-        label={t('files.folderName')}
-        onSubmitEditing={handleSubmit(onSubmit)}
-      />
+      <FormInput control={control} name="folder" label={t('files.folderName')} onSubmitEditing={() => submit()} />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={handleSubmit(onSubmit)} loading={isPending} disabled={!targetGroup || isGroupsLoading}>
+        <Button onPress={() => submit()} loading={isPending} disabled={!targetGroup || isGroupsLoading}>
           {t('create')}
         </Button>
       </ModalButtons>

@@ -9,7 +9,15 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
-import { Dimensions, Platform, View, type PressableProps, type ViewProps } from 'react-native';
+import {
+  Dimensions,
+  Platform,
+  View,
+  type KeyDownEvent,
+  type ViewInstance,
+  type PressableProps,
+  type ViewProps,
+} from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
 import { Text } from './text';
@@ -102,7 +110,7 @@ type DropdownOptionProps = PressableProps & {
   selected?: boolean;
 };
 
-export const DropdownOption = forwardRef<View, DropdownOptionProps>(
+export const DropdownOption = forwardRef<ViewInstance, DropdownOptionProps>(
   ({ disabled, selected, role = 'menuitem', onBlur, onFocus, onPressIn, onPressOut, ...rest }, ref) => {
     const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
 
@@ -202,7 +210,8 @@ export const DropdownMenu = ({
     if (presentation?.isMobile) setPresentation({ isMobile: true, closing: true });
     else finishClose();
   };
-  const onTriggerKeyDown = (event: ReactKeyboardEvent<HTMLElement>) => {
+  const onTriggerKeyDown = (event: ReactKeyboardEvent<HTMLElement> | KeyDownEvent) => {
+    if (!('key' in event)) return;
     if (
       isOpen ||
       (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') ||
@@ -301,7 +310,10 @@ export const DropdownMenu = ({
   );
 };
 
-export type DropdownTriggerProps = PressableProps & {
+export type DropdownTriggerProps = Pick<
+  PressableProps,
+  'role' | 'accessibilityLabel' | 'aria-expanded' | 'disabled' | 'onPress' | 'children'
+> & {
   'aria-haspopup': 'menu';
   'aria-controls'?: string;
 };

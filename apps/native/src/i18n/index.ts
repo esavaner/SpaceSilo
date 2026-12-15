@@ -42,7 +42,6 @@ export const setAppLanguage = async (language: AppLanguage) => {
 
 const initI18n = () => {
   i18n.use(initReactI18next).init({
-    compatibilityJSON: 'v4',
     resources,
     lng: getInitialLanguage(),
     fallbackLng: 'en',

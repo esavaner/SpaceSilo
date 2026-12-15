@@ -4,6 +4,8 @@ If this guide is already in the prompt, reread it only if the file may have chan
 
 ## Workflow
 
+Until MVP, skip backward compatibility and upgrade paths.
+
 Follow the user's instructions, then the Linear issue, its project specification and this guide. Code describes current behavior. If completed behavior differs from its specification, report the discrepancy, identify which side is outdated and correct it within the task's scope.
 
 For Linear work, read the [Product Overview](https://linear.app/space-silo/document/spacesilo-product-overview-bbd2dec77664) once per session and follow [the Linear workflow](docs/agents/linear-workflow.md). Start only when all blockers are Done. Move ready issues to **In Progress** before implementation and completed work to **In Review**. Only the user moves issues to **Done**.

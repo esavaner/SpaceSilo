@@ -217,7 +217,7 @@ export type InstanceSettingsGroupByOutputType = {
   _max: InstanceSettingsMaxAggregateOutputType | null
 }
 
-type GetInstanceSettingsGroupByPayload<T extends InstanceSettingsGroupByArgs> = Prisma.PrismaPromise<
+export type GetInstanceSettingsGroupByPayload<T extends InstanceSettingsGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<InstanceSettingsGroupByOutputType, T['by']> &
       {
@@ -1124,6 +1124,11 @@ export type InstanceSettingsFindManyArgs<ExtArgs extends runtime.Types.Extension
    * Skip the first `n` InstanceSettings.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   * 
+   * Filter by unique combinations of InstanceSettings.
+   */
   distinct?: Prisma.InstanceSettingsScalarFieldEnum | Prisma.InstanceSettingsScalarFieldEnum[]
 }
 

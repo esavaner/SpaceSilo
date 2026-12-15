@@ -1075,14 +1075,18 @@ describe('deferred device derivatives', () => {
     let active = 0;
     let peak = 0;
     const spy = vi.spyOn(worker, 'process').mockImplementation(async (job) => {
-      if (!job.path.endsWith(suffix)) return processJob(job);
+      // Retries from earlier uploads share the same two worker slots. Count them, but only stall this test's jobs.
       peak = Math.max(peak, ++active);
-      started.resolve();
-      await gate.promise;
-      const published = await processJob(job);
-      active--;
-      finished.resolve();
-      return published;
+      try {
+        if (!job.path.endsWith(suffix)) return await processJob(job);
+        started.resolve();
+        await gate.promise;
+        const published = await processJob(job);
+        finished.resolve();
+        return published;
+      } finally {
+        active--;
+      }
     });
     onTestFinished(() => {
       gate.resolve();

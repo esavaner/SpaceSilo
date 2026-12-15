@@ -369,7 +369,8 @@ async function withStillImageSource<T>(
     } catch (conversionError) {
       throw new AggregateError(
         [decodeError, conversionError],
-        `Could not decode HEIC/HEIF image ${path.basename(mediaPath)}.`
+        `Could not decode HEIC/HEIF image ${path.basename(mediaPath)}.`,
+        { cause: conversionError }
       );
     }
   }

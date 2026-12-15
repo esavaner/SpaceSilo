@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { View, type ViewProps } from 'react-native';
+import { type ViewInstance, type ViewProps } from 'react-native';
 import styled from 'styled-components/native';
 import { theme } from '../config/theme';
 
@@ -17,7 +17,7 @@ type Props = Omit<ViewProps, 'children'> & {
   width?: Dimension;
 };
 
-export const Skeleton = forwardRef<View, Props>(
+export const Skeleton = forwardRef<ViewInstance, Props>(
   ({ circle = false, height = 16, width = '100%', style, ...rest }, ref) => (
     <Placeholder
       {...rest}

@@ -1,5 +1,5 @@
 import { forwardRef, type ReactNode } from 'react';
-import { View, type PressableProps } from 'react-native';
+import { type ViewInstance, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
 import { pressableFocus, useNativeInteraction } from './component-utils';
@@ -71,7 +71,7 @@ type Props = Omit<PressableProps, 'children'> & {
   trailing?: ReactNode;
 };
 
-export const ListRow = forwardRef<View, Props>(
+export const ListRow = forwardRef<ViewInstance, Props>(
   (
     {
       accessibilityState,

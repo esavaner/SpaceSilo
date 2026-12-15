@@ -16,7 +16,7 @@ import {
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, View, type ScrollView } from 'react-native';
+import { AppState, Platform, View, type ViewInstance, type ScrollViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
@@ -408,7 +408,7 @@ function GalleryTileContent({
   columnCount: number;
   isSelected: boolean;
   isSelectionMode: boolean;
-  rootRef: RefObject<View | null>;
+  rootRef: RefObject<ViewInstance | null>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;
   onSelectPhoto: (key: string) => void;
   onToggleItemSelection: (item: GalleryItem) => void;
@@ -450,7 +450,7 @@ function GalleryTileContent({
       } as const
     )[backupStatusTone];
   const BadgeIcon = badge?.[0];
-  const tileRef = useRef<View>(null);
+  const tileRef = useRef<ViewInstance>(null);
   const itemRef = useRef(item);
   const suppressPressRef = useRef(false);
   itemRef.current = item;
@@ -705,7 +705,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   columnCount: number;
   isSelectionMode: boolean;
   selectedItemKeys: Set<string>;
-  scrollViewRef: RefObject<ScrollView | null>;
+  scrollViewRef: RefObject<ScrollViewInstance | null>;
   scrollMetricsRef: RefObject<GalleryScrollMetrics>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;
   onSelectPhoto: (key: string) => void;
@@ -714,7 +714,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   onItemFocus: (itemKey: string) => void;
   preferredItemKey: string | null;
 }) {
-  const groupsRef = useRef<View>(null);
+  const groupsRef = useRef<ViewInstance>(null);
   const [originY, setOriginY] = useState<number | null>(null);
   const [width, setWidth] = useState(0);
   const [headings, setHeadings] = useState<Record<string, number>>({});

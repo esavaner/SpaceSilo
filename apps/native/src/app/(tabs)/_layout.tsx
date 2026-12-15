@@ -1,12 +1,27 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigation, NavigationToggleContext } from '@/components/navigation';
-import { BackHandler, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions, View } from 'react-native';
+import {
+  BackHandler,
+  Platform,
+  TVFocusGuideView,
+  useTVEventHandler,
+  useWindowDimensions,
+  View,
+  type ViewInstance,
+} from 'react-native';
 import { Redirect, Tabs, useIsFocused, usePathname, useRouter } from 'expo-router';
 import { SideDrawer, theme } from '@repo/shared/native';
 import { useServerContext } from '@/providers/ServerProvider';
 import { isTvRoute, routeHref, routes } from '@/constants/routes';
 import { webDrawerNavigation } from '@/utils/drawer-navigation';
+
+export const unstable_settings = { anchor: routes.gallery };
+
+// Expo Router 58 renders only explicitly declared tabs, including routes reached outside the drawer.
+const tabScreens = [...Object.values(routes), 'index', 'group/[groupId]', 'connections/[serverId]'].map((name) => (
+  <Tabs.Screen key={name} name={name} />
+));
 
 function WebTabScreen({
   children,
@@ -15,8 +30,8 @@ function WebTabScreen({
   open,
 }: {
   children: ReactNode;
-  contentRef: RefObject<View | null>;
-  drawerRef: RefObject<View | null>;
+  contentRef: RefObject<ViewInstance | null>;
+  drawerRef: RefObject<ViewInstance | null>;
   open: boolean;
 }) {
   const focused = useIsFocused();
@@ -39,8 +54,8 @@ function RegularTabLayout() {
   const [wideOpen, setWideOpen] = useState(true);
   const [narrowOpen, setNarrowOpen] = useState(false);
   const open = wide ? wideOpen : narrowOpen;
-  const drawerRef = useRef<View>(null);
-  const contentRef = useRef<View>(null);
+  const drawerRef = useRef<ViewInstance>(null);
+  const contentRef = useRef<ViewInstance>(null);
 
   const closeNarrowDrawer = useCallback(() => setNarrowOpen(false), []);
   // The overlay covers its trigger. A queued press should only open it.
@@ -50,8 +65,7 @@ function RegularTabLayout() {
   const tabs = useMemo(
     () => (
       <Tabs
-        initialRouteName={routes.gallery}
-        backBehavior="firstRoute"
+        backBehavior="initialRoute"
         screenOptions={{ headerShown: false }}
         screenLayout={
           Platform.OS === 'web'
@@ -63,7 +77,9 @@ function RegularTabLayout() {
             : undefined
         }
         tabBar={() => null}
-      />
+      >
+        {tabScreens}
+      </Tabs>
     ),
     [webPushOpen]
   );
@@ -129,7 +145,7 @@ function TvTabLayout() {
   }, [closeNavigation, galleryHref, navigationOpen, pathname, router, servers.length]);
 
   useTVEventHandler((event) => {
-    if (navigationOpen && event.eventType === 'right' && event.eventKeyAction !== 1) {
+    if (navigationOpen && event.eventType === 'right' && Number(event.eventKeyAction) !== 1) {
       closeNavigation();
     }
   });
@@ -152,12 +168,9 @@ function TvTabLayout() {
       <NavigationToggleContext.Provider
         value={{ open: navigationOpen, toggle: () => setNavigationOpen(!navigationOpen) }}
       >
-        <Tabs
-          initialRouteName={routes.gallery}
-          backBehavior="firstRoute"
-          screenOptions={{ headerShown: false }}
-          tabBar={() => null}
-        />
+        <Tabs backBehavior="initialRoute" screenOptions={{ headerShown: false }} tabBar={() => null}>
+          {tabScreens}
+        </Tabs>
       </NavigationToggleContext.Provider>
     </SideDrawer>
   );

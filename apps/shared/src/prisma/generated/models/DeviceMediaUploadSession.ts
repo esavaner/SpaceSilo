@@ -280,7 +280,7 @@ export type DeviceMediaUploadSessionGroupByOutputType = {
   _max: DeviceMediaUploadSessionMaxAggregateOutputType | null
 }
 
-type GetDeviceMediaUploadSessionGroupByPayload<T extends DeviceMediaUploadSessionGroupByArgs> = Prisma.PrismaPromise<
+export type GetDeviceMediaUploadSessionGroupByPayload<T extends DeviceMediaUploadSessionGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<DeviceMediaUploadSessionGroupByOutputType, T['by']> &
       {
@@ -1937,6 +1937,11 @@ export type DeviceMediaUploadSessionFindManyArgs<ExtArgs extends runtime.Types.E
    * Skip the first `n` DeviceMediaUploadSessions.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   * 
+   * Filter by unique combinations of DeviceMediaUploadSessions.
+   */
   distinct?: Prisma.DeviceMediaUploadSessionScalarFieldEnum | Prisma.DeviceMediaUploadSessionScalarFieldEnum[]
 }
 

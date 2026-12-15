@@ -2,3 +2,25 @@
   - 'apps/*'
   # Docs site is parked until the base project is finished. Remove this line to re-enable it.
   - '!apps/docs'
+
+permissions:
+  '@nestjs/core':
+    build: true
+  '@prisma/engines':
+    build: true
+  bcrypt:
+    build: true
+  cpu-features:
+    build: false
+  esbuild:
+    build: true
+  prisma:
+    build: true
+  protobufjs:
+    build: false
+  react-native-enriched-markdown:
+    build: false
+  sharp:
+    build: true
+  ssh2:
+    build: false

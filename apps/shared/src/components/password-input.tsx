@@ -1,7 +1,7 @@
 import { forwardRef, useState } from 'react';
 import { Input, InputIconButton, type InputProps } from './input';
 import { Icon } from '../assets/icons';
-import { TextInput } from 'react-native';
+import { type TextInputInstance } from 'react-native';
 import { useThemeColors } from '../config/theme';
 
 export type PasswordInputProps = Omit<InputProps, 'secureTextEntry' | 'icon' | 'iconComponent'> & {
@@ -9,7 +9,7 @@ export type PasswordInputProps = Omit<InputProps, 'secureTextEntry' | 'icon' | '
   showPasswordLabel?: string;
 };
 
-export const PasswordInput = forwardRef<TextInput, PasswordInputProps>(
+export const PasswordInput = forwardRef<TextInputInstance, PasswordInputProps>(
   (
     {
       disabled: disabledProp,

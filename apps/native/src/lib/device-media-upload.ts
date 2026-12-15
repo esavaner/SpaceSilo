@@ -62,9 +62,9 @@ export const writeDeviceMediaChunk = (
   try {
     directory.create({ intermediates: true, idempotent: true });
     handle.offset = offset;
-    const bytes = handle.readBytes(length);
+    const bytes = handle.readBytesSync(length);
     if (!bytes.byteLength) throw new Error(errorMessage);
-    file.write(bytes);
+    file.writeSync(bytes);
     return { file, temporary: true };
   } finally {
     handle.close();

@@ -1,5 +1,5 @@
 import { createContext, forwardRef, useContext, type ReactNode } from 'react';
-import { Text as NativeText } from 'react-native';
+import { Text as NativeText, type TextInstance } from 'react-native';
 import styled, { css, RuleSet } from 'styled-components/native';
 import { theme } from '../config/theme';
 import { CircleImage, UnderlineImage } from '../assets/images';
@@ -116,7 +116,7 @@ const create = (style: RuleSet<object>, level?: number) => {
     ${({ $em }) => $em && emStyles[$em]}
   `;
 
-  const ForwardedTextComponent = forwardRef<NativeText, TextProps>((props, ref) => {
+  const ForwardedTextComponent = forwardRef<TextInstance, TextProps>((props, ref) => {
     const { color, italic, weight, center, em, ...rest } = props;
     const inheritedColor = useContext(TextColorContext);
 

@@ -74,7 +74,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
     onError: (error) => toast.error(tApiErr(t, error, 'limits.saveFailed')),
   });
 
-  const submit = handleSubmit((values) => mutate(values));
+  const submit = () => handleSubmit((values) => mutate(values))();
   return (
     <Panel>
       <Text.H3>{t('limits.title')}</Text.H3>

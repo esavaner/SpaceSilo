@@ -217,7 +217,7 @@ export default function ConnectionsPage() {
           <Button variant="secondary" onPress={() => setSelectedProvider(null)}>
             {t('connections.chooseOther')}
           </Button>
-          <Button onPress={handleSubmit(onConnectCoreNas)} loading={isSavingCoreNas}>
+          <Button onPress={() => handleSubmit(onConnectCoreNas)()} loading={isSavingCoreNas}>
             {t('connections.addNas')}
           </Button>
         </FormActions>

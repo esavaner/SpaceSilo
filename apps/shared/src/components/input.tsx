@@ -2,12 +2,13 @@ import styled, { css } from 'styled-components/native';
 import {
   Platform,
   Pressable,
-  TextInput,
+  type TextInputInstance,
   type GestureResponderEvent,
   type TextInputProps,
   type ViewProps,
   type PressableProps,
   View,
+  type ViewInstance,
 } from 'react-native';
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
@@ -108,7 +109,7 @@ const inputStateStyles = css`
 `;
 const StyledInput = styled.TextInput<InputInfoProps>`
   ${commonInputStyles}
-  ${inputStateStyles}
+  ${Platform.OS === 'web' && inputStateStyles}
 `;
 const CustomInputWrapper = styled.View<InputInfoProps>`
   ${commonInputStyles}
@@ -201,7 +202,7 @@ export type InputProps = TextInputProps & {
   wrapperOnPress?: PressableProps['onPress'];
 };
 
-export const Input = forwardRef<TextInput, InputProps>(
+export const Input = forwardRef<TextInputInstance, InputProps>(
   (
     {
       hideLabel,
@@ -233,7 +234,7 @@ export const Input = forwardRef<TextInput, InputProps>(
   ) => {
     const generatedId = useId();
     const colors = useThemeColors();
-    const inputRef = useRef<TextInput>(null);
+    const inputRef = useRef<TextInputInstance>(null);
     const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
     const inputId = id || nativeID || `input-${generatedId.replace(/:/g, '')}`;
     const labelId = `${inputId}-label`;
@@ -257,7 +258,7 @@ export const Input = forwardRef<TextInput, InputProps>(
 
     const inputProps = {
       nativeID: inputId,
-      ref: (node: TextInput | null) => {
+      ref: (node: TextInputInstance | null) => {
         inputRef.current = node;
         if (typeof ref === 'function') {
           return ref(node);
@@ -366,7 +367,7 @@ const InputIconButtonVisual = styled.Pressable<{ $isActive: boolean }>`
     `}
 `;
 
-export const InputIconButton = forwardRef<View, PressableProps>(
+export const InputIconButton = forwardRef<ViewInstance, PressableProps>(
   ({ accessibilityRole, accessibilityState, disabled, onBlur, onFocus, onPressIn, onPressOut, role, ...rest }, ref) => {
     const { isActive, ...interactionHandlers } = useNativeInteraction({ onBlur, onFocus, onPressIn, onPressOut });
 

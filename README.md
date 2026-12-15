@@ -17,7 +17,7 @@ The production shape is:
 ## Prerequisites
 
 - Node.js 26
-- pnpm 10.28.1 (`npm install --global pnpm@10.28.1`; Node.js 26 does not bundle Corepack)
+- pnpm 12.29.0 (`npm install --global pnpm@12.29.0`; Node.js 26 does not bundle Corepack)
 - FFmpeg, ffprobe and ExifTool on `PATH` for local media processing
 - Docker and Docker Compose for the provided dev/prod container flows
 - PostgreSQL for production
@@ -31,6 +31,12 @@ Run from the repository root:
 ```powershell
 pnpm.cmd install
 ```
+
+### Clean install
+
+Stop the dev servers first. Run `pnpm.cmd clean` to remove workspace dependencies, builds and local caches, including Expo and Android build artifacts. Use `pnpm.cmd clean:all` to also delete `pnpm-lock.yaml`. Then run `pnpm.cmd install`.
+
+To clear Metro's shared cache, start the web app with `pnpm.cmd --filter @repo/native dev --clear`.
 
 ## Development
 

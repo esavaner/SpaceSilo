@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { type View } from 'react-native';
+import { type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
@@ -65,7 +65,7 @@ const LabelText = styled.Text`
 
 type Props = ToggleProps & { name?: string };
 
-export const Checkbox = forwardRef<View, Props>(({ name, ...props }, ref) => {
+export const Checkbox = forwardRef<ViewInstance, Props>(({ name, ...props }, ref) => {
   const colors = useThemeColors();
   const { disabled, error, hideLabel } = props;
   const { controlProps, isActive, isChecked, labelId, style, label, messages } = useToggleField(

@@ -133,7 +133,7 @@ export function OnboardingAuthForm({
         }}
         passwordRules={{ required: t('form.passwordRequired') }}
       />
-      <Button onPress={handleSubmit(onSubmit)} loading={submitting}>
+      <Button onPress={() => handleSubmit(onSubmit)()} loading={submitting}>
         {submitLabel}
       </Button>
     </Form>

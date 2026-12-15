@@ -249,7 +249,7 @@ export type DeviceMediaUploadComponentGroupByOutputType = {
   _max: DeviceMediaUploadComponentMaxAggregateOutputType | null
 }
 
-type GetDeviceMediaUploadComponentGroupByPayload<T extends DeviceMediaUploadComponentGroupByArgs> = Prisma.PrismaPromise<
+export type GetDeviceMediaUploadComponentGroupByPayload<T extends DeviceMediaUploadComponentGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<DeviceMediaUploadComponentGroupByOutputType, T['by']> &
       {
@@ -1436,6 +1436,11 @@ export type DeviceMediaUploadComponentFindManyArgs<ExtArgs extends runtime.Types
    * Skip the first `n` DeviceMediaUploadComponents.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   * 
+   * Filter by unique combinations of DeviceMediaUploadComponents.
+   */
   distinct?: Prisma.DeviceMediaUploadComponentScalarFieldEnum | Prisma.DeviceMediaUploadComponentScalarFieldEnum[]
 }
 

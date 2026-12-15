@@ -1,6 +1,6 @@
 import { useContext, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, useWindowDimensions } from 'react-native';
+import { ScrollView, type ScrollViewInstance, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { Button, Icon, theme } from '@repo/shared/native';
 import { NavigationToggleContext } from '@/components/navigation';
@@ -59,7 +59,7 @@ type Props = ComponentProps<typeof ScrollView> & {
   refresh?: PageRefresh;
   refreshing?: boolean;
   renderList?: (refreshControl: ComponentProps<typeof ScrollView>['refreshControl']) => ReactNode;
-  scrollerRef?: RefObject<ScrollView | null>;
+  scrollerRef?: RefObject<ScrollViewInstance | null>;
   noMaxWidth?: boolean;
 };
 

@@ -1,11 +1,8 @@
+import react from '@eslint-react/eslint-plugin';
 import js from '@eslint/js';
 import globals from 'globals';
-import pluginReact from 'eslint-plugin-react';
 import { defineConfig } from 'eslint/config';
 import tseslint from 'typescript-eslint';
-
-// apps/docs is parked until the base project is finished.
-const projects = ['core', 'native', 'shared'].join(',');
 
 export default defineConfig([
   {
@@ -24,33 +21,37 @@ export default defineConfig([
     ],
   },
   {
-    files: [`apps/{${projects}}/src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}`],
-    plugins: { js },
-    extends: ['js/recommended'],
-  },
-  {
-    files: [`apps/{${projects}}/src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}`],
+    files: ['apps/{core,native,shared}/src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}'],
+    extends: [js.configs.recommended, tseslint.configs.recommended],
     languageOptions: {
       globals: { ...globals.browser, ...globals.node },
     },
-    settings: {
-      react: {
-        version: 'detect',
-      },
-    },
-  },
-  tseslint.configs.recommended,
-  pluginReact.configs.flat.recommended,
-  {
-    files: [`apps/{${projects}}/src/**/*.{js,mjs,cjs,ts,mts,cts,jsx,tsx}`],
     rules: {
       '@typescript-eslint/no-explicit-any': 'warn',
       '@typescript-eslint/no-unused-vars': [
         'warn',
         { argsIgnorePattern: '^_', varsIgnorePattern: '^_', caughtErrorsIgnorePattern: '^_' },
       ],
-      'react/react-in-jsx-scope': 'off',
-      'react/prop-types': 'off',
+    },
+  },
+  {
+    files: ['apps/{native,shared}/src/**/*.{jsx,tsx,js,ts}'],
+    plugins: { '@eslint-react': react },
+    rules: {
+      '@eslint-react/rules-of-hooks': 'error',
+      '@eslint-react/no-missing-component-display-name': 'error',
+      '@eslint-react/no-missing-key': 'error',
+      '@eslint-react/no-duplicate-key': 'error',
+      '@eslint-react/no-direct-mutation-state': 'error',
+      '@eslint-react/jsx-no-children-prop': 'error',
+      '@eslint-react/jsx-no-comment-textnodes': 'error',
+      '@eslint-react/jsx-no-namespace': 'error',
+      '@eslint-react/dom-no-dangerously-set-innerhtml-with-children': 'error',
+      '@eslint-react/dom-no-find-dom-node': 'error',
+      '@eslint-react/dom-no-render-return-value': 'error',
+      '@eslint-react/dom-no-unknown-property': 'error',
+      '@eslint-react/dom-no-unsafe-target-blank': 'error',
+      '@eslint-react/dom-no-void-elements-with-children': 'error',
     },
   },
 ]);

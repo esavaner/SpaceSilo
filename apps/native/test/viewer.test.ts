@@ -58,6 +58,8 @@ describe('viewer slideshow', () => {
   it.each([
     ['android', 1, 0],
     ['ios', 0, 1],
+    ['android', '1', '0'],
+    ['ios', '0', '1'],
   ] as const)('handles each remote press once on %s', (platform, acceptedPhase, ignoredPhase) => {
     expect(getTvViewerAction({ eventType: 'left' }, false, platform)).toBe('previous');
     expect(getTvViewerAction({ eventType: 'left' }, true, platform)).toBeNull();

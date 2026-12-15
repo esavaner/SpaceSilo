@@ -147,7 +147,7 @@ export type DeviceMediaDeletionMarkerGroupByOutputType = {
   _max: DeviceMediaDeletionMarkerMaxAggregateOutputType | null
 }
 
-type GetDeviceMediaDeletionMarkerGroupByPayload<T extends DeviceMediaDeletionMarkerGroupByArgs> = Prisma.PrismaPromise<
+export type GetDeviceMediaDeletionMarkerGroupByPayload<T extends DeviceMediaDeletionMarkerGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<DeviceMediaDeletionMarkerGroupByOutputType, T['by']> &
       {
@@ -1087,6 +1087,11 @@ export type DeviceMediaDeletionMarkerFindManyArgs<ExtArgs extends runtime.Types.
    * Skip the first `n` DeviceMediaDeletionMarkers.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   * 
+   * Filter by unique combinations of DeviceMediaDeletionMarkers.
+   */
   distinct?: Prisma.DeviceMediaDeletionMarkerScalarFieldEnum | Prisma.DeviceMediaDeletionMarkerScalarFieldEnum[]
 }
 

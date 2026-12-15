@@ -160,7 +160,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
           {t('cancel')}
         </Button>
         <Button
-          onPress={handleSubmit((values) => create(values))}
+          onPress={() => handleSubmit((values) => create(values))()}
           loading={isPending}
           disabled={isPending || !!passwordError}
         >

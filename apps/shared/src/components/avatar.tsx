@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { Image, Platform, type PressableProps, type View } from 'react-native';
+import { Image, Platform, type PressableProps, type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
 import { Text } from './text';
@@ -41,7 +41,7 @@ export const getInitials = (name?: string) => {
   return `${first.charAt(0)}${last.charAt(0)}`.toUpperCase();
 };
 
-export const Avatar = forwardRef<View, Props>(
+export const Avatar = forwardRef<ViewInstance, Props>(
   (
     {
       src,

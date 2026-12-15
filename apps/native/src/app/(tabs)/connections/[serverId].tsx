@@ -347,7 +347,7 @@ export default function ConnectionDetailsPage() {
     <>
       <EmailPasswordFields control={control} />
       <ActionButtons>
-        <Button onPress={handleSubmit((values) => login(values))} loading={isLoggingIn}>
+        <Button onPress={() => handleSubmit((values) => login(values))()} loading={isLoggingIn}>
           {t('connections.login')}
         </Button>
       </ActionButtons>

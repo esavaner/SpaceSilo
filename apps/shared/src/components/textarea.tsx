@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { type TextInput } from 'react-native';
+import { type TextInputInstance } from 'react-native';
 import styled from 'styled-components/native';
 import { Input, type InputProps } from './input';
 
@@ -10,7 +10,7 @@ const StyledTextarea = styled(Input)`
   resize: vertical;
 `;
 
-export const Textarea = forwardRef<TextInput, TextareaProps>((props, ref) => (
+export const Textarea = forwardRef<TextInputInstance, TextareaProps>((props, ref) => (
   <StyledTextarea ref={ref} textAlignVertical="top" {...props} multiline />
 ));
 

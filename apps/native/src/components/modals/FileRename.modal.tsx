@@ -33,22 +33,22 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
     },
   });
 
-  const onSubmit = (values: RenameForm) => {
+  const submit = handleSubmit((values) => {
     if (!canRename) return;
     const lastIndexOf = file.uri.lastIndexOf(file.name);
     const newPath = file.uri.slice(0, lastIndexOf);
     rename({ fileUri: file.uri, newPath, name: values.newName, groupId: file.groupId, serverId: file.serverId });
-  };
+  });
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('files.rename')}>
       <ModalTitle>{t('files.rename')}</ModalTitle>
-      <FormInput control={control} name="newName" label={t('files.newName')} onSubmitEditing={handleSubmit(onSubmit)} />
+      <FormInput control={control} name="newName" label={t('files.newName')} onSubmitEditing={() => submit()} />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={handleSubmit(onSubmit)} loading={isPending} disabled={!canRename}>
+        <Button onPress={() => submit()} loading={isPending} disabled={!canRename}>
           {t('rename')}
         </Button>
       </ModalButtons>

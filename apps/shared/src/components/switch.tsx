@@ -1,5 +1,5 @@
 import { forwardRef } from 'react';
-import { type View } from 'react-native';
+import { type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
 import { type ToggleProps, useToggleField } from './use-toggle-field';
@@ -83,7 +83,7 @@ const LabelText = styled.Text<{ $disabled?: boolean }>`
 
 type Props = ToggleProps & { reverse?: boolean };
 
-export const Switch = forwardRef<View, Props>(({ reverse, ...props }, ref) => {
+export const Switch = forwardRef<ViewInstance, Props>(({ reverse, ...props }, ref) => {
   const { disabled, error, hideLabel } = props;
   const { controlProps, isActive, isChecked, labelId, style, label, messages } = useToggleField('switch', props);
   return (

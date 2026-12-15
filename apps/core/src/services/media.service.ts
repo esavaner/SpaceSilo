@@ -332,7 +332,7 @@ export class MediaService {
     const where: Prisma.MediaWhereInput = {
       AND: [accessScope, groupScope, state, ...(ids ? [{ id: { in: photoIds } }] : [])],
     };
-    let count = 0;
+    let count: number;
     if (action === 'delete-permanently') {
       const purgeTargets = await this.prisma.media.findMany({
         where,

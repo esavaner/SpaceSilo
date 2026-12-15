@@ -4,7 +4,7 @@ ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
 
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libimage-exiftool-perl openssl && rm -rf /var/lib/apt/lists
-RUN npm install --global pnpm@10.28.1
+RUN npm install --global pnpm@12.29.0
 
 WORKDIR /app
 

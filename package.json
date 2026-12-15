@@ -7,35 +7,21 @@
     "benchmark:device-media": "pnpm build:core && pnpm --filter @repo/core exec vitest run --config benchmark/vitest.config.mjs",
     "reset": "pnpm --filter @repo/shared reset",
     "start:core": "pnpm build:core && pnpm --filter @repo/core start",
-    "clean": "node -e \"for (const p of ['node_modules','apps/core/node_modules','apps/core/build','apps/shared/node_modules','apps/native/node_modules','apps/native/dist','apps/native/.expo']) fs.rmSync(p,{recursive:true,force:true})\"",
+    "clean": "node scripts/clean.mjs",
+    "clean:all": "node scripts/clean.mjs --lockfile",
     "lint": "pnpm -r --if-present lint",
     "typecheck": "pnpm -r --if-present typecheck",
     "check": "pnpm lint && pnpm typecheck"
   },
   "devDependencies": {
-    "@eslint/js": "^9.39.2",
-    "eslint": "^9.39.2",
-    "eslint-plugin-react": "^7.37.5",
-    "globals": "^17.6.0",
-    "prettier": "^3.8.1",
+    "@eslint-react/eslint-plugin": "^5.30.9",
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.2",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.1"
+    "typescript-eslint": "^8.75.0"
   },
   "name": "root",
-  "packageManager": "pnpm@10.28.1",
-  "pnpm": {
-    "overrides": {
-      "lightningcss": "1.30.1"
-    },
-    "onlyBuiltDependencies": [
-      "@nestjs/core",
-      "@prisma/engines",
-      "@scarf/scarf",
-      "bcrypt",
-      "esbuild",
-      "prisma",
-      "sharp",
-      "unrs-resolver"
-    ]
-  }
+  "packageManager": "pnpm@12.29.0"
 }

@@ -1,5 +1,5 @@
 import type { KeyboardEvent, RefObject } from 'react';
-import { Platform, type View } from 'react-native';
+import { Platform, type ViewInstance, type KeyDownEvent } from 'react-native';
 
 const arrowControls =
   'input, textarea, select, audio, video, [popover], [role="slider"], [role="tab"], [role="radio"], [role="menu"], [role="listbox"], [role="combobox"]';
@@ -7,14 +7,15 @@ const arrowControls =
 export function webDrawerNavigation(
   from: 'drawer' | 'content',
   open: boolean,
-  destination: RefObject<View | null>,
+  destination: RefObject<ViewInstance | null>,
   closeOverlay?: () => void
 ) {
   if (Platform.OS !== 'web') return {};
   if (!open) return from === 'drawer' ? { inert: true } : {};
 
   return {
-    onKeyDown(event: KeyboardEvent<HTMLElement>) {
+    onKeyDown(event: KeyboardEvent<HTMLElement> | KeyDownEvent) {
+      if (!('key' in event)) return;
       if (event.key !== (from === 'drawer' ? 'ArrowRight' : 'ArrowLeft')) return;
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       const { target, currentTarget } = event;

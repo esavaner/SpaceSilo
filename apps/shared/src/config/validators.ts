@@ -56,14 +56,7 @@ const toOptionalNumber = (rawValue: unknown) => {
 const optionalString = z.preprocess(toOptionalString, z.string().optional());
 
 // trimmed, required string. blank/whitespace fails with 'message'
-const requiredString = (label: string, message = `${label} is required`) =>
-  z
-    .string({
-      required_error: message,
-      invalid_type_error: message,
-    })
-    .trim()
-    .min(1, message);
+const requiredString = (label: string, message = `${label} is required`) => z.string(message).trim().min(1, message);
 
 // optional + required variants for a string constrained by 'regex'
 const patternString = (label: string, regex: RegExp, formatMessage: string) => ({
@@ -72,8 +65,7 @@ const patternString = (label: string, regex: RegExp, formatMessage: string) => (
     toOptionalString,
     z
       .string({
-        required_error: `${label} is required`,
-        invalid_type_error: formatMessage,
+        error: ({ input }) => (input === undefined ? `${label} is required` : formatMessage),
       })
       .min(1, `${label} is required`)
       .regex(regex, formatMessage)
@@ -82,12 +74,11 @@ const patternString = (label: string, regex: RegExp, formatMessage: string) => (
 
 const requiredNumber = (label: string) =>
   z.number({
-    required_error: `${label} is required`,
-    invalid_type_error: `${label} must be a number`,
+    error: ({ input }) => (input === undefined ? `${label} is required` : `${label} must be a number`),
   });
 
 const birthDateBase = z.string().superRefine((value, context) => {
-  const addIssue = (message: string) => context.addIssue({ code: z.ZodIssueCode.custom, message });
+  const addIssue = (message: string) => context.addIssue({ code: 'custom', message });
   const date = new Date(value);
 
   if (!isValid(parse(value, 'MM/dd/yyyy', new Date())) || value.length !== 10) {
@@ -106,26 +97,19 @@ export const validators = {
   string: optionalString,
   stringRequired: requiredString,
   boolean: z.boolean().nullable().optional(),
-  booleanRequired: (label: string) =>
-    z.boolean({
-      required_error: `${label} is required`,
-      invalid_type_error: `${label} is required`,
-    }),
+  booleanRequired: (label: string) => z.boolean(`${label} is required`),
   number: z.preprocess(toOptionalNumber, z.number().optional()),
   numberRequired: (label: string) => z.preprocess(toOptionalNumber, requiredNumber(label)),
   integer: (label: string) =>
     z.preprocess(toOptionalNumber, z.number().int(`${label} must be a whole number`).optional()),
   integerRequired: (label: string) =>
     z.preprocess(toOptionalNumber, requiredNumber(label).int(`${label} must be a whole number`)),
-  email: z.preprocess(toOptionalString, z.string().email(EMAIL_FORMAT_MESSAGE).optional()),
+  email: z.preprocess(toOptionalString, z.email(EMAIL_FORMAT_MESSAGE).optional()),
   emailRequired: z.preprocess(
     toOptionalString,
-    z
-      .string({
-        required_error: 'Email is required',
-        invalid_type_error: EMAIL_FORMAT_MESSAGE,
-      })
-      .email(EMAIL_FORMAT_MESSAGE)
+    z.email({
+      error: ({ input }) => (input === undefined ? 'Email is required' : EMAIL_FORMAT_MESSAGE),
+    })
   ),
   birthDate: z.preprocess(toOptionalString, birthDateBase.optional()),
   birthDateRequired: requiredString('Birth date').pipe(birthDateBase),
@@ -144,16 +128,13 @@ export const validators = {
     requirements = defaultPasswordRequirements
   ) =>
     z
-      .string({
-        required_error: message,
-        invalid_type_error: message,
-      })
+      .string(message)
       .min(1, message)
       .superRefine((value, context) => {
         const invalid = requirements.find((requirement) => !requirement.validate(value));
         if (invalid) {
           context.addIssue({
-            code: z.ZodIssueCode.custom,
+            code: 'custom',
             message: invalid.errorMessage,
           });
         }

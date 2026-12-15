@@ -24,7 +24,7 @@ export const writeAppDocumentText = (filename: string, content: string): boolean
   try {
     const { directory, file } = getAppDocumentFile(filename);
     directory.create({ intermediates: true, idempotent: true });
-    file.write(content);
+    file.writeSync(content);
     return true;
   } catch (error) {
     console.error(`Failed to persist ${filename}`, error);

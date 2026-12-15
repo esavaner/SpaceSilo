@@ -164,7 +164,7 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
       ListFooterComponent={
         listState === 'loadingMore' ? (
           <ActivityIndicator color={colors.primary.default} accessibilityLabel={t('loading')} />
-        ) : null
+        ) : undefined
       }
       ListEmptyComponent={
         listState === 'loading' ? (
@@ -190,7 +190,7 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
               )
             }
           />
-        ) : null
+        ) : undefined
       }
       renderItem={({ item }) => {
         const itemKey = getFileKey(item);

@@ -1,5 +1,5 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Platform, type PressableProps } from 'react-native';
+import { Platform, type PressableProps, type KeyDownEvent } from 'react-native';
 import { useEffect, useState } from 'react';
 
 // Web Pressable assigns tabIndex=0 even when focusable is false. TV uses focusable for D-pad navigation.
@@ -15,7 +15,8 @@ export const pressableFocus = (
 export const webSpaceActivation =
   Platform.OS === 'web'
     ? {
-        onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => {
+        onKeyDown: (event: ReactKeyboardEvent<HTMLElement> | KeyDownEvent) => {
+          if (!('key' in event)) return;
           const role = event.currentTarget.getAttribute('role');
           const isButton = role === 'button' || event.currentTarget.tagName.toLowerCase() === 'button';
           const isSpace = event.key === ' ' || event.key === 'Spacebar';
@@ -36,7 +37,8 @@ export const webGroupNavigation = (role: 'radio' | 'tab' | 'menu') => {
   if (Platform.OS !== 'web') return {};
   const selector = role === 'menu' ? menuOptionSelector : `[role="${role}"]:not([aria-disabled="true"])`;
   return {
-    onKeyDownCapture(event: ReactKeyboardEvent<HTMLElement>) {
+    onKeyDownCapture(event: ReactKeyboardEvent<HTMLElement> | KeyDownEvent) {
+      if (!('key' in event)) return;
       const { key, currentTarget, target } = event;
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
       const forward = (role !== 'tab' && key === 'ArrowDown') || (role !== 'menu' && key === 'ArrowRight');

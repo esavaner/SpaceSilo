@@ -1,5 +1,5 @@
 import { Children, forwardRef, type ReactNode } from 'react';
-import { View, type ViewProps } from 'react-native';
+import { type ViewInstance, type ViewProps } from 'react-native';
 import styled from 'styled-components/native';
 import { IconProvider } from '../assets/icons';
 import { baseColors } from '../config/colors';
@@ -42,7 +42,7 @@ const BadgeText = styled.Text<{ $size: BadgeSize; $color: string }>`
   color: ${({ $color }) => $color};
 `;
 
-export const Badge = forwardRef<View, BadgeProps>(
+export const Badge = forwardRef<ViewInstance, BadgeProps>(
   ({ children, size = 'md', variant = 'neutral', textColor, backgroundColor, style, ...props }, ref) => {
     const colors = useThemeColors();
     const neutral = variant === 'neutral';

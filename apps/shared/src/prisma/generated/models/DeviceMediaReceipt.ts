@@ -217,7 +217,7 @@ export type DeviceMediaReceiptGroupByOutputType = {
   _max: DeviceMediaReceiptMaxAggregateOutputType | null
 }
 
-type GetDeviceMediaReceiptGroupByPayload<T extends DeviceMediaReceiptGroupByArgs> = Prisma.PrismaPromise<
+export type GetDeviceMediaReceiptGroupByPayload<T extends DeviceMediaReceiptGroupByArgs> = Prisma.PrismaPromise<
   Array<
     Prisma.PickEnumerable<DeviceMediaReceiptGroupByOutputType, T['by']> &
       {
@@ -1444,6 +1444,11 @@ export type DeviceMediaReceiptFindManyArgs<ExtArgs extends runtime.Types.Extensi
    * Skip the first `n` DeviceMediaReceipts.
    */
   skip?: number
+  /**
+   * {@link https://www.prisma.io/docs/concepts/components/prisma-client/distinct Distinct Docs}
+   * 
+   * Filter by unique combinations of DeviceMediaReceipts.
+   */
   distinct?: Prisma.DeviceMediaReceiptScalarFieldEnum | Prisma.DeviceMediaReceiptScalarFieldEnum[]
 }
 

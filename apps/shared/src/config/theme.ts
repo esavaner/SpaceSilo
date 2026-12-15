@@ -23,8 +23,8 @@ const breakpoints = {
 } as const;
 
 const family = {
-  title: 'Lora, serif',
-  body: 'Lato, sans-serif',
+  title: Platform.OS === 'web' ? 'Lora, serif' : 'Lora',
+  body: Platform.OS === 'web' ? 'Lato, sans-serif' : 'Lato',
 } as const;
 
 const fontSize = {

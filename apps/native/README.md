@@ -21,7 +21,13 @@ Expo Go cannot provide full photo-library access on Android. Use a development b
 
 ### Windows and Android
 
-With Android Studio and the Android SDK configured, build and install the development client.
+Expo SDK 58 uses Android SDK Platform 37 and Build-Tools 37.0.0. Gradle can install both if the SDK licenses are accepted.
+
+```powershell
+pnpm.cmd --filter @repo/native exec expo prebuild --clean --platform android
+```
+
+Build and install the development client.
 
 ```powershell
 pnpm.cmd --filter @repo/native android

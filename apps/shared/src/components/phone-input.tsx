@@ -1,5 +1,5 @@
 import { forwardRef, useState } from 'react';
-import { TextInput } from 'react-native';
+import { type TextInputInstance } from 'react-native';
 import { Input, type InputProps } from './input';
 
 const PHONE_DIGIT_COUNT = 10;
@@ -20,7 +20,7 @@ export type PhoneInputProps = InputProps & {
   onValueChange?: (value: string) => void;
 };
 
-export const PhoneInput = forwardRef<TextInput, PhoneInputProps>(
+export const PhoneInput = forwardRef<TextInputInstance, PhoneInputProps>(
   ({ value, defaultValue, onChangeText, onValueChange, ...inputProps }, ref) => {
     const [internalValue, setInternalValue] = useState(() => formatValue(defaultValue));
 

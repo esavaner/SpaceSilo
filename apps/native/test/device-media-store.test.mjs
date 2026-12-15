@@ -61,12 +61,27 @@ vi.mock('react-native', () => ({
 vi.mock('../src/lib/device-media-sqlite', () => ({ openDeviceMediaDatabase: openDatabase }));
 vi.mock('../src/utils/storage', () => ({ storage }));
 vi.mock('expo-file-system', () => ({
-  Directory: class {},
+  Directory: class {
+    create() {}
+  },
   Paths: {},
   FileMode: {},
   File: class {
     constructor(uri) {
       this.bytes = bytesByUri.get(uri);
+    }
+    open() {
+      const { bytes } = this;
+      return {
+        offset: 0,
+        readBytesSync(length) {
+          return bytes.slice(this.offset, this.offset + length);
+        },
+        close() {},
+      };
+    }
+    writeSync(bytes) {
+      this.bytes = bytes;
     }
     get exists() {
       return Boolean(this.bytes);
@@ -1293,6 +1308,15 @@ it('cancels the active native read, discards late results and skips subsequent c
   expect(nativeHash).toHaveBeenCalledTimes(1);
   expect(await readDeviceMediaHashes(['one', 'video'])).toHaveProperty('size', 0);
   expect(startDeviceMediaUpload).not.toHaveBeenCalled();
+});
+
+it('writes the requested byte range before returning a temporary upload chunk', () => {
+  const item = photo();
+  bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
+  const chunk = writeDeviceMediaChunk(item.components[0], 1, 1, 'device-upload-chunks', 'upload', 'unavailable');
+
+  expect(chunk.temporary).toBe(true);
+  expect(chunk.file.bytes).toEqual(Uint8Array.of(2));
 });
 
 it('uses a single local file directly instead of creating a temporary upload chunk', () => {

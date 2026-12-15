@@ -39,7 +39,7 @@ module.exports = () => {
         favicon: './src/assets/images/favicon.png',
       },
       plugins: [
-        'expo-router',
+        ['expo-router', { asyncRoutes: { web: 'production' } }],
         [
           'expo-splash-screen',
           {

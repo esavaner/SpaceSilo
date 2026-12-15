@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, ServerType } from '../src/api/_client';
 import { CoreApiClient } from '../src/api/core.client';
 import { ServerProvider, useServerContext } from '../src/providers/ServerProvider';
-import { isSameOrigin, readHomeSetupState } from '../src/lib/home';
+import { isSameOrigin, readHomeSetupState, requestHomeSetup } from '../src/lib/home';
 
 const stored = vi.hoisted(() => new Map());
 const storageControl = vi.hoisted(() => ({ failNextWrite: false }));
@@ -169,6 +169,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('server connections', () => {
+  it('submits only setup fields from the shared onboarding form', async () => {
+    const fetchMock = stubFetch(() => Response.json(setupAuth));
+    const owner = { email: setupAuth.user.email, password: input.password, name: 'Owner' };
+    await requestHomeSetup(input.baseUrl, { ...owner, serverName: ' Home ', serverUrl: '' });
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({ ...owner, serverName: 'Home' });
+  });
+
   it('reads only supported bundled-home marker states', () => {
     const root = (state) => ({
       querySelector: () => (state ? { content: state } : null),

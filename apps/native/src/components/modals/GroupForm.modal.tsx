@@ -30,6 +30,19 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
       : { id: '', name: '', color: '' },
   });
 
+  const submit = handleSubmit((values) => {
+    if (group) {
+      updateGroup({
+        id: group.id,
+        serverId: group.serverId,
+        name: values.name,
+        color: values.color?.trim() ? values.color : undefined,
+      });
+    } else {
+      createGroup({ ...values, members: [] });
+    }
+  });
+
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={title}>
       <ModalTitle>{title}</ModalTitle>
@@ -52,21 +65,7 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button
-          onPress={handleSubmit((values) => {
-            if (group) {
-              updateGroup({
-                id: group.id,
-                serverId: group.serverId,
-                name: values.name,
-                color: values.color?.trim() ? values.color : undefined,
-              });
-            } else {
-              createGroup({ ...values, members: [] });
-            }
-          })}
-          loading={isPending}
-        >
+        <Button onPress={() => submit()} loading={isPending}>
           {t(group ? 'save' : 'create')}
         </Button>
       </ModalButtons>
