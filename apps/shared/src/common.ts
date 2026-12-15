@@ -7,6 +7,7 @@ export * from './constants/files';
 export * from './constants/gallery';
 export * from './constants/markdown';
 export * from './constants/mime';
+export * from './config/validators';
 export type * from './dto/group.dto';
 export type * from './dto/group-member.dto';
 export type * from './dto/group-invite.dto';

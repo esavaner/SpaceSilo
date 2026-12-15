@@ -1,5 +1,6 @@
+import { requiredString, requiredTrimmedString } from '@repo/shared/common';
 import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
-import { yupResolver } from '@hookform/resolvers/yup';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, LoadingState, Text, theme } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +8,7 @@ import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import * as yup from 'yup';
+import { z } from 'zod';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 
@@ -25,11 +26,6 @@ const Actions = styled.View`
   align-items: flex-start;
 `;
 
-type SettingsForm = {
-  serverName: string;
-  maxUploadSizeMb: string;
-};
-
 export const ServerSettings = ({ server }: { server: ServerConnectionWithClient }) => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
@@ -38,17 +34,15 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
     queryKey,
     queryFn: () => server.client.settings.get(),
   });
-  const schema = yup.object({
-    serverName: yup.string().trim().required(t('api.server.name')),
-    maxUploadSizeMb: yup
-      .string()
-      .required(t('limits.required'))
-      .matches(/^\d+$/, t('limits.integer'))
-      .test('positive', t('limits.positive'), (value) => Number(value) > 0)
-      .test('safe', t('limits.tooLarge'), (value) => Number(value) <= MAX_MEBIBYTES),
+  const schema = z.object({
+    serverName: requiredTrimmedString(t('api.server.name')),
+    maxUploadSizeMb: requiredString(t('limits.required'))
+      .regex(/^\d+$/, t('limits.integer'))
+      .refine((value) => Number(value) > 0, t('limits.positive'))
+      .refine((value) => Number(value) <= MAX_MEBIBYTES, t('limits.tooLarge')),
   });
-  const { control, handleSubmit, reset, setFocus } = useForm<SettingsForm>({
-    resolver: yupResolver(schema),
+  const { control, handleSubmit, reset, setFocus } = useForm({
+    resolver: zodResolver(schema),
     defaultValues: { serverName: '', maxUploadSizeMb: '' },
   });
 
@@ -62,10 +56,10 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
   }, [data, reset]);
 
   const { mutate, isPending: isSaving } = useMutation({
-    mutationFn: (values: SettingsForm) =>
+    mutationFn: (values: z.infer<typeof schema>) =>
       server.client.settings.update({
         maxUploadSize: Number(values.maxUploadSizeMb) * MEBIBYTE,
-        serverName: values.serverName.trim(),
+        serverName: values.serverName,
       }),
     onSuccess: (settings) => {
       queryClient.setQueryData(queryKey, settings);

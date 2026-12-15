@@ -1,8 +1,9 @@
+import { nonBlankString } from '@repo/shared/common';
 import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import { yupResolver } from '@hookform/resolvers/yup';
-import * as yup from 'yup';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useFileActions } from '@/hooks/useFileActions';
 import {
   Button,
@@ -22,26 +23,22 @@ type FileCreateFolderModalProps = {
   currentPath?: string;
 };
 
-type CreateFolderForm = {
-  folder: string;
-};
-
 export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModalProps) => {
   const { t } = useTranslation();
   const { create, isPending } = useFileActions();
   const { closeModal } = useModal();
   const destination = useGroupDestination();
   const { targetGroup, isGroupsLoading } = destination;
-  const schema = yup.object().shape({
-    folder: yup.string().required(t('files.folderRequired')).matches(/\S/, t('files.folderRequired')),
+  const schema = z.object({
+    folder: nonBlankString(t('files.folderRequired')),
   });
 
   const {
     handleSubmit,
     control,
     formState: { isSubmitted },
-  } = useForm<CreateFolderForm>({
-    resolver: yupResolver(schema),
+  } = useForm({
+    resolver: zodResolver(schema),
     defaultValues: {
       folder: t('files.newFolder'),
     },

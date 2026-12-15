@@ -5,7 +5,7 @@ import { FormInput, formInputActions, formSubmit } from '@/components/FormInput'
 import { tApiErr } from '@/i18n/translate';
 import { useValidators } from '@/hooks/useValidators';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { yupResolver } from '@hookform/resolvers/yup';
+import { zodResolver } from '@hookform/resolvers/zod';
 import {
   Avatar,
   Badge,
@@ -30,15 +30,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import * as yup from 'yup';
-
-type ManagedRole = 'admin' | 'user';
-type CreateUserForm = {
-  email: string;
-  name: string;
-  password: string;
-  role: ManagedRole;
-};
+import { z } from 'zod';
 
 const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithClient; onCreated: () => void }) => {
   const { t } = useTranslation();
@@ -46,19 +38,19 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
   const { closeModal } = useModal();
   const canAssignRole = server.client.account?.role === 'owner';
   const { passwordSchema, passwordProps } = usePasswordRequirements();
-  const schema = yup.object({
-    email: validators.email,
-    name: yup.string().trim().defined(),
+  const schema = validators.credentials.extend({
+    name: z.string().trim(),
     password: passwordSchema,
-    role: yup.mixed<ManagedRole>().oneOf(['admin', 'user']).required(),
-  }) satisfies yup.ObjectSchema<CreateUserForm>;
+    role: z.enum(['admin', 'user']),
+  });
+  type CreateUserForm = z.infer<typeof schema>;
   const {
     control,
     handleSubmit,
     setFocus,
     formState: { errors },
   } = useForm<CreateUserForm>({
-    resolver: yupResolver(schema),
+    resolver: zodResolver(schema),
     defaultValues: { email: '', name: '', password: '', role: 'user' },
   });
   const roleOptions = [
@@ -68,8 +60,8 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
   const { mutate: create, isPending } = useMutation({
     mutationFn: (values: CreateUserForm) =>
       server.client.users.create({
-        email: values.email.trim(),
-        name: values.name.trim() || undefined,
+        email: values.email,
+        name: values.name || undefined,
         password: values.password,
         ...(canAssignRole ? { role: values.role } : {}),
       }),
@@ -126,7 +118,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
               label={t('role')}
               value={field.value}
               options={roleOptions}
-              onValueChange={(value) => field.onChange(value as ManagedRole)}
+              onValueChange={field.onChange}
               closeLabel={t('close')}
             />
           )}

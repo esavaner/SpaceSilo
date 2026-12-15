@@ -1,4 +1,5 @@
 import { act, createElement, useImperativeHandle } from 'react';
+import { emailSchema, nonBlankString, requiredTrimmedString } from '@repo/shared/common';
 import { useForm } from 'react-hook-form';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
@@ -26,8 +27,7 @@ vi.mock('styled-components/native', () => ({
         children,
   },
 }));
-vi.mock('@repo/shared/native', async () => ({
-  ...(await vi.importActual('../../shared/src/config/validators')),
+vi.mock('@repo/shared/native', () => ({
   Input: input,
   Button: button,
   Text: { H1: () => null },
@@ -79,7 +79,7 @@ it('validates every visible login field, focuses the first error and submits cor
   expect(fields['form.password'].error).toBe('form.passwordRequired');
   expect(focus).toHaveBeenCalledWith('form.url');
   await edit('url', 'example.com');
-  await edit('email', 'invalid');
+  await edit('email', 'user@local');
   await enter('url');
   expect(fields['form.email'].error).toBe('form.emailInvalid');
   expect(onSubmit).not.toHaveBeenCalled();
@@ -88,17 +88,60 @@ it('validates every visible login field, focuses the first error and submits cor
   expect(fields['form.email'].error).toBeUndefined();
   await enter('email');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ email: 'user@example.com', password: 'secret' })
+    expect.objectContaining({ serverUrl: 'http://example.com', email: 'user@example.com', password: 'secret' })
+  );
+});
+
+it('keeps HTML email validation for connections and distinguishes missing and invalid addresses', () => {
+  const schema = emailSchema('required', 'invalid');
+  expect(schema.safeParse('').error.issues[0].message).toBe('required');
+  expect(schema.safeParse('user@').error.issues[0].message).toBe('invalid');
+  expect(schema.parse('user@local')).toBe('user@local');
+});
+
+it('rejects blank names but preserves spaces in file names and group IDs', () => {
+  const name = nonBlankString('required');
+  const trimmed = requiredTrimmedString('required');
+  for (const value of ['', ' \t ']) {
+    expect(name.safeParse(value).success).toBe(false);
+    expect(trimmed.safeParse(value).success).toBe(false);
+  }
+  expect(name.parse(' Vacation ')).toBe(' Vacation ');
+  expect(trimmed.parse(' Vacation ')).toBe('Vacation');
+});
+
+it('rejects unsupported server URLs and normalizes a bare host with a port and path', async () => {
+  const { fields, edit, enter, onSubmit } = await mountAuth({ includeServerUrl: true });
+  await edit('email', 'user@example.com');
+  await edit('password', ' secret ');
+  await edit('url', '   ');
+  await enter('password');
+  expect(fields['form.url'].error).toBe('form.urlRequired');
+  await edit('url', 'ftp://example.com');
+  expect(fields['form.url'].error).toBe('form.urlInvalid');
+  await edit('url', 'bad host');
+  expect(fields['form.url'].error).toBe('form.urlInvalid');
+  expect(onSubmit).not.toHaveBeenCalled();
+  await edit('url', ' localhost:3100/home/ ');
+  await enter('password');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ serverUrl: 'http://localhost:3100/home', password: ' secret ' })
   );
 });
 
 it('submits the hosted setup form from the optional name and validates only rendered fields', async () => {
-  const { fields, enter, onSubmit } = await mountAuth({ includeName: true, includeServerName: true });
+  const { fields, edit, enter, onSubmit } = await mountAuth({ includeName: true, includeServerName: true });
+  await edit('server', '   ');
   await enter('name');
   expect(fields['form.server'].error).toBe('api.server.name');
   expect(fields['form.name'].error).toBeUndefined();
   expect(fields['form.url']).toBeUndefined();
   expect(onSubmit).not.toHaveBeenCalled();
+  await edit('server', ' Home ');
+  await edit('email', 'owner@example.test');
+  await edit('password', 'secret');
+  await enter('name');
+  expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ serverName: 'Home' }));
 });
 
 it.each([
@@ -155,7 +198,9 @@ it('enforces password requirements during validation even with an enabled submit
     return null;
   }
   await act(async () => root.render(createElement(Form)));
-  await expect(schema.validate('')).rejects.toThrow('form.passwordRequired');
-  await expect(schema.validate('weak')).rejects.toThrow('password.rule.length');
-  await expect(schema.validate('Password1')).resolves.toBe('Password1');
+  expect(schema.safeParse('').error.issues[0].message).toBe('form.passwordRequired');
+  expect(schema.safeParse('weak').error.issues[0].message).toBe('password.rule.length');
+  expect(schema.safeParse('password1').error.issues[0].message).toBe('password.rule.mixed-case');
+  expect(schema.safeParse('Password').error.issues[0].message).toBe('password.rule.number');
+  expect(schema.parse('Password1')).toBe('Password1');
 });

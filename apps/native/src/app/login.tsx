@@ -10,7 +10,6 @@ import { FullScreenPage, FullScreenPageContent } from '@/components/full-screen-
 import { Button, Text } from '@repo/shared/native';
 import { ClientStatus, isServerDisabledError, ServerType } from '@/api/_client';
 import { useState } from 'react';
-import { normalizeServerUrl } from '@/lib/server-url';
 
 export default function LoginScreen() {
   const { t } = useTranslation();
@@ -24,11 +23,10 @@ export default function LoginScreen() {
   const { mutate, isPending } = useMutation({
     mutationFn: async (values: OnboardingFormValues) => {
       if (home === null) {
-        const serverUrl = normalizeServerUrl(values.serverUrl);
-        if (!serverUrl) throw new LocalMessageError('form.urlRequired');
+        if (!values.serverUrl) throw new LocalMessageError('form.urlRequired');
         await loginAndSaveServer({
           type: ServerType.CORE,
-          baseUrl: serverUrl,
+          baseUrl: values.serverUrl,
           email: values.email,
           password: values.password,
         });

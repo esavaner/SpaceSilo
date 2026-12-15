@@ -9,7 +9,7 @@ import { ConnectionStatus, getConnectionStatus, ServerType } from '@/api/_client
 import { useValidators } from '@/hooks/useValidators';
 import { useServerContext } from '@/providers/ServerProvider';
 import { toast } from '@repo/shared/native/toast';
-import { yupResolver } from '@hookform/resolvers/yup';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +18,6 @@ import { useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
 import { Badge, Button, Text, outlineOffset, theme, useModal } from '@repo/shared/native';
 import { Platform } from 'react-native';
-import * as yup from 'yup';
 
 type CoreNasForm = {
   serverUrl: string;
@@ -99,13 +98,7 @@ export default function ConnectionsPage() {
   const isTv = Platform.isTV;
 
   const { control, handleSubmit, reset, setFocus } = useForm<CoreNasForm>({
-    resolver: yupResolver(
-      yup.object({
-        serverUrl: validators.serverUrl,
-        email: validators.email,
-        password: validators.password,
-      })
-    ),
+    resolver: zodResolver(validators.credentials.extend({ serverUrl: validators.serverUrl })),
     defaultValues: {
       serverUrl: '',
       email: '',

@@ -1,29 +1,19 @@
+import { emailSchema, requiredString, requiredTrimmedString } from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
-import * as yup from 'yup';
+import { z } from 'zod';
 import { normalizeServerUrl } from '@/lib/server-url';
 
-const isValidServerUrl = (value?: string) => {
-  const normalized = normalizeServerUrl(value);
-  if (!normalized) return false;
-
-  try {
-    const parsed = new URL(normalized);
-    return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.hostname.length > 0;
-  } catch {
-    return false;
-  }
-};
-
-export const useValidators = () => {
+export const useValidators = (emailPattern?: RegExp) => {
   const { t } = useTranslation();
 
   return {
-    serverUrl: yup
-      .string()
-      .transform((value) => normalizeServerUrl(value))
-      .required(t('form.urlRequired'))
-      .test('is-valid-server-url', t('form.urlInvalid'), isValidServerUrl),
-    email: yup.string().email(t('form.emailInvalid')).required(t('form.emailRequired')),
-    password: yup.string().required(t('form.passwordRequired')),
+    serverUrl: requiredTrimmedString(t('form.urlRequired'))
+      .transform(normalizeServerUrl)
+      .pipe(z.url({ protocol: /^https?$/, hostname: /.+/, error: t('form.urlInvalid') })),
+    serverName: requiredTrimmedString(t('api.server.name')),
+    credentials: z.object({
+      email: emailSchema(t('form.emailRequired'), t('form.emailInvalid'), emailPattern),
+      password: requiredString(t('form.passwordRequired')),
+    }),
   };
 };

@@ -17,7 +17,7 @@ import { useValidators } from '@/hooks/useValidators';
 import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
-import { yupResolver } from '@hookform/resolvers/yup';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -26,7 +26,6 @@ import { useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
 import { useReconnectServer } from '@/hooks/useReconnectServer';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
-import * as yup from 'yup';
 import { ServerUsers } from '@/components/server-users';
 
 type LoginForm = { email: string; password: string };
@@ -81,7 +80,7 @@ export default function ConnectionDetailsPage() {
   const canManageServerSettings = canQuery && server?.client.account?.role === 'owner';
 
   const { control, handleSubmit, reset, setFocus } = useForm<LoginForm>({
-    resolver: yupResolver(yup.object({ email: validators.email, password: validators.password })),
+    resolver: zodResolver(validators.credentials),
     defaultValues: { email: server?.client.account?.email ?? '', password: '' },
   });
 

@@ -1,5 +1,5 @@
-export const normalizeServerUrl = (value?: string): string | undefined => {
-  const trimmed = value?.trim();
+export const normalizeServerUrl = (value: string): string => {
+  const trimmed = value.trim();
   if (!trimmed) {
     return trimmed;
   }

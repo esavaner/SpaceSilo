@@ -1,3 +1,11 @@
+import { z } from 'zod';
+
+export const requiredString = (message: string) => z.string(message).min(1, message);
+export const nonBlankString = (message: string) => z.string(message).regex(/\S/, message);
+export const requiredTrimmedString = (message: string) => z.string(message).trim().min(1, message);
+export const emailSchema = (required: string, invalid: string, pattern = z.regexes.html5Email) =>
+  requiredString(required).pipe(z.email({ pattern, error: invalid }));
+
 export type PasswordRequirement = {
   id: string;
   label: string;
@@ -25,3 +33,6 @@ export const defaultPasswordRequirements: PasswordRequirement[] = [
     validate: (value) => /^(?=.*\d)/.test(value),
   },
 ];
+
+export const newPasswordSchema = (required: string, requirements: PasswordRequirement[]) =>
+  requirements.reduce((schema, rule) => schema.refine(rule.validate, rule.errorMessage), requiredString(required));

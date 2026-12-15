@@ -34,7 +34,8 @@
     "reanimated-color-picker": "^5.3.0",
     "sonner": "2.0.8",
     "sonner-native": "0.28.0",
-    "styled-components": "7.0.0-prerelease-20261126062210"
+    "styled-components": "7.0.0-prerelease-20261126062210",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "class-transformer": "^0.5.1",

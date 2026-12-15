@@ -1,10 +1,10 @@
 import { CompactStack, Panel } from './layout';
 import { formInputActions, formSubmit } from './FormInput';
-import type { ChangePasswordRequest } from '@repo/shared/common';
+import { requiredString, type ChangePasswordRequest } from '@repo/shared/common';
 import { ApiError } from '@/api/_client';
-import { yupResolver } from '@hookform/resolvers/yup';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useController, useForm } from 'react-hook-form';
-import * as yup from 'yup';
+import { z } from 'zod';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -57,9 +57,9 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
   const { passwordSchema, passwordProps } = usePasswordRequirements();
   const { control, handleSubmit, reset, setFocus, setError } = useForm({
     defaultValues: { currentPassword: '', newPassword: '' },
-    resolver: yupResolver(
-      yup.object({
-        currentPassword: yup.string().required(t('form.passwordRequired')),
+    resolver: zodResolver(
+      z.object({
+        currentPassword: requiredString(t('form.passwordRequired')),
         newPassword: passwordSchema,
       })
     ),

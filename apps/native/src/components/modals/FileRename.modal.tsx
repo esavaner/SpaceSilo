@@ -1,7 +1,8 @@
+import { nonBlankString } from '@repo/shared/common';
 import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { useForm } from 'react-hook-form';
-import { yupResolver } from '@hookform/resolvers/yup';
-import * as yup from 'yup';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
 import { FileListItem } from '@/hooks/useFileList';
@@ -13,8 +14,6 @@ type FileRenameModalProps = {
   file: FileListItem;
 };
 
-type RenameForm = { newName: string };
-
 export const FileRenameModal = ({ file }: FileRenameModalProps) => {
   const { t } = useTranslation();
   const { rename, isPending } = useFileActions();
@@ -22,12 +21,12 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
   const { groups } = useFilesContext();
   const group = groups.find((candidate) => candidate.serverId === file.serverId && candidate.id === file.groupId);
   const canRename = Boolean(group && canEditGroup(group));
-  const schema = yup.object().shape({
-    newName: yup.string().required(t('files.nameRequired')).matches(/\S/, t('files.nameRequired')),
+  const schema = z.object({
+    newName: nonBlankString(t('files.nameRequired')),
   });
 
-  const { handleSubmit, control } = useForm<RenameForm>({
-    resolver: yupResolver(schema),
+  const { handleSubmit, control } = useForm({
+    resolver: zodResolver(schema),
     defaultValues: {
       newName: file.name,
     },

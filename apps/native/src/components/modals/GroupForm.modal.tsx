@@ -1,8 +1,9 @@
+import { nonBlankString, requiredTrimmedString } from '@repo/shared/common';
 import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import * as yup from 'yup';
-import { yupResolver } from '@hookform/resolvers/yup';
+import { z } from 'zod';
+import { zodResolver } from '@hookform/resolvers/zod';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { Button, ColorPicker, Modal, ModalButtons, ModalTitle, baseColors, useModal } from '@repo/shared/native';
@@ -12,12 +13,10 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
   const { closeModal } = useModal();
   const { createGroup, updateGroup, isPending } = useGroupActions();
   const title = t(group ? 'groups.edit' : 'groups.create');
-  const schema = yup.object().shape({
-    name: yup.string().trim().required(t('groups.nameRequired')),
-    id: group
-      ? yup.string().defined()
-      : yup.string().required(t('groups.idRequired')).matches(/\S/, t('groups.idRequired')),
-    color: yup.string(),
+  const schema = z.object({
+    name: requiredTrimmedString(t('groups.nameRequired')),
+    id: group ? z.string() : nonBlankString(t('groups.idRequired')),
+    color: z.string().optional(),
   });
 
   const {
@@ -26,7 +25,7 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
     control,
     formState: { errors },
   } = useForm({
-    resolver: yupResolver(schema),
+    resolver: zodResolver(schema),
     defaultValues: group
       ? { id: group.id, name: group.name, color: group.color ?? '' }
       : { id: '', name: '', color: '' },
