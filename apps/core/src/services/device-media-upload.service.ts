@@ -10,6 +10,7 @@ import {
   type DeviceMediaUploadStartRequest,
   type DeviceMediaUploadStartResponse,
   type DeviceMediaUploadSessionResponse,
+  type DeviceMediaUploadSession,
   type TokenPayload,
   uniqueIds,
 } from '@repo/shared/server';
@@ -18,13 +19,7 @@ import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
-import {
-  getStemKey,
-  getUploadDirectory,
-  hashFile,
-  isSupportedVideo,
-  resolveStoredMediaPath,
-} from '@/common/media-assets';
+import { getStemKey, getUploadDirectory, hashFile, isSupportedVideo } from '@/common/media-assets';
 import { extractCapturedAt } from '@/common/captured-at';
 import { resolveStorageGroupPath } from '@/common/group-path';
 import { PrismaService } from '@/common/prisma.service';
@@ -34,6 +29,7 @@ import { DeviceMediaService, manifestKey, normalizeManifest } from './device-med
 import { AlbumService } from './album.service';
 import { MediaService } from './media.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
+import { planReplacement, publishReplacement, recoverReplacementFiles } from './device-media-replacement';
 
 const UPLOAD_STAGING_DIRECTORY = 'device-media-uploads';
 const RESUMABLE_STATUSES = ['open', 'collision', 'expired'];
@@ -98,7 +94,45 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     }
   }
 
+  private async recoverReplacement(id: string) {
+    try {
+      // Wait out any in-flight commit if the connection dropped before its reply.
+      // Release the row lock before touching the filesystem.
+      const [, session] = await this.prisma.$transaction([
+        this.prisma.$queryRaw`SELECT id FROM "DeviceMediaUploadSession" WHERE id = ${id} FOR UPDATE`,
+        this.prisma.deviceMediaUploadSession.findUniqueOrThrow({
+          where: { id },
+          include: { components: true },
+        }),
+      ]);
+      if (!session.replacementStemKey) return true;
+      const hashes = orderedComponents(session).map((component) => component.sha256);
+      await recoverReplacementFiles(session, session.status === 'committed', hashes);
+      if (session.status === 'committed' && session.mediaId) {
+        await this.album.refreshCapturedAtForMedia([session.mediaId]);
+      }
+      await this.prisma.deviceMediaUploadSession.update({
+        where: { id },
+        data: { replacementStemKey: null, replacementOriginals: [], replacementTargets: [] },
+      });
+      return true;
+    } catch (error) {
+      this.logger.error(
+        `Unresolved device media replacement for session ${id}. Keep .spacesilo-replace-${id}-* files for retry.`,
+        error
+      );
+      return false;
+    }
+  }
+
   async cleanupExpiredUploads(now = new Date()) {
+    const pending = await this.prisma.deviceMediaUploadSession.findMany({
+      where: { replacementStemKey: { not: null } },
+      select: { id: true },
+    });
+    for (const { id } of pending) {
+      await this.withSession(id, () => this.recoverReplacement(id));
+    }
     const expired = await this.prisma.deviceMediaUploadSession.findMany({
       where: { status: { in: RESUMABLE_STATUSES }, expiresAt: { lte: now } },
       select: { id: true },
@@ -116,8 +150,9 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       await this.withSession(id, async () => {
         const session = await this.prisma.deviceMediaUploadSession.findUnique({
           where: { id },
-          select: { status: true, expiresAt: true },
+          select: { status: true, expiresAt: true, replacementStemKey: true },
         });
+        if (session?.replacementStemKey) return;
         if (session && RESUMABLE_STATUSES.includes(session.status)) {
           if (session.expiresAt > now) return;
           await this.prisma.deviceMediaUploadSession.deleteMany({ where: { id } });
@@ -333,6 +368,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         if (!current) return null;
         this.assertSameSession(current, dto, key);
         if (current.expiresAt > new Date() || !RESUMABLE_STATUSES.includes(current.status)) return current;
+        if (current.replacementStemKey) throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
         await this.removeStaging(id);
         return this.prisma.deviceMediaUploadSession.update({
           where: { id },
@@ -408,6 +444,9 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       include: { components: true },
     });
     if (!session) throw Err.NotFound('api.deviceMediaUploadNotFound');
+    if (session.replacementStemKey && session.status !== 'committed') {
+      throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
+    }
     if (session.status === 'canceled') throw Err.Conflict('api.deviceMediaUploadCanceled');
     if (session.expiresAt <= new Date() && RESUMABLE_STATUSES.includes(session.status)) {
       await this.prisma.deviceMediaUploadSession.update({
@@ -515,7 +554,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     const originalStemKey = getStemKey(relativeDirectory, main.filename);
     const existing = await this.prisma.media.findFirst({
       where: { groupId: session.personalGroupId, stemKey: originalStemKey, deletedAt: null },
-      select: { id: true, updatedAt: true, files: { select: { path: true } } },
+      select: { id: true, stemKey: true, updatedAt: true, files: { select: { path: true, hash: true } } },
     });
 
     const blockedStemKeys = await this.prisma.media.findMany({
@@ -677,33 +716,52 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       : target.existing || target.needsRenamedBase
         ? target.renamedStem(1)
         : target.originalStem;
-    const finalFiles = session.components.map((component) => {
+    const finalFiles = orderedComponents(session).map((component) => {
       const filename = this.renamedFilename(component.filename, stem);
       return {
         component,
         filename,
+        source: path.resolve(environment.appDataPath, ...component.stagingPath!.split('/')),
         filePath: path.join(target.directory, filename),
       };
     });
     fs.mkdirSync(target.directory, { recursive: true });
-    const replacementBackups: Array<{ original: string; backup: string }> = [];
+    let journal: DeviceMediaUploadSession | undefined;
+    if (replacing) {
+      // Reserve the entire stem across sessions before moving any component.
+      const plan = planReplacement(
+        session,
+        replacing,
+        finalFiles.map((file) => file.filePath)
+      );
+      try {
+        journal = await this.prisma.deviceMediaUploadSession.update({ where: { id: session.id }, data: plan });
+      } catch (error) {
+        if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
+        }
+        throw error;
+      }
+    }
     const copiedPaths: string[] = [];
     let committed: DeviceMediaUploadFinalizeResponse | undefined;
     try {
-      if (replacing) {
-        for (const file of replacing.files) {
-          const original = resolveStoredMediaPath(session.personalGroupId, file.path);
-          if (!fs.existsSync(original)) continue;
-          const backup = `${original}.spacesilo-replace-${session.id}`;
-          await fs.promises.rm(backup, { force: true });
-          await fs.promises.rename(original, backup);
-          replacementBackups.push({ original, backup });
+      if (replacing && journal) {
+        const current = await this.prisma.media.findUnique({
+          where: { id: replacing.id, updatedAt: replacing.updatedAt, deletedAt: null },
+          select: { id: true },
+        });
+        if (!current) throw Err.Conflict('api.deviceMediaUploadCollisionChanged');
+        await publishReplacement(
+          journal,
+          finalFiles.map((file) => file.source),
+          replacing.files
+        );
+      } else {
+        for (const file of finalFiles) {
+          await fs.promises.copyFile(file.source, file.filePath, fs.constants.COPYFILE_EXCL);
+          copiedPaths.push(file.filePath);
         }
-      }
-      for (const file of finalFiles) {
-        const source = path.resolve(environment.appDataPath, ...file.component.stagingPath!.split('/'));
-        await fs.promises.copyFile(source, file.filePath, fs.constants.COPYFILE_EXCL);
-        copiedPaths.push(file.filePath);
       }
 
       const prepared = await this.media.prepareDeviceMediaManifest({
@@ -838,14 +896,18 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       });
       if (prepared.derivativeDueAt) this.derivatives.wake();
 
-      await Promise.all(replacementBackups.map(({ backup }) => fs.promises.rm(backup, { force: true })));
+      if (replacing && !(await this.recoverReplacement(session.id))) return committed;
       await this.removeStaging(session.id);
-      if (session.albumId) await this.album.refreshAlbumCapturedAtCascade(session.albumId);
+      if (!replacing && session.albumId) await this.album.refreshAlbumCapturedAtCascade(session.albumId);
       return committed;
     } catch (error) {
       if (committed) {
         this.logger.error('Device media upload committed but post-commit cleanup failed', error);
         return committed;
+      }
+      if (replacing) {
+        if (!(await this.recoverReplacement(session.id))) throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
+        throw error;
       }
       // A failed exclusive copy can mean the destination belongs to someone else.
       await Promise.all(
@@ -856,15 +918,6 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         )
       );
 
-      await Promise.all(
-        replacementBackups.map(({ original, backup }) =>
-          fs.promises
-            .rename(backup, original)
-            .catch((restoreError) =>
-              this.logger.error('Failed to restore replaced media after finalization failure', restoreError)
-            )
-        )
-      );
       throw error;
     }
   }

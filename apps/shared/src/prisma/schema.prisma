@@ -237,6 +237,10 @@ model DeviceMediaUploadSession {
   collisionMediaId String?
   collisionVersion String?
   collisionAction  String?
+  // Set together before touching storage. Session status selects rollback or cleanup.
+  replacementStemKey   String?
+  replacementOriginals String[] @default([])
+  replacementTargets   String[] @default([])
   allowDeletionOverride Boolean @default(false)
   status           String   @default("open")
   mediaId          String?
@@ -252,6 +256,7 @@ model DeviceMediaUploadSession {
   components DeviceMediaUploadComponent[]
 
   @@unique([userId, clientUploadId])
+  @@unique([personalGroupId, replacementStemKey], map: "DeviceMediaUploadSession_replacement_key")
   @@index([userId, status, updatedAt])
   @@index([userId, installationId, sourceId, assetId, manifestKey, status], map: "DeviceMediaUploadSession_resume_idx")
   @@index([status, expiresAt])

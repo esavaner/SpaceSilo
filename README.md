@@ -155,6 +155,8 @@ The production compose file uses the three path variables from `.env` as host bi
 
 Core owns device-media staging under `APPDATA_PATH/device-media-uploads`. It removes expired unfinished uploads and orphaned staging directories at startup and hourly. Committed media and backup receipts are not removed by this cleanup.
 
+Replacing a phone backup requires hard links within the Gallery storage directory. Core keeps the previous files beside the originals under `.spacesilo-replace-<session>-old-*` until the replacement commits. On startup and hourly, it restores interrupted replacements or finishes committed cleanup. If the logs report an unresolved replacement, keep the hidden files and staging directory intact. Check free space and any conflicting file at the original path before retrying recovery by restarting core.
+
 The backend reads the in-container `/data/...` paths, not the original host path strings directly. On Windows, set these to absolute Windows paths like `C:\data\spacesilo\files`; on Linux, use absolute POSIX paths like `/srv/spacesilo/files`.
 
 ### 3. Build and start the production stack

@@ -144,6 +144,9 @@ CREATE TABLE "DeviceMediaUploadSession" (
     "collisionMediaId" TEXT,
     "collisionVersion" TEXT,
     "collisionAction" TEXT,
+    "replacementStemKey" TEXT,
+    "replacementOriginals" TEXT[] DEFAULT ARRAY[]::TEXT[],
+    "replacementTargets" TEXT[] DEFAULT ARRAY[]::TEXT[],
     "allowDeletionOverride" BOOLEAN NOT NULL DEFAULT false,
     "status" TEXT NOT NULL DEFAULT 'open',
     "mediaId" TEXT,
@@ -327,6 +330,9 @@ CREATE UNIQUE INDEX "DeviceMediaReceipt_userId_installationId_sourceId_assetId_m
 
 -- CreateIndex
 CREATE UNIQUE INDEX "DeviceMediaUploadSession_userId_clientUploadId_key" ON "DeviceMediaUploadSession"("userId", "clientUploadId");
+
+-- CreateIndex
+CREATE UNIQUE INDEX "DeviceMediaUploadSession_replacement_key" ON "DeviceMediaUploadSession"("personalGroupId", "replacementStemKey");
 
 -- CreateIndex
 CREATE INDEX "DeviceMediaUploadSession_userId_status_updatedAt_idx" ON "DeviceMediaUploadSession"("userId", "status", "updatedAt");

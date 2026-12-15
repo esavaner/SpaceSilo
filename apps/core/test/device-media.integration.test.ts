@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
 import type {
@@ -6,11 +7,13 @@ import type {
   DeviceMediaUploadStartResponse,
   DeviceMediaUploadFinalizeResponse,
 } from '@repo/shared/server';
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { appendFile, mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { coreFixture, expectStatus, httpRequest, importBuilt } from './core-fixture';
@@ -157,6 +160,16 @@ async function expectCollision(input: UploadInput, chunkSize?: number) {
   return { sessionId, collision: result.collision };
 }
 
+function runReplacementProcess(phase: string, sessionId = '', version = '') {
+  const script = fileURLToPath(new URL('./device-media-replacement-process.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [script, phase, sessionId, version, userId], {
+    encoding: 'utf8',
+    timeout: 20_000,
+  });
+  if (result.error) throw result.error;
+  expect(result.status, result.stderr).toBe(phase === 'restart' ? 0 : 86);
+}
+
 async function createMedia({
   groupId = personalGroupId,
   ownerId = userId,
@@ -281,7 +294,7 @@ beforeAll(async () => {
     data: {
       userId,
       tokenHash: 'not-used',
-      expiresAt: new Date(Date.now() + 60_000),
+      expiresAt: new Date(Date.now() + 300_000),
     },
     select: { id: true },
   });
@@ -783,6 +796,134 @@ describe('device media backup checks', () => {
     expect(replacement.ok).toBe(false);
     expect(await readFile(path, 'utf8')).toBe(original);
     expect(await readFile(occupied, 'utf8')).toBe('unrelated video');
+  });
+
+  it('keeps a sidecar changed outside the Gallery after a collision', async () => {
+    const asset = { filename: 'edited.jpg', capturedAt: '2024-06-07T12:00:00.000Z' };
+    const companion = { filename: 'edited.mov', role: 'paired-video', content: 'initial video' };
+    const old = await commitUpload({ ...asset, id: 'edited-old', content: 'initial image', companion });
+    const { sessionId, collision } = await expectCollision({ ...asset, id: 'edited-new', content: 'edited image' });
+    const media = await prisma.media.findUniqueOrThrow({ where: { id: old.mediaId } });
+    const path = join(tempDir, 'storage', media.path);
+    const video = join(dirname(path), companion.filename);
+    await writeFile(video, 'external edit');
+    await expectStatus(409, finalizeUpload(sessionId, { conflict: 'replace', collisionVersion: collision.version }));
+    expect(await readFile(path, 'utf8')).toBe('initial image');
+    expect(await readFile(video, 'utf8')).toBe('external edit');
+    expect((await readdir(dirname(path))).some((name) => name.includes(sessionId))).toBe(false);
+  });
+
+  it.each(['copy', 'move', 'publish', 'commit'])(
+    'recovers the whole replacement after process termination during %s',
+    async (phase) => {
+      const stem = `restart-${phase}`;
+      const album = await prisma.album.create({
+        data: { name: stem, ownerId: userId, groupId: personalGroupId },
+      });
+      const asset = (version: string): UploadInput => ({
+        id: `${stem}-${version}`,
+        filename: stem + '.jpg',
+        capturedAt: '2024-06-07T12:00:00.000Z',
+        content: `${stem} ${version} image`,
+        companion: { filename: stem + '.mov', role: 'paired-video', content: `${stem} ${version} video` },
+      });
+      const old = asset('old');
+      const next = asset('new');
+      const previous = await commitUpload({ ...old, albumId: album.id });
+      const { sessionId, collision } = await expectCollision(next);
+      const session = () => prisma.deviceMediaUploadSession.findUniqueOrThrow({ where: { id: sessionId } });
+      const directory = join(tempDir, 'storage', personalGroupId, '_media', '2024', '06');
+      const scratch = async () => (await readdir(directory)).filter((name) => name.includes(sessionId));
+      const committed = phase === 'commit';
+      runReplacementProcess(phase, sessionId, collision.version);
+      expect((await session()).replacementOriginals).toHaveLength(2);
+      expect((await scratch()).length).toBeGreaterThan(0);
+
+      if (phase === 'publish') {
+        // Another writer created a byte-identical companion. Restore the main file and keep the backup.
+        const occupied = join(directory, next.companion!.filename);
+        await writeFile(occupied, next.companion!.content, { flag: 'wx' });
+        const log = vi.spyOn(Logger.prototype, 'error');
+        try {
+          await deviceMediaUpload.cleanupExpiredUploads(new Date('2100-01-01'));
+          expect(log.mock.calls.some(([message]) => String(message).includes(sessionId))).toBe(true);
+        } finally {
+          log.mockRestore();
+        }
+        expect(await readFile(occupied, 'utf8')).toBe(next.companion!.content);
+        expect(await readFile(join(directory, old.filename), 'utf8')).toBe(old.content);
+        expect((await session()).replacementStemKey).toBeTruthy();
+        expect((await stat(stagingRoot(sessionId))).isDirectory()).toBe(true);
+        await expectStatus(503, finalizeUpload(sessionId, { conflict: 'skip' }));
+        await rm(occupied);
+      }
+
+      runReplacementProcess('restart');
+      expect(await scratch()).toEqual([]);
+      expect(await session()).toMatchObject({
+        status: committed ? 'committed' : 'collision',
+        replacementStemKey: null,
+        replacementOriginals: [],
+        replacementTargets: [],
+      });
+      await deviceMediaUpload.cleanupExpiredUploads();
+      const expected = committed ? next : old;
+      const media = await prisma.media.findUniqueOrThrow({
+        where: { id: committed ? (await session()).mediaId! : previous.mediaId },
+        include: { files: true, albums: true },
+      });
+      expect(media.albums.map(({ id }) => id)).toEqual([album.id]);
+      expect(media.hash).toBe(hash(expected.content));
+      expect(media.files).toHaveLength(2);
+      for (const { filename, content } of uploadParts(expected)) {
+        expect(await readFile(join(directory, filename), 'utf8')).toBe(content);
+        expect(media.files.find((file) => file.originalName === filename)?.hash).toBe(hash(content));
+      }
+      expect(await prisma.deviceMediaReceipt.findUnique({ where: { id: previous.receiptId } })).toMatchObject({
+        state: committed ? 'purged' : 'active',
+      });
+      expect(await prisma.deviceMediaReceipt.findMany({ where: { assetId: next.id } })).toMatchObject(
+        committed ? [{ state: 'active', mediaId: media.id }] : []
+      );
+      expect(fs.existsSync(stagingRoot(sessionId))).toBe(!committed);
+      const retry = await finalizeUpload(sessionId, { conflict: 'replace', collisionVersion: collision.version });
+      expect(await retry.json()).toMatchObject({ outcome: 'committed', ...(committed && { mediaId: media.id }) });
+      expect(await prisma.deviceMediaReceipt.count({ where: { assetId: next.id } })).toBe(1);
+    },
+    60_000
+  );
+
+  it.each(['copy', 'publish'])('rolls back a disk-full error during replacement %s', async (phase) => {
+    const id = `disk-full-${phase}`;
+    const asset = { filename: id + '.jpg', capturedAt: '2024-06-07T12:00:00.000Z' };
+    const old = await commitUpload({ ...asset, id, content: id + ' old' });
+    const input = { ...asset, id: id + '-new', content: id + ' new' };
+    const { sessionId, collision } = await expectCollision(input);
+    const replace = { conflict: 'replace' as const, collisionVersion: collision.version };
+    const error = Object.assign(new Error('No space left on device'), { code: 'ENOSPC' });
+    const link = fs.promises.link;
+    const fault =
+      phase === 'copy'
+        ? vi.spyOn(fs.promises, 'copyFile').mockImplementationOnce(async (_, to) => {
+            await writeFile(to, 'partial', { flag: 'wx' });
+            throw error;
+          })
+        : vi.spyOn(fs.promises, 'link').mockImplementation(async (from, to) => {
+            if (String(from).includes(`${sessionId}-new-`)) throw error;
+            await link(from, to);
+          });
+    try {
+      expect((await finalizeUpload(sessionId, replace)).ok).toBe(false);
+      expect(fault).toHaveBeenCalled();
+    } finally {
+      fault.mockRestore();
+    }
+    const stored = await prisma.media.findUniqueOrThrow({ where: { id: old.mediaId } });
+    const path = join(tempDir, 'storage', stored.path);
+    expect(await readFile(path, 'utf8')).toBe(id + ' old');
+    expect((await readdir(dirname(path))).some((name) => name.includes(sessionId))).toBe(false);
+    expect(await (await finalizeUpload(sessionId, replace)).json()).toMatchObject({ outcome: 'committed' });
+    expect(await readFile(path, 'utf8')).toBe(input.content);
   });
 
   it('bounds serialization retries, rolls back a replacement and resumes from acknowledged bytes', async () => {
