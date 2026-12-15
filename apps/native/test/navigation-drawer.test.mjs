@@ -63,7 +63,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   vi.doMock('@/components/page-refresh', () => ({ usePageRefresh: () => ({}) }));
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ allServers: [] }) }));
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({ useDeviceMediaSync: () => useContext(Sync) }));
-  for (const name of ['@/api/_client', '@/constants/server-icons', '@repo/shared/native/toast'])
+  for (const name of ['@/api/_client', '@/components/general/server-logo', '@repo/shared/native/toast'])
     vi.doMock(name, () => ({}));
   vi.doMock('@/utils/drawer-navigation', () => vi.importActual('../src/utils/drawer-navigation'));
   vi.doMock('@/components/navigation', () => vi.importActual('../src/components/navigation'));

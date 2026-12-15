@@ -1,4 +1,5 @@
 import { JwtService } from '@nestjs/jwt';
+import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
 import type {
   DeviceMediaAssetCheckRequest,
   DeviceMediaHashCheckResult,
@@ -319,6 +320,28 @@ async function expectIndependentChecks(
 }
 
 describe('device media backup checks', () => {
+  it.each([2 ** 31, 10 * 2 ** 30])('stores and returns a numeric media size of %i bytes', async (size) => {
+    const media = await createMedia({ main: `large video metadata ${size}` });
+    await prisma.mediaFile.update({ where: { id: media.files[0].id }, data: { size } });
+    const info = await expectStatus(200, galleryRequest(`/photo/${media.id}/info`, 'GET'));
+    expect(await info.json()).toMatchObject({ files: [{ size }] });
+  });
+
+  it('rejects oversized multipart chunks without advancing the upload and accepts the exact limit', async () => {
+    const content = new Uint8Array(DEVICE_MEDIA_UPLOAD_CHUNK_MAX);
+    const session = await openUpload({ id: 'chunk-limit', filename: 'chunk-limit.mp4', content });
+    const componentId = session.components[0].id;
+    const rejected = await expectStatus(
+      413,
+      sendUploadChunk(session.id, componentId, 0, new Uint8Array(content.length + 1))
+    );
+    expect(await rejected.json()).toMatchObject({ message: 'api.deviceMediaUploadChunkLimit' });
+    const component = await prisma.deviceMediaUploadComponent.findUniqueOrThrow({ where: { id: componentId } });
+    expect(component.bytesReceived).toBe(0n);
+    const accepted = await expectStatus(201, sendUploadChunk(session.id, componentId, 0, content));
+    expect(await accepted.json()).toMatchObject({ bytesReceived: content.length });
+  });
+
   it('refreshes only complete active bindings across repeated batch checks', async () => {
     const prepare = (main: string) => backedUpPhoto(main, 'repeat');
     const ready = [await prepare('ready one'), await prepare('ready two')];

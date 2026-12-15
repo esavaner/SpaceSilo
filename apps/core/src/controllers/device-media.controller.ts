@@ -1,6 +1,18 @@
-import { Body, Controller, Delete, Param, Post, UploadedFile, UseInterceptors } from '@nestjs/common';
+import {
+  Body,
+  type CallHandler,
+  Controller,
+  Delete,
+  type ExecutionContext,
+  Param,
+  PayloadTooLargeException,
+  Post,
+  UploadedFile,
+  UseInterceptors,
+} from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import {
+  DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   DeviceMediaHashCheckRequest,
   DeviceMediaUploadChunkRequest,
   DeviceMediaUploadFinalizeRequest,
@@ -10,6 +22,19 @@ import {
 import { User } from '@/decorators/user.decorator';
 import { DeviceMediaService } from '@/services/device-media.service';
 import { DeviceMediaUploadService } from '@/services/device-media-upload.service';
+
+class ChunkInterceptor extends FileInterceptor('chunk', { limits: { fileSize: DEVICE_MEDIA_UPLOAD_CHUNK_MAX } }) {
+  async intercept(context: ExecutionContext, next: CallHandler) {
+    try {
+      return await super.intercept(context, next);
+    } catch (error) {
+      if (error instanceof PayloadTooLargeException) {
+        throw new PayloadTooLargeException('api.deviceMediaUploadChunkLimit');
+      }
+      throw error;
+    }
+  }
+}
 
 @Controller('gallery/device-media')
 export class DeviceMediaController {
@@ -29,7 +54,7 @@ export class DeviceMediaController {
   }
 
   @Post('upload/:sessionId/chunks/:componentId')
-  @UseInterceptors(FileInterceptor('chunk'))
+  @UseInterceptors(ChunkInterceptor)
   chunk(
     @Param('sessionId') sessionId: string,
     @Param('componentId') componentId: string,

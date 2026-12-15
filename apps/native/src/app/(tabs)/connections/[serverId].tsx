@@ -8,7 +8,7 @@ import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
 import { ServerSettings } from '@/components/server-settings';
-import { serverIcons } from '@/constants/server-icons';
+import { ServerLogo } from '@/components/general/server-logo';
 import { useValidators } from '@/hooks/useValidators';
 import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -401,7 +401,7 @@ export default function ConnectionDetailsPage() {
   const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
   const header = (
     <>
-      <ServerIcon>{serverIcons[server.type]}</ServerIcon>
+      <ServerIcon><ServerLogo /></ServerIcon>
       <ServerDetails>
         <Text.H1>{server.label}</Text.H1>
         <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>

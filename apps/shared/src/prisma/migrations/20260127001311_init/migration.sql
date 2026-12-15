@@ -88,7 +88,7 @@ CREATE TABLE "MediaFile" (
     "originalName" TEXT NOT NULL,
     "path" TEXT NOT NULL,
     "hash" TEXT NOT NULL,
-    "size" INTEGER NOT NULL,
+    "size" BIGINT NOT NULL,
     "modifiedAt" TIMESTAMP(3),
     "available" BOOLEAN NOT NULL DEFAULT true,
     "displayable" BOOLEAN NOT NULL,

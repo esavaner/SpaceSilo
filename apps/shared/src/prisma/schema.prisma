@@ -174,7 +174,7 @@ model MediaFile {
   originalName String
   path         String
   hash         String
-  size         Int
+  size         BigInt
   modifiedAt   DateTime?
   available    Boolean  @default(true)
   displayable  Boolean

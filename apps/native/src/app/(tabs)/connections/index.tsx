@@ -19,25 +19,6 @@ import { Badge, Button, Text, outlineOffset, theme, useModal } from '@repo/share
 import { Platform } from 'react-native';
 import * as yup from 'yup';
 
-const providerMeta = {
-  coreNas: {
-    titleKey: 'connections.nas',
-    descriptionKey: 'connections.nasHelp',
-    icon: <ServerLogo.Core size={30} />,
-  },
-  googleDrive: {
-    titleKey: 'connections.drive',
-    descriptionKey: 'connections.driveHelp',
-    icon: <ServerLogo.GoogleDrive size={30} />,
-  },
-  dropbox: {
-    titleKey: 'connections.dropbox',
-    descriptionKey: 'connections.dropboxHelp',
-    icon: <ServerLogo.Dropbox size={30} />,
-  },
-} as const;
-
-type Provider = keyof typeof providerMeta;
 type CoreNasForm = {
   serverUrl: string;
   email: string;
@@ -50,20 +31,8 @@ const AddPanel = styled.View`
   border-radius: ${theme.radius[200]};
 `;
 
-const PanelContent = styled.View`
-  gap: ${theme.spacing[100]};
-`;
-
-const ProvidersGrid = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[300]};
-  margin-top: ${theme.spacing[400]};
-`;
-
 const ProviderCard = styled.Pressable<{ $focused: boolean }>`
-  flex: 1;
-  min-width: 240px;
+  margin-top: ${theme.spacing[400]};
   flex-direction: row;
   gap: ${theme.spacing[400]};
   padding: ${theme.spacing[400]};
@@ -128,12 +97,11 @@ export default function ConnectionsPage() {
   const { openModal } = useModal();
   const validators = useValidators();
   const { allServers, loginAndSaveServer, removeServer } = useServerContext();
-  const [selectedProvider, setSelectedProvider] = useState<Provider | null>(null);
+  const [adding, setAdding] = useState(false);
   const [isSavingCoreNas, setIsSavingCoreNas] = useState(false);
   const [busyServerId, setBusyServerId] = useState<string | null>(null);
-  const [focusedProvider, setFocusedProvider] = useState<Provider | null>(null);
+  const [focused, setFocused] = useState(false);
   const isTv = Platform.isTV;
-  const providerEntries: Provider[] = isTv ? ['coreNas'] : ['coreNas', 'googleDrive', 'dropbox'];
 
   const { control, handleSubmit, reset } = useForm<CoreNasForm>({
     resolver: yupResolver(
@@ -167,7 +135,7 @@ export default function ConnectionsPage() {
         })
       );
       reset();
-      setSelectedProvider(null);
+      setAdding(false);
       if (isTv) router.replace('/gallery');
     } catch (error) {
       toast.error(tApiErr(t, error, 'connections.failed'));
@@ -199,82 +167,50 @@ export default function ConnectionsPage() {
     );
   };
 
-  const providerConfig = selectedProvider ? (
-    selectedProvider === 'coreNas' ? (
-      <ProviderConfig>
-        <FormInput
-          control={control}
-          name="serverUrl"
-          label={t('form.url')}
-          placeholder={t('form.urlHint')}
-          autoFocus={isTv}
-          autoCapitalize="none"
-          autoCorrect={false}
-          keyboardType="url"
-        />
-        <EmailPasswordFields control={control} />
-        <FormActions>
-          <Button variant="secondary" onPress={() => setSelectedProvider(null)}>
-            {t('connections.chooseOther')}
-          </Button>
-          <Button onPress={() => handleSubmit(onConnectCoreNas)()} loading={isSavingCoreNas}>
-            {t('connections.addNas')}
-          </Button>
-        </FormActions>
-      </ProviderConfig>
-    ) : (
-      <ProviderConfig>
-        <Text.S color={theme.colors.text.secondary}>
-          {t('connections.oauth', {
-            provider: t(providerMeta[selectedProvider].titleKey),
-          })}
-        </Text.S>
-        <Button onPress={() => null}>
-          {t('connections.connect', {
-            provider: t(providerMeta[selectedProvider].titleKey),
-          })}
-        </Button>
-      </ProviderConfig>
-    )
-  ) : null;
-
   return (
     <BaseLayout refresh={{ page: 'connections' }} header={<Text.H1>{t('nav.connections')}</Text.H1>}>
       <AddPanel>
-        <PanelContent>
-          <Text.H2>{t('connections.add')}</Text.H2>
-          <Text.S color={theme.colors.text.secondary}>
-            {selectedProvider
-              ? t('connections.setup', {
-                  provider: t(providerMeta[selectedProvider].titleKey),
-                })
-              : t('connections.select')}
-          </Text.S>
-        </PanelContent>
-
-        {!selectedProvider ? (
-          <ProvidersGrid>
-            {providerEntries.map((provider) => (
-              <ProviderCard
-                key={provider}
-                onPress={() => setSelectedProvider(provider)}
-                onFocus={() => setFocusedProvider(provider)}
-                onBlur={() => setFocusedProvider(null)}
-                $focused={focusedProvider === provider}
-                accessibilityRole="button"
-                focusable
-                hasTVPreferredFocus={isTv && provider === 'coreNas'}
-              >
-                <ProviderIcon>{providerMeta[provider].icon}</ProviderIcon>
-                <TitleDetails>
-                  <Text.H3>{t(providerMeta[provider].titleKey)}</Text.H3>
-                  <Text.S color={theme.colors.text.secondary}>{t(providerMeta[provider].descriptionKey)}</Text.S>
-                </TitleDetails>
-              </ProviderCard>
-            ))}
-          </ProvidersGrid>
+        <Text.H2>{t('connections.add')}</Text.H2>
+        {adding ? (
+          <ProviderConfig>
+            <FormInput
+              control={control}
+              name="serverUrl"
+              label={t('form.url')}
+              placeholder={t('form.urlHint')}
+              autoFocus={isTv}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+            />
+            <EmailPasswordFields control={control} />
+            <FormActions>
+              <Button variant="secondary" onPress={() => setAdding(false)}>
+                {t('cancel')}
+              </Button>
+              <Button onPress={() => handleSubmit(onConnectCoreNas)()} loading={isSavingCoreNas}>
+                {t('connections.addNas')}
+              </Button>
+            </FormActions>
+          </ProviderConfig>
         ) : (
-          providerConfig
+          <ProviderCard
+            onPress={() => setAdding(true)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            $focused={focused}
+            accessibilityRole="button"
+            focusable
+            hasTVPreferredFocus={isTv}
+          >
+            <ProviderIcon>
+              <ServerLogo size={30} />
+            </ProviderIcon>
+            <TitleDetails>
+              <Text.H3>{t('connections.nas')}</Text.H3>
+              <Text.S color={theme.colors.text.secondary}>{t('connections.nasHelp')}</Text.S>
+            </TitleDetails>
+          </ProviderCard>
         )}
       </AddPanel>
       <ExistingHeading>{t('connections.existing')}</ExistingHeading>

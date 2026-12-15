@@ -936,7 +936,7 @@ export class MediaService {
           originalName: file.originalName,
           extension: path.extname(file.originalName).toLowerCase(),
           mimeType: getFileMimeType(file.originalName),
-          size: file.size,
+          size: Number(file.size),
           hash: file.hash,
           path: file.path,
           displayable: file.displayable,

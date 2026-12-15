@@ -58,7 +58,7 @@ type OrganizationFile = {
   originalName: string;
   path: string;
   hash: string;
-  size: number;
+  size: bigint;
   displayable: boolean;
 };
 
@@ -343,7 +343,7 @@ export class GalleryService {
         if (
           existingAtPath?.available &&
           existingAtPath.modifiedAt &&
-          existingAtPath.size === file.size &&
+          existingAtPath.size === BigInt(file.size) &&
           existingAtPath.modifiedAt.getTime() === file.modifiedAt.getTime() &&
           !needsDerivativeIndexing
         ) {
@@ -412,7 +412,7 @@ export class GalleryService {
           id: fileId,
           path: file.storedPath,
           hash,
-          size: file.size,
+          size: BigInt(file.size),
           modifiedAt: file.modifiedAt,
           available: true,
           displayable: file.image,
@@ -494,7 +494,7 @@ export class GalleryService {
     if (indexedTarget && indexedTarget.mediaId !== mediaId) {
       return 'collision';
     }
-    if (stats.size !== file.size || (await hashFile(targetPath)) !== file.hash) {
+    if (BigInt(stats.size) !== file.size || (await hashFile(targetPath)) !== file.hash) {
       return 'collision';
     }
 
@@ -590,7 +590,7 @@ export class GalleryService {
     if (!stats.isFile() || stats.isSymbolicLink()) {
       throw new Error('Organization target is not a regular file.');
     }
-    if (stats.size !== file.size || (await hashFile(filePath)) !== file.hash) {
+    if (BigInt(stats.size) !== file.size || (await hashFile(filePath)) !== file.hash) {
       throw new Error('Organization target changed or contains different content.');
     }
     return stats;
@@ -614,7 +614,7 @@ export class GalleryService {
       if (!sourceStats.isFile() || sourceStats.isSymbolicLink()) {
         throw new Error('Organization source is not a regular file.');
       }
-      if (sourceStats.size !== move.file.size || (await hashFile(move.sourcePath)) !== move.file.hash) {
+      if (BigInt(sourceStats.size) !== move.file.size || (await hashFile(move.sourcePath)) !== move.file.hash) {
         throw new Error('Organization source changed during the scan.');
       }
     }

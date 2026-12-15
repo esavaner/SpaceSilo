@@ -34,7 +34,7 @@ type CandidateVerification = {
 
 async function verifyStoredFile(groupId: string, file: CandidateMedia['files'][number], strict: boolean) {
   const filePath = resolveStoredMediaPath(groupId, file.path);
-  const stat = await fs.promises.stat(filePath);
+  const stat = await fs.promises.stat(filePath, { bigint: true });
   return stat.isFile() && stat.size === file.size && (!strict || (await hashFile(filePath)) === file.hash);
 }
 

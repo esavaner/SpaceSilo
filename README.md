@@ -42,18 +42,22 @@ To clear Metro's shared cache, start the web app with `pnpm.cmd --filter @repo/n
 
 Development uses the local Docker database from [compose.dev.yml](compose.dev.yml) and runs the apps directly from source.
 
-Both apps import TypeScript directly from `@repo/shared`. Save a shared file to refresh the affected Expo modules or restart core in watch mode. No separate shared build or watcher is needed. After editing the Prisma schema, run `pnpm.cmd --filter @repo/shared db:generate` to update the client.
+Both apps import TypeScript directly from `@repo/shared`. Save a shared file to refresh the affected Expo modules or restart core in watch mode. No separate shared build or watcher is needed.
+
+A fresh install generates the Prisma client locally. Run `pnpm.cmd --filter @repo/shared db:generate` after pulling or editing schema changes, or if the generated client is missing. An up-to-date install can skip the generation step.
 
 ### 1. Start the development database
 
 ```powershell
-docker compose -f compose.dev.yml up -d
+pnpm.cmd db:up
 ```
 
-This starts:
+Both services listen on the development machine's loopback interface.
 
 - PostgreSQL on `localhost:5432`
 - Adminer on `http://localhost:8080`
+
+Use `pnpm.cmd db:up db` to start only PostgreSQL.
 
 ### 2. Set development environment variables
 
@@ -116,7 +120,7 @@ Enter the server's base URL without `/api`. Bare hosts such as `192.168.1.100` d
 ### 6. Stop the development database
 
 ```powershell
-docker compose -f compose.dev.yml down
+pnpm.cmd db:down
 ```
 
 ## Production
@@ -126,6 +130,8 @@ Production uses [compose.yml](compose.yml), which starts:
 - `app`: one NestJS container serving both the web export and `/api`
 
 Production does not start PostgreSQL for you. You must provide a working `DATABASE_URL` to an external or separately managed PostgreSQL instance.
+
+Run one application instance per database and storage set. Upload locks, scan progress and background work are coordinated in that process.
 
 ### 1. Create a production env file
 
@@ -149,8 +155,8 @@ Keep a new installation private until the first visitor has completed owner setu
 The production compose file uses the three path variables from `.env` as host bind-mount sources.
 
 - `FILES_PATH`: host folder mounted into the container at `/data/files`
-- `STORAGE_PATH`: host folder mounted into the container at `/data/storage`
-- `APPDATA_PATH`: host folder mounted into the container at `/data/appdata`
+- `STORAGE_PATH`: Gallery originals, sidecars and incoming backups mounted at `/data/storage`
+- `APPDATA_PATH`: previews, thumbnails and staging mounted at `/data/appdata`
 
 Core owns device-media staging under `APPDATA_PATH/device-media-uploads`. It removes expired unfinished uploads and orphaned staging directories at startup and hourly. Committed media and backup receipts are not removed by this cleanup.
 
@@ -191,11 +197,10 @@ docker compose down
 
 ## Validation Commands
 
-Run these checks from the repository root. Core tests require Docker and use a disposable database.
+Run these checks from the repository root. The core test command compiles core and its shared imports, then uses Docker for disposable databases. The production Docker build also exports the Expo website.
 
 ```powershell
 pnpm.cmd check
-pnpm.cmd build
 pnpm.cmd --filter @repo/core test
 pnpm.cmd --filter @repo/native test
 ```

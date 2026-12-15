@@ -1,7 +1,7 @@
 import { API_PREFIX_PATH, SERVER_DISABLED_MESSAGE, type ApiErrorResponse } from '@repo/shared/common';
 import { normalizeServerUrl } from '../lib/server-url';
 
-export const ServerType = { CORE: 'core', DROPBOX: 'dropbox', GOOGLE_DRIVE: 'googleDrive' } as const;
+export const ServerType = { CORE: 'core' } as const;
 
 const GET_TIMEOUT_MS = 15_000;
 

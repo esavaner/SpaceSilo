@@ -6,6 +6,7 @@ import { configureApp } from './common/configure-app';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, { logger: new AppLogger() });
   configureApp(app);
+  app.enableShutdownHooks();
   await app.listen(3100);
 }
 bootstrap();

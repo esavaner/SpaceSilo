@@ -2,6 +2,8 @@
   "private": true,
   "scripts": {
     "dev": "pnpm -r --parallel --if-present dev",
+    "db:up": "docker compose -f compose.dev.yml up -d",
+    "db:down": "docker compose -f compose.dev.yml down",
     "build": "pnpm -r --if-present build",
     "build:core": "pnpm --filter @repo/core build",
     "benchmark:device-media": "pnpm build:core && pnpm --filter @repo/core exec vitest run --config benchmark/vitest.config.mjs",

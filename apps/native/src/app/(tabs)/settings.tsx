@@ -1,7 +1,7 @@
 import { CompactStack, Section } from '@/components/layout';
 import { BaseLayout } from '@/components/base-layout';
 import { getConnectionStatus } from '@/api/_client';
-import { serverIcons } from '@/constants/server-icons';
+import { ServerLogo } from '@/components/general/server-logo';
 import { AVAILABLE_LANGUAGES, resolveAppLanguage, setAppLanguage } from '@/i18n';
 import { useServerContext } from '@/providers/ServerProvider';
 import { SLIDESHOW_DURATION_OPTIONS } from '@/utils/viewer-slideshow';
@@ -106,7 +106,7 @@ export default function SettingsPage() {
             <ListRow
               key={server.id}
               accessibilityRole="link"
-              leading={serverIcons[server.type]}
+              leading={<ServerLogo />}
               title={server.label}
               description={`${server.baseUrl} · ${serverStatus(server)}`}
               trailing={<Icon.ChevronRight color={colors.text.secondary} size={18} aria-hidden />}

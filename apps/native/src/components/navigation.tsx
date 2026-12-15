@@ -4,7 +4,7 @@ import styled from 'styled-components/native';
 import { Badge, Icon, Switch, Text, outlineOffset, theme, useThemeColors } from '@repo/shared/native';
 import { routeHref, routeIcons, routeLabels, routes, visibleRoutes, type AppRoute } from '@/constants/routes';
 import { useServerContext } from '@/providers/ServerProvider';
-import { serverIcons } from '@/constants/server-icons';
+import { ServerLogo } from '@/components/general/server-logo';
 import { useTranslation } from 'react-i18next';
 import { createContext, useState } from 'react';
 import { ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
@@ -176,7 +176,7 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
                     onClose?.();
                   }}
                 >
-                  {serverIcons[server.type]}
+                  <ServerLogo />
                   <ServerLabel>
                     <MenuLabel style={{ flexShrink: 1 }} numberOfLines={1}>
                       {server.label}
