@@ -84,6 +84,7 @@ export const BaseLayout = ({
         <Header>
           {navigation ? (
             <Button
+              isIcon
               variant="tertiary"
               accessibilityLabel={t('nav.toggle')}
               accessibilityState={{ expanded: navigation.open }}

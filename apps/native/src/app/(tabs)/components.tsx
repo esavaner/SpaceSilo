@@ -241,6 +241,17 @@ export default function ComponentsPage() {
             <Button size="large">Large</Button>
           </Row>
           <Row>
+            <Button isIcon size="small" variant="tertiary" accessibilityLabel="Details">
+              <Icon.Info size={20} aria-hidden />
+            </Button>
+            <Button isIcon variant="secondary" accessibilityLabel="Refresh" loading>
+              <Icon.RefreshCw aria-hidden />
+            </Button>
+            <Button isIcon size="large" variant="destructive" accessibilityLabel="Delete" disabled>
+              <Icon.Trash aria-hidden />
+            </Button>
+          </Row>
+          <Row>
             <Button variant="primary">Primary</Button>
             <Button variant="primary" loading>
               Loading
@@ -287,10 +298,6 @@ export default function ComponentsPage() {
               Disabled
             </Button>
           </Row>
-          <Button>
-            <Icon.Eye size={18} aria-hidden />
-            Default icon
-          </Button>
         </Section>
 
         <Section>

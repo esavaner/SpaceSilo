@@ -40,7 +40,7 @@ export const DeviceMediaSyncQueueModal = () => {
     <Modal closeLabel={t('close')} accessibilityLabel={t('sync.queue.title')}>
       <ModalTitle>{t('sync.queue.title')}</ModalTitle>
       {['complete', 'failed', 'canceled'].includes(runtime.status) ? (
-        <SyncSummary />
+        <SyncSummary inModal />
       ) : runtime.runId || runtime.status === 'waiting' ? (
         <Text.S color={theme.colors.text.secondary}>{formatSyncProgress(t, runtime)}</Text.S>
       ) : null}

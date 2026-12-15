@@ -2793,7 +2793,7 @@ async function syncRoute(sync, view) {
     ModalTitle: Text,
     Switch: () => null,
     Text: { H3: Text, H2: Text, H1: Text, L: Text, M: Text, S: Text },
-    Icon: { CircleCheck: () => null, TriangleExclamationPoint: () => null, ChevronDown: () => null },
+    Icon: { CircleCheck: () => null, TriangleExclamationPoint: () => null, Info: () => null },
     theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { neutral: {}, surface: {}, text: {} } },
     useModal: () => ({}),
     useThemeColors: () => ({ error: {}, success: {}, warning: {} }),

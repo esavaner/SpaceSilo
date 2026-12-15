@@ -1044,6 +1044,7 @@ const MediaViewerShell = forwardRef<
       >
         {navigationVisible ? (
           <Button
+            isIcon
             variant="tertiary"
             size="small"
             style={[!canPrevious && { opacity: 0.5 }]}
@@ -1058,6 +1059,7 @@ const MediaViewerShell = forwardRef<
         ) : null}
         {navigationVisible ? (
           <Button
+            isIcon
             variant="tertiary"
             size="small"
             style={[!canNext && { opacity: 0.5 }]}
@@ -1072,6 +1074,7 @@ const MediaViewerShell = forwardRef<
         ) : null}
         {slideshowAvailable ? (
           <Button
+            isIcon
             variant="tertiary"
             size="small"
             focusable={Platform.isTV ? controlsFocused : undefined}
@@ -1106,6 +1109,7 @@ const MediaViewerShell = forwardRef<
           {!Platform.isTV ? (
             <ControlButtons>
               <Button
+                isIcon
                 variant="tertiary"
                 size="small"
                 onPress={() => {
@@ -1118,7 +1122,13 @@ const MediaViewerShell = forwardRef<
                 <Icon.Info size={18} aria-hidden />
               </Button>
               {onClose ? (
-                <Button variant="tertiary" size="small" onPress={closeViewer} accessibilityLabel={t('viewer.close')}>
+                <Button
+                  isIcon
+                  variant="tertiary"
+                  size="small"
+                  onPress={closeViewer}
+                  accessibilityLabel={t('viewer.close')}
+                >
                   <Icon.X size={18} aria-hidden />
                 </Button>
               ) : null}

@@ -249,6 +249,7 @@ export const UploadPickerModal = ({
                 ) : null}
               </ItemDetails>
               <Button
+                isIcon
                 variant="tertiary"
                 size="small"
                 accessibilityLabel={t('uploads.remove', { name: file.name })}

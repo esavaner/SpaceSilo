@@ -30,6 +30,7 @@ export const ItemActionsDropdown = ({
       }}
       trigger={({ isOpen, toggle, menuId }) => (
         <Button
+          isIcon
           variant="tertiary"
           size="small"
           accessibilityLabel={label}

@@ -3,6 +3,7 @@ import { createInstance } from 'i18next';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import en from '../src/i18n/locales/en.json';
+import { SummaryCard } from '../src/components/SummaryCard';
 import { GalleryScanSummary } from '../src/components/gallery/GalleryScanSummary';
 
 const i18n = createInstance();
@@ -25,13 +26,22 @@ vi.mock('@repo/shared/native', () => {
   };
   const Empty = () => null;
   return {
-    Text: { H3: Text, L: Text, S: Text },
+    Text: { H3: Text, L: Text, M: Text, S: Text },
+    useModal: () => ({
+      openModal: (modal) => view.root.render(modal),
+      closeModal: () => view.root.render(null),
+    }),
+    Modal: ({ children, accessibilityLabel }) => {
+      view.dialog = accessibilityLabel;
+      return children;
+    },
+    ModalTitle: Text,
+    ModalButtons: ({ children }) => children,
     Icon: {
       CircleCheck: Empty,
       TriangleExclamationPoint: Empty,
       OctagonExclamationPoint: Empty,
-      ChevronUp: Empty,
-      ChevronDown: Empty,
+      Info: Empty,
     },
     Button: (props) => {
       view.button = props;
@@ -46,17 +56,28 @@ vi.mock('@repo/shared/native', () => {
   };
 });
 
-async function renderScan(scan) {
-  const root = createTestRoot();
+async function renderSummary(element) {
+  view.root = createTestRoot();
   view.text = [];
-  view.button = view.progress = undefined;
-  await act(async () =>
-    root.render(
-      createElement(GalleryScanSummary, {
-        scan: { status: 'completed', failures: [], reservedRoots: [], unknownRoots: [], ...scan },
-      })
-    )
+  view.button = view.progress = view.dialog = undefined;
+  await act(async () => view.root.render(element));
+}
+
+function renderScan(scan) {
+  return renderSummary(
+    createElement(GalleryScanSummary, {
+      scan: { status: 'completed', failures: [], reservedRoots: [], unknownRoots: [], ...scan },
+    })
   );
+}
+
+async function openDetails() {
+  expect(view.dialog).toBeUndefined();
+  expect(view.button['aria-haspopup']).toBe('dialog');
+  expect(view.button.accessibilityLabel).toContain('Details');
+  view.text = [];
+  await act(async () => view.button.onPress());
+  expect(view.button.children).toBe('Close');
 }
 
 it('omits the idle panel', async () => {
@@ -68,12 +89,17 @@ it('shows progress during the scan', async () => {
   await renderScan({ status: 'running', phase: 'hashing', progress: 45, totalFiles: 10, processedFiles: 5 });
   expect(view.progress).toBe(45);
   expect(view.text).toContain('5 of 10 files processed');
+  expect(view.button).toBeUndefined();
 });
 
 it('keeps unchanged and reserved files out of the scan result headline', async () => {
   await renderScan({ processedFiles: 7000, skippedFiles: 7000, reservedRoots: ['_internal'] });
   expect(view.text).toEqual(['Scan complete', 'No new files to index.', '7,000', 'Files checked']);
   expect(view.progress).toBeUndefined();
+  await openDetails();
+  expect(view.text).toContain('No new files to index.');
+  expect(view.text).toContain('Unchanged or skipped files');
+  expect(view.text.join(' ')).toContain('_internal');
 });
 
 it('distinguishes a rebuilt index from new files', async () => {
@@ -82,8 +108,11 @@ it('distinguishes a rebuilt index from new files', async () => {
   expect(view.button).toBeUndefined();
 });
 
-it('counts an organization failure once and reveals paths and secondary counts on demand', async () => {
+it('opens a modal with the headline, all counts, operation, failed paths and reasons', async () => {
   await renderScan({
+    mode: 'index-and-organize',
+    imageFiles: 96,
+    sidecarFiles: 4,
     processedFiles: 100,
     indexedFiles: 10,
     movedItems: 7,
@@ -101,13 +130,37 @@ it('counts an organization failure once and reveals paths and secondary counts o
     '10',
     'Files indexed',
   ]);
-  expect(view.button.accessibilityState.expanded).toBe(false);
-  await act(async () => view.button.onPress());
-  expect(view.button.accessibilityState.expanded).toBe(true);
+  await openDetails();
+  expect(view.dialog).toBe('Scan finished with issues');
+  expect(view.text).toContain('Index and organize new files');
+  expect(view.text).toContain('Files indexed');
+  expect(view.text).toContain('Files checked');
+  expect(view.text).toContain('Items organized');
+  expect(view.text).toContain('Sidecar files');
+  expect(view.text).toContain('Photo and video files');
   expect(view.text).toContain('album/file.jpg');
   expect(view.text).toContain('This media item could not be organized');
-  expect(view.text).toContain('Items organized · 7');
   expect(view.text.join(' ')).toContain('unknown-folder');
+});
+
+const metrics = [
+  ['Uploaded', 8],
+  ['Failed', 3],
+  ['Skipped', 2],
+  ['Canceled', 1],
+];
+
+it('offers a modal for additional metrics even without custom details', async () => {
+  await renderSummary(createElement(SummaryCard, { title: 'Uploads', metrics }));
+  expect(view.text).not.toContain('Canceled');
+  await openDetails();
+  expect(view.text).toEqual(['Uploads', 'Uploaded', '8', 'Failed', '3', 'Skipped', '2', 'Canceled', '1']);
+});
+
+it('shows everything in an existing dialog without replacing it', async () => {
+  await renderSummary(createElement(SummaryCard, { title: 'Uploads', metrics, inModal: true }));
+  expect(view.text).toContain('Canceled');
+  expect(view.button).toBeUndefined();
 });
 
 it('reports a stopped scan without implying that the library is up to date', async () => {

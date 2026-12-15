@@ -112,6 +112,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
                 />
               </AccessField>
               <Button
+                isIcon
                 variant="tertiary"
                 size="small"
                 disabled={isPending}

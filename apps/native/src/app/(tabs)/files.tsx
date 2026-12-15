@@ -127,7 +127,7 @@ export default function FilesPage() {
           {hasSelectedItems ? (
             <BaseLayoutHeaderActions>
               {refreshButton}
-              <Button variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('clearSelection')}>
+              <Button isIcon variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('clearSelection')}>
                 <Icon.X size={18} aria-hidden />
               </Button>
               {toggleAllCheckbox}

@@ -110,6 +110,7 @@ export const Pagination = ({
     return (
       <Container {...rest}>
         <ArrowButton
+          isIcon
           variant="tertiary"
           disabled={prevDisabled}
           accessibilityLabel="Previous page"
@@ -127,6 +128,7 @@ export const Pagination = ({
           <Text.Button color={theme.colors.primary.inverted}>{totalPages}</Text.Button>
         </StaticPage>
         <ArrowButton
+          isIcon
           variant="tertiary"
           disabled={nextDisabled}
           accessibilityLabel="Next page"

@@ -1,6 +1,16 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  Icon,
+  Modal,
+  ModalButtons,
+  ModalTitle,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import styled from 'styled-components/native';
 import { CompactStack, ItemDetails, Panel, Row, SecondaryText, WrappingGrid } from './layout';
 
@@ -16,32 +26,59 @@ const Metric = styled.View`
   gap: ${theme.spacing[50]};
 `;
 
-const Details = styled(CompactStack)`
-  padding-top: ${theme.spacing[300]};
-  border-top-width: ${theme.borderWeight[25]};
-  border-top-color: ${theme.colors.neutral.base};
-`;
+type SummaryMetric = [label: string, value: number | string];
+
+export function SummaryRows({ metrics }: { metrics: SummaryMetric[] }) {
+  const { i18n } = useTranslation();
+  return (
+    <CompactStack>
+      {metrics.map(([label, value]) => (
+        <Row key={label} accessible>
+          <ItemDetails>
+            <SecondaryText>{label}</SecondaryText>
+          </ItemDetails>
+          <Text.M weight={600}>{value.toLocaleString(i18n.language)}</Text.M>
+        </Row>
+      ))}
+    </CompactStack>
+  );
+}
 
 type Props = {
   title: string;
   tone?: 'success' | 'warning' | 'error';
-  metrics?: [label: string, value: number | string][];
+  metrics?: SummaryMetric[];
   children?: ReactNode;
   details?: ReactNode;
+  inModal?: boolean;
 };
 
-export function SummaryCard({ title, tone, metrics = [], children, details }: Props) {
+export function SummaryCard({ title, tone, metrics = [], children, details, inModal = false }: Props) {
   const { t, i18n } = useTranslation();
   const colors = useThemeColors();
-  const [expanded, setExpanded] = useState(false);
-  const secondary = metrics.slice(3);
-  const hasDetails = secondary.length > 0 || Boolean(details);
+  const { openModal, closeModal } = useModal();
+  const visible = inModal ? metrics : metrics.slice(0, 3);
+  const hasDetails = !inModal && (metrics.length > visible.length || Boolean(details));
   const StatusIcon =
     tone === 'success'
       ? Icon.CircleCheck
       : tone === 'error'
         ? Icon.OctagonExclamationPoint
         : Icon.TriangleExclamationPoint;
+
+  const showDetails = () => {
+    openModal(
+      <Modal closeLabel={t('close')} accessibilityLabel={title}>
+        <ModalTitle>{title}</ModalTitle>
+        {children}
+        {metrics.length > 0 && <SummaryRows metrics={metrics} />}
+        {details}
+        <ModalButtons>
+          <Button onPress={closeModal}>{t('close')}</Button>
+        </ModalButtons>
+      </Modal>
+    );
+  };
 
   return (
     <Card>
@@ -52,21 +89,21 @@ export function SummaryCard({ title, tone, metrics = [], children, details }: Pr
         </ItemDetails>
         {hasDetails && (
           <Button
+            isIcon
             variant="tertiary"
             size="small"
             accessibilityLabel={`${title} · ${t('details')}`}
-            accessibilityState={{ expanded }}
-            onPress={() => setExpanded(!expanded)}
+            aria-haspopup="dialog"
+            onPress={showDetails}
           >
-            {t('details')}
-            {expanded ? <Icon.ChevronUp size={16} aria-hidden /> : <Icon.ChevronDown size={16} aria-hidden />}
+            <Icon.Info size={20} aria-hidden />
           </Button>
         )}
       </Row>
       {children}
-      {metrics.length > 0 && (
+      {visible.length > 0 && (
         <WrappingGrid>
-          {metrics.slice(0, 3).map(([label, value]) => (
+          {visible.map(([label, value]) => (
             <Metric key={label} accessible>
               <Text.L weight={600}>{value.toLocaleString(i18n.language)}</Text.L>
               <SecondaryText>{label}</SecondaryText>
@@ -74,16 +111,7 @@ export function SummaryCard({ title, tone, metrics = [], children, details }: Pr
           ))}
         </WrappingGrid>
       )}
-      {hasDetails && expanded && (
-        <Details>
-          {secondary.map(([label, value]) => (
-            <SecondaryText key={label}>
-              {label} · {value.toLocaleString(i18n.language)}
-            </SecondaryText>
-          ))}
-          {details}
-        </Details>
-      )}
+      {inModal && details}
     </Card>
   );
 }

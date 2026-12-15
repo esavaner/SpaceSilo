@@ -173,6 +173,7 @@ export const Modal = ({
         </View>
       )}
       <Button
+        isIcon
         variant="tertiary"
         size="small"
         accessibilityLabel={closeLabel}
@@ -183,7 +184,6 @@ export const Modal = ({
           top: 12,
           right: 12 + (drawer ? insets.right : 0),
           zIndex: theme.zIndex.raised,
-          padding: 4,
         }}
       >
         <Icon.X color={isClosing ? colors.text.disabled : colors.primary.inverted} aria-hidden />

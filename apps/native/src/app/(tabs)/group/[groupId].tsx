@@ -344,6 +344,7 @@ export default function SingleGroupPage() {
                       <WrappingRow>
                         <AccessSelect value={member.access} onChange={(value) => handleAccessChange(member, value)} />
                         <Button
+                          isIcon
                           variant="tertiary"
                           size="small"
                           disabled={isPending}

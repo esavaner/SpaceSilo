@@ -280,6 +280,7 @@ const SyncPage = () => {
                       ) : null}
                     </ItemDetails>
                     <Button
+                      isIcon
                       variant="tertiary"
                       disabled={!canRemoveDeviceMediaSyncMapping(profile.enabled, mapping.status)}
                       accessibilityLabel={t('sync.album.remove', {

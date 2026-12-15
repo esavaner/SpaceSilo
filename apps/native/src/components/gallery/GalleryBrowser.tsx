@@ -1411,7 +1411,7 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
 
   const selectionControls = isSelectionMode ? (
     <>
-      <Button variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('clearSelection')}>
+      <Button isIcon variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('clearSelection')}>
         <Icon.X size={18} aria-hidden />
       </Button>
       <Text.S color={theme.colors.text.secondary}>{t('gallery.selected', { itemCount: selectionCount })}</Text.S>

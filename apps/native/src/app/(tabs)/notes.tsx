@@ -228,18 +228,18 @@ export default function NotesPage() {
 
                   <CompactStack>
                     <Button
+                      isIcon
                       variant="tertiary"
-                      size="small"
-                      style={{ width: 40, height: 40, padding: 0 }}
+                      accessibilityLabel={t('details')}
                       onPress={() => openDetailsModal(note)}
                     >
                       <Icon.FileText size={18} color={colors.primary.default} />
                     </Button>
                     {canEdit ? (
                       <Button
+                        isIcon
                         variant="tertiary"
-                        size="small"
-                        style={{ width: 40, height: 40, padding: 0 }}
+                        accessibilityLabel={t('notes.edit')}
                         onPress={() => openEditModal(note)}
                       >
                         <Icon.Pencil size={18} color={colors.primary.default} />
@@ -247,9 +247,9 @@ export default function NotesPage() {
                     ) : null}
                     {canDelete ? (
                       <Button
+                        isIcon
                         variant="tertiary"
-                        size="small"
-                        style={{ width: 40, height: 40, padding: 0 }}
+                        accessibilityLabel={t('remove')}
                         onPress={() => openDeleteModal(note)}
                       >
                         <Icon.Trash size={18} color={colors.primary.default} />

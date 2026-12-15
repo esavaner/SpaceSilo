@@ -1,7 +1,7 @@
 import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
-import { SummaryCard } from '@/components/SummaryCard';
-import { Panel, SecondaryText } from '@/components/layout';
-import { type GalleryScanMode, type GalleryScanResponse } from '@repo/shared/common';
+import { SummaryCard, SummaryRows } from '@/components/SummaryCard';
+import { CompactStack, Panel, SecondaryText } from '@/components/layout';
+import type { GalleryScanMode, GalleryScanResponse, GalleryStatsResponse } from '@repo/shared/common';
 import { Badge, Button, LoadingState, Select, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
@@ -305,6 +305,16 @@ export default function ConnectionDetailsPage() {
     return <BaseLayout header={header}>{accountPanel}</BaseLayout>;
   }
 
+  const storageMetrics = (totals: Omit<GalleryStatsResponse, 'groups'>) => {
+    const metrics: [string, number | string][] = [
+      [t('size'), fileSize(totals.storageSize)],
+      [t('connections.files'), totals.totalFiles],
+      [t('connections.images'), totals.indexedImages],
+    ];
+    if (totals.totalImages) metrics.push([t('mediaFiles'), totals.totalImages]);
+    return metrics;
+  };
+
   return (
     <BaseLayout header={header} refresh={{ page: 'server', serverId }}>
       <Tabs
@@ -323,11 +333,16 @@ export default function ConnectionDetailsPage() {
           ) : (
             <SummaryCard
               title={t('connections.storage')}
-              metrics={[
-                [t('size'), fileSize(stats.storageSize)],
-                [t('connections.files'), stats.totalFiles],
-                [t('connections.images'), stats.indexedImages],
-              ]}
+              metrics={storageMetrics(stats)}
+              details={
+                stats.groups.length > 1 &&
+                stats.groups.map((group) => (
+                  <CompactStack key={group.groupId}>
+                    <Text.M weight={600}>{group.groupName}</Text.M>
+                    <SummaryRows metrics={storageMetrics(group)} />
+                  </CompactStack>
+                ))
+              }
             />
           )}
 

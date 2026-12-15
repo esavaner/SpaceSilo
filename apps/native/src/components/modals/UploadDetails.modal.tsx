@@ -22,7 +22,7 @@ export const UploadDetailsModal = () => {
     <Modal closeLabel={t('close')} accessibilityLabel={t('uploads.title')}>
       <ModalTitle>{t('uploads.title')}</ModalTitle>
       {result ? (
-        <SummaryCard title={result.title} tone={result.tone} metrics={result.metrics}>
+        <SummaryCard inModal title={result.title} tone={result.tone} metrics={result.metrics}>
           {result.albumWarning && <Text.S>{result.albumWarning}</Text.S>}
         </SummaryCard>
       ) : hasActiveUploads ? (

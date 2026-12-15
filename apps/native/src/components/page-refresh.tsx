@@ -51,6 +51,7 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
   return {
     refreshButton: (
       <Button
+        isIcon
         variant="tertiary"
         accessibilityLabel={t(target.page === 'server' ? 'connections.refresh' : 'refresh')}
         accessibilityState={{ busy: refreshing }}

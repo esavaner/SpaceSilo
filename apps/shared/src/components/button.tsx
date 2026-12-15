@@ -9,6 +9,12 @@ import { TextProvider } from './text';
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'destructive' | 'link';
 type Size = 'small' | 'medium' | 'large';
 
+const sizes = {
+  small: { height: '30px', padding: theme.spacing[200] },
+  medium: { height: '40px', padding: theme.spacing[300] },
+  large: { height: '46px', padding: theme.spacing[400] },
+};
+
 type StyleProps = {
   textColor: 'light' | 'default' | 'primary';
   default: ReturnType<typeof css>;
@@ -77,6 +83,7 @@ type WebProps = {
 
 type CommonProps = {
   variant?: Variant;
+  isIcon?: boolean;
   loading?: boolean;
   children?: ReactNode;
   size?: Size;
@@ -93,6 +100,7 @@ type Props = ButtonProps | AnchorProps;
 type StyledProps = {
   $variant: Variant;
   $size: Size;
+  $isIcon: boolean;
   $disabled?: boolean;
   $isActive?: boolean;
   $center?: boolean;
@@ -130,22 +138,19 @@ const StyledButton = styled.Pressable<StyledProps>`
 
   ${({ $variant }) => styles[$variant].default}
 
-  ${({ $size }) =>
-    $size === 'large'
+  ${({ $size }) => $size === 'small' && smallTextStyles}
+  ${({ $size, $isIcon }) =>
+    $isIcon
       ? css`
-          padding: 0 ${theme.spacing[400]};
-          min-height: 46px;
+          width: ${sizes[$size].height};
+          height: ${sizes[$size].height};
+          flex-shrink: 0;
+          padding: 0;
         `
-      : $size === 'small'
-        ? css`
-            min-height: 30px;
-            padding: 0 ${theme.spacing[200]};
-            ${smallTextStyles}
-          `
-        : css`
-            min-height: 40px;
-            padding: 0 ${theme.spacing[300]};
-          `}
+      : css`
+          min-height: ${sizes[$size].height};
+          padding: 0 ${sizes[$size].padding};
+        `}
 
   ${({ $disabled, $variant }) =>
     $disabled &&
@@ -214,6 +219,7 @@ const SpinnerWrapper = styled.View<{ $active: boolean }>`
 
 export const Button = ({
   variant = 'primary',
+  isIcon = false,
   loading,
   size = 'medium',
   children,
@@ -252,6 +258,7 @@ export const Button = ({
         }
       : undefined;
   const unavailable = !!disabled || !!loading;
+  const spinner = loading && <ActivityIndicator size={18} color={textColor} aria-hidden />;
 
   return (
     <StyledButton
@@ -268,6 +275,7 @@ export const Button = ({
       }
       $variant={variant}
       $size={size}
+      $isIcon={isIcon}
       $disabled={!!disabled}
       $isActive={isActive}
       $center={center}
@@ -285,12 +293,14 @@ export const Button = ({
       style={style}
       {...interactionHandlers}
     >
-      <SpinnerWrapper $active={!!loading} aria-hidden>
-        {loading && <ActivityIndicator size={18} color={textColor} />}
-      </SpinnerWrapper>
+      {!isIcon && (
+        <SpinnerWrapper $active={!!loading} aria-hidden>
+          {spinner}
+        </SpinnerWrapper>
+      )}
       <TextProvider color={textColor}>
         <IconProvider color={textColor}>
-          {Children.map(children, (child) =>
+          {Children.map(isIcon && loading ? spinner : children, (child) =>
             typeof child === 'string' || typeof child === 'number' ? (
               <ButtonText $color={textColor} $size={size} $underline={variant === 'link'}>
                 {child}

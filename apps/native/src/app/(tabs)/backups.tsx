@@ -88,12 +88,6 @@ const CardMain = styled.View`
   flex: 1;
   gap: ${theme.spacing[200]};
 `;
-const ActionButton = styled(Button)`
-  align-self: flex-start;
-  width: 40px;
-  height: 40px;
-  padding: 0;
-`;
 const CardDetails = styled.View`
   gap: ${theme.spacing[300]};
   margin-top: ${theme.spacing[400]};
@@ -580,18 +574,17 @@ export default function BackupsPage() {
               const displayedDestinationPath =
                 incoming?.destinationPath ?? backup.destinationPath ?? t('backups.unlinked');
               const enabledMedia = mediaOptions.filter((option) => backup[option.key]);
+              const route = t('backups.route', {
+                source: backup.sourceServerLabel,
+                destination: backup.destinationServerLabel,
+              });
 
               return (
                 <BackupCard key={`${backup.serverId}:${backup.id}`} style={{ width: cardWidth }}>
                   <CardHeader>
                     <CardMain>
                       <WrappingRow>
-                        <SourceTitle>
-                          {t('backups.route', {
-                            source: backup.sourceServerLabel,
-                            destination: backup.destinationServerLabel,
-                          })}
-                        </SourceTitle>
+                        <SourceTitle>{route}</SourceTitle>
                         <Badge>{t(backup.active ? 'enabled' : 'disabled')}</Badge>
                         {backup.running ? <Badge variant="warning">{t('running')}</Badge> : null}
                       </WrappingRow>
@@ -613,27 +606,33 @@ export default function BackupsPage() {
                     </CardMain>
 
                     <CompactStack>
-                      <ActionButton
+                      <Button
+                        isIcon
                         variant="tertiary"
+                        accessibilityLabel={t('backups.edit')}
                         onPress={() => startEditing(backup)}
                         disabled={!canManage || busyAction !== null}
                       >
                         <Icon.Pencil size={18} />
-                      </ActionButton>
-                      <ActionButton
+                      </Button>
+                      <Button
+                        isIcon
                         variant="tertiary"
+                        accessibilityLabel={t(backup.active ? 'disable' : 'enable')}
                         onPress={() => toggleBackup(backup)}
                         disabled={!canManage || busyAction !== null}
                       >
                         <Icon.CircleCheckBig size={18} />
-                      </ActionButton>
-                      <ActionButton
+                      </Button>
+                      <Button
+                        isIcon
                         variant="tertiary"
+                        accessibilityLabel={t('remove')}
                         onPress={() => deleteBackup(backup)}
                         disabled={busyAction !== null}
                       >
                         <Icon.Trash size={18} />
-                      </ActionButton>
+                      </Button>
                     </CompactStack>
                   </CardHeader>
 
@@ -651,6 +650,7 @@ export default function BackupsPage() {
                       }
                       details={
                         <>
+                          <Text.M weight={600}>{route}</Text.M>
                           {displayedStats &&
                             (['photos', 'files', 'notes'] as const).map((key) => {
                               const { count, sizeBytes } = displayedStats[key];
@@ -661,6 +661,13 @@ export default function BackupsPage() {
                                 </SecondaryText>
                               ) : null;
                             })}
+                          <SecondaryText>
+                            {t('backups.runs')} · {backup.runCount.toLocaleString(i18n.language)}
+                          </SecondaryText>
+                          <SecondaryText>
+                            {t('backups.lastSuccess')} ·{' '}
+                            {formatDateTime(backup.lastSuccessAt, i18n.language, t('never'))}
+                          </SecondaryText>
                           <SecondaryText>{t('backups.schedule', { schedule: backup.schedule })}</SecondaryText>
                           <SecondaryText selectable>
                             {t('backups.path', { path: displayedDestinationPath })}
