@@ -29,7 +29,8 @@ async function setupGallery() {
     mediaIds: { one: 'copy' },
   };
   const screen = { focused: true };
-  const appState = { currentState: 'active', addEventListener: () => ({ remove() {} }) };
+  const openSettings = vi.fn().mockResolvedValue(undefined);
+  const buttons = [];
   const startUploads = vi.fn();
   const labels = [];
   const Container = ({ children }) => children;
@@ -37,7 +38,7 @@ async function setupGallery() {
   styled.View = styled.Pressable = () => Container;
   vi.doMock('styled-components/native', () => ({ default: styled }));
   vi.doMock('react-native', () => ({
-    AppState: appState,
+    Linking: { openSettings },
     Platform: { OS: 'android' },
     useWindowDimensions: () => ({ width: 390 }),
   }));
@@ -59,17 +60,23 @@ async function setupGallery() {
         return null;
       },
     }),
-    Button: () => null,
+    Button: (props) => {
+      buttons.push(props);
+      return null;
+    },
   }));
   vi.doMock('expo-router', () => ({ useIsFocused: () => screen.focused }));
   vi.doMock('@/i18n', () => ({ resolveAppLanguage: () => 'en' }));
   vi.doMock('react-i18next', () => ({
     useTranslation: () => ({
       i18n: { language: 'en' },
-      t: (key, params) => (key === 'phone.checkTarget' ? `${params.server} / ${params.account}` : key),
+      t: (key) => key,
     }),
   }));
-  const layout = vi.fn(Container);
+  const layout = vi.fn(({ children }) => {
+    labels.length = buttons.length = 0;
+    return children;
+  });
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: layout }));
   const grid = vi.fn(() => null);
   vi.doMock('@/components/gallery/GalleryBrowserGrid', () => ({ GalleryGrid: grid }));
@@ -109,7 +116,6 @@ async function setupGallery() {
     '@/components/modals/Confirm.modal',
     '@/components/modals/UploadPicker.modal',
     '@/components/modals/DeviceMediaUploadDestination.modal',
-    '@/components/modals/DeviceMediaPermission.modal',
     '@/lib/device-media-refresh',
     '@/lib/device-media-store',
     '@/lib/device-media-library',
@@ -119,12 +125,13 @@ async function setupGallery() {
     '@repo/shared/native/toast',
   ])
     vi.doMock(name, () => ({}));
+  vi.doMock('@/components/PermissionNotice', () => vi.importActual('../src/components/PermissionNotice'));
   vi.doMock('@/api/_client', () => ({ ClientStatus: { ERROR: 'error' } }));
   vi.doMock('date-fns/locale', () => ({ enUS: {}, pl: {} }));
   vi.doMock('date-fns', () => ({ format: () => 'day' }));
   const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
   const show = (key) => act(() => root.render(createElement(GalleryBrowser, { key })));
-  return { appState, device, grid, labels, layout, screen, server, show, startUploads };
+  return { buttons, device, grid, labels, layout, openSettings, screen, server, show, startUploads };
 }
 
 async function setupPagedGallery() {
@@ -218,40 +225,28 @@ it('waits for Android to measure the merged page after momentum ends and respect
   expect(startUploads).not.toHaveBeenCalled();
 });
 
-it('asks once in the foreground Gallery and never starts an upload when access is granted', async () => {
-  const { appState, device, screen, show, startUploads } = await setupGallery();
-  device.permission = { granted: false, status: 'undetermined', canAskAgain: true, accessPrivileges: 'none' };
-  device.requestPermission = vi.fn().mockResolvedValue({ granted: true });
-  appState.currentState = 'background';
+it('shows settings inline after denial and keeps server photos visible until access returns', async () => {
+  const { buttons, device, grid, labels, openSettings, show, startUploads } = await setupGallery();
+  device.permission = { granted: false, status: 'denied', canAskAgain: true };
   show();
-  appState.currentState = 'active';
-  screen.focused = false;
+  expect(labels.map((label) => label.children)).toContain('phone.permission.settingsHelp');
+  expect(grid.mock.lastCall[0].galleryGroups[0].items).toMatchObject([{ id: 'copy' }]);
+  expect(buttons.map((button) => button.children)).toEqual(['phone.openSettings']);
+  buttons[0].onPress();
+  expect(openSettings).toHaveBeenCalledOnce();
+  device.permission = { granted: true, status: 'limited' };
   show();
-  expect(device.requestPermission).not.toHaveBeenCalled();
-  screen.focused = true;
-  show();
-  device.permission = { ...device.permission };
-  show();
-  device.permission = { granted: true, status: 'granted' };
-  show();
-  expect(device.requestPermission).toHaveBeenCalledOnce();
+  expect(labels.map((label) => label.children)).toEqual(['phone.permission.limited']);
+  expect(buttons.map((button) => button.children)).toEqual(['phone.permission.manage']);
   expect(startUploads).not.toHaveBeenCalled();
 });
 
-it('keeps the full account label at its natural height through Gallery checks, paging and refocus', async () => {
-  const { device, grid, labels, screen, server, show } = await setupGallery();
+it('keeps backup badges without the account message or camera roll refresh button', async () => {
+  const { buttons, device, grid, labels, screen, server, show } = await setupGallery();
   function render(key) {
-    labels.length = 0;
     show(key);
-    expect(labels.length).toBeGreaterThan(0);
-    for (const label of labels) {
-      expect(label.children).toBe(`Home / ${server.client.account.email}`);
-      // A zero flex basis can collapse measured text in the ScrollView's vertical controls.
-      expect(label.css ?? '').not.toMatch(/flex(-basis)?\s*:\s*\d+\s*;/);
-      expect(label.style?.flexBasis).not.toBe(0);
-      expect(label.numberOfLines).toBeUndefined();
-      expect(label.allowFontScaling).not.toBe(false);
-    }
+    expect(labels).toEqual([]);
+    expect(buttons).toEqual([]);
   }
   render();
   expect(grid.mock.lastCall[0].galleryGroups[0].items).toHaveLength(2);

@@ -747,15 +747,13 @@
   "phone": {
     "accessFailed": "Could not update photo access",
     "checkFailed": "Could not verify backup status",
-    "checkTarget": "Checking backups on {{server}} for {{account}}",
     "loadFailed": "Could not load the local photo library",
     "loading": "Loading Camera Roll...",
     "noAssets": "No Camera Roll photos or videos are available with the current photo access.",
-    "noServer": "Connect and sign in to a server before checking backup status.",
     "openSettings": "Open settings",
     "origin": "Phone",
-    "refresh": "Refresh Camera Roll",
     "server": "Backup destination",
+    "settingsFailed": "Could not open device settings.",
     "staleStatus": "Out of date. Last result was {{status}}.",
     "toggle": "Show Camera Roll",
     "unsupported": "This platform cannot expose the photo library to SpaceSilo.",
@@ -764,14 +762,10 @@
       "title": "Photo access needs a development build"
     },
     "permission": {
-      "allow": "Allow photo access",
       "denied": "Photo access is off. Open device settings to allow it.",
-      "help": "SpaceSilo reads photo and video originals to calculate private SHA-256 checksums. Nothing is uploaded in this view.",
       "limited": "Only selected photos are visible. You can change that selection without uploading anything.",
       "manage": "Manage selected photos",
-      "required": "Photo access is needed",
-      "settingsHelp": "Allow access to photos and videos in device settings to show the Camera Roll in SpaceSilo. Nothing is uploaded just by turning this on.",
-      "title": "Show your local photos"
+      "settingsHelp": "SpaceSilo needs access to your photos and videos to show them in Gallery."
     },
     "status": {
       "checking": "Checking",
@@ -938,6 +932,7 @@
     "mapped": "This Gallery album is connected to device sync",
     "nextRun": "Next scheduled run",
     "notification": "Automatic photo backup",
+    "notificationsOff": "Notifications are off. Allow notifications to see backup progress when you leave SpaceSilo.",
     "now": "Sync now",
     "paused": "Backup paused by the device. Progress is saved.",
     "saveFailed": "The sync profile could not be saved on this device.",

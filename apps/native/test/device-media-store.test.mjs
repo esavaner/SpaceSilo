@@ -2432,6 +2432,7 @@ async function interruptedRun() {
     requestPermissionsAsync: vi.fn().mockResolvedValue({ ...fullPermission, status: 'granted' }),
   };
   const notifications = vi.fn().mockResolvedValue(true);
+  const notificationStatus = vi.fn().mockResolvedValue({ status: 'granted' });
   const modules = {
     'expo-media-library/legacy': media,
     'expo-task-manager': {
@@ -2506,7 +2507,8 @@ async function interruptedRun() {
   );
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
   vi.doMock('@/lib/device-media-sync-notifications', () => ({
-    ensureDeviceMediaSyncNotificationPermission: notifications,
+    requestSyncNotificationPermission: notifications,
+    readSyncNotificationPermission: notificationStatus,
     listenForSyncNotification: vi.fn(),
     beginSyncExecution: async () => false,
     endSyncExecution: (execution) => execution.release(),
@@ -2530,6 +2532,7 @@ async function interruptedRun() {
     'lib/device-media-refresh',
     'lib/device-media-store',
     'hooks/useUploadCollision',
+    'hooks/useForegroundValue',
     'utils/upload-summary',
     'utils/device-media-upload-state',
     'utils/device-media-status',
@@ -2555,6 +2558,7 @@ async function interruptedRun() {
     task,
     media,
     notifications,
+    notificationStatus,
     reconnect,
     gallery,
     album,
@@ -2774,6 +2778,7 @@ async function syncRoute(sync, view) {
     if (text.startsWith('sync.progress.uploaded')) view.progress = text;
     if (text.startsWith('sync.status.')) view.status = text;
     if (text === 'sync.queue.empty') view.emptyQueue = true;
+    if (text === 'sync.notificationsOff') view.notificationsOff = true;
     return null;
   };
   const styled = (component) => () => component;
@@ -2793,6 +2798,7 @@ async function syncRoute(sync, view) {
   }));
   vi.doMock('@/components/layout', () => vi.importActual('../src/components/layout'));
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
+  vi.doMock('@/components/PermissionNotice', () => vi.importActual('../src/components/PermissionNotice'));
   vi.doMock('@/components/UploadQueue', () => ({ UploadQueue: () => null }));
   for (const modal of ['Album', 'Settings'])
     vi.doMock('@/components/modals/DeviceMediaSync' + modal + '.modal', () => ({}));
@@ -2911,14 +2917,13 @@ async function mountDisabledSync() {
   return fixture;
 }
 
-it('offers photo access before notifications and discovery when enabling backup before browsing', async () => {
+it('starts backup without prompting for photos or notifications again', async () => {
   const { view, media, notifications, page } = await mountDisabledSync();
-  expect(media.requestPermissionsAsync).not.toHaveBeenCalled();
   await act(async () => view.state.setEnabled(true));
   await advance(10);
-  expect(media.requestPermissionsAsync).toHaveBeenCalledOnce();
-  expect(media.requestPermissionsAsync).toHaveBeenCalledBefore(notifications);
-  expect(notifications).toHaveBeenCalledBefore(page);
+  expect(media.requestPermissionsAsync).not.toHaveBeenCalled();
+  expect(notifications).not.toHaveBeenCalled();
+  expect(page).toHaveBeenCalled();
   expect(view.state.runtime.status).toBe('complete');
 });
 
@@ -2928,7 +2933,6 @@ it('waits after denial and resumes the same backup once on return from settings'
   const listener = vi.spyOn(AppState, 'addEventListener');
   onTestFinished(() => listener.mockRestore());
   const denied = { ...firstUse, status: 'denied' };
-  media.requestPermissionsAsync.mockResolvedValueOnce(denied);
   page.mockResolvedValueOnce({ permission: denied, items: [], error: 'permission-denied' });
   await act(async () => view.state.setEnabled(true));
   await advance(10);
@@ -2942,7 +2946,7 @@ it('waits after denial and resumes the same backup once on return from settings'
   });
   await advance(2000);
   expect(view.state.runtime).toMatchObject({ status: 'complete', runId });
-  expect(media.requestPermissionsAsync).toHaveBeenCalledOnce();
+  expect(media.requestPermissionsAsync).not.toHaveBeenCalled();
   expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
 });
 
@@ -2952,7 +2956,6 @@ it.each([
   { ...fullPermission, status: 'granted', accessPrivileges: 'limited' },
 ])('does not ask again when enabling backup with %o', async (permission) => {
   const { view, media, page } = await mountDisabledSync();
-  media.getPermissionsAsync.mockResolvedValueOnce(permission);
   page.mockResolvedValueOnce({ permission, items: [], hasMore: false });
   await act(async () => view.state.setEnabled(true));
   await advance(10);
@@ -2964,15 +2967,24 @@ it.each([
   }
 });
 
-it('does not enable a previous account after a delayed permission response', async () => {
-  const { view, media, page } = await mountDisabledSync();
-  media.requestPermissionsAsync.mockImplementationOnce(async () => {
-    await view.state.saveSettings({ ...syncSettings, accountId: 'other' });
-    return { ...fullPermission, status: 'granted' };
+it('shows the Sync notice before setup and rechecks notifications on return from settings', async () => {
+  const { AppState } = await import('react-native');
+  const listener = vi.spyOn(AppState, 'addEventListener');
+  onTestFinished(() => listener.mockRestore());
+  const { view, notificationStatus, notifications, files, key, reopen, render } = await mountDisabledSync();
+  expect(view.notificationsOff).toBeUndefined();
+  files.delete(key);
+  notificationStatus.mockResolvedValue({ status: 'denied' });
+  await reopen();
+  expect(view.notificationsOff).toBe(true);
+  notificationStatus.mockResolvedValue({ status: 'granted' });
+  await act(async () => {
+    for (const [, resume] of listener.mock.calls) resume('active');
   });
-  await act(async () => view.state.setEnabled(true));
-  expect(view.state.profile).toMatchObject({ accountId: 'other', enabled: false });
-  expect(page).not.toHaveBeenCalled();
+  view.notificationsOff = false;
+  await render();
+  expect(view.notificationsOff).toBe(false);
+  expect(notifications).not.toHaveBeenCalled();
 });
 
 it('waits without asking for permissions in a headless run', async () => {

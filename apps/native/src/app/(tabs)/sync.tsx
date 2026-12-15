@@ -15,10 +15,13 @@ import {
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
+import { PermissionNotice } from '@/components/PermissionNotice';
 import { DeviceMediaSyncAlbumModal } from '@/components/modals/DeviceMediaSyncAlbum.modal';
 import { DeviceMediaSyncQueueModal } from '@/components/modals/DeviceMediaSyncQueue.modal';
 import { DeviceMediaSyncSettingsModal } from '@/components/modals/DeviceMediaSyncSettings.modal';
 import { useGroupList } from '@/hooks/useGroupList';
+import { useForegroundValue } from '@/hooks/useForegroundValue';
+import { readSyncNotificationPermission } from '@/lib/device-media-sync-notifications';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useServerContext } from '@/providers/ServerProvider';
 import { formatSyncProgress, syncErrorText } from '@/utils/device-media-sync-text';
@@ -94,8 +97,10 @@ const SyncPage = () => {
   const { servers } = useServerContext();
   const sync = useDeviceMediaSync();
   const profile = sync.profile;
+  const focused = useIsFocused();
+  const notificationPermission = useForegroundValue(readSyncNotificationPermission, focused);
   const { groups, isGroupsFetching } = useGroupList({
-    enabled: useIsFocused() && !!profile.serverId,
+    enabled: focused && !!profile.serverId,
     includeAllServers: true,
     serverId: profile.serverId,
   });
@@ -136,6 +141,9 @@ const SyncPage = () => {
       refreshing={isGroupsFetching && Boolean(personalGroup || profile.mappings.length)}
       header={<Text.H1>{t('nav.sync')}</Text.H1>}
     >
+      {notificationPermission?.status === 'denied' ? (
+        <PermissionNotice description={t('sync.notificationsOff')} />
+      ) : null}
       {loadingTarget && profile.mappings.length === 0 ? (
         <LoadingState label={t('loading')} />
       ) : !configured ? (

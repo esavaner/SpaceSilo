@@ -15,8 +15,6 @@ import {
   appendDeviceMediaItems,
   listDeviceMediaPage,
   openLimitedDeviceMediaPicker,
-  readDeviceMediaPermission,
-  requestDeviceMediaPermission,
   subscribeDeviceMediaLibrary,
   type DeviceMediaItem,
   type DeviceMediaPermissionState,
@@ -46,9 +44,7 @@ export type DeviceMediaGalleryState = {
   offline: boolean;
   error: 'load' | 'permission' | 'check' | null;
   hasMore: boolean;
-  requestPermission: () => Promise<DeviceMediaPermissionState | null>;
   changeLimitedSelection: () => Promise<void>;
-  refreshPermission: () => Promise<DeviceMediaPermissionState | null>;
   refresh: () => Promise<void>;
   loadMore: () => Promise<void>;
 };
@@ -436,38 +432,6 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     };
   }, [canCheck, client, items, online, serverContextKey, signedIn, visibleIds]);
 
-  const requestPermission = useCallback(async () => {
-    if (!enabled || capability !== 'available') return null;
-    setLoading(true);
-    setError(null);
-    try {
-      const nextPermission = await requestDeviceMediaPermission();
-      setPermission(nextPermission);
-      if (nextPermission.granted) await loadPage(true);
-      return nextPermission;
-    } catch (error) {
-      console.error('Failed to request device media permissions', error);
-      setError('permission');
-      return null;
-    } finally {
-      setLoading(false);
-    }
-  }, [capability, enabled, loadPage]);
-
-  const refreshPermission = useCallback(async () => {
-    if (capability !== 'available') return null;
-    setError(null);
-    try {
-      const nextPermission = await readDeviceMediaPermission();
-      setPermission(nextPermission);
-      return nextPermission;
-    } catch (error) {
-      console.error('Failed to refresh device media permissions', error);
-      setError('permission');
-      return null;
-    }
-  }, [capability]);
-
   const changeLimitedSelection = async () => {
     if (!enabled || capability !== 'available') return;
     setLoading(true);
@@ -528,9 +492,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     offline: online === false,
     error: interrupted ? 'load' : error,
     hasMore: nextCursor !== null,
-    requestPermission,
     changeLimitedSelection,
-    refreshPermission,
     refresh,
     loadMore,
   };

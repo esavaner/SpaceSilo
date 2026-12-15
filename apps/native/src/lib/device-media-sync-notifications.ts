@@ -86,15 +86,11 @@ export async function endSyncExecution(execution: SyncExecution) {
   await execution.release();
 }
 
-export const ensureDeviceMediaSyncNotificationPermission = async () => {
-  if (Platform.OS === 'web' || Platform.isTV) return false;
-  const Notifications = loadNotifications();
-  if (!Notifications) return false;
+export const readSyncNotificationPermission = async () => loadNotifications()?.getPermissionsAsync();
+
+export const requestSyncNotificationPermission = async () => {
   await prepareChannel();
-  const current = await Notifications.getPermissionsAsync();
-  if (current.status === 'granted') return true;
-  const requested = await Notifications.requestPermissionsAsync();
-  return requested.status === 'granted';
+  return loadNotifications()?.requestPermissionsAsync();
 };
 
 const clearLegacyNotification = async (Notifications: typeof import('expo-notifications')) => {

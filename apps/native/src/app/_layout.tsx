@@ -17,6 +17,7 @@ import { LoadingState, ModalProvider, ThemeModeProvider, useThemeColors, type Th
 import { Toaster } from '@repo/shared/native/toast';
 import { storage } from '@/utils/storage';
 import { useBundledHome } from '@/lib/home';
+import { useStartupPermissions } from '@/hooks/useStartupPermissions';
 import { FileUploadProvider } from '@/providers/FileUploadProvider';
 import { UploadCollisionHost, UploadStatusBanner } from '@/components/UploadOverlays';
 import { DeviceMediaUploadProvider } from '@/providers/DeviceMediaUploadProvider';
@@ -103,10 +104,12 @@ function AppLayout() {
 }
 
 export default function RootLayout() {
-  const [loaded] = useFonts({
+  const permissionsReady = useStartupPermissions();
+  const [fontsLoaded] = useFonts({
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     InterVariable: require('../assets/fonts/Inter-Variable.ttf'),
   });
+  const loaded = fontsLoaded && permissionsReady;
 
   useEffect(() => {
     if (loaded) {

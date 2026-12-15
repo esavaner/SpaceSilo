@@ -1,13 +1,6 @@
 import type { DeviceMediaStatus } from '@repo/shared/common';
 import type { DeviceMediaUploadStatus } from './device-media-upload-state';
 
-export type DeviceMediaPermissionInput = {
-  granted: boolean;
-  canAskAgain: boolean;
-  limited: boolean;
-};
-
-export type DeviceMediaPermissionMode = 'ready' | 'limited' | 'request' | 'settings';
 export type DeviceMediaCapability = 'available' | 'expo-go' | 'unsupported';
 export type DeviceMediaGalleryStatusTone = 'healthy' | 'stale' | 'local-only' | 'attention';
 export type DeviceMediaGalleryBadgeStatus = Exclude<DeviceMediaStatus, 'unchecked' | 'checking'> | 'failed';
@@ -31,23 +24,6 @@ export const resolveDeviceMediaCapability = (
   }
   return appOwnership === 'expo' ? 'expo-go' : 'available';
 };
-
-export const getDeviceMediaPermissionMode = (
-  permission: DeviceMediaPermissionInput | null
-): DeviceMediaPermissionMode => {
-  if (!permission) return 'request';
-  if (permission.granted) {
-    return permission.limited ? 'limited' : 'ready';
-  }
-  return permission.canAskAgain ? 'request' : 'settings';
-};
-
-export const shouldAutoRequestDeviceMediaPermission = (
-  permission: { granted: boolean; status: string; canAskAgain: boolean } | null
-) => Boolean(permission?.canAskAgain && !permission.granted && permission.status === 'undetermined');
-
-export const shouldDisableDeviceMediaAfterPermission = (permission: { granted: boolean; status: string } | null) =>
-  Boolean(permission && !permission.granted && permission.status !== 'undetermined');
 
 export const getDeviceMediaGalleryStatusTone = (
   status: DeviceMediaGalleryBadgeStatus

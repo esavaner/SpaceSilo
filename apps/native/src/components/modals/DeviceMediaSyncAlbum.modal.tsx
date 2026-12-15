@@ -1,14 +1,12 @@
 import { SecondaryText } from '../layout';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Button, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
-import {
-  listDeviceMediaAlbums,
-  requestDeviceMediaPermission,
-  type DeviceMediaSourceAlbum,
-} from '@/lib/device-media-library';
+import { PermissionNotice } from '@/components/PermissionNotice';
+import { useForegroundValue } from '@/hooks/useForegroundValue';
+import { listDeviceMediaAlbums } from '@/lib/device-media-library';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 
 export const DeviceMediaSyncAlbumModal = () => {
@@ -21,28 +19,16 @@ export const DeviceMediaSyncAlbumModal = () => {
     loggedInOnly: true,
     personalGroupOnly: true,
   });
-  const [sourceAlbums, setSourceAlbums] = useState<DeviceMediaSourceAlbum[]>([]);
+  const library = useForegroundValue(listDeviceMediaAlbums);
+  const sourceAlbums = library?.albums ?? [];
+  const loadingAlbums = library === undefined;
   const [sourceAlbumId, setSourceAlbumId] = useState('');
-  const [permissionGranted, setPermissionGranted] = useState(false);
-  const [loadingAlbums, setLoadingAlbums] = useState(true);
+  const source = sourceAlbums.find((album) => album.id === sourceAlbumId);
   const destinationBound =
     destination.selectedServer?.id === sync.profile.serverId &&
     destination.selectedServer?.client.account?.id === sync.profile.accountId;
 
-  const loadAlbums = async () => {
-    setLoadingAlbums(true);
-    const result = await listDeviceMediaAlbums();
-    setPermissionGranted(result.permission.granted);
-    setSourceAlbums(result.albums);
-    setLoadingAlbums(false);
-  };
-
-  useEffect(() => {
-    void loadAlbums();
-  }, []);
-
   const save = async () => {
-    const source = sourceAlbums.find((album) => album.id === sourceAlbumId);
     const target = destination.albums.find((album) => album.id === destination.requestedAlbumId);
     if (!source || !target) return;
     if (
@@ -62,17 +48,10 @@ export const DeviceMediaSyncAlbumModal = () => {
       <ModalTitle>{t('sync.addAlbum')}</ModalTitle>
       <SecondaryText>{t('sync.album.help')}</SecondaryText>
       {!destinationBound ? <SecondaryText>{t('sync.album.signIn')}</SecondaryText> : null}
-      {!permissionGranted && !loadingAlbums ? (
-        <>
-          <SecondaryText>{t('sync.album.permission')}</SecondaryText>
-          <Button
-            onPress={() => {
-              void requestDeviceMediaPermission().then(loadAlbums);
-            }}
-          >
-            {t('phone.permission.allow')}
-          </Button>
-        </>
+      {library === null ? (
+        <SecondaryText>{t('phone.accessFailed')}</SecondaryText>
+      ) : library && !library.permission.granted ? (
+        <PermissionNotice description={t('sync.album.permission')} />
       ) : (
         <Select
           label={t('sync.album.source')}
@@ -106,10 +85,7 @@ export const DeviceMediaSyncAlbumModal = () => {
         <Button variant="secondary" onPress={closeModal}>
           {t('cancel')}
         </Button>
-        <Button
-          disabled={!destinationBound || !sourceAlbumId || !destination.requestedAlbumId || loadingAlbums}
-          onPress={() => void save()}
-        >
+        <Button disabled={!destinationBound || !source || !destination.requestedAlbumId} onPress={() => void save()}>
           {t('sync.album.add')}
         </Button>
       </ModalButtons>

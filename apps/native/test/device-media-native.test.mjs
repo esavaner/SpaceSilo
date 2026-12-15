@@ -14,13 +14,12 @@ import {
   beginSyncExecution,
   endSyncExecution,
   clearDeviceMediaSyncProgressNotification,
-  ensureDeviceMediaSyncNotificationPermission,
+  requestSyncNotificationPermission,
   listenForSyncNotification,
   updateDeviceMediaSyncProgressNotification,
 } from '../src/lib/device-media-sync-notifications';
 import { createEmptySyncRunSummary } from '../src/utils/device-media-sync-state';
 import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
-import { shouldAutoRequestDeviceMediaPermission } from '../src/utils/device-media-status';
 
 const { mockedPlatform } = vi.hoisted(() => ({
   mockedPlatform: { OS: 'android', isTV: false },
@@ -134,7 +133,7 @@ describe('device media library access', () => {
     role: 'main',
   };
 
-  it('keeps the first Android Gallery page eligible to ask without prompting during enumeration', async () => {
+  it('keeps unasked Android access distinct from denial without prompting during enumeration', async () => {
     getPermissionsAsync.mockResolvedValue({
       status: 'undetermined',
       accessPrivileges: 'none',
@@ -144,7 +143,6 @@ describe('device media library access', () => {
 
     const { permission } = await listDeviceMediaPage({ scope: 'camera-roll', resolveDetails: false });
     expect(permission).toMatchObject({ status: 'undetermined', granted: false, canAskAgain: true });
-    expect(shouldAutoRequestDeviceMediaPermission(permission)).toBe(true);
     expect(getAssetsAsync).not.toHaveBeenCalled();
     expect(requestPermissionsAsync).not.toHaveBeenCalled();
     expect(getPermissionsAsync).toHaveBeenCalledWith(false, ['photo', 'video']);
@@ -483,7 +481,7 @@ it('coalesces updates under one quiet Android identifier, routes taps and cancel
   onTestFinished(() => vi.useRealTimers());
   mockedPlatform.OS = 'android';
   const notifications = {
-    getPermissionsAsync: vi.fn().mockResolvedValue({ status: 'undetermined' }),
+    getPermissionsAsync: vi.fn().mockResolvedValue({ status: 'denied', canAskAgain: true }),
     requestPermissionsAsync: vi.fn().mockResolvedValue({ status: 'granted' }),
     setNotificationHandler: vi.fn(),
     setNotificationChannelAsync: vi.fn(),
@@ -497,9 +495,10 @@ it('coalesces updates under one quiet Android identifier, routes taps and cancel
   };
   onTestFinished(stubNativeModule('expo-notifications', notifications));
 
-  expect(await ensureDeviceMediaSyncNotificationPermission()).toBe(true);
+  await requestSyncNotificationPermission();
   expect(notifications.setNotificationHandler).toHaveBeenCalledOnce();
   expect(notifications.setNotificationChannelAsync).toHaveBeenCalledOnce();
+  expect(notifications.setNotificationChannelAsync).toHaveBeenCalledBefore(notifications.requestPermissionsAsync);
   expect(notifications.requestPermissionsAsync).toHaveBeenCalledOnce();
   const post = notifications.scheduleNotificationAsync;
   const update = (uploaded, activity = 'uploading') =>

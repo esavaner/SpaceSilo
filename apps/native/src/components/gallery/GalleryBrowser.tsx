@@ -23,7 +23,7 @@ import {
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { UploadPickerModal } from '@/components/modals/UploadPicker.modal';
 import { DeviceMediaUploadDestinationModal } from '@/components/modals/DeviceMediaUploadDestination.modal';
-import { DeviceMediaPermissionModal } from '@/components/modals/DeviceMediaPermission.modal';
+import { PermissionNotice } from '@/components/PermissionNotice';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import type { DeviceMediaSyncProfile } from '@/utils/device-media-sync-state';
@@ -39,13 +39,7 @@ import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
 import { ClientStatus } from '@/api/_client';
 import { getDeviceMediaSourceId, type DeviceMediaItem } from '@/lib/device-media-library';
 import { isDeviceMediaUploadTerminal } from '@/utils/device-media-upload-state';
-import {
-  getDeviceMediaGalleryBadgeStatus,
-  getDeviceMediaPermissionMode,
-  shouldAutoRequestDeviceMediaPermission,
-  shouldDisableDeviceMediaAfterPermission,
-  type DeviceMediaGalleryBadgeStatus,
-} from '@/utils/device-media-status';
+import { getDeviceMediaGalleryBadgeStatus, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr } from '@/i18n/translate';
@@ -73,9 +67,7 @@ import { enUS, pl } from 'date-fns/locale';
 import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  AppState,
   BackHandler,
-  Linking,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
@@ -128,14 +120,6 @@ const TrashAlbumDetails = styled.View`
   flex: 1;
   min-width: 180px;
   gap: ${theme.spacing[50]};
-`;
-
-const DeviceMediaControls = styled.View`
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.weak};
 `;
 
 const DeviceMediaMessage = styled(Text.S)`
@@ -284,8 +268,6 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
   const [focusedAlbumSearchKey, setFocusedAlbumSearchKey] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [showDeviceMedia, setShowDeviceMedia] = useState(!isTrashMode && Platform.OS !== 'web' && !Platform.isTV);
-  const autoPermissionRequestedRef = useRef(false);
-  const awaitingPermissionSettingsRef = useRef(false);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState(defaultServer?.id ?? filteredServers[0]?.id ?? '');
   const isTv = Platform.isTV;
   const { groups, groupErrors, isGroupsFetching, includedGroups, isGroupIncluded, handleToggleIncludedGroup } =
@@ -311,49 +293,6 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       viewMode !== 'albums-only',
     server: deviceMediaServer,
   });
-  const deviceMediaPermissionMode = getDeviceMediaPermissionMode(
-    deviceMedia.permission && {
-      granted: deviceMedia.permission.granted,
-      canAskAgain: deviceMedia.permission.canAskAgain,
-      limited: deviceMedia.permission.status === 'limited',
-    }
-  );
-
-  useEffect(() => {
-    if (
-      !isFocused ||
-      !showDeviceMedia ||
-      deviceMedia.capability !== 'available' ||
-      !deviceMedia.permission ||
-      deviceMedia.permission.granted
-    ) {
-      return;
-    }
-
-    if (shouldAutoRequestDeviceMediaPermission(deviceMedia.permission) && !autoPermissionRequestedRef.current) {
-      if (AppState.currentState !== 'active') return;
-      autoPermissionRequestedRef.current = true;
-      void deviceMedia.requestPermission().then((permission) => {
-        if (!permission?.granted) setShowDeviceMedia(false);
-      });
-      return;
-    }
-
-    if (shouldDisableDeviceMediaAfterPermission(deviceMedia.permission)) {
-      setShowDeviceMedia(false);
-    }
-  }, [deviceMedia.capability, deviceMedia.permission, deviceMedia.requestPermission, isFocused, showDeviceMedia]);
-
-  useEffect(() => {
-    const subscription = AppState.addEventListener('change', (nextState) => {
-      if (nextState !== 'active' || !awaitingPermissionSettingsRef.current) return;
-      awaitingPermissionSettingsRef.current = false;
-      void deviceMedia.refreshPermission().then((permission) => {
-        if (permission?.granted) setShowDeviceMedia(true);
-      });
-    });
-    return () => subscription.remove();
-  }, [deviceMedia.refreshPermission]);
 
   useEffect(() => {
     if (!isTv) return;
@@ -580,13 +519,14 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
         : galleryItem
     );
   });
-  const showDeviceItems =
+  const showCameraRoll =
     !isTv &&
     showDeviceMedia &&
     !isTrashMode &&
     !currentAlbum &&
     effectiveViewMode !== 'albums-only' &&
     Platform.OS !== 'web';
+  const showDeviceItems = showCameraRoll && deviceMedia.permission?.granted !== false;
   const deviceGalleryItemCacheRef = useRef(new Map<string, GalleryDevicePhotoItem>());
   const deviceOrigin = t('phone.origin');
   const uploadsByAssetId = new Map<string, (typeof deviceUploads)[number]>();
@@ -1465,20 +1405,6 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       setShowDeviceMedia(false);
       return;
     }
-    if (deviceMedia.capability === 'available' && deviceMedia.permission && !deviceMedia.permission.granted) {
-      openModal(
-        <DeviceMediaPermissionModal
-          onOpenSettings={() => {
-            awaitingPermissionSettingsRef.current = true;
-            void Linking.openSettings().catch((error) => {
-              awaitingPermissionSettingsRef.current = false;
-              console.error('Failed to open device settings', error);
-            });
-          }}
-        />
-      );
-      return;
-    }
     setShowDeviceMedia(true);
     if (viewMode === 'albums-only') setViewMode('photos-only');
   };
@@ -1638,43 +1564,20 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
       scrollerRef={galleryScrollViewRef}
       noMaxWidth
     >
-      {showDeviceItems && !devicePending ? (
-        <DeviceMediaControls>
+      {showCameraRoll && !devicePending ? (
+        <>
           {deviceMedia.capability === 'expo-go' ? (
-            <>
+            <CompactStack>
               <Text.H3>{t('phone.expoGo.title')}</Text.H3>
               <Text.S color={theme.colors.text.secondary}>{t('phone.expoGo.help')}</Text.S>
-            </>
+            </CompactStack>
           ) : deviceMedia.capability === 'unsupported' ? (
-            <DeviceMediaMessage>{t('phone.unsupported')}</DeviceMediaMessage>
-          ) : deviceMediaPermissionMode === 'request' || deviceMediaPermissionMode === 'settings' ? (
+            <Text.S color={theme.colors.text.secondary}>{t('phone.unsupported')}</Text.S>
+          ) : deviceMedia.permission && !deviceMedia.permission.granted ? (
+            <PermissionNotice description={t('phone.permission.settingsHelp')} />
+          ) : deviceMedia.permission?.granted ? (
             <>
-              <Text.H3>{t('phone.permission.title')}</Text.H3>
-              <DeviceMediaMessage>
-                {deviceMediaPermissionMode === 'request' ? t('phone.permission.help') : t('phone.permission.denied')}
-              </DeviceMediaMessage>
-              <WrappingRow>
-                {!deviceMediaServer ? <DeviceMediaMessage>{t('phone.noServer')}</DeviceMediaMessage> : null}
-                <Button
-                  onPress={
-                    deviceMediaPermissionMode === 'request'
-                      ? () => void deviceMedia.requestPermission()
-                      : () => void Linking.openSettings()
-                  }
-                  loading={deviceMedia.loading}
-                >
-                  {deviceMediaPermissionMode === 'request' ? t('phone.permission.allow') : t('phone.openSettings')}
-                </Button>
-                {deviceMediaPermissionMode === 'settings' ? (
-                  <Button variant="secondary" onPress={() => void deviceMedia.refresh()} loading={deviceMedia.loading}>
-                    {t('phone.refresh')}
-                  </Button>
-                ) : null}
-              </WrappingRow>
-            </>
-          ) : (
-            <>
-              {deviceMediaPermissionMode === 'limited' ? (
+              {deviceMedia.permission.status === 'limited' ? (
                 <WrappingRow>
                   <DeviceMediaMessage>{t('phone.permission.limited')}</DeviceMediaMessage>
                   <Button
@@ -1686,16 +1589,6 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                   </Button>
                 </WrappingRow>
               ) : null}
-
-              {/* Let the account label measure its full height as the grid below it grows. */}
-              <Text.S color={theme.colors.text.secondary}>
-                {deviceMediaServer?.client.account
-                  ? t('phone.checkTarget', {
-                      server: deviceMediaServer.label,
-                      account: deviceMediaServer.client.account.email,
-                    })
-                  : t('phone.noServer')}
-              </Text.S>
               {deviceTargets.length > 1 ? (
                 <Select
                   label={t('phone.server')}
@@ -1705,24 +1598,17 @@ const GalleryContent = memo(function GalleryContent({ mode, syncProfile }: Galle
                   onValueChange={setDeviceMediaServerId}
                 />
               ) : null}
-
-              <WrappingRow>
-                <Button variant="secondary" onPress={() => void deviceMedia.refresh()} loading={deviceMedia.loading}>
-                  {t('phone.refresh')}
-                </Button>
-              </WrappingRow>
-
               {!deviceMedia.items.length && !deviceMedia.loading && !deviceMedia.error ? (
                 <EmptyState description={t('phone.noAssets')} />
               ) : null}
             </>
-          )}
+          ) : null}
           {deviceMedia.error && deviceMedia.error !== 'check' ? (
             <Text.S color={theme.colors.error.default}>
               {t(deviceMedia.error === 'load' ? 'phone.loadFailed' : 'phone.accessFailed')}
             </Text.S>
           ) : null}
-        </DeviceMediaControls>
+        </>
       ) : null}
 
       {listState === 'loading' ? (

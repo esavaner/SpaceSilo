@@ -2,7 +2,6 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { AppState, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
-import { readDeviceMediaPermission, requestDeviceMediaPermission } from '@/lib/device-media-library';
 import { deviceMediaRequest, DeviceMediaUnavailable } from '@/lib/device-media-request';
 import { claimSyncExecution, type SyncExecution } from '@/lib/device-media-sync-execution';
 import { createSyncRetry, sameSyncRun, syncDue, syncUploadId, watchConstraint } from '@/lib/device-media-sync-policy';
@@ -12,7 +11,6 @@ import { startDeviceMediaBaseline, type DeviceMediaBaseline } from '@/lib/device
 import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
 import { createId } from '@/utils/common';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
-import { shouldAutoRequestDeviceMediaPermission } from '@/utils/device-media-status';
 import {
   cacheVerifiedDeviceMediaItems,
   placementKey,
@@ -41,7 +39,6 @@ import {
   beginSyncExecution,
   endSyncExecution,
   clearDeviceMediaSyncProgressNotification,
-  ensureDeviceMediaSyncNotificationPermission,
   listenForSyncNotification,
   updateDeviceMediaSyncProgressNotification,
 } from '@/lib/device-media-sync-notifications';
@@ -914,15 +911,6 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       if (current.enabled || !canEnableDeviceMediaSync(current) || !boundServer()) {
         return;
       }
-      try {
-        const permission = await readDeviceMediaPermission();
-        if (shouldAutoRequestDeviceMediaPermission(permission)) await requestDeviceMediaPermission();
-      } catch {
-        syncRuntime((runtime) => ({ ...runtime, error: 'phone.accessFailed' }));
-        return;
-      }
-      await ensureDeviceMediaSyncNotificationPermission();
-      if (current !== profileRef.current || !boundServer()) return;
       const now = Date.now();
       setProfile({
         ...current,

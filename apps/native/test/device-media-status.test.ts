@@ -2,10 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getDeviceMediaGalleryBadgeStatus,
   getDeviceMediaGalleryStatusTone,
-  getDeviceMediaPermissionMode,
   resolveDeviceMediaCapability,
-  shouldAutoRequestDeviceMediaPermission,
-  shouldDisableDeviceMediaAfterPermission,
 } from '../src/utils/device-media-status';
 
 describe('device media status', () => {
@@ -50,23 +47,5 @@ describe('device media status', () => {
     expect(resolveDeviceMediaCapability('android', null, true)).toBe('unsupported');
     expect(resolveDeviceMediaCapability('android', 'expo', true)).toBe('unsupported');
     expect(resolveDeviceMediaCapability('web', null)).toBe('unsupported');
-  });
-
-  it('keeps a limited or revoked permission scope honest', () => {
-    expect(getDeviceMediaPermissionMode({ granted: true, canAskAgain: true, limited: true })).toBe('limited');
-    expect(getDeviceMediaPermissionMode({ granted: true, canAskAgain: false, limited: false })).toBe('ready');
-    expect(getDeviceMediaPermissionMode({ granted: false, canAskAgain: true, limited: false })).toBe('request');
-    expect(getDeviceMediaPermissionMode({ granted: false, canAskAgain: false, limited: false })).toBe('settings');
-    expect(getDeviceMediaPermissionMode(null)).toBe('request');
-  });
-
-  it('only prompts on first use when the OS can ask and disables the view after denial', () => {
-    const firstUse = { granted: false, status: 'undetermined', canAskAgain: true };
-    expect(shouldAutoRequestDeviceMediaPermission(firstUse)).toBe(true);
-    expect(shouldAutoRequestDeviceMediaPermission({ ...firstUse, canAskAgain: false })).toBe(false);
-    expect(shouldDisableDeviceMediaAfterPermission({ granted: false, status: 'undetermined' })).toBe(false);
-    expect(shouldAutoRequestDeviceMediaPermission({ ...firstUse, status: 'denied' })).toBe(false);
-    expect(shouldDisableDeviceMediaAfterPermission({ granted: false, status: 'denied' })).toBe(true);
-    expect(shouldDisableDeviceMediaAfterPermission({ granted: true, status: 'granted' })).toBe(false);
   });
 });
