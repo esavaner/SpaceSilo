@@ -1,0 +1,87 @@
+import type { GalleryScanResponse } from '@repo/shared/common';
+import { ProgressBar, Text, theme } from '@repo/shared/native';
+import { useTranslation } from 'react-i18next';
+import { CompactStack, SecondaryText } from '../layout';
+import { SummaryCard } from '../SummaryCard';
+import { translateDescriptor } from '@/i18n/translate';
+
+type Props = { scan: GalleryScanResponse };
+
+function ScanDetails({ scan }: Props) {
+  const { t } = useTranslation();
+  return (
+    <>
+      {scan.failures.map(({ path, messageKey }, index) => (
+        <CompactStack key={`${path}-${index}`}>
+          <Text.S weight={600} selectable>
+            {path}
+          </Text.S>
+          <Text.S color={theme.colors.error.default}>{translateDescriptor(t, messageKey, 'scan.fileFailed')}</Text.S>
+        </CompactStack>
+      ))}
+      {scan.unknownRoots.length > 0 && (
+        <SecondaryText selectable>{t('scan.unknown', { names: scan.unknownRoots.join(', ') })}</SecondaryText>
+      )}
+      {scan.collisionRenamedItems > 0 && (
+        <SecondaryText>
+          {t('scan.renamed')} · {scan.collisionRenamedItems}
+        </SecondaryText>
+      )}
+      {scan.skippedFiles > 0 && (
+        <SecondaryText>
+          {t('scan.skippedFiles')} · {scan.skippedFiles}
+        </SecondaryText>
+      )}
+      {scan.reservedRoots.length > 0 && (
+        <SecondaryText selectable>{t('scan.reserved', { names: scan.reservedRoots.join(', ') })}</SecondaryText>
+      )}
+    </>
+  );
+}
+
+export function GalleryScanSummary({ scan }: Props) {
+  const { t } = useTranslation();
+  if (scan.status === 'idle') return null;
+  if (scan.status === 'running') {
+    return (
+      <SummaryCard title={t('scan.running')}>
+        <SecondaryText>
+          {t(`scan.stage.${scan.phase}`)} · {scan.progress}%
+        </SecondaryText>
+        <ProgressBar label={t('scan.running')} value={scan.progress} />
+        {scan.totalFiles > 0 && scan.phase === 'hashing' && (
+          <SecondaryText>
+            {t('scan.processed', { processed: scan.processedFiles, total: scan.totalFiles })}
+          </SecondaryText>
+        )}
+      </SummaryCard>
+    );
+  }
+
+  const failed = scan.status === 'failed';
+  // Organization failures are already included in the list of failed paths.
+  const issues = scan.failures.length > 0 || scan.unknownRoots.length > 0;
+  const hasDetails = issues || scan.collisionRenamedItems > 0 || scan.skippedFiles > 0 || scan.reservedRoots.length > 0;
+  const metrics: [string, number][] = [];
+  if (scan.failures.length) metrics.push([t('scan.failures'), scan.failures.length]);
+  if (scan.unknownRoots.length) metrics.push([t('scan.unrecognized'), scan.unknownRoots.length]);
+  if (scan.indexedFiles) metrics.push([t(scan.reset ? 'scan.reindexed' : 'scan.indexed'), scan.indexedFiles]);
+  if (scan.movedItems) metrics.push([t('scan.movedItems'), scan.movedItems]);
+  if (scan.movedFiles) metrics.push([t('scan.movedFiles'), scan.movedFiles]);
+  if (scan.processedFiles) metrics.push([t('scan.processedFiles'), scan.processedFiles]);
+  const unchanged = !failed && !issues && !scan.indexedFiles && !scan.movedFiles && !scan.movedItems;
+
+  return (
+    <SummaryCard
+      title={t(failed ? 'scan.failed' : issues ? 'scan.issues' : 'scan.completed')}
+      tone={failed ? 'error' : issues ? 'warning' : 'success'}
+      metrics={metrics}
+      details={hasDetails && <ScanDetails scan={scan} />}
+    >
+      {failed && (
+        <Text.S color={theme.colors.error.default}>{translateDescriptor(t, scan.errorKey, 'scan.error')}</Text.S>
+      )}
+      {unchanged && <SecondaryText>{t(scan.processedFiles ? 'scan.noNewFiles' : 'scan.empty')}</SecondaryText>}
+    </SummaryCard>
+  );
+}

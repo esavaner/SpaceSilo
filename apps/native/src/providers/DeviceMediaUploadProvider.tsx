@@ -28,7 +28,7 @@ import {
 } from '@/lib/device-media-store';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
-import { countUploadResults, groupUploadBatches } from '@/utils/upload-summary';
+import { getUploadResult, groupUploadBatches } from '@/utils/upload-summary';
 import { createId } from '@/utils/common';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import {
@@ -761,12 +761,8 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         }
       );
       if (batch.every((item) => item.automatic)) return;
-      const counts = countUploadResults(batch);
-      if (counts.failed || counts.skipped || counts.canceled) {
-        toast.warning(t('phone.upload.summary', counts));
-      } else {
-        toast.success(t('phone.upload.summary', counts));
-      }
+      const result = getUploadResult(t, batch);
+      toast[result.tone](result.message);
     });
   }
 

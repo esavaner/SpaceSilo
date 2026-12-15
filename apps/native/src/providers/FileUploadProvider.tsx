@@ -8,7 +8,7 @@ import type { FileUploadSource } from '@/api/core.client';
 import { tApiErr } from '@/i18n/translate';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
-import { countUploadResults, groupUploadBatches } from '@/utils/upload-summary';
+import { getUploadResult, groupUploadBatches } from '@/utils/upload-summary';
 import { createId } from '@/utils/common';
 
 export type FileUploadStatus =
@@ -288,14 +288,8 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
         void queryClient.invalidateQueries({ queryKey: ['albums'] });
         void queryClient.invalidateQueries({ queryKey: ['album-search'] });
       }
-      const counts = countUploadResults(batch);
-      if (counts.canceled === batch.length) {
-        toast.info(t('uploads.canceled'));
-      } else if (counts.failed || counts.skipped || counts.canceled) {
-        toast.warning(t('uploads.summary', counts));
-      } else {
-        toast.success(t('uploads.summary', counts));
-      }
+      const result = getUploadResult(t, batch);
+      toast[result.tone](result.message);
     });
   }, [items, queryClient, t]);
 

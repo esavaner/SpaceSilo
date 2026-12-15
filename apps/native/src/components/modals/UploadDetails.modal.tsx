@@ -1,9 +1,10 @@
+import { SummaryCard } from '../SummaryCard';
 import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useFileUpload } from '@/providers/FileUploadProvider';
-import { getUploadSummary } from '@/utils/upload-summary';
+import { getUploadResult, getUploadSummary } from '@/utils/upload-summary';
 import { partitionDeviceMediaUploadItems } from '@/utils/device-media-upload-state';
 
 export const UploadDetailsModal = () => {
@@ -12,13 +13,21 @@ export const UploadDetailsModal = () => {
   const files = useFileUpload();
   const device = useDeviceMediaUpload();
   const deviceItems = partitionDeviceMediaUploadItems(device.items).manual;
-  const { completed, progress, total } = getUploadSummary([...files.items, ...deviceItems]);
+  const items = [...files.items, ...deviceItems];
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
+  const summary = getUploadSummary(items);
+  const result = !summary.inProgress && items.length ? getUploadResult(t, items) : null;
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('uploads.title')}>
       <ModalTitle>{t('uploads.title')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>{t('uploads.progress', { completed, total, progress })}</Text.S>
+      {result ? (
+        <SummaryCard title={result.title} tone={result.tone} metrics={result.metrics}>
+          {result.albumWarning && <Text.S>{result.albumWarning}</Text.S>}
+        </SummaryCard>
+      ) : hasActiveUploads ? (
+        <Text.S color={theme.colors.text.secondary}>{t('uploads.progress', summary)}</Text.S>
+      ) : null}
       {files.items.length > 0 ? (
         <>
           <Text.Label>{t('uploads.files')}</Text.Label>

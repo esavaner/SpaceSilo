@@ -10,7 +10,7 @@ import type { FileUploadCollision } from '@/providers/FileUploadProvider';
 import { UploadDetailsModal } from '@/components/modals/UploadDetails.modal';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import type { DeviceMediaUploadCollision } from '@/providers/DeviceMediaUploadProvider';
-import { getUploadSummary } from '@/utils/upload-summary';
+import { getUploadResult, getUploadSummary } from '@/utils/upload-summary';
 import { partitionDeviceMediaUploadItems } from '@/utils/device-media-upload-state';
 
 const Banner = styled.View`
@@ -39,13 +39,19 @@ export const UploadStatusBanner = () => {
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
   const hasFailures = items.some((item) => item.status === 'failed');
   if ((!hasActiveUploads && !hasFailures) || items.length === 0) return null;
-  const { completed, progress, total } = getUploadSummary(items);
+  const summary = getUploadSummary(items);
 
   return (
     <Banner accessibilityLiveRegion="polite">
       <ItemDetails>
-        <Text.M weight={600}>{t('uploads.progress', { completed, total, progress })}</Text.M>
-        <ProgressBar label={t('uploads.title')} value={progress} />
+        {summary.inProgress ? (
+          <>
+            <Text.M weight={600}>{t('uploads.progress', summary)}</Text.M>
+            <ProgressBar label={t('uploads.title')} value={summary.progress} />
+          </>
+        ) : (
+          <Text.M weight={600}>{getUploadResult(t, items).message}</Text.M>
+        )}
       </ItemDetails>
       <Button size="small" variant="secondary" onPress={() => openModal(<UploadDetailsModal />)}>
         {t('uploads.details')}

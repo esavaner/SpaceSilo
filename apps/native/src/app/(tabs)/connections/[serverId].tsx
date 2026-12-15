@@ -1,5 +1,7 @@
-import { CompactStack, Panel, SecondaryText, WrappingGrid } from '@/components/layout';
-import { type GalleryScanMode, type GalleryScanResponse, type GalleryStatsResponse } from '@repo/shared/common';
+import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
+import { SummaryCard } from '@/components/SummaryCard';
+import { Panel, SecondaryText } from '@/components/layout';
+import { type GalleryScanMode, type GalleryScanResponse } from '@repo/shared/common';
 import { Badge, Button, LoadingState, Select, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ApiError, ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
@@ -34,13 +36,6 @@ const scanRequestByOption: Record<GalleryScanOption, { mode: GalleryScanMode; re
   'reset-index-and-organize': { mode: 'index-and-organize', reset: true },
 };
 
-const scanOperationKeyByOption: Record<GalleryScanOption, string> = {
-  index: 'scan.index',
-  'index-and-organize': 'scan.organize',
-  'reset-index': 'scan.reset',
-  'reset-index-and-organize': 'scan.rebuild',
-};
-
 const ServerIcon = styled.View`
   margin-top: ${theme.spacing[100]};
 `;
@@ -53,42 +48,10 @@ const ServerDetails = styled.View`
   flex-wrap: wrap;
 `;
 
-const StatCardContainer = styled.View`
-  flex: 1;
-  min-width: 160px;
-  gap: ${theme.spacing[100]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.medium};
-`;
-
-const StatCard = ({ label, value }: { label: string; value: string }) => (
-  <StatCardContainer>
-    <Text.S color={theme.colors.text.secondary}>{label}</Text.S>
-    <Text.H3>{value}</Text.H3>
-  </StatCardContainer>
-);
-
 const ActionButtons = styled.View`
   align-items: flex-start;
   gap: ${theme.spacing[200]};
   margin-top: ${theme.spacing[200]};
-`;
-
-const ScanStatusPanel = styled.View`
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.medium};
-`;
-
-const ScanFailureItem = styled.View`
-  gap: ${theme.spacing[100]};
-  padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[200]};
 `;
 
 export default function ConnectionDetailsPage() {
@@ -155,8 +118,7 @@ export default function ConnectionDetailsPage() {
     refetchInterval: (query) => (isFocused && query.state.data?.status === 'running' ? 2000 : false),
   });
 
-  const scanStatusKind = scanStatus?.status ?? (scanStatus ? 'completed' : 'idle');
-  const isScanRunning = scanStatusKind === 'running';
+  const isScanRunning = scanStatus?.status === 'running';
 
   useEffect(() => {
     if (scanStatus?.status !== 'completed') {
@@ -178,23 +140,6 @@ export default function ConnectionDetailsPage() {
         toast.info(t(variables.reset ? 'scan.resetStarted' : 'scan.started'));
       } else if (result.status === 'failed') {
         toast.error(translateDescriptor(t, result.errorKey, 'scan.error'));
-      } else {
-        toast.success(
-          t(variables.reset ? 'scan.resetDone' : 'scan.done', {
-            scanned: result.filesSeen,
-            added: result.indexedFiles,
-          })
-        );
-
-        const skippedCount = result.reservedRoots.length + result.unknownRoots.length || result.skippedFiles || 0;
-        const failedCount = result.failures.length;
-
-        if (skippedCount) {
-          toast.info(t('scan.skipped', { pathCount: skippedCount }));
-        }
-        if (failedCount) {
-          toast.error(t('scan.itemsFailed', { pathCount: failedCount }));
-        }
       }
 
       queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', serverId] });
@@ -289,60 +234,6 @@ export default function ConnectionDetailsPage() {
     );
   }
 
-  const statValues: GalleryStatsResponse = stats ?? {
-    totalFiles: 0,
-    totalImages: 0,
-    indexedImages: 0,
-    storageSize: 0,
-    groups: [],
-  };
-
-  const scanPhase = scanStatus?.phase ?? (scanStatusKind === 'running' ? 'idle' : scanStatusKind);
-  const currentScanMode = scanStatus?.mode ?? selectedScanRequest.mode;
-  const currentScanReset = scanStatus?.reset ?? selectedScanRequest.reset;
-  const currentScanOption: GalleryScanOption = currentScanReset
-    ? currentScanMode === 'index-and-organize'
-      ? 'reset-index-and-organize'
-      : 'reset-index'
-    : currentScanMode === 'index-and-organize'
-      ? 'index-and-organize'
-      : 'index';
-  const scanProgress = Math.max(0, Math.min(100, scanStatus?.progress ?? 100));
-  const totalFiles = scanStatus?.totalFiles ?? 0;
-  const processedFiles = scanStatus?.processedFiles ?? 0;
-  const filesSeen = scanStatus?.filesSeen ?? 0;
-  const imageFiles = scanStatus?.imageFiles ?? 0;
-  const sidecarFiles = scanStatus?.sidecarFiles ?? 0;
-  const otherFiles = scanStatus?.otherFiles ?? 0;
-  const indexedFiles = scanStatus?.indexedFiles ?? 0;
-  const movedFiles = scanStatus?.movedFiles ?? 0;
-  const movedItems = scanStatus?.movedItems ?? 0;
-  const collisionRenamedItems = scanStatus?.collisionRenamedItems ?? 0;
-  const skippedFiles = scanStatus?.skippedFiles ?? 0;
-  const skippedItems = scanStatus?.skippedItems ?? 0;
-  const failedFiles = scanStatus?.failedFiles ?? 0;
-  const failedItems = scanStatus?.failedItems ?? 0;
-  const reservedRoots = scanStatus?.reservedRoots ?? [];
-  const unknownRoots = scanStatus?.unknownRoots ?? [];
-  const scanFailures = scanStatus?.failures ?? [];
-  const finalCounters = [
-    [t('scan.totalFiles'), totalFiles],
-    [t('scan.processedFiles'), processedFiles],
-    [t('scan.seen'), filesSeen],
-    [t('files.images'), imageFiles],
-    [t('scan.sidecars'), sidecarFiles],
-    [t('scan.other'), otherFiles],
-    [t('scan.indexed'), indexedFiles],
-    [t('scan.movedFiles'), movedFiles],
-    [t('scan.movedItems'), movedItems],
-    [t('scan.renamed'), collisionRenamedItems],
-    [t('scan.skippedFiles'), skippedFiles],
-    [t('scan.skippedItems'), skippedItems],
-    [t('scan.failedFiles'), failedFiles],
-    [t('scan.failedItems'), failedItems],
-    [t('scan.reserved'), reservedRoots.length],
-    [t('scan.unknown'), unknownRoots.length],
-  ];
   const loginForm = (
     <>
       <EmailPasswordFields control={control} />
@@ -430,91 +321,24 @@ export default function ConnectionDetailsPage() {
           ) : isStatsError ? (
             <SecondaryText>{t('connections.statsFailed')}</SecondaryText>
           ) : (
-            <WrappingGrid>
-              <StatCard label={t('connections.files')} value={String(statValues.totalFiles)} />
-              <StatCard label={t('files.images')} value={String(statValues.totalImages)} />
-              <StatCard label={t('connections.images')} value={String(statValues.indexedImages)} />
-              <StatCard label={t('connections.storage')} value={fileSize(statValues.storageSize)} />
-            </WrappingGrid>
+            <SummaryCard
+              title={t('connections.storage')}
+              metrics={[
+                [t('size'), fileSize(stats.storageSize)],
+                [t('connections.files'), stats.totalFiles],
+                [t('connections.images'), stats.indexedImages],
+              ]}
+            />
           )}
 
-          {canManageScan && scanStatus && (
-            <ScanStatusPanel>
-              <Text.H3>{t('scan.title')}</Text.H3>
-              <Text.S>{t(`scan.${scanStatusKind}`)}</Text.S>
-              <Text.S>
-                {t('scan.operation')}: {t(scanOperationKeyByOption[currentScanOption])}
-              </Text.S>
-
-              {scanStatusKind === 'running' ? (
-                <>
-                  <Text.S>
-                    {t('scan.phase')}: {t(`scan.stage.${scanPhase}`)}
-                  </Text.S>
-                  <Text.S>
-                    {t('scan.progress')}: {scanProgress}%
-                  </Text.S>
-                  <Text.S>
-                    {t('scan.processed', {
-                      processed: processedFiles,
-                      total: totalFiles,
-                    })}
-                  </Text.S>
-                </>
-              ) : scanStatusKind === 'idle' ? null : (
-                <>
-                  {scanStatusKind === 'failed' && (
-                    <Text.S color={theme.colors.text.secondary}>
-                      {translateDescriptor(t, scanStatus.errorKey, 'scan.error')}
-                    </Text.S>
-                  )}
-                  <Text.S>
-                    {t('scan.phase')}: {t(`scan.stage.${scanPhase}`)}
-                  </Text.S>
-                  <Text.S>
-                    {t('scan.progress')}: {scanProgress}%
-                  </Text.S>
-                  <Text.H3>{t('scan.totals')}</Text.H3>
-                  <WrappingGrid>
-                    {finalCounters.map(([label, value]) => (
-                      <StatCard key={String(label)} label={String(label)} value={String(value)} />
-                    ))}
-                  </WrappingGrid>
-                  {reservedRoots.length > 0 && (
-                    <Text.S color={theme.colors.text.secondary}>
-                      {t('scan.reserved')}: {reservedRoots.join(', ')}
-                    </Text.S>
-                  )}
-                  {unknownRoots.length > 0 && (
-                    <Text.S color={theme.colors.text.secondary}>
-                      {t('scan.unknown')}: {unknownRoots.join(', ')}
-                    </Text.S>
-                  )}
-                </>
-              )}
-
-              {scanFailures.length > 0 && (
-                <CompactStack>
-                  <Text.H3>{t('scan.failures')}</Text.H3>
-                  {scanFailures.map((failure, index) => (
-                    <ScanFailureItem key={`${failure.path}-${index}`}>
-                      <Text.S>{failure.path}</Text.S>
-                      <Text.S color={theme.colors.text.secondary}>
-                        {translateDescriptor(t, failure.messageKey, 'scan.fileFailed')}
-                      </Text.S>
-                    </ScanFailureItem>
-                  ))}
-                </CompactStack>
-              )}
-            </ScanStatusPanel>
-          )}
+          {canManageScan && scanStatus && <GalleryScanSummary key={String(scanStatus.startedAt)} scan={scanStatus} />}
 
           {canManageScan && (
             <Panel>
-              <Text.H3>{t('actions')}</Text.H3>
-              <Text.S color={theme.colors.text.secondary}>{t('scan.help')}</Text.S>
+              <Text.H3>{t('scan.title')}</Text.H3>
               <Select
                 label={t('scan.mode')}
+                hideLabel
                 options={[
                   { label: t('scan.index'), value: 'index' },
                   {

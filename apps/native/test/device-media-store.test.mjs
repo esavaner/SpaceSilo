@@ -2496,7 +2496,7 @@ async function interruptedRun() {
   }));
   const t = (key, options) => (options?.count === undefined ? key : key + '=' + options.count);
   const queryClient = { invalidateQueries: vi.fn() };
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
+  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t, i18n: { language: 'en' } }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: () => queryClient }));
   vi.doMock('@repo/shared/native/toast', () => ({ toast: { error: vi.fn() } }));
   vi.doMock('@/i18n/translate', () => ({}));
@@ -2777,6 +2777,7 @@ async function syncRoute(sync, view) {
     const text = [children].flat().join('');
     if (text.startsWith('sync.progress.uploaded')) view.progress = text;
     if (text.startsWith('sync.status.')) view.status = text;
+    if (['sync.completed', 'sync.issues', 'sync.canceled'].includes(text)) view.result = text;
     if (text === 'sync.queue.empty') view.emptyQueue = true;
     if (text === 'sync.notificationsOff') view.notificationsOff = true;
     return null;
@@ -2791,11 +2792,13 @@ async function syncRoute(sync, view) {
     ModalButtons: Container,
     ModalTitle: Text,
     Switch: () => null,
-    Text: { H2: Text, H1: Text, M: Text, S: Text },
+    Text: { H3: Text, H2: Text, H1: Text, L: Text, M: Text, S: Text },
+    Icon: { CircleCheck: () => null, TriangleExclamationPoint: () => null, ChevronDown: () => null },
     theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { neutral: {}, surface: {}, text: {} } },
     useModal: () => ({}),
-    useThemeColors: () => ({ error: {} }),
+    useThemeColors: () => ({ error: {}, success: {}, warning: {} }),
   }));
+  vi.doMock('@/components/SyncSummary', () => vi.importActual('../src/components/SyncSummary'));
   vi.doMock('@/components/layout', () => vi.importActual('../src/components/layout'));
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
   vi.doMock('@/components/PermissionNotice', () => vi.importActual('../src/components/PermissionNotice'));
@@ -2893,7 +2896,7 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false, enable
   }
   const reopen = async () => {
     await act(async () => root.render(null));
-    view.status = view.progress = view.emptyQueue = undefined;
+    view.status = view.progress = view.emptyQueue = view.result = undefined;
     await render();
   };
   return { ...fixture, view, server, render, reopen };
@@ -3052,7 +3055,8 @@ it.each(['complete', 'failed', 'canceled'])('preserves a %s run across disable a
   expect(view.status).toBe('sync.status.' + status);
   view.showQueue = true;
   await reopen();
-  expect(view.progress).toContain('sync.status.' + status);
+  expect(view.result).toBe({ complete: 'sync.completed', failed: 'sync.issues', canceled: 'sync.canceled' }[status]);
+  expect(view.progress).toBeUndefined();
   view.showQueue = false;
   await render();
   await act(async () => view.state.setEnabled(false));

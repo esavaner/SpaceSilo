@@ -1,3 +1,5 @@
+import { createInstance } from 'i18next';
+import en from '../src/i18n/locales/en.json';
 import { describe, expect, it } from 'vitest';
 import {
   cancelDeviceMediaUploadItem,
@@ -6,7 +8,7 @@ import {
   prioritizeDeviceMediaUploadQueue,
   restoreDeviceMediaUploadQueue,
 } from '../src/utils/device-media-upload-state';
-import { countUploadResults, getUploadSummary, groupUploadBatches } from '../src/utils/upload-summary';
+import { countUploadResults, getUploadResult, getUploadSummary, groupUploadBatches } from '../src/utils/upload-summary';
 
 describe('device media upload queue state', () => {
   it('restores interrupted work to queued without retargeting its account or destination', () => {
@@ -49,11 +51,49 @@ describe('device media upload queue state', () => {
         progress: 0,
       }))
     );
-    expect(countUploadResults(batches.get('a')!)).toEqual({ uploaded: 1, skipped: 1, failed: 0, canceled: 1 });
-    expect(countUploadResults(batches.get('b')!)).toEqual({ uploaded: 0, skipped: 0, failed: 1, canceled: 0 });
+    expect(countUploadResults(batches.get('a')!)).toEqual({
+      uploaded: 1,
+      skipped: 1,
+      failed: 0,
+      suspended: 1,
+      canceled: 1,
+    });
+    expect(countUploadResults(batches.get('b')!)).toEqual({
+      uploaded: 0,
+      skipped: 0,
+      failed: 1,
+      suspended: 0,
+      canceled: 0,
+    });
   });
 
   describe('combined upload summary', () => {
+    it('reports only actual outcomes and flags paused uploads and album problems', async () => {
+      const i18n = createInstance();
+      await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
+      const t = i18n.t.bind(i18n);
+      const uploaded = { status: 'uploaded', progress: 100 };
+      expect(getUploadResult(t, [uploaded])).toMatchObject({
+        tone: 'success',
+        message: '1 uploaded',
+        metrics: [['Uploaded', 1]],
+      });
+      expect(getUploadResult(t, [uploaded, { status: 'failed', progress: 30 }])).toMatchObject({
+        tone: 'warning',
+        message: '1 uploaded · 1 failed',
+        metrics: [
+          ['Uploaded', 1],
+          ['Failed', 1],
+        ],
+      });
+      expect(getUploadSummary([uploaded, { status: 'suspended', progress: 5 }]).inProgress).toBe(false);
+      expect(getUploadResult(t, [{ status: 'suspended', progress: 5 }]).message).toBe('1 waiting to resume');
+      expect(getUploadResult(t, [{ ...uploaded, placement: 'not-in-target-album' }])).toMatchObject({
+        tone: 'warning',
+        albumWarning: t('uploads.albumWarning'),
+      });
+    });
+
     it('combines Files and phone-photo queue progress', () => {
       expect(
         getUploadSummary([
@@ -62,11 +102,11 @@ describe('device media upload queue state', () => {
           { status: 'skipped', progress: 120 },
           { status: 'failed', progress: -20 },
         ])
-      ).toEqual({ completed: 2, progress: 63, total: 4 });
+      ).toEqual({ completed: 3, progress: 88, total: 4, inProgress: true });
     });
 
     it('reports an empty queue without dividing by zero', () => {
-      expect(getUploadSummary([])).toEqual({ completed: 0, progress: 0, total: 0 });
+      expect(getUploadSummary([])).toEqual({ completed: 0, progress: 0, total: 0, inProgress: false });
     });
   });
 

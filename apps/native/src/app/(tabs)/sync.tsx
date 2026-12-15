@@ -1,3 +1,4 @@
+import { SyncSummary } from '@/components/SyncSummary';
 import { ActionRow, ItemDetails, SecondaryText, Section, SectionHeader, WrappingGrid } from '@/components/layout';
 import { Platform } from 'react-native';
 import { Redirect, useIsFocused } from 'expo-router';
@@ -207,7 +208,7 @@ const SyncPage = () => {
             {sync.runtime.error ? (
               <Text.S color={colors.error.default}>{syncErrorText(t, sync.runtime.error)}</Text.S>
             ) : null}
-            {active || sync.runtime.status === 'canceled' ? (
+            {active ? (
               <SecondaryText>
                 {formatSyncProgress(t, sync.runtime)}
                 {album && runStatus === 'running' ? ` · ${album}` : ''}
@@ -236,6 +237,8 @@ const SyncPage = () => {
             </ActionRow>
             {profile.enabled ? <SecondaryText>{t('sync.disableToEdit')}</SecondaryText> : null}
           </Hero>
+
+          {!active && <SyncSummary key={sync.runtime.runId} showBaseline={canEnable} />}
 
           <Section>
             <SectionHeader>
@@ -291,44 +294,6 @@ const SyncPage = () => {
               })
             )}
           </Section>
-
-          {!active && profile.lastResult && sync.runtime.status !== 'canceled' ? (
-            <Section>
-              <Text.H2>{t('sync.lastResult')}</Text.H2>
-              <WrappingGrid>
-                {(
-                  [
-                    ['uploaded', profile.lastResult.uploaded],
-                    ['deduplicated', profile.lastResult.deduplicated],
-                    ['collisionsKept', profile.lastResult.collisionsKept],
-                    ['collisionsSkipped', profile.lastResult.collisionsSkipped],
-                    ['excluded', profile.lastResult.excluded],
-                    ['failed', profile.lastResult.failed],
-                    ['uncertain', profile.lastResult.uncertain],
-                    ['canceled', profile.lastResult.canceled],
-                    ['pending', profile.lastResult.pending],
-                    ['missingPlacements', profile.lastResult.missingPlacements],
-                    ['incompleteScopes', profile.lastResult.incompleteScopes],
-                  ] as const
-                ).map(([key, value]) => (
-                  <StatusCell key={key}>
-                    <SecondaryText>{t(`sync.result.${key}`)}</SecondaryText>
-                    <Text.M>{value}</Text.M>
-                  </StatusCell>
-                ))}
-              </WrappingGrid>
-              {canEnable && sync.baseline ? (
-                <SecondaryText>
-                  {t('sync.baseline', {
-                    ...sync.baseline,
-                    firstDigestMs: sync.baseline.firstDigestMs ?? '—',
-                    firstProgressMs: sync.baseline.firstProgressMs ?? '—',
-                  })}
-                  {sync.baseline.windows.map((window) => '\n' + t('sync.baselineWindow', window))}
-                </SecondaryText>
-              ) : null}
-            </Section>
-          ) : null}
         </Page>
       )}
     </BaseLayout>

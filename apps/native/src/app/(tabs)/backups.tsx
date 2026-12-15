@@ -1,3 +1,4 @@
+import { SummaryCard } from '@/components/SummaryCard';
 import {
   WrappingRow,
   CompactStack,
@@ -55,6 +56,7 @@ const OptionTitle = styled(Text.M)`
   font-weight: 600;
 `;
 const SourceTitle = styled(Text.M)`
+  flex-shrink: 1;
   font-size: ${theme.fontSize.lg};
   font-weight: 600;
 `;
@@ -92,14 +94,8 @@ const ActionButton = styled(Button)`
   height: 40px;
   padding: 0;
 `;
-const MediaTags = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[200]};
-  margin-top: ${theme.spacing[400]};
-`;
 const CardDetails = styled.View`
-  gap: ${theme.spacing[200]};
+  gap: ${theme.spacing[300]};
   margin-top: ${theme.spacing[400]};
 `;
 const InfoPanel = styled.View`
@@ -110,24 +106,6 @@ const InfoPanel = styled.View`
   border-radius: ${theme.radius[300]};
   background-color: ${theme.colors.surface.weak};
 `;
-const StatsContent = styled.View`
-  gap: ${theme.spacing[50]};
-`;
-const ErrorPanel = styled.View`
-  gap: ${theme.spacing[100]};
-  margin-top: ${theme.spacing[400]};
-  padding: ${theme.spacing[300]};
-  border: 1px solid ${theme.colors.error.default};
-  border-radius: ${theme.radius[300]};
-  background-color: ${theme.colors.error.default};
-`;
-const ErrorText = styled(Text.M)`
-  color: ${theme.colors.error.default};
-  font-weight: 600;
-`;
-const ErrorDetails = styled(Text.S)`
-  color: ${theme.colors.error.default};
-`;
 const TriggerRow = styled.View`
   flex-direction: row;
   gap: ${theme.spacing[300]};
@@ -136,7 +114,6 @@ const TriggerRow = styled.View`
 
 type BackupListItem = BackupResponse & {
   serverId: string;
-  ownerServerLabel: string;
 };
 
 const DEFAULT_SCHEDULE = '0 2 * * *';
@@ -185,8 +162,7 @@ export default function BackupsPage() {
     resource: 'backups',
     enabled: useIsFocused(),
     servers: adminServers,
-    queryFn: async (server) =>
-      (await server.client.backups.findAll()).map((backup) => ({ ...backup, ownerServerLabel: server.label })),
+    queryFn: (server) => server.client.backups.findAll(),
   });
   const backups = [...backupItems].sort(compareBackups);
 
@@ -610,19 +586,30 @@ export default function BackupsPage() {
                   <CardHeader>
                     <CardMain>
                       <WrappingRow>
-                        <SourceTitle>{backup.sourceServerLabel}</SourceTitle>
+                        <SourceTitle>
+                          {t('backups.route', {
+                            source: backup.sourceServerLabel,
+                            destination: backup.destinationServerLabel,
+                          })}
+                        </SourceTitle>
                         <Badge>{t(backup.active ? 'enabled' : 'disabled')}</Badge>
                         {backup.running ? <Badge variant="warning">{t('running')}</Badge> : null}
                       </WrappingRow>
+                      <WrappingRow>
+                        {enabledMedia.map((item) => (
+                          <Badge key={item.key}>{item.title}</Badge>
+                        ))}
+                      </WrappingRow>
                       <SecondaryText>
-                        {t('backups.route', {
-                          source: backup.sourceServerLabel,
-                          destination: backup.destinationServerLabel,
+                        {t('backups.lastRun', {
+                          value: formatDateTime(backup.lastRunAt, i18n.language, t('never')),
                         })}
                       </SecondaryText>
-                      <CaptionText>
-                        {t('backups.storedOn', { server: sourceServer?.label ?? backup.ownerServerLabel })}
-                      </CaptionText>
+                      <SecondaryText>
+                        {t('backups.nextRun', {
+                          value: formatDateTime(backup.nextRunAt, i18n.language, t('sync.unscheduled')),
+                        })}
+                      </SecondaryText>
                     </CardMain>
 
                     <CompactStack>
@@ -650,73 +637,54 @@ export default function BackupsPage() {
                     </CompactStack>
                   </CardHeader>
 
-                  <MediaTags>
-                    {enabledMedia.map((item) => (
-                      <Badge key={item.key}>{item.title}</Badge>
-                    ))}
-                  </MediaTags>
-
                   <CardDetails>
-                    <SecondaryText>{t('backups.schedule', { schedule: backup.schedule })}</SecondaryText>
-                    <SecondaryText>{t('backups.runs', { runTotal: backup.runCount })}</SecondaryText>
-                    <SecondaryText>
-                      {t('backups.lastRun', {
-                        value: formatDateTime(backup.lastRunAt, i18n.language, t('never')),
-                      })}
-                    </SecondaryText>
-                    <SecondaryText>
-                      {t('backups.nextRun', {
-                        value: formatDateTime(backup.nextRunAt, i18n.language, t('sync.unscheduled')),
-                      })}
-                    </SecondaryText>
-                    <SecondaryText>{t('backups.path', { path: displayedDestinationPath })}</SecondaryText>
+                    <SummaryCard
+                      title={t(backup.lastError ? 'backups.lastError' : 'backups.stats.title')}
+                      tone={backup.lastError ? 'error' : undefined}
+                      metrics={
+                        displayedStats
+                          ? [
+                              [t('backups.stats.items'), displayedStats.totalCount],
+                              [t('size'), fileSize(displayedStats.totalSizeBytes)],
+                            ]
+                          : []
+                      }
+                      details={
+                        <>
+                          {displayedStats &&
+                            (['photos', 'files', 'notes'] as const).map((key) => {
+                              const { count, sizeBytes } = displayedStats[key];
+                              return count > 0 ? (
+                                <SecondaryText key={key}>
+                                  {t(key === 'photos' ? 'backups.media.photos' : `nav.${key}`)} · {count} ·{' '}
+                                  {fileSize(sizeBytes)}
+                                </SecondaryText>
+                              ) : null;
+                            })}
+                          <SecondaryText>{t('backups.schedule', { schedule: backup.schedule })}</SecondaryText>
+                          <SecondaryText selectable>
+                            {t('backups.path', { path: displayedDestinationPath })}
+                          </SecondaryText>
+                        </>
+                      }
+                    >
+                      {backup.lastError && (
+                        <Text.S color={theme.colors.error.default}>
+                          {backup.lastError.startsWith('api.')
+                            ? translateDescriptor(t, backup.lastError)
+                            : backup.lastError}
+                        </Text.S>
+                      )}
+                      {!displayedStats && !backup.lastError && (
+                        <SecondaryText>{t('backups.stats.unavailable')}</SecondaryText>
+                      )}
+                    </SummaryCard>
                   </CardDetails>
-
-                  <InfoPanel>
-                    <OptionTitle>{t('backups.stats.title')}</OptionTitle>
-                    <StatsContent>
-                      <SecondaryText>
-                        {t('backups.stats.photos', {
-                          fileCount: `${displayedStats?.photos.count ?? 0} ${t('count.files')}`,
-                          size: fileSize(displayedStats?.photos.sizeBytes),
-                        })}
-                      </SecondaryText>
-                      <SecondaryText>
-                        {t('backups.stats.files', {
-                          fileCount: `${displayedStats?.files.count ?? 0} ${t('count.files')}`,
-                          size: fileSize(displayedStats?.files.sizeBytes),
-                        })}
-                      </SecondaryText>
-                      <SecondaryText>
-                        {t('backups.stats.notes', {
-                          itemCount: `${displayedStats?.notes.count ?? 0} ${t('count.items')}`,
-                          size: fileSize(displayedStats?.notes.sizeBytes),
-                        })}
-                      </SecondaryText>
-                      <SecondaryText>
-                        {t('backups.stats.total', {
-                          itemCount: `${displayedStats?.totalCount ?? 0} ${t('count.items')}`,
-                          size: fileSize(displayedStats?.totalSizeBytes),
-                        })}
-                      </SecondaryText>
-                    </StatsContent>
-                  </InfoPanel>
 
                   {!incoming ? (
                     <InfoPanel>
                       <SecondaryText>{t('backups.missingTarget')}</SecondaryText>
                     </InfoPanel>
-                  ) : null}
-
-                  {backup.lastError ? (
-                    <ErrorPanel>
-                      <ErrorText>{t('backups.lastError')}</ErrorText>
-                      <ErrorDetails>
-                        {backup.lastError.startsWith('api.')
-                          ? translateDescriptor(t, backup.lastError)
-                          : backup.lastError}
-                      </ErrorDetails>
-                    </ErrorPanel>
                   ) : null}
 
                   <TriggerRow>
