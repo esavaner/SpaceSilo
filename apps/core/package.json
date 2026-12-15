@@ -6,8 +6,8 @@
   "scripts": {
     "build": "rolldown -c",
     "start": "node build/main.js",
-    "dev": "pnpm build && concurrently -k \"rolldown -c --watch\" \"node --watch build/main.js\"",
-    "debug": "pnpm build && concurrently -k \"rolldown -c --watch\" \"node --inspect --watch build/main.js\"",
+    "dev": "pnpm build && concurrently -k --raw \"rolldown -c --watch\" \"node --watch build/main.js\"",
+    "debug": "pnpm build && concurrently -k --raw \"rolldown -c --watch\" \"node --inspect --watch build/main.js\"",
     "lint": "pnpm -w exec eslint apps/core/src",
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm -w build:core && vitest run",

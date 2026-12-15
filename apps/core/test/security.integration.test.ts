@@ -1,4 +1,4 @@
-import { Logger } from '@nestjs/common';
+import { InternalServerErrorException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type {
   AuthResponse as Account,
@@ -1672,22 +1672,35 @@ describe('backend permissions', () => {
     }
   });
 
-  it('logs method, path, status, and duration while redacting authorization and omitting bodies', async () => {
-    const spy = vi.spyOn(Logger.prototype, 'log');
+  it('logs compact requests by severity without headers, query strings or bodies', async () => {
+    const { AppLogger } = await importBuilt<typeof import('../src/common/app-logger')>('common/app-logger');
+    const logger = new AppLogger({ colors: false, forceConsole: true, logLevels: ['log'] });
+    const stdout = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now());
+    const findAll = vi.spyOn(usersService, 'findAll').mockRejectedValueOnce(new InternalServerErrorException());
+    Logger.overrideLogger(logger);
     try {
       await expectRequest(201, '/notes?sensitiveQuery=secret-query', editor, 'POST', {
         groupId: 'shared-group',
         content: 'secret-note-body-content',
       });
+      await expectRequest(401, '/users');
+      await expectRequest(500, '/users', serverOwner);
 
-      const messages = spy.mock.calls.map(([msg]) => String(msg));
-      const entry = messages.find((msg) => msg.startsWith('POST /api/notes '));
-      expect(entry).toMatch(/^POST \/api\/notes 201 \d+ms authorization=\[REDACTED\]$/);
-      expect(messages.join('\n')).not.toContain('secret-note-body-content');
-      expect(messages.join('\n')).not.toContain('secret-query');
-      expect(messages.join('\n')).not.toContain(editor.accessToken);
+      const timestamp = Logger.getTimestamp();
+      const lines = [...stdout.mock.calls, ...stderr.mock.calls].map(([line]) => line.replace(/\d+ms$/, '<duration>'));
+      expect(lines).toEqual([
+        `${timestamp} POST /api/notes 201 <duration>`,
+        `${timestamp} WARN GET /api/users 401 <duration>`,
+        `${timestamp} ERROR GET /api/users 500 <duration>`,
+      ]);
     } finally {
-      spy.mockRestore();
+      Logger.overrideLogger(false);
+      findAll.mockRestore();
+      now.mockRestore();
+      stdout.mockRestore();
+      stderr.mockRestore();
     }
   });
 
