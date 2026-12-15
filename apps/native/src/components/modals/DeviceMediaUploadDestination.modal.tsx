@@ -1,4 +1,5 @@
 import { SecondaryText } from '../layout';
+import { useState } from 'react';
 import { Button, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
@@ -11,6 +12,7 @@ type DeviceMediaUploadDestinationModalProps = {
 export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploadDestinationModalProps) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
+  const [submitted, setSubmitted] = useState(false);
   const destination = useUploadDestination({
     includeAlbums: true,
     loggedInOnly: true,
@@ -18,7 +20,8 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
   });
 
   const chooseDestination = () => {
-    if (!destination.selectedServer || !destination.targetGroup) return;
+    setSubmitted(true);
+    if (!destination.selectedServer || !destination.targetGroup || destination.isAlbumsPending) return;
     onSelect({
       serverId: destination.selectedServer.id,
       ...(destination.requestedAlbumId ? { albumId: destination.requestedAlbumId } : {}),
@@ -32,6 +35,7 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
       <SecondaryText>{t('phone.upload.help')}</SecondaryText>
       <UploadDestinationFields
         destination={destination}
+        submitted={submitted}
         groupRequired={t('phone.upload.noGroup')}
         includeAlbums
         showGroupSelect={false}
@@ -46,10 +50,7 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
         <Button variant="secondary" onPress={closeModal}>
           {t('cancel')}
         </Button>
-        <Button
-          onPress={chooseDestination}
-          disabled={!destination.selectedServer || !destination.targetGroup || destination.isAlbumsPending}
-        >
+        <Button onPress={chooseDestination} disabled={Boolean(destination.targetGroup) && destination.isAlbumsPending}>
           {t('continue')}
         </Button>
       </ModalButtons>

@@ -1,4 +1,4 @@
-import { FormInput } from '@/components/FormInput';
+import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { Button, Text, theme } from '@repo/shared/native';
 import { type UseControllerProps, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
@@ -12,11 +12,15 @@ type CredentialValues = FieldValues & {
 
 export function EmailPasswordFields<T extends CredentialValues>({
   control,
+  submit,
+  focusPassword,
   passwordAutoComplete,
   emailRules,
   passwordRules,
 }: {
   control: Control<T>;
+  submit: () => void;
+  focusPassword: () => void;
   passwordAutoComplete?: 'current-password' | 'new-password';
   emailRules?: UseControllerProps<T>['rules'];
   passwordRules?: UseControllerProps<T>['rules'];
@@ -34,6 +38,7 @@ export function EmailPasswordFields<T extends CredentialValues>({
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="email"
+        {...formInputActions(submit, focusPassword)}
       />
       <FormInput
         control={control}
@@ -43,6 +48,7 @@ export function EmailPasswordFields<T extends CredentialValues>({
         placeholder={t('form.passwordHint')}
         secureTextEntry
         autoComplete={passwordAutoComplete}
+        {...formInputActions(submit)}
       />
     </>
   );
@@ -81,9 +87,10 @@ export function OnboardingAuthForm({
 }) {
   const { t } = useTranslation();
   const validators = useValidators();
-  const { control, handleSubmit } = useForm<OnboardingFormValues>({
+  const { control, handleSubmit, setFocus } = useForm<OnboardingFormValues>({
     defaultValues: { name: '', serverName: '', serverUrl: '', email: '', password: '' },
   });
+  const submit = formSubmit(handleSubmit, onSubmit, submitting);
 
   return (
     <Form>
@@ -108,6 +115,7 @@ export function OnboardingAuthForm({
           autoCapitalize="none"
           autoCorrect={false}
           autoFocus
+          {...formInputActions(submit, () => setFocus('email'))}
         />
       )}
       {includeServerName && (
@@ -121,11 +129,22 @@ export function OnboardingAuthForm({
           label={t('form.server')}
           placeholder={t('form.serverHint')}
           autoFocus
+          {...formInputActions(submit, () => setFocus(includeName ? 'name' : 'email'))}
         />
       )}
-      {includeName && <FormInput control={control} name="name" label={t('form.name')} placeholder={t('auth.name')} />}
+      {includeName && (
+        <FormInput
+          control={control}
+          name="name"
+          label={t('form.name')}
+          placeholder={t('auth.name')}
+          {...formInputActions(submit, () => setFocus('email'))}
+        />
+      )}
       <EmailPasswordFields
         control={control}
+        submit={submit}
+        focusPassword={() => setFocus('password')}
         passwordAutoComplete={includeName ? 'new-password' : 'current-password'}
         emailRules={{
           required: t('form.emailRequired'),
@@ -133,7 +152,7 @@ export function OnboardingAuthForm({
         }}
         passwordRules={{ required: t('form.passwordRequired') }}
       />
-      <Button onPress={() => handleSubmit(onSubmit)()} loading={submitting}>
+      <Button onPress={submit} loading={submitting}>
         {submitLabel}
       </Button>
     </Form>

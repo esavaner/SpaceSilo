@@ -1,5 +1,5 @@
 import { SecondaryText } from './layout';
-import { EmptyState, Text, theme } from '@repo/shared/native';
+import { EmptyState, InputInfo, Text, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { ServerErrors } from '@/components/ServerErrors';
@@ -17,6 +17,7 @@ type UploadDestinationFieldsProps = {
   noAlbum?: string;
   noAlbumDescription?: string;
   showGroupSelect?: boolean;
+  submitted: boolean;
 };
 
 export const UploadDestinationFields = ({
@@ -30,6 +31,7 @@ export const UploadDestinationFields = ({
   noAlbum,
   noAlbumDescription,
   showGroupSelect = true,
+  submitted,
 }: UploadDestinationFieldsProps) => {
   const { t } = useTranslation();
   return (
@@ -59,6 +61,8 @@ export const UploadDestinationFields = ({
       {!destination.targetGroup ? (
         destination.isGroupsLoading ? (
           <SecondaryText>{t('loading')}</SecondaryText>
+        ) : submitted ? (
+          <InputInfo error>{groupRequired}</InputInfo>
         ) : (
           <EmptyState description={groupRequired} />
         )

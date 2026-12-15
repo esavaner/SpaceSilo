@@ -4,14 +4,16 @@ import { useGroupDestination } from '@/hooks/useGroupDestination';
 import { GroupDestinationFields } from '../GroupDestinationFields';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
-import { toast } from '@repo/shared/native/toast';
-import { useState } from 'react';
+import { formInputActions } from '../FormInput';
+import { useRef, useState } from 'react';
+import type { TextInputInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   Button,
   ColorPicker,
   EmptyState,
   Input,
+  InputInfo,
   Modal,
   ModalButtons,
   ModalTitle,
@@ -54,23 +56,19 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const { targetGroup: selectedGroup, isGroupsLoading } = destination;
   const [title, setTitle] = useState(note?.title ?? '');
   const [content, setContent] = useState(note?.content ?? '');
+  const [submitted, setSubmitted] = useState(false);
+  const contentRef = useRef<TextInputInstance>(null);
   const [pinned, setPinned] = useState(note?.pinned ?? false);
   const [color, setColor] = useState(note?.color ?? '');
   const { createNote, updateNote, isPending } = useNoteActions();
   const { closeModal } = useModal();
 
   const handleSubmit = () => {
+    if (isPending) return;
+    setSubmitted(true);
     const trimmedContent = content.trim();
-
-    if (!selectedGroup) {
-      toast.error(t('notes.groupRequired'));
-      return;
-    }
-
-    if (!trimmedContent) {
-      toast.error(t('api.note.empty'));
-      return;
-    }
+    if (!trimmedContent) contentRef.current?.focus();
+    if (!selectedGroup || !trimmedContent) return;
 
     const data = {
       serverId: selectedGroup.serverId,
@@ -96,6 +94,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
           onChangeText={setTitle}
           placeholder={t('notes.title')}
           autoFocus={!isEditing}
+          {...formInputActions(handleSubmit, () => contentRef.current?.focus())}
         />
       </CompactStack>
 
@@ -105,6 +104,8 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
           <NoGroups>
             {!isEditing && isGroupsLoading ? (
               <SecondaryText>{t('loading')}</SecondaryText>
+            ) : submitted ? (
+              <InputInfo error>{t('notes.noGroups')}</InputInfo>
             ) : (
               <EmptyState description={t('notes.noGroups')} />
             )}
@@ -130,7 +131,9 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
 
       <CompactStack>
         <NoteTextarea
+          ref={contentRef}
           label={t('content')}
+          error={submitted && !content.trim() ? t('api.note.empty') : undefined}
           value={content}
           onChangeText={setContent}
           placeholder={t('notes.body')}

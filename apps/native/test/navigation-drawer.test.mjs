@@ -20,8 +20,10 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
     return children;
   });
   vi.doMock('styled-components/native', () => ({ default: styled }));
+  vi.doMock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24 }) }));
   vi.doMock('react-native', () => ({
     Platform: { OS: 'android' },
+    KeyboardAvoidingView: Container,
     ScrollView: Container,
     View: Container,
     useWindowDimensions: () => ({ width: 390 }),

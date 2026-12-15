@@ -3,6 +3,7 @@ import {
   Button,
   Dropzone,
   Icon,
+  InputInfo,
   Modal,
   ModalButtons,
   ModalTitle,
@@ -94,6 +95,7 @@ export const UploadPickerModal = ({
   const { startUploads } = useFileUpload();
   const colors = useThemeColors();
   const [files, setFiles] = useState<SelectedFile[]>([]);
+  const [submitted, setSubmitted] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const filesRef = useRef(files);
   filesRef.current = files;
@@ -156,7 +158,8 @@ export const UploadPickerModal = ({
   };
 
   const upload = () => {
-    if (!destination.targetGroup || files.length === 0) return;
+    setSubmitted(true);
+    if (!destination.targetGroup || destination.isGroupsLoading || files.length === 0) return;
     startUploads(
       files.map((file) => file.source),
       gallery
@@ -182,6 +185,7 @@ export const UploadPickerModal = ({
       <SecondaryText>{t(`${translationPrefix}.help`)}</SecondaryText>
       <UploadDestinationFields
         destination={destination}
+        submitted={submitted}
         groupRequired={t('groups.noWritable')}
         groupPlaceholder={t('groups.select')}
         includeAlbums={gallery}
@@ -221,6 +225,7 @@ export const UploadPickerModal = ({
         </Text.L>
         <SecondaryText center>{t(`${translationPrefix}.hint`)}</SecondaryText>
       </Dropzone>
+      {submitted && files.length === 0 && <InputInfo error>{t('uploads.required')}</InputInfo>}
 
       {files.length > 0 ? (
         <CompactStack accessibilityLabel={t(`${translationPrefix}.selected`)}>
@@ -280,12 +285,7 @@ export const UploadPickerModal = ({
         <Button variant="secondary" onPress={closeModal}>
           {t('cancel')}
         </Button>
-        <Button
-          onPress={upload}
-          disabled={files.length === 0 || !destination.targetGroup || destination.isGroupsLoading}
-        >
-          {t(`${translationPrefix}.count`, { count: files.length })}
-        </Button>
+        <Button onPress={upload}>{t(`${translationPrefix}.count`, { count: files.length })}</Button>
       </ModalButtons>
     </Modal>
   );

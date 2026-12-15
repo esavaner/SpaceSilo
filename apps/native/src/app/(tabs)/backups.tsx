@@ -19,10 +19,21 @@ import {
 } from '@repo/shared/common';
 import { fileSize } from '@/utils/common';
 import { getListState } from '@/utils/list-state';
-import { Badge, Button, EmptyState, Icon, Input, LoadingState, Select, Text, theme } from '@repo/shared/native';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  Icon,
+  Input,
+  InputInfo,
+  LoadingState,
+  Select,
+  Text,
+  theme,
+} from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
-import { ServerType } from '@/api/_client';
+import { ApiError, ServerType } from '@/api/_client';
 import { LocalMessageError, tApiErr, translateDescriptor } from '@/i18n/translate';
 import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { ServerErrors } from '@/components/ServerErrors';
@@ -147,6 +158,8 @@ export default function BackupsPage() {
   const [copyFiles, setCopyFiles] = useState(false);
   const [copyNotes, setCopyNotes] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const [invalidSchedule, setInvalidSchedule] = useState<string>();
 
   const {
     data: backupItems,
@@ -203,6 +216,8 @@ export default function BackupsPage() {
   }, [adminServers, editingBackupId, selectedDestinationId, selectedSourceId]);
 
   const resetForm = () => {
+    setSubmitted(false);
+    setInvalidSchedule(undefined);
     const first = adminServers[0];
     const second = adminServers.find((server) => server.id !== first?.id) ?? adminServers[1];
     setEditingBackupId(null);
@@ -265,6 +280,8 @@ export default function BackupsPage() {
   };
 
   const startEditing = (backup: BackupListItem) => {
+    setSubmitted(false);
+    setInvalidSchedule(undefined);
     const { sourceServer, destinationServer } = resolveOutgoingTargets(backup);
     setEditingBackupId(backup.id);
     setSelectedSourceId(sourceServer?.id ?? '');
@@ -285,35 +302,38 @@ export default function BackupsPage() {
     try {
       await action();
     } catch (error) {
-      toast.error(tApiErr(t, error, errorKey));
+      if (key === 'save' && error instanceof ApiError && error.responseBody?.message === 'api.backupsInvalidSchedule') {
+        setInvalidSchedule(schedule);
+      } else {
+        toast.error(tApiErr(t, error, errorKey));
+      }
     } finally {
       setBusyAction(null);
     }
   };
 
-  const saveBackup = () =>
-    runAction('save', 'backups.saveFailed', async () => {
-      if (!schedule.trim()) {
-        toast.error(t('backups.scheduleRequired'));
-        return;
-      }
+  const sourceError = !selectedSourceServer ? t('backups.serversRequired') : undefined;
+  const destinationError = !selectedDestinationServer
+    ? t('backups.serversRequired')
+    : selectedSourceId === selectedDestinationId
+      ? t('api.backup.sameServer')
+      : undefined;
+  const scheduleError = !schedule.trim()
+    ? t('backups.scheduleRequired')
+    : invalidSchedule === schedule
+      ? t('api.backup.schedule')
+      : undefined;
 
-      if (!hasMediaSelection) {
-        toast.error(t('backups.mediaRequired'));
-        return;
-      }
+  const saveBackup = () => {
+    setSubmitted(true);
+    if (scheduleError || !hasMediaSelection || (!currentEditingBackup && (sourceError || destinationError))) return;
 
+    return runAction('save', 'backups.saveFailed', async () => {
       if (currentEditingBackup) {
         await updatePair(currentEditingBackup, { active: currentEditingBackup.active }, 'backups.editOffline');
         toast.success(t('backups.updated'));
       } else {
-        if (!selectedSourceServer || !selectedDestinationServer) {
-          throw new LocalMessageError('backups.serversRequired');
-        }
-
-        if (selectedSourceServer.id === selectedDestinationServer.id) {
-          throw new LocalMessageError('api.backup.sameServer');
-        }
+        if (!selectedSourceServer || !selectedDestinationServer) return;
 
         const basePayload = {
           ...buildPayload(selectedSourceServer, selectedDestinationServer),
@@ -340,6 +360,7 @@ export default function BackupsPage() {
       resetForm();
       await refreshBackups();
     });
+  };
 
   const toggleBackup = (backup: BackupListItem) =>
     runAction(`toggle:${backup.id}`, 'backups.toggleFailed', async () => {
@@ -487,6 +508,7 @@ export default function BackupsPage() {
                     placeholder={label}
                     options={source ? sourceOptions : destinationOptions}
                     value={source ? selectedSourceId : selectedDestinationId}
+                    error={submitted ? (source ? sourceError : destinationError) : undefined}
                     onValueChange={source ? setSelectedSourceId : setSelectedDestinationId}
                     disabled={adminServers.length < 2}
                     containerStyle={{ width: '100%' }}
@@ -500,12 +522,19 @@ export default function BackupsPage() {
             <SecondaryText>{t('backups.media.title')}</SecondaryText>
             <WrappingGrid>
               {mediaOptions.map((option) => (
-                <MediaOption key={option.key} onPress={option.toggle} $selected={option.selected}>
+                <MediaOption
+                  key={option.key}
+                  onPress={option.toggle}
+                  $selected={option.selected}
+                  role="checkbox"
+                  aria-checked={option.selected}
+                >
                   <OptionTitle>{option.title}</OptionTitle>
                   <CaptionText>{option.description}</CaptionText>
                 </MediaOption>
               ))}
             </WrappingGrid>
+            {submitted && !hasMediaSelection && <InputInfo error>{t('backups.mediaRequired')}</InputInfo>}
           </Section>
 
           <Section>
@@ -515,6 +544,8 @@ export default function BackupsPage() {
               label={t('schedule')}
               value={schedule}
               onChangeText={setSchedule}
+              error={submitted ? scheduleError : undefined}
+              onSubmitEditing={saveBackup}
               placeholder={DEFAULT_SCHEDULE}
               autoCapitalize="none"
             />
@@ -526,16 +557,7 @@ export default function BackupsPage() {
                 {t('reset')}
               </Button>
             ) : null}
-            <Button
-              onPress={saveBackup}
-              loading={busyAction === 'save'}
-              disabled={
-                !schedule.trim() ||
-                !hasMediaSelection ||
-                (!currentEditingBackup &&
-                  (!selectedSourceServer || !selectedDestinationServer || selectedSourceId === selectedDestinationId))
-              }
-            >
+            <Button onPress={saveBackup} loading={busyAction === 'save'}>
               <Icon.Check size={18} />
               {currentEditingBackup ? t('backups.save') : t('backups.create')}
             </Button>

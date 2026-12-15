@@ -1,6 +1,6 @@
 import { SecondaryText } from '../layout';
 import { useState } from 'react';
-import { Button, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
+import { Button, InputInfo, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
@@ -23,14 +23,16 @@ export const DeviceMediaSyncAlbumModal = () => {
   const sourceAlbums = library?.albums ?? [];
   const loadingAlbums = library === undefined;
   const [sourceAlbumId, setSourceAlbumId] = useState('');
+  const [submitted, setSubmitted] = useState(false);
   const source = sourceAlbums.find((album) => album.id === sourceAlbumId);
+  const target = destination.albums.find((album) => album.id === destination.requestedAlbumId);
   const destinationBound =
     destination.selectedServer?.id === sync.profile.serverId &&
     destination.selectedServer?.client.account?.id === sync.profile.accountId;
 
   const save = async () => {
-    const target = destination.albums.find((album) => album.id === destination.requestedAlbumId);
-    if (!source || !target) return;
+    setSubmitted(true);
+    if (!destinationBound || !source || !target) return;
     if (
       await sync.addMapping({
         sourceAlbumId: source.id,
@@ -55,6 +57,11 @@ export const DeviceMediaSyncAlbumModal = () => {
       ) : (
         <Select
           label={t('sync.album.source')}
+          error={
+            submitted && !source && !loadingAlbums
+              ? t(sourceAlbums.length ? 'sync.album.choose' : 'sync.album.noSource')
+              : undefined
+          }
           closeLabel={t('close')}
           value={sourceAlbumId}
           onValueChange={setSourceAlbumId}
@@ -65,12 +72,10 @@ export const DeviceMediaSyncAlbumModal = () => {
               ? t('sync.album.count', { album: album.title, count: album.assetCount })
               : album.title,
           }))}
-          disabled={loadingAlbums || sourceAlbums.length === 0}
+          disabled={loadingAlbums}
+          noOptionsLabel={t('sync.album.noSource')}
         />
       )}
-      {!destination.isAlbumsPending && destination.albums.length === 0 ? (
-        <SecondaryText>{t('sync.album.empty')}</SecondaryText>
-      ) : null}
       <GalleryAlbumTreePicker
         albums={destination.albums}
         label={t('sync.album.target')}
@@ -81,11 +86,18 @@ export const DeviceMediaSyncAlbumModal = () => {
         emptyLabel={t('sync.album.empty')}
         maxHeight={280}
       />
+      {!destination.isAlbumsPending &&
+        !target &&
+        (submitted ? (
+          <InputInfo error>{t(destination.albums.length ? 'sync.album.chooseTarget' : 'sync.album.empty')}</InputInfo>
+        ) : !destination.albums.length ? (
+          <SecondaryText>{t('sync.album.empty')}</SecondaryText>
+        ) : null)}
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal}>
           {t('cancel')}
         </Button>
-        <Button disabled={!destinationBound || !source || !destination.requestedAlbumId} onPress={() => void save()}>
+        <Button onPress={() => void save()} disabled={!destinationBound}>
           {t('sync.album.add')}
         </Button>
       </ModalButtons>

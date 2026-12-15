@@ -1,4 +1,4 @@
-import { FormInput } from '@/components/FormInput';
+import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { Button, LoadingState, Text, theme } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
@@ -47,7 +47,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
       .test('positive', t('limits.positive'), (value) => Number(value) > 0)
       .test('safe', t('limits.tooLarge'), (value) => Number(value) <= MAX_MEBIBYTES),
   });
-  const { control, handleSubmit, reset } = useForm<SettingsForm>({
+  const { control, handleSubmit, reset, setFocus } = useForm<SettingsForm>({
     resolver: yupResolver(schema),
     defaultValues: { serverName: '', maxUploadSizeMb: '' },
   });
@@ -74,7 +74,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
     onError: (error) => toast.error(tApiErr(t, error, 'limits.saveFailed')),
   });
 
-  const submit = () => handleSubmit((values) => mutate(values))();
+  const submit = formSubmit(handleSubmit, mutate, isSaving);
   return (
     <Panel>
       <Text.H3>{t('limits.title')}</Text.H3>
@@ -91,7 +91,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
             label={t('form.server')}
             placeholder={t('form.serverHint')}
             disabled={isSaving}
-            onSubmitEditing={submit}
+            {...formInputActions(submit, () => setFocus('maxUploadSizeMb'))}
           />
           <FormInput
             control={control}
@@ -100,7 +100,7 @@ export const ServerSettings = ({ server }: { server: ServerConnectionWithClient 
             info={t('limits.uploadHelp')}
             keyboardType="number-pad"
             disabled={isSaving}
-            onSubmitEditing={submit}
+            {...formInputActions(submit)}
           />
           <Actions>
             <Button onPress={submit} loading={isSaving}>

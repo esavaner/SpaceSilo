@@ -41,6 +41,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   const { query, results, isSearchLoading, searchError, searchUsers } = useUserSearch(group.serverId);
   const existingMembers = group.members ?? [];
   const [selectedMembers, setSelectedMembers] = useState<SelectedUser[]>([]);
+  const [submitted, setSubmitted] = useState(false);
   const accessOptions = [
     { label: t('admin'), value: 'admin' },
     { label: t('edit'), value: 'edit' },
@@ -54,6 +55,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   };
 
   const handleSubmit = () => {
+    setSubmitted(true);
     if (selectedMembers.length === 0) return;
 
     addMembers({
@@ -126,6 +128,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
       <Select
         hideLabel
         label={t('invites.search')}
+        error={submitted && !selectedMembers.length ? t('invites.required') : undefined}
         placeholder={t('invites.searchHint')}
         searchable
         searchPlaceholder={t('invites.searchHint')}
@@ -152,7 +155,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={handleSubmit} loading={isPending} disabled={selectedMembers.length === 0 || isPending}>
+        <Button onPress={handleSubmit} loading={isPending}>
           {t('invites.send')}
         </Button>
       </ModalButtons>

@@ -1,8 +1,9 @@
 import { defaultPasswordRequirements } from '@repo/shared/native';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import * as yup from 'yup';
 
-export function usePasswordRequirements(value: string) {
+export function usePasswordRequirements() {
   const { t } = useTranslation();
   const passwordRequirements = useMemo(
     () =>
@@ -12,9 +13,12 @@ export function usePasswordRequirements(value: string) {
       }),
     [t]
   );
-  const passwordError = passwordRequirements.find((requirement) => !requirement.validate(value))?.errorMessage;
+  const passwordSchema = passwordRequirements.reduce(
+    (schema, rule) => schema.test(rule.id, rule.errorMessage, rule.validate),
+    yup.string().required(t('form.passwordRequired'))
+  );
   return {
-    passwordError,
+    passwordSchema,
     passwordProps: {
       requirements: passwordRequirements,
       requirementsLabel: t('password.rules'),

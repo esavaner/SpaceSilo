@@ -4,6 +4,7 @@ import { ScrollView, type ScrollViewInstance, useWindowDimensions } from 'react-
 import styled from 'styled-components/native';
 import { Button, Icon, theme } from '@repo/shared/native';
 import { NavigationToggleContext } from '@/components/navigation';
+import { KeyboardPage } from './full-screen-page';
 import { usePageRefresh } from '@/components/page-refresh';
 import type { PageRefresh } from '@/lib/page-refresh';
 
@@ -110,11 +111,19 @@ export const BaseLayout = ({
           {renderList(refreshControl)}
         </Content>
       ) : (
-        <Scroller ref={scrollerRef} keyboardShouldPersistTaps="handled" refreshControl={refreshControl} {...props}>
-          <Content $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
-            {children}
-          </Content>
-        </Scroller>
+        <KeyboardPage>
+          <Scroller
+            ref={scrollerRef}
+            automaticallyAdjustKeyboardInsets
+            keyboardShouldPersistTaps="handled"
+            refreshControl={refreshControl}
+            {...props}
+          >
+            <Content $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
+              {children}
+            </Content>
+          </Scroller>
+        </KeyboardPage>
       )}
     </Layout>
   );

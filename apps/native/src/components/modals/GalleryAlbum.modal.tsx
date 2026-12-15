@@ -17,8 +17,8 @@ import {
   getAlbumAndDescendantIds,
   groupAlbumsByParent,
 } from '@/components/gallery/GalleryAlbumTreePicker';
-import { LocalMessageError, tApiErr } from '@/i18n/translate';
-import { Button, Input, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
+import { tApiErr } from '@/i18n/translate';
+import { Button, Input, InputInfo, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
 
 const Actions = styled(ModalButtons)`
   justify-content: flex-end;
@@ -68,10 +68,12 @@ function useGroupAlbums(server: ServerConnectionWithClient | null, groupId?: str
 
 const SubalbumActionField = ({
   value,
+  submitted,
   disabled,
   onChange,
 }: {
   value: AlbumChildDeletionAction | undefined;
+  submitted: boolean;
   disabled?: boolean;
   onChange: (value: AlbumChildDeletionAction) => void;
 }) => {
@@ -81,6 +83,7 @@ const SubalbumActionField = ({
       <Select
         label={t('albums.subalbums')}
         placeholder={t('albums.chooseAction')}
+        error={submitted && !value ? t('albums.chooseAction') : undefined}
         closeLabel={t('close')}
         value={value}
         disabled={disabled}
@@ -177,6 +180,7 @@ export const GalleryCreateAlbumModal = ({
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
+  const [submitted, setSubmitted] = useState(false);
   const { servers } = useServerContext();
   const sources = [...selectedPhotos, ...selectedAlbums];
   if (parentAlbum) sources.push(parentAlbum);
@@ -238,25 +242,11 @@ export const GalleryCreateAlbumModal = ({
   }, [selectedGroup, isLoadingAlbums, selectedParentExists, selectedParentId]);
 
   const { mutate: createAlbum, isPending } = useMutation({
-    mutationFn: async () => {
-      const trimmedName = name.trim();
-
-      if (!trimmedName) {
-        throw new LocalMessageError('albums.nameRequired');
-      }
-
-      if (!selectedServer) {
-        throw new LocalMessageError('connections.selectFirst');
-      }
-      if (!selectedGroup) {
-        throw new LocalMessageError('albums.groupRequired');
-      }
-
-      const server = selectedServer;
+    mutationFn: async ({ server, groupId }: { server: ServerConnectionWithClient; groupId: string }) => {
       const photoIds = selectedPhotos.map((photo) => photo.id);
       const createdAlbum = await server.client.album.create({
-        name: trimmedName,
-        groupId: selectedGroup.id,
+        name: name.trim(),
+        groupId,
         parentId: validSelectedParentId,
         photoIds,
       });
@@ -301,8 +291,11 @@ export const GalleryCreateAlbumModal = ({
     },
   });
 
-  const submitDisabled =
-    !selectedServer || !selectedGroup || !name.trim() || isLoadingAlbums || Boolean(albumsError) || isPending;
+  const submit = () => {
+    setSubmitted(true);
+    if (!selectedServer || !selectedGroup || !name.trim() || isLoadingAlbums || albumsError || isPending) return;
+    createAlbum({ server: selectedServer, groupId: selectedGroup.id });
+  };
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={createAlbumCopy.title} disableClickOutside={isPending}>
@@ -316,9 +309,12 @@ export const GalleryCreateAlbumModal = ({
         ) : (
           <GroupDestinationFields destination={destination} groupPlaceholder={t('groups.select')} />
         )}
-        {!selectedGroup && (
-          <SecondaryText>{t(destination.isGroupsLoading ? 'loading' : 'albums.noGroups')}</SecondaryText>
-        )}
+        {(!selectedGroup || !selectedServer) &&
+          (submitted && !destination.isGroupsLoading ? (
+            <InputInfo error>{t('albums.noGroups')}</InputInfo>
+          ) : (
+            <SecondaryText>{t(destination.isGroupsLoading ? 'loading' : 'albums.noGroups')}</SecondaryText>
+          ))}
       </CompactStack>
 
       <CompactStack>
@@ -327,6 +323,8 @@ export const GalleryCreateAlbumModal = ({
           value={name}
           onChangeText={setName}
           placeholder={parentAlbum ? t('albums.subName') : t('albums.name')}
+          error={submitted && !name.trim() ? t('albums.nameRequired') : undefined}
+          onSubmitEditing={submit}
           autoFocus
         />
       </CompactStack>
@@ -358,7 +356,7 @@ export const GalleryCreateAlbumModal = ({
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={() => createAlbum()} loading={isPending} disabled={submitDisabled}>
+        <Button onPress={submit} loading={isPending}>
           {parentAlbum ? t('albums.createSub') : t('albums.create')}
         </Button>
       </ModalButtons>
@@ -385,13 +383,13 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
   const { closeModal } = useModal();
   const isRename = mode === 'rename';
   const [name, setName] = useState(album.name);
+  const [submitted, setSubmitted] = useState(false);
   const [selectedParentId, setSelectedParentId] = useState<string | null>(album.parentId ?? null);
   const currentParentId = album.parentId ?? null;
   const trimmedName = name.trim();
   const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, album.groupId, !isRename);
   const { mutate: updateAlbum, isPending } = useMutation({
     mutationFn: async () => {
-      if (isRename && !trimmedName) throw new LocalMessageError('albums.nameRequired');
       const updated = await server.client.album.update(
         album.id,
         isRename ? { name: trimmedName } : { parentId: selectedParentId }
@@ -413,9 +411,17 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
   const description = t(isRename ? 'albums.renameHelp' : 'albums.moveHelp', {
     name: album.name,
   });
-  const submitDisabled = isRename
-    ? !trimmedName || trimmedName === album.name
-    : isLoadingAlbums || Boolean(albumsError) || selectedParentId === currentParentId;
+  const nameError = !trimmedName
+    ? t('albums.nameRequired')
+    : trimmedName === album.name
+      ? t('albums.nameUnchanged')
+      : undefined;
+  const parentError = selectedParentId === currentParentId ? t('albums.parentUnchanged') : undefined;
+  const submit = () => {
+    setSubmitted(true);
+    if (isPending || (isRename ? nameError : parentError || isLoadingAlbums || albumsError)) return;
+    updateAlbum();
+  };
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={isPending}>
@@ -429,10 +435,8 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
             value={name}
             onChangeText={setName}
             placeholder={t('albums.name')}
-            error={trimmedName ? undefined : t('albums.nameRequired')}
-            onSubmitEditing={() => {
-              if (!submitDisabled) updateAlbum();
-            }}
+            error={submitted ? nameError : undefined}
+            onSubmitEditing={submit}
             autoFocus
           />
         </CompactStack>
@@ -458,6 +462,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
               accessibilityContext={`${album.groupName} · ${server.label}`}
             />
           )}
+          {submitted && parentError && !albumsError && <InputInfo error>{parentError}</InputInfo>}
         </CompactStack>
       )}
 
@@ -465,7 +470,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={() => updateAlbum()} loading={isPending} disabled={submitDisabled}>
+        <Button onPress={submit} loading={isPending}>
           {title}
         </Button>
       </ModalButtons>
@@ -635,6 +640,7 @@ export const GalleryTrashSelectionModal = ({
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
   const [childAction, setChildAction] = useState<AlbumChildDeletionAction | undefined>();
+  const [submitted, setSubmitted] = useState(false);
   const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, groupId);
 
   const { mutate: trashSelection, isPending } = useMutation({
@@ -671,7 +677,6 @@ export const GalleryTrashSelectionModal = ({
   });
 
   const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
-  const submitDisabled = !childAction || isPending || isLoadingAlbums || Boolean(albumsError);
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('albums.trashSelection')} disableClickOutside={isPending}>
@@ -686,7 +691,7 @@ export const GalleryTrashSelectionModal = ({
       {albumsError ? (
         <SecondaryText>{tApiErr(t, albumsError, 'albums.loadFailed')}</SecondaryText>
       ) : (
-        <SubalbumActionField value={childAction} disabled={isPending} onChange={setChildAction} />
+        <SubalbumActionField value={childAction} submitted={submitted} disabled={isPending} onChange={setChildAction} />
       )}
       <Actions>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
@@ -695,10 +700,11 @@ export const GalleryTrashSelectionModal = ({
         <Button
           variant="destructive"
           onPress={() => {
-            if (childAction) trashSelection(childAction);
+            setSubmitted(true);
+            if (childAction && !isLoadingAlbums && !albumsError) trashSelection(childAction);
           }}
           loading={isPending}
-          disabled={submitDisabled}
+          disabled={isLoadingAlbums || Boolean(albumsError)}
         >
           {t('trash')}
         </Button>
@@ -721,6 +727,7 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
   const [childAction, setChildAction] = useState<AlbumChildDeletionAction | undefined>();
+  const [submitted, setSubmitted] = useState(false);
   const { mutate: remove, isPending } = useMutation({
     mutationFn: (selectedAction: AlbumChildDeletionAction) =>
       server.client.album.remove(album.id, {
@@ -741,7 +748,7 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
     <Modal closeLabel={t('close')} accessibilityLabel={t('albums.delete')} disableClickOutside={isPending}>
       <ModalTitle>{t('albums.delete')}</ModalTitle>
       <SecondaryText>{t('albums.deleteHelp', { name: album.name })}</SecondaryText>
-      <SubalbumActionField value={childAction} disabled={isPending} onChange={setChildAction} />
+      <SubalbumActionField value={childAction} submitted={submitted} disabled={isPending} onChange={setChildAction} />
       <Actions>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
@@ -749,10 +756,10 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
         <Button
           variant="destructive"
           onPress={() => {
+            setSubmitted(true);
             if (childAction) remove(childAction);
           }}
           loading={isPending}
-          disabled={!childAction}
         >
           {t('albums.trash')}
         </Button>

@@ -1,7 +1,7 @@
 import { ItemActionsDropdown } from './dropdowns/ItemActions.dropdown';
 import { CompactStack, Row, Section, WrappingRow } from './layout';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
-import { FormInput } from '@/components/FormInput';
+import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { tApiErr } from '@/i18n/translate';
 import { useValidators } from '@/hooks/useValidators';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -45,23 +45,22 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
   const validators = useValidators();
   const { closeModal } = useModal();
   const canAssignRole = server.client.account?.role === 'owner';
+  const { passwordSchema, passwordProps } = usePasswordRequirements();
   const schema = yup.object({
     email: validators.email,
     name: yup.string().trim().defined(),
-    password: validators.password,
+    password: passwordSchema,
     role: yup.mixed<ManagedRole>().oneOf(['admin', 'user']).required(),
   }) satisfies yup.ObjectSchema<CreateUserForm>;
   const {
     control,
     handleSubmit,
-    watch,
+    setFocus,
     formState: { errors },
   } = useForm<CreateUserForm>({
     resolver: yupResolver(schema),
     defaultValues: { email: '', name: '', password: '', role: 'user' },
   });
-  const password = watch('password');
-  const { passwordError, passwordProps } = usePasswordRequirements(password);
   const roleOptions = [
     { label: t('user'), value: 'user' },
     { label: t('admin'), value: 'admin' },
@@ -81,6 +80,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
     },
     onError: (error) => toast.error(tApiErr(t, error, 'users.createFailed')),
   });
+  const submit = formSubmit(handleSubmit, create, isPending);
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('users.add')} disableClickOutside={isPending}>
@@ -93,18 +93,26 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
         autoCapitalize="none"
         autoCorrect={false}
         keyboardType="email-address"
+        {...formInputActions(submit, () => setFocus('name'))}
       />
-      <FormInput control={control} name="name" label={t('users.name')} />
+      <FormInput
+        control={control}
+        name="name"
+        label={t('users.name')}
+        {...formInputActions(submit, () => setFocus('password'))}
+      />
       <Controller
         control={control}
         name="password"
         render={({ field }) => (
           <SetPasswordInput
+            ref={field.ref}
             label={t('users.password')}
             value={field.value}
             onChangeText={field.onChange}
             onBlur={field.onBlur}
-            error={field.value ? passwordError : errors.password?.message}
+            error={errors.password?.message}
+            {...formInputActions(submit)}
             {...passwordProps}
           />
         )}
@@ -128,11 +136,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button
-          onPress={() => handleSubmit((values) => create(values))()}
-          loading={isPending}
-          disabled={isPending || !!passwordError}
-        >
+        <Button onPress={submit} loading={isPending}>
           {t('create')}
         </Button>
       </ModalButtons>

@@ -1,4 +1,10 @@
 import { CompactStack, Panel } from './layout';
+import { formInputActions, formSubmit } from './FormInput';
+import type { ChangePasswordRequest } from '@repo/shared/common';
+import { ApiError } from '@/api/_client';
+import { yupResolver } from '@hookform/resolvers/yup';
+import { useController, useForm } from 'react-hook-form';
+import * as yup from 'yup';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -48,8 +54,18 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
   const defaultColor = colors.primary.default;
   const [name, setName] = useState('');
   const [color, setColor] = useState(defaultColor);
-  const [currentPassword, setCurrentPassword] = useState('');
-  const [newPassword, setNewPassword] = useState('');
+  const { passwordSchema, passwordProps } = usePasswordRequirements();
+  const { control, handleSubmit, reset, setFocus, setError } = useForm({
+    defaultValues: { currentPassword: '', newPassword: '' },
+    resolver: yupResolver(
+      yup.object({
+        currentPassword: yup.string().required(t('form.passwordRequired')),
+        newPassword: passwordSchema,
+      })
+    ),
+  });
+  const currentPassword = useController({ control, name: 'currentPassword' });
+  const newPassword = useController({ control, name: 'newPassword' });
 
   const {
     data: profile,
@@ -78,16 +94,27 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
   });
 
   const { mutate: changePassword, isPending: isChangingPassword } = useMutation({
-    mutationFn: () => server.client.users.changePassword({ currentPassword, newPassword }),
+    mutationFn: (values: ChangePasswordRequest) => server.client.users.changePassword(values),
     onSuccess: () => {
-      setCurrentPassword('');
-      setNewPassword('');
+      reset();
       toast.success(t('password.changed'));
     },
-    onError: (mutationError) => toast.error(tApiErr(t, mutationError, 'password.changeFailed')),
+    onError: (mutationError) => {
+      if (
+        mutationError instanceof ApiError &&
+        mutationError.responseBody?.message === 'api.usersCurrentPasswordInvalid'
+      ) {
+        setError('currentPassword', { message: t('api.user.password') }, { shouldFocus: true });
+        return;
+      }
+      toast.error(tApiErr(t, mutationError, 'password.changeFailed'));
+    },
   });
 
-  const { passwordError, passwordProps } = usePasswordRequirements(newPassword);
+  const submitPassword = formSubmit(handleSubmit, changePassword, isChangingPassword);
+  const submitProfile = () => {
+    if (!isSaving) save();
+  };
   const trimmedName = name.trim();
 
   return (
@@ -107,22 +134,14 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
               placeholder={t('profile.name')}
               value={name}
               onChangeText={setName}
-              onSubmitEditing={() => {
-                if (trimmedName !== (profile.name ?? '') || color !== (profile.color ?? defaultColor)) save();
-              }}
+              {...formInputActions(submitProfile)}
             />
             <ProfilePreview>
               <Avatar alt={trimmedName || profile.email} size="lg" color={color} />
               <ColorPicker label={t('profile.color')} closeLabel={t('close')} value={color} onValueChange={setColor} />
             </ProfilePreview>
             <Actions>
-              <Button
-                onPress={() => save()}
-                loading={isSaving}
-                disabled={
-                  isSaving || (trimmedName === (profile.name ?? '') && color === (profile.color ?? defaultColor))
-                }
-              >
+              <Button onPress={submitProfile} loading={isSaving}>
                 {t('save')}
               </Button>
             </Actions>
@@ -133,25 +152,28 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
             <Text.S color={theme.colors.text.secondary}>{t('password.help')}</Text.S>
             <PasswordInput
               label={t('password.current')}
-              value={currentPassword}
-              onChangeText={setCurrentPassword}
+              ref={currentPassword.field.ref}
+              value={currentPassword.field.value}
+              onChangeText={currentPassword.field.onChange}
+              onBlur={currentPassword.field.onBlur}
+              error={currentPassword.fieldState.error?.message}
+              {...formInputActions(submitPassword, () => setFocus('newPassword'))}
               autoComplete="current-password"
               showPasswordLabel={t('password.show')}
               hidePasswordLabel={t('password.hide')}
             />
             <SetPasswordInput
               label={t('password.new')}
-              value={newPassword}
-              onChangeText={setNewPassword}
+              ref={newPassword.field.ref}
+              value={newPassword.field.value}
+              onChangeText={newPassword.field.onChange}
+              onBlur={newPassword.field.onBlur}
               {...passwordProps}
-              error={newPassword ? passwordError : undefined}
+              error={newPassword.fieldState.error?.message}
+              {...formInputActions(submitPassword)}
             />
             <Actions>
-              <Button
-                onPress={() => changePassword()}
-                loading={isChangingPassword}
-                disabled={isChangingPassword || !currentPassword || !newPassword || !!passwordError}
-              >
+              <Button onPress={submitPassword} loading={isChangingPassword}>
                 {t('password.change')}
               </Button>
             </Actions>

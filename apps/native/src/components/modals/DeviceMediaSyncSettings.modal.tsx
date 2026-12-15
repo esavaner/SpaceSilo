@@ -1,6 +1,6 @@
 import { SecondaryText, Section } from '../layout';
 import { useState } from 'react';
-import { Button, Modal, ModalButtons, ModalTitle, Select, Switch, useModal } from '@repo/shared/native';
+import { Button, InputInfo, Modal, ModalButtons, ModalTitle, Select, Switch, useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useTranslation } from 'react-i18next';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
@@ -23,16 +23,13 @@ export const DeviceMediaSyncSettingsModal = () => {
   const [draftChargingOnly, setDraftChargingOnly] = useState(chargingOnly);
   const [draftCollisionPolicy, setDraftCollisionPolicy] = useState(collisionPolicy);
   const [saving, setSaving] = useState(false);
-  const canSave =
-    Boolean(destination.selectedServer?.client.account?.id && destination.targetGroup) && !destination.isGroupsLoading;
+  const [submitted, setSubmitted] = useState(false);
 
   const save = async () => {
+    setSubmitted(true);
     const server = destination.selectedServer;
     const group = destination.targetGroup;
-    if (!server?.client.account?.id || !group?.id) {
-      toast.error(t('sync.settings.saveFailed'));
-      return;
-    }
+    if (!server?.client.account?.id || !group?.id || destination.isGroupsLoading) return;
     setSaving(true);
     try {
       const saved = await sync.saveSettings({
@@ -65,9 +62,13 @@ export const DeviceMediaSyncSettingsModal = () => {
       <Section>
         <UploadDestinationFields
           destination={destination}
+          submitted={submitted}
           groupRequired={t('sync.settings.noGroup')}
           showGroupSelect={false}
         />
+        {submitted && destination.targetGroup && !destination.selectedServer?.client.account?.id && (
+          <InputInfo error>{t('sync.signIn')}</InputInfo>
+        )}
         <Select
           label={t('sync.settings.interval')}
           closeLabel={t('close')}
@@ -97,7 +98,7 @@ export const DeviceMediaSyncSettingsModal = () => {
         <Button variant="secondary" onPress={closeModal}>
           {t('cancel')}
         </Button>
-        <Button onPress={() => void save()} disabled={!canSave || saving} loading={saving}>
+        <Button onPress={() => void save()} loading={saving}>
           {t('save')}
         </Button>
       </ModalButtons>

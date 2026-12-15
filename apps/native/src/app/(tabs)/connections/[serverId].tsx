@@ -5,6 +5,7 @@ import type { GalleryScanMode, GalleryScanResponse, GalleryStatsResponse } from 
 import { Badge, Button, LoadingState, Select, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
+import { formSubmit } from '@/components/FormInput';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
@@ -79,7 +80,7 @@ export default function ConnectionDetailsPage() {
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const canManageServerSettings = canQuery && server?.client.account?.role === 'owner';
 
-  const { control, handleSubmit, reset } = useForm<LoginForm>({
+  const { control, handleSubmit, reset, setFocus } = useForm<LoginForm>({
     resolver: yupResolver(yup.object({ email: validators.email, password: validators.password })),
     defaultValues: { email: server?.client.account?.email ?? '', password: '' },
   });
@@ -224,11 +225,12 @@ export default function ConnectionDetailsPage() {
     );
   }
 
+  const submitLogin = formSubmit(handleSubmit, login, isLoggingIn);
   const loginForm = (
     <>
-      <EmailPasswordFields control={control} />
+      <EmailPasswordFields control={control} submit={submitLogin} focusPassword={() => setFocus('password')} />
       <ActionButtons>
-        <Button onPress={() => handleSubmit((values) => login(values))()} loading={isLoggingIn}>
+        <Button onPress={submitLogin} loading={isLoggingIn}>
           {t('connections.login')}
         </Button>
       </ActionButtons>

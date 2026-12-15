@@ -1,5 +1,5 @@
 import { ActionRow, TitleDetails, WrappingGrid, WrappingRow } from '@/components/layout';
-import { FormInput } from '@/components/FormInput';
+import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { BaseLayout } from '@/components/base-layout';
 import { ServerLogo } from '@/components/general/server-logo';
 import { ServerName, SetDefaultServerButton } from '@/components/server-default';
@@ -98,7 +98,7 @@ export default function ConnectionsPage() {
   const [focused, setFocused] = useState(false);
   const isTv = Platform.isTV;
 
-  const { control, handleSubmit, reset } = useForm<CoreNasForm>({
+  const { control, handleSubmit, reset, setFocus } = useForm<CoreNasForm>({
     resolver: yupResolver(
       yup.object({
         serverUrl: validators.serverUrl,
@@ -139,6 +139,8 @@ export default function ConnectionsPage() {
     }
   };
 
+  const submit = formSubmit(handleSubmit, onConnectCoreNas, isSavingCoreNas);
+
   const onRemoveCoreServer = async (serverId: string) => {
     setBusyServerId(serverId);
     try {
@@ -177,13 +179,14 @@ export default function ConnectionsPage() {
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
+              {...formInputActions(submit, () => setFocus('email'))}
             />
-            <EmailPasswordFields control={control} />
+            <EmailPasswordFields control={control} submit={submit} focusPassword={() => setFocus('password')} />
             <FormActions>
               <Button variant="secondary" onPress={() => setAdding(false)}>
                 {t('cancel')}
               </Button>
-              <Button onPress={() => handleSubmit(onConnectCoreNas)()} loading={isSavingCoreNas}>
+              <Button onPress={submit} loading={isSavingCoreNas}>
                 {t('connections.addNas')}
               </Button>
             </FormActions>

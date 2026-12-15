@@ -1,4 +1,4 @@
-import { FormInput } from '@/components/FormInput';
+import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import * as yup from 'yup';
@@ -12,15 +12,17 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
   const { closeModal } = useModal();
   const { createGroup, updateGroup, isPending } = useGroupActions();
   const title = t(group ? 'groups.edit' : 'groups.create');
-  const name = yup.string().required(t('groups.nameRequired'));
   const schema = yup.object().shape({
-    name: group ? name.trim() : name,
-    id: group ? yup.string().defined() : yup.string().required(t('groups.idRequired')),
+    name: yup.string().trim().required(t('groups.nameRequired')),
+    id: group
+      ? yup.string().defined()
+      : yup.string().required(t('groups.idRequired')).matches(/\S/, t('groups.idRequired')),
     color: yup.string(),
   });
 
   const {
     handleSubmit,
+    setFocus,
     control,
     formState: { errors },
   } = useForm({
@@ -30,24 +32,33 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
       : { id: '', name: '', color: '' },
   });
 
-  const submit = handleSubmit((values) => {
-    if (group) {
-      updateGroup({
-        id: group.id,
-        serverId: group.serverId,
-        name: values.name,
-        color: values.color?.trim() ? values.color : undefined,
-      });
-    } else {
-      createGroup({ ...values, members: [] });
-    }
-  });
+  const submit = formSubmit(
+    handleSubmit,
+    (values) => {
+      if (group) {
+        updateGroup({
+          id: group.id,
+          serverId: group.serverId,
+          name: values.name,
+          color: values.color?.trim() ? values.color : undefined,
+        });
+      } else {
+        createGroup({ ...values, members: [] });
+      }
+    },
+    isPending
+  );
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={title}>
       <ModalTitle>{title}</ModalTitle>
-      <FormInput control={control} name="name" label={t('name')} />
-      {!group && <FormInput control={control} name="id" label={t('groupId')} />}
+      <FormInput
+        control={control}
+        name="name"
+        label={t('name')}
+        {...formInputActions(submit, group ? undefined : () => setFocus('id'))}
+      />
+      {!group && <FormInput control={control} name="id" label={t('groupId')} {...formInputActions(submit)} />}
       <Controller
         control={control}
         name="color"
@@ -65,7 +76,7 @@ export const GroupFormModal = ({ group }: { group?: Pick<GroupListItem, 'id' | '
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={() => submit()} loading={isPending}>
+        <Button onPress={submit} loading={isPending}>
           {t(group ? 'save' : 'create')}
         </Button>
       </ModalButtons>
