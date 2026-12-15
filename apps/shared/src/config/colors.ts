@@ -227,7 +227,7 @@ export const darkColors: ThemeColors = {
     default: baseColors.blue[600],
     hover: baseColors.blue[700],
     active: baseColors.blue[800],
-    inverted: baseColors.blue[200],
+    inverted: baseColors.blue[400],
   },
   secondary: {
     default: baseColors.grey[900],

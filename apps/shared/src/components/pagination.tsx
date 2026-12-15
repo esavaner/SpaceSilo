@@ -1,8 +1,8 @@
 import { useRef, useState } from 'react';
 import type { ViewProps } from 'react-native';
 import styled from 'styled-components/native';
-import { theme, useThemeColors } from '../config/theme';
-import { Button as ButtonBase } from './button';
+import { theme } from '../config/theme';
+import { Button } from './button';
 import { Input } from './input';
 import { Icon } from '../assets/icons';
 import { Text } from './text';
@@ -12,18 +12,10 @@ const Container = styled.View`
   align-items: center;
   gap: ${theme.spacing[200]};
 `;
-const Button = styled(ButtonBase)`
-  padding: ${theme.spacing[100]} ${theme.spacing[200]};
-  min-width: 38px;
-  min-height: 40px;
-`;
-const ArrowButton = styled(Button)`
-  background-color: transparent;
-`;
 const StaticPage = styled.View`
   padding: ${theme.spacing[100]} ${theme.spacing[200]};
-  min-width: 38px;
-  min-height: 40px;
+  width: 40px;
+  height: 40px;
   align-items: center;
   justify-content: center;
 `;
@@ -89,7 +81,6 @@ export const Pagination = ({
   jumper,
   ...rest
 }: Props) => {
-  const colors = useThemeColors();
   if (totalCount <= perPage) {
     return null;
   }
@@ -97,9 +88,6 @@ export const Pagination = ({
   const totalPages = Math.ceil(totalCount / perPage);
   const prevDisabled = currentPage <= 0;
   const nextDisabled = currentPage >= totalPages - 1;
-  const prevIconColor = prevDisabled ? colors.text.disabled : colors.primary.inverted;
-  const nextIconColor = nextDisabled ? colors.text.disabled : colors.primary.inverted;
-
   const current = (
     <CurrentPage accessible aria-current="page" aria-live="polite">
       <Text.Button color={theme.colors.text.light}>{currentPage + 1}</Text.Button>
@@ -109,15 +97,15 @@ export const Pagination = ({
   if (variant === 'simple') {
     return (
       <Container {...rest}>
-        <ArrowButton
+        <Button
           isIcon
           variant="tertiary"
           disabled={prevDisabled}
           accessibilityLabel="Previous page"
           onPress={() => paginate(currentPage - 1)}
         >
-          <Icon.ArrowLeft color={prevIconColor} aria-hidden />
-        </ArrowButton>
+          <Icon.ArrowLeft aria-hidden />
+        </Button>
         {jumper ? (
           <PageJumpInput key={currentPage} totalPages={totalPages} defaultPage={currentPage + 1} onJump={paginate} />
         ) : (
@@ -127,15 +115,15 @@ export const Pagination = ({
         <StaticPage>
           <Text.Button color={theme.colors.primary.inverted}>{totalPages}</Text.Button>
         </StaticPage>
-        <ArrowButton
+        <Button
           isIcon
           variant="tertiary"
           disabled={nextDisabled}
           accessibilityLabel="Next page"
           onPress={() => paginate(currentPage + 1)}
         >
-          <Icon.ArrowRight color={nextIconColor} aria-hidden />
-        </ArrowButton>
+          <Icon.ArrowRight aria-hidden />
+        </Button>
       </Container>
     );
   }
@@ -145,18 +133,18 @@ export const Pagination = ({
 
   return (
     <Container {...rest}>
-      <ArrowButton variant="tertiary" disabled={prevDisabled} onPress={() => paginate(currentPage - 1)}>
-        <Icon.ArrowLeft color={prevIconColor} aria-hidden /> Previous
-      </ArrowButton>
+      <Button variant="tertiary" disabled={prevDisabled} onPress={() => paginate(currentPage - 1)}>
+        <Icon.ArrowLeft aria-hidden /> Previous
+      </Button>
       {leftDistance >= 4 && (
         <>
-          <Button onPress={() => paginate(0)} variant="tertiary">
+          <Button isIcon onPress={() => paginate(0)} variant="tertiary">
             1
           </Button>
           <StaticPage accessible={false} aria-hidden>
             <Text.Button color={theme.colors.primary.inverted}>...</Text.Button>
           </StaticPage>
-          <Button onPress={() => paginate(currentPage - 1)} variant="tertiary">
+          <Button isIcon onPress={() => paginate(currentPage - 1)} variant="tertiary">
             {currentPage}
           </Button>
         </>
@@ -164,7 +152,7 @@ export const Pagination = ({
       {leftDistance > 0 &&
         leftDistance < 4 &&
         Array.from({ length: leftDistance }, (_, page) => (
-          <Button key={page} onPress={() => paginate(page)} variant="tertiary">
+          <Button isIcon key={page} onPress={() => paginate(page)} variant="tertiary">
             {page + 1}
           </Button>
         ))}
@@ -174,27 +162,27 @@ export const Pagination = ({
         Array.from({ length: rightDistance }, (_, index) => {
           const page = currentPage + 1 + index;
           return (
-            <Button key={page} onPress={() => paginate(page)} variant="tertiary">
+            <Button isIcon key={page} onPress={() => paginate(page)} variant="tertiary">
               {page + 1}
             </Button>
           );
         })}
       {rightDistance >= 4 && (
         <>
-          <Button onPress={() => paginate(currentPage + 1)} variant="tertiary">
+          <Button isIcon onPress={() => paginate(currentPage + 1)} variant="tertiary">
             {currentPage + 2}
           </Button>
           <StaticPage accessible={false} aria-hidden>
             <Text.Button color={theme.colors.primary.inverted}>...</Text.Button>
           </StaticPage>
-          <Button onPress={() => paginate(totalPages - 1)} variant="tertiary">
+          <Button isIcon onPress={() => paginate(totalPages - 1)} variant="tertiary">
             {totalPages}
           </Button>
         </>
       )}
-      <ArrowButton variant="tertiary" disabled={nextDisabled} onPress={() => paginate(currentPage + 1)}>
-        Next <Icon.ArrowRight color={nextIconColor} aria-hidden />
-      </ArrowButton>
+      <Button variant="tertiary" disabled={nextDisabled} onPress={() => paginate(currentPage + 1)}>
+        Next <Icon.ArrowRight aria-hidden />
+      </Button>
       {jumper && (
         <>
           <Text.M>Go to</Text.M>

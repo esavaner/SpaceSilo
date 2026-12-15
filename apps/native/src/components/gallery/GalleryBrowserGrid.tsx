@@ -107,7 +107,7 @@ const SelectionButton = styled.Pressable<{ $selected: boolean; $visible: boolean
   border-width: 2px;
   opacity: ${({ $visible }) => ($visible ? 1 : 0)};
   background-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : 'rgba(0, 0, 0, 0.40)')};
-  border-color: ${theme.colors.primary.default};
+  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.text.light)};
   ${
     Platform.OS === 'web' &&
     css`

@@ -19,7 +19,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
 import { ModalContext } from '../context/modal-provider';
-import { theme, useThemeColors } from '../config/theme';
+import { theme } from '../config/theme';
 import { Button } from './button';
 import { Text } from './text';
 import { useWebScrollLock } from './component-utils';
@@ -95,7 +95,6 @@ export const Modal = ({
   ...props
 }: ModalProps) => {
   const context = useContext(ModalContext);
-  const colors = useThemeColors();
   useWebScrollLock();
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -186,7 +185,7 @@ export const Modal = ({
           zIndex: theme.zIndex.raised,
         }}
       >
-        <Icon.X color={isClosing ? colors.text.disabled : colors.primary.inverted} aria-hidden />
+        <Icon.X aria-hidden />
       </Button>
     </>
   );

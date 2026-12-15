@@ -1,6 +1,5 @@
 import { ActivityIndicator, Modal, Platform, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { Icon } from '../assets/icons';
 import { NoiseImage, ShapesAnimationImage } from '../assets/images';
 import { theme, useThemeColors } from '../config/theme';
 import { useWebScrollLock } from './component-utils';
@@ -43,7 +42,12 @@ const FullPageWrapper = styled.View`
       position: fixed;
       min-height: 100svh;
       background-blend-mode: normal, overlay, normal;
-      background: radial-gradient(85.49% 39.87% at 50% 50%, #5eb0a1 0%, #448b7e 100%) #fbf8f3;
+      background: radial-gradient(
+          85.49% 39.87% at 50% 50%,
+          ${theme.colors.surface.gradient.start} 0%,
+          ${theme.colors.surface.gradient.end} 100%
+        )
+        #fbf8f3;
 
       &::before {
         content: '';
@@ -77,7 +81,6 @@ const LogoContainer = styled.View`
   justify-content: center;
   padding: ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
-  border: 1px solid ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.weak};
 `;
 
@@ -100,6 +103,8 @@ export const Loader = ({ block, fullPage, size, color: colorProp, onRequestClose
     ...rest,
   };
 
+  const indicator = <ActivityIndicator aria-hidden size={size ?? (fullPage ? 40 : block ? 28 : 18)} color={color} />;
+
   if (fullPage) {
     return (
       // Loading remains blocking unless the caller explicitly allows dismissal.
@@ -111,15 +116,11 @@ export const Loader = ({ block, fullPage, size, color: colorProp, onRequestClose
         onRequestClose={onRequestClose ?? (() => {})}
       >
         <FullPageWrapper {...props}>
-          <LogoContainer>
-            <Icon.Orbit aria-hidden size={24} color={colors.primary.inverted} />
-          </LogoContainer>
+          <LogoContainer>{indicator}</LogoContainer>
         </FullPageWrapper>
       </Modal>
     );
   }
-
-  const indicator = <ActivityIndicator aria-hidden size={size ?? (block ? 28 : 18)} color={color} />;
 
   return block ? (
     <BlockWrapper {...props}>{indicator}</BlockWrapper>
