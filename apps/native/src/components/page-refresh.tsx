@@ -59,7 +59,7 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
         onPress={onRefresh}
       >
         <Animated.View style={{ transform: [{ rotate }] }}>
-          <Icon.RefreshCw size={18} color={refreshing ? colors.text.disabled : colors.primary.default} aria-hidden />
+          <Icon.RefreshCw size={18} aria-hidden />
         </Animated.View>
       </Button>
     ),

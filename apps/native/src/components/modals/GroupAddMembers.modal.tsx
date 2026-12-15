@@ -13,7 +13,6 @@ import {
   Text,
   theme,
   useModal,
-  useThemeColors,
 } from '@repo/shared/native';
 import { type AddGroupMemberRequest, type UserSearchResponse } from '@repo/shared/common';
 import { useGroupActions } from '@/hooks/useGroupActions';
@@ -38,7 +37,6 @@ const AccessField = styled.View`
 export const GroupAddMembersModal = ({ group }: Props) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
-  const colors = useThemeColors();
   const { addMembers, isPending } = useGroupActions();
   const { query, results, isSearchLoading, searchError, searchUsers } = useUserSearch(group.serverId);
   const existingMembers = group.members ?? [];
@@ -119,7 +117,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
                 accessibilityLabel={t('groups.removeMember', { name: member.name ?? member.email })}
                 onPress={() => setSelectedMembers((current) => current.filter((item) => item.id !== member.id))}
               >
-                <Icon.X size={18} color={isPending ? colors.text.disabled : colors.primary.default} aria-hidden />
+                <Icon.X size={18} aria-hidden />
               </Button>
             </Row>
           }

@@ -224,7 +224,7 @@ export default function SingleGroupPage() {
       refreshing={isFetching}
       header={
         <Button variant="tertiary" onPress={() => router.replace('/groups')}>
-          <Icon.ArrowLeft size={18} color={colors.primary.default} aria-hidden />
+          <Icon.ArrowLeft size={18} aria-hidden />
           {t('groups.back')}
         </Button>
       }

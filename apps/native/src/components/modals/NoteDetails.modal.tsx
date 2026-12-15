@@ -127,7 +127,7 @@ export const NoteDetailsModal = ({
               variant="tertiary"
               onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}
             >
-              <Icon.Pencil size={18} color={colors.primary.default} />
+              <Icon.Pencil size={18} />
               {t('edit')}
             </Button>
           ) : null}

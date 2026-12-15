@@ -233,7 +233,7 @@ export default function NotesPage() {
                       accessibilityLabel={t('details')}
                       onPress={() => openDetailsModal(note)}
                     >
-                      <Icon.FileText size={18} color={colors.primary.default} />
+                      <Icon.FileText size={18} />
                     </Button>
                     {canEdit ? (
                       <Button
@@ -242,7 +242,7 @@ export default function NotesPage() {
                         accessibilityLabel={t('notes.edit')}
                         onPress={() => openEditModal(note)}
                       >
-                        <Icon.Pencil size={18} color={colors.primary.default} />
+                        <Icon.Pencil size={18} />
                       </Button>
                     ) : null}
                     {canDelete ? (
@@ -252,7 +252,7 @@ export default function NotesPage() {
                         accessibilityLabel={t('remove')}
                         onPress={() => openDeleteModal(note)}
                       >
-                        <Icon.Trash size={18} color={colors.primary.default} />
+                        <Icon.Trash size={18} color={colors.error.default} />
                       </Button>
                     ) : null}
                   </CompactStack>

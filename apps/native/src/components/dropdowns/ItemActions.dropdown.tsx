@@ -1,7 +1,7 @@
 import { useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
-import { Button, DropdownMenu, DropdownOption, Icon, Text, useThemeColors } from '@repo/shared/native';
+import { Button, DropdownMenu, DropdownOption, Icon, Text } from '@repo/shared/native';
 
 export const ItemActionsDropdown = ({
   items,
@@ -13,7 +13,6 @@ export const ItemActionsDropdown = ({
   style?: React.ComponentProps<typeof DropdownMenu>['style'];
 }) => {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const pendingAction = useRef<(() => void) | null>(null);
   const label = t('actions');
 
@@ -43,7 +42,7 @@ export const ItemActionsDropdown = ({
             toggle();
           }}
         >
-          <Icon.EllipsisVertical size={18} color={colors.primary.default} aria-hidden />
+          <Icon.EllipsisVertical size={18} aria-hidden />
         </Button>
       )}
     >

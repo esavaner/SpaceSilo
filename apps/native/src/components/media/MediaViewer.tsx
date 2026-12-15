@@ -455,7 +455,6 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
 
 function ImageRenderer({ media }: { media: ResolvedMedia }) {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const authorization = Platform.OS === 'web' ? undefined : media.getHeaders().Authorization;
@@ -497,7 +496,7 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
       />
       {loading ? (
         <ImageLoader pointerEvents="none">
-          <ActivityIndicator size="large" color={colors.text.inverted} />
+          <ActivityIndicator size="large" />
         </ImageLoader>
       ) : null}
     </ImageTarget>
@@ -1099,10 +1098,10 @@ const MediaViewerShell = forwardRef<
           }
         >
           <NavigationLabel pointerEvents="none">
-            <Text.S color={theme.colors.text.inverted} numberOfLines={1} style={{ flex: 1 }}>
+            <Text.S numberOfLines={1} style={{ flex: 1 }}>
               {title}
             </Text.S>
-            <Text.Caption color={theme.colors.text.inverted}>
+            <Text.Caption>
               {index + 1} / {items.length}
             </Text.Caption>
           </NavigationLabel>

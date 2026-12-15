@@ -25,10 +25,8 @@ const MenuItem = styled.Pressable<{ $active?: boolean; $focused?: boolean; $tv?:
   margin: 0 ${theme.spacing[200]} ${theme.spacing[200]};
   padding: ${({ $tv }) => ($tv ? theme.spacing[400] : theme.spacing[200])};
   border-width: ${theme.borderWeight[50]};
-  border-color: ${({ $focused }) => ($focused ? theme.colors.primary.default : 'transparent')};
+  border-color: ${({ $active, $focused }) => ($focused ? theme.colors.primary.hover : $active ? theme.colors.primary.default : 'transparent')};
   border-radius: ${theme.radius[150]};
-  background-color: ${({ $active, $focused }) => ($focused || $active ? theme.colors.surface.medium : 'transparent')};
-
   &:hover {
     background-color: ${theme.colors.tertiary.hover};
   }
@@ -36,10 +34,6 @@ const MenuItem = styled.Pressable<{ $active?: boolean; $focused?: boolean; $tv?:
     outline: 2px solid ${theme.colors.neutral.active};
     ${outlineOffset('2px')}
   }
-`;
-
-const MenuLabel = styled(Text)`
-  margin-bottom: ${theme.spacing[50]};
 `;
 
 const ConnectionsMenuItem = styled(MenuItem)`
@@ -125,8 +119,8 @@ const NavigationRoute = ({
       focusable
       hasTVPreferredFocus={tv && active}
     >
-      <RouteIcon color={active || focused ? colors.primary.default : colors.text.secondary} size={tv ? 22 : 18} />
-      <MenuLabel>{t(routeLabels[route])}</MenuLabel>
+      <RouteIcon color={colors.text.secondary} size={tv ? 22 : 18} />
+      <Text>{t(routeLabels[route])}</Text>
       {route === routes.sync ? <SyncBadge /> : null}
     </Item>
   );
@@ -153,7 +147,7 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
           focusable
         >
           <Icon.X color={colors.text.secondary} size={18} aria-hidden />
-          <MenuLabel>{t('close')}</MenuLabel>
+          <Text>{t('close')}</Text>
         </MenuItem>
       )}
       <ScrollView>
@@ -178,9 +172,9 @@ export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?:
                 >
                   <ServerLogo />
                   <ServerLabel>
-                    <MenuLabel style={{ flexShrink: 1 }} numberOfLines={1}>
+                    <Text style={{ flexShrink: 1 }} numberOfLines={1}>
                       {server.label}
-                    </MenuLabel>
+                    </Text>
                     {isDefault ? <Icon.Star size={15} color={colors.primary.default} aria-hidden /> : null}
                   </ServerLabel>
                 </ServerTarget>

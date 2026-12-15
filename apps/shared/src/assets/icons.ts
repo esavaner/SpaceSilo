@@ -120,7 +120,7 @@ export const Icon = {
   Settings,
   Share,
   Smartphone,
-  Star,
+  Star: filledIcon(Star),
   Trash,
   TriangleExclamationPoint,
   User,
