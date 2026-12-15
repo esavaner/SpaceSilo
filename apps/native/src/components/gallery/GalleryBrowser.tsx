@@ -127,6 +127,7 @@ type LabelledOption<T extends string> = {
 };
 
 const LOAD_MORE_THRESHOLD_PX = 720;
+const VIEWER_PREFETCH_DISTANCE = 5;
 // A 60-tile window can need two Camera Roll pages and one server page.
 const nextWindow = (start = 0) => ({ start, target: start + GALLERY_PAGE_SIZE, remaining: 3 });
 
@@ -636,6 +637,20 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     const photo = index === null ? undefined : photosRef.current[index];
     setViewerKey(photo ? `${photo.serverId}:${photo.id}` : null);
   }, []);
+  const returnPhoto = useRef<GalleryPhotoItem | GalleryDevicePhotoItem | null>(null);
+  const closeViewer = () => {
+    if (selectedPhotoIndex === null) return;
+    const photo = photos[selectedPhotoIndex];
+    returnPhoto.current = photo;
+    if (isTv) setLastFocusedItemKey(`${photo.serverId}:${photo.id}`);
+    setViewerKey(null);
+  };
+  // Wait for the modal to release focus before moving the gallery on web.
+  useEffect(() => {
+    if (viewerKey !== null || !returnPhoto.current) return;
+    galleryGridRef.current?.revealPhoto(returnPhoto.current);
+    returnPhoto.current = null;
+  }, [viewerKey]);
 
   const handleToggleItemSelection = useCallback(
     (item: GalleryItem) => {
@@ -1064,11 +1079,32 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     );
   };
 
+  const canLoadMore = mixedFeed.hasMore && !galleryPending && !galleryLoadingMore && !deviceInterrupted;
   const requestMore = () => {
-    if (galleryPending || galleryLoadingMore || !mixedFeed.hasMore || deviceInterrupted) return;
+    if (!canLoadMore) return;
     if (showDeviceItems) setMixedWindow(nextWindow(galleryItems.length));
     if (!showDeviceItems || serverPaused) loadMore();
   };
+
+  // A page can contain only albums or matched copies. Keep looking while the
+  // feed grows, but leave a stalled cursor for an explicit Next press.
+  const prefetchedLength = useRef<number | null>(null);
+  useEffect(() => {
+    if (selectedPhotoIndex === null || photos.length - 1 - selectedPhotoIndex > VIEWER_PREFETCH_DISTANCE) {
+      prefetchedLength.current = null;
+      return;
+    }
+    if (
+      !isFocused ||
+      !canLoadMore ||
+      (showDeviceItems && !windowFull && !paused) ||
+      (prefetchedLength.current !== null && prefetchedLength.current >= galleryItems.length)
+    ) {
+      return;
+    }
+    prefetchedLength.current = galleryItems.length;
+    requestMore();
+  });
 
   // Android can throttle the last scroll sample. Use the unthrottled end
   // events for both the tile window and the next page threshold.
@@ -1389,7 +1425,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           presentation="modal"
           items={viewerItems}
           index={selectedPhotoIndex}
-          onClose={() => setSelectedPhotoIndex(null)}
+          onClose={closeViewer}
+          onLoadMore={mixedFeed.hasMore ? (deviceInterrupted ? deviceMedia.refresh : requestMore) : undefined}
           onIndexChange={setSelectedPhotoIndex}
         />
       ) : null}

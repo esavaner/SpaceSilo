@@ -30,6 +30,7 @@ describe('viewer slideshow', () => {
   it('wraps automatic slideshow navigation', () => {
     expect(getSlideshowAdvanceIndex(0, 3)).toBe(1);
     expect(getSlideshowAdvanceIndex(2, 3)).toBe(0);
+    expect(getSlideshowAdvanceIndex(0, 3, -1)).toBe(2);
     expect(getSlideshowAdvanceIndex(0, 0)).toBe(0);
   });
 
@@ -61,28 +62,32 @@ describe('viewer slideshow', () => {
     ['android', '1', '0'],
     ['ios', '0', '1'],
   ] as const)('handles each remote press once on %s', (platform, acceptedPhase, ignoredPhase) => {
-    expect(getTvViewerAction({ eventType: 'left' }, false, platform)).toBe('previous');
-    expect(getTvViewerAction({ eventType: 'left' }, true, platform)).toBeNull();
+    expect(getTvViewerAction({ eventType: 'left' }, false, platform, true)).toBe('previous');
+    expect(getTvViewerAction({ eventType: 'left' }, true, platform, true)).toBeNull();
     for (const [eventType, action] of [
       ['left', 'previous'],
       ['right', 'next'],
       ['up', 'focus-controls'],
       ['down', 'focus-controls'],
-      ['select', 'focus-controls'],
+      ['select', 'toggle-controls'],
     ]) {
-      expect(getTvViewerAction({ eventType, eventKeyAction: acceptedPhase }, false, platform)).toBe(action);
-      expect(getTvViewerAction({ eventType, eventKeyAction: ignoredPhase }, false, platform)).toBeNull();
+      expect(getTvViewerAction({ eventType, eventKeyAction: acceptedPhase }, false, platform, true)).toBe(action);
+      expect(getTvViewerAction({ eventType, eventKeyAction: ignoredPhase }, false, platform, true)).toBeNull();
     }
-    expect(getTvViewerAction({ eventType: 'down', eventKeyAction: acceptedPhase }, true, platform)).toBe(
+    expect(getTvViewerAction({ eventType: 'down', eventKeyAction: acceptedPhase }, true, platform, true)).toBe(
       'focus-content'
     );
-    expect(getTvViewerAction({ eventType: 'right', eventKeyAction: acceptedPhase }, true, platform)).toBeNull();
+    expect(getTvViewerAction({ eventType: 'right', eventKeyAction: acceptedPhase }, true, platform, true)).toBeNull();
+    expect(getTvViewerAction({ eventType: 'select', eventKeyAction: acceptedPhase }, true, platform, true)).toBeNull();
+    expect(getTvViewerAction({ eventType: 'select', eventKeyAction: acceptedPhase }, false, platform, false)).toBe(
+      'focus-controls'
+    );
   });
 
   it('does not change focus mode for non-navigation notifications', () => {
     for (const eventType of ['focus', 'blur', 'back', 'menu']) {
-      expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, false, 'android'), eventType).toBeNull();
-      expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, true, 'android'), eventType).toBeNull();
+      expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, false, 'android', true), eventType).toBeNull();
+      expect(getTvViewerAction({ eventType, eventKeyAction: -1 }, true, 'android', true), eventType).toBeNull();
     }
   });
 });

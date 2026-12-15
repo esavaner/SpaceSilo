@@ -26,6 +26,7 @@ import {
   getAnchoredGalleryOffset,
   getGalleryAnchor,
   getGalleryRowWindow,
+  getGalleryTilePosition,
   getVisibleDeviceIds,
   layoutGalleryGroups,
   type GalleryLayout,
@@ -274,6 +275,7 @@ export type GalleryScrollMetrics = {
 
 export type GalleryGridHandle = {
   updateViewport: () => void;
+  revealPhoto: (photo: GalleryPhotoItem | GalleryDevicePhotoItem) => void;
 };
 
 type TileBounds = {
@@ -286,6 +288,7 @@ type TileBounds = {
 type TileRegistration = {
   bounds: TileBounds;
   item: GalleryItem;
+  tile: ViewInstance;
 };
 
 type DragPoint = {
@@ -413,7 +416,7 @@ function GalleryTileContent({
   onOpenAlbum: (item: GalleryAlbumItem) => void;
   onSelectPhoto: (key: string) => void;
   onToggleItemSelection: (item: GalleryItem) => void;
-  onRegisterTile: (itemKey: string, item: GalleryItem, bounds: TileBounds) => void;
+  onRegisterTile: (itemKey: string, registration: TileRegistration) => void;
   onUnregisterTile: (itemKey: string) => void;
   onSelectionDragStart: (item: GalleryItem, itemKey: string, point: DragPoint) => void;
   onSelectionDragMove: (itemKey: string, point: DragPoint) => void;
@@ -474,7 +477,8 @@ function GalleryTileContent({
 
     tile.measureLayout(
       root,
-      (x, y, width, height) => onRegisterTile(itemKey, itemRef.current, { x, y, width, height }),
+      (x, y, width, height) =>
+        onRegisterTile(itemKey, { tile, item: itemRef.current, bounds: { x, y, width, height } }),
       () => onUnregisterTile(itemKey)
     );
   }, [itemKey, onRegisterTile, onUnregisterTile, rootRef]);
@@ -720,6 +724,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   preferredItemKey: string | null;
 }) {
   const groupsRef = useRef<ViewInstance>(null);
+  const tileRegistryRef = useRef(new Map<string, TileRegistration>());
+  const measureGrid = virtualize || !!ref;
   const [originY, setOriginY] = useState<number | null>(null);
   const [width, setWidth] = useState(0);
   const [headings, setHeadings] = useState<Record<string, number>>({});
@@ -801,6 +807,20 @@ export const GalleryGrid = memo(function GalleryGrid({
   useImperativeHandle(
     ref,
     () => ({
+      revealPhoto(photo) {
+        if (Platform.OS === 'web') tileRegistryRef.current.get(getItemKey(photo))?.tile.focus();
+        const row = getGalleryTilePosition(after, photo);
+        const metrics = scrollMetricsRef.current;
+        const { offsetY, viewportHeight, contentHeight } = metrics;
+        if (!row || !viewportHeight || (row.top >= offsetY && row.top + row.height <= offsetY + viewportHeight)) return;
+        const center = row.top + (row.height - viewportHeight) / 2;
+        const target = Math.max(0, Math.min(center, contentHeight - viewportHeight));
+        if (windowed) {
+          metrics.offsetY = target;
+          setViewport({ ...metrics });
+        }
+        onScrollToOffset(target);
+      },
       updateViewport() {
         // A partial row can enter demand before the overscanned render window moves.
         reportVisible();
@@ -815,10 +835,9 @@ export const GalleryGrid = memo(function GalleryGrid({
         );
       },
     }),
-    [reportVisible, scrollMetricsRef, viewportStep, windowed]
+    [after, getItemKey, onScrollToOffset, reportVisible, scrollMetricsRef, viewportStep, windowed]
   );
 
-  const tileRegistryRef = useRef(new Map<string, TileRegistration>());
   const selectedItemKeysRef = useRef(selectedItemKeys);
   const toggleItemSelectionRef = useRef(onToggleItemSelection);
   const scrollToOffsetRef = useRef(onScrollToOffset);
@@ -1047,8 +1066,8 @@ export const GalleryGrid = memo(function GalleryGrid({
     [processSelectionPoint]
   );
 
-  const registerTile = useCallback((itemKey: string, item: GalleryItem, bounds: TileBounds) => {
-    tileRegistryRef.current.set(itemKey, { item, bounds });
+  const registerTile = useCallback((itemKey: string, registration: TileRegistration) => {
+    tileRegistryRef.current.set(itemKey, registration);
   }, []);
 
   const unregisterTile = useCallback((itemKey: string) => {
@@ -1125,7 +1144,7 @@ export const GalleryGrid = memo(function GalleryGrid({
       collapsable={false}
       style={minHeight ? { minHeight } : undefined}
       onLayout={
-        virtualize
+        measureGrid
           ? ({ nativeEvent: { layout } }) => {
               setWidth(layout.width);
               setOriginY(layout.y);
@@ -1161,7 +1180,7 @@ export const GalleryGrid = memo(function GalleryGrid({
             ) : null}
             <Grid
               onLayout={
-                virtualize && group.label
+                measureGrid && group.label
                   ? ({ nativeEvent: { layout } }) =>
                       setHeadings((current) =>
                         current[group.key] === layout.y ? current : { ...current, [group.key]: layout.y }

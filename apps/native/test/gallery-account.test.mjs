@@ -2,7 +2,7 @@ import { act, createElement } from 'react';
 import { createTestRoot } from './react-root.mjs';
 import { expect, it, vi } from 'vitest';
 
-async function setupGallery() {
+async function setupGallery(isTV = false) {
   const root = createTestRoot(() => {
     vi.resetModules();
   });
@@ -39,7 +39,8 @@ async function setupGallery() {
   vi.doMock('styled-components/native', () => ({ default: styled }));
   vi.doMock('react-native', () => ({
     Linking: { openSettings },
-    Platform: { OS: 'android' },
+    Platform: { OS: 'android', isTV },
+    BackHandler: { addEventListener: () => ({ remove() {} }) },
     useWindowDimensions: () => ({ width: 390 }),
   }));
   vi.doMock('@repo/shared/native', () => ({
@@ -80,6 +81,8 @@ async function setupGallery() {
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: layout }));
   const grid = vi.fn(() => null);
   vi.doMock('@/components/gallery/GalleryBrowserGrid', () => ({ GalleryGrid: grid }));
+  const viewer = vi.fn(() => null);
+  vi.doMock('@/components/media/MediaViewer', () => ({ MediaViewer: viewer }));
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
   }));
@@ -91,9 +94,10 @@ async function setupGallery() {
   }));
   vi.doMock('@/providers/FileUploadProvider', () => ({ useFileUpload: () => ({}) }));
   vi.doMock('@/hooks/useAlbumSearch', () => ({ useAlbumSearch: () => ({ results: [] }) }));
+  const feed = { items: [photo], errors: [], loadMore: vi.fn() };
   vi.doMock('@/hooks/useGalleryFeed', () => ({
     GALLERY_PAGE_SIZE: 60,
-    useGalleryFeed: () => ({ feedKey: server.client.account.id, items: [photo], errors: [] }),
+    useGalleryFeed: () => ({ feedKey: server.client.account.id, ...feed }),
   }));
   vi.doMock('@/hooks/useDeviceMediaGallery', () => ({
     useDeviceMediaGallery: () => device,
@@ -111,7 +115,6 @@ async function setupGallery() {
     vi.doMock('@/utils/' + name, () => vi.importActual('../src/utils/' + name));
   for (const name of [
     '@/components/gallery/GalleryBrowserHeader',
-    '@/components/media/MediaViewer',
     '@/components/modals/GalleryAlbum.modal',
     '@/components/modals/Confirm.modal',
     '@/components/modals/UploadPicker.modal',
@@ -131,7 +134,7 @@ async function setupGallery() {
   vi.doMock('date-fns', () => ({ format: () => 'day' }));
   const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
   const show = (key) => act(() => root.render(createElement(GalleryBrowser, { key })));
-  return { buttons, device, grid, labels, layout, openSettings, screen, server, show, startUploads };
+  return { buttons, device, feed, grid, labels, layout, openSettings, screen, server, show, startUploads, viewer };
 }
 
 async function setupPagedGallery() {
@@ -148,6 +151,51 @@ async function setupPagedGallery() {
 
 const scrollEvent = (y, height) => ({
   nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 700 } },
+});
+
+it('pages the camera roll inside the viewer and returns to the last viewed tile', async () => {
+  const { device, grid, show, viewer } = await setupPagedGallery();
+  const current = () => viewer.mock.lastCall[0];
+  const revealPhoto = vi.fn();
+  grid.mock.lastCall[0].ref.current = { revealPhoto };
+  act(() => grid.mock.lastCall[0].onSelectPhoto('device:0'));
+  expect(device.loadMore).not.toHaveBeenCalled();
+  act(() => current().onIndexChange(56));
+  expect(device.loadMore).toHaveBeenCalledOnce();
+  act(() => current().onLoadMore());
+  expect(device.loadMore).toHaveBeenCalledOnce();
+  device.items.push({ ...device.items[0], id: '60', creationTime: 40 });
+  device.loadingMore = device.hasMore = false;
+  show();
+  expect(current().index).toBe(56);
+  expect(current().onLoadMore).toBeUndefined();
+  act(() => current().onIndexChange(60));
+  act(() => current().onClose());
+  expect(revealPhoto).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: '60', serverId: 'device' }));
+});
+
+it('pages past albums on TV, pauses on a stalled server and restores focus to the final photo', async () => {
+  const { feed, grid, show, viewer } = await setupGallery(true);
+  feed.hasMore = true;
+  show();
+  act(() => grid.mock.lastCall[0].onSelectPhoto('s:copy'));
+  expect(feed.loadMore).toHaveBeenCalledOnce();
+  feed.items.push({ ...feed.items[0], id: 'album', type: 'album', name: 'Album' });
+  show();
+  expect(feed.loadMore).toHaveBeenCalledTimes(2);
+  feed.paused = true;
+  show();
+  expect(feed.loadMore).toHaveBeenCalledTimes(2);
+  act(() => viewer.mock.lastCall[0].onLoadMore());
+  expect(feed.loadMore).toHaveBeenCalledTimes(3);
+  feed.hasMore = false;
+  feed.items.push({ ...feed.items[0], id: 'next' });
+  show();
+  expect(viewer.mock.lastCall[0].items.map((item) => item.mediaId)).toEqual(['copy', 'next']);
+  expect(viewer.mock.lastCall[0].onLoadMore).toBeUndefined();
+  act(() => viewer.mock.lastCall[0].onIndexChange(1));
+  act(() => viewer.mock.lastCall[0].onClose());
+  expect(grid.mock.lastCall[0].preferredItemKey).toBe('s:next');
 });
 
 it('updates the Android grid and pages from the settled offset even when the last scroll event was skipped', async () => {

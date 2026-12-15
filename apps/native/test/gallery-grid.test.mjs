@@ -41,7 +41,7 @@ async function mountGrid(os = 'android') {
     if (collapsable === false && onLayout) {
       measure = onLayout;
       minHeight = style?.minHeight ?? 0;
-    } else if (onLayout && style) headings.push(onLayout);
+    } else if (onLayout) headings.push(onLayout);
     useLayoutEffect(() => {
       if (pointerEvents !== 'none' || !Array.isArray(children)) return;
       const cells = children.map(({ props }) => [style.top + props.style.top, props.style.start]);
@@ -155,6 +155,31 @@ async function mountGrid(os = 'android') {
     },
   };
 }
+
+it.each([true, false])(
+  'reveals the last photo across date headings in both directions (virtualized %s)',
+  async (virtualize) => {
+    const { renderGroups, scroll, props, images } = await mountGrid();
+    props.virtualize = virtualize;
+    const today = Array.from({ length: 28 }, (_, i) => remote(String(i)));
+    const yesterday = Array.from({ length: 80 }, (_, i) => pair(String(i)));
+    renderGroups([
+      { key: 'today', label: 'Today', items: today },
+      { key: 'yesterday', label: 'Yesterday', items: yesterday },
+    ]);
+    const reveal = (photo) => act(() => props.ref.current.revealPhoto(photo));
+    reveal(today[0]);
+    expect(props.onScrollToOffset).not.toHaveBeenCalled();
+    reveal(local('60'));
+    // Two headings, a gap and 30 rows, centered in a seven-row viewport.
+    const target = 64 + 2700;
+    expect(props.onScrollToOffset).toHaveBeenCalledExactlyOnceWith(target);
+    expect(images.has('content://60')).toBe(true);
+    scroll(target);
+    reveal(today[0]);
+    expect(props.onScrollToOffset).toHaveBeenLastCalledWith(0);
+  }
+);
 
 it('keeps the partially visible server photo in place when a delayed page moves it to the previous day', async () => {
   const grid = await mountGrid();

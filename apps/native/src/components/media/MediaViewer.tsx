@@ -14,7 +14,16 @@ import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import {
+  forwardRef,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   ActivityIndicator,
@@ -61,6 +70,7 @@ type MediaViewerProps = {
   items: MediaViewerSource[];
   index: number | null;
   onIndexChange: (index: number) => void;
+  onLoadMore?: () => void;
   onClose?: () => void;
   presentation?: 'screen' | 'modal';
 };
@@ -93,9 +103,6 @@ const TopControls = styled.View`
 const NavigationLabel = styled.View`
   min-width: 0;
   flex: 1;
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
   margin-right: ${theme.spacing[300]};
   padding: ${theme.spacing[100]} ${theme.spacing[300]};
 `;
@@ -706,6 +713,7 @@ function ViewerPager({
   items,
   index,
   onIndexChange,
+  onSwipePastEnd,
   onImagePress,
   interactive,
   animated,
@@ -716,6 +724,7 @@ function ViewerPager({
   items: MediaViewerSource[];
   index: number;
   onIndexChange: (index: number) => void;
+  onSwipePastEnd?: () => void;
   onImagePress: () => void;
   interactive: boolean;
   animated: boolean;
@@ -759,7 +768,7 @@ function ViewerPager({
   const panGesture = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(interactive && items.length > 1 && width > 0)
+        .enabled(interactive && (items.length > 1 || !!onSwipePastEnd) && width > 0)
         .maxPointers(1)
         .activeOffsetX([-12, 12])
         .failOffsetY([-24, 24])
@@ -777,8 +786,9 @@ function ViewerPager({
           let nextIndex = index;
           if (hasPrevious && (event.translationX > threshold || event.velocityX > 650)) {
             nextIndex = index - 1;
-          } else if (hasNext && (event.translationX < -threshold || event.velocityX < -650)) {
-            nextIndex = index + 1;
+          } else if (event.translationX < -threshold || event.velocityX < -650) {
+            if (hasNext) nextIndex = index + 1;
+            else if (onSwipePastEnd) scheduleOnRN(onSwipePastEnd);
           }
 
           if (nextIndex === index) {
@@ -795,7 +805,7 @@ function ViewerPager({
             position.value = withTiming(index, { duration: 180, easing: Easing.out(Easing.cubic) });
           }
         }),
-    [commitIndex, gestureStart, hasNext, hasPrevious, index, interactive, items.length, position, width]
+    [commitIndex, gestureStart, hasNext, hasPrevious, index, interactive, items.length, onSwipePastEnd, position, width]
   );
   const tapGesture = useMemo(
     () => Gesture.Tap().enabled(imageActive).maxDistance(10).runOnJS(true).onEnd(onImagePress),
@@ -849,7 +859,7 @@ const MediaViewerShell = forwardRef<
     index: number;
     presentation: 'screen' | 'modal';
   }
->(function MediaViewerShell({ items, index, onIndexChange, onClose, presentation }, ref) {
+>(function MediaViewerShell({ items, index, onIndexChange, onLoadMore, onClose, presentation }, ref) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
@@ -861,14 +871,16 @@ const MediaViewerShell = forwardRef<
   const [controlsFocused, setControlsFocused] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [slideshowActive, setSlideshowActive] = useState(false);
+  const [waitingForNext, setWaitingForNext] = useState<string | null>(null);
   const [slideshowDuration] = useState(getSlideshowDurationSeconds);
   const hasPrevious = index > 0;
   const hasNext = index < items.length - 1;
   const mobile = Platform.OS !== 'web' || width < theme.breakpointNumbers.sm;
   const slideshowAvailable = presentation === 'modal' && (Platform.isTV || (Platform.OS === 'web' && !mobile));
-  const navigationVisible = items.length > 1;
-  const canPrevious = hasPrevious || (slideshowActive && navigationVisible);
-  const canNext = hasNext || (slideshowActive && navigationVisible);
+  const navigationVisible = items.length > 1 || !!onLoadMore;
+  const canWrap = slideshowActive && !onLoadMore && items.length > 1;
+  const canPrevious = hasPrevious || canWrap;
+  const canNext = hasNext || !!onLoadMore || canWrap;
   const title =
     media?.name ??
     (source.kind === 'device-media'
@@ -884,6 +896,7 @@ const MediaViewerShell = forwardRef<
 
   const stopSlideshow = useCallback(() => {
     setSlideshowActive(false);
+    setWaitingForNext(null);
     exitFullscreen();
   }, [exitFullscreen]);
 
@@ -906,20 +919,28 @@ const MediaViewerShell = forwardRef<
 
   const navigate = useCallback(
     (direction: -1 | 1) => {
-      let nextIndex = index + direction;
-      if (slideshowActive && items.length > 1) {
-        nextIndex = (nextIndex + items.length) % items.length;
+      if (direction === 1 && !hasNext && onLoadMore) {
+        setWaitingForNext(currentKey);
+        onLoadMore();
+        return;
       }
+      setWaitingForNext(null);
+      const nextIndex = canWrap ? getSlideshowAdvanceIndex(index, items.length, direction) : index + direction;
       if (nextIndex < 0 || nextIndex >= items.length || nextIndex === index) return;
       onIndexChange(nextIndex);
     },
-    [index, items.length, onIndexChange, slideshowActive]
+    [canWrap, currentKey, hasNext, index, items.length, onIndexChange, onLoadMore]
   );
 
-  const advanceSlideshow = useCallback(() => {
-    if (!slideshowActive) return;
-    onIndexChange(getSlideshowAdvanceIndex(index, items.length));
-  }, [index, items.length, onIndexChange, slideshowActive]);
+  const goNext = useCallback(() => navigate(1), [navigate]);
+  const advanceSlideshow = useEffectEvent(goNext);
+
+  // A swipe, remote press or playback end can beat the next gallery page.
+  useEffect(() => {
+    if (!waitingForNext) return;
+    if (waitingForNext !== currentKey) setWaitingForNext(null);
+    else if (hasNext || !onLoadMore) goNext();
+  }, [currentKey, goNext, hasNext, onLoadMore, waitingForNext]);
 
   const handleEscapeOrBack = useCallback(() => {
     if (infoOpen) {
@@ -943,23 +964,22 @@ const MediaViewerShell = forwardRef<
 
   const handleTvEvent = useCallback(
     (event: TvRemoteEvent) => {
-      const action = getTvViewerAction(event, controlsFocused, Platform.OS);
+      const action = getTvViewerAction(event, controlsFocused, Platform.OS, media?.kind === 'image');
       if (!action) return;
-      if (!controlsVisible) setControlsVisible(true);
-
-      if (action === 'focus-controls') {
+      if (action === 'toggle-controls') {
+        toggleControls();
+      } else if (action === 'focus-controls') {
+        setControlsVisible(true);
         setControlsFocused(true);
       } else if (action === 'focus-content') {
         setControlsFocused(false);
-      } else if (action === 'previous') {
-        setControlsFocused(false);
-        if (canPrevious) navigate(-1);
-      } else if (action === 'next') {
-        setControlsFocused(false);
-        if (canNext) navigate(1);
+      } else if (action === 'previous' && canPrevious) {
+        navigate(-1);
+      } else if (action === 'next' && canNext) {
+        navigate(1);
       }
     },
-    [canNext, canPrevious, controlsFocused, controlsVisible, navigate]
+    [canNext, canPrevious, controlsFocused, media?.kind, navigate, toggleControls]
   );
 
   useImperativeHandle(ref, () => ({
@@ -973,10 +993,10 @@ const MediaViewerShell = forwardRef<
   }, [currentKey]);
 
   useEffect(() => {
-    if (!slideshowActive || !media || media.kind === 'video' || media.kind === 'audio') return;
+    if (!slideshowActive || waitingForNext || !media || media.kind === 'video' || media.kind === 'audio') return;
     const timer = setTimeout(advanceSlideshow, slideshowDuration * 1000);
     return () => clearTimeout(timer);
-  }, [advanceSlideshow, currentKey, media, slideshowActive, slideshowDuration]);
+  }, [currentKey, media, slideshowActive, slideshowDuration, waitingForNext]);
 
   useEffect(() => {
     if (Platform.OS === 'web' || !slideshowActive) return;
@@ -995,6 +1015,7 @@ const MediaViewerShell = forwardRef<
     const handleFullscreenChange = () => {
       if (document.fullscreenElement) return;
       setSlideshowActive(false);
+      setWaitingForNext(null);
       setControlsVisible(true);
     };
     document.addEventListener('fullscreenchange', handleFullscreenChange);
@@ -1010,7 +1031,7 @@ const MediaViewerShell = forwardRef<
         handleEscapeOrBack();
         return;
       }
-      if (!controlsVisible) setControlsVisible(true);
+      if (!controlsVisible && event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') setControlsVisible(true);
       if (infoOpen) return;
       if (event.key === 'ArrowLeft' && canPrevious) {
         event.preventDefault();
@@ -1098,12 +1119,7 @@ const MediaViewerShell = forwardRef<
           }
         >
           <NavigationLabel pointerEvents="none">
-            <Text.S numberOfLines={1} style={{ flex: 1 }}>
-              {title}
-            </Text.S>
-            <Text.Caption>
-              {index + 1} / {items.length}
-            </Text.Caption>
+            <Text.S numberOfLines={1}>{title}</Text.S>
           </NavigationLabel>
           {!Platform.isTV ? (
             <ControlButtons>
@@ -1141,12 +1157,13 @@ const MediaViewerShell = forwardRef<
           items={items}
           index={index}
           onIndexChange={onIndexChange}
+          onSwipePastEnd={!hasNext && onLoadMore ? goNext : undefined}
           onImagePress={toggleControls}
           interactive={mobile && !Platform.isTV && !infoOpen}
           animated
           imageActive={media?.kind === 'image' && !infoOpen}
           slideshowActive={slideshowActive}
-          onPlaybackEnd={advanceSlideshow}
+          onPlaybackEnd={goNext}
         />
       </ViewerStage>
 
@@ -1185,7 +1202,14 @@ const MediaViewerShell = forwardRef<
   return content;
 });
 
-export function MediaViewer({ items, index, onClose, onIndexChange, presentation = 'screen' }: MediaViewerProps) {
+export function MediaViewer({
+  items,
+  index,
+  onClose,
+  onIndexChange,
+  onLoadMore,
+  presentation = 'screen',
+}: MediaViewerProps) {
   const shellRef = useRef<MediaViewerShellHandle>(null);
   const activeIndex = index !== null && index >= 0 && index < items.length ? index : null;
   if (activeIndex === null) return null;
@@ -1196,6 +1220,7 @@ export function MediaViewer({ items, index, onClose, onIndexChange, presentation
       items={items}
       index={activeIndex}
       onIndexChange={onIndexChange}
+      onLoadMore={onLoadMore}
       onClose={onClose}
       presentation={presentation}
     />
