@@ -164,6 +164,7 @@ model Media {
   files     MediaFile[]
 
   @@unique([groupId, stemKey])
+  @@index([groupId, deletedAt, id])
   @@index([derivativeDueAt])
   @@index([groupId, capturedAt, createdAt])
   @@index([ownerId, createdAt])
@@ -299,6 +300,7 @@ model Album {
   subalbums Album[]  @relation("Subalbums")
   media     Media[]
 
+  @@index([groupId, deletedAt, id])
   @@index([groupId, capturedAt, createdAt])
   @@index([ownerId, createdAt])
   @@index([parentId, capturedAt, createdAt])
@@ -321,6 +323,19 @@ model Group {
   albums    Album[]
   media     Media[]
   notes     Note[]
+  trashedFiles TrashedFile[]
+}
+
+model TrashedFile {
+  id           String   @id
+  groupId      String
+  group        Group    @relation(fields: [groupId], references: [id])
+  originalPath String
+  isDirectory  Boolean
+  deletedBy    String
+  deletedAt    DateTime @default(now())
+
+  @@index([groupId, deletedAt, id])
 }
 
 model Note {
@@ -338,6 +353,7 @@ model Note {
   groupId   String
   group     Group    @relation(fields: [groupId], references: [id])
 
+  @@index([groupId, deletedAt, id])
   @@index([groupId, updatedAt, createdAt])
   @@index([ownerId, updatedAt, createdAt])
 }

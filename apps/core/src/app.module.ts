@@ -11,6 +11,8 @@ import { AlbumController } from './controllers/album.controller';
 import { GalleryController } from './controllers/gallery.controller';
 import { DeviceMediaController } from './controllers/device-media.controller';
 import { GroupsController } from './controllers/groups.controller';
+import { TrashController } from './controllers/trash.controller';
+import { TrashService } from './services/trash.service';
 import { NotesController } from './controllers/notes.controller';
 import { MediaController } from './controllers/media.controller';
 import { AuthController } from './controllers/auth.controller';
@@ -86,6 +88,7 @@ import { FilesUploadInterceptor } from './common/files-upload.interceptor';
     GroupAccessService,
     GroupsService,
     NotesService,
+    TrashService,
     SetupService,
     SettingsService,
     UsersService,
@@ -99,6 +102,7 @@ import { FilesUploadInterceptor } from './common/files-upload.interceptor';
     DeviceMediaController,
     GroupsController,
     NotesController,
+    TrashController,
     MediaController,
     SetupController,
     ServerController,

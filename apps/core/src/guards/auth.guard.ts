@@ -5,10 +5,7 @@ import { Request } from 'express';
 import { JwtService } from '@nestjs/jwt';
 import { type TokenPayload } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
-import {
-  VIEWER_TOKEN_AUDIENCE,
-  type ViewerTokenPayload,
-} from '@/common/viewer-token';
+import { VIEWER_TOKEN_AUDIENCE, type ViewerTokenPayload } from '@/common/viewer-token';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -69,7 +66,8 @@ export class AuthGuard implements CanActivate {
             resource?.kind === 'file' &&
             request.path.endsWith('/files/download') &&
             queryValue('groupId') === resource.groupId &&
-            queryValue('fileUri') === resource.fileUri;
+            queryValue('fileUri') === resource.fileUri &&
+            request.query.trashId === resource.trashId;
           const matchesMedia =
             resource?.kind === 'media' &&
             (request.path.endsWith('/file') || request.path.endsWith('/preview')) &&

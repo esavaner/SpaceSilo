@@ -10,7 +10,7 @@ import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
 import { ServerErrors } from '@/components/ServerErrors';
 import { ServerBadge } from '@/components/ServerBadge';
-import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
+import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { getListState, mergeServerErrors } from '@/utils/list-state';
@@ -85,39 +85,20 @@ export default function NotesPage() {
   const { openModal } = useModal();
   const { allServers } = useServerContext();
   const isFocused = useIsFocused();
-  const { notes, isNotesFetching, noteErrors } = useNoteList(isFocused);
   const { groups, groupErrors, includedGroups, isGroupIncluded, isGroupsFetching, handleToggleIncludedGroup } =
     useGroupList({
       enabled: isFocused,
     });
-  const serverErrors = mergeServerErrors(groupErrors, noteErrors);
   const [query, setQuery] = useState('');
+  const { notes: visibleNotes, isNotesFetching, noteErrors, loadMore } = useNoteList(isFocused, includedGroups, query);
+  const serverErrors = mergeServerErrors(groupErrors, noteErrors);
 
   const groupLookup = new Map(groups.map((group) => [getGroupKey(group), group]));
   const serverLookup = new Map(allServers.map((server) => [server.id, server]));
-  const includedGroupKeySet = new Set(includedGroups.map(getGroupKey));
-  const normalizedQuery = query.trim().toLowerCase();
   const columnCount = width > 1480 ? 4 : width > 1120 ? 3 : width > 720 ? 2 : 1;
   const availableWidth = Math.min(Math.max(width - 32, 280), theme.breakpointNumbers.lg);
   const columnGap = 12;
   const cardWidth = columnCount === 1 ? availableWidth : (availableWidth - columnGap * (columnCount - 1)) / columnCount;
-
-  const visibleNotes = notes.filter((note) => {
-    if (!includedGroupKeySet.has(getGroupKey(note))) {
-      return false;
-    }
-
-    if (!normalizedQuery) {
-      return true;
-    }
-
-    const group = groupLookup.get(getGroupKey(note));
-    const serverLabel = serverLookup.get(note.serverId)?.label ?? '';
-
-    return [getNoteTitle(note, t('notes.untitled')), note.content, group?.name ?? '', serverLabel].some((value) =>
-      value.toLowerCase().includes(normalizedQuery)
-    );
-  });
 
   const listState = getListState(visibleNotes.length, isNotesFetching || isGroupsFetching);
 
@@ -136,7 +117,6 @@ export default function NotesPage() {
         groupName={group?.name ?? t('groups.unknown')}
         serverLabel={serverLabel}
         canEdit={Boolean(group && canEditGroup(group))}
-        canDelete={Boolean(group && canAdminGroup(group))}
       />
     );
   };
@@ -151,6 +131,10 @@ export default function NotesPage() {
 
   return (
     <BaseLayout
+      scrollEventThrottle={100}
+      onScroll={({ nativeEvent: { contentOffset, layoutMeasurement, contentSize } }) => {
+        if (contentOffset.y + layoutMeasurement.height >= contentSize.height - 300) loadMore?.();
+      }}
       refresh={{ page: 'notes' }}
       refreshing={listState === 'refreshing'}
       header={(refreshButton) => (
@@ -198,7 +182,6 @@ export default function NotesPage() {
           {visibleNotes.map((note) => {
             const group = groupLookup.get(getGroupKey(note));
             const canEdit = Boolean(group && canEditGroup(group));
-            const canDelete = Boolean(group && canAdminGroup(group));
 
             return (
               <NoteCard
@@ -211,7 +194,7 @@ export default function NotesPage() {
                     <CompactStack>
                       <WrappingRow>
                         <Text.L weight={700}>{getNoteTitle(note, t('notes.untitled'))}</Text.L>
-                        <Badge>{t('groups.unknown')}</Badge>
+                        <Badge>{group?.name ?? t('groups.unknown')}</Badge>
                         <ServerBadge serverId={note.serverId} />
                         {note.pinned ? <Badge>{t('notes.pinned')}</Badge> : null}
                       </WrappingRow>
@@ -245,11 +228,11 @@ export default function NotesPage() {
                         <Icon.Pencil size={18} />
                       </Button>
                     ) : null}
-                    {canDelete ? (
+                    {canEdit ? (
                       <Button
                         isIcon
                         variant="tertiary"
-                        accessibilityLabel={t('remove')}
+                        accessibilityLabel={t('notes.trash')}
                         onPress={() => openDeleteModal(note)}
                       >
                         <Icon.Trash size={18} color={colors.error.default} />
@@ -261,6 +244,11 @@ export default function NotesPage() {
             );
           })}
         </NotesGrid>
+      )}
+      {loadMore && (
+        <Button variant="secondary" onPress={loadMore}>
+          {t('notes.loadMore')}
+        </Button>
       )}
     </BaseLayout>
   );

@@ -1,5 +1,5 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
-import { CreateNoteRequest, NoteResponse, UpdateNoteRequest } from '@repo/shared/server';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { FindNotesRequest, CreateNoteRequest, NoteResponse, UpdateNoteRequest } from '@repo/shared/server';
 import { NotesService } from '@/services/notes.service';
 import { User } from '@/decorators/user.decorator';
 import { type TokenPayload } from '@repo/shared/server';
@@ -14,13 +14,18 @@ export class NotesController {
   }
 
   @Get()
-  findAll(@User() user: TokenPayload): Promise<NoteResponse[]> {
-    return this.notesService.findAll(user);
+  findAll(@Query() query: FindNotesRequest, @User() user: TokenPayload): Promise<NoteResponse[]> {
+    return this.notesService.findAll(user, query);
   }
 
   @Get(':id')
   findOne(@Param('id') id: string, @User() user: TokenPayload): Promise<NoteResponse> {
     return this.notesService.findOne(id, user);
+  }
+
+  @Get(':id/trash')
+  findTrashed(@Param('id') id: string, @User() user: TokenPayload): Promise<NoteResponse> {
+    return this.notesService.findTrashed(id, user);
   }
 
   @Patch(':id')

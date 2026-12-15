@@ -269,6 +269,17 @@ CREATE TABLE "GroupInvite" (
 );
 
 -- CreateTable
+CREATE TABLE "TrashedFile" (
+    "id" TEXT NOT NULL,
+    "groupId" TEXT NOT NULL,
+    "originalPath" TEXT NOT NULL,
+    "isDirectory" BOOLEAN NOT NULL,
+    "deletedBy" TEXT NOT NULL,
+    "deletedAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "TrashedFile_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
 CREATE TABLE "Note" (
     "id" TEXT NOT NULL,
     "title" TEXT,
@@ -368,6 +379,12 @@ CREATE INDEX "Backup_direction_active_nextRunAt_idx" ON "Backup"("direction", "a
 CREATE INDEX "Backup_createdById_direction_idx" ON "Backup"("createdById", "direction");
 
 -- CreateIndex
+CREATE INDEX "Media_groupId_deletedAt_id_idx" ON "Media"("groupId", "deletedAt", "id");
+CREATE INDEX "Album_groupId_deletedAt_id_idx" ON "Album"("groupId", "deletedAt", "id");
+CREATE INDEX "Note_groupId_deletedAt_id_idx" ON "Note"("groupId", "deletedAt", "id");
+CREATE INDEX "TrashedFile_groupId_deletedAt_id_idx" ON "TrashedFile"("groupId", "deletedAt", "id");
+
+-- CreateIndex
 CREATE INDEX "Note_groupId_updatedAt_createdAt_idx" ON "Note"("groupId", "updatedAt", "createdAt");
 
 -- CreateIndex
@@ -435,6 +452,9 @@ ALTER TABLE "GroupInvite" ADD CONSTRAINT "GroupInvite_inviteeId_fkey" FOREIGN KE
 
 -- AddForeignKey
 ALTER TABLE "GroupInvite" ADD CONSTRAINT "GroupInvite_inviterId_fkey" FOREIGN KEY ("inviterId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "TrashedFile" ADD CONSTRAINT "TrashedFile_groupId_fkey" FOREIGN KEY ("groupId") REFERENCES "Group"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Note" ADD CONSTRAINT "Note_ownerId_fkey" FOREIGN KEY ("ownerId") REFERENCES "User"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

@@ -24,4 +24,5 @@ export const invalidateGalleryQueries = (
     // The mounted server tab does not refetch stats on its own.
     queryClient.invalidateQueries({ queryKey: ['server-gallery-stats'] });
   }
+  return queryClient.invalidateQueries({ queryKey: ['trash'] });
 };

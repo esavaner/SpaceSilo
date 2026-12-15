@@ -5,8 +5,7 @@ import type { TokenPayload } from '@repo/shared/server';
 export const VIEWER_TOKEN_AUDIENCE = 'spacesilo-viewer';
 
 export type ViewerTokenResource =
-  | { kind: 'file'; groupId: string; fileUri: string }
-  | { kind: 'media'; mediaId: string };
+  { kind: 'file'; groupId: string; fileUri: string; trashId?: string } | { kind: 'media'; mediaId: string };
 
 export type ViewerTokenPayload = {
   sub: string;
@@ -20,11 +19,7 @@ export type ViewerTokenPayload = {
   exp?: number;
 };
 
-export const signViewerToken = (
-  jwtService: JwtService,
-  user: TokenPayload,
-  resource: ViewerTokenResource
-) =>
+export const signViewerToken = (jwtService: JwtService, user: TokenPayload, resource: ViewerTokenResource) =>
   jwtService.sign(
     {
       sub: user.sub,

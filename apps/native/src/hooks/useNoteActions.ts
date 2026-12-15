@@ -49,7 +49,10 @@ export const useNoteActions = () => {
   const { mutate: removeNote, isPending: isRemovingNote } = useMutation<NoteResponse, Error, RemoveNoteMutation>({
     mutationKey: ['removeNote'],
     mutationFn: async ({ id, serverId }) => getServerClient(serverId).notes.remove(id),
-    onSuccess: () => success(t('notes.deleted')),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['trash'] });
+      success(t('notes.deleted'));
+    },
     onError: (error) => {
       toast.error(tApiErr(t, error, 'notes.deleteFailed'));
     },

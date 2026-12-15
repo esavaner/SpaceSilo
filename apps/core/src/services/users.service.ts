@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import { GroupsService } from './groups.service';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
-import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
+import { resolveFileTrashPath, resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
 
 @Injectable()
 export class UsersService {
@@ -240,7 +240,11 @@ export class UsersService {
     });
     const pathsToDelete =
       dto.personalGroupAction === 'delete'
-        ? personalGroups.flatMap(({ id: groupId }) => [resolveGroupPath(groupId), resolveStorageGroupPath(groupId)])
+        ? personalGroups.flatMap(({ id: groupId }) => [
+            resolveGroupPath(groupId),
+            resolveFileTrashPath(groupId),
+            resolveStorageGroupPath(groupId),
+          ])
         : [];
     const deletedAt = new Date();
     const user = await this.prisma.$transaction(async (tx) => {
@@ -260,6 +264,7 @@ export class UsersService {
           await tx.media.deleteMany({ where });
           await tx.album.deleteMany({ where });
           await tx.note.deleteMany({ where });
+          await tx.trashedFile.deleteMany({ where });
           await tx.groupMember.deleteMany({ where });
           await tx.group.updateMany({
             where: { id: { in: personalGroupIds } },

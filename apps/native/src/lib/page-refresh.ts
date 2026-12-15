@@ -25,12 +25,9 @@ function matchesPage(target: PageRefresh, key: QueryKey) {
   const groupList = resource === 'groups' && key.length === 2;
   switch (target.page) {
     case 'gallery':
-    case 'trash': {
-      if (groupList) return true;
-      const trash = target.page === 'trash';
-      if (resource === 'gallery') return Boolean((request as { trash?: boolean } | undefined)?.trash) === trash;
-      return trash ? resource === 'albums' && param === 'trash' : resource === 'album-search';
-    }
+      return groupList || resource === 'gallery' || resource === 'album-search';
+    case 'trash':
+      return groupList || resource === 'trash';
     case 'files':
       return groupList || (resource === 'files' && param === target.path) || resource === 'file-search';
     case 'notes':

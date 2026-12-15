@@ -146,6 +146,14 @@ export async function resolveGroupPathAsync(groupId: string, ...segments: string
   return resolveRootGroupPathAsync(environment.filesPath, groupId, segments);
 }
 
+// A sibling of the group roots, on the same filesystem for atomic moves.
+export function resolveFileTrashPath(groupId: string) {
+  assertValidGroupId(groupId);
+  const target = resolveRootGroupPath(environment.filesPath, '_trash', [groupId]);
+  if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) throw invalidPath();
+  return target;
+}
+
 export function resolveStorageGroupPath(groupId: string, ...segments: string[]): string {
   assertValidGroupId(groupId);
   return resolveRootGroupPath(environment.storagePath, groupId, segments);

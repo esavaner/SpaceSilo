@@ -1,7 +1,31 @@
+import { Transform } from 'class-transformer';
 import { IsBoolean, IsDate, IsHexColor, IsOptional, IsString } from 'class-validator';
-import { NonEmptyString, OptionalBoolean, OptionalDate, OptionalString } from './validation';
+import {
+  NonEmptyString,
+  OptionalCount,
+  OptionalStrings,
+  PageSize,
+  OptionalBoolean,
+  OptionalDate,
+  OptionalString,
+} from './validation';
 
 /* ------------------------- Requests -------------------------- */
+
+export class FindNotesRequest {
+  @Transform(({ value }) => (value === undefined || Array.isArray(value) ? value : [value]))
+  @OptionalStrings()
+  groupIds?: string[];
+
+  @OptionalString()
+  query?: string;
+
+  @OptionalCount()
+  skip?: number;
+
+  @PageSize()
+  take?: number;
+}
 
 export class CreateNoteRequest {
   @NonEmptyString()

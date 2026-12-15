@@ -41,8 +41,7 @@ it('refreshes visible Gallery pages, server state, groups and search without tou
     observe(['files', 'home', '', ['group']]),
     observe(['notes', 'home']),
     observe(['groups', 'home', 'detail', 'group']),
-    observe(['gallery', 'home', 'user', { trash: true }, 0]),
-    observe(['albums', 'home', 'trash']),
+    observe(['trash', 'home', 'photos', 0]),
     observe(['gallery', 'hidden', 'user', {}, 0]),
     observe(['gallery', 'home', 'user', { parentAlbumId: 'old' }, 0], false),
     observe(['server-gallery-stats', 'home']),
@@ -55,7 +54,7 @@ it('refreshes visible Gallery pages, server state, groups and search without tou
 });
 
 it.each([
-  [{ page: 'trash' }, ['groups', 'trashedPhotos', 'trashedAlbums']],
+  [{ page: 'trash' }, ['groups', 'trashedPhotos', 'trashedFiles', 'trashedNotes']],
   [{ page: 'files', path: 'music' }, ['groups', 'folder', 'nextPage', 'search']],
   [{ page: 'notes' }, ['groups', 'notes']],
   [{ page: 'groups' }, ['groups', 'invites']],
@@ -73,8 +72,9 @@ it.each([
     detail: observe(['groups', 'a', 'detail', 'x']),
     otherDetail: observe(['groups', 'a', 'detail', 'y']),
     photos: observe(['gallery', 'a', 'user', {}, 0]),
-    trashedPhotos: observe(['gallery', 'a', 'user', { trash: true }, 0]),
-    trashedAlbums: observe(['albums', 'a', 'trash']),
+    trashedPhotos: observe(['trash', 'a', 'photos', 0]),
+    trashedFiles: observe(['trash', 'a', 'files', 1]),
+    trashedNotes: observe(['trash', 'a', 'notes', 0]),
     notes: observe(['notes', 'a']),
     folder: observe(['files', 'a', 'music', ['x'], 'user', { sort: 'name', order: 1 }, false, 0]),
     nextPage: observe(['files', 'a', 'music', ['x'], 'user', { sort: 'name', order: 1 }, false, 1]),

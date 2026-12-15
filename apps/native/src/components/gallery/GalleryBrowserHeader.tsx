@@ -23,9 +23,8 @@ const BreadcrumbField = styled.View`
   margin-top: ${theme.spacing[100]};
 `;
 
-type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, PendingAction extends string> = {
+type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string> = {
   refreshButton: ReactNode;
-  isTrashMode: boolean;
   readOnly?: boolean;
   title: string;
   breadcrumbItems: BreadcrumbItem[];
@@ -47,10 +46,6 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   canCreateAlbum: boolean;
   canEditAlbum: boolean;
   canDeleteAlbum: boolean;
-  canRestoreAll: boolean;
-  canDeleteAll: boolean;
-  showAllTrashActions: boolean;
-  pendingAction: PendingAction | null;
   serverCount: number;
   isUploading: boolean;
   uploadLabel: string;
@@ -64,8 +59,6 @@ type GalleryBrowserHeaderProps<GroupBy extends string, ViewMode extends string, 
   onMoveAlbum: () => void;
   onDeleteAlbum: () => void;
   onUpload: () => void;
-  onRestoreAll: () => void;
-  onDeleteAll: () => void;
 };
 
 function ActionOption({
@@ -94,9 +87,8 @@ function ActionOption({
   );
 }
 
-export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends string, PendingAction extends string>({
+export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends string>({
   refreshButton,
-  isTrashMode,
   readOnly = false,
   breadcrumbItems,
   showBreadcrumb,
@@ -112,10 +104,6 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   canCreateAlbum,
   canEditAlbum,
   canDeleteAlbum,
-  canRestoreAll,
-  canDeleteAll,
-  showAllTrashActions,
-  pendingAction,
   serverCount,
   isUploading,
   uploadLabel,
@@ -129,13 +117,10 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   onMoveAlbum,
   onDeleteAlbum,
   onUpload,
-  onRestoreAll,
-  onDeleteAll,
-}: GalleryBrowserHeaderProps<GroupBy, ViewMode, PendingAction>) {
+}: GalleryBrowserHeaderProps<GroupBy, ViewMode>) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const noServers = serverCount === 0;
-  const actionPending = pendingAction !== null;
 
   return (
     <>
@@ -156,96 +141,73 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
               />
             </SearchField>
           ) : null}
-          {!isTrashMode ? (
-            <PageOptionsDropdown groupFilter={groupFilter}>
-              {({ close, closeAndRun }) => (
-                <>
-                  <OptionSection
-                    label={t('gallery.view.title')}
-                    options={viewModeOptions}
-                    value={viewMode}
-                    onChange={onViewModeChange}
-                    close={close}
-                  />
-                  <PageOptionsSeparator />
-                  <OptionSection
-                    label={t('gallery.groupBy.title')}
-                    options={groupByOptions}
-                    value={groupBy}
-                    onChange={onGroupByChange}
-                    close={close}
-                  />
-                  {showDeviceMediaToggle && !readOnly ? (
-                    <>
-                      <PageOptionsSeparator />
-                      <PageOptionsSection>
-                        <Switch
-                          label={t('phone.toggle')}
-                          checked={showDeviceMedia}
-                          onValueChange={(show) => closeAndRun(() => onShowDeviceMediaChange?.(show))}
-                        />
-                      </PageOptionsSection>
-                    </>
-                  ) : null}
+          <PageOptionsDropdown groupFilter={groupFilter}>
+            {({ close, closeAndRun }) => (
+              <>
+                <OptionSection
+                  label={t('gallery.view.title')}
+                  options={viewModeOptions}
+                  value={viewMode}
+                  onChange={onViewModeChange}
+                  close={close}
+                />
+                <PageOptionsSeparator />
+                <OptionSection
+                  label={t('gallery.groupBy.title')}
+                  options={groupByOptions}
+                  value={groupBy}
+                  onChange={onGroupByChange}
+                  close={close}
+                />
+                {showDeviceMediaToggle && !readOnly ? (
+                  <>
+                    <PageOptionsSeparator />
+                    <PageOptionsSection>
+                      <Switch
+                        label={t('phone.toggle')}
+                        checked={showDeviceMedia}
+                        onValueChange={(show) => closeAndRun(() => onShowDeviceMediaChange?.(show))}
+                      />
+                    </PageOptionsSection>
+                  </>
+                ) : null}
 
-                  {breadcrumbItems.length > 0 && !readOnly ? (
-                    <>
-                      <PageOptionsSeparator />
-                      <PageOptionsSection>
-                        <PageOptionsLabel>{t('albums.actions')}</PageOptionsLabel>
-                        <ActionOption
-                          label={t('albums.rename')}
-                          icon={<Icon.Pencil size={18} aria-hidden />}
-                          onPress={onRenameAlbum}
-                          close={closeAndRun}
-                          disabled={!canEditAlbum}
-                        />
-                        <ActionOption
-                          label={t('albums.move')}
-                          icon={<Icon.FolderInput size={18} aria-hidden />}
-                          onPress={onMoveAlbum}
-                          close={closeAndRun}
-                          disabled={!canEditAlbum}
-                        />
-                        <ActionOption
-                          label={t('albums.delete')}
-                          icon={<Icon.Trash size={18} color={colors.error.default} aria-hidden />}
-                          onPress={onDeleteAlbum}
-                          close={closeAndRun}
-                          disabled={!canDeleteAlbum}
-                          destructive
-                        />
-                      </PageOptionsSection>
-                    </>
-                  ) : null}
-                </>
-              )}
-            </PageOptionsDropdown>
-          ) : null}
+                {breadcrumbItems.length > 0 && !readOnly ? (
+                  <>
+                    <PageOptionsSeparator />
+                    <PageOptionsSection>
+                      <PageOptionsLabel>{t('albums.actions')}</PageOptionsLabel>
+                      <ActionOption
+                        label={t('albums.rename')}
+                        icon={<Icon.Pencil size={18} aria-hidden />}
+                        onPress={onRenameAlbum}
+                        close={closeAndRun}
+                        disabled={!canEditAlbum}
+                      />
+                      <ActionOption
+                        label={t('albums.move')}
+                        icon={<Icon.FolderInput size={18} aria-hidden />}
+                        onPress={onMoveAlbum}
+                        close={closeAndRun}
+                        disabled={!canEditAlbum}
+                      />
+                      <ActionOption
+                        label={t('albums.delete')}
+                        icon={<Icon.Trash size={18} color={colors.error.default} aria-hidden />}
+                        onPress={onDeleteAlbum}
+                        close={closeAndRun}
+                        disabled={!canDeleteAlbum}
+                        destructive
+                      />
+                    </PageOptionsSection>
+                  </>
+                ) : null}
+              </>
+            )}
+          </PageOptionsDropdown>
           <BaseLayoutHeaderActions>
             {refreshButton}
-            {isTrashMode && !readOnly ? (
-              <>
-                <Button
-                  variant="secondary"
-                  onPress={onRestoreAll}
-                  loading={pendingAction === 'restore-all'}
-                  disabled={noServers || !canRestoreAll || actionPending || !showAllTrashActions}
-                >
-                  <Icon.Check size={18} aria-hidden />
-                  {t('gallery.restoreAll')}
-                </Button>
-                <Button
-                  variant="destructive"
-                  onPress={onDeleteAll}
-                  loading={pendingAction === 'delete-all'}
-                  disabled={noServers || !canDeleteAll || actionPending || !showAllTrashActions}
-                >
-                  <Icon.Trash size={18} aria-hidden />
-                  {t('gallery.clearTrash')}
-                </Button>
-              </>
-            ) : !readOnly ? (
+            {!readOnly ? (
               <>
                 <Button variant="secondary" onPress={onCreateAlbum} disabled={noServers || !canCreateAlbum}>
                   <Icon.Folder size={18} aria-hidden />

@@ -79,11 +79,13 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
       local ? '' : source.serverId,
       source.kind === 'file' ? source.groupId : '',
       source.kind === 'file' ? source.fileUri : '',
+      source.kind === 'file' ? source.trashId : undefined,
     ],
     queryFn: () =>
       server!.client.files.info({
         groupId: source.kind === 'file' ? source.groupId : '',
         fileUri: source.kind === 'file' ? source.fileUri : '',
+        trashId: source.kind === 'file' ? source.trashId : undefined,
       }),
     enabled: Boolean(server) && source.kind === 'file',
   });

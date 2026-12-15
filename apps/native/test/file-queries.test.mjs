@@ -4,11 +4,13 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { useServerQueries } from '../src/hooks/useServerQueries';
 import { useGroupDestination } from '../src/hooks/useGroupDestination';
+import { useTrashSection } from '../src/hooks/useTrashSection';
+import { useNoteList } from '../src/hooks/useNoteList';
 import { useFileList } from '../src/hooks/useFileList';
 import { getListState, mergeServerErrors } from '../src/utils/list-state';
 
 const servers = vi.hoisted(() => [
-  { id: 'a', label: 'Home', client: { account: { id: 'user' } } },
+  { id: 'a', label: 'Home', client: { account: { id: 'user' }, trash: { page: vi.fn() } } },
   { id: 'b', label: 'Work', client: { account: { id: 'user' } } },
 ]);
 
@@ -79,6 +81,80 @@ it('keeps files from a fast server visible while another server is still loading
   expect(folder().listState).toBe('empty');
   void client.invalidateQueries({ queryKey: key });
   expect(folder().listState).toBe('loading');
+  client.clear();
+});
+
+it('merges Trash counts without requiring the same page count on each server', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const groups = servers.map((server) => ({ id: 'g', serverId: server.id }));
+  const section = () => capture(client, () => useTrashSection('photos', groups, true, 14));
+  for (const [serverId, count, kind, deletedAt] of [
+    ['a', 1001, 'photo', 1],
+    ['b', 1, 'album', 2],
+  ]) {
+    client.setQueryData(
+      ['trash', serverId, 'photos', 'user', ['g'], 0, 14],
+      [
+        {
+          serverId,
+          items: [{ groupId: 'g', kind, id: 'same', deletedAt }],
+          counts: [{ groupId: 'g', kind, count }],
+        },
+      ]
+    );
+  }
+  expect(section()).toMatchObject({
+    total: 1002,
+    pagination: { currentPage: 0, perPage: 14, totalCount: 1001 },
+    items: [
+      { serverId: 'b', kind: 'album' },
+      { serverId: 'a', kind: 'photo' },
+    ],
+  });
+  const empty = capture(client, () => useTrashSection('files', [], true));
+  expect(empty).toMatchObject({ total: 0, items: [], counts: [], pagination: { perPage: 10 } });
+  client.clear();
+});
+
+it('requests two rows of Trash photos and separates pages by grid width', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const groups = [{ id: 'g', serverId: 'a' }];
+  const page = servers[0].client.trash.page.mockImplementation(async ({ take }) => ({
+    items: Array.from({ length: take }, (_, id) => ({ kind: 'photo', id, deletedAt: id })),
+    counts: [{ groupId: 'g', kind: 'photo', count: 28 }],
+  }));
+  for (const columns of [7, 5]) {
+    const section = () => capture(client, () => useTrashSection('photos', groups, true, columns * 2));
+    expect(section().isLoading).toBe(true);
+    await client
+      .getQueryCache()
+      .find({ queryKey: ['trash', 'a', 'photos'], exact: false, stale: true })
+      .fetch();
+    expect(page).toHaveBeenLastCalledWith({ section: 'photos', groupIds: ['g'], skip: 0, take: columns * 2 });
+    expect(section().items).toHaveLength(columns * 2);
+    expect(section().pagination).toMatchObject({ perPage: columns * 2, totalCount: 28 });
+  }
+  client.clear();
+});
+
+it('keeps pinned notes first across servers and hides the extra row used to detect another page', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const groups = servers.map((server) => ({ id: 'g', serverId: server.id }));
+  const notes = Array.from({ length: 41 }, (_, i) => ({
+    id: String(i),
+    serverId: 'a',
+    pinned: false,
+    createdAt: 1,
+    updatedAt: 50 - i,
+  }));
+  client.setQueryData(['notes', 'a', 'user', ['g'], '', 'Home', 0], notes);
+  client.setQueryData(['notes', 'b', 'user', ['g'], '', 'Work', 0], [{ ...notes[0], serverId: 'b', pinned: true }]);
+  const result = capture(client, () => useNoteList(true, groups, ''));
+  expect(result.notes).toHaveLength(41);
+  expect(result.notes[0]).toMatchObject({ serverId: 'b', id: '0' });
+  expect(result.notes[1]).toMatchObject({ serverId: 'a', id: '0' });
+  expect(result.notes.at(-1)).toMatchObject({ serverId: 'a', id: '39' });
+  expect(result.loadMore).toBeTypeOf('function');
   client.clear();
 });
 

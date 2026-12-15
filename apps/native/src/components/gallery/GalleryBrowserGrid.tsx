@@ -216,6 +216,7 @@ function useAndroidPlaceholders(enabled: boolean, columns: number, size: number)
 }
 
 type HydratedGalleryBase = GalleryImageResponse & {
+  selectable?: boolean;
   serverId: string;
   accountId?: string;
   baseUrl: string;
@@ -423,7 +424,7 @@ function GalleryTileContent({
   const isDevicePhoto = item.type === 'device-photo';
   const { image, retry } = useGalleryThumbnail(item);
   const retryThumbnail = !isSelectionMode && retry;
-  const isSelectable = !Platform.isTV;
+  const isSelectable = !Platform.isTV && (isDevicePhoto || item.selectable !== false);
   const supportsHoverSelection = useSupportsHoverSelection();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -511,7 +512,7 @@ function GalleryTileContent({
       return;
     }
 
-    if (isSelectionMode) {
+    if (isSelectionMode && isSelectable) {
       onToggleItemSelection(item);
     } else if (item.type === 'album') {
       onOpenAlbum(item);
@@ -554,7 +555,7 @@ function GalleryTileContent({
           }}
           onBlur={() => setFocused(false)}
           onKeyDown={
-            Platform.OS === 'web'
+            Platform.OS === 'web' && isSelectable
               ? (event) => {
                   if (event.key === ' ' || event.key === 'Spacebar') {
                     event.preventDefault();
@@ -679,7 +680,10 @@ function GalleryTileContent({
 
 const GalleryTile = memo(GalleryTileContent, sameGalleryTileProps);
 
+const galleryItemKey = (item: GalleryItem) => `${item.serverId}:${item.id}`;
+
 export const GalleryGrid = memo(function GalleryGrid({
+  getItemKey = galleryItemKey,
   ref,
   virtualize = false,
   onFillViewport,
@@ -697,10 +701,11 @@ export const GalleryGrid = memo(function GalleryGrid({
   onItemFocus,
   preferredItemKey,
 }: {
+  getItemKey?: (item: GalleryItem) => string;
   ref?: Ref<GalleryGridHandle>;
   virtualize?: boolean;
   onFillViewport?: () => void;
-  onVisibleDeviceIds: (ids: string[]) => void;
+  onVisibleDeviceIds?: (ids: string[]) => void;
   galleryGroups: GalleryGroup[];
   columnCount: number;
   isSelectionMode: boolean;
@@ -782,7 +787,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   }, [onFillViewport, tail]);
 
   const reportVisible = useCallback(() => {
-    onVisibleDeviceIds(
+    onVisibleDeviceIds?.(
       virtualize ? getVisibleDeviceIds(galleryGroups, groupLayouts, columnCount, originY, scrollMetricsRef.current) : []
     );
   }, [columnCount, galleryGroups, groupLayouts, onVisibleDeviceIds, originY, scrollMetricsRef, virtualize]);
@@ -1110,9 +1115,7 @@ export const GalleryGrid = memo(function GalleryGrid({
     }
   }, [columnCount, galleryGroups, isSelectionMode, measureSelectionDrag]);
 
-  const itemKeys = Platform.isTV
-    ? galleryGroups.flatMap((group) => group.items.map((item) => `${item.serverId}:${item.id}`))
-    : [];
+  const itemKeys = Platform.isTV ? galleryGroups.flatMap((group) => group.items.map(getItemKey)) : [];
   const effectivePreferredItemKey =
     preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
 
@@ -1177,7 +1180,7 @@ export const GalleryGrid = memo(function GalleryGrid({
                 )}
               {window && window.start > 0 ? <View style={{ width: '100%', height: window.start * rowHeight }} /> : null}
               {visibleItems.map((item) => {
-                const itemKey = `${item.serverId}:${item.id}`;
+                const itemKey = getItemKey(item);
                 return (
                   <GalleryTile
                     key={item.type === 'photo' && item.deviceId ? `device:${item.deviceId}` : itemKey}

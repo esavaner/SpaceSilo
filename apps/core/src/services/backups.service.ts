@@ -307,7 +307,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       });
     };
     if (backup.copyPhotos) addDirectory('photos', environment.storagePath, ['_backups']);
-    if (backup.copyFiles) addDirectory('files', environment.filesPath, ['_uploads']);
+    if (backup.copyFiles) addDirectory('files', environment.filesPath, ['_uploads', '_trash']);
 
     if (backup.copyNotes) {
       const snapshot = await this.prepareNotesSnapshot(backup.pairId);

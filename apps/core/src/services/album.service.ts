@@ -59,7 +59,7 @@ const ALBUM_RESPONSE_SELECT = {
   subalbums: { where: { deletedAt: null }, select: { id: true } },
 } satisfies Prisma.AlbumSelect;
 
-const GALLERY_ALBUM_SELECT = {
+export const GALLERY_ALBUM_SELECT = {
   ...ALBUM_SUMMARY_SELECT,
   media: {
     where: { deletedAt: null, OR: [{ thumbnailPath: { not: null } }, { derivativeDueAt: { not: null } }] },

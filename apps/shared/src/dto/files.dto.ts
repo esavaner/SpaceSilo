@@ -1,5 +1,16 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsDate, IsDefined, IsIn, IsOptional, IsString, ValidateNested } from 'class-validator';
+import {
+  IsArray,
+  IsBoolean,
+  IsDate,
+  IsDefined,
+  IsIn,
+  IsOptional,
+  IsString,
+  IsUUID,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
 import {
   NonEmptyString,
   NonNegativeInt,
@@ -42,7 +53,7 @@ export class MoveFileRequest extends CreateFileRequest {
 
 export class CopyFileRequest extends MoveFileRequest {}
 
-export class DownloadFileRequest {
+class FilePathRequest {
   @IsString()
   fileUri!: string;
 
@@ -50,12 +61,18 @@ export class DownloadFileRequest {
   groupId!: string;
 }
 
+export class DownloadFileRequest extends FilePathRequest {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID('4')
+  trashId?: string;
+}
+
 export class ViewerDownloadFileRequest extends DownloadFileRequest {
   @OptionalString()
   viewerToken?: string;
 }
 
-export class RemoveFileRequest extends DownloadFileRequest {}
+export class RemoveFileRequest extends FilePathRequest {}
 
 export class FindFileRequest extends DownloadFileRequest {}
 

@@ -567,6 +567,170 @@ describe('backend permissions', () => {
     await rm(join(tempDir, 'files', groupId, fileUri), { force: true });
   });
 
+  it('keeps files and folders private in Trash and restores collisions without overwriting', async () => {
+    const groupId = 'shared-group';
+    const root = join(tempDir, 'files', groupId);
+    const fileUri = 'recover-me.txt';
+    await writeFile(join(root, fileUri), 'original');
+    await expectRequest(400, '/files', editor, 'DELETE', { groupId, fileUri: '.' });
+    await expectRequest(200, '/files', editor, 'DELETE', { groupId, fileUri });
+    const file = await prisma.trashedFile.findFirstOrThrow({ where: { groupId, originalPath: fileUri } });
+    expect(file).toMatchObject({ deletedBy: editor.user.id, deletedAt: expect.any(Date), isDirectory: false });
+    expect(await (await expectRequest(200, '/files/search?query=recover-me', editor)).json()).toEqual([]);
+    const listing = await expectRequest(201, '/files/all', editor, 'POST', { items: [{ groupId, path: '' }] });
+    expect(await listing.json()).not.toContainEqual(expect.objectContaining({ name: fileUri }));
+    const scope = { groupIds: [groupId], section: 'files', skip: 0 };
+    const hidden = await expectRequest(201, '/trash/page', outsider, 'POST', scope);
+    expect(await hidden.json()).toEqual({ counts: [], items: [] });
+    const page = await expectRequest(201, '/trash/page', reader, 'POST', scope);
+    expect((await page.json()).items).toContainEqual(expect.objectContaining({ id: file.id, name: fileUri }));
+    await writeFile(join(root, fileUri), 'replacement');
+    const restore = { groupIds: [groupId], ids: [file.id], kind: 'file', action: 'restore' };
+    await expectRequest(403, '/trash', reader, 'PATCH', restore);
+    const restored = await expectRequest(200, '/trash', editor, 'PATCH', restore);
+    expect(await restored.json()).toMatchObject({ count: 1, renamed: 1 });
+    expect(await readFile(join(root, fileUri), 'utf8')).toBe('replacement');
+    expect(await readFile(join(root, 'recover-me (1).txt'), 'utf8')).toBe('original');
+
+    await mkdir(join(root, 'folder-trash'));
+    await writeFile(join(root, 'folder-trash', 'nested.txt'), 'nested');
+    await expectRequest(200, '/files', editor, 'DELETE', { groupId, fileUri: 'folder-trash' });
+    const folder = await prisma.trashedFile.findFirstOrThrow({ where: { groupId, originalPath: 'folder-trash' } });
+    const stored = join(tempDir, 'files', '_trash', groupId, folder.id);
+    expect(await readFile(join(stored, 'nested.txt'), 'utf8')).toBe('nested');
+    await expectRequest(400, '/trash', editor, 'PATCH', { ...restore, ids: [], action: 'purge' });
+    await expectRequest(400, '/trash', editor, 'PATCH', { ...restore, ids: undefined, action: 'purge' });
+    await expectRequest(400, '/trash', editor, 'PATCH', { ...restore, ids: 'all', groupIds: [], action: 'purge' });
+    await expectRequest(403, '/trash', reader, 'PATCH', { ...restore, ids: 'all', action: 'purge' });
+    expect(await readFile(join(stored, 'nested.txt'), 'utf8')).toBe('nested');
+    await expectRequest(200, '/trash', editor, 'PATCH', { ...restore, ids: [folder.id], action: 'purge' });
+    await expect(lstat(stored)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await prisma.trashedFile.findUnique({ where: { id: folder.id } })).toBeNull();
+  });
+
+  it('previews a specific trashed file even after its original path is reused', async () => {
+    const groupId = 'shared-group';
+    const fileUri = 'trashed-preview.txt';
+    const livePath = join(tempDir, 'files', groupId, fileUri);
+    await writeFile(livePath, 'original');
+    await expectRequest(200, '/files', editor, 'DELETE', { groupId, fileUri });
+    await writeFile(livePath, 'replacement');
+    const entry = await prisma.trashedFile.findFirstOrThrow({ where: { groupId, originalPath: fileUri } });
+    const target = { groupId, fileUri, trashId: entry.id };
+    const query = new URLSearchParams(target);
+    const info = await expectRequest(200, '/files/info?' + query, reader);
+    expect(await info.json()).toMatchObject({ name: fileUri, uri: fileUri, mimeType: 'text/plain', size: 8 });
+    await expectRequest(401, '/files/download?' + query, outsider);
+    await expectRequest(404, '/files/viewer-token', reader, 'POST', { ...target, fileUri: 'other.txt' });
+    await expectRequest(400, '/files', editor, 'DELETE', target);
+    const download = await expectRequest(200, '/files/download?' + query, reader);
+    expect(await download.text()).toBe('original');
+    expect(download.headers.get('content-disposition')).toContain(fileUri);
+    expect(download.headers.get('content-type')).toContain('text/plain');
+    const tokenResponse = await expectRequest(201, '/files/viewer-token', reader, 'POST', target);
+    const { token } = await tokenResponse.json();
+    query.set('viewerToken', token);
+    const partial = await expectRequest(206, '/files/download?' + query, undefined, 'GET', undefined, {
+      Range: 'bytes=1-3',
+    });
+    expect(await partial.text()).toBe('rig');
+    const liveQuery = await fileViewerQuery(groupId, fileUri);
+    liveQuery.set('trashId', entry.id);
+    await expectRequest(401, '/files/download?' + liveQuery);
+    const wrongTarget = new URLSearchParams(query);
+    wrongTarget.delete('trashId');
+    await expectRequest(401, '/files/download?' + wrongTarget);
+    await expectRequest(200, '/trash', editor, 'PATCH', {
+      groupIds: [groupId],
+      kind: 'file',
+      action: 'restore',
+      ids: [entry.id],
+    });
+    await expectRequest(404, '/files/download?' + query);
+    expect(await readFile(livePath, 'utf8')).toBe('replacement');
+  });
+
+  it('pages albums and photos together and purges only the selected trashed album', async () => {
+    const deletedAt = new Date();
+    const album = await createAlbum('mixed-trash', { deletedAt });
+    const photo = await createGalleryMedia('mixed-trash', { deletedAt });
+    const groupIds = ['shared-group'];
+    const page = async (skip: number) =>
+      (
+        await expectRequest(201, '/trash/page', reader, 'POST', {
+          section: 'photos',
+          groupIds,
+          skip,
+          take: 1,
+        })
+      ).json();
+    expect((await page(0)).items).toMatchObject([
+      { kind: 'album', id: album.id, gallery: { type: 'album', name: album.name } },
+    ]);
+    expect((await page(1)).items).toMatchObject([
+      {
+        kind: 'photo',
+        id: photo.id,
+        gallery: { type: 'photo', imagePath: '/api/gallery/photo/' + photo.id + '/file' },
+      },
+    ]);
+    const purge = { kind: 'album', action: 'purge', ids: [album.id], groupIds };
+    await expectRequest(403, '/trash', editor, 'PATCH', purge);
+    await expectRequest(200, '/trash', groupAdmin, 'PATCH', purge);
+    expect((await page(0)).items).toMatchObject([{ id: photo.id }]);
+    await expectRequest(200, '/trash', groupAdmin, 'PATCH', { ...purge, kind: 'photo', ids: 'all' });
+    expect((await page(0)).items).toEqual([]);
+  });
+
+  it('restores nested albums in parent order', async () => {
+    const deletedAt = new Date();
+    const parent = await createAlbum('parent-trash', { deletedAt });
+    const child = await createAlbum('child-trash', { parentId: parent.id, deletedAt });
+    const ids = [child.id, parent.id];
+    const action = { groupIds: ['shared-group'], kind: 'album', ids, action: 'restore' };
+    await expectRequest(200, '/trash', editor, 'PATCH', action);
+    expect(await prisma.album.findUnique({ where: { id: child.id } })).toMatchObject({
+      deletedAt: null,
+      parentId: parent.id,
+    });
+    await removeAlbums(ids);
+  });
+
+  it('searches and pages active notes and purges beyond the first Trash page', async () => {
+    const groupId = 'shared-group';
+    const data = { groupId, ownerId: owner.user.id };
+    const first = await prisma.note.create({ data: { ...data, title: 'Find-Here', content: 'first', pinned: true } });
+    const second = await prisma.note.create({ data: { ...data, content: 'find-here too' } });
+    const url = '/notes?groupIds=shared-group&query=FIND-HERE&take=1';
+    expect(await (await expectRequest(200, url, reader)).json()).toMatchObject([{ id: first.id }]);
+    expect(await (await expectRequest(200, url + '&skip=1', reader)).json()).toMatchObject([{ id: second.id }]);
+    await prisma.note.createMany({
+      data: Array.from({ length: 1001 }, () => ({ ...data, deletedAt: new Date(), content: 'find-here' })),
+    });
+    expect(await (await expectRequest(200, url + '&skip=2', reader)).json()).toEqual([]);
+    const unrelated = await prisma.note.create({
+      data: { ...data, groupId: 'personal-editor', content: 'separate', deletedAt: new Date() },
+    });
+    const page = await expectRequest(201, '/trash/page', reader, 'POST', {
+      section: 'notes',
+      groupIds: [groupId],
+      skip: 1000,
+      take: 10,
+    });
+    expect((await page.json()).items).toHaveLength(1);
+    await expectRequest(200, '/trash', groupAdmin, 'PATCH', {
+      kind: 'note',
+      action: 'purge',
+      groupIds: [groupId],
+      ids: 'all',
+    });
+    expect(await prisma.note.count({ where: { groupId, deletedAt: { not: null } } })).toBe(0);
+    expect(await prisma.note.findUnique({ where: { id: unrelated.id } })).not.toBeNull();
+    await prisma.note.delete({ where: { id: unrelated.id } });
+    await expectRequest(200, '/notes/' + first.id, reader);
+    await prisma.note.deleteMany({ where: { id: { in: [first.id, second.id] } } });
+  });
+
   it('applies read, edit, admin, and owner levels to notes', async () => {
     const createNote = (account: Account, content: string) =>
       request('/notes', account, 'POST', { groupId: 'shared-group', content });
@@ -585,8 +749,26 @@ describe('backend permissions', () => {
     expect(editorNote.status).toBe(201);
     const { id, updatedAt } = (await editorNote.json()) as { id: string; updatedAt: string };
     await expectStatus(200, updateNote(editor, id, updatedAt));
-    await expectRequest(403, `/notes/${id}`, editor, 'DELETE');
+    await expectRequest(403, '/notes/' + id, reader, 'DELETE');
+    await expectRequest(200, '/notes/' + id, editor, 'DELETE');
+    await expectRequest(404, '/notes/' + id, reader);
+    await expectStatus(404, updateNote(editor, id, updatedAt));
+    const preview = '/notes/' + id + '/trash';
+    await expectRequest(401, preview, outsider);
+    expect(await (await expectRequest(200, preview, reader)).json()).toMatchObject({
+      id,
+      content: 'Updated',
+      deletedAt: expect.any(String),
+    });
+    const action = { groupIds: ['shared-group'], kind: 'note', ids: [id], action: 'restore' };
+    await expectRequest(403, '/trash', reader, 'PATCH', action);
+    await expectRequest(403, '/trash', editor, 'PATCH', { ...action, action: 'purge' });
+    await expectRequest(200, '/trash', editor, 'PATCH', action);
+    await expectRequest(200, '/notes/' + id, reader);
+    await expectRequest(404, preview, reader);
     await expectRequest(200, `/notes/${id}`, groupAdmin, 'DELETE');
+    await expectRequest(200, '/trash', groupAdmin, 'PATCH', { ...action, action: 'purge' });
+    expect(await prisma.note.findUnique({ where: { id } })).toBeNull();
     await expectStatus(201, createNote(groupAdmin, 'Admin matrix note'));
     await expectStatus(201, createNote(owner, 'Owner matrix note'));
   });

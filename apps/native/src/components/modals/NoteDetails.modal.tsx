@@ -3,19 +3,24 @@ import { MarkdownContent } from '@/components/MarkdownContent';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useNoteActions } from '@/hooks/useNoteActions';
 import { type NoteListItem } from '@/hooks/useNoteList';
+import { tApiErr } from '@/i18n/translate';
+import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { setMarkdownTaskChecked } from '@repo/shared/common';
 import {
   Badge,
   Button,
   Icon,
+  LoadingState,
   Modal,
   ModalButtons,
+  ModalError,
   ModalTitle,
   Text,
   theme,
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
+import { useQuery } from '@tanstack/react-query';
 import { type TaskListItemPressEvent } from 'react-native-enriched-markdown';
 import { useState } from 'react';
 import styled from 'styled-components/native';
@@ -29,8 +34,37 @@ type NoteDetailsModalProps = {
   groupName: string;
   serverLabel: string;
   canEdit?: boolean;
-  canDelete?: boolean;
 };
+
+type TrashedNoteDetailsProps = Pick<NoteDetailsModalProps, 'groups' | 'groupName'> & {
+  server: ServerConnectionWithClient;
+  noteId: string;
+};
+
+export function TrashedNoteDetailsModal({ server, noteId, groups, groupName }: TrashedNoteDetailsProps) {
+  const { t } = useTranslation();
+  const { data, error } = useQuery({
+    queryKey: ['trash', server.id, 'note', server.client.account?.id, noteId],
+    queryFn: () => server.client.notes.findTrashed(noteId),
+    gcTime: 0,
+    retry: false,
+  });
+  if (!data) {
+    return (
+      <Modal closeLabel={t('close')} accessibilityLabel={t('nav.notes')}>
+        {error ? <ModalError>{tApiErr(t, error)}</ModalError> : <LoadingState label={t('loading')} />}
+      </Modal>
+    );
+  }
+  return (
+    <NoteDetailsModal
+      note={{ ...data, serverId: server.id }}
+      groups={groups}
+      groupName={groupName}
+      serverLabel={server.label}
+    />
+  );
+}
 
 const NoteContent = styled.ScrollView`
   max-height: 320px;
@@ -60,14 +94,7 @@ const getTitle = (note: Pick<NoteListItem, 'title' | 'content'>, untitledLabel: 
   return preview.length > 64 ? `${preview.slice(0, 64).trimEnd()}...` : preview;
 };
 
-export const NoteDetailsModal = ({
-  note,
-  groups,
-  groupName,
-  serverLabel,
-  canEdit = false,
-  canDelete = false,
-}: NoteDetailsModalProps) => {
+export const NoteDetailsModal = ({ note, groups, groupName, serverLabel, canEdit = false }: NoteDetailsModalProps) => {
   const { t, i18n } = useTranslation();
   const colors = useThemeColors();
   const { openModal } = useModal();
@@ -120,22 +147,15 @@ export const NoteDetailsModal = ({
           onTaskListItemPress={canEdit ? handleTaskPress : undefined}
         />
       </NoteContent>
-      {canEdit || canDelete ? (
+      {canEdit ? (
         <ModalButtons style={{ justifyContent: 'flex-end' }}>
-          {canEdit ? (
-            <Button
-              variant="tertiary"
-              onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}
-            >
-              <Icon.Pencil size={18} />
-              {t('edit')}
-            </Button>
-          ) : null}
-          {canDelete ? (
-            <Button variant="destructive" onPress={() => openModal(<NoteDeleteModal note={currentNote} />)}>
-              {t('remove')}
-            </Button>
-          ) : null}
+          <Button variant="tertiary" onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}>
+            <Icon.Pencil size={18} />
+            {t('edit')}
+          </Button>
+          <Button variant="destructive" onPress={() => openModal(<NoteDeleteModal note={currentNote} />)}>
+            {t('trashActions.move')}
+          </Button>
         </ModalButtons>
       ) : null}
     </Modal>

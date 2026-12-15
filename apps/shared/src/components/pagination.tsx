@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ViewProps } from 'react-native';
 import styled from 'styled-components/native';
 import { theme } from '../config/theme';
@@ -27,9 +27,11 @@ const PageJumpInput = ({
   totalPages,
   defaultPage,
   onJump,
+  label,
 }: {
   totalPages: number;
   defaultPage?: number;
+  label?: string;
   onJump: (page: number) => void;
 }) => {
   const [value, setValue] = useState(defaultPage ? String(defaultPage) : '');
@@ -49,7 +51,7 @@ const PageJumpInput = ({
   return (
     <Input
       hideLabel
-      label="Jump to page"
+      label={label ?? 'Jump to page'}
       inputMode="numeric"
       value={value}
       style={{ textAlign: 'center', width: 64 }}
@@ -70,6 +72,7 @@ type Props = ViewProps & {
   paginate: (page: number) => void;
   variant?: 'default' | 'simple';
   jumper?: boolean;
+  labels?: { previous: string; next: string; jump: string };
 };
 
 export const Pagination = ({
@@ -79,6 +82,7 @@ export const Pagination = ({
   paginate,
   variant = 'default',
   jumper,
+  labels,
   ...rest
 }: Props) => {
   if (totalCount <= perPage) {
@@ -101,13 +105,19 @@ export const Pagination = ({
           isIcon
           variant="tertiary"
           disabled={prevDisabled}
-          accessibilityLabel="Previous page"
+          accessibilityLabel={labels?.previous ?? 'Previous page'}
           onPress={() => paginate(currentPage - 1)}
         >
           <Icon.ArrowLeft aria-hidden />
         </Button>
         {jumper ? (
-          <PageJumpInput key={currentPage} totalPages={totalPages} defaultPage={currentPage + 1} onJump={paginate} />
+          <PageJumpInput
+            label={labels?.jump}
+            key={currentPage}
+            totalPages={totalPages}
+            defaultPage={currentPage + 1}
+            onJump={paginate}
+          />
         ) : (
           current
         )}
@@ -119,7 +129,7 @@ export const Pagination = ({
           isIcon
           variant="tertiary"
           disabled={nextDisabled}
-          accessibilityLabel="Next page"
+          accessibilityLabel={labels?.next ?? 'Next page'}
           onPress={() => paginate(currentPage + 1)}
         >
           <Icon.ArrowRight aria-hidden />
@@ -186,10 +196,51 @@ export const Pagination = ({
       {jumper && (
         <>
           <Text.M>Go to</Text.M>
-          <PageJumpInput key={currentPage} totalPages={totalPages} defaultPage={currentPage + 1} onJump={paginate} />
+          <PageJumpInput
+            label={labels?.jump}
+            key={currentPage}
+            totalPages={totalPages}
+            defaultPage={currentPage + 1}
+            onJump={paginate}
+          />
           <Text.M>page</Text.M>
         </>
       )}
     </Container>
   );
+};
+
+export const usePagination = <T,>(data: readonly T[] = [], pageSize = 10) => {
+  const [unsafeCurrent, setCurrent] = useState(0);
+  const totalCount = data.length;
+  const itemsPerPage = Number.isSafeInteger(pageSize) && pageSize > 0 ? pageSize : 10;
+  const totalPages = Math.ceil(totalCount / itemsPerPage);
+  const lastPage = Math.max(totalPages - 1, 0);
+  const currentPage = Math.min(unsafeCurrent, lastPage);
+
+  const paginate = useCallback(
+    (page: number) => {
+      if (Number.isFinite(page)) setCurrent(Math.min(Math.max(Math.trunc(page), 0), lastPage));
+    },
+    [lastPage]
+  );
+
+  const start = currentPage * itemsPerPage;
+  const end = start + itemsPerPage;
+  const currentItems = data.slice(start, end);
+
+  useEffect(() => {
+    if (unsafeCurrent !== currentPage) {
+      setCurrent(currentPage);
+    }
+  }, [currentPage, unsafeCurrent]);
+
+  return {
+    totalCount,
+    currentPage,
+    currentItems,
+    totalPages,
+    paginate,
+    itemsPerPage,
+  };
 };

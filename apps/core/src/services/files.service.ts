@@ -29,6 +29,7 @@ import {
   ViewerTokenResponse,
 } from '@repo/shared/server';
 import { JwtService } from '@nestjs/jwt';
+import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
 import * as fsa from 'fs-extra';
 import * as path from 'path';
@@ -36,7 +37,8 @@ import { hashFile } from '@/common/media-assets';
 import { GroupsService } from './groups.service';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';
-import { assertValidGroupId, resolveGroupPath, resolveGroupPathAsync } from '@/common/group-path';
+import { PrismaService } from '@/common/prisma.service';
+import { assertValidGroupId, resolveFileTrashPath, resolveGroupPath, resolveGroupPathAsync } from '@/common/group-path';
 import type { Response } from 'express';
 import { createStreamableFile } from '@/common/stream-file';
 import { signViewerToken } from '@/common/viewer-token';
@@ -75,7 +77,11 @@ const io = <T>(action: () => T): T => {
 
 @Injectable()
 export class FilesService {
+  // A restore must never move a directory while a concurrent purge is removing its children.
+  private readonly changingTrash = new Set<string>();
+
   constructor(
+    private readonly prisma: PrismaService,
     private readonly groupService: GroupsService,
     private readonly groupAccess: GroupAccessService,
     private readonly jwtService: JwtService,
@@ -110,6 +116,24 @@ export class FilesService {
     return filePath;
   }
 
+  private async readTarget({ groupId, fileUri, trashId }: DownloadFileRequest) {
+    if (trashId === undefined) {
+      const filePath = this.existingPath(groupId, fileUri);
+      return { filePath, uri: groupUri(resolveGroupPath(groupId), filePath) };
+    }
+    const entry = await this.prisma.trashedFile.findUnique({
+      where: { id: trashId, groupId, originalPath: fileUri, isDirectory: false },
+      select: { id: true, originalPath: true },
+    });
+    if (!entry) throw Err.NotFound('api.filesFileErrorNotFound');
+    const filePath = path.join(resolveFileTrashPath(groupId), entry.id);
+    // A symlink moved out of the group could point elsewhere from its new directory.
+    if (!fs.lstatSync(filePath, { throwIfNoEntry: false })?.isFile()) {
+      throw Err.NotFound('api.filesFileErrorNotFound');
+    }
+    return { filePath, uri: entry.originalPath };
+  }
+
   // Copy and move never overwrite: a taken target name gets a `_copy` suffix.
   private transferPaths(dto: MoveFileRequest) {
     let target = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
@@ -138,18 +162,19 @@ export class FilesService {
 
   private async toFileResponse(filePath: string, groupId: string, uri: string): Promise<FileResponse> {
     const stats = await fs.promises.stat(filePath);
+    const name = path.posix.basename(uri) || path.basename(filePath);
     const md5 = stats.isFile() ? await hashFile(filePath, 'md5') : '';
 
     return {
-      name: path.basename(filePath),
+      name,
       uri,
       size: stats.size,
       modificationTime: stats.mtime,
       isDirectory: stats.isDirectory(),
-      type: extensionOf(filePath),
+      type: extensionOf(name),
       md5,
       groupId,
-      mimeType: getFileMimeType(filePath),
+      mimeType: getFileMimeType(name),
     };
   }
 
@@ -357,17 +382,17 @@ export class FilesService {
 
   async findFile(dto: FindFileRequest, user: TokenPayload): Promise<FileResponse> {
     await this.assertGroupAccess(dto.groupId, user);
-    const filePath = this.existingPath(dto.groupId, dto.fileUri);
-    return this.toFileResponse(filePath, dto.groupId, groupUri(resolveGroupPath(dto.groupId), filePath));
+    const { filePath, uri } = await this.readTarget(dto);
+    return this.toFileResponse(filePath, dto.groupId, uri);
   }
 
   async findInfo(dto: FindFileRequest, user: TokenPayload): Promise<FileInfoResponse> {
     assertValidGroupId(dto.groupId);
     const group = await this.groupService.findFileInfoGroup(dto.groupId, user);
-    const filePath = this.existingPath(dto.groupId, dto.fileUri);
+    const { filePath, uri } = await this.readTarget(dto);
 
     return {
-      ...(await this.toFileResponse(filePath, dto.groupId, groupUri(resolveGroupPath(dto.groupId), filePath))),
+      ...(await this.toFileResponse(filePath, dto.groupId, uri)),
       createdAt: fs.statSync(filePath).birthtime,
       group,
     };
@@ -375,14 +400,14 @@ export class FilesService {
 
   async download(dto: DownloadFileRequest, user: TokenPayload, response: Response, range?: string) {
     await this.assertGroupAccess(dto.groupId, user);
-    const filePath = this.existingPath(dto.groupId, dto.fileUri);
-
-    return createStreamableFile(filePath, response, range);
+    const { filePath, uri } = await this.readTarget(dto);
+    if (dto.trashId) response.setHeader('Cache-Control', 'private, no-store');
+    return createStreamableFile(filePath, response, range, path.posix.basename(uri));
   }
 
   async createViewerToken(dto: DownloadFileRequest, user: TokenPayload): Promise<ViewerTokenResponse> {
     await this.assertGroupAccess(dto.groupId, user);
-    const filePath = this.existingPath(dto.groupId, dto.fileUri);
+    const { filePath } = await this.readTarget(dto);
     if (!fs.statSync(filePath).isFile()) {
       throw Err.NotFound('api.filesFileErrorNotFound');
     }
@@ -391,6 +416,7 @@ export class FilesService {
         kind: 'file',
         groupId: dto.groupId,
         fileUri: dto.fileUri,
+        trashId: dto.trashId,
       }),
     };
   }
@@ -407,8 +433,70 @@ export class FilesService {
     await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     const filePath = this.existingPath(dto.groupId, dto.fileUri);
 
-    io(() => fsa.removeSync(filePath));
-    return { message: 'api.filesRemoveSuccess' };
+    const originalPath = groupUri(resolveGroupPath(dto.groupId), filePath);
+    if (!originalPath) throw Err.BadRequest('api.filesInvalidPath');
+    const directory = resolveFileTrashPath(dto.groupId);
+    fs.mkdirSync(directory, { recursive: true });
+    const id = randomUUID();
+    this.changingTrash.add(id);
+    try {
+      await this.prisma.trashedFile.create({
+        data: {
+          id,
+          groupId: dto.groupId,
+          originalPath,
+          isDirectory: fs.lstatSync(filePath).isDirectory(),
+          deletedBy: user.sub,
+        },
+      });
+      try {
+        fs.renameSync(resolveGroupPath(dto.groupId, originalPath), path.join(directory, id));
+      } catch (error) {
+        await this.prisma.trashedFile.delete({ where: { id } });
+        throw error;
+      }
+      return { message: 'api.filesRemoveSuccess' };
+    } finally {
+      this.changingTrash.delete(id);
+    }
+  }
+
+  async changeTrash(groupIds: string[], ids: string[] | 'all', restore: boolean, cutoff: Date) {
+    const where = { deletedAt: { lte: cutoff }, groupId: { in: groupIds }, ...(ids !== 'all' && { id: { in: ids } }) };
+    let count = 0;
+    let renamed = 0;
+    for (;;) {
+      const entries = await this.prisma.trashedFile.findMany({
+        where,
+        take: 100,
+        orderBy: [{ deletedAt: 'desc' }, { id: 'desc' }],
+      });
+      if (!entries.length) return { count, renamed };
+      for (const entry of entries) {
+        const { id, groupId, originalPath } = entry;
+        if (this.changingTrash.has(id)) throw Err.Conflict('api.commonConflict');
+        this.changingTrash.add(id);
+        try {
+          const source = path.join(resolveFileTrashPath(groupId), id);
+          if (restore) {
+            const { dir, base } = path.posix.parse(originalPath);
+            fs.mkdirSync(resolveGroupPath(groupId, dir), { recursive: true });
+            for (let index = 0; ; index++) {
+              const target = resolveGroupPath(groupId, dir, numberedFilename(base, index));
+              if (fs.lstatSync(target, { throwIfNoEntry: false })) continue;
+              fs.renameSync(source, target);
+              if (index) renamed++;
+              break;
+            }
+          } else {
+            await fs.promises.rm(source, { recursive: true, force: true });
+          }
+          count += (await this.prisma.trashedFile.deleteMany({ where: { id } })).count;
+        } finally {
+          this.changingTrash.delete(id);
+        }
+      }
+    }
   }
 
   async copy(dto: CopyFileRequest, user: TokenPayload): Promise<FileActionResponse> {

@@ -9,6 +9,10 @@ import {
 } from './_client';
 import { buildQuery } from '../utils/requests';
 import type {
+  FindNotesRequest,
+  TrashActionRequest,
+  TrashPageRequest,
+  TrashPageResponse,
   AddGroupMembersRequest,
   AddPhotosToAlbumRequest,
   AlbumBulkActionResponse,
@@ -462,9 +466,16 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     remove: (id: string) => this.delete<undefined, GroupResponse>(`${endpoints.groups}/${id}`),
   };
 
+  public readonly trash = {
+    page: (dto: TrashPageRequest) => this.post<TrashPageRequest, TrashPageResponse>('/trash/page', dto),
+    change: (dto: TrashActionRequest) =>
+      this.patch<TrashActionRequest, { count: number; renamed?: number }>('/trash', dto),
+  };
+
   public readonly notes = {
     create: (dto: CreateNoteRequest) => this.post<CreateNoteRequest, NoteResponse>(endpoints.notes, dto),
-    findAll: () => this.get<NoteResponse[]>(endpoints.notes),
+    findTrashed: (id: string) => this.get<NoteResponse>(`${endpoints.notes}/${id}/trash`),
+    findAll: (dto: FindNotesRequest) => this.get<NoteResponse[]>(buildQuery(endpoints.notes, { ...dto })),
     update: (id: string, dto: UpdateNoteRequest) =>
       this.patch<UpdateNoteRequest, NoteResponse>(`${endpoints.notes}/${id}`, dto),
     remove: (id: string) => this.delete<undefined, NoteResponse>(`${endpoints.notes}/${id}`),

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   type CreateNoteRequest,
+  type FindNotesRequest,
   type NoteResponse,
   type TokenPayload,
   type UpdateNoteRequest,
@@ -41,8 +42,11 @@ export class NotesService {
     return note;
   }
 
-  private async getNoteOrThrow(id: string) {
-    const note = await this.prisma.note.findUnique({ where: { id }, select: NOTE_RESPONSE_SELECT });
+  private async getNoteOrThrow(id: string, source: 'active' | 'trash' = 'active') {
+    const note = await this.prisma.note.findUnique({
+      where: { id, deletedAt: source === 'trash' ? { not: null } : null },
+      select: NOTE_RESPONSE_SELECT,
+    });
     if (!note) throw Err.NotFound('api.notesErrorNotFound');
     return note;
   }
@@ -63,10 +67,19 @@ export class NotesService {
     });
   }
 
-  async findAll(user: TokenPayload): Promise<NoteResponse[]> {
-    const groupIds = await this.groupAccess.findAccessibleGroupIds(user);
+  async findAll(user: TokenPayload, dto: FindNotesRequest): Promise<NoteResponse[]> {
+    const accessible = await this.groupAccess.findAccessibleGroupIds(user);
+    const groupIds = dto.groupIds?.filter((id) => accessible.includes(id)) ?? accessible;
+    const search = dto.query?.trim().replace(/[\\%_]/g, '\\$&');
+    const filter = { contains: search, mode: 'insensitive' as const };
     return this.prisma.note.findMany({
-      where: { groupId: { in: groupIds } },
+      where: {
+        deletedAt: null,
+        groupId: { in: groupIds },
+        ...(search && { OR: [{ title: filter }, { content: filter }, { group: { name: filter } }] }),
+      },
+      skip: dto.skip,
+      take: dto.take ?? 40,
       orderBy: [{ pinned: 'desc' }, { updatedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
       select: NOTE_RESPONSE_SELECT,
     });
@@ -74,6 +87,12 @@ export class NotesService {
 
   async findOne(id: string, user: TokenPayload): Promise<NoteResponse> {
     return this.getNoteAccess(id, user);
+  }
+
+  async findTrashed(id: string, user: TokenPayload): Promise<NoteResponse> {
+    const note = await this.getNoteOrThrow(id, 'trash');
+    await this.groupAccess.assert(user, note.groupId);
+    return note;
   }
 
   async update(id: string, updateNoteDto: UpdateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
@@ -91,7 +110,7 @@ export class NotesService {
     }
 
     const result = await this.prisma.note.updateMany({
-      where: { id, updatedAt },
+      where: { id, updatedAt, deletedAt: null },
       data: {
         groupId: groupId || undefined,
         title: title === undefined ? undefined : title?.trim() || null,
@@ -109,10 +128,10 @@ export class NotesService {
   }
 
   async remove(id: string, user: TokenPayload): Promise<NoteResponse> {
-    await this.getNoteAccess(id, user, GroupAccess.admin);
-
-    return this.prisma.note.delete({
-      where: { id },
+    const note = await this.getNoteAccess(id, user, GroupAccess.edit);
+    return this.prisma.note.update({
+      where: { id, groupId: note.groupId, deletedAt: null },
+      data: { deletedAt: new Date() },
       select: NOTE_RESPONSE_SELECT,
     });
   }

@@ -42,15 +42,21 @@ const contentDisposition = (fileName: string) => {
       return code >= 32 && code <= 126 && character !== '"' && character !== '\\' ? character : '_';
     })
     .join('');
-  const encodedName = encodeURIComponent(fileName).replace(/['()*]/g, (character) =>
-    `%${character.charCodeAt(0).toString(16).toUpperCase()}`
+  const encodedName = encodeURIComponent(fileName).replace(
+    /['()*]/g,
+    (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
   );
   return `inline; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
 };
 
-export const createStreamableFile = (filePath: string, response: Response, rangeHeader?: string) => {
+export const createStreamableFile = (
+  filePath: string,
+  response: Response,
+  rangeHeader?: string,
+  fileName = path.basename(filePath)
+) => {
   const stats = fs.statSync(filePath);
-  const mimeType = getFileMimeType(filePath);
+  const mimeType = getFileMimeType(fileName);
   let range: ByteRange | undefined;
 
   response.setHeader('Accept-Ranges', 'bytes');
@@ -76,7 +82,7 @@ export const createStreamableFile = (filePath: string, response: Response, range
 
   return new StreamableFile(fs.createReadStream(filePath, range ? { start, end } : undefined), {
     type: mimeType,
-    disposition: contentDisposition(path.basename(filePath)),
+    disposition: contentDisposition(fileName),
     length,
   });
 };

@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
-import { Text } from '@repo/shared/native';
+import { Pagination, Text, usePagination } from '@repo/shared/native';
 import { getFileKey, type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { useFilesContext } from '@/providers/FilesProvider';
@@ -14,6 +14,7 @@ export const FileRemoveModal = ({ files }: FileRemoveModalProps) => {
   const { t } = useTranslation();
   const { remove, isPending } = useFileActions();
   const { groups } = useFilesContext();
+  const { currentItems, currentPage, totalCount, itemsPerPage, paginate } = usePagination(files, 5);
   const canRemove =
     files.length > 0 &&
     files.every((file) => {
@@ -24,19 +25,31 @@ export const FileRemoveModal = ({ files }: FileRemoveModalProps) => {
   return (
     <ConfirmModal
       title={t('files.remove')}
-      confirmLabel={t('remove')}
+      message={t('trashActions.moveHelp')}
+      confirmLabel={t('trashActions.move')}
       destructive
       loading={isPending}
       confirmDisabled={!canRemove}
       closeOnConfirm={false}
       onConfirm={() => {
         if (!canRemove) return;
-        files.forEach((file) => remove({ fileUri: file.uri, groupId: file.groupId, serverId: file.serverId }));
+        remove(files.map(({ uri, groupId, serverId }) => ({ fileUri: uri, groupId, serverId })));
       }}
     >
-      {files.map((file) => (
-        <Text key={getFileKey(file)}>{file.name}</Text>
+      {totalCount > 1 && <Text.S>{t('gallery.selected', { itemCount: totalCount })}</Text.S>}
+      {currentItems.map((file) => (
+        <Text key={getFileKey(file)} numberOfLines={1}>
+          {file.name}
+        </Text>
       ))}
+      <Pagination
+        variant="simple"
+        currentPage={currentPage}
+        totalCount={totalCount}
+        perPage={itemsPerPage}
+        paginate={paginate}
+        labels={{ previous: t('trashActions.previous'), next: t('trashActions.next'), jump: t('trashActions.jump') }}
+      />
     </ConfirmModal>
   );
 };

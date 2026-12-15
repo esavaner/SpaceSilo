@@ -1,4 +1,5 @@
 import { toast } from '@repo/shared/native/toast';
+import { useServerContext } from '@/providers/ServerProvider';
 import { useFilesContext } from '@/providers/FilesProvider';
 import { useServerClient } from '@/hooks/useServerQueries';
 import { useModal } from '@repo/shared/native';
@@ -19,6 +20,7 @@ type RequestWithServerId<T> = T & {
 
 export const useFileActions = () => {
   const { t } = useTranslation();
+  const { allServers } = useServerContext();
   const queryClient = useQueryClient();
   const { closeModal } = useModal();
   const { handleClearSelection } = useFilesContext();
@@ -66,10 +68,35 @@ export const useFileActions = () => {
 
   const { mutate: remove, isPending: isRemovePending } = useMutation({
     mutationKey: ['removeFiles'],
-    mutationFn: ({ serverId, ...data }: RequestWithServerId<RemoveFileRequest>) =>
-      getServerClient(serverId).files.remove(data),
-    onSuccess: onSuccess('api.file.removed'),
-    onError: onError('files.removeFailed'),
+    mutationFn: async (items: RequestWithServerId<RemoveFileRequest>[]) => {
+      const failures = new Map<string, unknown>();
+      let moved = 0;
+      // Bound concurrent requests and refresh the lists only once per selection.
+      for (let start = 0; start < items.length; start += 6) {
+        const batch = items.slice(start, start + 6);
+        const results = await Promise.allSettled(
+          batch.map(async ({ serverId, ...data }) => getServerClient(serverId).files.remove(data))
+        );
+        results.forEach((result, index) => {
+          if (result.status === 'fulfilled') moved++;
+          else failures.set(batch[index].serverId, result.reason);
+        });
+      }
+      return { moved, failures };
+    },
+    onSuccess: ({ moved, failures }) => {
+      if (moved) {
+        closeModal();
+        handleClearSelection();
+        toast.success(t('trashActions.moved', { count: moved }));
+        for (const resource of ['files', 'file-search', 'trash'])
+          queryClient.invalidateQueries({ queryKey: [resource] });
+      }
+      for (const [serverId, error] of failures) {
+        const server = allServers.find((candidate) => candidate.id === serverId)?.label ?? serverId;
+        toast.error(t('trashActions.failed', { server, reason: tApiErr(t, error, 'files.removeFailed') }));
+      }
+    },
   });
 
   const { mutate: rename, isPending: isRenamePending } = useMutation({

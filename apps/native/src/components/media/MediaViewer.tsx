@@ -231,7 +231,7 @@ const useResolvedMedia = (source: MediaViewerSource) => {
       source.kind === 'device-media'
         ? ['viewer-device', source.id, source.uri]
         : source.kind === 'file'
-          ? ['viewer-file', source.serverId, source.groupId, source.fileUri]
+          ? ['viewer-file', source.serverId, source.groupId, source.fileUri, source.trashId]
           : ['viewer-media', source.serverId, source.mediaId],
     queryFn: async (): Promise<ResolvedMedia> => {
       if (source.kind === 'device-media') {
@@ -262,7 +262,7 @@ const useResolvedMedia = (source: MediaViewerSource) => {
       if (!server) throw new Error(`Server connection ${source.serverId} not found`);
 
       if (source.kind === 'file') {
-        const file = { groupId: source.groupId, fileUri: source.fileUri };
+        const file = { groupId: source.groupId, fileUri: source.fileUri, trashId: source.trashId };
         const metadata = await server.client.files.info(file);
         const mimeType = metadata.mimeType ?? getFileMimeType(metadata.name);
         const viewerToken = Platform.OS === 'web' ? (await server.client.files.viewerToken(file)).token : undefined;

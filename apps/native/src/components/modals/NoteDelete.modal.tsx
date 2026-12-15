@@ -1,6 +1,6 @@
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
-import { Text, theme } from '@repo/shared/native';
+import { Text } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { ConfirmModal } from './Confirm.modal';
 
@@ -21,16 +21,15 @@ export const NoteDeleteModal = ({ note }: NoteDeleteModalProps) => {
 
   return (
     <ConfirmModal
-      title="Delete note"
-      message="This permanently deletes the note for everyone who can access this group."
-      confirmLabel="Delete"
+      title={t('notes.trash')}
+      message={t('trashActions.moveHelp')}
+      confirmLabel={t('trashActions.move')}
       destructive
       loading={isPending}
       closeOnConfirm={false}
       onConfirm={() => removeNote({ id: note.id, serverId: note.serverId })}
     >
       <Text>{getNoteLabel(note, t('notes.untitled'))}</Text>
-      <Text.S color={theme.colors.text.secondary}>This action cannot be undone.</Text.S>
     </ConfirmModal>
   );
 };
