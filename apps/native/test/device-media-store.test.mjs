@@ -99,6 +99,7 @@ const nativeHash = vi.fn();
 const cancel = vi.fn();
 const contentSize = vi.fn();
 const cameraRollMembers = vi.fn();
+let stopExecution;
 const directory = mkdtempSync(join(tmpdir(), 'spacesilo-ledger-'));
 const path = join(directory, 'ledger.db');
 const db = new DatabaseSync(path);
@@ -123,9 +124,15 @@ beforeEach(async () => {
     stubNativeModule('expo', {
       requireOptionalNativeModule: () => ({
         cameraRollMembers,
-        claim: async () => true,
+        async claim(token) {
+          stopExecution = (cancel) => this.stop({ token, cancel, at: Date.now() });
+          return true;
+        },
         release: async () => {},
-        addListener: () => ({ remove: vi.fn() }),
+        addListener(_event, stop) {
+          this.stop = stop;
+          return { remove: vi.fn() };
+        },
       }),
       requireNativeModule(name) {
         if (name !== 'SpaceSiloMediaHash') throw new Error('Unexpected native module');
@@ -2498,7 +2505,7 @@ async function interruptedRun() {
   const queryClient = { invalidateQueries: vi.fn() };
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t, i18n: { language: 'en' } }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: () => queryClient }));
-  vi.doMock('@repo/shared/native/toast', () => ({ toast: { error: vi.fn() } }));
+  vi.doMock('@repo/shared/native/toast', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: vi.fn() } }));
   vi.doMock('@/i18n/translate', () => ({}));
   vi.doMock('@/lib/device-media-sync-runner', () => runner);
   vi.doMock('@/lib/device-media-request', () => request);
@@ -2515,9 +2522,10 @@ async function interruptedRun() {
     clearDeviceMediaSyncProgressNotification: vi.fn(),
     updateDeviceMediaSyncProgressNotification: vi.fn(),
   }));
+  const writeDocument = vi.fn((file, value) => !!files.set(file, value));
   vi.doMock('@/lib/document-store', () => ({
     readAppDocumentTextSync: (file) => files.get(file),
-    writeAppDocumentText: (file, value) => !!files.set(file, value),
+    writeAppDocumentText: writeDocument,
   }));
   vi.doMock('@/utils/storage', () => ({
     storage: { get: async () => JSON.stringify([{ id: 'server', baseUrl: 'https://test.invalid' }]) },
@@ -2544,6 +2552,11 @@ async function interruptedRun() {
   ]) {
     vi.doMock('@/' + name, () => vi.importActual('../src/' + name + '.ts'));
   }
+  vi.doMock('@expo/metro-runtime', () => ({}));
+  vi.doMock('expo-router/entry', () => ({}));
+  await import('../index.js');
+  // A cold Android worker loads the app entry without importing a single route.
+  expect(task).toBeTypeOf('function');
   const sync = await import('../src/providers/DeviceMediaSyncProvider');
   onTestFinished(() => vi.resetModules());
   return {
@@ -2551,6 +2564,7 @@ async function interruptedRun() {
     completed,
     page,
     files,
+    writeDocument,
     key,
     profile,
     setup,
@@ -2903,6 +2917,116 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false, enable
 }
 
 const advance = async (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+// Start both owners from the same interrupted profile and SQLite outcomes.
+async function restoredBackup(owner) {
+  if (owner === 'headless') {
+    const fixture = await interruptedRun();
+    return { ...fixture, start: fixture.task, restart: fixture.task };
+  }
+  const fixture = await mountInterruptedRun();
+  const { connections, server, gallery } = fixture;
+  server.client.status = 'logged_in';
+  server.client.account = { id: target.accountId };
+  connections.servers = [server];
+  gallery.cancelDeviceMediaUpload = vi.fn(async () => {});
+  return { ...fixture, start: fixture.render, restart: fixture.reopen };
+}
+
+for (const owner of ['foreground', 'headless']) {
+  it(`${owner} waits with the durable counts before connecting on disallowed Wi-Fi`, async () => {
+    const { start, setWifi, files, reconnect, page, prior, profile } = await restoredBackup(owner);
+    setWifi(false, false);
+    await start();
+    expect(reconnect).not.toHaveBeenCalled();
+    expect(page).not.toHaveBeenCalled();
+    expect(profile().activeRunId).toBe(prior.activeRunId);
+    expect(JSON.parse(files.get('device-media-sync-runtime-v1.json'))).toMatchObject({
+      status: 'waiting',
+      startedAt: prior.lastRunAt,
+      summary: { uploaded: 1, pending: 1 },
+    });
+  });
+
+  it(`${owner} skips discovery when the run cannot be saved`, async () => {
+    const { start, profile, writeDocument, page, gallery } = await restoredBackup(owner);
+    const original = profile();
+    writeDocument.mockReturnValueOnce(false);
+    await start();
+    expect(profile()).toEqual(original);
+    expect(page).not.toHaveBeenCalled();
+    expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
+  });
+
+  it(`${owner} preserves the original start and counts after a missing chunk reply and restart`, async () => {
+    const { start, restart, profile, prior, gallery, files } = await restoredBackup(owner);
+    gallery.uploadDeviceMediaChunk.mockRejectedValueOnce(new TypeError('lost reply'));
+    await start();
+    expect(JSON.parse(files.get('device-media-sync-runtime-v1.json'))).toMatchObject({
+      status: 'waiting',
+      startedAt: prior.lastRunAt,
+      summary: { uploaded: 1, pending: 1 },
+    });
+    gallery.startDeviceMediaUpload.mockResolvedValueOnce({
+      outcome: 'upload',
+      session: { id: 'session', components: [{ id: 'main', position: 0, bytesReceived: 3 }] },
+    });
+    await restart();
+    expect(profile()).toMatchObject({
+      activeRunId: null,
+      lastRunAt: prior.lastRunAt,
+      lastResult: { uploaded: 2, deduplicated: 0, pending: 0, collisionsKept: 1, attention: 0 },
+    });
+    const starts = gallery.startDeviceMediaUpload.mock.calls.map(([dto]) => dto.clientUploadId);
+    expect(starts).toEqual([expect.any(String), starts[0]]);
+    expect(gallery.uploadDeviceMediaChunk).toHaveBeenCalledOnce();
+    expect(gallery.finalizeDeviceMediaUpload).toHaveBeenCalledOnce();
+  });
+
+  it.each(['cancel', 'expire'])(`${owner} respects a native %s during transfer`, async (action) => {
+    const manual = {
+      id: 'manual',
+      batchId: 'manual-batch',
+      serverId: 'other-server',
+      accountId: 'other-account',
+      deviceItem: photo({ id: 'manual-photo' }),
+      status: 'suspended',
+      sessionId: 'manual-session',
+      checkpoint: { componentId: 'main', bytesReceived: 2 },
+    };
+    await writeDeviceMediaUploadQueue([manual], []);
+    const { start, profile, prior, gallery, files } = await restoredBackup(owner);
+    gallery.uploadDeviceMediaChunk.mockImplementationOnce(async () => {
+      stopExecution(action === 'cancel');
+      return { bytesReceived: 3 };
+    });
+    await start();
+    const canceled = action === 'cancel';
+    expect(profile()).toMatchObject({
+      activeRunId: canceled ? null : prior.activeRunId,
+      lastRunAt: prior.lastRunAt,
+      lastResult: null,
+    });
+    expect(JSON.parse(files.get('device-media-sync-runtime-v1.json'))).toMatchObject({
+      status: canceled ? 'canceled' : 'interrupted',
+      summary: { uploaded: 1, pending: canceled ? 0 : 1, canceled: canceled ? 1 : 0 },
+    });
+    expect(gallery.finalizeDeviceMediaUpload).not.toHaveBeenCalled();
+    expect(await readDeviceMediaUploadQueue()).toContainEqual(expect.objectContaining(manual));
+  });
+
+  it(`${owner} cannot overwrite a profile changed during verification`, async () => {
+    const { start, profile, prior, gallery, files, key } = await restoredBackup(owner);
+    const changed = { ...prior, revision: prior.revision + 1, enabled: false, activeRunId: null };
+    gallery.checkDeviceMedia.mockImplementationOnce(async ({ assets }) => {
+      files.set(key, JSON.stringify(changed));
+      return response(assets, 'local-only');
+    });
+    await start();
+    expect(profile()).toEqual(changed);
+    expect(gallery.startDeviceMediaUpload).not.toHaveBeenCalled();
+  });
+}
 
 const syncSettings = {
   serverId: target.serverId,

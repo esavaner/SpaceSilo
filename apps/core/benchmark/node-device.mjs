@@ -81,7 +81,7 @@ export class File {
     const fd = openSync(this.path, 'r');
     return {
       offset: 0,
-      readBytes(length) {
+      readBytesSync(length) {
         const bytes = Buffer.allocUnsafe(length);
         const count = readSync(fd, bytes, 0, length, this.offset);
         this.offset += count;
@@ -90,7 +90,7 @@ export class File {
       close: () => closeSync(fd),
     };
   }
-  write(bytes) {
+  writeSync(bytes) {
     if (!this.temporary) throw new Error('Read-only fixture');
     writeFileSync(this.path, bytes);
   }
@@ -110,7 +110,7 @@ async function hash(_id, uri, size) {
   const digest = sha256.create();
   try {
     while (file.offset < size) {
-      const bytes = file.readBytes(Math.min(1024 * 1024, size - file.offset));
+      const bytes = file.readBytesSync(Math.min(1024 * 1024, size - file.offset));
       if (!bytes.length) throw new Error('Unexpected end of fixture');
       digest.update(bytes);
     }

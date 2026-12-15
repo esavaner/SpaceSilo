@@ -8,8 +8,8 @@ import { syncUploadId } from '@/lib/device-media-sync-policy';
 import { DeviceMediaUnavailable } from '@/lib/device-media-request';
 import { ApiError, ClientStatus } from '@/api/_client';
 import { useServerContext } from '@/providers/ServerProvider';
-import type { DeviceMediaBaseline } from '@/lib/device-media-baseline';
-import type { SyncProgressTracker } from '@/lib/device-media-sync-progress';
+import type { SyncRun } from '@/lib/device-media-sync-attempt';
+import { DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID } from '@/utils/device-media-sync-state';
 import {
   getDeviceMediaItemSourceIdentity,
   type DeviceMediaItem,
@@ -19,7 +19,6 @@ import {
   isDeviceMediaVideo,
   transferDeviceMediaItem,
   type DeviceMediaTransferOptions,
-  type DeviceMediaTransferResult,
 } from '@/lib/device-media-sync-runner';
 import {
   readDeviceMediaUploadQueue,
@@ -31,11 +30,7 @@ import { useUploadCollision } from '@/hooks/useUploadCollision';
 import { getUploadResult, groupUploadBatches } from '@/utils/upload-summary';
 import { createId } from '@/utils/common';
 import { LocalMessageError } from '@/i18n/translate';
-import {
-  cacheVerifiedDeviceMediaItems,
-  placementKey,
-  reconcileUnconfirmedUploads,
-} from '@/utils/device-media-status-cache';
+import { cacheCommittedUpload, reconcileUnconfirmedUploads } from '@/utils/device-media-status-cache';
 import {
   canRunDeviceMediaUpload,
   cancelDeviceMediaUploadItem,
@@ -104,14 +99,6 @@ export type DeviceMediaUploadItem = {
   result?: DeviceMediaUploadResult;
 };
 
-type AutomaticRun = {
-  runId: string;
-  progress: SyncProgressTracker;
-  controller: AbortController;
-  acknowledged: () => void;
-  baseline?: DeviceMediaBaseline;
-};
-
 type DeviceMediaUploadContextType = {
   items: DeviceMediaUploadItem[];
   refreshGallery: ReturnType<typeof createDeviceMediaRefresh>['schedule'];
@@ -129,14 +116,26 @@ type DeviceMediaUploadContextType = {
   cancelRun: (runId: string) => void;
   cancelMapping: (mappingId: string) => void;
   cancelAutomatic: () => void;
-  resumeRun: (run: AutomaticRun, rediscover: boolean) => Promise<boolean>;
+  resumeRun: (run: SyncRun, rediscover: boolean) => Promise<boolean>;
   releaseRun: () => void;
-  setAutomaticEligibility: (callback: ((item: DeviceMediaUploadItem) => Promise<boolean>) | null) => void;
   retryItem: (id: string, waitForRun?: boolean) => void;
   resolveCollision: (id: string, action: UploadConflict | 'cancel') => void;
 };
 
 const DeviceMediaUploadContext = createContext<DeviceMediaUploadContextType | undefined>(undefined);
+
+function belongsToRun(item: DeviceMediaUploadItem, run: SyncRun) {
+  const { automatic } = item;
+  const { profile } = run;
+  return (
+    automatic?.runId === run.runId &&
+    item.serverId === profile.serverId &&
+    item.accountId === profile.accountId &&
+    automatic.profileRevision === profile.revision &&
+    (automatic.mappingId === DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID ||
+      profile.mappings.some((mapping) => mapping.id === automatic.mappingId))
+  );
+}
 
 const isAbortError = (error: unknown) =>
   error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError';
@@ -173,8 +172,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       }>
     >()
   );
-  const automaticEligibility = useRef<((item: DeviceMediaUploadItem) => Promise<boolean>) | null>(null);
-  const activeRun = useRef<AutomaticRun | null>(null);
+  const activeRun = useRef<SyncRun | null>(null);
   const settledBatches = useRef(new Map<string, Promise<DeviceMediaUploadItem[]>>());
   const durableItems = useRef(new Map<string, DeviceMediaUploadItem>());
   const persistedItems = useRef(new Map<string, DeviceMediaUploadItem>());
@@ -230,42 +228,17 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     return requestCollision({ id: item.id, name: item.name, ...next });
   };
 
-  const persistVerifiedUpload = async (
-    item: DeviceMediaUploadItem,
-    transfer: DeviceMediaTransferResult,
-    installationId: string
-  ) => {
-    if (transfer.outcome !== 'committed' || !transfer.mediaId) return;
-    await cacheVerifiedDeviceMediaItems([
-      {
-        installationId,
-        accountId: item.accountId,
-        serverId: item.serverId,
-        item: transfer.hashed.item,
-        mediaId: transfer.mediaId,
-        receiptId: transfer.receiptId,
-        creationKey: transfer.creationKey,
-        placedAlbumIds: item.albumId && transfer.placement === 'placed' ? [item.albumId] : [],
-        placementMappingIds:
-          item.automatic && item.albumId && transfer.placement === 'placed'
-            ? [placementKey(item.automatic.mappingId, item.albumId)]
-            : [],
-      },
-    ]);
-    publishDeviceMediaStatuses(item, [transfer.hashed.item.platformAssetId]);
-    refresh.schedule(item);
-  };
-
   const uploadItem = async (id: string) => {
     let item = itemsRef.current.find((candidate) => candidate.id === id);
     if (!item || !canRunDeviceMediaUpload(item.status)) return;
     const queuedItem = item;
     const hashed = prepared.current.get(id);
     prepared.current.delete(id);
-    const run = item.automatic && activeRun.current?.runId === item.automatic.runId ? activeRun.current : null;
+    const run = item.automatic && activeRun.current;
     const server = serversRef.current.find((candidate) => candidate.id === queuedItem.serverId);
     if (
-      (item.automatic && (!run || run.controller.signal.aborted)) ||
+      (item.automatic &&
+        (!run || run.controller.signal.aborted || server?.client !== run.client || !belongsToRun(item, run))) ||
       !server ||
       server.client.status !== ClientStatus.LOGGED_IN ||
       server.client.account?.id !== queuedItem.accountId
@@ -285,8 +258,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       const transferOptions: Omit<DeviceMediaTransferOptions, 'allowDeletionOverride'> = {
         automatic: !!item.automatic,
         runId: item.automatic?.runId,
-        baseline:
-          item.automatic && activeRun.current?.runId === item.automatic.runId ? activeRun.current.baseline : undefined,
+        baseline: run?.baseline,
         client: server.client,
         item: item.deviceItem,
         hashed,
@@ -296,12 +268,10 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         placedVersion: item.automatic?.placedVersion,
         collisionPolicy: item.automatic?.collisionPolicy,
         signal: controller.signal,
+        shouldContinueHash: run?.shouldContinueHash,
         shouldContinue: async () => {
-          const current = itemsRef.current.find((candidate) => candidate.id === id);
           if (controller.signal.aborted) throw new DeviceMediaUnavailable();
-          if (current?.automatic && (!automaticEligibility.current || !(await automaticEligibility.current(current)))) {
-            return 'suspend';
-          }
+          if (run && !(await run.canContinue())) return 'suspend';
           return 'continue';
         },
         onState: (state) => updateItem(id, { status: state, error: undefined }, false),
@@ -391,8 +361,11 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         return;
       }
       item = itemsRef.current.find((candidate) => candidate.id === id) ?? item;
-      if (transfer.outcome === 'committed' && !transfer.mediaId) throw new Error('sync.failed');
-      await persistVerifiedUpload(item, transfer, installationId);
+      if (transfer.outcome === 'committed') {
+        await cacheCommittedUpload(item, installationId, transfer, item.albumId, item.automatic?.mappingId);
+        publishDeviceMediaStatuses(item, [transfer.hashed.item.platformAssetId]);
+        refresh.schedule(item);
+      }
       updateItem(id, {
         status: transfer.outcome === 'committed' ? 'uploaded' : 'skipped',
         progress: 100,
@@ -425,7 +398,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
             error instanceof LocalMessageError
               ? error.key
               : error instanceof ApiError
-                ? error.responseBody?.message ?? 'phone.upload.failed'
+                ? (error.responseBody?.message ?? 'phone.upload.failed')
                 : 'phone.upload.failed',
         });
       }
@@ -623,7 +596,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       .forEach((item) => cancelItem(item.id));
   };
 
-  const resumeRun = async (run: AutomaticRun, rediscover: boolean) => {
+  const resumeRun = async (run: SyncRun, rediscover: boolean) => {
     const { runId, progress } = run;
     activeRun.current = run;
     // A scheduled owner may have completed rows while this queue was offline.
@@ -651,10 +624,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       if (resumed.some((entry) => entry.status === 'suspended')) waiting = true;
     }
     return !waiting;
-  };
-
-  const setAutomaticEligibility = (callback: ((item: DeviceMediaUploadItem) => Promise<boolean>) | null) => {
-    automaticEligibility.current = callback;
   };
 
   const retryItem = (id: string, waitForRun = false) => {
@@ -799,7 +768,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         releaseRun: () => {
           activeRun.current = null;
         },
-        setAutomaticEligibility,
         retryItem,
         resolveCollision,
       }}

@@ -5,6 +5,7 @@ import {
   resolveDeviceMediaItemVersionDetails,
   type DeviceMediaItem,
 } from '../lib/device-media-library';
+import type { DeviceMediaTransferResult } from '../lib/device-media-sync-runner';
 import {
   invalidateUnconfirmedUploads,
   readDeviceMediaStatuses,
@@ -143,6 +144,30 @@ export const saveDeviceMediaStatusCache = (
     checkedAt !== undefined
   );
 };
+
+export async function cacheCommittedUpload(
+  target: { serverId: string; accountId: string },
+  installationId: string,
+  transfer: DeviceMediaTransferResult,
+  albumId?: string,
+  mappingId?: string
+) {
+  if (!transfer.mediaId) throw new Error('sync.failed');
+  const placed = transfer.placement === 'placed' && albumId;
+  await cacheVerifiedDeviceMediaItems([
+    {
+      installationId,
+      accountId: target.accountId,
+      serverId: target.serverId,
+      item: transfer.hashed.item,
+      mediaId: transfer.mediaId,
+      receiptId: transfer.receiptId,
+      creationKey: transfer.creationKey,
+      placedAlbumIds: placed ? [placed] : [],
+      placementMappingIds: placed && mappingId ? [placementKey(mappingId, placed)] : [],
+    },
+  ]);
+}
 
 export function cacheVerifiedDeviceMediaItems(
   records: Array<{
