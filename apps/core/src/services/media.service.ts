@@ -13,7 +13,7 @@ import {
   type MediaInfoResponse,
   type TokenPayload,
 } from '@repo/shared/server';
-import * as crypto from 'crypto';
+import { locks } from 'node:worker_threads';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Err } from '@/common/api-message';
@@ -33,6 +33,7 @@ import {
   getStoredThumbnailPathForMedia,
   getUploadDirectory,
   getThumbnailOutputPath,
+  hashFile,
   type DerivativeAssetPath,
   isSupportedImage,
   isSupportedMedia,
@@ -41,6 +42,7 @@ import {
   prepareMediaDerivatives,
   probeVideo,
   readImageDimensions,
+  requiresImageDerivative,
   resolveStoredMediaPath,
   resolveStoredThumbnailPath,
   type VideoAssetMetadata,
@@ -66,10 +68,7 @@ export const MEDIA_SUMMARY_SELECT = {
   _count: { select: { files: true } },
 } satisfies Prisma.MediaSelect;
 
-export type UploadedImageFile = {
-  buffer?: Buffer;
-  originalname: string;
-};
+export type UploadedImageFile = Pick<Express.Multer.File, 'path' | 'originalname' | 'size'>;
 
 type MediaSummary = Prisma.MediaGetPayload<{ select: typeof MEDIA_SUMMARY_SELECT }>;
 
@@ -79,7 +78,6 @@ type AttachFileInput = {
   filePath: string;
   originalName: string;
   stemKey: string;
-  buffer?: Buffer;
   hash: string;
   size: number;
   modifiedAt: Date;
@@ -87,7 +85,7 @@ type AttachFileInput = {
   role?: string;
 };
 
-type AttachFileResult = { duplicate: boolean; media: MediaSummary; fileId: string };
+type AttachFileResult = { media: MediaSummary; promoted: boolean };
 
 type DeviceMediaManifestFileInput = {
   filePath: string;
@@ -98,7 +96,7 @@ type DeviceMediaManifestFileInput = {
   modifiedAt?: Date;
 };
 
-type IndexScannedFileInput = Omit<AttachFileInput, 'buffer' | 'capturedAt'> & {
+type IndexScannedFileInput = Omit<AttachFileInput, 'capturedAt'> & {
   existingFileId?: string;
   mediaId?: string;
 };
@@ -420,20 +418,46 @@ export class MediaService {
     };
   }
 
-  async create(file: UploadedImageFile, dto: UploadMediaRequest, user: TokenPayload) {
+  async create(file: UploadedImageFile | undefined, dto: UploadMediaRequest, user: TokenPayload, signal: AbortSignal) {
     const suppliedName = file?.originalname ?? '';
-    let originalName = path.win32.basename(path.posix.basename(suppliedName));
-    if (!file?.buffer || !originalName || originalName === '.' || originalName === '..') {
+    const originalName = path.win32.basename(path.posix.basename(suppliedName));
+    if (!file?.path || !originalName || originalName === '.' || originalName === '..') {
       throw Err.BadRequest('api.photosFileRequired');
     }
 
     const groupId = await this.groupAccess.resolveGroupId(user, dto.groupId, GroupAccess.edit);
-    const extractedCapturedAt = isSupportedVideo(originalName) ? null : await extractCapturedAt(file.buffer);
-    let target = await this.resolveUploadTarget(
-      groupId,
-      originalName,
-      dto.capturedAt ? new Date(dto.capturedAt) : extractedCapturedAt
-    );
+    // RAW and HEIF metadata fallback depends on the extension. Multer generates extensionless names.
+    let stagedPath = file.path;
+    if (requiresImageDerivative(originalName)) {
+      stagedPath += path.extname(originalName);
+      await fs.promises.rename(file.path, stagedPath);
+    }
+    const hash = await hashFile(stagedPath, 'sha256', signal);
+    const capturedAt = dto.capturedAt
+      ? new Date(dto.capturedAt)
+      : isSupportedVideo(originalName)
+        ? null
+        : await extractCapturedAt(stagedPath);
+
+    // Stage and hash concurrently, then resolve names and duplicates against earlier commits in this group.
+    return locks.request(`gallery-upload:${groupId}`, { signal }, async () => {
+      await this.groupAccess.assert(user, groupId, GroupAccess.edit);
+      return this.commitUpload(
+        { groupId, originalName, filePath: stagedPath, size: file.size, hash, capturedAt, ownerId: user.sub },
+        dto.conflict,
+        signal
+      );
+    });
+  }
+
+  private async commitUpload(
+    input: Omit<AttachFileInput, 'stemKey' | 'modifiedAt' | 'role'>,
+    conflict: UploadMediaRequest['conflict'],
+    signal: AbortSignal
+  ) {
+    const { groupId, hash, capturedAt } = input;
+    let { originalName } = input;
+    let target = await this.resolveUploadTarget(groupId, originalName, capturedAt ?? null);
     const collision = isSupportedMedia(originalName)
       ? await this.prisma.media.findUnique({
           where: { groupId_stemKey: { groupId, stemKey: target.stemKey } },
@@ -446,16 +470,15 @@ export class MediaService {
           },
         })
       : null;
-    const uploadHash = crypto.createHash('sha256').update(file.buffer).digest('hex');
-    const exactDuplicate = collision?.files.some((candidate) => candidate.hash === uploadHash);
+    const exactDuplicate = collision?.files.some((candidate) => candidate.hash === hash);
     const existingMain = collision?.files.find((candidate) => candidate.displayable);
     const isPairWithExistingImage =
       existingMain && isSupportedVideo(originalName) && !isSupportedVideo(existingMain.originalName);
     if (collision && !exactDuplicate && !isPairWithExistingImage) {
-      if (!dto.conflict) {
+      if (!conflict) {
         throw Err.Conflict('api.photosUploadCollision');
       }
-      if (dto.conflict !== 'rename') {
+      if (conflict !== 'rename') {
         throw Err.Conflict('api.photosUploadCannotReplace');
       }
       const relativeDirectory = path.relative(resolveStorageGroupPath(groupId), target.directory);
@@ -473,43 +496,43 @@ export class MediaService {
         }
       }
     }
-    const uploadDirectory = target.directory;
-    fs.mkdirSync(uploadDirectory, { recursive: true });
-    const filePath = this.writeUniqueFile(uploadDirectory, originalName, file.buffer);
-    const fileStats = await fs.promises.stat(filePath);
+    const duplicate = await this.findDuplicate(groupId, hash);
+    if (duplicate) return this.toGalleryImageResponse(duplicate.media);
+
+    signal.throwIfAborted();
+    await fs.promises.mkdir(target.directory, { recursive: true });
+    const filePath = await this.writeUniqueFile(target.directory, originalName, input.filePath);
 
     let result: AttachFileResult;
     try {
-      result = await this.attachFile({
-        ownerId: user.sub,
-        groupId,
-        buffer: file.buffer,
-        hash: uploadHash,
-        size: file.buffer.length,
-        filePath,
-        originalName,
-        stemKey: target.stemKey,
-        capturedAt: target.capturedAt,
-        modifiedAt: fileStats.mtime,
-      });
+      signal.throwIfAborted();
+      const fileStats = await fs.promises.stat(filePath);
+      result = await this.attachFile(
+        {
+          ...input,
+          filePath,
+          originalName,
+          stemKey: target.stemKey,
+          capturedAt: target.capturedAt,
+          modifiedAt: fileStats.mtime,
+        },
+        signal
+      );
     } catch (error) {
-      fs.rmSync(filePath, { force: true });
+      await fs.promises.rm(filePath, { force: true });
       throw error;
     }
 
-    if (result.duplicate) {
-      fs.rmSync(filePath, { force: true });
-    }
-
+    if (result.promoted) await this.albumService.refreshCapturedAtForMedia([result.media.id]);
     return this.toGalleryImageResponse(result.media);
   }
 
-  private writeUniqueFile(dirPath: string, fileName: string, buffer: Buffer) {
+  private async writeUniqueFile(dirPath: string, fileName: string, sourcePath: string) {
     for (let index = 0; ; index += 1) {
       const candidate = path.join(dirPath, numberedFilename(fileName, index));
 
       try {
-        fs.writeFileSync(candidate, buffer, { flag: 'wx' });
+        await fs.promises.copyFile(sourcePath, candidate, fs.constants.COPYFILE_EXCL);
         return candidate;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
@@ -521,14 +544,13 @@ export class MediaService {
 
   private async prepareDisplayableAssets(
     filePath: string,
-    source: Buffer | string,
     input: Omit<DerivativeAssetPath, 'capturedAt'> & {
       capturedAtHint?: Date | null;
       fallbackCapturedAt: Date;
     }
   ) {
     const video = isSupportedVideo(filePath);
-    const capturedAt = input.capturedAtHint ?? (video ? null : await extractCapturedAt(source));
+    const capturedAt = input.capturedAtHint ?? (video ? null : await extractCapturedAt(filePath));
     const asset = {
       groupId: input.groupId,
       hash: input.hash,
@@ -568,7 +590,6 @@ export class MediaService {
     try {
       await prepareMediaDerivatives({
         mediaPath: filePath,
-        source,
         thumbnailPath: thumbnailOutputPath,
         previewPath: previewOutputPath,
       });
@@ -593,7 +614,7 @@ export class MediaService {
     const { filePath, originalName, hash, groupId, size, modifiedAt } = input;
     const storedPath = getStoredMediaPath(filePath);
     const assets = isSupportedMedia(originalName)
-      ? await this.prepareDisplayableAssets(filePath, input.buffer ?? filePath, {
+      ? await this.prepareDisplayableAssets(filePath, {
           groupId,
           hash,
           capturedAtHint: input.capturedAt,
@@ -612,16 +633,16 @@ export class MediaService {
     return { assets, fileData };
   }
 
-  // Registers an on-disk file and attaches it to the media item sharing its stem, creating one if needed.
-  private async attachFile(input: AttachFileInput): Promise<AttachFileResult> {
-    const { ownerId, groupId, hash, originalName, stemKey, capturedAt } = input;
-    const duplicate = await this.prisma.mediaFile.findFirst({
+  private findDuplicate(groupId: string, hash: string) {
+    return this.prisma.mediaFile.findFirst({
       where: { hash, media: { groupId } },
       select: { id: true, media: { select: MEDIA_SUMMARY_SELECT } },
     });
-    if (duplicate) {
-      return { duplicate: true, media: duplicate.media, fileId: duplicate.id };
-    }
+  }
+
+  // Registers an on-disk file and attaches it to the media item sharing its stem, creating one if needed.
+  private async attachFile(input: AttachFileInput, signal?: AbortSignal): Promise<AttachFileResult> {
+    const { ownerId, groupId, hash, originalName, stemKey, capturedAt } = input;
 
     for (let attempt = 0; ; attempt += 1) {
       const existing = await this.prisma.media.findUnique({
@@ -638,6 +659,7 @@ export class MediaService {
       const createdAt = existing?.createdAt ?? new Date();
       const fallbackCapturedAt = existing ? resolveCapturedAt(existing) : createdAt;
       const { assets, fileData } = await this.prepareAttachment(input, fallbackCapturedAt);
+      signal?.throwIfAborted();
       const promote = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
       const role = input.role ?? storedComponentRole(originalName, !existing || promote);
 
@@ -660,16 +682,7 @@ export class MediaService {
           select: MEDIA_SUMMARY_SELECT,
         });
 
-        if (promote) {
-          await this.albumService.refreshCapturedAtForMedia([media.id]);
-        }
-
-        const file = await this.prisma.mediaFile.findFirstOrThrow({
-          where: { mediaId: media.id, path: fileData.path },
-          orderBy: { createdAt: 'desc' },
-          select: { id: true },
-        });
-        return { duplicate: false, media, fileId: file.id };
+        return { media, promoted: promote };
       }
 
       try {
@@ -690,11 +703,7 @@ export class MediaService {
           select: MEDIA_SUMMARY_SELECT,
         });
 
-        const file = await this.prisma.mediaFile.findFirstOrThrow({
-          where: { mediaId: media.id, path: fileData.path },
-          select: { id: true },
-        });
-        return { duplicate: false, media, fileId: file.id };
+        return { media, promoted: false };
       } catch (error) {
         // A concurrent upload with the same stem created the media first; retry as an attach.
         if (attempt === 0 && (error as { code?: string }).code === 'P2002') {
@@ -744,8 +753,16 @@ export class MediaService {
 
   async indexScannedFile(input: IndexScannedFileInput) {
     if (!input.existingFileId && !input.mediaId) {
-      const { duplicate, fileId, media } = await this.attachFile(input);
-      return { duplicate, fileId, mediaId: media.id };
+      const duplicate = await this.findDuplicate(input.groupId, input.hash);
+      if (duplicate) return { duplicate: true, fileId: duplicate.id, mediaId: duplicate.media.id };
+      const { media, promoted } = await this.attachFile(input);
+      if (promoted) await this.albumService.refreshCapturedAtForMedia([media.id]);
+      const file = await this.prisma.mediaFile.findFirstOrThrow({
+        where: { mediaId: media.id, path: getStoredMediaPath(input.filePath) },
+        orderBy: { createdAt: 'desc' },
+        select: { id: true },
+      });
+      return { duplicate: false, fileId: file.id, mediaId: media.id };
     }
 
     const select = {

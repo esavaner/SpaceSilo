@@ -82,9 +82,9 @@ export async function listFilesRecursive(dirPath: string): Promise<string[]> {
   return files;
 }
 
-export async function hashFile(filePath: string, algorithm: 'sha256' | 'md5' = 'sha256') {
+export async function hashFile(filePath: string, algorithm: 'sha256' | 'md5' = 'sha256', signal?: AbortSignal) {
   const hash = createHash(algorithm);
-  for await (const chunk of fs.createReadStream(filePath)) {
+  for await (const chunk of fs.createReadStream(filePath, { signal })) {
     hash.update(chunk);
   }
   return hash.digest('hex');
@@ -346,11 +346,7 @@ async function extractRawPreview(filePath: string) {
   throw new Error(`No embedded JPEG preview found in ${path.basename(filePath)}.`, { cause: lastError });
 }
 
-async function withStillImageSource<T>(
-  mediaPath: string,
-  source: Buffer | string,
-  operation: (preparedSource: Buffer | string) => Promise<T>
-) {
+async function withStillImageSource<T>(mediaPath: string, operation: (preparedSource: Buffer | string) => Promise<T>) {
   const extension = path.extname(mediaPath).toLowerCase();
 
   if (RAW_IMAGE_EXTENSIONS.has(extension)) {
@@ -358,11 +354,11 @@ async function withStillImageSource<T>(
   }
 
   if (!HEIF_IMAGE_EXTENSIONS.has(extension)) {
-    return await operation(source);
+    return await operation(mediaPath);
   }
 
   try {
-    return await operation(source);
+    return await operation(mediaPath);
   } catch (decodeError) {
     try {
       return await operation(await convertHeicToJpeg(mediaPath));
@@ -449,9 +445,8 @@ export async function prepareMediaDerivatives(input: {
   mediaPath: string;
   thumbnailPath: string;
   previewPath?: string;
-  source?: Buffer | string;
 }) {
-  const { mediaPath, thumbnailPath, previewPath, source = mediaPath } = input;
+  const { mediaPath, thumbnailPath, previewPath } = input;
   await fs.promises.mkdir(path.dirname(thumbnailPath), { recursive: true });
 
   if (isSupportedVideo(mediaPath)) {
@@ -463,7 +458,7 @@ export async function prepareMediaDerivatives(input: {
     throw new Error(`Unsupported media derivative input: ${path.basename(mediaPath)}.`);
   }
 
-  return await withStillImageSource(mediaPath, source, async (resolvedSource) => {
+  return await withStillImageSource(mediaPath, async (resolvedSource) => {
     const image = sharp(resolvedSource).rotate();
     const existingPreview = previewPath && (await fileExists(previewPath)) ? previewPath : null;
     if (!previewPath || existingPreview) {
@@ -506,7 +501,7 @@ export async function ensurePreviewAsset(imagePath: string, asset: DerivativeAss
   if (await fileExists(previewPath)) return previewPath;
   if (!(await fileExists(imagePath))) return null;
 
-  return await withStillImageSource(imagePath, imagePath, (preparedSource) =>
+  return await withStillImageSource(imagePath, (preparedSource) =>
     ensurePreviewFile(imagePath, previewPath, preparedSource)
   );
 }
@@ -517,7 +512,7 @@ export async function readImageDimensions(filePath: string) {
     return { width: 0, height: 0 };
   }
 
-  return await withStillImageSource(filePath, filePath, async (source) =>
+  return await withStillImageSource(filePath, async (source) =>
     getNormalizedDimensions(await sharp(source).metadata())
   );
 }

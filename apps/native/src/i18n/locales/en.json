@@ -248,8 +248,10 @@
       "notFound": "The photo upload session was not found",
       "offset": "This upload chunk does not match the acknowledged position",
       "purged": "Permanently deleted media must be explicitly backed up again",
-      "tooLarge": "The selected photo exceeds the server upload limit",
-      "unverified": "This photo has an existing upload receipt that cannot currently be verified. Resolve the original backup before uploading again"
+      "storageFull": "The server doesn’t have enough free space for this upload.",
+      "tooLarge": "This upload exceeds the server’s size limit.",
+      "unverified": "This photo has an existing upload receipt that cannot currently be verified. Resolve the original backup before uploading again",
+      "writeFailed": "The server couldn’t save this upload. Try again or contact the server owner."
     },
     "user": {
       "credentials": "Email and password must be changed through account settings",
@@ -659,7 +661,7 @@
     "title": "Server settings",
     "tooLarge": "Maximum upload size is too large",
     "upload": "Maximum upload size (MB)",
-    "uploadHelp": "Uploads larger than this limit are rejected. 1 GB equals 1024 MB."
+    "uploadHelp": "Applies to each file uploaded to Files or Gallery and to each device backup item, including its sidecars. Changes apply to new uploads immediately. 1 GB equals 1024 MB."
   },
   "nav": {
     "app": "App",

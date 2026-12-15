@@ -8,11 +8,12 @@ import {
   Param,
   Patch,
   Post,
+  Req,
   Res,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
+import { GalleryUploadInterceptor } from '@/common/gallery-upload.interceptor';
 import { MediaService, type UploadedImageFile } from '@/services/media.service';
 import {
   MediaBulkActionRequest,
@@ -21,7 +22,7 @@ import {
   type TokenPayload,
 } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { Auth, AuthType } from '@/decorators/auth.decorator';
 
 const GALLERY_CACHE_CONTROL_HEADER = 'private, max-age=31536000, immutable';
@@ -31,9 +32,14 @@ export class MediaController {
   constructor(private readonly mediaService: MediaService) {}
 
   @Post()
-  @UseInterceptors(FileInterceptor('file'))
-  uploadFile(@UploadedFile() file: UploadedImageFile, @Body() body: UploadMediaRequest, @User() user: TokenPayload) {
-    return this.mediaService.create(file, body, user);
+  @UseInterceptors(GalleryUploadInterceptor)
+  uploadFile(
+    @UploadedFile() file: UploadedImageFile | undefined,
+    @Body() body: UploadMediaRequest,
+    @User() user: TokenPayload,
+    @Req() request: Request
+  ) {
+    return this.mediaService.create(file, body, user, request.signal);
   }
 
   @Patch('trash')
