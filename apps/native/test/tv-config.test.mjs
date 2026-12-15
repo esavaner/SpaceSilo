@@ -22,6 +22,17 @@ describe('TV Expo config', () => {
     expect(config.plugins.some((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-media-library')).toBe(true);
   });
 
+  it('keeps the Room constructor WorkManager calls at Android release startup', () => {
+    delete process.env.EXPO_TV;
+    const plugin = loadConfig().expo.plugins.find((entry) => entry[0] === 'expo-build-properties');
+    expect(plugin?.[1].android).toMatchObject({
+      enableMinifyInReleaseBuilds: true,
+      extraProguardRules: expect.stringContaining(
+        '-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }'
+      ),
+    });
+  });
+
   it('switches TV builds to landscape and removes phone media access', () => {
     process.env.EXPO_TV = '1';
     const config = loadConfig().expo;

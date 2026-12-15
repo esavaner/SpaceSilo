@@ -41,6 +41,16 @@ module.exports = () => {
       plugins: [
         ['expo-router', { asyncRoutes: { web: 'production' } }],
         [
+          'expo-build-properties',
+          {
+            android: {
+              enableMinifyInReleaseBuilds: true,
+              // Room calls this constructor by reflection during WorkManager startup.
+              extraProguardRules: '-keep class androidx.work.impl.WorkDatabase_Impl { public <init>(); }',
+            },
+          },
+        ],
+        [
           'expo-splash-screen',
           {
             image: './src/assets/images/splash.png',
