@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { useServerQueries } from '../src/hooks/useServerQueries';
 import { useGroupDestination } from '../src/hooks/useGroupDestination';
+import { useUploadDestination } from '../src/hooks/useUploadDestination';
+import { createTestRoot } from './react-root.mjs';
 import { useTrashSection } from '../src/hooks/useTrashSection';
 import { useNoteList } from '../src/hooks/useNoteList';
 import { useFileList } from '../src/hooks/useFileList';
@@ -14,7 +16,10 @@ const servers = vi.hoisted(() => [
   { id: 'b', label: 'Work', client: { account: { id: 'user' } } },
 ]);
 
-vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers, filteredServers: servers }) }));
+const connections = { servers, filteredServers: servers };
+vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
+vi.mock('@/api/_client', () => import('../src/api/_client'));
+vi.mock('@/hooks/useGroupList', () => import('../src/hooks/useGroupList'));
 vi.mock('@/utils/file-pages', () => import('../src/utils/file-pages'));
 vi.mock('@/utils/list-state', () => import('../src/utils/list-state'));
 
@@ -201,4 +206,46 @@ it('prefers writable personal groups for new folders and preserves the server an
   expect(editor.targetGroup).toEqual(groups[3]);
   expect(editor.availableServers).toEqual([]);
   client.clear();
+});
+
+it('preselects a hidden default for new items and uploads and keeps overrides local', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const root = createTestRoot(() => {
+    client.clear();
+    delete connections.defaultDestination;
+    connections.servers = servers;
+    connections.filteredServers = servers;
+  });
+  const [first, second] = servers;
+  connections.defaultDestination = { ...second, hidden: true };
+  connections.servers = [{ ...first, hidden: true }, connections.defaultDestination];
+  connections.filteredServers = [];
+  for (const server of servers) {
+    client.setQueryData(['groups', server.id], [{ serverId: server.id, id: 'personal', access: 'owner' }]);
+  }
+  const files = capture(client, () => useFileList({}));
+  expect(files.groups).toEqual([]);
+  expect(files.canAdd).toBe(true);
+  let group, upload, albumUpload;
+  function Probe() {
+    group = useGroupDestination();
+    upload = useUploadDestination({ includeAlbums: false });
+    albumUpload = useUploadDestination({ includeAlbums: false, initialServerId: first.id });
+    return null;
+  }
+  const render = (key) =>
+    act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Probe, { key }))));
+  await render(1);
+  expect(group.targetGroup.serverId).toBe(second.id);
+  expect(upload.targetGroup.serverId).toBe(second.id);
+  expect(albumUpload.targetGroup.serverId).toBe(first.id);
+  await act(async () => {
+    group.selectServer(first.id);
+    upload.selectServer(first.id);
+  });
+  expect(group.targetGroup.serverId).toBe(first.id);
+  expect(upload.targetGroup.serverId).toBe(first.id);
+  await render(2);
+  expect(group.targetGroup.serverId).toBe(second.id);
+  expect(upload.targetGroup.serverId).toBe(second.id);
 });

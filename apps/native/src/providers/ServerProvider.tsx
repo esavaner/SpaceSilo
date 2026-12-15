@@ -40,11 +40,13 @@ type ServerContextType = {
   filteredServers: ServerConnectionWithClient[];
   allServers: ServerConnectionWithClient[];
   defaultServer?: ServerConnectionWithClient;
+  defaultDestination?: ServerConnectionWithClient;
   loginAndSaveServer: (input: LoginAndSaveServerInput) => Promise<ServerConnectionWithClient>;
   loginAndSaveHomeServer: (email: string, password: string, baseUrl: string) => Promise<ServerConnectionWithClient>;
   adoptHomeAuthResponse: (response: AuthResponse, baseUrl: string) => Promise<ServerConnectionWithClient>;
   retryRestore: () => Promise<void>;
   removeServer: (serverId: string) => Promise<boolean>;
+  setDefaultServer: (serverId: string) => Promise<void>;
   setServerVisible: (serverId: string, visible: boolean) => Promise<void>;
 };
 
@@ -96,14 +98,8 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     await storage.set(SERVER_LIST_KEY, JSON.stringify(servers));
   };
 
-  const updateServersInStorage = (updater: (current: ServerConnection[]) => ServerConnection[]) => {
-    const update = storageWrites.current.then(async () => {
-      const write = async () => {
-        const oldServers = await readServersFromStorage();
-        const newServers = updater(oldServers);
-        await writeServersToStorage(newServers);
-        return newServers;
-      };
+  const queueStorageWrite = <T,>(write: () => Promise<T>) => {
+    const update = storageWrites.current.then(() => {
       if (typeof navigator !== 'undefined' && navigator.locks) {
         return navigator.locks.request('spacesilo-server-storage', write);
       }
@@ -115,6 +111,13 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     );
     return update;
   };
+
+  const updateServersInStorage = (updater: (current: ServerConnection[]) => ServerConnection[]) =>
+    queueStorageWrite(async () => {
+      const newServers = updater(await readServersFromStorage());
+      await writeServersToStorage(newServers);
+      return newServers;
+    });
 
   const clearServerQueries = (serverId: string) => {
     // Server-backed query keys are `[resource, serverId, ...params]`.
@@ -373,26 +376,28 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       server.client.status === ClientStatus.LOGGED_IN &&
       !(server.client.serverDisabled && server.client.account?.role !== 'owner')
   );
-  const defaultServer = servers.find((server) => server.id === storedDefaultServerId) ?? servers[0];
-  const defaultServerId = defaultServer?.id;
-  const storedDefaultServerExists = allServers.some((server) => server.id === storedDefaultServerId);
+  const defaultServer = allServers.find((server) => server.id === storedDefaultServerId) ?? servers[0];
+  const defaultServerId = defaultServer?.id ?? null;
+  const defaultDestination = servers.find((server) => server.id === defaultServerId) ?? servers[0];
   const filteredServers = servers.filter((server) => !server.hidden);
 
-  useEffect(() => {
-    if (
-      isLoading ||
-      !defaultServerId ||
-      defaultServerId === storedDefaultServerId ||
-      (storedDefaultServerId && storedDefaultServerExists)
-    ) {
-      return;
-    }
+  const saveDefaultServer = (serverId: string | null) =>
+    queueStorageWrite(async () => {
+      if (serverId) await storage.set(DEFAULT_SERVER_ID_KEY, serverId);
+      else await storage.delete(DEFAULT_SERVER_ID_KEY);
+      setStoredDefaultServerId(serverId);
+    });
 
-    storage
-      .set(DEFAULT_SERVER_ID_KEY, defaultServerId)
-      .then(() => setStoredDefaultServerId(defaultServerId))
-      .catch((error) => console.error('Failed to save default server', error));
-  }, [defaultServerId, isLoading, storedDefaultServerExists, storedDefaultServerId]);
+  const setDefaultServer = async (serverId: string) => {
+    if (!allServers.some((server) => server.id === serverId)) throw new Error('Unknown server');
+    await saveDefaultServer(serverId);
+  };
+
+  useEffect(() => {
+    // Keep an unavailable preference until its connection is removed.
+    if (isLoading || restoreError || defaultServerId === storedDefaultServerId) return;
+    void saveDefaultServer(defaultServerId).catch((error) => console.error('Failed to save default server', error));
+  }, [defaultServerId, isLoading, restoreError, storedDefaultServerId]);
 
   return (
     <ServerContext.Provider
@@ -403,11 +408,13 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
         filteredServers,
         allServers,
         defaultServer,
+        defaultDestination,
         loginAndSaveServer,
         loginAndSaveHomeServer,
         adoptHomeAuthResponse,
         retryRestore,
         removeServer,
+        setDefaultServer,
         setServerVisible,
       }}
     >

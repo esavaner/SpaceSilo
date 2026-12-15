@@ -21,19 +21,18 @@ export const useUploadDestination = ({
   loggedInOnly = false,
   personalGroupOnly = false,
 }: UseUploadDestinationOptions) => {
-  const { servers, defaultServer } = useServerContext();
+  const { servers, defaultDestination } = useServerContext();
   const availableServers = loggedInOnly
     ? servers.filter((server) => server.client.status === ClientStatus.LOGGED_IN)
     : servers;
   const { groups, groupErrors, isGroupsLoading } = useGroupList({ includeAllServers: true });
-  const [requestedServerId, setRequestedServerId] = useState(
-    initialServerId ?? defaultServer?.id ?? availableServers[0]?.id ?? ''
-  );
+  const fallback = defaultDestination?.id ?? availableServers[0]?.id ?? '';
+  const [requestedServerId, setRequestedServerId] = useState(initialServerId ?? fallback);
   const [requestedGroupKey, setRequestedGroupKey] = useState('');
   const [requestedAlbumId, setRequestedAlbumId] = useState(initialAlbumId ?? '');
   const selectedServerId = availableServers.some((server) => server.id === requestedServerId)
     ? requestedServerId
-    : (availableServers.find((server) => server.id === defaultServer?.id)?.id ?? availableServers[0]?.id ?? '');
+    : fallback;
   const selectedServer = availableServers.find((server) => server.id === selectedServerId) ?? null;
   const serverGroups = groups
     .filter(

@@ -11,6 +11,7 @@ import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
 import { ServerSettings } from '@/components/server-settings';
 import { ServerLogo } from '@/components/general/server-logo';
+import { ServerName, SetDefaultServerButton } from '@/components/server-default';
 import { useValidators } from '@/hooks/useValidators';
 import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -281,11 +282,14 @@ export default function ConnectionDetailsPage() {
   const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
   const header = (
     <>
-      <ServerIcon><ServerLogo /></ServerIcon>
+      <ServerIcon>
+        <ServerLogo />
+      </ServerIcon>
       <ServerDetails>
-        <Text.H1>{server.label}</Text.H1>
+        <ServerName server={server} heading />
         <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
         <Badge>{t(`connections.status.${connectionStatus}`)}</Badge>
+        <SetDefaultServerButton server={server} />
       </ServerDetails>
     </>
   );

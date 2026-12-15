@@ -1,8 +1,11 @@
 import { CompactStack, SecondaryText } from '../layout';
 import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { toast } from '@repo/shared/native/toast';
-import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { canEditGroup, compareGroups, getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
+import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
+import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
+import { useGroupDestination } from '@/hooks/useGroupDestination';
+import { GroupDestinationFields } from '../GroupDestinationFields';
+import { ServerErrors } from '../ServerErrors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { uniqueIds, type AlbumChildDeletionAction, type AlbumResponse } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
@@ -156,7 +159,6 @@ const buildAlbumPath = (albums: AlbumResponse[], albumId: string | null) => {
 };
 
 type GalleryCreateAlbumModalProps = {
-  servers: ServerConnectionWithClient[];
   groups: GroupListItem[];
   parentAlbum?: AlbumParentContext | null;
   selectedPhotos?: GalleryItem[];
@@ -165,7 +167,6 @@ type GalleryCreateAlbumModalProps = {
 };
 
 export const GalleryCreateAlbumModal = ({
-  servers,
   groups,
   parentAlbum = null,
   selectedPhotos = [],
@@ -176,20 +177,20 @@ export const GalleryCreateAlbumModal = ({
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
-  const serverIds = new Set(servers.map((server) => server.id));
-  const selectedItemGroupKeys = new Set([...selectedPhotos, ...selectedAlbums].map(getGroupKey));
-  const selectableGroups = groups
-    .filter(
-      (group) =>
-        serverIds.has(group.serverId) &&
-        canEditGroup(group) &&
-        (!parentAlbum || (group.serverId === parentAlbum.serverId && group.id === parentAlbum.groupId)) &&
-        (!selectedItemGroupKeys.size ||
-          (selectedItemGroupKeys.size === 1 && selectedItemGroupKeys.has(getGroupKey(group))))
-    )
-    .sort(compareGroups);
-  const initialGroup = selectableGroups[0];
-  const [selectedGroupKey, setSelectedGroupKey] = useState(initialGroup ? getGroupKey(initialGroup) : '');
+  const { servers } = useServerContext();
+  const sources = [...selectedPhotos, ...selectedAlbums];
+  if (parentAlbum) sources.push(parentAlbum);
+  const source = sources[0];
+  const sourceKeys = new Set(sources.map(getGroupKey));
+  const destination = useGroupDestination(
+    source
+      ? {
+          current: source,
+          groups: groups.filter((group) => sourceKeys.size === 1 && sourceKeys.has(getGroupKey(group))),
+        }
+      : undefined
+  );
+  const { targetGroup: selectedGroup } = destination;
   const [selectedParentId, setSelectedParentId] = useState<string | null>(parentAlbum?.id ?? null);
   const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
   const createAlbumCopy = selectionCount
@@ -209,17 +210,7 @@ export const GalleryCreateAlbumModal = ({
           description: t('albums.createHelp'),
         };
 
-  const selectedGroup = selectableGroups.find((group) => getGroupKey(group) === selectedGroupKey) ?? null;
   const selectedServer = servers.find((server) => server.id === selectedGroup?.serverId) ?? null;
-  const hasMultipleServers = new Set(selectableGroups.map((group) => group.serverId)).size > 1;
-  const getGroupLabel = (group: GroupListItem) => {
-    const parts = [group.name];
-    if (group.personal) parts.push(t('personal'));
-    if (hasMultipleServers) {
-      parts.push(servers.find((server) => server.id === group.serverId)?.label ?? group.serverId);
-    }
-    return parts.join(' · ');
-  };
 
   const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(selectedServer, selectedGroup?.id);
 
@@ -237,15 +228,6 @@ export const GalleryCreateAlbumModal = ({
       (albums.some((album) => album.id === selectedParentId && album.groupId === selectedGroup?.id) ||
         (isLoadingAlbums && currentParentId === selectedParentId)));
   const validSelectedParentId = selectedParentExists ? selectedParentId : null;
-
-  const handleGroupChange = (groupKey: string) => {
-    setSelectedGroupKey(groupKey);
-    setSelectedParentId(parentAlbum?.id ?? null);
-  };
-
-  useEffect(() => {
-    if (!selectedGroup) setSelectedGroupKey(initialGroup ? getGroupKey(initialGroup) : '');
-  }, [initialGroup, selectedGroup]);
 
   useEffect(() => {
     setSelectedParentId(currentParentId);
@@ -319,7 +301,8 @@ export const GalleryCreateAlbumModal = ({
     },
   });
 
-  const submitDisabled = !selectedGroup || !name.trim() || isLoadingAlbums || Boolean(albumsError) || isPending;
+  const submitDisabled =
+    !selectedServer || !selectedGroup || !name.trim() || isLoadingAlbums || Boolean(albumsError) || isPending;
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={createAlbumCopy.title} disableClickOutside={isPending}>
@@ -327,21 +310,14 @@ export const GalleryCreateAlbumModal = ({
       <SecondaryText>{createAlbumCopy.description}</SecondaryText>
 
       <CompactStack>
-        {selectableGroups.length ? (
-          <Select
-            label={t('belongsTo')}
-            placeholder={t('groups.select')}
-            closeLabel={t('close')}
-            options={selectableGroups.map((group) => ({
-              value: getGroupKey(group),
-              label: getGroupLabel(group),
-            }))}
-            value={selectedGroupKey}
-            onValueChange={handleGroupChange}
-            disabled={Boolean(parentAlbum) || selectedItemGroupKeys.size === 1}
-          />
+        <ServerErrors errors={destination.groupErrors} />
+        {source ? (
+          <SecondaryText>{albumContext}</SecondaryText>
         ) : (
-          <SecondaryText>{t('albums.noGroups')}</SecondaryText>
+          <GroupDestinationFields destination={destination} groupPlaceholder={t('groups.select')} />
+        )}
+        {!selectedGroup && (
+          <SecondaryText>{t(destination.isGroupsLoading ? 'loading' : 'albums.noGroups')}</SecondaryText>
         )}
       </CompactStack>
 

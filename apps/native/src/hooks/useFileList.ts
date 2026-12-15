@@ -144,7 +144,7 @@ export const useFileList = ({
     listKey,
     loadMore,
     hasMore: Boolean(next),
-    canAdd: includedGroups.some(canEditGroup),
+    canAdd: includedGroups.some(canEditGroup) || (!serverId && servers.some((server) => server.hidden)),
     isLoading: isGroupsLoading || isFilesLoading,
     listState: getListState(
       items.length,

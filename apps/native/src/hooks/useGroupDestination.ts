@@ -6,9 +6,12 @@ type Editor = { current?: { serverId: string; groupId: string }; groups: GroupLi
 
 export const useGroupDestination = (editor?: Editor) => {
   const existing = editor?.current;
-  const { servers, defaultServer } = useServerContext();
-  const { groups, isGroupsLoading } = useGroupList({ serverId: existing?.serverId, includeAllServers: !existing });
-  const fallback = defaultServer?.id ?? servers[0]?.id ?? '';
+  const { servers, defaultDestination } = useServerContext();
+  const { groups, groupErrors, isGroupsLoading } = useGroupList({
+    serverId: existing?.serverId,
+    includeAllServers: !existing,
+  });
+  const fallback = defaultDestination?.id ?? servers[0]?.id ?? '';
   const [requestedServerId, selectServer] = useState(existing?.serverId ?? fallback);
   const selectedServerId =
     existing?.serverId ?? (servers.some((server) => server.id === requestedServerId) ? requestedServerId : fallback);
@@ -26,6 +29,7 @@ export const useGroupDestination = (editor?: Editor) => {
     serverGroups,
     targetGroup,
     selectGroup,
+    groupErrors,
     isGroupsLoading,
   };
 };

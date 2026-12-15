@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, ServerType } from '../src/api/_client';
 import { CoreApiClient } from '../src/api/core.client';
 import { ServerProvider, useServerContext } from '../src/providers/ServerProvider';
 import { isSameOrigin, readHomeSetupState, requestHomeSetup } from '../src/lib/home';
+import { createTestRoot } from './react-root.mjs';
 
 const stored = vi.hoisted(() => new Map());
 const storageControl = vi.hoisted(() => ({ failNextWrite: false }));
@@ -163,10 +164,134 @@ function stubRotatingServer() {
 }
 
 beforeEach(() => {
+  onTestFinished(() => vi.unstubAllGlobals());
   stored.clear();
   storageControl.failNextWrite = false;
 });
-afterEach(() => vi.unstubAllGlobals());
+
+describe('device default server', () => {
+  async function mountConnections() {
+    stubTwoServers(({ url, name, user }) => {
+      if (url.endsWith('/auth/refresh')) return loginResponse(user, name + '-access', name + '-refresh');
+      if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 });
+    });
+    const client = new QueryClient();
+    const root = createTestRoot(() => client.clear());
+    let context;
+    function Capture() {
+      context = useServerContext();
+      return null;
+    }
+    let key = 0;
+    const restart = () =>
+      act(async () => {
+        root.render(
+          createElement(
+            QueryClientProvider,
+            { client },
+            createElement(ServerProvider, { key: ++key }, createElement(Capture))
+          )
+        );
+      });
+    const login = (name) => context.loginAndSaveServer({ ...input, baseUrl: 'http://' + name + '.test' });
+    await restart();
+    await act(async () => {
+      await login('first');
+      await login('second');
+    });
+    const [first, second] = context.servers;
+    return { current: () => context, first, second, restart, login };
+  }
+
+  it('restores a hidden default and only temporarily falls back while it is signed out', async () => {
+    const { current, first, second, restart, login } = await mountConnections();
+    expect(current().defaultServer.id).toBe(first.id);
+    await act(async () => current().setServerVisible(second.id, false));
+    await act(async () => current().setDefaultServer(second.id));
+    expect(current().defaultServer.id).toBe(second.id);
+    await restart();
+    expect(current().defaultServer).toMatchObject({ id: second.id, hidden: true });
+    expect(current().filteredServers.map((server) => server.id)).toEqual([first.id]);
+
+    await act(async () => current().defaultServer.client.logout());
+    expect(current().defaultServer.id).toBe(second.id);
+    expect(current().defaultDestination.id).toBe(first.id);
+    expect(stored.get('defaultServerId')).toBe(second.id);
+    await restart();
+    expect(current().defaultServer.id).toBe(second.id);
+    expect(current().defaultDestination.id).toBe(first.id);
+    await act(async () => login('second'));
+    expect(current().defaultServer).toMatchObject({ id: second.id, hidden: true });
+    expect(current().defaultDestination.id).toBe(second.id);
+  });
+
+  it('allows choosing a saved server even when every connection is signed out', async () => {
+    const { current, first, second, restart, login } = await mountConnections();
+    await act(async () => {
+      await first.client.logout();
+      await second.client.logout();
+    });
+    await act(async () => current().setDefaultServer(second.id));
+    await restart();
+    expect(current().defaultServer.id).toBe(second.id);
+    expect(current().defaultDestination).toBeUndefined();
+    await act(async () => login('first'));
+    expect(current().defaultServer.id).toBe(second.id);
+    expect(current().defaultDestination.id).toBe(first.id);
+    await expect(current().setDefaultServer('unknown')).rejects.toThrow();
+    expect(stored.get('defaultServerId')).toBe(second.id);
+  });
+
+  it('allows starring a disabled server without using it for writes until it is active', async () => {
+    const { current, first, second } = await mountConnections();
+    await act(async () => second.client.setServerDisabled(true));
+    await act(async () => current().setDefaultServer(second.id));
+    expect(current().defaultServer.id).toBe(second.id);
+    expect(current().defaultDestination.id).toBe(first.id);
+    await act(async () => second.client.setServerDisabled(false));
+    expect(current().defaultDestination.id).toBe(second.id);
+  });
+
+  it('keeps an offline server starred across a restart and uses it after reconnecting', async () => {
+    const { current, first, second, restart } = await mountConnections();
+    let offline = true;
+    stubTwoServers(({ url, name, user }) => {
+      if (!url.endsWith('/auth/refresh')) return;
+      if (offline && name === 'second') throw new TypeError('Offline');
+      return loginResponse(user, name + '-access', name + '-refresh');
+    });
+    await act(async () => second.client.reconnect());
+    expect(second.client.status).toBe(ClientStatus.ERROR);
+    await act(async () => current().setDefaultServer(second.id));
+    await restart();
+    expect(current().defaultServer.id).toBe(second.id);
+    expect(current().defaultDestination.id).toBe(first.id);
+    offline = false;
+    await act(async () => current().defaultServer.client.reconnect());
+    expect(current().defaultDestination.id).toBe(second.id);
+  });
+
+  it('replaces a removed default and clears the preference after removing the last connection', async () => {
+    const { current, first, second } = await mountConnections();
+    await act(async () => current().setDefaultServer(second.id));
+    await act(async () => current().removeServer(second.id));
+    expect(current().defaultServer.id).toBe(first.id);
+    expect(stored.get('defaultServerId')).toBe(first.id);
+    await act(async () => current().removeServer(first.id));
+    expect(current().defaultServer).toBeUndefined();
+    expect(stored.has('defaultServerId')).toBe(false);
+  });
+
+  it('keeps the previous default if saving fails and allows another attempt', async () => {
+    const { current, first, second } = await mountConnections();
+    storageControl.failNextWrite = true;
+    await expect(current().setDefaultServer(second.id)).rejects.toThrow('Storage unavailable');
+    expect(current().defaultServer.id).toBe(first.id);
+    expect(stored.get('defaultServerId')).toBe(first.id);
+    await act(async () => current().setDefaultServer(second.id));
+    expect(current().defaultServer.id).toBe(second.id);
+  });
+});
 
 describe('server connections', () => {
   it('submits only setup fields from the shared onboarding form', async () => {

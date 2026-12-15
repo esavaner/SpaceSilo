@@ -1,7 +1,8 @@
-import { ActionRow, TitleDetails, WrappingGrid } from '@/components/layout';
+import { ActionRow, TitleDetails, WrappingGrid, WrappingRow } from '@/components/layout';
 import { FormInput } from '@/components/FormInput';
 import { BaseLayout } from '@/components/base-layout';
 import { ServerLogo } from '@/components/general/server-logo';
+import { ServerName, SetDefaultServerButton } from '@/components/server-default';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ConnectionStatus, getConnectionStatus, ServerType } from '@/api/_client';
@@ -82,14 +83,8 @@ const ServerCard = styled.View`
 
 const ServerHeading = styled.View`
   flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
+  align-items: flex-start;
   gap: ${theme.spacing[200]};
-`;
-
-const ServerTitle = styled(Text.L)`
-  flex: 1;
 `;
 
 export default function ConnectionsPage() {
@@ -221,18 +216,21 @@ export default function ConnectionsPage() {
           return (
             <ServerCard key={server.id}>
               <ServerHeading>
-                <ServerTitle>{server.label}</ServerTitle>
-                <Badge
-                  variant={
-                    connectionStatus === ConnectionStatus.ONLINE
-                      ? 'success'
-                      : connectionStatus === ConnectionStatus.SIGNED_OUT
-                        ? 'warning'
-                        : 'error'
-                  }
-                >
-                  {t(`connections.status.${connectionStatus}`)}
-                </Badge>
+                <WrappingRow style={{ flex: 1, alignSelf: 'center' }}>
+                  <ServerName server={server} />
+                  <Badge
+                    variant={
+                      connectionStatus === ConnectionStatus.ONLINE
+                        ? 'success'
+                        : connectionStatus === ConnectionStatus.SIGNED_OUT
+                          ? 'warning'
+                          : 'error'
+                    }
+                  >
+                    {t(`connections.status.${connectionStatus}`)}
+                  </Badge>
+                </WrappingRow>
+                <SetDefaultServerButton server={server} />
               </ServerHeading>
               <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
               <ActionRow>

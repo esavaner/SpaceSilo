@@ -166,7 +166,7 @@ type GalleryContentProps = { syncProfile: DeviceMediaSyncProfile };
 const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryContentProps) {
   const { i18n, t } = useTranslation();
   const colors = useThemeColors();
-  const { servers, filteredServers, defaultServer, allServers } = useServerContext();
+  const { servers, filteredServers, defaultDestination, allServers } = useServerContext();
   const isFocused = useIsFocused();
   // Keep an inactive tab's tree stable so visibility toggles cannot remount and reload its thumbnails.
   const focusedServersRef = useRef(filteredServers);
@@ -208,7 +208,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const [focusedAlbumSearchKey, setFocusedAlbumSearchKey] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !Platform.isTV);
-  const [deviceMediaServerId, setDeviceMediaServerId] = useState(defaultServer?.id ?? filteredServers[0]?.id ?? '');
+  const [deviceMediaServerId, setDeviceMediaServerId] = useState<string>();
   const isTv = Platform.isTV;
   const { groups, groupErrors, isGroupsFetching, isGroupIncluded, handleToggleIncludedGroup } = useGroupList({
     enabled: isFocused,
@@ -223,7 +223,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         !hidden && !client.serverDisabled && client.status === ClientStatus.ERROR && client.account?.id
     ),
   ];
-  const deviceMediaServer = deviceTargets.find((server) => server.id === deviceMediaServerId) ?? deviceTargets[0];
+  const deviceMediaServer =
+    deviceTargets.find((server) => server.id === deviceMediaServerId) ??
+    deviceTargets.find((server) => server.id === defaultDestination?.id) ??
+    deviceTargets[0];
   const deviceMedia = useDeviceMediaGallery({
     enabled:
       isFocused && !isTv && Platform.OS !== 'web' && !currentAlbum && showDeviceMedia && viewMode !== 'albums-only',
@@ -333,12 +336,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       setShowDeviceMedia(false);
     }
   }, [currentAlbum?.id]);
-
-  useEffect(() => {
-    if (!galleryServers.some((server) => server.id === deviceMediaServerId)) {
-      setDeviceMediaServerId(defaultServer?.id ?? galleryServers[0]?.id ?? '');
-    }
-  }, [defaultServer?.id, deviceMediaServerId, visibleServerIds]);
 
   useEffect(() => {
     if (currentAlbum && scopedServers.length === 0) {
@@ -581,7 +578,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     selectedPhotos.length + selectedDevicePhotos.length,
     selectedAlbums.length
   );
-  const writableGroups = groups.filter(canEditGroup);
   const currentAlbumGroup = currentAlbum
     ? groups.find((group) => group.serverId === currentAlbum.serverId && group.id === currentAlbum.groupId)
     : null;
@@ -590,7 +586,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     : [];
   const canCreateAlbum = currentAlbum
     ? Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup))
-    : writableGroups.length > 0;
+    : groups.some(canEditGroup) || servers.some((server) => server.hidden);
   const canEditAlbum = Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup));
   const canRemoveFromAlbum = Boolean(
     currentAlbum &&
@@ -987,16 +983,12 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       return;
     }
 
-    const candidateServers =
-      selectedItems.length > 0 && selectedServer ? [selectedServer] : currentAlbum ? scopedServers : galleryServers;
-
-    if (!candidateServers.length) {
+    if (!servers.length) {
       toast.error(t('connections.empty'));
     } else
       openModal(
         <GalleryCreateAlbumModal
-          servers={candidateServers}
-          groups={groups.filter((group) => candidateServers.some((server) => server.id === group.serverId))}
+          groups={groups}
           parentAlbum={
             currentAlbum
               ? {
@@ -1253,7 +1245,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       showDeviceMedia={showDeviceMedia}
       onShowDeviceMediaChange={handleShowDeviceMediaChange}
       selectionControls={selectionControls}
-      serverCount={galleryServers.length}
+      serverCount={servers.length}
       isUploading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
       uploadLabel={Platform.OS !== 'web' && selectedDevicePhotos.length > 0 ? t('phone.upload.selected') : t('upload')}
       onCreateAlbum={handleOpenCreateAlbumModal}
@@ -1335,7 +1327,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           action={
             <Button
               onPress={currentAlbum || Platform.OS !== 'web' ? handleOpenCreateAlbumModal : handleUploadButtonPress}
-              disabled={galleryServers.length === 0}
+              disabled={currentAlbum || Platform.OS !== 'web' ? !canCreateAlbum : !servers.length}
               style={{ alignSelf: 'flex-start' }}
             >
               <Icon.Plus size={18} />
