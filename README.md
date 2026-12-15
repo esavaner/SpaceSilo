@@ -52,12 +52,7 @@ A fresh install generates the Prisma client locally. Run `pnpm.cmd --filter @rep
 pnpm.cmd db:up
 ```
 
-Both services listen on the development machine's loopback interface.
-
-- PostgreSQL on `localhost:5432`
-- Adminer on `http://localhost:8080`
-
-Use `pnpm.cmd db:up db` to start only PostgreSQL.
+PostgreSQL listens on `localhost:5432` and is accessible only from the development machine.
 
 ### 2. Set development environment variables
 
