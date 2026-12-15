@@ -12,7 +12,7 @@ import type { PrismaService } from '../src/common/prisma.service';
 
 const sharedDir = fileURLToPath(new URL('../../shared', import.meta.url));
 
-// Load the SWC build so Nest gets the same decorator metadata and provider identities as production.
+// Load the core build so Nest gets the same decorator metadata and provider identities as production.
 export function importBuilt<T>(path: string): Promise<T> {
   return import(fileURLToPath(new URL(`../build/${path}.js`, import.meta.url)));
 }

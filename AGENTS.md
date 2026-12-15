@@ -23,14 +23,14 @@ Use [README.md](README.md) for setup, runtime and deployment. Consult package RE
 
 ### Backend changes
 
-For full-stack stories, implement shared contracts and schema first, then core, then native. Import NestJS controller DTO classes as runtime values. Type-only imports break SWC metadata and validation.
+For full-stack stories, implement shared contracts and schema first, then core, then native. Import NestJS controller DTO classes as runtime values. Type-only imports break decorator metadata and validation.
 
 The canonical schema is `apps/shared/src/prisma/schema.prisma`. Until MVP, fold schema changes into the single migration at `apps/shared/src/prisma/migrations/20260127001311_init`. Validate against disposable databases. Reset persistent development databases only when explicitly requested.
 
 ## Validation
 
 - Run commands from the repository root. Use `pnpm.cmd` in PowerShell.
-- Run the smallest set of checks covering the change. Prefer package-local `check` and relevant tests. Rebuild `@repo/shared` before validating consumers of changed exports.
+- Run the smallest set of checks covering the change. Prefer package-local `check` and relevant tests. Consumers import `@repo/shared` directly from source.
 - Add focused integration coverage for backend behavior changes using the [disposable PostgreSQL fixture](apps/core/test/core-fixture.ts). For regressions, add or enable a test demonstrating the failure.
 - Run `export:web` only for dependency, package-export, Metro, Babel or bundling changes.
 - The user tests UI manually. Start dev servers, Expo, Playwright or browsers only when requested or needed for a web-only reproduction. Never kill an existing backend on port 3100.

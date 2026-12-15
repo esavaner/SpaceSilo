@@ -29,7 +29,7 @@ pnpm.cmd benchmark:device-media
 Remove-Item Env:DEVICE_MEDIA_BENCHMARK_LIMIT
 ```
 
-Set `DEVICE_MEDIA_BENCHMARK_DIR` to an absolute directory to override the default. The limit applies after filtering and sorting. These are shell variables for the benchmark process. No Expo flag, phone, development server, database reset or sign-in is needed. The command builds shared and core. If both builds are current, repeat with `pnpm.cmd --filter @repo/core exec vitest run --config benchmark/vitest.config.mjs`.
+Set `DEVICE_MEDIA_BENCHMARK_DIR` to an absolute directory to override the default. The limit applies after filtering and sorting. These are shell variables for the benchmark process. No Expo flag, phone, development server, database reset or sign-in is needed. The command builds core with its shared imports. If the build is current, repeat with `pnpm.cmd --filter @repo/core exec vitest run --config benchmark/vitest.config.mjs`.
 
 ## Reading results
 

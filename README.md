@@ -36,6 +36,8 @@ pnpm.cmd install
 
 Development uses the local Docker database from [compose.dev.yml](compose.dev.yml) and runs the apps directly from source.
 
+Both apps import TypeScript directly from `@repo/shared`. Save a shared file to refresh the affected Expo modules or restart core in watch mode. No separate shared build or watcher is needed. After editing the Prisma schema, run `pnpm.cmd --filter @repo/shared db:generate` to update the client.
+
 ### 1. Start the development database
 
 ```powershell
@@ -64,7 +66,7 @@ These paths are used by the backend for uploaded files, derived storage, preview
 
 ### 3. Initialize the database
 
-`pnpm.cmd reset` drops and recreates the schema at `DATABASE_URL`, rebuilds `@repo/shared` and seeds the development user. **Use it only with a disposable development database.**
+`pnpm.cmd reset` drops and recreates the schema at `DATABASE_URL` and seeds the development user. **Use it only with a disposable development database.**
 
 ```powershell
 pnpm.cmd reset

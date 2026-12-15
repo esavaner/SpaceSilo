@@ -17,13 +17,7 @@ Read this before changing `apps/shared/src/components`.
 1. Reuse existing shared patterns and React Native primitives.
 2. Export a new component through `apps/shared/package.json` and the component barrel when required.
 3. Add useful normal, error, and disabled examples to `apps/native/src/app/(tabs)/index.tsx`.
-4. Rebuild shared because native consumes `dist`:
-
-```powershell
-pnpm.cmd --filter @repo/shared build
-```
-
-5. Validate after edits:
+4. Validate after edits. Native consumes shared TypeScript directly.
 
 ```powershell
 pnpm.cmd --filter @repo/shared typecheck

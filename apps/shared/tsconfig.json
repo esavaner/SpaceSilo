@@ -13,16 +13,11 @@
     "strict": true,
     "noImplicitOverride": true,
     "jsx": "react-jsx",
-    "rootDir": "src",
-    "outDir": "dist",
-    "incremental": true,
-    "disableSourceOfProjectReferenceRedirect": true,
+    "noEmit": true,
     "noUncheckedIndexedAccess": true,
     "checkJs": true,
     "module": "Preserve",
-    "moduleResolution": "Bundler",
-    "declaration": true,
-    "declarationMap": true
+    "moduleResolution": "Bundler"
   },
   "exclude": ["node_modules"],
   "include": ["src"]

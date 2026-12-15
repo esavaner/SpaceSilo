@@ -5,7 +5,7 @@ import { Icon } from '../assets/icons';
 import { defaultPasswordRequirements, type PasswordRequirement } from '../config/validators';
 import { PasswordInput, type PasswordInputProps } from './password-input';
 import { Text } from './text';
-import { TextInput, View } from 'react-native';
+import { TextInput, View, type ViewProps } from 'react-native';
 
 const RequirementList = styled.View`
   gap: ${theme.spacing[100]};
@@ -17,7 +17,8 @@ const Item = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
-type Props = PasswordInputProps & {
+type Props = Omit<PasswordInputProps, 'style'> & {
+  style?: ViewProps['style'];
   requirements?: PasswordRequirement[];
   requirementsLabel?: string;
   requirementStatusLabel?: (label: string, met: boolean) => string;

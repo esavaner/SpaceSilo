@@ -3,13 +3,13 @@
   "scripts": {
     "dev": "pnpm -r --parallel --if-present dev",
     "build": "pnpm -r --if-present build",
-    "build:core": "pnpm --filter @repo/shared --filter @repo/core build",
+    "build:core": "pnpm --filter @repo/core build",
     "benchmark:device-media": "pnpm build:core && pnpm --filter @repo/core exec vitest run --config benchmark/vitest.config.mjs",
     "reset": "pnpm --filter @repo/shared reset",
     "start:core": "pnpm build:core && pnpm --filter @repo/core start",
-    "clean": "node -e \"for (const p of ['node_modules','apps/core/node_modules','apps/core/build','apps/shared/node_modules','apps/shared/dist','apps/native/node_modules','apps/native/dist','apps/native/.expo']) fs.rmSync(p,{recursive:true,force:true})\"",
+    "clean": "node -e \"for (const p of ['node_modules','apps/core/node_modules','apps/core/build','apps/shared/node_modules','apps/native/node_modules','apps/native/dist','apps/native/.expo']) fs.rmSync(p,{recursive:true,force:true})\"",
     "lint": "pnpm -r --if-present lint",
-    "typecheck": "pnpm --filter @repo/shared build && pnpm -r --if-present typecheck",
+    "typecheck": "pnpm -r --if-present typecheck",
     "check": "pnpm lint && pnpm typecheck"
   },
   "devDependencies": {
@@ -31,7 +31,6 @@
       "@nestjs/core",
       "@prisma/engines",
       "@scarf/scarf",
-      "@swc/core",
       "bcrypt",
       "esbuild",
       "prisma",

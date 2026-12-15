@@ -2,10 +2,9 @@
 
 See the [root README](../../README.md) for setup and server connections.
 
-On a fresh checkout, build `@repo/shared` before running the [native tests](./test/). Run these commands from the repository root.
+Expo and the [native tests](./test/) consume `@repo/shared` from source. Run these commands from the repository root.
 
 ```powershell
-pnpm.cmd --filter @repo/shared build
 pnpm.cmd --filter @repo/native check
 pnpm.cmd --filter @repo/native test
 ```

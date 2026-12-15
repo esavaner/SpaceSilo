@@ -302,7 +302,8 @@ export const Input = forwardRef<TextInput, InputProps>(
             {customInput ? (
               <CustomInputWrapper
                 nativeID={inputId}
-                style={props.style}
+                // Expo widens TextStyle.cursor to string on web, though TextStyle extends ViewStyle.
+                style={props.style as ViewProps['style']}
                 $isError={isError}
                 $hasIcon={hasIcon}
                 $hasIconLeft={hasLeftIcon}
