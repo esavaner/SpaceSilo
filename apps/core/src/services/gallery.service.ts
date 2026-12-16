@@ -18,25 +18,23 @@ import {
 } from '@repo/shared/server';
 import {
   getMediaFileStem,
-  getPreviewOutputPath,
   getStoredMediaPath,
   getStoredThumbnailPathForMedia,
   getStemKeyForStoredFile,
   getStemKeyForStoredPath,
   getStoragePaths,
-  getThumbnailOutputPath,
   getUploadDirectory,
   hashFile,
   isIgnoredFile,
   isSupportedMedia,
   listFilesRecursive,
-  prepareMediaDerivatives,
   resolveStoredMediaPath,
 } from '@/common/media-assets';
 import { formatErrorCode } from '@/common/utils';
 import { GroupAccess, GroupAccessService } from './group-access.service';
 import { resolveStorageGroupPathAsync } from '@/common/group-path';
 import { Err } from '@/common/api-message';
+import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaService } from './device-media.service';
 
 const DEFAULT_GALLERY_PAGE_SIZE = 50;
@@ -66,6 +64,7 @@ type OrganizationFile = {
 type OrganizationMedia = {
   id: string;
   path: string;
+  thumbnailPath: string | null;
   derivativeDueAt: Date | null;
   capturedAt: Date;
   createdAt: Date;
@@ -123,6 +122,7 @@ export class GalleryService {
     private readonly mediaService: MediaService,
     private readonly albumService: AlbumService,
     private readonly groupAccess: GroupAccessService,
+    private readonly assets: MediaDerivativesService,
     private readonly deviceMedia: DeviceMediaService
   ) {}
 
@@ -685,16 +685,21 @@ export class GalleryService {
     modifiedAtByFileId: Map<string, Date>
   ) {
     const { mainMove } = plan;
-    let thumbnailPath: string | null = null;
-    if (!media.derivativeDueAt && mainMove.file.displayable) {
-      const asset = { groupId, capturedAt: media.capturedAt, hash: mainMove.file.hash };
+    // Moving the same main file leaves its hash-based derivatives in place.
+    let thumbnailPath: string | undefined;
+    if (
+      !media.derivativeDueAt &&
+      mainMove.file.displayable &&
+      (!media.thumbnailPath || mainMove.file.path !== media.path)
+    ) {
+      const target = getStoredThumbnailPathForMedia({
+        groupId,
+        capturedAt: media.capturedAt,
+        hash: mainMove.file.hash,
+      });
       try {
-        await prepareMediaDerivatives({
-          mediaPath: mainMove.targetPath,
-          thumbnailPath: getThumbnailOutputPath(asset),
-          previewPath: getPreviewOutputPath(asset),
-        });
-        thumbnailPath = getStoredThumbnailPathForMedia(asset);
+        await this.assets.generate({ mediaPath: mainMove.targetPath, thumbnailPath: target });
+        thumbnailPath = target;
       } catch (error) {
         this.logDerivativeFailure(mainMove.targetStoredPath, 'create derivatives', error);
       }
@@ -718,8 +723,7 @@ export class GalleryService {
           path: mainMove.targetStoredPath,
           hash: mainMove.file.hash,
           stemKey: plan.stemKey,
-          // A move doesn't change the hash or capture date. Preserve any concurrent publication.
-          ...(!media.derivativeDueAt && { thumbnailPath }),
+          thumbnailPath,
         },
       }),
     ]);
@@ -738,6 +742,7 @@ export class GalleryService {
       select: {
         id: true,
         path: true,
+        thumbnailPath: true,
         derivativeDueAt: true,
         capturedAt: true,
         createdAt: true,

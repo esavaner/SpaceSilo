@@ -105,7 +105,7 @@ export class MediaController {
   ) {
     response.setHeader('Cache-Control', 'no-store');
     const preview = await this.mediaService.findPreview(id, user);
-    response.setHeader('Cache-Control', GALLERY_CACHE_CONTROL_HEADER);
+    response.setHeader('Cache-Control', 'private, no-cache');
     return preview;
   }
 
@@ -118,7 +118,7 @@ export class MediaController {
   ) {
     response.setHeader('Cache-Control', 'no-store');
     const thumbnail = await this.mediaService.findThumbnail(id, user);
-    response.setHeader('Cache-Control', GALLERY_CACHE_CONTROL_HEADER);
+    response.setHeader('Cache-Control', 'private, no-cache');
     return thumbnail;
   }
 

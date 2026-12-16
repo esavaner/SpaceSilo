@@ -45,8 +45,12 @@ function upload(name: string, content: string | Buffer, fields: Record<string, s
   return httpRequest(baseUrl + '/gallery/photo', { token, method: 'POST', body });
 }
 
-function setLimit(maxUploadSize: number) {
-  return expectStatus(200, httpRequest(baseUrl + '/settings', { token, method: 'PATCH', body: { maxUploadSize } }));
+async function setLimit(maxUploadSize: number) {
+  const settings = await (await expectStatus(200, httpRequest(baseUrl + '/settings', { token }))).json();
+  return expectStatus(
+    200,
+    httpRequest(baseUrl + '/settings', { token, method: 'PATCH', body: { ...settings, maxUploadSize } })
+  );
 }
 
 it('reclaims abandoned upload directories on startup and leaves unrelated files alone', async () => {

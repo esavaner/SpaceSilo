@@ -23,6 +23,11 @@ CREATE TABLE "InstanceSettings" (
     "serverName" TEXT NOT NULL DEFAULT 'SpaceSilo',
     "disabled" BOOLEAN NOT NULL DEFAULT false,
     "maxUploadSize" BIGINT NOT NULL DEFAULT 10737418240,
+    "previewsEnabled" BOOLEAN NOT NULL DEFAULT true,
+    "thumbnailMaxSize" INTEGER NOT NULL DEFAULT 300,
+    "previewMaxSize" INTEGER NOT NULL DEFAULT 1920,
+    "thumbnailRevision" INTEGER NOT NULL DEFAULT 0,
+    "previewRevision" INTEGER NOT NULL DEFAULT 0,
     "setupCompletedAt" TIMESTAMP(3),
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
@@ -59,6 +64,15 @@ CREATE TABLE "Session" (
     "expiresAt" TIMESTAMP(3) NOT NULL,
 
     CONSTRAINT "Session_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "MediaDerivative" (
+    "path" TEXT NOT NULL,
+    "size" BIGINT NOT NULL,
+    "mimeType" TEXT NOT NULL,
+
+    CONSTRAINT "MediaDerivative_pkey" PRIMARY KEY ("path")
 );
 
 -- CreateTable

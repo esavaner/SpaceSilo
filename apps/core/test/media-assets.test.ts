@@ -19,6 +19,7 @@ async function createMediaFiles(name: string, content: Buffer) {
   await writeFile(mediaPath, content);
   return {
     mediaPath,
+    settings: { previewsEnabled: true, thumbnailMaxSize: 300, previewMaxSize: 1920 },
     thumbnailPath: join(dir, 'thumbnails', 'image.jpg'),
     previewPath: join(dir, 'previews', 'image.jpg'),
   };
@@ -36,18 +37,19 @@ describe('media derivatives', () => {
   const heif = () =>
     sharp({ create: { width: 640, height: 480, channels: 3, background: 'blue' } }).avif({ quality: 70 });
   it.each([
-    { name: 'photo.jpg', image: jpeg, width: 1620, height: 1080, thumbnailWidth: 450 },
+    { name: 'photo.jpg', image: jpeg, width: 1920, height: 1280, thumbnailWidth: 300, thumbnailHeight: 200 },
     {
       name: 'rotated.jpg',
       image: () => jpeg().withMetadata({ orientation: 6 }),
-      width: 720,
-      height: 1080,
+      width: 1280,
+      height: 1920,
+      thumbnailHeight: 300,
       thumbnailWidth: 200,
     },
-    { name: 'photo.heic', image: heif, width: 640, height: 480, thumbnailWidth: 400 },
+    { name: 'photo.heic', image: heif, width: 640, height: 480, thumbnailWidth: 300, thumbnailHeight: 225 },
   ])(
     'generates JPEG derivatives for $name while preserving the original',
-    async ({ name, image, width, height, thumbnailWidth }) => {
+    async ({ name, image, width, height, thumbnailWidth, thumbnailHeight }) => {
       const original = await image().toBuffer();
       const paths = await createMediaFiles(name, original);
       await prepareMediaDerivatives(paths);
@@ -55,7 +57,7 @@ describe('media derivatives', () => {
       await expect(sharp(paths.thumbnailPath).metadata()).resolves.toMatchObject({
         format: 'jpeg',
         width: thumbnailWidth,
-        height: 300,
+        height: thumbnailHeight,
       });
       await expect(sharp(paths.previewPath).metadata()).resolves.toMatchObject({ format: 'jpeg', width, height });
       expect(await readFile(paths.mediaPath)).toEqual(original);

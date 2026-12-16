@@ -1,5 +1,9 @@
 export const galleryItemTypes = ['photo', 'album'] as const;
 
+export const MAX_DERIVATIVE_SIZE = 8192;
+export const mediaJobActions = ['thumbnails', 'previews', 'clearPreviews'] as const;
+export type MediaJobAction = (typeof mediaJobActions)[number];
+
 export type GalleryItemType = (typeof galleryItemTypes)[number];
 
 export const galleryViewModes = [

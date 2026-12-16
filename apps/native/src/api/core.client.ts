@@ -56,6 +56,9 @@ import type {
   MediaBulkActionResponse,
   MediaBulkScopeRequest,
   MediaInfoResponse,
+  MediaJobResponse,
+  MediaStorageStats,
+  StartMediaJobRequest,
   RefreshResponse,
   RemoveGroupMemberRequest,
   RemoveFileRequest,
@@ -321,6 +324,10 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     get: async () => this.applySettings(await this.get<SettingsResponse>(endpoints.settings)),
     update: async (dto: UpdateSettingsRequest) =>
       this.applySettings(await this.patch<UpdateSettingsRequest, SettingsResponse>(endpoints.settings, dto)),
+    mediaJob: () => this.get<MediaJobResponse>(`${endpoints.settings}/media/jobs`),
+    storage: () => this.get<MediaStorageStats>(`${endpoints.settings}/media/storage`),
+    startMediaJob: (dto: StartMediaJobRequest) =>
+      this.post<StartMediaJobRequest, MediaJobResponse>(`${endpoints.settings}/media/jobs`, dto),
   };
 
   private async applySettings(settings: SettingsResponse) {
@@ -580,8 +587,10 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     info: (id: string) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`),
     fileUrl: (id: string, viewerToken?: string) =>
       this.buildApiUrl(buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/file`, { viewerToken })),
-    previewUrl: (id: string, viewerToken?: string) =>
-      this.buildApiUrl(buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/preview`, { viewerToken })),
+    previewUrl: (id: string, revision: number, viewerToken?: string) =>
+      this.buildApiUrl(
+        buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/preview`, { v: revision, viewerToken })
+      ),
     viewerToken: (id: string) =>
       this.post<undefined, ViewerTokenResponse>(`${endpoints.photo}/${encodeURIComponent(id)}/viewer-token`),
     download: (id: string) => this.getBlob(`${endpoints.photo}/${encodeURIComponent(id)}/file`),

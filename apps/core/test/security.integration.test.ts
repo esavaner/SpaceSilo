@@ -1026,7 +1026,11 @@ describe('backend permissions', () => {
       (await lstat(join(tempDir, 'appdata', 'thumbnails', 'shared-group', '2024', '05', derivativeName))).isFile()
     ).toBe(true);
     expect(
-      (await lstat(join(tempDir, 'appdata', 'previews', 'shared-group', '2024', '05', derivativeName))).isFile()
+      (
+        await lstat(
+          join(tempDir, 'appdata', 'previews', 'shared-group', '2024', '05', derivativeName.replace('.jpg', '.preview'))
+        )
+      ).isFile()
     ).toBe(true);
 
     const info = await expectRequest(200, `/gallery/photo/${result.id}/info`, reader);
@@ -2066,7 +2070,8 @@ describe('backend permissions', () => {
     const missingResponse = await expectRequest(400, '/files', owner, 'POST', missing);
     expect(await missingResponse.json()).toMatchObject({ message: 'api.filesFileRequired' });
 
-    await expectRequest(200, '/settings', serverOwner, 'PATCH', { maxUploadSize: 128 });
+    const originalSettings = await (await expectRequest(200, '/settings', serverOwner)).json();
+    await expectRequest(200, '/settings', serverOwner, 'PATCH', { ...originalSettings, maxUploadSize: 128 });
     try {
       const tooLarge = await expectStatus(
         413,
@@ -2075,9 +2080,7 @@ describe('backend permissions', () => {
       expect(await tooLarge.json()).toMatchObject({ message: 'api.filesUploadTooLarge', params: { maxBytes: 128 } });
       expect(await readdir(join(tempDir, 'files', '_uploads'))).toEqual([]);
     } finally {
-      await expectRequest(200, '/settings', serverOwner, 'PATCH', {
-        maxUploadSize: 10737418240,
-      });
+      await expectRequest(200, '/settings', serverOwner, 'PATCH', originalSettings);
     }
   });
 

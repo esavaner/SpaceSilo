@@ -1,0 +1,190 @@
+import type { MediaJobAction, SettingsResponse, MediaJobResponse, MediaStorageStats } from '@repo/shared/common';
+import { mkdir, readFile, rmdir, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import sharp from 'sharp';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { coreFixture, expectStatus, httpRequest, importBuilt } from './core-fixture';
+
+const startCore = coreFixture();
+let fixture: Awaited<ReturnType<typeof startCore>>;
+let url: string;
+let token: string;
+
+beforeAll(async () => {
+  fixture = await startCore({ http: true });
+  url = (await fixture.app.getUrl()) + '/api';
+  const setup = await expectStatus(
+    201,
+    httpRequest(url + '/setup', {
+      method: 'POST',
+      body: { email: 'owner@example.test', password: 'test-password', name: 'Owner', serverName: 'Test' },
+    })
+  );
+  token = (await setup.json()).accessToken;
+}, 120_000);
+
+const request = (path = '', method = 'GET', body?: object) =>
+  httpRequest(url + '/settings' + path, { token, method, body });
+const getSettings = async (): Promise<SettingsResponse> => (await expectStatus(200, request())).json();
+const state = async (): Promise<MediaJobResponse> => (await expectStatus(200, request('/media/jobs'))).json();
+const storage = async (): Promise<MediaStorageStats> => (await expectStatus(200, request('/media/storage'))).json();
+const save = (settings: SettingsResponse) => expectStatus(200, request('', 'PATCH', settings));
+const start = (action: MediaJobAction) => request('/media/jobs', 'POST', { action });
+async function finish(action: MediaJobAction, total: number, failed = 0) {
+  await vi.waitFor(
+    async () => {
+      expect((await state()).job).toMatchObject({ action, status: 'completed', total, processed: total, failed });
+    },
+    { timeout: 5000 }
+  );
+}
+
+async function upload(name: string, original: Buffer) {
+  const body = new FormData();
+  body.append('file', new Blob([new Uint8Array(original)]), name);
+  const response = await expectStatus(201, httpRequest(url + '/gallery/photo', { method: 'POST', token, body }));
+  const { id } = await response.json();
+  return fixture.prisma.media.findUniqueOrThrow({ where: { id } });
+}
+
+async function read(id: string, kind: 'thumbnail' | 'preview', mime = 'image/jpeg') {
+  const response = await expectStatus(200, httpRequest(url + '/gallery/photo/' + id + '/' + kind, { token }));
+  expect(response.headers.get('content-type')).toContain(mime);
+  expect(response.headers.get('cache-control')).not.toContain('immutable');
+  return Buffer.from(await response.arrayBuffer());
+}
+
+it('switches original serving, clears tracked previews and rebuilds each output independently', async () => {
+  const { prisma, tempDir, app } = fixture;
+  const settings = await getSettings();
+  expect(settings).toMatchObject({ previewsEnabled: true, thumbnailMaxSize: 300, previewMaxSize: 1920 });
+  for (const thumbnailMaxSize of [0, 0.1, 8193]) {
+    await expectStatus(400, request('', 'PATCH', { ...settings, thumbnailMaxSize }));
+  }
+  await expectStatus(400, request('', 'PATCH', { ...settings, previewsEnabled: 'false' }));
+  await expectStatus(409, start('clearPreviews'));
+  const original = await sharp({ create: { width: 400, height: 800, channels: 3, background: 'blue' } })
+    .png()
+    .toBuffer();
+  const photo = await upload('portrait.png', original);
+  expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
+  const old = await read(photo.id, 'thumbnail');
+  expect(await sharp(old).metadata()).toMatchObject({ width: 150, height: 300 });
+  expect(await storage()).toEqual({
+    originals: { count: 1, bytes: original.length },
+    thumbnails: { count: 1, bytes: old.length },
+    previews: { count: 1, bytes: original.length },
+  });
+  const updated = { ...settings, previewsEnabled: true, thumbnailMaxSize: 120, previewMaxSize: 240 };
+  await save(updated);
+  await expectStatus(201, start('previews'));
+  await finish('previews', 1);
+  const smaller = await read(photo.id, 'preview');
+  expect(await sharp(smaller).metadata()).toMatchObject({ width: 120, height: 240 });
+  expect((await storage()).previews.bytes).toBe(smaller.length);
+  expect(await read(photo.id, 'thumbnail')).toEqual(old);
+
+  const { MediaDerivativesService } = await importBuilt<typeof import('../src/services/media-derivatives.service')>(
+    'services/media-derivatives.service'
+  );
+  const assets = app.get(MediaDerivativesService);
+  const generate = assets.generate.bind(assets);
+  const ready = Promise.withResolvers<void>();
+  const gate = Promise.withResolvers<void>();
+  const spy = vi.spyOn(assets, 'generate').mockImplementationOnce((options) =>
+    generate({
+      ...options,
+      verify: async () => {
+        ready.resolve();
+        await gate.promise;
+      },
+    })
+  );
+  try {
+    await expectStatus(201, start('thumbnails'));
+    await ready.promise;
+    await expectStatus(409, start('previews'));
+    await expectStatus(409, request('', 'PATCH', settings));
+    expect((await state()).job).toMatchObject({ status: 'running', total: 1, processed: 0 });
+    expect(await read(photo.id, 'thumbnail')).toEqual(old);
+    expect(await read(photo.id, 'preview')).toEqual(smaller);
+  } finally {
+    gate.resolve();
+    spy.mockRestore();
+  }
+  await finish('thumbnails', 1);
+  const item = () => httpRequest(url + '/gallery/photo/' + photo.id, { token }).then((response) => response.json());
+  expect(await item()).toMatchObject({
+    thumbnailPath: expect.stringMatching(/thumbnail\?v=1$/),
+    previewPath: expect.stringMatching(/preview\?v=1$/),
+  });
+  const next = await read(photo.id, 'thumbnail');
+  expect(await sharp(next).metadata()).toMatchObject({ width: 60, height: 120 });
+  expect((await storage()).thumbnails).toEqual({ count: 1, bytes: next.length });
+
+  await save({ ...updated, previewsEnabled: false });
+  await expectStatus(409, start('previews'));
+  expect((await item()).previewPath).toMatch(/\/file$/);
+  expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
+  const other = await upload('other.jpg', await sharp(original).jpeg().toBuffer());
+  expect((await storage()).previews.count).toBe(1);
+  const preview = await prisma.mediaDerivative.findFirstOrThrow({ where: { path: { startsWith: 'previews/' } } });
+  await expectStatus(201, start('clearPreviews'));
+  await finish('clearPreviews', 1);
+  await expect(stat(join(tempDir, 'appdata', preview.path))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
+  expect((await storage()).previews).toEqual({ count: 0, bytes: 0 });
+  expect(await readFile(join(tempDir, 'storage', photo.path))).toEqual(original);
+  expect(await read(photo.id, 'thumbnail')).toEqual(next);
+
+  await save(settings);
+  expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
+  expect((await storage()).previews.count).toBe(1);
+  await expectStatus(201, start('previews'));
+  await finish('previews', 2);
+  expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
+  expect((await storage()).previews.count).toBe(2);
+
+  await writeFile(join(tempDir, 'storage', photo.path), 'broken image');
+  await expectStatus(201, start('thumbnails'));
+  await finish('thumbnails', 2, 1);
+  expect(await read(photo.id, 'thumbnail')).toEqual(next);
+  expect(await sharp(await read(other.id, 'thumbnail')).metadata()).toMatchObject({ height: 300 });
+  const remove = (method: string, action: string) =>
+    httpRequest(url + '/gallery/photo/' + action, {
+      token,
+      method,
+      body: { photoIds: [photo.id, other.id] },
+    });
+  await expectStatus(200, remove('PATCH', 'trash'));
+  expect((await storage()).previews.count).toBe(2);
+  await expectStatus(200, remove('DELETE', 'permanent'));
+  for (const total of Object.values(await storage())) expect(total).toEqual({ count: 0, bytes: 0 });
+}, 30_000);
+
+it('clears multiple pages without skipping records and keeps a failed deletion available for retry', async () => {
+  const { prisma, tempDir } = fixture;
+  const settings = await getSettings();
+  await save({ ...settings, previewsEnabled: false });
+  const directory = join(tempDir, 'appdata', 'previews', 'batch');
+  await mkdir(directory, { recursive: true });
+  const rows = Array.from({ length: 102 }, (_, index) => ({
+    path: 'previews/batch/' + String(index).padStart(3, '0') + '.preview',
+    size: 1,
+    mimeType: 'image/jpeg',
+  }));
+  const blocked = join(tempDir, 'appdata', rows[1].path);
+  await mkdir(blocked);
+  const last = join(tempDir, 'appdata', rows[101].path);
+  await writeFile(last, 'x');
+  await prisma.mediaDerivative.createMany({ data: rows });
+  await expectStatus(201, start('clearPreviews'));
+  await finish('clearPreviews', rows.length, 1);
+  await expect(stat(last)).rejects.toMatchObject({ code: 'ENOENT' });
+  expect((await storage()).previews).toEqual({ count: 1, bytes: 1 });
+  await rmdir(blocked);
+  await expectStatus(201, start('clearPreviews'));
+  await finish('clearPreviews', 1);
+  expect((await storage()).previews).toEqual({ count: 0, bytes: 0 });
+  await save(settings);
+}, 15_000);

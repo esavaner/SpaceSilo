@@ -5,6 +5,7 @@
   "add": "Add",
   "admin": "Admin",
   "album": "Album",
+  "apply": "Apply",
   "belongsTo": "Belongs to",
   "cancel": "Cancel",
   "clearSelection": "Clear selection",
@@ -225,7 +226,9 @@
     },
     "server": {
       "disabled": "This server is temporarily disabled",
+      "mediaBusy": "Wait for the current Gallery job to finish.",
       "name": "Server name is required",
+      "previewMode": "Enable previews to regenerate them or turn them off to clear them.",
       "uploadLimit": "Maximum upload size must be a positive whole number"
     },
     "setup": {
@@ -659,7 +662,7 @@
     "title": "Pending invitations"
   },
   "limits": {
-    "help": "The server name and limits are stored here and apply to every user.",
+    "help": "These settings apply to everyone on this server.",
     "integer": "Enter a whole number of megabytes",
     "loadFailed": "Could not load the server settings",
     "positive": "Maximum upload size must be at least 1 MB",
@@ -670,6 +673,33 @@
     "tooLarge": "Maximum upload size is too large",
     "upload": "Maximum upload size (MB)",
     "uploadHelp": "Applies to each file uploaded to Files or Gallery and to each device backup item, including its sidecars. Changes apply to new uploads immediately. 1 GB equals 1024 MB."
+  },
+  "mediaSettings": {
+    "clearHelp": "This deletes every stored preview on this server. Originals and thumbnails stay in place.",
+    "enable": "Generate Gallery previews",
+    "enableHelp": "When previews are off, Gallery serves original files. Some devices may be unable to display RAW or HEIC originals.",
+    "failed": "The Gallery job failed.",
+    "invalidSize": "Enter a whole number from 1 to {{maximum}}.",
+    "issues": "{{failed}} of {{total}} files could not be processed.",
+    "originals": "Originals",
+    "previewSize": "Maximum preview size (px)",
+    "previews": "Previews",
+    "sizeHelp": "Sizes apply to the longest edge. Apply changes before regenerating existing files.",
+    "storage": "Gallery storage",
+    "storageHelp": "Originals include indexed files, sidecars and items in the trash.",
+    "thumbnailSize": "Maximum thumbnail size (px)",
+    "thumbnails": "Thumbnails",
+    "title": "Gallery images",
+    "action": {
+      "clearPreviews": "Clear previews",
+      "previews": "Regenerate previews",
+      "thumbnails": "Regenerate thumbnails"
+    },
+    "complete": {
+      "clearPreviews": "Previews cleared",
+      "previews": "Previews regenerated",
+      "thumbnails": "Thumbnails regenerated"
+    }
   },
   "nav": {
     "app": "App",

@@ -126,6 +126,10 @@ export class MediaFileInfoResponse {
 }
 
 export class MediaInfoResponse {
+  @IsOptional()
+  @NonNegativeInt()
+  previewRevision?: number;
+
   @IsString()
   id!: string;
 

@@ -33,6 +33,8 @@ import { DeviceMediaUploadService } from './services/device-media-upload.service
 import { GroupAccessService } from './services/group-access.service';
 import { GroupsService } from './services/groups.service';
 import { NotesService } from './services/notes.service';
+import { MediaDerivativesService } from './services/media-derivatives.service';
+import { MediaJobsService } from './services/media-jobs.service';
 import { MediaService } from './services/media.service';
 import { UsersService } from './services/users.service';
 import { SetupService } from './services/setup.service';
@@ -76,6 +78,8 @@ import { FilesUploadInterceptor } from './common/files-upload.interceptor';
       useClass: ServerAvailabilityGuard,
     },
     MediaService,
+    MediaDerivativesService,
+    MediaJobsService,
     AlbumService,
     AuthService,
     BackupsService,

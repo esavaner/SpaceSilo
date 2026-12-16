@@ -25,21 +25,16 @@ import {
   withCapturedAt,
 } from '@/common/captured-at';
 import {
-  ensurePreviewAsset,
   getStoredMediaPath,
-  getPreviewOutputPath,
   getStemKeyForStoredPath,
   getStemKey,
   getStoredThumbnailPathForMedia,
   getUploadDirectory,
-  getThumbnailOutputPath,
   hashFile,
   type DerivativeAssetPath,
-  isSupportedImage,
   isSupportedMedia,
   isSupportedVideo,
   parseExif,
-  prepareMediaDerivatives,
   probeVideo,
   readImageDimensions,
   requiresImageDerivative,
@@ -55,6 +50,7 @@ import { resolveStorageGroupPath } from '@/common/group-path';
 import { JwtService } from '@nestjs/jwt';
 import { signViewerToken } from '@/common/viewer-token';
 import { DeviceMediaService } from './device-media.service';
+import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 
 export const MEDIA_SUMMARY_SELECT = {
@@ -162,6 +158,7 @@ export class MediaService {
     private readonly jwtService: JwtService,
     private readonly groupAccess: GroupAccessService,
     private readonly deviceMedia: DeviceMediaService,
+    private readonly assets: MediaDerivativesService,
     private readonly derivatives: DeviceMediaDerivativesService
   ) {}
 
@@ -250,8 +247,10 @@ export class MediaService {
       id: media.id,
       type: 'photo',
       imagePath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/file`,
-      previewPath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/preview`,
-      thumbnailPath: media.thumbnailPath ? `${API_PREFIX_PATH}/gallery/photo/${media.id}/thumbnail` : undefined,
+      previewPath: this.assets.settings.previewsEnabled
+        ? `${API_PREFIX_PATH}/gallery/photo/${media.id}/preview?v=${this.assets.activePreviewRevision}`
+        : `${API_PREFIX_PATH}/gallery/photo/${media.id}/file`,
+      thumbnailPath: media.thumbnailPath ? this.assets.thumbnailUrl(media.id) : undefined,
       thumbnailPending: Boolean(media.derivativeDueAt && !media.deletedAt),
       groupId: media.group.id,
       groupName: media.group.name,
@@ -337,6 +336,8 @@ export class MediaService {
         select: {
           id: true,
           groupId: true,
+          hash: true,
+          thumbnailPath: true,
           files: { select: { path: true } },
         },
       });
@@ -353,6 +354,7 @@ export class MediaService {
         )
       );
       count = (await this.prisma.media.deleteMany({ where: { ...where, id: { in: photoIds } } })).count;
+      for (const target of purgeTargets) await this.assets.removeUnused(target);
     } else {
       count = (
         await this.prisma.$transaction(async (tx) => {
@@ -556,54 +558,24 @@ export class MediaService {
       hash: input.hash,
       capturedAt: capturedAt ?? input.fallbackCapturedAt,
     };
-    const thumbnailOutputPath = getThumbnailOutputPath(asset);
-    const previewOutputPath = getPreviewOutputPath(asset);
-
+    const thumbnailPath = getStoredThumbnailPathForMedia(asset);
+    let metadata: AssetMetadata = { mediaType: 'image' };
     if (video) {
-      let metadata: VideoAssetMetadata = { mediaType: 'video' };
-      let thumbnailPath: string | null = null;
-
       try {
         metadata = await probeVideo(filePath);
       } catch (error) {
         this.logDerivativeFailure(filePath, 'probe video metadata', error);
+        metadata = { mediaType: 'video' };
       }
-
-      try {
-        await prepareMediaDerivatives({
-          mediaPath: filePath,
-          thumbnailPath: thumbnailOutputPath,
-        });
-        thumbnailPath = getStoredThumbnailPathForMedia(asset);
-      } catch (error) {
-        this.logDerivativeFailure(filePath, 'create a thumbnail', error);
-      }
-
-      return {
-        thumbnailPath,
-        capturedAt,
-        resolvedCapturedAt: asset.capturedAt,
-        metadata,
-      };
     }
 
     try {
-      await prepareMediaDerivatives({
-        mediaPath: filePath,
-        thumbnailPath: thumbnailOutputPath,
-        previewPath: previewOutputPath,
-      });
+      await this.assets.generate({ mediaPath: filePath, thumbnailPath });
+      return { thumbnailPath, capturedAt, resolvedCapturedAt: asset.capturedAt, metadata };
     } catch (error) {
-      this.logDerivativeFailure(filePath, 'create image derivatives', error);
-      return null;
+      this.logDerivativeFailure(filePath, 'create media derivatives', error);
+      return video ? { thumbnailPath: null, capturedAt, resolvedCapturedAt: asset.capturedAt, metadata } : null;
     }
-
-    return {
-      thumbnailPath: getStoredThumbnailPathForMedia(asset),
-      capturedAt,
-      resolvedCapturedAt: asset.capturedAt,
-      metadata: { mediaType: 'image' } as const,
-    };
   }
 
   private logDerivativeFailure(filePath: string, operation: string, error: unknown) {
@@ -975,6 +947,7 @@ export class MediaService {
       capturedAt: resolveCapturedAt(media),
       createdAt: media.createdAt,
       deletedAt: media.deletedAt,
+      previewRevision: this.assets.activePreviewRevision,
       files: fileInfos.sort((left, right) => Number(right.isMain) - Number(left.isMain)),
     };
   }
@@ -1028,14 +1001,10 @@ export class MediaService {
   async findPreview(id: string, user: TokenPayload) {
     const photo = await this.getPhotoOrThrow(id, user);
     const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
-    if (!photo?.path || !photo.thumbnailPath || !fs.existsSync(photoPath)) {
-      throw Err.NotFound('api.photosErrorNotFound');
-    }
-
-    const capturedAt = resolveCapturedAt(photo);
-    const asset = { groupId: photo.groupId, capturedAt, hash: photo.hash };
-    const previewPath = isSupportedImage(photoPath) ? await ensurePreviewAsset(photoPath, asset) : null;
-    return this.createStreamableFile(previewPath ?? photoPath);
+    if (!isSupportedMedia(photoPath) || !fs.existsSync(photoPath)) throw Err.NotFound('api.photosErrorNotFound');
+    if (!this.assets.settings.previewsEnabled) return this.createStreamableFile(photoPath);
+    if (!photo.thumbnailPath) throw Err.NotFound('api.photosErrorNotFound');
+    return (await this.assets.preview(photoPath, photo.thumbnailPath)) ?? this.createStreamableFile(photoPath);
   }
 
   async findThumbnail(id: string, user: TokenPayload) {

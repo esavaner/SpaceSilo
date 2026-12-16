@@ -292,7 +292,8 @@ const useResolvedMedia = (source: MediaViewerSource) => {
       const file = metadata.files.find((item) => item.isMain) ?? metadata.files[0];
       if (!file) throw new Error(`Media ${source.mediaId} has no files`);
       const mimeType = file.mimeType ?? getFileMimeType(file.originalName);
-      const kind = getViewerFileKind(file.originalName, mimeType, { previewAvailable: file.displayable });
+      const revision = file.displayable ? metadata.previewRevision : undefined;
+      const kind = getViewerFileKind(file.originalName, mimeType, { previewAvailable: revision !== undefined });
       const viewerToken =
         Platform.OS === 'web' ? (await server.client.photo.viewerToken(source.mediaId)).token : undefined;
       return {
@@ -304,8 +305,8 @@ const useResolvedMedia = (source: MediaViewerSource) => {
         mimeType,
         uri: server.client.photo.fileUrl(source.mediaId, viewerToken),
         previewUri:
-          kind === 'image' && file.displayable
-            ? server.client.photo.previewUrl(source.mediaId, viewerToken)
+          kind === 'image' && revision !== undefined
+            ? server.client.photo.previewUrl(source.mediaId, revision, viewerToken)
             : undefined,
         getHeaders: () => server.client.getAuthHeaders(),
         download: () => server.client.photo.download(source.mediaId),

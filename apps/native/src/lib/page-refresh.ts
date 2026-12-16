@@ -14,6 +14,8 @@ const serverResources = new Set([
   'profile',
   'server-gallery-scan-status',
   'server-gallery-stats',
+  'server-media-job',
+  'server-media-storage',
   'server-settings',
   'sessions',
   'users',

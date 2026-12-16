@@ -2,7 +2,6 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import {
   AddPhotosToAlbumRequest,
-  API_PREFIX_PATH,
   compareNewest,
   type AlbumBulkActionResponse,
   type AlbumResponse,
@@ -19,6 +18,7 @@ import {
   uniqueIds,
   type UpdateAlbumRequest,
 } from '@repo/shared/server';
+import { MediaDerivativesService } from './media-derivatives.service';
 import { Err } from '@/common/api-message';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 
@@ -88,6 +88,7 @@ type AlbumSearchRecord = Prisma.AlbumGetPayload<{
 export class AlbumService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly assets: MediaDerivativesService,
     private readonly groupAccess: GroupAccessService
   ) {}
 
@@ -119,8 +120,7 @@ export class AlbumService {
       name: album.name,
       groupId: album.groupId,
       groupName: album.group.name,
-      thumbnailPath:
-        cover && !cover.derivativeDueAt ? `${API_PREFIX_PATH}/gallery/photo/${cover.id}/thumbnail` : undefined,
+      thumbnailPath: cover && !cover.derivativeDueAt ? this.assets.thumbnailUrl(cover.id) : undefined,
       thumbnailPending: Boolean(cover?.derivativeDueAt),
       capturedAt: album.capturedAt,
       createdAt: album.createdAt,

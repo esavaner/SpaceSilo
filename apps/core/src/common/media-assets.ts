@@ -6,7 +6,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
-import { RAW_IMAGE_EXTENSIONS } from '@repo/shared/common';
+import { getFileMimeType, RAW_IMAGE_EXTENSIONS, type MediaSettings } from '@repo/shared/common';
 import { environment } from './env.validation';
 import { Err } from './api-message';
 import { assertValidGroupId, resolveStorageGroupPath } from './group-path';
@@ -14,17 +14,14 @@ import { isSupportedVideo, parseVideoMetadata } from './video-assets';
 
 export { isSupportedVideo, type VideoAssetMetadata } from './video-assets';
 
-const THUMBNAIL_HEIGHT = 300;
 const THUMBNAIL_JPEG_QUALITY = 82;
-const PREVIEW_MAX_WIDTH = 1920;
-const PREVIEW_MAX_HEIGHT = 1080;
 const PREVIEW_JPEG_QUALITY = 90;
 const DERIVATIVE_HASH_PREFIX_LENGTH = 16;
 const EXIFTOOL_MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
 const EXIF_PREFIX = Buffer.from('Exif\0\0');
 const NATIVE_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.avif']);
 const HEIF_IMAGE_EXTENSIONS = new Set(['.heic', '.heif']);
-const SUPPORTED_IMAGE_EXTENSIONS = new Set([
+export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
   ...NATIVE_IMAGE_EXTENSIONS,
   ...HEIF_IMAGE_EXTENSIONS,
   ...RAW_IMAGE_EXTENSIONS,
@@ -36,7 +33,6 @@ const execFileAsync = promisify(execFile);
 export const getStoragePaths = () => ({
   storagePath: environment.storagePath,
   thumbnailsPath: path.join(environment.appDataPath, 'thumbnails'),
-  previewsPath: path.join(environment.appDataPath, 'previews'),
 });
 
 const toPortablePath = (value: string) => value.split(path.sep).join('/');
@@ -154,9 +150,9 @@ export function resolveStoredMediaPath(groupId: string, storedPath: string) {
   return resolveStorageGroupPath(groupId, ...parts.slice(1));
 }
 
-export function resolveStoredThumbnailPath(storedPath: string) {
+export function resolveStoredDerivativePath(storedPath: string, directory: 'thumbnails' | 'previews') {
   const portablePath = storedPath.replace(/\\/g, '/');
-  if (!portablePath.startsWith('thumbnails/')) {
+  if (!portablePath.startsWith(directory + '/')) {
     throw invalidPath();
   }
 
@@ -167,6 +163,11 @@ export function resolveStoredThumbnailPath(storedPath: string) {
 
   return absolutePath;
 }
+
+export const resolveStoredThumbnailPath = (storedPath: string) => resolveStoredDerivativePath(storedPath, 'thumbnails');
+
+export const previewForThumbnail = (thumbnailPath: string) =>
+  thumbnailPath.replace(/^thumbnails\//, 'previews/').replace(/\.jpg$/, '.preview');
 
 export function getUploadDirectory(groupId: string, capturedAt: Date) {
   const year = String(capturedAt.getUTCFullYear());
@@ -194,8 +195,6 @@ const derivedPath = (rootPath: string, asset: DerivativeAssetPath) => {
 
 export const getThumbnailOutputPath = (asset: DerivativeAssetPath) =>
   derivedPath(getStoragePaths().thumbnailsPath, asset);
-
-export const getPreviewOutputPath = (asset: DerivativeAssetPath) => derivedPath(getStoragePaths().previewsPath, asset);
 
 export const getStoredThumbnailPathForMedia = (asset: DerivativeAssetPath) =>
   relativeToRoot(environment.appDataPath, getThumbnailOutputPath(asset));
@@ -397,113 +396,66 @@ async function createVideoFrame(sourcePath: string, targetPath: string, scale: s
   );
 }
 
-async function createStillThumbnail(image: Sharp, targetPath: string) {
-  await image.resize({ height: THUMBNAIL_HEIGHT }).jpeg({ quality: THUMBNAIL_JPEG_QUALITY }).toFile(targetPath);
-}
-
-function needsPreview(mediaPath: string, width: number, height: number) {
-  return (
-    requiresImageDerivative(mediaPath) || !width || !height || width > PREVIEW_MAX_WIDTH || height > PREVIEW_MAX_HEIGHT
-  );
-}
-
-async function createPreview(mediaPath: string, source: Buffer | string, targetPath: string) {
-  const image = sharp(source).rotate();
-  const { width, height } = getNormalizedDimensions(await image.metadata());
-
-  if (!needsPreview(mediaPath, width, height)) {
-    await fs.promises.rm(targetPath, { force: true });
-    return false;
-  }
-
-  await fs.promises.mkdir(path.dirname(targetPath), { recursive: true });
-  await image
-    .resize({ width: PREVIEW_MAX_WIDTH, height: PREVIEW_MAX_HEIGHT, fit: 'inside', withoutEnlargement: true })
-    .jpeg({ quality: PREVIEW_JPEG_QUALITY, progressive: true })
-    .toFile(targetPath);
-
-  return true;
-}
-
-async function fileExists(filePath: string) {
-  try {
-    await fs.promises.access(filePath);
-    return true;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-      throw error;
-    }
-    return false;
-  }
-}
-
-async function ensurePreviewFile(mediaPath: string, previewPath: string, source: Buffer | string) {
-  return (await fileExists(previewPath)) || (await createPreview(mediaPath, source, previewPath)) ? previewPath : null;
+function resize(image: Sharp, size: number) {
+  return image.resize({ width: size, height: size, fit: 'inside', withoutEnlargement: true });
 }
 
 export async function prepareMediaDerivatives(input: {
   mediaPath: string;
-  thumbnailPath: string;
+  thumbnailPath?: string;
   previewPath?: string;
+  settings: MediaSettings;
 }) {
-  const { mediaPath, thumbnailPath, previewPath } = input;
-  await fs.promises.mkdir(path.dirname(thumbnailPath), { recursive: true });
-
+  const { mediaPath, thumbnailPath, settings } = input;
+  const previewPath = settings.previewsEnabled ? input.previewPath : undefined;
+  const { thumbnailMaxSize, previewMaxSize } = settings;
   if (isSupportedVideo(mediaPath)) {
-    await createVideoFrame(mediaPath, thumbnailPath, `scale=-2:${THUMBNAIL_HEIGHT}`);
-    return { thumbnailPath, previewPath: null };
-  }
-
-  if (!isSupportedImage(mediaPath)) {
-    throw new Error(`Unsupported media derivative input: ${path.basename(mediaPath)}.`);
-  }
-
-  return await withStillImageSource(mediaPath, async (resolvedSource) => {
-    const image = sharp(resolvedSource).rotate();
-    const existingPreview = previewPath && (await fileExists(previewPath)) ? previewPath : null;
-    if (!previewPath || existingPreview) {
-      await createStillThumbnail(image, thumbnailPath);
-      return { thumbnailPath, previewPath: existingPreview };
+    if (thumbnailPath) {
+      await createVideoFrame(
+        mediaPath,
+        thumbnailPath,
+        `scale='min(iw,${thumbnailMaxSize})':'min(ih,${thumbnailMaxSize})':force_original_aspect_ratio=decrease`
+      );
     }
+    return;
+  }
+  if (!isSupportedImage(mediaPath)) throw new Error('Unsupported media derivative input');
+  if (thumbnailPath) await fs.promises.mkdir(path.dirname(thumbnailPath), { recursive: true });
+  if (previewPath) await fs.promises.mkdir(path.dirname(previewPath), { recursive: true });
 
+  return withStillImageSource(mediaPath, async (source) => {
+    const image = sharp(source).rotate();
+    const thumbnail = (input: Sharp, target: string) =>
+      resize(input, thumbnailMaxSize).jpeg({ quality: THUMBNAIL_JPEG_QUALITY }).toFile(target);
+
+    if (!previewPath) {
+      if (thumbnailPath) await thumbnail(image, thumbnailPath);
+      return;
+    }
+    const preview = (input: Sharp) =>
+      resize(input, previewMaxSize).jpeg({ quality: PREVIEW_JPEG_QUALITY, progressive: true }).toFile(previewPath);
     const { width, height } = getNormalizedDimensions(await image.metadata());
-    if (!needsPreview(mediaPath, width, height)) {
-      await createStillThumbnail(image, thumbnailPath);
-      return { thumbnailPath, previewPath: null };
+    if (!width || !height) throw new Error('Missing image dimensions');
+    if (!requiresImageDerivative(mediaPath) && Math.max(width, height) <= previewMaxSize) {
+      if (thumbnailPath) await thumbnail(image, thumbnailPath);
+      await fs.promises.copyFile(mediaPath, previewPath);
+      return getFileMimeType(mediaPath);
     }
-    if (!width || !height) throw new Error(`Missing image dimensions for ${path.basename(mediaPath)}.`);
 
-    // Decode the original once at the largest resolution either output needs.
-    const previewScale = Math.min(PREVIEW_MAX_WIDTH / width, PREVIEW_MAX_HEIGHT / height);
-    const scale = Math.min(1, Math.max(previewScale, THUMBNAIL_HEIGHT / height));
-    const { data, info } = await image
-      .resize({ width: Math.max(1, Math.round(width * scale)), withoutEnlargement: true })
-      .toColourspace('srgb')
-      .raw()
-      .toBuffer({ resolveWithObject: true });
-    const decoded = () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
-    await createStillThumbnail(decoded(), thumbnailPath);
-    await fs.promises.mkdir(path.dirname(previewPath), { recursive: true });
-    await decoded()
-      .resize({ width: PREVIEW_MAX_WIDTH, height: PREVIEW_MAX_HEIGHT, fit: 'inside', withoutEnlargement: true })
-      .jpeg({ quality: PREVIEW_JPEG_QUALITY, progressive: true })
-      .toFile(previewPath);
-    return { thumbnailPath, previewPath };
+    if (thumbnailPath) {
+      // Decode once at the largest requested resolution, without re-encoding a JPEG to make the other size.
+      const { data, info } = await resize(image, Math.max(thumbnailMaxSize, previewMaxSize))
+        .toColourspace('srgb')
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+      const decoded = () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+      await thumbnail(decoded(), thumbnailPath);
+      await preview(decoded());
+    } else {
+      await preview(image);
+    }
+    return 'image/jpeg';
   });
-}
-
-export async function ensurePreviewAsset(imagePath: string, asset: DerivativeAssetPath) {
-  const previewPath = getPreviewOutputPath(asset);
-  if (!isSupportedImage(imagePath)) {
-    return null;
-  }
-
-  if (await fileExists(previewPath)) return previewPath;
-  if (!(await fileExists(imagePath))) return null;
-
-  return await withStillImageSource(imagePath, (preparedSource) =>
-    ensurePreviewFile(imagePath, previewPath, preparedSource)
-  );
 }
 
 export async function readImageDimensions(filePath: string) {

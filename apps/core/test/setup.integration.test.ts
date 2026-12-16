@@ -160,32 +160,70 @@ describe('first-run setup', () => {
     const admin = await createUser('admin@example.test', 'admin');
     const user = await createUser('user@example.test', 'user');
 
-    const initial = await expectStatus(200, settings());
-    expect(await initial.json()).toEqual({
+    const initial = await (await expectStatus(200, settings())).json();
+    expect(initial).toEqual({
       maxUploadSize: 10737418240,
       serverName: 'Family SpaceSilo',
+      previewsEnabled: true,
+      thumbnailMaxSize: 300,
+      previewMaxSize: 1920,
+    });
+    const changes = {
+      maxUploadSize: 1048576,
+      serverName: 'Shared Silo',
+      previewsEnabled: false,
+      thumbnailMaxSize: 180,
+      previewMaxSize: 1440,
+    };
+    await expectStatus(400, settings({ ...changes, disabled: true }));
+    await expectStatus(400, settings({ ...changes, previewMaxSize: 0 }));
+    expect(await (await settings()).json()).toEqual(initial);
+    expect(await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({
+      ...initial,
+      maxUploadSize: BigInt(initial.maxUploadSize),
     });
 
-    const updated = await expectStatus(200, settings({ maxUploadSize: 1048576, serverName: '  Shared Silo  ' }));
-    expect(await updated.json()).toEqual({ maxUploadSize: 1048576, serverName: 'Shared Silo' });
-    const persisted = await prisma.instanceSettings.findUnique({ where: { id: 1 } });
-    expect(persisted?.maxUploadSize).toBe(1048576n);
-    expect(persisted?.serverName).toBe('Shared Silo');
-
-    const ownerRead = await expectStatus(200, settings());
-    expect(await ownerRead.json()).toEqual({ maxUploadSize: 1048576, serverName: 'Shared Silo' });
+    const setDisabled = (disabled: boolean) =>
+      expectStatus(200, request('/api/server/state', { method: 'PATCH', token, body: { disabled } }));
+    await setDisabled(true);
+    expect(await (await settings()).json()).toEqual(initial);
+    const updated = await expectStatus(200, settings({ ...changes, serverName: '  Shared Silo  ' }));
+    expect(await updated.json()).toEqual(changes);
+    expect(await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({
+      ...changes,
+      disabled: true,
+      maxUploadSize: BigInt(changes.maxUploadSize),
+    });
+    expect(await (await settings()).json()).toEqual(changes);
+    expect(await (await request('/api/server/state')).json()).toEqual({
+      disabled: true,
+      serverName: changes.serverName,
+    });
+    await setDisabled(false);
+    expect(await (await settings()).json()).toEqual(changes);
+    await expectStatus(200, settings(initial));
 
     for (const rejected of [admin, user]) {
       await expectStatus(403, settings(undefined, rejected));
-      await expectStatus(403, settings({ maxUploadSize: 2097152, serverName: 'Unauthorized rename' }, rejected));
+      for (const [method, suffix] of [
+        ['GET', '/jobs'],
+        ['GET', '/storage'],
+        ['POST', '/jobs'],
+      ]) {
+        await expectStatus(403, request('/api/settings/media' + suffix, { method, token: rejected }));
+      }
+      await expectStatus(
+        403,
+        settings({ ...initial, maxUploadSize: 2097152, serverName: 'Unauthorized rename' }, rejected)
+      );
     }
 
     for (const maxUploadSize of [0, 9007199254740992]) {
-      await expectStatus(400, settings({ maxUploadSize }));
+      await expectStatus(400, settings({ ...initial, maxUploadSize }));
     }
 
-    await expectStatus(400, settings({ maxUploadSize: 1048576, serverName: '   ' }));
-    await expectStatus(200, settings({ maxUploadSize: 10737418240 }));
+    await expectStatus(400, settings({ ...initial, serverName: '   ' }));
+    await expectStatus(400, settings({ maxUploadSize: 10737418240 }));
   });
 
   it('rejects later setup and serves configured pages and assets safely', async () => {

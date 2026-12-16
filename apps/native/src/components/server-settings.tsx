@@ -1,108 +1,176 @@
-import { requiredString, requiredTrimmedString } from '@repo/shared/common';
-import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
+import {
+  MAX_DERIVATIVE_SIZE,
+  requiredString,
+  requiredTrimmedString,
+  type ServerStateResponse,
+  type SettingsResponse,
+} from '@repo/shared/common';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, LoadingState, Text, theme } from '@repo/shared/native';
+import { Button, LoadingState, Switch, Text, theme } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect } from 'react';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
 import { z } from 'zod';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
+import { FormInput } from './FormInput';
+import { ActionRow, Panel, SecondaryText, Section } from './layout';
+import { GalleryMaintenance, useMediaJob } from './server-media-settings';
 
 const MEBIBYTE = 1024 * 1024;
 const MAX_MEBIBYTES = Math.floor(Number.MAX_SAFE_INTEGER / MEBIBYTE);
 
-const Panel = styled.View`
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[200]};
-`;
+function formValues(settings: SettingsResponse) {
+  return {
+    serverName: settings.serverName,
+    maxUploadSizeMb: String(Math.ceil(settings.maxUploadSize / MEBIBYTE)),
+    previewsEnabled: settings.previewsEnabled,
+    thumbnailMaxSize: String(settings.thumbnailMaxSize),
+    previewMaxSize: String(settings.previewMaxSize),
+  };
+}
 
-const Actions = styled.View`
-  align-items: flex-start;
-`;
+type Props = { server: ServerConnectionWithClient; visible: boolean };
 
-export const ServerSettings = ({ server }: { server: ServerConnectionWithClient }) => {
+export function ServerSettings({ server, visible }: Props) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
-  const queryKey = ['server-settings', server.id] as const;
-  const { data, isPending, isError } = useQuery({
+  const queryKey = ['server-settings', server.id];
+  const { data, isError } = useQuery({
     queryKey,
-    queryFn: () => server.client.settings.get(),
+    queryFn: server.client.settings.get,
+    enabled: visible,
   });
+  const maintenance = useMediaJob(server, visible);
+  const size = z
+    .string()
+    .refine(
+      (value) => /^[1-9]\d*$/.test(value) && Number(value) <= MAX_DERIVATIVE_SIZE,
+      t('mediaSettings.invalidSize', { maximum: MAX_DERIVATIVE_SIZE })
+    );
   const schema = z.object({
     serverName: requiredTrimmedString(t('api.server.name')),
     maxUploadSizeMb: requiredString(t('limits.required'))
       .regex(/^\d+$/, t('limits.integer'))
       .refine((value) => Number(value) > 0, t('limits.positive'))
       .refine((value) => Number(value) <= MAX_MEBIBYTES, t('limits.tooLarge')),
+    previewsEnabled: z.boolean(),
+    thumbnailMaxSize: size,
+    previewMaxSize: size,
   });
-  const { control, handleSubmit, reset, setFocus } = useForm({
+  const {
+    control,
+    handleSubmit,
+    reset,
+    formState: { isDirty, dirtyFields },
+  } = useForm({
     resolver: zodResolver(schema),
-    defaultValues: { serverName: '', maxUploadSizeMb: '' },
+    values: data && formValues(data),
   });
-
-  useEffect(() => {
-    if (data) {
-      reset({
-        serverName: data.serverName.trim(),
-        maxUploadSizeMb: String(Math.max(1, Math.ceil(data.maxUploadSize / MEBIBYTE))),
-      });
-    }
-  }, [data, reset]);
 
   const { mutate, isPending: isSaving } = useMutation({
-    mutationFn: (values: z.infer<typeof schema>) =>
-      server.client.settings.update({
-        maxUploadSize: Number(values.maxUploadSizeMb) * MEBIBYTE,
-        serverName: values.serverName,
-      }),
+    mutationFn: server.client.settings.update,
     onSuccess: (settings) => {
       queryClient.setQueryData(queryKey, settings);
+      queryClient.setQueryData<ServerStateResponse>(
+        ['server-state', server.id],
+        (state) => state && { ...state, serverName: settings.serverName }
+      );
+      reset(formValues(settings));
+      if (settings.previewsEnabled !== data?.previewsEnabled) {
+        void queryClient.invalidateQueries({ queryKey: ['viewer-media', server.id], refetchType: 'none' });
+        void queryClient.invalidateQueries({ queryKey: ['gallery'], refetchType: 'none' });
+      }
       toast.success(t('limits.saved'));
     },
     onError: (error) => toast.error(tApiErr(t, error, 'limits.saveFailed')),
   });
 
-  const submit = formSubmit(handleSubmit, mutate, isSaving);
+  if (!visible) return null;
+  if (isError) return <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>;
+  if (!data) return <LoadingState label={t('loading')} />;
+
+  const mediaBusy = maintenance.busy || isSaving;
+  const mediaChanged = dirtyFields.previewsEnabled || dirtyFields.thumbnailMaxSize || dirtyFields.previewMaxSize;
+  const apply = handleSubmit((values) => {
+    mutate({
+      serverName: values.serverName,
+      // Preserve exact byte limits that the whole-MB field cannot represent.
+      maxUploadSize: dirtyFields.maxUploadSizeMb ? Number(values.maxUploadSizeMb) * MEBIBYTE : data.maxUploadSize,
+      previewsEnabled: values.previewsEnabled,
+      thumbnailMaxSize: Number(values.thumbnailMaxSize),
+      previewMaxSize: Number(values.previewMaxSize),
+    });
+  });
+
   return (
-    <Panel>
-      <Text.H3>{t('limits.title')}</Text.H3>
-      <Text.S color={theme.colors.text.secondary}>{t('limits.help')}</Text.S>
-      {isPending ? (
-        <LoadingState label={t('loading')} />
-      ) : isError ? (
-        <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>
-      ) : (
-        <>
-          <FormInput
+    <>
+      <Panel>
+        <Text.H3>{t('limits.title')}</Text.H3>
+        <SecondaryText>{t('limits.help')}</SecondaryText>
+        <FormInput
+          control={control}
+          name="serverName"
+          label={t('form.server')}
+          placeholder={t('form.serverHint')}
+          disabled={isSaving}
+        />
+        <FormInput
+          control={control}
+          name="maxUploadSizeMb"
+          label={t('limits.upload')}
+          info={t('limits.uploadHelp')}
+          keyboardType="number-pad"
+          disabled={isSaving}
+        />
+        <Section>
+          <Text.H3>{t('mediaSettings.title')}</Text.H3>
+          <Controller
             control={control}
-            name="serverName"
-            label={t('form.server')}
-            placeholder={t('form.serverHint')}
-            disabled={isSaving}
-            {...formInputActions(submit, () => setFocus('maxUploadSizeMb'))}
+            name="previewsEnabled"
+            render={({ field }) => (
+              <Switch
+                label={t('mediaSettings.enable')}
+                checked={field.value}
+                disabled={mediaBusy}
+                onValueChange={field.onChange}
+              />
+            )}
           />
+          <SecondaryText>{t('mediaSettings.enableHelp')}</SecondaryText>
           <FormInput
             control={control}
-            name="maxUploadSizeMb"
-            label={t('limits.upload')}
-            info={t('limits.uploadHelp')}
+            name="thumbnailMaxSize"
+            label={t('mediaSettings.thumbnailSize')}
             keyboardType="number-pad"
-            disabled={isSaving}
-            {...formInputActions(submit)}
+            disabled={mediaBusy}
           />
-          <Actions>
-            <Button onPress={submit} loading={isSaving}>
-              {t('save')}
-            </Button>
-          </Actions>
-        </>
-      )}
-    </Panel>
+          <FormInput
+            control={control}
+            name="previewMaxSize"
+            label={t('mediaSettings.previewSize')}
+            keyboardType="number-pad"
+            disabled={mediaBusy}
+          />
+          <SecondaryText>{t('mediaSettings.sizeHelp')}</SecondaryText>
+        </Section>
+        <ActionRow>
+          <Button
+            onPress={() => void apply()}
+            disabled={!isDirty || isSaving || Boolean(maintenance.busy && mediaChanged)}
+            loading={isSaving}
+          >
+            {t('apply')}
+          </Button>
+        </ActionRow>
+      </Panel>
+      <GalleryMaintenance
+        server={server}
+        maintenance={maintenance}
+        disabled={isSaving || isDirty}
+        previewsEnabled={data.previewsEnabled}
+      />
+    </>
   );
-};
+}

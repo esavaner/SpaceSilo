@@ -48,14 +48,19 @@ enum DeviceMediaReceiptState {
 }
 
 model InstanceSettings {
-  id               Int                @id @default(1)
-  state            InstanceSetupState @default(unconfigured)
-  serverName       String             @default("SpaceSilo")
-  disabled         Boolean            @default(false)
-  maxUploadSize    BigInt             @default(10737418240)
-  setupCompletedAt DateTime?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
+  id                Int                @id @default(1)
+  state             InstanceSetupState @default(unconfigured)
+  serverName        String             @default("SpaceSilo")
+  disabled          Boolean            @default(false)
+  maxUploadSize     BigInt             @default(10737418240)
+  previewsEnabled   Boolean            @default(true)
+  thumbnailMaxSize  Int                @default(300)
+  previewMaxSize    Int                @default(1920)
+  thumbnailRevision Int                @default(0)
+  previewRevision   Int                @default(0)
+  setupCompletedAt  DateTime?
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 }
 
 model User {
@@ -137,7 +142,14 @@ model Backup {
 }
 
 
-// One gallery entry: a main file plus any sidecar files that share its name stem.
+// Content-addressed files can be shared by multiple indexed items.
+model MediaDerivative {
+  path     String @id
+  size     BigInt
+  mimeType String
+}
+
+// One Gallery entry includes a main file and any sidecars that share its name stem.
 model Media {
   id        String   @id @default(cuid())
   url       String

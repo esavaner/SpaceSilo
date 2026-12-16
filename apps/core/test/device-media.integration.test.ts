@@ -1342,7 +1342,7 @@ describe('deferred device derivatives', () => {
     expect(await gallery(album.id, root.id)).toMatchObject(cover);
     expect(await gallery(root.id)).toMatchObject(cover);
     for (const [path, dimensions] of [
-      ['thumbnail', { height: 300 }],
+      ['thumbnail', { width: 300 }],
       ['preview', { width: 1920 }],
     ] as const) {
       const response = await read(`/photo/${mediaId}/${path}`);
@@ -1366,26 +1366,34 @@ describe('deferred device derivatives', () => {
     }
   });
 
-  it('recovers interrupted small stills on bootstrap without waiting for a needless preview', async () => {
+  it('recovers interrupted small stills on bootstrap and copies the original preview', async () => {
     const wake = vi.spyOn(derivatives, 'wake').mockImplementation(() => {});
     onTestFinished(() => wake.mockRestore());
     const content = await image('green', 640);
     const { mediaId } = await commitUpload({ id: 'restart', filename: 'restart.jpg', capturedAt, content });
     const row = await getMedia(mediaId);
-    const { getThumbnailOutputPath, getPreviewOutputPath } =
+    const { getThumbnailOutputPath, getStoredThumbnailPathForMedia, previewForThumbnail } =
       await importBuilt<typeof import('../src/common/media-assets')>('common/media-assets');
-    const preview = getPreviewOutputPath(row);
+    const preview = join(tempDir, 'appdata', previewForThumbnail(getStoredThumbnailPathForMedia(row)));
     await mkdir(dirname(preview), { recursive: true });
-    await writeFile(`${preview}.${mediaId}.pending.jpg`, 'partial');
+    await writeFile(`${preview}.pending.jpg`, 'partial');
     const { DeviceMediaDerivativesService } = await importBuilt<
       typeof import('../src/services/device-media-derivatives.service')
     >('services/device-media-derivatives.service');
-    const restarted = new DeviceMediaDerivativesService(prisma);
+    const { MediaDerivativesService } = await importBuilt<typeof import('../src/services/media-derivatives.service')>(
+      'services/media-derivatives.service'
+    );
+    const { SettingsService } =
+      await importBuilt<typeof import('../src/services/settings.service')>('services/settings.service');
+    const settings = new SettingsService(prisma);
+    await settings.onModuleInit();
+    const assets = new MediaDerivativesService(prisma, settings);
+    const restarted = new DeviceMediaDerivativesService(prisma, assets);
     onTestFinished(() => restarted.onModuleDestroy());
     restarted.onApplicationBootstrap();
     await vi.waitFor(async () => expect((await getMedia(mediaId)).derivativeDueAt).toBeNull());
-    expect(await sharp(getThumbnailOutputPath(row)).metadata()).toMatchObject({ height: 300 });
-    expect(fs.existsSync(preview)).toBe(false);
+    expect(await sharp(getThumbnailOutputPath(row)).metadata()).toMatchObject({ width: 300 });
+    expect(new Uint8Array(await readFile(preview))).toEqual(content);
     expect(new Uint8Array(await (await read(`/photo/${mediaId}/preview`)).arrayBuffer())).toEqual(content);
   });
 
@@ -1429,7 +1437,7 @@ describe('deferred device derivatives', () => {
     });
     await rmdir(target);
     await vi.waitFor(async () => expect((await getMedia(mediaId)).thumbnailPath).toBeTruthy(), { timeout: 5000 });
-    expect(await sharp(target).metadata()).toMatchObject({ height: 300 });
+    expect(await sharp(target).metadata()).toMatchObject({ width: 300 });
     expect(new Uint8Array(await readFile(join(tempDir, 'storage', row.path)))).toEqual(content);
   });
 

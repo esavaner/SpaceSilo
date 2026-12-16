@@ -1,0 +1,166 @@
+import { Injectable, Logger, StreamableFile } from '@nestjs/common';
+import { API_PREFIX_PATH, type MediaSettings, type Prisma } from '@repo/shared/server';
+import { open, rename, rm, stat } from 'node:fs/promises';
+import { locks } from 'node:worker_threads';
+import {
+  isSupportedImage,
+  prepareMediaDerivatives,
+  previewForThumbnail,
+  resolveStoredDerivativePath,
+  resolveStoredThumbnailPath,
+} from '@/common/media-assets';
+import { PrismaService } from '@/common/prisma.service';
+
+import { SettingsService } from './settings.service';
+
+export const MEDIA_SETTINGS_LOCK = 'gallery-media-settings';
+
+type GenerateOptions = {
+  mediaPath: string;
+  thumbnailPath: string;
+  only?: 'thumbnails' | 'previews';
+  verify?: () => Promise<void>;
+  claim?: (tx: Prisma.TransactionClient) => Promise<boolean>;
+};
+
+@Injectable()
+export class MediaDerivativesService {
+  private readonly logger = new Logger(MediaDerivativesService.name);
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly server: SettingsService
+  ) {}
+
+  get settings(): MediaSettings {
+    return this.server.getSettings();
+  }
+
+  thumbnailUrl(id: string) {
+    const version = this.server.thumbnailRevision ? '?v=' + this.server.thumbnailRevision : '';
+    return `${API_PREFIX_PATH}/gallery/photo/${id}/thumbnail${version}`;
+  }
+
+  get activePreviewRevision() {
+    return this.settings.previewsEnabled ? this.server.previewRevision : undefined;
+  }
+
+  refreshCache(thumbnails: boolean) {
+    return this.server.refreshCache(thumbnails);
+  }
+
+  // A settings change waits for in-flight writers, so clearing previews cannot race a late publication.
+  generate(options: GenerateOptions) {
+    return locks.request('write:' + options.thumbnailPath, () =>
+      locks.request(MEDIA_SETTINGS_LOCK, { mode: 'shared' }, () => this.prepare(options))
+    );
+  }
+
+  private async prepare({ mediaPath, thumbnailPath, only, verify, claim }: GenerateOptions) {
+    const previewPath = previewForThumbnail(thumbnailPath);
+    const thumbnail = only !== 'previews' ? resolveStoredThumbnailPath(thumbnailPath) : undefined;
+    const preview =
+      only !== 'thumbnails' && this.settings.previewsEnabled && isSupportedImage(mediaPath)
+        ? resolveStoredDerivativePath(previewPath, 'previews')
+        : undefined;
+    if (!thumbnail && !preview) return false;
+
+    const suffix = '.pending.jpg';
+    const temporary = new Set([thumbnail, preview].filter((file) => !!file).map((file) => file + suffix));
+    try {
+      const mimeType = await prepareMediaDerivatives({
+        mediaPath,
+        settings: this.settings,
+        thumbnailPath: thumbnail && thumbnail + suffix,
+        previewPath: preview && preview + suffix,
+      });
+      await verify?.();
+
+      // The old file remains readable until a complete sibling replaces it with one atomic rename.
+      return await locks.request(previewPath, () =>
+        this.prisma.$transaction(async (tx) => {
+          if (claim && !(await claim(tx))) return false;
+          const publish = async (path: string, target: string, mimeType: string) => {
+            const { size } = await stat(target + suffix);
+            await tx.mediaDerivative.upsert({
+              where: { path },
+              create: { path, size, mimeType },
+              update: { size, mimeType },
+            });
+            await rename(target + suffix, target);
+            temporary.delete(target + suffix);
+          };
+          if (thumbnail) await publish(thumbnailPath, thumbnail, 'image/jpeg');
+          if (preview && mimeType) await publish(previewPath, preview, mimeType);
+          return true;
+        })
+      );
+    } finally {
+      await Promise.allSettled([...temporary].map((file) => rm(file, { force: true })));
+    }
+  }
+
+  async preview(mediaPath: string, thumbnailPath: string) {
+    if (!this.settings.previewsEnabled || !isSupportedImage(mediaPath)) return null;
+    const path = previewForThumbnail(thumbnailPath);
+    // Pin the file handle and its matching MIME type before a replacement can change either.
+    const read = () =>
+      locks.request(path, { mode: 'shared' }, async () => {
+        if (!this.settings.previewsEnabled) return null;
+        const record = await this.prisma.mediaDerivative.findUnique({ where: { path } });
+        if (!record) return null;
+        try {
+          const file = await open(resolveStoredDerivativePath(path, 'previews'));
+          return new StreamableFile(file.createReadStream(), { type: record.mimeType });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          return null;
+        }
+      });
+    const cached = await read();
+    if (cached) return cached;
+    // Backfill on first use after previews are re-enabled.
+    return locks.request('generate:' + path, async () => {
+      const existing = await read();
+      if (existing) return existing;
+      await this.generate({ mediaPath, thumbnailPath, only: 'previews' });
+      return read();
+    });
+  }
+
+  // Permanent removal must also discard full-resolution copies kept as previews.
+  async removeUnused({
+    groupId,
+    hash,
+    thumbnailPath,
+  }: {
+    groupId: string;
+    hash: string;
+    thumbnailPath: string | null;
+  }) {
+    if (!thumbnailPath?.startsWith('thumbnails/' + groupId + '/')) return;
+    const previewPath = previewForThumbnail(thumbnailPath);
+    try {
+      await locks.request('write:' + thumbnailPath, () =>
+        locks.request(previewPath, async () => {
+          const shared = await this.prisma.mediaFile.findFirst({
+            where: { hash, media: { groupId } },
+            select: { id: true },
+          });
+          if (shared) return;
+          await rm(resolveStoredThumbnailPath(thumbnailPath), { force: true });
+          await rm(resolveStoredDerivativePath(previewPath, 'previews'), { force: true });
+          await this.prisma.mediaDerivative.deleteMany({ where: { path: { in: [thumbnailPath, previewPath] } } });
+        })
+      );
+    } catch (error) {
+      this.logger.warn('Could not remove unused Gallery derivatives', error);
+    }
+  }
+
+  clearPreview(path: string) {
+    return locks.request(path, async () => {
+      await rm(resolveStoredDerivativePath(path, 'previews'), { force: true });
+      await this.prisma.mediaDerivative.deleteMany({ where: { path } });
+    });
+  }
+}

@@ -393,6 +393,43 @@ describe('server connections', () => {
     }
   });
 
+  it('applies general and Gallery settings in one request without changing availability', async () => {
+    const initial = {
+      serverName: 'Home',
+      maxUploadSize: 10737418240,
+      previewsEnabled: true,
+      thumbnailMaxSize: 300,
+      previewMaxSize: 1920,
+    };
+    const fetchMock = stubServer(
+      {
+        '/api/server/state': () => Response.json({ disabled: true, serverName: 'Home' }),
+        '/api/settings': (options) => Response.json(options.method === 'PATCH' ? JSON.parse(options.body) : initial),
+      },
+      setupAuth.user
+    );
+    const client = loginClient(setupAuth.user.email);
+    await client.waitForLogin();
+    await expect(client.settings.get()).resolves.toEqual(initial);
+    expect(client.serverDisabled).toBe(true);
+    fetchMock.mockClear();
+    const changes = {
+      serverName: 'Family',
+      maxUploadSize: 1048576,
+      previewsEnabled: false,
+      thumbnailMaxSize: 250,
+      previewMaxSize: 1600,
+    };
+    await expect(client.settings.update(changes)).resolves.toEqual(changes);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe(`${input.baseUrl}/api/settings`);
+    expect(options.method).toBe('PATCH');
+    expect(JSON.parse(options.body)).toEqual(changes);
+    expect(client.serverDisabled).toBe(true);
+    expect(client.serverName).toBe('Family');
+  });
+
   it('rejects malformed authoritative server state responses', async () => {
     stubServer({ '/api/server/state': () => Response.json({ enabled: false }) });
     const client = new CoreApiClient({

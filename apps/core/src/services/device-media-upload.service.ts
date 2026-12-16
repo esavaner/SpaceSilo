@@ -29,6 +29,7 @@ import { SettingsService } from './settings.service';
 import { DeviceMediaService, manifestKey, normalizeManifest } from './device-media.service';
 import { AlbumService } from './album.service';
 import { MediaService } from './media.service';
+import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 import { planReplacement, publishReplacement, recoverReplacementFiles } from './device-media-replacement';
 
@@ -66,6 +67,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     private readonly deviceMedia: DeviceMediaService,
     private readonly album: AlbumService,
     private readonly media: MediaService,
+    private readonly assets: MediaDerivativesService,
     private readonly derivatives: DeviceMediaDerivativesService
   ) {}
 
@@ -555,7 +557,15 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     const originalStemKey = getStemKey(relativeDirectory, main.filename);
     const existing = await this.prisma.media.findFirst({
       where: { groupId: session.personalGroupId, stemKey: originalStemKey, deletedAt: null },
-      select: { id: true, stemKey: true, updatedAt: true, files: { select: { path: true, hash: true } } },
+      select: {
+        id: true,
+        stemKey: true,
+        groupId: true,
+        hash: true,
+        thumbnailPath: true,
+        updatedAt: true,
+        files: { select: { path: true, hash: true } },
+      },
     });
 
     const blockedStemKeys = await this.prisma.media.findMany({
@@ -897,7 +907,10 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       });
       if (prepared.derivativeDueAt) this.derivatives.wake();
 
-      if (replacing && !(await this.recoverReplacement(session.id))) return committed;
+      if (replacing) {
+        await this.assets.removeUnused(replacing);
+        if (!(await this.recoverReplacement(session.id))) return committed;
+      }
       await this.removeStaging(session.id);
       if (!replacing && session.albumId) await this.album.refreshAlbumCapturedAtCascade(session.albumId);
       return committed;

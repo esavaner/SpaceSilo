@@ -96,6 +96,8 @@ export const apiMessageKeys = {
   'api.photosUploadCollision': 'api.photo.exists',
   'api.serverDisabled': 'api.server.disabled',
   'api.settingsMaxUploadSizeInvalid': 'api.server.uploadLimit',
+  'api.settingsMediaBusy': 'api.server.mediaBusy',
+  'api.settingsPreviewMode': 'api.server.previewMode',
   'api.settingsServerNameRequired': 'api.server.name',
   'api.setupServerNameRequired': 'api.server.name',
   'api.usersAccessDenied': 'api.user.denied',

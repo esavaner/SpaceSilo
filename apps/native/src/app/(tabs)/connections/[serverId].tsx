@@ -91,7 +91,7 @@ export default function ConnectionDetailsPage() {
   } = useQuery({
     queryKey: ['server-gallery-stats', serverId],
     queryFn: () => server!.client.gallery.getStats(),
-    enabled: canQuery && isFocused,
+    enabled: canQuery && isFocused && activeTab === 'overview',
   });
 
   const { data: serverState, isPending: isServerStatePending } = useQuery({
@@ -394,24 +394,24 @@ export default function ConnectionDetailsPage() {
       )}
 
       {selectedTab === 'settings' && canManageServerSettings && (
-        <>
-          <Panel>
-            <Text.H3>{t('availability.title')}</Text.H3>
-            <Text.S color={theme.colors.text.secondary}>{t('availability.help')}</Text.S>
-            <Text.S>{t(availabilityDisabled ? 'availability.isDisabled' : 'availability.isEnabled')}</Text.S>
-            <ActionButtons>
-              <Button
-                variant={availabilityDisabled ? undefined : 'destructive'}
-                onPress={confirmAvailabilityChange}
-                loading={isUpdatingServerState}
-                disabled={isServerStatePending || isUpdatingServerState}
-              >
-                {t(availabilityDisabled ? 'availability.enable' : 'availability.disable')}
-              </Button>
-            </ActionButtons>
-          </Panel>
-          <ServerSettings server={server} />
-        </>
+        <Panel>
+          <Text.H3>{t('availability.title')}</Text.H3>
+          <Text.S color={theme.colors.text.secondary}>{t('availability.help')}</Text.S>
+          <Text.S>{t(availabilityDisabled ? 'availability.isDisabled' : 'availability.isEnabled')}</Text.S>
+          <ActionButtons>
+            <Button
+              variant={availabilityDisabled ? undefined : 'destructive'}
+              onPress={confirmAvailabilityChange}
+              loading={isUpdatingServerState}
+              disabled={isServerStatePending || isUpdatingServerState}
+            >
+              {t(availabilityDisabled ? 'availability.enable' : 'availability.disable')}
+            </Button>
+          </ActionButtons>
+        </Panel>
+      )}
+      {canManageServerSettings && (
+        <ServerSettings key={server.id} server={server} visible={selectedTab === 'settings'} />
       )}
     </BaseLayout>
   );

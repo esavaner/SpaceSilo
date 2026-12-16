@@ -11,30 +11,33 @@ import {
 import { PrismaService } from '@/common/prisma.service';
 import { Err, requireText } from '@/common/api-message';
 
-const DEFAULT_MAX_UPLOAD_SIZE = 10737418240;
-
 @Injectable()
 export class SettingsService implements OnModuleInit {
-  private maxUploadSize = DEFAULT_MAX_UPLOAD_SIZE;
-  private serverName = 'SpaceSilo';
+  private current!: SettingsResponse;
   private serverDisabled = false;
+  thumbnailRevision = 0;
+  previewRevision = 0;
 
   constructor(private readonly prisma: PrismaService) {}
 
   async onModuleInit() {
-    await this.getSettings();
+    const row = await this.prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } });
+    this.serverDisabled = row.disabled;
+    this.thumbnailRevision = row.thumbnailRevision;
+    this.previewRevision = row.previewRevision;
+    this.applySettings(row);
   }
 
   getMaxUploadSize(): number {
-    return this.maxUploadSize;
+    return this.current.maxUploadSize;
   }
 
   setServerName(value: string): void {
-    this.serverName = requireText(value, 'api.settingsServerNameRequired');
+    this.current.serverName = requireText(value, 'api.settingsServerNameRequired');
   }
 
   getServerState(): ServerStateResponse {
-    return { disabled: this.serverDisabled, serverName: this.serverName };
+    return { disabled: this.serverDisabled, serverName: this.current.serverName };
   }
 
   assertServerAvailable(role: Role): void {
@@ -44,25 +47,21 @@ export class SettingsService implements OnModuleInit {
   }
 
   async updateServerState(dto: UpdateServerStateRequest): Promise<ServerStateResponse> {
-    const settings = await this.prisma.instanceSettings.update({
+    const { disabled } = await this.prisma.instanceSettings.update({
       where: { id: 1 },
       data: { disabled: dto.disabled },
-      select: { disabled: true, serverName: true },
+      select: { disabled: true },
     });
-    this.serverDisabled = settings.disabled;
-    this.serverName = settings.serverName;
+    this.serverDisabled = disabled;
     return this.getServerState();
   }
 
-  async getSettings(): Promise<SettingsResponse> {
-    const settings = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
-    if (!settings) {
-      throw new Error('Instance settings are missing');
-    }
-    return this.applySettings(settings);
+  getSettings(): SettingsResponse {
+    return this.current;
   }
 
-  async updateSettings({ maxUploadSize, serverName }: UpdateSettingsRequest): Promise<SettingsResponse> {
+  async updateSettings(dto: UpdateSettingsRequest): Promise<SettingsResponse> {
+    const { maxUploadSize, serverName, previewsEnabled, thumbnailMaxSize, previewMaxSize } = dto;
     if (!Number.isSafeInteger(maxUploadSize) || maxUploadSize <= 0) {
       throw Err.BadRequest('api.settingsMaxUploadSizeInvalid');
     }
@@ -70,7 +69,10 @@ export class SettingsService implements OnModuleInit {
       where: { id: 1 },
       data: {
         maxUploadSize: BigInt(maxUploadSize),
-        serverName: serverName === undefined ? undefined : requireText(serverName, 'api.settingsServerNameRequired'),
+        serverName: requireText(serverName, 'api.settingsServerNameRequired'),
+        previewsEnabled,
+        thumbnailMaxSize,
+        previewMaxSize,
       },
     });
     return this.applySettings(settings);
@@ -81,9 +83,19 @@ export class SettingsService implements OnModuleInit {
     if (!Number.isSafeInteger(maxUploadSize) || maxUploadSize <= 0) {
       throw new Error('Instance settings contain an invalid max upload size');
     }
-    this.maxUploadSize = maxUploadSize;
-    this.serverName = settings.serverName;
-    this.serverDisabled = settings.disabled;
-    return { maxUploadSize, serverName: this.serverName };
+    const { serverName, previewsEnabled, thumbnailMaxSize, previewMaxSize } = settings;
+    this.current = { maxUploadSize, serverName, previewsEnabled, thumbnailMaxSize, previewMaxSize };
+    return this.current;
+  }
+
+  // Expo caches images by URI. Advance the relevant key once after the whole batch.
+  async refreshCache(thumbnails: boolean) {
+    const key = thumbnails ? 'thumbnailRevision' : 'previewRevision';
+    const revisions = await this.prisma.instanceSettings.update({
+      where: { id: 1 },
+      data: { [key]: { increment: 1 } },
+      select: { thumbnailRevision: true, previewRevision: true },
+    });
+    this[key] = revisions[key];
   }
 }

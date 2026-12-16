@@ -109,7 +109,7 @@ function derivativePath(kind: 'thumbnails' | 'previews', capturedAt: Date, hash:
     groupId,
     String(capturedAt.getUTCFullYear()),
     String(capturedAt.getUTCMonth() + 1).padStart(2, '0'),
-    `${hash.slice(0, 16)}.jpg`
+    `${hash.slice(0, 16)}.${kind === 'previews' ? 'preview' : 'jpg'}`
   );
 }
 
