@@ -6,7 +6,7 @@ import { fileSize } from '@/utils/common';
 import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
-import { Button, Icon, LoadingState, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, Loader, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
 import { fileDownload, type ViewerFile } from '../../hooks/useDownload';
 import { ViewerFileActions } from './ViewerFileActions';
 import { useQuery } from '@tanstack/react-query';
@@ -25,15 +25,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  ActivityIndicator,
-  BackHandler,
-  Modal,
-  Platform,
-  TVFocusGuideView,
-  useTVEventHandler,
-  useWindowDimensions,
-} from 'react-native';
+import { BackHandler, Modal, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions } from 'react-native';
 import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -139,16 +131,6 @@ const Centered = styled.View`
 const ImageTarget = styled.View`
   flex: 1;
   width: 100%;
-`;
-
-const ImageLoader = styled.View`
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  align-items: center;
-  justify-content: center;
 `;
 
 const PagerPage = styled.View`
@@ -368,6 +350,18 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
   );
 }
 
+function ViewerLoader() {
+  const { t } = useTranslation();
+  return (
+    <Loader
+      block
+      accessibilityLabel={t('loading')}
+      pointerEvents="none"
+      style={{ position: 'absolute', top: 0, bottom: 0 }}
+    />
+  );
+}
+
 function ImageRenderer({ media }: { media: ResolvedMedia }) {
   const { t } = useTranslation();
   const [failed, setFailed] = useState(false);
@@ -409,11 +403,7 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
         accessibilityLabel={media.name}
         style={{ width: '100%', height: '100%' }}
       />
-      {loading ? (
-        <ImageLoader pointerEvents="none">
-          <ActivityIndicator size="large" />
-        </ImageLoader>
-      ) : null}
+      {loading && <ViewerLoader />}
     </ImageTarget>
   );
 }
@@ -497,13 +487,7 @@ function TextRenderer({ media, markdown = false }: { media: ResolvedMedia; markd
       </Centered>
     );
   }
-  if (text.isLoading) {
-    return (
-      <Centered>
-        <LoadingState label={t('loading')} style={{ maxWidth: 520 }} />
-      </Centered>
-    );
-  }
+  if (text.isLoading) return <ViewerLoader />;
   if (text.isError) {
     return (
       <Centered>
@@ -561,13 +545,7 @@ function ViewerContent({
       </Centered>
     );
   }
-  if (isLoading) {
-    return (
-      <Centered>
-        <LoadingState label={t('loading')} style={{ maxWidth: 520 }} />
-      </Centered>
-    );
-  }
+  if (isLoading) return <ViewerLoader />;
   if (isError || !media) {
     return (
       <Centered>

@@ -1,10 +1,9 @@
 import { useFonts } from 'expo-font';
-import { Stack } from 'expo-router';
+import { Stack, usePathname, useRouter } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
-import { useRouter, useSegments } from 'expo-router';
-import { type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Platform } from 'react-native';
 import 'react-native-reanimated';
 
 import '@/i18n';
@@ -13,7 +12,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { FilesProvider } from '@/providers/FilesProvider';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
-import { LoadingState, ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/native';
+import { StartupProvider, useStartupLoader } from '@/providers/StartupProvider';
+import { Loader, ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/native';
 import { toast, Toaster } from '@repo/shared/native/toast';
 import { storage } from '@/utils/storage';
 import { SETUP_COMPLETE_KEY, useBundledHome } from '@/lib/home';
@@ -33,10 +33,9 @@ const initialThemeMode: ThemeMode = savedThemeMode === 'light' || savedThemeMode
 function BundledHomeGate({ children }: { children: ReactNode }) {
   const { t } = useTranslation();
   const router = useRouter();
-  const segments = useSegments();
+  const route = usePathname();
   const home = useBundledHome();
   const { isLoading, allServers } = useServerContext();
-  const route = `/${segments.join('/')}`;
   let destination: '/setup' | '/login' | undefined;
 
   if (home?.state === 'unconfigured' && !isLoading) {
@@ -61,11 +60,11 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
     }
   }, [destination, home, isLoading, t]);
 
-  if (home === undefined || isLoading) {
-    return <LoadingState label={t('loading')} style={{ marginVertical: 'auto', alignSelf: 'center', maxWidth: 520 }} />;
-  }
-  if (route === destination || !destination) return children;
-  return null;
+  const ready = home !== undefined && !isLoading && (!destination || route === destination);
+  // The index redirects to Gallery, which signals when its first results are ready.
+  const starting = useStartupLoader(ready && route !== '/' && route !== '/gallery');
+  if (ready) return children;
+  return starting ? null : <Loader fullPage accessibilityLabel={t('loading')} />;
 }
 
 function AppLayout() {
@@ -129,13 +128,13 @@ export default function RootLayout() {
     }
   }, [loaded]);
 
-  if (!loaded) {
+  if (!loaded && Platform.OS !== 'web') {
     return null;
   }
 
   return (
     <ThemeModeProvider initialMode={initialThemeMode} onModeChange={(mode) => storage.set(THEME_MODE_KEY, mode)}>
-      <AppLayout />
+      <StartupProvider>{loaded && <AppLayout />}</StartupProvider>
     </ThemeModeProvider>
   );
 }

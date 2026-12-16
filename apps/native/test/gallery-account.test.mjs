@@ -1,4 +1,4 @@
-import { act, createElement } from 'react';
+import { act, createElement, useEffect } from 'react';
 import { createTestRoot } from './react-root.mjs';
 import { expect, it, vi } from 'vitest';
 
@@ -33,6 +33,8 @@ async function setupGallery(isTV = false) {
   const buttons = [];
   const startUploads = vi.fn();
   const labels = [];
+  const loader = vi.fn();
+  const loadingState = vi.fn(() => null);
   const Container = ({ children }) => children;
   const styled = (Component) => (css) => (props) => createElement(Component, { ...props, css: css.join('') });
   styled.View = styled.Pressable = () => Container;
@@ -44,6 +46,16 @@ async function setupGallery(isTV = false) {
     useWindowDimensions: () => ({ width: 390 }),
   }));
   vi.doMock('@repo/shared/native', () => ({
+    Loader({ fullPage }) {
+      useEffect(() => {
+        loader(fullPage);
+        return () => loader(false);
+      }, [fullPage]);
+      return null;
+    },
+    LoadingState: loadingState,
+    EmptyState: () => null,
+    Icon: { Plus: () => null },
     theme: {
       spacing: {},
       radius: {},
@@ -86,6 +98,7 @@ async function setupGallery(isTV = false) {
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
   }));
+  vi.doMock('@/providers/StartupProvider', () => vi.importActual('../src/providers/StartupProvider'));
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({
     useDeviceMediaSync: () => ({ profile: { enabled: false } }),
   }));
@@ -133,9 +146,50 @@ async function setupGallery(isTV = false) {
   vi.doMock('date-fns/locale', () => ({ enUS: {}, pl: {} }));
   vi.doMock('date-fns', () => ({ format: () => 'day' }));
   const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
+  const { StartupProvider } = await import('../src/providers/StartupProvider');
+  const startup = (ready) =>
+    act(() => root.render(createElement(StartupProvider, null, ready && createElement(GalleryBrowser))));
   const show = (key) => act(() => root.render(createElement(GalleryBrowser, { key })));
-  return { buttons, device, feed, grid, labels, layout, openSettings, screen, server, show, startUploads, viewer };
+  return {
+    buttons,
+    device,
+    feed,
+    grid,
+    labels,
+    layout,
+    loader,
+    loadingState,
+    openSettings,
+    screen,
+    server,
+    show,
+    startup,
+    startUploads,
+    viewer,
+  };
 }
+
+it.each(['populated', 'empty'])('keeps one startup loader until the gallery is %s', async (result) => {
+  const { feed, loader, loadingState, startup } = await setupGallery(true);
+  const photos = feed.items;
+  feed.items = [];
+  feed.isPending = true;
+  startup(false);
+  expect(loader).toHaveBeenCalledExactlyOnceWith(true);
+  startup(true);
+  expect(loader).toHaveBeenCalledExactlyOnceWith(true);
+  expect(loadingState).not.toHaveBeenCalled();
+
+  feed.items = result === 'populated' ? photos : [];
+  feed.isPending = false;
+  startup(true);
+  expect(loader.mock.calls).toEqual([[true], [false]]);
+  feed.items = [];
+  feed.isPending = true;
+  startup(true);
+  expect(loader).toHaveBeenCalledTimes(2);
+  expect(loadingState).toHaveBeenCalledOnce();
+});
 
 async function setupPagedGallery() {
   const gallery = await setupGallery();

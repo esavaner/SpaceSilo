@@ -29,6 +29,7 @@ import { DeviceMediaUploadDestinationModal } from '@/components/modals/DeviceMed
 import { PermissionNotice } from '@/components/PermissionNotice';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
+import { useStartupLoader } from '@/providers/StartupProvider';
 import type { DeviceMediaSyncProfile } from '@/utils/device-media-sync-state';
 import { toast } from '@repo/shared/native/toast';
 import { resolveAppLanguage } from '@/i18n';
@@ -496,6 +497,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     galleryPending || isFetching || isGroupsFetching || (showDeviceItems && deviceMedia.loading),
     galleryLoadingMore
   );
+  const starting = useStartupLoader(isFocused && listState !== 'loading');
 
   const deviceInterrupted = showDeviceItems && deviceMedia.error === 'load' && deviceMedia.hasMore;
   const windowFull = galleryItems.length >= mixedWindow.target;
@@ -1395,7 +1397,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         </>
       ) : null}
 
-      {listState === 'loading' ? (
+      {listState === 'loading' && !starting ? (
         <LoadingState label={t(devicePending ? 'phone.loading' : 'gallery.loading')} />
       ) : listState === 'empty' ? (
         <EmptyState

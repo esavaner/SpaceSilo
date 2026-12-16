@@ -12,8 +12,12 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   const Empty = () => null;
   const buttons = new Map();
   let remote;
-  const media = { kind: 'image', name: 'image.jpg' };
+  const media = { kind: 'image', name: 'image.jpg', getHeaders: () => ({}) };
+  const query = { data: media };
+  const loader = vi.fn(() => null);
+  const image = vi.fn(() => null);
   vi.doMock('@repo/shared/native', () => ({
+    Loader: loader,
     theme: {
       baseColors: { base: {} },
       spacing: {},
@@ -68,7 +72,7 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   };
   vi.doMock('react-native-gesture-handler', () => ({
     Gesture: { Pan: () => gesture('pan'), Tap: () => gesture('tap'), Race: vi.fn() },
-    GestureDetector: Empty,
+    GestureDetector: Container,
     GestureHandlerRootView: Container,
   }));
   vi.doMock('react-native-worklets', () => ({ scheduleOnRN: (fn, ...args) => fn(...args) }));
@@ -82,8 +86,12 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   }));
   vi.doMock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({}) }));
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
-  vi.doMock('@tanstack/react-query', () => ({ useQuery: () => ({ data: media }), useMutation: () => ({}) }));
-  vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [] }) }));
+  vi.doMock('@tanstack/react-query', () => ({
+    useQuery: ({ queryKey }) => (queryKey[0] === 'viewer-text' ? { isLoading: true } : query),
+    useMutation: () => ({}),
+  }));
+  vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [{ id: 's' }] }) }));
+  vi.doMock('expo-image', () => ({ Image: image }));
   vi.doMock('@/utils/viewer-slideshow', () => vi.importActual('../src/utils/viewer-slideshow'));
   vi.doMock('@/utils/viewer-slideshow-settings', () => ({ getSlideshowDurationSeconds: () => 5 }));
   vi.doMock('expo-keep-awake', () => ({ activateKeepAwakeAsync: async () => {}, deactivateKeepAwake: async () => {} }));
@@ -94,7 +102,6 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
     '@repo/shared/native/toast',
     'expo',
     'expo-file-system',
-    'expo-image',
     'expo-video',
     '../src/components/layout',
   ])
@@ -117,6 +124,9 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
     );
   return {
     buttons,
+    image,
+    loader,
+    query,
     onIndexChange,
     press,
     render,
@@ -126,6 +136,28 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
 }
 
 const photos = ['one', 'two', 'three'].map((mediaId) => ({ kind: 'media', serverId: 's', mediaId }));
+
+it('uses the same block spinner for metadata, image loading and text previews', async () => {
+  const { image, loader, query, render } = await mountViewer();
+  const media = query.data;
+  const spinner = { block: true, accessibilityLabel: 'loading', pointerEvents: 'none' };
+  query.data = undefined;
+  query.isLoading = true;
+  render([photos[0]], 0);
+  expect(loader.mock.lastCall[0]).toMatchObject(spinner);
+
+  loader.mockClear();
+  query.data = media;
+  query.isLoading = false;
+  render([photos[0]], 0);
+  expect(loader.mock.lastCall[0]).toMatchObject(spinner);
+  act(() => image.mock.lastCall[0].onLoadEnd());
+
+  loader.mockClear();
+  query.data = { kind: 'text', size: 12, name: 'notes.txt' };
+  render([photos[1]], 0);
+  expect(loader.mock.lastCall[0]).toMatchObject(spinner);
+});
 
 it.each([
   ['web', 'download'],
