@@ -87,6 +87,7 @@ export const apiMessageKeys = {
   'api.notesContentRequired': 'api.note.empty',
   'api.notesErrorNotFound': 'api.note.notFound',
   'api.notesStaleUpdate': 'api.note.stale',
+  'api.photosCaptureDate': 'api.photo.captureDate',
   'api.photosErrorNotFound': 'api.photo.notFound',
   'api.photosFileRequired': 'api.photo.required',
   'api.photosInvalidPath': 'api.photo.path',

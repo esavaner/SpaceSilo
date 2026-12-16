@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { join } from 'node:path';
+import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { coreFixture, expectStatus, httpRequest } from './core-fixture';
@@ -100,6 +101,36 @@ it('streams an unfinished request to disk and cleans only its files on disconnec
   expect(await prisma.mediaFile.count({ where: { originalName: 'interrupted.mp4' } })).toBe(0);
 });
 
+it('archives only the selected Gallery originals and rejects missing or deleted photos', async () => {
+  const first = await (await expectStatus(201, upload('one.jpg', 'photo one'))).json();
+  await expectStatus(201, upload('one.jpg.xmp', 'archive metadata'));
+  const second = await (await expectStatus(201, upload('two.jpg', 'photo two'))).json();
+  const archive = (items: string[]) =>
+    httpRequest(baseUrl + '/files/archive', {
+      token,
+      method: 'POST',
+      body: { groupId: first.groupId, source: 'gallery', items },
+    });
+  const response = await expectStatus(200, archive([first.id, second.id, first.id]));
+  const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
+  expect(Object.keys(entries).sort()).toEqual(['one.jpg', 'two.jpg']);
+  expect(strFromU8(entries['one.jpg']!)).toBe('photo one');
+  await prisma.mediaFile.updateMany({ where: { mediaId: second.id }, data: { originalName: 'one.jpg' } });
+  const renamed = await expectStatus(200, archive([first.id, second.id]));
+  const duplicates = unzipSync(new Uint8Array(await renamed.arrayBuffer()));
+  expect(Object.keys(duplicates).sort()).toEqual(['one (1).jpg', 'one.jpg']);
+  expect(
+    Object.values(duplicates)
+      .map((bytes) => strFromU8(bytes))
+      .sort()
+  ).toEqual(['photo one', 'photo two']);
+  await expectStatus(400, archive([first.id, 'missing']));
+  await prisma.media.update({ where: { id: second.id }, data: { deletedAt: new Date() } });
+  await expectStatus(400, archive([first.id, second.id]));
+  await prisma.mediaFile.updateMany({ where: { mediaId: first.id }, data: { available: false } });
+  await expectStatus(400, archive([first.id]));
+});
+
 it('deduplicates concurrent content, reads EXIF from disk and preserves collision choices and sidecars', async () => {
   const photo = await sharp({ create: { width: 20, height: 20, channels: 3, background: 'blue' } })
     .withExif({ IFD2: { DateTimeOriginal: '2021:02:14 12:00:00' } })
@@ -122,6 +153,58 @@ it('deduplicates concurrent content, reads EXIF from disk and preserves collisio
   expect(await readFile(join(storage, files[0].path))).toEqual(photo);
   expect(await readFile(join(storage, first.groupId, '_media/2021/02/winter (1).jpg'), 'utf8')).toBe('other');
   expect(await readdir(staging)).toEqual(['unrelated']);
+});
+
+it('edits the index only and restricts a component stream and viewer token to the selected file', async () => {
+  const original = 'original content';
+  const photo = await (await expectStatus(201, upload('spring.jpg', original, { capturedAt: '2023-01-01' }))).json();
+  await expectStatus(201, upload('spring.jpg.xmp', 'spring metadata'));
+  const base = baseUrl + '/gallery/photo/' + photo.id;
+  const change = (data: object) =>
+    httpRequest(baseUrl + '/gallery/photo/capture-date', {
+      token,
+      method: 'PATCH',
+      body: { photoIds: [photo.id], ...data },
+    });
+  const capturedAt = '2018-05-01T12:15:00.000Z';
+  for (const invalid of [
+    {},
+    { capturedAt, offsetMinutes: 1 },
+    { offsetMinutes: 1.5 },
+    { offsetMinutes: -5000000000 },
+    { offsetMinutes: 0 },
+    { capturedAt: '2023-02-29T00:00:00Z' },
+    { photoIds: [], capturedAt },
+  ]) {
+    await expectStatus(400, change(invalid));
+  }
+  await expectStatus(200, change({ capturedAt }));
+  const info = await (await expectStatus(200, httpRequest(base + '/info', { token }))).json();
+  expect(info.capturedAt).toBe(capturedAt);
+  expect(info.files).toHaveLength(2);
+  const [main, sidecar] = info.files;
+  expect(main.path).toBe(`${photo.groupId}/_media/2023/01/spring.jpg`);
+  expect(sidecar.originalName).toBe('spring.jpg.xmp');
+  expect(await readFile(join(storage, main.path), 'utf8')).toBe(original);
+  expect(await readFile(join(storage, sidecar.path), 'utf8')).toBe('spring metadata');
+  const component = base + '/components/' + sidecar.id;
+  const bytes = await expectStatus(206, httpRequest(component + '/file', { token, headers: { Range: 'bytes=0-5' } }));
+  expect(await bytes.text()).toBe('spring');
+  expect(bytes.headers.get('content-disposition')).toContain('spring.jpg.xmp');
+  const { token: ticket } = await (
+    await expectStatus(201, httpRequest(component + '/viewer-token', { method: 'POST', token }))
+  ).json();
+  const url = '/file?viewerToken=' + ticket;
+  expect(await (await expectStatus(200, httpRequest(component + url, {}))).text()).toBe('spring metadata');
+  await expectStatus(401, httpRequest(base + url, {}));
+  await expectStatus(401, httpRequest(base + '/components/' + main.id + url, {}));
+  const other = await (await expectStatus(201, upload('another.bin', 'separate'))).json();
+  await expectStatus(
+    404,
+    httpRequest(baseUrl + '/gallery/photo/' + other.id + '/components/' + sidecar.id + '/file', { token })
+  );
+  await prisma.mediaFile.update({ where: { id: sidecar.id }, data: { available: false } });
+  await expectStatus(404, httpRequest(component + url, {}));
 });
 
 it('removes staged files after validation or multipart rejection', async () => {

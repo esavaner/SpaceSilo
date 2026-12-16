@@ -20,6 +20,8 @@
   "disable": "Disable",
   "disabled": "Disabled",
   "download": "Download",
+  "downloadOneGroup": "Select items from one group on one server to download a ZIP.",
+  "downloadZip": "Download ZIP",
   "edit": "Edit",
   "enable": "Enable",
   "enabled": "Enabled",
@@ -53,6 +55,8 @@
   "role": "Role",
   "running": "Running",
   "save": "Save",
+  "saveShare": "Save or share",
+  "saveShareZip": "Save or share ZIP",
   "schedule": "Schedule",
   "search": "Search",
   "server": "Server",
@@ -209,6 +213,7 @@
       "stale": "This note changed elsewhere. Reopen it and try again."
     },
     "photo": {
+      "captureDate": "Enter a valid capture date or time shift.",
       "exists": "A photo with this filename already exists",
       "missing": "One or more photos do not exist",
       "noPreview": "Thumbnail not found",
@@ -470,6 +475,7 @@
     "access": {
       "admin": "Admin",
       "edit": "Can edit",
+      "owner": "Full access",
       "read": "Read only"
     },
     "info": {
@@ -477,11 +483,8 @@
       "checksum": "Checksum (MD5)",
       "created": "Created",
       "dates": "Dates",
-      "groupAccess": "Group and access",
       "identifiers": "Identifiers",
       "modified": "Modified",
-      "owner": "Group owner",
-      "server": "Server address",
       "storage": "Storage",
       "title": "File details"
     },
@@ -550,6 +553,25 @@
     "trashed": "Moved {{photoCount}} to trash",
     "trashFailed": "Failed to move photos to trash on {{serverCount}}",
     "trashGroupFailed": "Failed to move {{itemCount}} to trash in {{group}} on {{server}}: {{reason}}",
+    "capture": {
+      "days": "Days",
+      "earlier": "Earlier",
+      "edit": "Edit capture date",
+      "failed": "Could not update capture dates",
+      "format": "Use YYYY-MM-DD HH:mm:ss in your local time.",
+      "help": "This changes the Gallery date only. Original files stay unchanged.",
+      "hours": "Hours",
+      "invalid": "Enter a valid local date and time in YYYY-MM-DD HH:mm:ss format.",
+      "invalidOffset": "Enter a nonzero shift using whole days, hours or minutes.",
+      "later": "Later",
+      "local": "Capture date and time",
+      "minutes": "Minutes",
+      "offset": "Shift capture dates",
+      "saved_one": "Capture date updated",
+      "saved_other": "Updated capture dates for {{count}} items",
+      "shift_one": "Shift the capture date for {{count}} item",
+      "shift_other": "Shift capture dates for {{count}} items"
+    },
     "groupBy": {
       "day": "Day",
       "month": "Month",
@@ -575,7 +597,10 @@
       "main": "Main",
       "preview": "Preview available",
       "properties": "Media properties",
-      "status": "Status"
+      "select": "Select",
+      "sidecar": "Sidecar",
+      "status": "Status",
+      "unavailable": "This file is unavailable."
     },
     "upload": {
       "count_one": "Upload {{count}} photo",
@@ -1205,9 +1230,6 @@
     "noDetails": "Details are unavailable.",
     "noServer": "This server connection is unavailable.",
     "noSharing": "Sharing is unavailable on this device.",
-    "openFailed": "Could not open this file.",
-    "openNamed": "Open {{name}} with",
-    "openWith": "Open with",
     "pause": "Stop slideshow",
     "pdf": "Open this PDF in another app on your device.",
     "play": "Start slideshow",

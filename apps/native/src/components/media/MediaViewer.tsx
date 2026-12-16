@@ -7,10 +7,10 @@ import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slid
 import { getSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
 import { Button, Icon, LoadingState, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { fileDownload, type ViewerFile } from '../../hooks/useDownload';
+import { ViewerFileActions } from './ViewerFileActions';
 import { useQuery } from '@tanstack/react-query';
 import { useEvent, useEventListener } from 'expo';
-import { Directory, File, Paths } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { VideoView, useVideoPlayer } from 'expo-video';
@@ -51,19 +51,15 @@ import { mediaViewerSourceKey, mediaViewerSourceNeedsServer, type MediaViewerSou
 const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024;
 const VIEWER_QUERY_STALE_TIME = 5 * 60 * 1000;
 
-type ResolvedMedia = {
+type ResolvedMedia = ViewerFile & {
+  uri: string;
+  getHeaders: () => Record<string, string>;
   key: string;
   kind: ViewerFileKind;
-  name: string;
   serverId: string;
   size: number;
-  mimeType: string;
-  uri: string;
   previewUri?: string;
-  getHeaders: () => Record<string, string>;
-  download: () => Promise<Blob>;
   readText: () => Promise<string>;
-  local: boolean;
 };
 
 type MediaViewerProps = {
@@ -221,13 +217,6 @@ const AudioDetails = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
-const safeFileName = (name: string) => {
-  const sanitized = [...name.replace(/[<>:"/\\|?*]/g, '_')]
-    .map((character) => (character.charCodeAt(0) < 32 ? '_' : character))
-    .join('');
-  return sanitized || 'download';
-};
-
 const useResolvedMedia = (source: MediaViewerSource) => {
   const { servers } = useServerContext();
   const server = source.kind === 'device-media' ? undefined : servers.find((item) => item.id === source.serverId);
@@ -239,7 +228,7 @@ const useResolvedMedia = (source: MediaViewerSource) => {
         ? ['viewer-device', source.id, source.uri]
         : source.kind === 'file'
           ? ['viewer-file', source.serverId, source.groupId, source.fileUri, source.trashId]
-          : ['viewer-media', source.serverId, source.mediaId],
+          : ['viewer-media', source.serverId, source.mediaId, source.fileId],
     queryFn: async (): Promise<ResolvedMedia> => {
       if (source.kind === 'device-media') {
         const deviceItem = source.deviceItem ? await resolveDeviceMediaItemDetails(source.deviceItem) : null;
@@ -254,15 +243,12 @@ const useResolvedMedia = (source: MediaViewerSource) => {
           mimeType: getFileMimeType(name),
           uri,
           getHeaders: () => ({}),
-          download: async () => {
-            const response = await fetch(uri);
-            return response.blob();
-          },
+          download: () => fetch(uri),
           readText: async () => {
             const response = await fetch(uri);
             return response.text();
           },
-          local: true,
+          localUri: uri,
         };
       }
 
@@ -276,26 +262,27 @@ const useResolvedMedia = (source: MediaViewerSource) => {
         return {
           key,
           kind: getViewerFileKind(metadata.name, mimeType),
-          name: metadata.name,
+          ...fileDownload(server.client, file, metadata),
           serverId: source.serverId,
           size: metadata.size ?? 0,
-          mimeType,
           uri: server.client.files.downloadUrl(file, viewerToken),
           getHeaders: () => server.client.getAuthHeaders(),
-          download: () => server.client.files.download(file),
           readText: () => server.client.files.downloadText(file),
-          local: false,
         };
       }
 
       const metadata = await server.client.photo.info(source.mediaId);
-      const file = metadata.files.find((item) => item.isMain) ?? metadata.files[0];
+      const file = source.fileId
+        ? metadata.files.find((item) => item.id === source.fileId && item.available)
+        : (metadata.files.find((item) => item.isMain) ?? metadata.files[0]);
       if (!file) throw new Error(`Media ${source.mediaId} has no files`);
       const mimeType = file.mimeType ?? getFileMimeType(file.originalName);
-      const revision = file.displayable ? metadata.previewRevision : undefined;
+      const revision = file.isMain && file.displayable && !source.fileId ? metadata.previewRevision : undefined;
       const kind = getViewerFileKind(file.originalName, mimeType, { previewAvailable: revision !== undefined });
       const viewerToken =
-        Platform.OS === 'web' ? (await server.client.photo.viewerToken(source.mediaId)).token : undefined;
+        Platform.OS === 'web'
+          ? (await server.client.photo.viewerToken(source.mediaId, source.fileId)).token
+          : undefined;
       return {
         key,
         kind,
@@ -303,15 +290,14 @@ const useResolvedMedia = (source: MediaViewerSource) => {
         serverId: source.serverId,
         size: file.size,
         mimeType,
-        uri: server.client.photo.fileUrl(source.mediaId, viewerToken),
+        uri: server.client.photo.fileUrl(source.mediaId, viewerToken, source.fileId),
         previewUri:
           kind === 'image' && revision !== undefined
             ? server.client.photo.previewUrl(source.mediaId, revision, viewerToken)
             : undefined,
         getHeaders: () => server.client.getAuthHeaders(),
-        download: () => server.client.photo.download(source.mediaId),
-        readText: () => server.client.photo.downloadText(source.mediaId),
-        local: false,
+        download: () => server.client.photo.download(source.mediaId, source.fileId),
+        readText: () => server.client.photo.downloadText(source.mediaId, source.fileId),
       };
     },
     enabled: source.kind === 'device-media' || Boolean(server),
@@ -345,72 +331,6 @@ function ViewerMessage({ title, message, onRetry }: { title: string; message: st
 function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const [pending, setPending] = useState<'download' | 'share'>();
-
-  const downloadWeb = async () => {
-    const blob = await media.download();
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = media.name;
-    anchor.style.display = 'none';
-    document.body.appendChild(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 0);
-  };
-
-  const downloadNative = async (cache: boolean) => {
-    if (media.local) {
-      return new File(media.uri);
-    }
-    const directory = new Directory(cache ? Paths.cache : Paths.document, cache ? 'viewer' : 'downloads');
-    directory.create({ idempotent: true, intermediates: true });
-    return File.downloadFileAsync(media.uri, new File(directory, safeFileName(media.name)), {
-      headers: media.getHeaders(),
-      idempotent: true,
-    });
-  };
-
-  const runDownload = async () => {
-    setPending('download');
-    try {
-      if (Platform.OS === 'web') {
-        await downloadWeb();
-      } else {
-        await downloadNative(false);
-      }
-      toast.success(t('viewer.downloaded', { name: media.name }));
-    } catch (error) {
-      console.error('Failed to download viewer file', error);
-      toast.error(t('viewer.downloadFailed'));
-    } finally {
-      setPending(undefined);
-    }
-  };
-
-  const shareNative = async () => {
-    setPending('share');
-    try {
-      const Sharing = await import('expo-sharing');
-      const available = await Sharing.isAvailableAsync();
-      if (!available) {
-        toast.error(t('viewer.noSharing'));
-        return;
-      }
-      const file = await downloadNative(true);
-      await Sharing.shareAsync(file.uri, {
-        mimeType: media.mimeType,
-        dialogTitle: t('viewer.openNamed', { name: media.name }),
-      });
-    } catch (error) {
-      console.error('Failed to open viewer file', error);
-      toast.error(t('viewer.openFailed'));
-    } finally {
-      setPending(undefined);
-    }
-  };
-
   const extension = getFileExtension(media.name).slice(1);
   const type = media.mimeType || extension || '-';
 
@@ -443,20 +363,7 @@ function FileActions({ media, reason }: { media: ResolvedMedia; reason?: string 
           </DetailRow>
         ) : null}
       </CompactStack>
-      <ActionRow>
-        {!media.local && !Platform.isTV ? (
-          <Button onPress={runDownload} loading={pending === 'download'} disabled={Boolean(pending)}>
-            <Icon.Download size={18} aria-hidden />
-            {t('download')}
-          </Button>
-        ) : null}
-        {Platform.OS !== 'web' && !Platform.isTV ? (
-          <Button variant="secondary" onPress={shareNative} loading={pending === 'share'} disabled={Boolean(pending)}>
-            <Icon.Share size={18} aria-hidden />
-            {t('viewer.openWith')}
-          </Button>
-        ) : null}
-      </ActionRow>
+      <ViewerFileActions media={media} />
     </ViewerCard>
   );
 }
@@ -860,10 +767,18 @@ const MediaViewerShell = forwardRef<
     index: number;
     presentation: 'screen' | 'modal';
   }
->(function MediaViewerShell({ items, index, onIndexChange, onLoadMore, onClose, presentation }, ref) {
+>(function MediaViewerShell({ items: originals, index, onIndexChange, onLoadMore, onClose, presentation }, ref) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
+  const original = originals[index];
+  const [component, setComponent] = useState<{ key: string; fileId: string }>();
+  const items = useMemo(() => {
+    if (!component || original.kind !== 'media' || component.key !== mediaViewerSourceKey(original)) return originals;
+    const pages = [...originals];
+    pages[index] = { ...original, fileId: component.fileId };
+    return pages;
+  }, [originals, index, original, component]);
   const source = items[index];
   const currentKey = source ? mediaViewerSourceKey(source) : '';
   const resolved = useResolvedMedia(source);
@@ -1124,6 +1039,7 @@ const MediaViewerShell = forwardRef<
           </NavigationLabel>
           {!Platform.isTV ? (
             <ControlButtons>
+              {media && <ViewerFileActions media={media} iconOnly onDownload={stopSlideshow} />}
               <Button
                 isIcon
                 variant="tertiary"
@@ -1189,13 +1105,24 @@ const MediaViewerShell = forwardRef<
       )}
 
       <SideDrawer
-        accessibilityLabel={source.kind === 'file' ? t('files.info.title') : t('details')}
+        accessibilityLabel={t('files.info.title')}
         open={infoOpen}
         side="right"
         mode="overlay"
         width={Math.min(width, 480)}
         onClose={() => setInfoOpen(false)}
-        panel={<MediaViewerInfo key={currentKey} source={source} onClose={() => setInfoOpen(false)} />}
+        panel={
+          <MediaViewerInfo
+            key={currentKey}
+            source={source}
+            onClose={() => setInfoOpen(false)}
+            currentFile={media}
+            onSelectComponent={(fileId) => {
+              setComponent(fileId ? { key: mediaViewerSourceKey(original), fileId } : undefined);
+              setInfoOpen(false);
+            }}
+          />
+        }
       />
     </Root>
   );

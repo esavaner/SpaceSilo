@@ -23,7 +23,15 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
       colors: { surface: {}, neutral: {} },
       breakpointNumbers: {},
     },
-    Icon: { ChevronLeft: Empty, ChevronRight: Empty, Play: Empty, Pause: Empty, Info: Empty },
+    Icon: {
+      ChevronLeft: Empty,
+      ChevronRight: Empty,
+      Play: Empty,
+      Pause: Empty,
+      Info: Empty,
+      Share: Empty,
+      Download: Empty,
+    },
     SideDrawer: Empty,
     Button({ accessibilityLabel, onPress }) {
       useLayoutEffect(() => {
@@ -74,7 +82,7 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   }));
   vi.doMock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({}) }));
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
-  vi.doMock('@tanstack/react-query', () => ({ useQuery: () => ({ data: media }) }));
+  vi.doMock('@tanstack/react-query', () => ({ useQuery: () => ({ data: media }), useMutation: () => ({}) }));
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [] }) }));
   vi.doMock('@/utils/viewer-slideshow', () => vi.importActual('../src/utils/viewer-slideshow'));
   vi.doMock('@/utils/viewer-slideshow-settings', () => ({ getSlideshowDurationSeconds: () => 5 }));
@@ -118,6 +126,18 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
 }
 
 const photos = ['one', 'two', 'three'].map((mediaId) => ({ kind: 'media', serverId: 's', mediaId }));
+
+it.each([
+  ['web', 'download'],
+  ['android', 'saveShare'],
+  ['ios', 'saveShare'],
+])('shows the %s viewer action for a single file or photo', async (os, label) => {
+  const viewer = await mountViewer({ os, isTV: false });
+  for (const item of [photos[0], { kind: 'file', serverId: 's', groupId: 'g', fileUri: 'photo.jpg' }]) {
+    viewer.render([item], 0);
+    expect(viewer.buttons.has(label)).toBe(true);
+  }
+});
 
 it('waits for more photos in a slideshow and only loops at the actual end', async () => {
   const viewer = await mountViewer();

@@ -135,7 +135,74 @@ beforeAll(async () => {
   groupId = group.id;
 }, 180_000);
 
+it('retains a manual date across incremental EXIF reads and checks component access on each request', async () => {
+  const bytes = await sharp({ create: { width: 12, height: 10, channels: 3, background: 'orange' } })
+    .withExif({ IFD2: { DateTimeOriginal: '2022:03:04 15:00:00' } })
+    .jpeg()
+    .toBuffer();
+  const { media, filePath } = await indexFile('manual-date.jpg', bytes);
+  const file = media.files[0];
+  const capturedAt = '2019-06-07T08:09:10.000Z';
+  await mediaService.changeCaptureDate({ photoIds: [media.id], capturedAt }, user);
+  await mediaService.indexScannedFile({
+    existingFileId: file.id,
+    ownerId: user.sub,
+    groupId,
+    filePath,
+    originalName: file.originalName,
+    stemKey: media.stemKey,
+    hash: file.hash,
+    size: bytes.length,
+    modifiedAt: new Date(),
+  });
+  expect((await mediaService.findInfo(media.id, user)).capturedAt).toEqual(new Date(capturedAt));
+  expect(await readFile(filePath)).toEqual(bytes);
+
+  const member = await prisma.user.create({
+    data: { email: 'component-reader@example.test', name: 'Member', password: 'unused', role: 'user' },
+  });
+  const reader = { ...user, sub: member.id, role: member.role };
+  await prisma.groupMember.create({ data: { groupId, userId: member.id, access: 'read' } });
+  await expect(mediaService.createViewerToken(media.id, reader, file.id)).resolves.toHaveProperty('token');
+  await prisma.groupMember.deleteMany({ where: { groupId, userId: member.id } });
+  await expect(mediaService.createViewerToken(media.id, reader, file.id)).rejects.toMatchObject({ status: 401 });
+});
+
 describe('automatic album covers', () => {
+  it('updates dates and covers up the album tree and offsets each selected item once', async () => {
+    const parent = await createAlbum({ name: 'Date corrections' });
+    const child = await createAlbum({ name: 'Trip', parentId: parent.id });
+    const a = await createMedia({ albumId: child.id, capturedAt: '2021-01-01T00:00:00Z' });
+    const b = await createMedia({ albumId: child.id, capturedAt: '2022-01-01T00:00:00Z' });
+    const deleted = await createMedia({
+      albumId: child.id,
+      capturedAt: '2023-01-01T00:00:00Z',
+      deletedAt: '2024-01-01T00:00:00Z',
+    });
+    const member = await prisma.user.create({
+      data: { email: 'date-reader@example.test', name: 'Reader', password: 'unused', role: 'user' },
+    });
+    const reader = { ...user, sub: member.id, role: member.role };
+    const membership = await prisma.groupMember.create({ data: { groupId, userId: member.id, access: 'read' } });
+    const change = { photoIds: [a.id], capturedAt: '2023-01-01T00:00:00.123Z' };
+    await expect(mediaService.changeCaptureDate(change, reader)).rejects.toMatchObject({ status: 403 });
+    await prisma.groupMember.updateMany({ where: { userId: membership.userId, groupId }, data: { access: 'edit' } });
+    expect((await findCovers(null)).get(parent.id)).toBe(coverThumbnailPath(b.id));
+    await mediaService.changeCaptureDate(change, reader);
+    expect((await findCovers(parent.id)).get(child.id)).toBe(coverThumbnailPath(a.id));
+    expect((await findCovers(null)).get(parent.id)).toBe(coverThumbnailPath(a.id));
+    await expect(
+      mediaService.changeCaptureDate({ photoIds: [a.id, deleted.id], offsetMinutes: 45 }, reader)
+    ).rejects.toMatchObject({ status: 400 });
+    expect(await mediaService.changeCaptureDate({ photoIds: [a.id, b.id, a.id], offsetMinutes: -90 }, reader)).toEqual({
+      count: 2,
+    });
+    const newest = new Date('2022-12-31T22:30:00.123Z');
+    expect((await mediaService.findOne(a.id, user)).capturedAt).toEqual(newest);
+    expect((await mediaService.findOne(b.id, user)).capturedAt).toEqual(new Date('2021-12-31T22:30:00Z'));
+    expect(await prisma.album.count({ where: { id: { in: [parent.id, child.id] }, capturedAt: newest } })).toBe(2);
+  });
+
   it('prefers the newest eligible direct photo over newer ineligible and descendant photos', async () => {
     const album = await createAlbum({ name: 'direct' });
     const child = await createAlbum({ name: 'newer-child', parentId: album.id });

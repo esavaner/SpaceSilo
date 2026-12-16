@@ -1,4 +1,17 @@
-import { IsArray, IsBoolean, IsDate, IsDateString, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsBoolean,
+  IsDate,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Matches,
+  Min,
+  ValidateIf,
+} from 'class-validator';
 import {
   NonEmptyString,
   NonNegativeInt,
@@ -30,6 +43,21 @@ export class UploadMediaRequest {
 export class MediaBulkActionRequest {
   @StringArray()
   photoIds!: string[];
+}
+
+export class ChangeCaptureDateRequest {
+  @ArrayNotEmpty()
+  @StringArray()
+  photoIds!: string[];
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsDateString({ strict: true })
+  @Matches(/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})$/)
+  capturedAt?: string;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  offsetMinutes?: number;
 }
 
 export class MediaBulkScopeRequest {
@@ -85,6 +113,12 @@ export class MediaFileInfoResponse {
   @IsBoolean()
   isMain!: boolean;
 
+  @IsBoolean()
+  available!: boolean;
+
+  @OptionalDate()
+  modifiedAt?: Date | null;
+
   @IsDate()
   createdAt!: Date;
 
@@ -138,6 +172,9 @@ export class MediaInfoResponse {
 
   @IsString()
   groupName!: string;
+
+  @IsString()
+  access!: string;
 
   @OptionalDate()
   capturedAt?: Date | null;

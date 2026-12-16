@@ -1,6 +1,7 @@
 import { SearchField, TitleDetails } from '@/components/layout';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { FileList } from '@/components/FileList';
+import { ArchiveButton } from '@/components/ArchiveButton';
 import { useFilesContext } from '@/providers/FilesProvider';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect } from 'react';
@@ -134,6 +135,7 @@ export default function FilesPage() {
               <Text.S color={theme.colors.text.secondary}>
                 {selectedItems.length} {t('count.items')}
               </Text.S>
+              <ArchiveButton source="files" items={selectedItems} />
               <Button
                 onPress={() => openModal(<FileMoveCopyModal path={currentPath} selectedItems={selectedItems} />)}
                 variant="tertiary"

@@ -863,13 +863,6 @@ export class GalleryService {
     const excludedGroupIds = uniqueIds(query.excludedGroupIds);
     const groupIds = uniqueIds(query.groupIds);
 
-    if (skip === 0 && !query.itemIds) {
-      const readableGroups = await this.accessibleGroups(user);
-      await this.mediaService.repairCapturedAtFromMetadata(
-        readableGroups.map((group) => group.id).filter((groupId) => !groupIds.length || groupIds.includes(groupId))
-      );
-    }
-
     const parentAlbum =
       query.parentAlbumId && !isTrashView ? await this.albumService.findOne(query.parentAlbumId, user) : null;
     const parentAlbumPhotoIds = new Set(parentAlbum?.photoIds ?? []);
@@ -942,8 +935,6 @@ export class GalleryService {
           })
         : Promise.resolve([]),
     ]);
-
-    await this.mediaService.repairCapturedAtForPhotos(photos);
 
     const photoItems = photos.map((photo) => ({
       ...this.mediaService.toGalleryImageResponse(photo),

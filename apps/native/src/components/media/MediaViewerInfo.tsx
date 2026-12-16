@@ -1,11 +1,22 @@
-import { CompactStack, ItemDetails, Row, SectionHeader } from '../layout';
+import { ItemDetails, Row, SectionHeader } from '../layout';
+import { CaptureDateEditor } from '../gallery/CaptureDateEditor';
+import { invalidateGalleryQueries } from '@/utils/gallery-actions';
+import { tApiErr } from '@/i18n/translate';
+import { toast } from '@repo/shared/native/toast';
+import { archiveDownload, fileDownload, type ViewerFile } from '../../hooks/useDownload';
+import { ViewerFileActions } from './ViewerFileActions';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize, formatMediaLocation } from '@/utils/common';
-import { DEFAULT_MIME_TYPE, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
-import { Button, Icon, type LucideIcon, Text, theme, useThemeColors } from '@repo/shared/native';
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
-import { ScrollView } from 'react-native';
+import {
+  DEFAULT_MIME_TYPE,
+  getViewerFileKind,
+  type MediaFileInfoResponse,
+  type ViewerFileKind,
+} from '@repo/shared/common';
+import { Button, Icon, type LucideIcon, Select, Tabs, Text, theme, useThemeColors } from '@repo/shared/native';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { type ReactNode, useState } from 'react';
+import { Platform, ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { type MediaViewerSource } from './MediaViewer.types';
@@ -44,6 +55,12 @@ const Card = styled.View`
   gap: ${theme.spacing[300]};
 `;
 
+const FileFooter = styled.View`
+  border-top-width: ${theme.borderWeight[25]};
+  border-top-color: ${theme.colors.surface.stronger};
+  padding-top: ${theme.spacing[200]};
+`;
+
 const Field = styled.View`
   gap: ${theme.spacing[50]};
 `;
@@ -58,20 +75,43 @@ const Value = styled(Text)`
   text-align: right;
 `;
 
-const FileOption = styled(Button)<{ $selected: boolean }>`
-  width: 100%;
-  justify-content: flex-start;
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[200]} ${theme.spacing[300]};
-  border-radius: ${theme.radius[150]};
-  border-width: ${theme.borderWeight[25]};
-  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.neutral.base)};
-  background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
-`;
+function FileSwitcher({
+  files,
+  value,
+  onValueChange,
+}: {
+  files: MediaFileInfoResponse[];
+  value: string;
+  onValueChange: (id: string) => void;
+}) {
+  const { t } = useTranslation();
+  const items = files.map((file) => {
+    const role = file.isMain ? t('gallery.info.main') : t('gallery.info.sidecar');
+    const extension = file.extension.slice(1).toUpperCase();
+    const label =
+      files.length === 2 ? [role, extension].filter(Boolean).join(' · ') : file.isMain ? role : extension || role;
+    return { value: file.id, label, accessibilityLabel: `${role} · ${file.originalName}` };
+  });
+
+  if (items.length > 3 || new Set(items.map((item) => item.label)).size !== items.length) {
+    return (
+      <Select
+        label={t('nav.files')}
+        closeLabel={t('close')}
+        options={items.map(({ value, accessibilityLabel }) => ({ value, label: accessibilityLabel }))}
+        value={value}
+        onValueChange={onValueChange}
+      />
+    );
+  }
+  return <Tabs accessibilityLabel={t('nav.files')} items={items} value={value} onValueChange={onValueChange} />;
+}
 
 type MediaViewerInfoProps = {
   source: MediaViewerSource;
   onClose: () => void;
+  currentFile?: ViewerFile;
+  onSelectComponent?: (fileId?: string) => void;
 };
 
 const mediaIcons: Partial<Record<ViewerFileKind, LucideIcon>> = {
@@ -118,10 +158,12 @@ function FileSummary({ name, size, mimeType, extension, isDirectory, displayable
 type DetailSectionProps = {
   title: string;
   icon: LucideIcon;
+  action?: ReactNode;
+  children?: ReactNode;
   rows: [label: string, value: string | null | undefined, layout?: 'stacked' | 'code'][];
 };
 
-function DetailSection({ title, icon: SectionIcon, rows }: DetailSectionProps) {
+function DetailSection({ title, icon: SectionIcon, rows, action, children }: DetailSectionProps) {
   const colors = useThemeColors();
   const fields = rows.filter(([, value]) => value);
   if (!fields.length) return null;
@@ -130,9 +172,10 @@ function DetailSection({ title, icon: SectionIcon, rows }: DetailSectionProps) {
     <Card>
       <Row>
         <SectionIcon size={18} color={colors.primary.inverted} aria-hidden />
-        <Text weight={700} accessibilityRole="header">
+        <Text style={{ flex: 1 }} weight={700} accessibilityRole="header">
           {title}
         </Text>
+        {action}
       </Row>
       {fields.map(([label, value, layout]) =>
         layout ? (
@@ -153,18 +196,21 @@ function DetailSection({ title, icon: SectionIcon, rows }: DetailSectionProps) {
           </Row>
         )
       )}
+      {children}
     </Card>
   );
 }
 
 const formatExposureTime = (seconds: number) => (seconds < 1 ? `1/${Math.round(1 / seconds)} s` : `${seconds} s`);
 
-export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
+export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponent }: MediaViewerInfoProps) {
   const { t, i18n } = useTranslation();
   const { allServers } = useServerContext();
   const local = source.kind === 'device-media';
   const server = local ? undefined : allServers.find((item) => item.id === source.serverId);
-  const [selectedFileId, setSelectedFileId] = useState<string | null>(null);
+  const [selectedFileId, setSelectedFileId] = useState(source.kind === 'media' ? source.fileId : undefined);
+  const [editing, setEditing] = useState(false);
+  const queryClient = useQueryClient();
   const fileQuery = useQuery({
     queryKey: [
       'file-info',
@@ -181,183 +227,181 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
       }),
     enabled: Boolean(server) && source.kind === 'file',
   });
+  const mediaQueryKey = ['media-info', local ? '' : source.serverId, source.kind === 'media' ? source.mediaId : ''];
   const mediaQuery = useQuery({
-    queryKey: ['media-info', local ? '' : source.serverId, source.kind === 'media' ? source.mediaId : ''],
+    queryKey: mediaQueryKey,
     queryFn: () => server!.client.photo.info(source.kind === 'media' ? source.mediaId : ''),
     enabled: Boolean(server) && source.kind === 'media',
   });
   const isLoading = local ? false : source.kind === 'file' ? fileQuery.isLoading : mediaQuery.isLoading;
   const isError = local ? false : source.kind === 'file' ? fileQuery.isError : mediaQuery.isError;
-  const formatDate = (value: Date | string) =>
-    new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' });
+  const formatDate = (value?: Date | string | null) =>
+    value ? new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' }) : null;
 
-  const file = fileQuery.data;
-  const media = mediaQuery.data;
+  const file = source.kind === 'file' ? fileQuery.data : undefined;
+  const media = source.kind === 'media' ? mediaQuery.data : undefined;
   const mediaFiles = media?.files ?? [];
   const selectedFile = mediaFiles.find((item) => item.id === selectedFileId) ?? mediaFiles[0];
-  let details;
-
-  if (source.kind === 'file' && file) {
-    const { group } = file;
-    details = (
-      <>
-        <FileSummary
-          name={file.name}
-          mimeType={file.mimeType}
-          extension={file.type}
-          size={file.size}
-          isDirectory={file.isDirectory}
-        />
-        <DetailSection
-          title={t('files.info.dates')}
-          icon={Icon.CalendarDays}
-          rows={[
-            [t('files.info.created'), formatDate(file.createdAt)],
-            [t('files.info.modified'), formatDate(file.modificationTime)],
-          ]}
-        />
-        <DetailSection
-          title={t('files.info.storage')}
-          icon={Icon.Folder}
-          rows={[
-            [t('path'), `/${file.uri}`, 'stacked'],
-            [t('server'), server?.label],
-            [t('files.info.server'), server?.baseUrl],
-          ]}
-        />
-        <DetailSection
-          title={t('files.info.groupAccess')}
-          icon={Icon.Users}
-          rows={[
-            [t('group'), group.name],
-            [t('files.info.owner'), group.owner.name || group.owner.email],
-            [t('files.info.access'), group.access && t(`files.access.${group.access}`)],
-          ]}
-        />
-        <DetailSection
-          title={t('files.info.identifiers')}
-          icon={Icon.Fingerprint}
-          rows={[
-            [t('groupId'), group.id, 'code'],
-            [t('files.info.checksum'), file.md5, 'code'],
-          ]}
-        />
-      </>
-    );
-  } else if (source.kind === 'device-media') {
-    details = (
-      <>
-        <FileSummary name={source.name} mimeType={source.mimeType} size={source.size} />
-        <DetailSection
-          title={t('files.info.dates')}
-          icon={Icon.CalendarDays}
-          rows={[
-            [t('gallery.info.added'), formatDate(source.createdAt)],
-            [t('files.info.modified'), source.modifiedAt && formatDate(source.modifiedAt)],
-          ]}
-        />
-      </>
-    );
-  } else if (media && selectedFile) {
-    const { width, height, aperture, exposureTime, focalLength, latitude, longitude } = selectedFile;
-    details = (
-      <>
-        <FileSummary
-          name={selectedFile.originalName}
-          mimeType={selectedFile.mimeType}
-          extension={selectedFile.extension.slice(1)}
-          size={selectedFile.size}
-          displayable={selectedFile.displayable}
-        />
-        <DetailSection
-          title={t('gallery.info.properties')}
-          icon={Icon.Info}
-          rows={[
-            [t('gallery.info.status'), media.deletedAt && t('gallery.info.inTrash')],
-            [t('gallery.info.dimensions'), width && height ? `${width} × ${height}` : null],
-            [t('gallery.info.preview'), selectedFile.displayable ? t('yes') : t('no')],
-            [t('gallery.info.location'), formatMediaLocation(latitude, longitude)],
-          ]}
-        />
-        <DetailSection
-          title={t('files.info.dates')}
-          icon={Icon.CalendarDays}
-          rows={[
-            [t('gallery.info.captured'), media.capturedAt && formatDate(media.capturedAt)],
-            [t('gallery.info.added'), formatDate(selectedFile.createdAt)],
-          ]}
-        />
-        <DetailSection
-          title={t('gallery.info.cameraSettings')}
-          icon={Icon.Camera}
-          rows={[
-            [t('gallery.info.camera'), selectedFile.camera],
-            [t('gallery.info.lens'), selectedFile.lens],
-            [t('gallery.info.iso'), selectedFile.iso?.toString()],
-            [t('gallery.info.aperture'), aperture != null ? `f/${aperture}` : null],
-            [t('gallery.info.exposure'), exposureTime != null ? formatExposureTime(exposureTime) : null],
-            [t('gallery.info.focalLength'), focalLength != null ? `${focalLength} mm` : null],
-          ]}
-        />
-        <DetailSection
-          title={t('files.info.storage')}
-          icon={Icon.Folder}
-          rows={[
-            [t('group'), media.groupName],
-            [t('path'), selectedFile.path, 'stacked'],
-            [t('gallery.info.checksum'), selectedFile.hash, 'code'],
-          ]}
-        />
-      </>
-    );
+  const hasSidecars = mediaFiles.length > 1;
+  let download: ViewerFile | undefined;
+  if (local) {
+    download = currentFile;
+  } else if (server && source.kind === 'file' && file) {
+    const { groupId, fileUri, trashId } = source;
+    if (!file.isDirectory) {
+      download = fileDownload(server.client, { groupId, fileUri, trashId }, file);
+    } else if (!trashId) {
+      download = archiveDownload(server.client, { groupId, source: 'files', items: [fileUri] }, file.name);
+    }
+  } else if (server && media && selectedFile?.available) {
+    download = {
+      name: selectedFile.originalName,
+      mimeType: selectedFile.mimeType ?? DEFAULT_MIME_TYPE,
+      download: () => server.client.photo.download(media.id, selectedFile.id),
+    };
   }
+  const item = local ? source : (file ?? selectedFile);
+  const access = file?.group.access ?? media?.access;
+  const path = selectedFile?.path ?? file?.uri;
+  const { width, height, aperture, exposureTime, focalLength, latitude, longitude } = selectedFile ?? {};
+  const editable =
+    media && !media.deletedAt && !Platform.isTV && (access === 'owner' || access === 'admin' || access === 'edit');
+  const updateDate = useMutation({
+    mutationFn: (change: { capturedAt: string } | { offsetMinutes: number }) =>
+      server!.client.photo.changeCaptureDate({ photoIds: [media!.id], ...change }),
+    onSuccess: () => {
+      setEditing(false);
+      void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
+      void invalidateGalleryQueries(queryClient);
+      toast.success(t('gallery.capture.saved', { count: 1 }));
+    },
+    onError: (error) => toast.error(tApiErr(t, error, 'gallery.capture.failed')),
+  });
 
   return (
     <Panel>
       <Header>
-        <Text.H3>{source.kind === 'file' ? t('files.info.title') : t('details')}</Text.H3>
-        <Button
-          isIcon
-          variant="tertiary"
-          size="small"
-          hitSlop={8}
-          onPress={onClose}
-          accessibilityLabel={t('viewer.close')}
-        >
+        <Text.H3>{t('files.info.title')}</Text.H3>
+        <Button isIcon variant="tertiary" size="small" hitSlop={8} onPress={onClose} accessibilityLabel={t('close')}>
           <Icon.X size={18} aria-hidden />
         </Button>
       </Header>
-      <ScrollView>
+      <ScrollView keyboardShouldPersistTaps="handled">
         <Details>
           {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loading')}</Text>}
           {(isError || (!local && !server)) && <Text color={theme.colors.error.default}>{t('viewer.noDetails')}</Text>}
 
-          {source.kind === 'media' && mediaFiles.length > 1 && (
-            <CompactStack>
-              <Text.S color={theme.colors.text.secondary}>{t('nav.files')}</Text.S>
-              {mediaFiles.map((file) => {
-                const selected = file.id === selectedFile?.id;
-                return (
-                  <FileOption
-                    key={file.id}
-                    variant={selected ? 'secondary' : 'tertiary'}
-                    onPress={() => setSelectedFileId(file.id)}
-                    accessibilityState={{ selected }}
-                    $selected={selected}
-                  >
-                    <Text style={{ flex: 1 }} numberOfLines={1}>
-                      {file.originalName}
-                    </Text>
-                    {file.isMain ? (
-                      <Text.Caption color={theme.colors.text.secondary}>{t('gallery.info.main')}</Text.Caption>
-                    ) : null}
-                    <Text.Caption color={theme.colors.text.secondary}>{fileSize(file.size)}</Text.Caption>
-                  </FileOption>
-                );
-              })}
-            </CompactStack>
+          {item && (
+            <>
+              <Card>
+                {hasSidecars && selectedFile && (
+                  <FileSwitcher files={mediaFiles} value={selectedFile.id} onValueChange={setSelectedFileId} />
+                )}
+                <FileSummary
+                  name={'originalName' in item ? item.originalName : item.name}
+                  mimeType={item.mimeType}
+                  extension={selectedFile?.extension.slice(1) ?? file?.type}
+                  size={item.size}
+                  isDirectory={file?.isDirectory}
+                  displayable={selectedFile?.displayable}
+                />
+                {selectedFile && !selectedFile.available && (
+                  <Text.S color={theme.colors.text.secondary}>{t('gallery.info.unavailable')}</Text.S>
+                )}
+                {download && !Platform.isTV && (
+                  <FileFooter>
+                    <ViewerFileActions
+                      key={selectedFile?.id}
+                      media={download}
+                      onSelect={
+                        hasSidecars && selectedFile && onSelectComponent
+                          ? () => onSelectComponent(selectedFile.isMain ? undefined : selectedFile.id)
+                          : undefined
+                      }
+                    />
+                  </FileFooter>
+                )}
+              </Card>
+              <DetailSection
+                title={t('files.info.dates')}
+                icon={Icon.CalendarDays}
+                action={
+                  editable && !editing ? (
+                    <Button
+                      variant="tertiary"
+                      size="small"
+                      isIcon
+                      accessibilityLabel={t('gallery.capture.edit')}
+                      onPress={() => setEditing(true)}
+                    >
+                      <Icon.Pencil size={16} aria-hidden />
+                    </Button>
+                  ) : null
+                }
+                rows={[
+                  [t('gallery.info.captured'), formatDate(media?.capturedAt)],
+                  [file ? t('files.info.created') : t('gallery.info.added'), formatDate(item.createdAt)],
+                  [
+                    t('files.info.modified'),
+                    formatDate(local ? source.modifiedAt : (file?.modificationTime ?? selectedFile?.modifiedAt)),
+                  ],
+                ]}
+              >
+                {editing && editable && (
+                  <CaptureDateEditor
+                    initialDate={media.capturedAt ?? media.createdAt}
+                    onCancel={() => setEditing(false)}
+                    onSave={updateDate.mutate}
+                    pending={updateDate.isPending}
+                  />
+                )}
+              </DetailSection>
+              <DetailSection
+                title={t('gallery.info.properties')}
+                icon={Icon.Info}
+                rows={[
+                  [t('gallery.info.status'), media?.deletedAt && t('gallery.info.inTrash')],
+                  [t('gallery.info.dimensions'), width && height ? `${width} × ${height}` : null],
+                  [t('gallery.info.preview'), selectedFile && (selectedFile.displayable ? t('yes') : t('no'))],
+                  [t('gallery.info.location'), formatMediaLocation(latitude, longitude)],
+                ]}
+              />
+              <DetailSection
+                title={t('gallery.info.cameraSettings')}
+                icon={Icon.Camera}
+                rows={[
+                  [t('gallery.info.camera'), selectedFile?.camera],
+                  [t('gallery.info.lens'), selectedFile?.lens],
+                  [t('gallery.info.iso'), selectedFile?.iso?.toString()],
+                  [t('gallery.info.aperture'), aperture != null ? `f/${aperture}` : null],
+                  [t('gallery.info.exposure'), exposureTime != null ? formatExposureTime(exposureTime) : null],
+                  [t('gallery.info.focalLength'), focalLength != null ? `${focalLength} mm` : null],
+                ]}
+              />
+              <DetailSection
+                title={t('files.info.storage')}
+                icon={Icon.Folder}
+                rows={[
+                  [t('path'), path && `/${path}`, 'stacked'],
+                  [t('server'), server?.label],
+                  [t('group'), file?.group.name ?? media?.groupName],
+                  [t('files.info.access'), access && t(`files.access.${access}`)],
+                ]}
+              />
+              <DetailSection
+                title={t('files.info.identifiers')}
+                icon={Icon.Fingerprint}
+                rows={[
+                  [t('groupId'), file?.group.id ?? media?.groupId, 'code'],
+                  [
+                    file ? t('files.info.checksum') : t('gallery.info.checksum'),
+                    file?.md5 ?? selectedFile?.hash,
+                    'code',
+                  ],
+                ]}
+              />
+            </>
           )}
-          {details}
         </Details>
       </ScrollView>
     </Panel>

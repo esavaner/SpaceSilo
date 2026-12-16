@@ -2,6 +2,7 @@ import {
   ApiClient,
   ApiError,
   ClientStatus,
+  createApiError,
   parseApiResponse,
   type ApiClientOptions,
   type UploadRequestOptions,
@@ -32,6 +33,7 @@ import type {
   UploadFileRequest,
   CreateGroupRequest,
   CreateFolderRequest,
+  DownloadArchiveRequest,
   DownloadFileRequest,
   FileActionResponse,
   FileInfoResponse,
@@ -53,6 +55,7 @@ import type {
   GroupResponse,
   MoveFileRequest,
   NoteResponse,
+  ChangeCaptureDateRequest,
   MediaBulkActionRequest,
   MediaBulkActionResponse,
   MediaBulkScopeRequest,
@@ -128,6 +131,9 @@ export function withSessionLock<T>(key: string | undefined, action: () => Promis
   }
   return action();
 }
+
+const mediaPath = (id: string, fileId?: string) =>
+  `${endpoints.photo}/${encodeURIComponent(id)}${fileId ? `/components/${encodeURIComponent(fileId)}` : ''}`;
 
 export class CoreApiClient extends ApiClient<UserResponse> {
   private readonly loadRefreshToken?: Options['loadRefreshToken'];
@@ -399,6 +405,25 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     );
   }
 
+  private downloadResponse(path: string, selection?: DownloadArchiveRequest) {
+    return this.authenticatedRequest(async () => {
+      // React Native's built-in fetch buffers the full response. Expo exposes a readable byte stream.
+      const fetchStream = Platform.OS === 'web' ? fetch : (await import('expo/fetch')).fetch;
+      const response = await fetchStream(
+        this.buildApiUrl(path),
+        selection
+          ? {
+              method: 'POST',
+              headers: { ...this.getAuthHeaders(), 'Content-Type': 'application/json' },
+              body: JSON.stringify(selection),
+            }
+          : { headers: this.getAuthHeaders() }
+      );
+      if (!response.ok) throw await createApiError(response);
+      return response;
+    });
+  }
+
   public readonly files = {
     storage: () => this.get<FileStorageResponse>(`${endpoints.files}/storage`),
     refreshStorage: () => this.post<void, FileStorageResponse>(`${endpoints.files}/storage`),
@@ -433,11 +458,13 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     move: (dto: MoveFileRequest) => this.patch<MoveFileRequest, FileActionResponse>(endpoints.files, dto),
     copy: (dto: CopyFileRequest) => this.post<CopyFileRequest, FileActionResponse>(`${endpoints.files}/copy`, dto),
     remove: (dto: RemoveFileRequest) => this.delete<RemoveFileRequest, FileActionResponse>(endpoints.files, dto),
+    archive: (dto: DownloadArchiveRequest) => this.downloadResponse(`${endpoints.files}/archive`, dto),
     downloadUrl: (dto: DownloadFileRequest, viewerToken?: string) =>
       this.buildApiUrl(buildQuery(`${endpoints.files}/download`, { ...dto, viewerToken })),
     viewerToken: (dto: DownloadFileRequest) =>
       this.post<DownloadFileRequest, ViewerTokenResponse>(`${endpoints.files}/viewer-token`, dto),
-    download: (dto: DownloadFileRequest) => this.getBlob(buildQuery(`${endpoints.files}/download`, { ...dto })),
+    download: (dto: DownloadFileRequest) =>
+      this.downloadResponse(buildQuery(`${endpoints.files}/download`, { ...dto })),
     downloadText: (dto: DownloadFileRequest) => this.getText(buildQuery(`${endpoints.files}/download`, { ...dto })),
   };
 
@@ -587,16 +614,18 @@ export class CoreApiClient extends ApiClient<UserResponse> {
 
   public readonly photo = {
     info: (id: string) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`),
-    fileUrl: (id: string, viewerToken?: string) =>
-      this.buildApiUrl(buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/file`, { viewerToken })),
+    changeCaptureDate: (dto: ChangeCaptureDateRequest) =>
+      this.patch<ChangeCaptureDateRequest, { count: number }>(`${endpoints.photo}/capture-date`, dto),
+    fileUrl: (id: string, viewerToken?: string, fileId?: string) =>
+      this.buildApiUrl(buildQuery(`${mediaPath(id, fileId)}/file`, { viewerToken })),
     previewUrl: (id: string, revision: number, viewerToken?: string) =>
       this.buildApiUrl(
         buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/preview`, { v: revision, viewerToken })
       ),
-    viewerToken: (id: string) =>
-      this.post<undefined, ViewerTokenResponse>(`${endpoints.photo}/${encodeURIComponent(id)}/viewer-token`),
-    download: (id: string) => this.getBlob(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
-    downloadText: (id: string) => this.getText(`${endpoints.photo}/${encodeURIComponent(id)}/file`),
+    viewerToken: (id: string, fileId?: string) =>
+      this.post<undefined, ViewerTokenResponse>(`${mediaPath(id, fileId)}/viewer-token`),
+    download: (id: string, fileId?: string) => this.downloadResponse(`${mediaPath(id, fileId)}/file`),
+    downloadText: (id: string, fileId?: string) => this.getText(`${mediaPath(id, fileId)}/file`),
     uploadFile: (
       groupId: string,
       file: FileUploadSource,

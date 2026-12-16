@@ -1,6 +1,7 @@
 import type { ApiMessageKey } from '../constants/api';
 import { Type } from 'class-transformer';
 import {
+  ArrayNotEmpty,
   IsArray,
   IsBoolean,
   IsDate,
@@ -76,6 +77,19 @@ export class DownloadFileRequest extends FilePathRequest {
 export class ViewerDownloadFileRequest extends DownloadFileRequest {
   @OptionalString()
   viewerToken?: string;
+}
+
+export class DownloadArchiveRequest {
+  @NonEmptyString()
+  groupId!: string;
+
+  @IsIn(['files', 'gallery'])
+  source!: 'files' | 'gallery';
+
+  // Group-relative paths in Files or media IDs in Gallery.
+  @ArrayNotEmpty()
+  @IsString({ each: true })
+  items!: string[];
 }
 
 export class RemoveFileRequest extends FilePathRequest {}

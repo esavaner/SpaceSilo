@@ -67,6 +67,7 @@ export const MIME_TYPES: Readonly<Record<string, string>> = Object.freeze({
   '.xls': 'application/vnd.ms-excel',
   '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   '.xml': 'application/xml',
+  '.xmp': 'application/xml',
   '.yaml': 'application/yaml',
   '.yml': 'application/yaml',
   '.zip': 'application/zip',

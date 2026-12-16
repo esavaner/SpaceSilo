@@ -2,6 +2,8 @@ import { WrappingRow, CompactStack, TitleDetails } from '../layout';
 import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
 import { galleryColumnCount, hydrateGalleryItem } from './gallery-items';
+import { ArchiveButton } from '../ArchiveButton';
+import { CaptureDateModal } from './CaptureDateEditor';
 import { GalleryBrowserHeader } from '@/components/gallery/GalleryBrowserHeader';
 import {
   GalleryGrid,
@@ -119,7 +121,7 @@ type AlbumPathEntry = {
 
 type SelectedPhotoAction = 'trash' | 'remove-from-album';
 
-type PendingAction = SelectedPhotoAction | null;
+type PendingAction = SelectedPhotoAction | 'capture-date' | null;
 
 type LabelledOption<T extends string> = {
   label: string;
@@ -887,7 +889,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     const failedServerCount = new Set(failures.map(({ task }) => task.serverId)).size;
 
     if (successCount > 0) {
-      if (action !== 'remove-from-album') {
+      if (action === 'trash') {
         for (const task of successful) {
           if (task.count) invalidateMatches(task.serverId, task.photoIds);
         }
@@ -913,6 +915,47 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     }
 
     setPendingAction(null);
+  };
+
+  const finishPhotoAction = (successful: { serverId: string; photoIds: string[] }[]) => {
+    const successfulKeys = new Set(
+      successful.flatMap(({ serverId, photoIds }) => photoIds.map((photoId) => `${serverId}:${photoId}`))
+    );
+    setSelectedItemMap((current) =>
+      Object.fromEntries(Object.entries(current).filter(([key]) => !successfulKeys.has(key)))
+    );
+    setSelectedPhotoIndex(null);
+    invalidateGalleryQueries(queryClient);
+  };
+
+  const editCaptureDates = () => {
+    const first = selectedPhotos[0];
+    openModal(
+      <CaptureDateModal
+        initialDate={selectedPhotos.length === 1 ? (first.capturedAt ?? first.createdAt) : undefined}
+        count={selectedPhotos.length}
+        onSave={(change) =>
+          void runServerTasks({
+            action: 'capture-date',
+            tasks: selectedPhotoGroups.map(({ server, photoIds }) => ({
+              serverId: server.id,
+              photoIds,
+              run: () => server.client.photo.changeCaptureDate({ photoIds, ...change }),
+            })),
+            messages: {
+              success: (count) => t('gallery.capture.saved', { count }),
+              failure: () => t('gallery.capture.failed'),
+            },
+            onSuccess: (successful) => {
+              for (const { serverId } of successful) {
+                void queryClient.invalidateQueries({ queryKey: ['media-info', serverId] });
+              }
+              finishPhotoAction(successful);
+            },
+          })
+        }
+      />
+    );
   };
 
   const handleSelectedPhotoAction = (action: SelectedPhotoAction, confirmed = false) => {
@@ -963,17 +1006,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         return photoIds.length ? [{ serverId: server.id, photoIds, run: () => config.run(server, photoIds) }] : [];
       }),
       messages: config,
-      onSuccess: (successful) => {
-        const successfulKeys = new Set(
-          successful.flatMap(({ serverId, photoIds }) => photoIds.map((photoId) => `${serverId}:${photoId}`))
-        );
-
-        setSelectedItemMap((current) =>
-          Object.fromEntries(Object.entries(current).filter(([key]) => !successfulKeys.has(key)))
-        );
-        setSelectedPhotoIndex(null);
-        invalidateGalleryQueries(queryClient);
-      },
+      onSuccess: finishPhotoAction,
     });
   };
 
@@ -1205,6 +1238,13 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
       {selectedDevicePhotos.length > 0 ? null : (
         <>
+          {selectedAlbums.length === 0 && <ArchiveButton source="gallery" items={selectedPhotos} />}
+          {selectedAlbums.length === 0 && canEditSelection && (
+            <Button variant="tertiary" onPress={editCaptureDates} disabled={actionPending}>
+              <Icon.CalendarDays size={18} aria-hidden />
+              {selectedPhotos.length === 1 ? t('gallery.capture.edit') : t('gallery.capture.offset')}
+            </Button>
+          )}
           <Button
             variant="tertiary"
             onPress={handleOpenAddToAlbumModal}

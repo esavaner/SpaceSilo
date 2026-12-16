@@ -12,6 +12,7 @@ export type MediaViewerSource =
       kind: 'media';
       serverId: string;
       mediaId: string;
+      fileId?: string;
     }
   | {
       kind: 'device-media';
@@ -31,5 +32,5 @@ export const mediaViewerSourceKey = (source: MediaViewerSource) =>
   source.kind === 'file'
     ? JSON.stringify(['file', source.serverId, source.groupId, source.fileUri, source.trashId])
     : source.kind === 'media'
-      ? `${source.serverId}:${source.mediaId}`
+      ? `${source.serverId}:${source.mediaId}${source.fileId ? ':' + source.fileId : ''}`
       : `device:${source.id}`;

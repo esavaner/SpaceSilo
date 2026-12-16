@@ -71,7 +71,8 @@ export class AuthGuard implements CanActivate {
           const matchesMedia =
             resource?.kind === 'media' &&
             (request.path.endsWith('/file') || request.path.endsWith('/preview')) &&
-            request.params.id === resource.mediaId;
+            request.params.id === resource.mediaId &&
+            request.params.fileId === resource.fileId;
 
           if (
             payload.typ !== 'viewer' ||

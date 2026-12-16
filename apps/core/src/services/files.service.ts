@@ -3,6 +3,7 @@ import {
   CopyFileRequest,
   CreateFileRequest,
   CreateFolderRequest,
+  DownloadArchiveRequest,
   DownloadFileRequest,
   FileActionResponse,
   fileComparator,
@@ -28,6 +29,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
 import * as fsa from 'fs-extra';
 import * as path from 'path';
+import { createArchive } from '@/common/archive';
 import { hashFile } from '@/common/media-assets';
 import { FileStorageService } from './file-storage.service';
 import { GroupsService } from './groups.service';
@@ -120,6 +122,24 @@ export class FilesService {
     }
 
     return filePath;
+  }
+
+  async archive({ groupId, source, items }: DownloadArchiveRequest, user: TokenPayload, signal: AbortSignal) {
+    await this.assertGroupAccess(groupId, user);
+    if (source === 'files') return createArchive(groupId, { paths: items }, signal);
+
+    const ids = [...new Set(items)];
+    const media = await this.prisma.media.findMany({
+      where: { groupId, deletedAt: null, id: { in: ids } },
+      select: { path: true, files: { where: { available: true }, select: { path: true, originalName: true } } },
+    });
+    if (media.length !== ids.length) throw Err.BadRequest('api.photosPhotosMissing');
+    const originals = media.map((photo) => {
+      const original = photo.files.find((file) => file.path === photo.path);
+      if (!original) throw Err.BadRequest('api.photosPhotosMissing');
+      return original;
+    });
+    return createArchive(groupId, { originals }, signal);
   }
 
   private async readTarget({ groupId, fileUri, trashId }: DownloadFileRequest) {

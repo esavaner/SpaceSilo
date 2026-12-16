@@ -327,11 +327,6 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
     return this.request<Res>(path, { ...config, method: 'GET' });
   }
 
-  public async getBlob(path: string, config?: RequestInit) {
-    const response = await this.request<Response>(path, { ...config, method: 'GET' }, true);
-    return response.blob();
-  }
-
   public async getText(path: string, config?: RequestInit) {
     const response = await this.request<Response>(path, { ...config, method: 'GET' }, true);
     return response.text();

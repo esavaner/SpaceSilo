@@ -12,6 +12,7 @@ import { createHash } from 'node:crypto';
 import { lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
+import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { coreFixture, expectStatus, httpRequest, importBuilt } from './core-fixture';
@@ -2209,6 +2210,40 @@ describe('backend permissions', () => {
     }
   });
 
+  it('streams a read-only selection as one ZIP and rejects invalid entries before streaming', async () => {
+    const groupId = 'shared-group';
+    const dir = join(tempDir, 'files', groupId, 'archive');
+    const download = (status: number, items: string[], user = reader) =>
+      expectRequest(status, '/files/archive', user, 'POST', { groupId, source: 'files', items });
+    await mkdir(join(dir, 'empty'), { recursive: true });
+    try {
+      await writeFile(join(dir, 'żółć.txt'), 'text');
+      await writeFile(join(dir, 'bytes.bin'), Buffer.from([255, 0, 12]));
+      const response = await download(200, ['archive', 'archive/żółć.txt']);
+      expect(response.headers.get('content-type')).toContain('application/zip');
+      expect(response.headers.get('cache-control')).toContain('no-store');
+      const entries = unzipSync(new Uint8Array(await response.arrayBuffer()));
+      expect(Object.keys(entries).sort()).toEqual([
+        'archive/',
+        'archive/bytes.bin',
+        'archive/empty/',
+        'archive/żółć.txt',
+      ]);
+      expect(strFromU8(entries['archive/żółć.txt']!)).toBe('text');
+      expect([...entries['archive/bytes.bin']!]).toEqual([255, 0, 12]);
+      const siblings = await download(200, ['archive/empty', 'archive/bytes.bin']);
+      expect(Object.keys(unzipSync(new Uint8Array(await siblings.arrayBuffer())))).toEqual(['empty/', 'bytes.bin']);
+      await download(401, ['archive'], outsider);
+      await download(400, []);
+      await download(404, ['archive', 'missing.txt']);
+      for (const invalid of ['.', '', '/absolute', '../other', '%252e%252e/escape', 'C:/outside']) {
+        await download(400, ['archive', invalid]);
+      }
+    } finally {
+      await rm(dir, { recursive: true });
+    }
+  });
+
   it('skips outside symlinks in listings and search, and rejects reading or writing through them', async () => {
     const groupId = 'shared-group';
     const groupRoot = join(tempDir, 'files', groupId);
@@ -2249,6 +2284,7 @@ describe('backend permissions', () => {
     expect(await readFile(join(outside, 'outside-secret.txt'), 'utf8')).toBe('outside data');
 
     await symlink(outside, join(inside, 'outside-child'), linkType);
+    await expectRequest(400, '/files/archive', reader, 'POST', { groupId, source: 'files', items: ['inside-target'] });
     await expectRequest(201, '/files/copy', owner, 'POST', {
       groupId,
       fileUri: 'inside-target',

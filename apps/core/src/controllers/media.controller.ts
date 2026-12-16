@@ -16,6 +16,7 @@ import {
 import { GalleryUploadInterceptor } from '@/common/gallery-upload.interceptor';
 import { MediaService, type UploadedImageFile } from '@/services/media.service';
 import {
+  ChangeCaptureDateRequest,
   MediaBulkActionRequest,
   MediaBulkScopeRequest,
   UploadMediaRequest,
@@ -40,6 +41,11 @@ export class MediaController {
     @Req() request: Request
   ) {
     return this.mediaService.create(file, body, user, request.signal);
+  }
+
+  @Patch('capture-date')
+  changeCaptureDate(@Body() dto: ChangeCaptureDateRequest, @User() user: TokenPayload) {
+    return this.mediaService.changeCaptureDate(dto, user);
   }
 
   @Patch('trash')
@@ -77,22 +83,23 @@ export class MediaController {
     return this.mediaService.findInfo(id, user);
   }
 
-  @Get(':id/file')
+  @Get([':id/file', ':id/components/:fileId/file'])
   @Auth(AuthType.Bearer, AuthType.Viewer)
   @Header('Cache-Control', GALLERY_CACHE_CONTROL_HEADER)
   @Header('Vary', 'Authorization')
   findImage(
     @Param('id') id: string,
+    @Param('fileId') fileId: string | undefined,
     @User() user: TokenPayload,
     @Res({ passthrough: true }) response: Response,
     @Headers('range') range?: string
   ) {
-    return this.mediaService.findImage(id, user, response, range);
+    return this.mediaService.findImage(id, user, response, range, fileId);
   }
 
-  @Post(':id/viewer-token')
-  createViewerToken(@Param('id') id: string, @User() user: TokenPayload) {
-    return this.mediaService.createViewerToken(id, user);
+  @Post([':id/viewer-token', ':id/components/:fileId/viewer-token'])
+  createViewerToken(@Param('id') id: string, @Param('fileId') fileId: string | undefined, @User() user: TokenPayload) {
+    return this.mediaService.createViewerToken(id, user, fileId);
   }
 
   @Get(':id/preview')

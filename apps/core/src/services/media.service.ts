@@ -6,6 +6,7 @@ import {
   getFileMimeType,
   Prisma,
   uniqueIds,
+  type ChangeCaptureDateRequest,
   type UploadMediaRequest,
   type GalleryImageResponse,
   type MediaBulkActionResponse,
@@ -17,13 +18,7 @@ import { locks } from 'node:worker_threads';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Err } from '@/common/api-message';
-import {
-  asStoredMetadata,
-  extractCapturedAt,
-  metadataCapturedAt,
-  resolveCapturedAt,
-  withCapturedAt,
-} from '@/common/captured-at';
+import { asStoredMetadata, extractCapturedAt } from '@/common/captured-at';
 import {
   getStoredMediaPath,
   getStemKeyForStoredPath,
@@ -132,12 +127,8 @@ const getStoredVideoDetails = (metadata: unknown) => {
   };
 };
 
-const withAssetMetadata = (
-  metadata: unknown,
-  capturedAt: Date | null,
-  assetMetadata?: AssetMetadata
-): Prisma.InputJsonObject | undefined => {
-  const next = { ...(withCapturedAt(metadata, capturedAt) ?? {}) } as Record<string, unknown>;
+const withAssetMetadata = (metadata: unknown, assetMetadata?: AssetMetadata): Prisma.InputJsonObject | undefined => {
+  const next = { ...asStoredMetadata(metadata) } as Record<string, unknown>;
   if (assetMetadata) {
     delete next.mediaType;
     delete next.duration;
@@ -162,84 +153,39 @@ export class MediaService {
     private readonly derivatives: DeviceMediaDerivativesService
   ) {}
 
-  private async ensureCapturedAt(photo: {
-    id: string;
-    path: string;
-    groupId: string;
-    createdAt: Date;
-    capturedAt?: Date | null;
-    metadata?: unknown;
-  }) {
-    const fromMetadata = metadataCapturedAt(photo.metadata);
-    if (fromMetadata) {
-      if (photo.capturedAt?.getTime() !== fromMetadata.getTime()) {
-        await this.saveCapturedAt(photo, fromMetadata, fromMetadata);
-      }
-
-      return fromMetadata;
+  async changeCaptureDate(dto: ChangeCaptureDateRequest, user: TokenPayload) {
+    const { capturedAt, offsetMinutes } = dto;
+    const date = capturedAt === undefined ? undefined : new Date(capturedAt);
+    if (
+      (date !== undefined) === (offsetMinutes !== undefined) ||
+      (date && (!Number.isFinite(date.getTime()) || date.getUTCFullYear() < 1 || date.getUTCFullYear() > 9999)) ||
+      (offsetMinutes !== undefined && (!offsetMinutes || Math.abs(offsetMinutes) > 10_000 * 366 * 24 * 60))
+    ) {
+      throw Err.BadRequest('api.photosCaptureDate');
     }
+    const ids = await this.ensurePhotoIds(dto.photoIds, user, { deletedAt: null }, GroupAccess.edit);
+    if (!ids.length) throw Err.BadRequest('api.photosPhotosMissing');
 
-    if (photo.capturedAt) {
-      return photo.capturedAt;
-    }
-
-    const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
-    const source = fs.existsSync(photoPath) ? fs.readFileSync(photoPath) : null;
-    if (!source) {
-      return photo.createdAt;
-    }
-
-    const extracted = await extractCapturedAt(source);
-    const resolved = extracted ?? photo.createdAt;
-    await this.saveCapturedAt(photo, resolved, extracted);
-
-    return resolved;
-  }
-
-  private async saveCapturedAt(photo: { id: string; metadata?: unknown }, capturedAt: Date, storedAt: Date | null) {
-    await this.prisma.media.update({
-      where: { id: photo.id },
-      data: { capturedAt, metadata: withCapturedAt(photo.metadata, storedAt) },
-    });
-
-    await this.albumService.refreshCapturedAtForMedia([photo.id]);
-  }
-
-  async repairCapturedAtFromMetadata(groupIds: string[]) {
-    if (!groupIds.length) {
-      return;
-    }
-
-    const updatedPhotos = await this.prisma.$queryRaw<Array<{ id: string }>>`
-      UPDATE "Media"
-      SET "capturedAt" = NULLIF("metadata"->>'capturedAt', '')::timestamptz
-      WHERE "groupId" IN (${Prisma.join(groupIds)})
-        AND NULLIF("metadata"->>'capturedAt', '') IS NOT NULL
-        AND "capturedAt" IS DISTINCT FROM NULLIF("metadata"->>'capturedAt', '')::timestamptz
-      RETURNING "id"
+    const shift = Prisma.sql`${offsetMinutes} * interval '1 minute'`;
+    const next = date ? Prisma.sql`${date.toISOString()}::timestamp` : Prisma.sql`"capturedAt" + ${shift}`;
+    // Check the interval before adding it so even extreme shifts cannot overflow a timestamp.
+    const withinRange = date
+      ? Prisma.empty
+      : Prisma.sql`
+      AND ${shift} >= timestamp '0001-01-01' - "capturedAt"
+      AND ${shift} < timestamp '10000-01-01' - "capturedAt"
     `;
-
-    await this.albumService.refreshCapturedAtForMedia(updatedPhotos.map((photo) => photo.id));
-  }
-
-  async repairCapturedAtForPhotos(
-    photos: Array<{ id: string; createdAt: Date; capturedAt?: Date | null; metadata?: unknown }>
-  ) {
-    const stalePhotos = photos
-      .map((photo) => ({ id: photo.id, capturedAt: photo.capturedAt, resolved: resolveCapturedAt(photo) }))
-      .filter((photo) => photo.capturedAt?.getTime() !== photo.resolved.getTime());
-
-    if (!stalePhotos.length) {
-      return;
-    }
-
-    await Promise.all(
-      stalePhotos.map((photo) =>
-        this.prisma.media.update({ where: { id: photo.id }, data: { capturedAt: photo.resolved } })
-      )
-    );
-
-    await this.albumService.refreshCapturedAtForMedia(stalePhotos.map((photo) => photo.id));
+    return this.prisma.$transaction(async (tx) => {
+      const count = await tx.$executeRaw`
+        UPDATE "Media"
+        SET "capturedAt" = ${next}, "updatedAt" = NOW(),
+            "metadata" = COALESCE("metadata", '{}'::jsonb) || '{"captureDateEdited":true}'::jsonb
+        WHERE "id" IN (${Prisma.join(ids)}) AND "deletedAt" IS NULL ${withinRange}
+      `;
+      if (count !== ids.length) throw Err.BadRequest('api.photosCaptureDate');
+      await this.albumService.refreshCapturedAtForMedia(ids, tx);
+      return { count };
+    });
   }
 
   toGalleryImageResponse(media: MediaSummary & { deletedAt?: Date | null }): GalleryImageResponse {
@@ -257,7 +203,7 @@ export class MediaService {
       displayable: Boolean(media.thumbnailPath) || asStoredMetadata(media.metadata).mediaType === 'video',
       ...getStoredVideoDetails(media.metadata),
       sidecarCount: Math.max(media._count.files - 1, 0),
-      capturedAt: resolveCapturedAt(media),
+      capturedAt: media.capturedAt,
       createdAt: media.createdAt,
     };
   }
@@ -271,9 +217,8 @@ export class MediaService {
       throw Err.NotFound('api.photosErrorNotFound');
     }
 
-    await this.groupAccess.assert(user, photo.groupId);
-
-    return photo;
+    const { access } = await this.groupAccess.assert(user, photo.groupId);
+    return { ...photo, access };
   }
 
   private async ensurePhotoIds(
@@ -629,7 +574,7 @@ export class MediaService {
         },
       });
       const createdAt = existing?.createdAt ?? new Date();
-      const fallbackCapturedAt = existing ? resolveCapturedAt(existing) : createdAt;
+      const fallbackCapturedAt = existing?.capturedAt ?? createdAt;
       const { assets, fileData } = await this.prepareAttachment(input, fallbackCapturedAt);
       signal?.throwIfAborted();
       const promote = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
@@ -646,8 +591,10 @@ export class MediaService {
                   path: fileData.path,
                   hash,
                   thumbnailPath: assets.thumbnailPath,
-                  capturedAt: assets.resolvedCapturedAt,
-                  metadata: withAssetMetadata(existing.metadata, assets.capturedAt, assets.metadata),
+                  capturedAt: asStoredMetadata(existing.metadata).captureDateEdited
+                    ? existing.capturedAt
+                    : assets.resolvedCapturedAt,
+                  metadata: withAssetMetadata(existing.metadata, assets.metadata),
                 }
               : {}),
           },
@@ -667,7 +614,7 @@ export class MediaService {
             thumbnailPath: assets?.thumbnailPath ?? null,
             capturedAt: assets?.resolvedCapturedAt ?? capturedAt ?? createdAt,
             createdAt,
-            metadata: withAssetMetadata(null, assets?.capturedAt ?? capturedAt ?? null, assets?.metadata),
+            metadata: withAssetMetadata(null, assets?.metadata),
             ownerId,
             groupId,
             files: { create: { ...fileData, role } },
@@ -705,11 +652,7 @@ export class MediaService {
       stemKey: getStemKeyForStoredPath(storedPath, input.groupId),
       derivativeDueAt: supported ? new Date() : null,
       capturedAt: input.capturedAt,
-      metadata: withAssetMetadata(
-        null,
-        input.capturedAt,
-        supported ? { mediaType: video ? 'video' : 'image' } : undefined
-      ),
+      metadata: withAssetMetadata(null, supported ? { mediaType: video ? 'video' : 'image' } : undefined),
       files: input.files.map((component) => ({
         originalName: component.originalName,
         path: getStoredMediaPath(component.filePath),
@@ -755,7 +698,7 @@ export class MediaService {
       : null;
     const media =
       existing?.media ?? (await this.prisma.media.findUniqueOrThrow({ where: { id: input.mediaId }, select }));
-    const { assets, fileData } = await this.prepareAttachment(input, resolveCapturedAt(media));
+    const { assets, fileData } = await this.prepareAttachment(input, media.capturedAt);
     const isMain = existing
       ? media.path === existing.path
       : media.hash === input.hash || (!media.thumbnailPath && !media.derivativeDueAt);
@@ -767,8 +710,10 @@ export class MediaService {
           stemKey: input.stemKey,
           thumbnailPath: assets?.thumbnailPath ?? null,
           derivativeDueAt: null,
-          capturedAt: assets?.resolvedCapturedAt ?? media.capturedAt,
-          metadata: withAssetMetadata(media.metadata, assets?.capturedAt ?? null, assets?.metadata),
+          capturedAt: asStoredMetadata(media.metadata).captureDateEdited
+            ? media.capturedAt
+            : (assets?.resolvedCapturedAt ?? media.capturedAt),
+          metadata: withAssetMetadata(media.metadata, assets?.metadata),
         }
       : {};
     const [file] = await this.prisma.$transaction([
@@ -853,7 +798,7 @@ export class MediaService {
 
   async findOne(id: string, user: TokenPayload): Promise<GalleryImageResponse> {
     const photo = await this.getPhotoOrThrow(id, user);
-    return this.toGalleryImageResponse({ ...photo, capturedAt: await this.ensureCapturedAt(photo) });
+    return this.toGalleryImageResponse(photo);
   }
 
   private async readImageDetails(filePath: string): Promise<Partial<MediaFileInfoResponse>> {
@@ -930,6 +875,8 @@ export class MediaService {
           path: file.path,
           displayable: file.displayable,
           isMain: file.path === media.path,
+          modifiedAt: file.modifiedAt,
+          available: file.available,
           createdAt: file.createdAt,
           ...(isSupportedVideo(file.originalName)
             ? getStoredVideoDetails(media.metadata)
@@ -944,7 +891,8 @@ export class MediaService {
       id: media.id,
       groupId: media.groupId,
       groupName: media.group.name,
-      capturedAt: resolveCapturedAt(media),
+      access: media.access,
+      capturedAt: media.capturedAt,
       createdAt: media.createdAt,
       deletedAt: media.deletedAt,
       previewRevision: this.assets.activePreviewRevision,
@@ -983,19 +931,26 @@ export class MediaService {
     return this.bulkAction('delete-permanently', user, undefined, groupIds);
   }
 
-  async findImage(id: string, user: TokenPayload, response: Response, range?: string) {
+  private async resolveComponent(id: string, user: TokenPayload, fileId?: string) {
     const photo = await this.getPhotoOrThrow(id, user);
-    const photoPath = resolveStoredMediaPath(photo.groupId, photo.path);
-    if (!photo?.path || !fs.existsSync(photoPath)) {
-      throw Err.NotFound('api.photosErrorNotFound');
-    }
-
-    return createStreamableFile(photoPath, response, range);
+    if (!fileId) return { path: resolveStoredMediaPath(photo.groupId, photo.path), name: undefined };
+    const file = await this.prisma.mediaFile.findFirst({
+      where: { id: fileId, mediaId: id, available: true },
+      select: { path: true, originalName: true },
+    });
+    if (!file) throw Err.NotFound('api.photosErrorNotFound');
+    return { path: resolveStoredMediaPath(photo.groupId, file.path), name: file.originalName };
   }
 
-  async createViewerToken(id: string, user: TokenPayload) {
-    await this.getPhotoOrThrow(id, user);
-    return { token: signViewerToken(this.jwtService, user, { kind: 'media', mediaId: id }) };
+  async findImage(id: string, user: TokenPayload, response: Response, range?: string, fileId?: string) {
+    const file = await this.resolveComponent(id, user, fileId);
+    if (!fs.existsSync(file.path)) throw Err.NotFound('api.photosErrorNotFound');
+    return createStreamableFile(file.path, response, range, file.name);
+  }
+
+  async createViewerToken(id: string, user: TokenPayload, fileId?: string) {
+    await this.resolveComponent(id, user, fileId);
+    return { token: signViewerToken(this.jwtService, user, { kind: 'media', mediaId: id, fileId }) };
   }
 
   async findPreview(id: string, user: TokenPayload) {

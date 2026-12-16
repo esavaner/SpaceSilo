@@ -67,6 +67,7 @@ it('resolves labels selected by file, connection and scan state', () => {
     ...galleryScanPhases.map((phase) => `scan.stage.${phase}`),
     'files.access.admin',
     'files.access.edit',
+    'files.access.owner',
     'files.access.read',
     'admin',
     'edit',

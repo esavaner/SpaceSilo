@@ -17,6 +17,7 @@ import {
   updateGalleryThumbnails,
 } from '../src/utils/gallery-feed-merge';
 import { getGalleryUploadEntry } from '../src/utils/gallery-upload';
+import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '../src/utils/capture-date';
 import {
   getAnchoredGalleryOffset,
   getGalleryAnchor,
@@ -30,6 +31,24 @@ const item = (id: string, date: number, serverId = 'server') => ({
   serverId,
   capturedAt: new Date(date),
   createdAt: new Date(date),
+});
+
+describe('Gallery date corrections', () => {
+  it('round-trips local times and rejects incomplete or impossible dates', () => {
+    const local = new Date(2024, 1, 29, 14, 15, 16);
+    expect(formatCaptureDate(local)).toBe('2024-02-29 14:15:16');
+    expect(parseCaptureDate(formatCaptureDate(local))).toBe(local.toISOString());
+    expect(parseCaptureDate('2023-02-29 14:15:16')).toBeNull();
+    expect(parseCaptureDate('2024-02-29')).toBeNull();
+  });
+
+  it('shifts earlier and later by whole minutes and rejects empty or ambiguous changes', () => {
+    expect(captureOffsetMinutes('1', '2', '15', true)).toBe(-1575);
+    expect(captureOffsetMinutes('', '2', '', false)).toBe(120);
+    for (const invalid of ['', '0', '-1', '1.5', '12abc']) {
+      expect(captureOffsetMinutes('', '', invalid, false)).toBeNull();
+    }
+  });
 });
 
 describe('mixed gallery feed merge', () => {

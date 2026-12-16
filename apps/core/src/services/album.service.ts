@@ -213,11 +213,11 @@ export class AlbumService {
     await this.groupAccess.assert(user, groupId, GroupAccess.edit);
   }
 
-  async refreshAlbumCapturedAtCascade(startAlbumId?: string | null) {
+  async refreshAlbumCapturedAtCascade(startAlbumId?: string | null, db: Prisma.TransactionClient = this.prisma) {
     let currentAlbumId = startAlbumId;
 
     while (currentAlbumId) {
-      const currentAlbum = await this.prisma.album.findUnique({
+      const currentAlbum = await db.album.findUnique({
         where: { id: currentAlbumId },
         select: { id: true, parentId: true, capturedAt: true },
       });
@@ -227,7 +227,7 @@ export class AlbumService {
       }
 
       const [latestPhoto, latestSubalbum] = await Promise.all([
-        this.prisma.media.findFirst({
+        db.media.findFirst({
           where: {
             deletedAt: null,
             albums: {
@@ -237,7 +237,7 @@ export class AlbumService {
           orderBy: MEDIA_ORDER_BY,
           select: { capturedAt: true },
         }),
-        this.prisma.album.aggregate({
+        db.album.aggregate({
           where: { parentId: currentAlbum.id, deletedAt: null },
           _max: { capturedAt: true },
         }),
@@ -249,7 +249,7 @@ export class AlbumService {
       const nextTime = nextCapturedAt?.getTime() ?? null;
 
       if (currentTime !== nextTime) {
-        await this.prisma.album.update({
+        await db.album.update({
           where: { id: currentAlbum.id },
           data: { capturedAt: nextCapturedAt },
         });
@@ -259,13 +259,13 @@ export class AlbumService {
     }
   }
 
-  async findIdsForMedia(mediaIds: string[]) {
+  async findIdsForMedia(mediaIds: string[], db: Prisma.TransactionClient = this.prisma) {
     const ids = uniqueIds(mediaIds);
     if (!ids.length) {
       return [];
     }
 
-    const albums = await this.prisma.album.findMany({
+    const albums = await db.album.findMany({
       where: { deletedAt: null, media: { some: { id: { in: ids } } } },
       select: { id: true },
     });
@@ -273,14 +273,14 @@ export class AlbumService {
     return albums.map((album) => album.id);
   }
 
-  async refreshAlbums(albumIds: string[]) {
+  async refreshAlbums(albumIds: string[], db: Prisma.TransactionClient = this.prisma) {
     for (const albumId of uniqueIds(albumIds)) {
-      await this.refreshAlbumCapturedAtCascade(albumId);
+      await this.refreshAlbumCapturedAtCascade(albumId, db);
     }
   }
 
-  async refreshCapturedAtForMedia(mediaIds: string[]) {
-    await this.refreshAlbums(await this.findIdsForMedia(mediaIds));
+  async refreshCapturedAtForMedia(mediaIds: string[], db: Prisma.TransactionClient = this.prisma) {
+    await this.refreshAlbums(await this.findIdsForMedia(mediaIds, db), db);
   }
 
   async findDescendantIds(albumId: string, user: TokenPayload) {

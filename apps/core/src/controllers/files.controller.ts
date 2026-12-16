@@ -5,6 +5,8 @@ import {
   Get,
   Header,
   Headers,
+  HttpCode,
+  Req,
   Patch,
   Post,
   Query,
@@ -16,6 +18,7 @@ import {
   CopyFileRequest,
   CreateFileRequest,
   CreateFolderRequest,
+  DownloadArchiveRequest,
   DownloadFileRequest,
   FileActionResponse,
   FileEntryResponse,
@@ -35,7 +38,7 @@ import {
 } from '@repo/shared/server';
 import { FilesService } from '@/services/files.service';
 import { User } from '@/decorators/user.decorator';
-import type { Response } from 'express';
+import type { Request, Response } from 'express';
 import { Auth, AuthType } from '@/decorators/auth.decorator';
 import { FilesUploadInterceptor } from '@/common/files-upload.interceptor';
 
@@ -91,6 +94,13 @@ export class FilesController {
   @Get('/info')
   findInfo(@Query() dto: FindFileRequest, @User() user: TokenPayload): Promise<FileInfoResponse> {
     return this.filesService.findInfo(dto, user);
+  }
+
+  @Post('/archive')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  archive(@Body() dto: DownloadArchiveRequest, @User() user: TokenPayload, @Req() request: Request) {
+    return this.filesService.archive(dto, user, request.signal);
   }
 
   @Get('/download')

@@ -1,3 +1,6 @@
+import { Platform } from 'react-native';
+import { useServerContext } from '@/providers/ServerProvider';
+import { archiveDownload, fileDownload, useDownload } from '../../hooks/useDownload';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -24,12 +27,33 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
   const { openModal } = useModal();
   const [infoOpen, setInfoOpen] = useState(false);
 
+  const { servers } = useServerContext();
+  const server = servers.find((item) => item.id === file.serverId);
+  const download = useDownload();
+  const { DownloadIcon } = download;
   const items = [
     {
       label: t('info'),
       icon: <Icon.Info size={18} />,
       onPress: () => setInfoOpen(true),
     },
+    ...(server && !Platform.isTV
+      ? [
+          {
+            label: file.isDirectory ? download.zipLabel : download.fileLabel,
+            icon: <DownloadIcon size={18} />,
+            onPress: () => {
+              if (download.isPending) return;
+              const { groupId, uri } = file;
+              download.mutate(
+                file.isDirectory
+                  ? archiveDownload(server.client, { groupId, source: 'files', items: [uri] }, file.name)
+                  : fileDownload(server.client, { groupId, fileUri: uri }, file)
+              );
+            },
+          },
+        ]
+      : []),
     ...(canEdit
       ? [
           {

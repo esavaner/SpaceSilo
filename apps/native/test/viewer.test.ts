@@ -7,9 +7,15 @@ import {
   getTvViewerAction,
   resolveSlideshowDurationSeconds,
 } from '../src/utils/viewer-slideshow';
-import { mediaViewerSourceNeedsServer } from '../src/components/media/MediaViewer.types';
+import { mediaViewerSourceKey, mediaViewerSourceNeedsServer } from '../src/components/media/MediaViewer.types';
 
 describe('media info', () => {
+  it('keeps main file and sidecar viewer state separate', () => {
+    const item = { kind: 'media', serverId: 'home', mediaId: 'photo' } as const;
+    const keys = [item, { ...item, fileId: 'xmp' }, { ...item, fileId: 'video' }].map(mediaViewerSourceKey);
+    expect(new Set(keys).size).toBe(3);
+  });
+
   it.each([null, undefined, NaN, Infinity])('omits a location with a missing or invalid coordinate (%s)', (value) => {
     expect(formatMediaLocation(value, 12)).toBeNull();
     expect(formatMediaLocation(12, value)).toBeNull();
@@ -100,6 +106,7 @@ describe('viewer MIME handling', () => {
       ['song.flac', 'audio/flac', 'audio'],
       ['manual.pdf', 'application/pdf', 'pdf'],
       ['README.md', 'text/markdown', 'markdown'],
+      ['photo.jpg.XMP', 'application/xml', 'text'],
       ['photo.heic', 'image/heic', 'fallback'],
       ['negative.dng', 'image/x-raw', 'fallback'],
       ['archive.zip', 'application/zip', 'fallback'],
