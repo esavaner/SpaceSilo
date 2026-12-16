@@ -1,4 +1,5 @@
 import React from 'react';
+import type { ViewInstance } from 'react-native';
 import styled from 'styled-components/native';
 import { useTranslation } from 'react-i18next';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
@@ -17,12 +18,14 @@ export type BreadcrumbItem = {
   key: string;
   label: string;
   onPress?: () => void;
+  ref?: React.Ref<ViewInstance>;
 };
 
 type PathBreadcrumbProps = {
   pathItems: string[];
   handlePathClick: (newPath: string) => void;
   homeDirName?: string;
+  segmentRef?: (path: string, view: ViewInstance | null) => void;
   items?: never;
 };
 
@@ -33,6 +36,7 @@ type Props =
       pathItems?: never;
       handlePathClick?: never;
       homeDirName?: never;
+      segmentRef?: never;
     };
 
 const ROOT_KEY = '__breadcrumb_root__';
@@ -42,17 +46,22 @@ const createPathBreadcrumbItems = ({
   pathItems,
   handlePathClick,
   homeDirName,
+  segmentRef,
 }: PathBreadcrumbProps): BreadcrumbItem[] => {
   const normalizedPathItems = ['', ...pathItems.filter(Boolean)];
 
-  return normalizedPathItems.map((item, index) => ({
-    key: index === 0 ? ROOT_KEY : `${normalizedPathItems.slice(0, index + 1).join('/')}:${index}`,
-    label: index === 0 ? homeDirName || item || HOME_LABEL : item,
-    onPress: () => handlePathClick(normalizedPathItems.slice(1, index + 1).join('/')),
-  }));
+  return normalizedPathItems.map((item, index) => {
+    const path = normalizedPathItems.slice(1, index + 1).join('/');
+    return {
+      key: index === 0 ? ROOT_KEY : `/${path}:${index}`,
+      label: index === 0 ? homeDirName || HOME_LABEL : item,
+      onPress: () => handlePathClick(path),
+      ref: segmentRef && ((view) => segmentRef(path, view)),
+    };
+  });
 };
 
-export const Breadcrumb = ({ pathItems, handlePathClick, homeDirName, items }: Props) => {
+export const Breadcrumb = ({ pathItems, handlePathClick, homeDirName, segmentRef, items }: Props) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const breadcrumbItems =
@@ -61,6 +70,7 @@ export const Breadcrumb = ({ pathItems, handlePathClick, homeDirName, items }: P
           pathItems,
           handlePathClick,
           homeDirName,
+          segmentRef,
         })
       : items;
 
@@ -73,7 +83,7 @@ export const Breadcrumb = ({ pathItems, handlePathClick, homeDirName, items }: P
     >
       {breadcrumbItems.map((item, index) => (
         <React.Fragment key={item.key}>
-          <Segment>
+          <Segment ref={item.ref} collapsable={!item.ref}>
             {index !== 0 && <Icon.ChevronRight color={colors.text.secondary} size={14} />}
             {item.onPress ? (
               <Button variant="tertiary" size="small" onPress={item.onPress}>

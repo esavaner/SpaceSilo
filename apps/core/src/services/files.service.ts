@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   CopyFileRequest,
-  CreateFileRequest,
+  CheckFileRequest,
   CreateFolderRequest,
   DownloadArchiveRequest,
   DownloadFileRequest,
@@ -185,7 +185,7 @@ export class FilesService {
     }
   }
 
-  async checkUpload(dto: CreateFileRequest, user: TokenPayload): Promise<FileUploadCheckResponse> {
+  async checkUpload(dto: CheckFileRequest, user: TokenPayload): Promise<FileUploadCheckResponse> {
     await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     this.assertValidName(dto.name);
     fileUri(dto.groupId, dto.newPath, dto.name);
@@ -194,9 +194,9 @@ export class FilesService {
       const parent = scope.directory(dto.groupId, dto.newPath);
       const stats = inspect(parent, dto.name);
       for (let index = 1; ; index++) {
-        const suggestedName = numberedFilename(dto.name, index);
+        const suggestedName = numberedFilename(dto.name, index, dto.isDirectory);
         if (!fs.lstatSync(childPath(parent.path, suggestedName), { throwIfNoEntry: false })) {
-          return { collision: true, suggestedName, canReplace: !stats.isDirectory() };
+          return { collision: true, suggestedName, canReplace: !dto.isDirectory && stats.isFile() };
         }
       }
     } catch (error) {
@@ -362,21 +362,40 @@ export class FilesService {
     const source = childPath(parent.path, base);
     const stats = inspect(parent, base);
     const target = scope.directory(groupId, destination, true);
+    const targetPath = childPath(target.path, name);
+    const existing = fs.lstatSync(targetPath, { throwIfNoEntry: false });
+    // Avoid staging an entire copy just to ask about a name. publish still
+    // checks atomically if another writer wins the name after this lookup.
+    if (existing && !dto.conflict) throw Err.Conflict('api.filesUploadCollision');
+    const replaced = existing && dto.conflict === 'replace' ? inspect(target, name) : undefined;
+    if (replaced) {
+      if (!stats.isFile() || !replaced.isFile()) throw Err.Conflict('api.filesUploadCannotReplaceFolder');
+      if (stats.dev === replaced.dev && stats.ino === replaced.ino) throw Err.BadRequest('api.filesInvalidPath');
+    }
+    const save = (from: string) => {
+      if (!replaced) return publish(from, target, name, stats.isDirectory(), dto.conflict === 'rename');
+      fs.renameSync(from, targetPath);
+      return name;
+    };
+    const delta = { count: 0, bytes: 0 };
     let savedName: string;
     if (copy) {
       const staging = fs.mkdtempSync(path.join(scope.uploads().path, 'copy-'));
       try {
         const staged = path.join(staging, 'item');
-        const copied = { count: 0, bytes: 0 };
-        copyItem(scope.child(parent, base), staged, copied);
-        savedName = publish(staged, target, name, stats.isDirectory());
-        this.usage.change(groupId, copied);
+        copyItem(scope.child(parent, base), staged, delta);
+        savedName = save(staged);
       } finally {
         fs.rmSync(staging, { recursive: true, force: true });
       }
     } else {
-      savedName = publish(source, target, name, stats.isDirectory());
+      savedName = save(source);
     }
+    if (replaced) {
+      delta.count--;
+      delta.bytes -= replaced.size;
+    }
+    if (copy || replaced) this.usage.change(groupId, delta);
     return {
       message: copy ? 'api.filesCopySuccess' : 'api.filesMoveSuccess',
       fileUri: uri,

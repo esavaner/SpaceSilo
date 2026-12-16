@@ -13,7 +13,7 @@ export function inspect(parent: FileEntry, name: string) {
 
 export function publish(source: string, parent: FileEntry, name: string, directory: boolean, rename = true) {
   for (let index = 0; ; index++) {
-    const candidate = directory && index ? name + ' (' + index + ')' : numberedFilename(name, index);
+    const candidate = numberedFilename(name, index, directory);
     if (moveExclusive(source, childPath(parent.path, candidate))) return candidate;
     if (!rename) throw Err.Conflict('api.filesUploadCollision');
   }

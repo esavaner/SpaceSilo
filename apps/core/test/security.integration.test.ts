@@ -2318,6 +2318,52 @@ describe('backend permissions', () => {
     expect(await copied.json()).toEqual([expect.objectContaining({ name: 'inside.txt' })]);
   });
 
+  it('requires a collision choice and only replaces distinct regular files', async () => {
+    const groupId = 'shared-group';
+    const root = join(tempDir, 'files', groupId, 'choices');
+    await mkdir(join(root, 'folder.ext'), { recursive: true });
+    await mkdir(join(root, 'folder.ext (1)'));
+    await writeFile(join(root, 'original.txt'), 'original');
+    await writeFile(join(root, 'incoming.txt'), 'incoming');
+    const dto = { groupId, fileUri: 'choices/incoming.txt', newPath: 'choices', name: 'original.txt' };
+    for (const [endpoint, method] of [
+      ['/files', 'PATCH'],
+      ['/files/copy', 'POST'],
+    ]) {
+      const conflict = await expectRequest(409, endpoint, editor, method, dto);
+      expect(await conflict.json()).toMatchObject({ message: 'api.filesUploadCollision' });
+      await expectRequest(400, endpoint, editor, method, { ...dto, conflict: 'unknown' });
+      const replace = { ...dto, conflict: 'replace' };
+      await expectRequest(403, endpoint, reader, method, replace);
+      await expectRequest(409, endpoint, editor, method, { ...replace, name: 'folder.ext' });
+      await expectRequest(409, endpoint, editor, method, { ...replace, fileUri: 'choices/folder.ext' });
+      await expectRequest(400, endpoint, editor, method, { ...replace, name: 'incoming.txt' });
+    }
+    expect(await readFile(join(root, 'original.txt'), 'utf8')).toBe('original');
+    expect(await readFile(join(root, 'incoming.txt'), 'utf8')).toBe('incoming');
+    expect(await readdir(root)).toHaveLength(4);
+    const check = await expectRequest(201, '/files/upload-check', editor, 'POST', {
+      groupId,
+      newPath: 'choices',
+      name: 'folder.ext',
+      isDirectory: true,
+    });
+    expect(await check.json()).toMatchObject({ collision: true, suggestedName: 'folder.ext (2)', canReplace: false });
+    const kept = await expectRequest(201, '/files/copy', editor, 'POST', {
+      ...dto,
+      fileUri: 'choices/folder.ext',
+      name: 'folder.ext',
+      conflict: 'rename',
+    });
+    expect(await kept.json()).toMatchObject({ filePath: 'choices/folder.ext (2)' });
+    await expectRequest(201, '/files/copy', editor, 'POST', { ...dto, conflict: 'replace' });
+    expect(await readFile(join(root, 'original.txt'), 'utf8')).toBe('incoming');
+    await writeFile(join(root, 'incoming.txt'), 'moved');
+    await expectRequest(200, '/files', editor, 'PATCH', { ...dto, conflict: 'replace' });
+    expect(await readFile(join(root, 'original.txt'), 'utf8')).toBe('moved');
+    await expect(lstat(join(root, 'incoming.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
   it('returns actual paths for competing copies and moves alongside a failed item', async () => {
     const groupId = 'shared-group';
     const root = join(tempDir, 'files', groupId, 'bulk');
@@ -2329,6 +2375,7 @@ describe('backend permissions', () => {
         fileUri: 'bulk/' + source,
         newPath: 'bulk',
         name: 'report.txt',
+        conflict: 'rename',
       });
     const [copy, move] = await Promise.all([
       transfer('a', 'POST', 201),
@@ -2405,6 +2452,7 @@ describe('backend permissions', () => {
       fileUri: 'copy-source',
       newPath: '',
       name: 'collision',
+      conflict: 'rename',
     });
     expect(await readFile(join(groupRoot, 'collision (2)', 'nested', 'file.txt'), 'utf8')).toBe('group data');
     expect(await readFile(join(outside, 'file.txt'), 'utf8')).toBe('outside data');

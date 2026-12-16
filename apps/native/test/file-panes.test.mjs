@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, createContext, createElement, useContext, useEffect, useState } from 'react';
+import { act, createContext, createElement, useContext, useEffect, useImperativeHandle, useState } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import { getFileKey } from '../src/utils/file-pages';
@@ -16,6 +16,14 @@ async function setup(os = 'android') {
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   vi.stubGlobal('window', Object.assign(new EventTarget(), window));
   vi.stubGlobal('document', new EventTarget());
+  vi.stubGlobal(
+    'HTMLElement',
+    class extends EventTarget {
+      getBoundingClientRect() {
+        return { top: 0, bottom: 0, left: 0, right: 0 };
+      }
+    }
+  );
   const groups = [
     { id: 'one', name: 'One' },
     { id: 'two', name: 'Two' },
@@ -53,8 +61,9 @@ async function setup(os = 'android') {
   const empty = () => null;
   const screen = { width: 1200 };
   let back, modal;
-  function Panel({ children, onTouchStart }) {
-    const [pane] = useState({});
+  function Panel({ children, onTouchStart, ref }) {
+    const [pane] = useState(() => ({ element: new HTMLElement() }));
+    useImperativeHandle(ref, () => pane.element, [pane]);
     pane.activate = onTouchStart;
     useEffect(() => {
       panes.add(pane);
@@ -88,10 +97,22 @@ async function setup(os = 'android') {
     },
   }));
   vi.doMock('react-native-gesture-handler', () => ({
+    PointerType: { MOUSE: 2 },
     Gesture: {
+      Race: (hold, mouse) => Object.assign(hold, { mouse }),
       Pan() {
         const pan = {};
-        for (const name of ['runOnJS', 'maxPointers', 'activateAfterLongPress', 'onStart', 'onUpdate', 'onFinalize']) {
+        for (const name of [
+          'runOnJS',
+          'maxPointers',
+          'activateAfterLongPress',
+          'onBegin',
+          'onStart',
+          'onUpdate',
+          'onFinalize',
+          'manualActivation',
+          'onTouchesMove',
+        ]) {
           pan[name] = (value) => {
             pan[name] = value;
             return pan;
@@ -104,7 +125,14 @@ async function setup(os = 'android') {
   vi.doMock('expo-router', () => ({ useIsFocused: () => true }));
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
   vi.doMock('@repo/shared/native', () => ({
-    theme: { breakpointNumbers: { sm: 768 }, spacing: {}, colors: { surface: {}, text: {}, neutral: {} } },
+    theme: {
+      breakpointNumbers: { sm: 768 },
+      spacing: {},
+      borderWeight: {},
+      radius: {},
+      zIndex: {},
+      colors: { primary: {}, surface: {}, text: {}, neutral: {} },
+    },
     useThemeColors: () => ({ primary: {} }),
     useModal: () => ({
       openModal: (element) => {
@@ -131,12 +159,18 @@ async function setup(os = 'android') {
     BaseLayoutHeaderActions: Container,
   }));
   vi.doMock('@/components/layout', () => ({ TitleDetails: Container }));
-  const { useFileSelection } = await import('../src/hooks/useFileSelection');
+  const overlay = { show: vi.fn(), drop: vi.fn(), reject: vi.fn() };
+  vi.doMock('@/components/FileDragOverlay', () => ({
+    FileDragOverlay: ({ drag }) => {
+      drag.overlay.current = overlay;
+      return null;
+    },
+  }));
   vi.doMock('@/components/FileList', () => ({
-    FileList: ({ list }) => {
+    FileList: ({ list, selection }) => {
       const pane = useContext(context);
       pane.list = list;
-      pane.selection = useFileSelection(list);
+      pane.selection = selection;
       return null;
     },
   }));
@@ -146,10 +180,17 @@ async function setup(os = 'android') {
   vi.doMock('@/components/dropdowns/FileAdd.dropdown', () => ({ FileAddDropdown: empty }));
   vi.doMock('@/components/dropdowns/PageOptions.dropdown', () => ({ PageOptionsDropdown: empty }));
   vi.doMock('@/components/modals/FileRemove.modal', () => ({ FileRemoveModal: empty }));
+  vi.doMock('../src/components/modals/UploadPicker.modal', () => ({ UploadPickerModal: empty }));
+  const startUploads = vi.fn();
+  vi.doMock('@/providers/FileUploadProvider', () => ({ useFileUpload: () => ({ startUploads }) }));
+  vi.doMock('@repo/shared/native/toast', () => ({ toast: { error: vi.fn() } }));
   vi.doMock('@/components/modals/FileMoveCopy.modal', () => ({ FileMoveCopyModal: empty }));
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
   for (const name of [
+    'components/FilePaneUpload',
     'hooks/useFileList',
+    'hooks/useFileSelection',
+    'hooks/file-drag',
     'hooks/useGroupList',
     'hooks/useFileSearch',
     'utils/file-pages',
@@ -169,6 +210,8 @@ async function setup(os = 'android') {
   await render();
   return {
     screen,
+    startUploads,
+    overlay,
     panes,
     render,
     change,
@@ -184,12 +227,13 @@ async function setup(os = 'android') {
   };
 }
 
-function mountRows(pane, first = 0) {
+function mountRows(pane, first = 0, left = 0) {
   const { selection } = pane;
+  pane.element.getBoundingClientRect = () => ({ left, right: left + 300, top: 0, bottom: 300 });
   const viewport = {
     scrollTop: 0,
     scrollHeight: 300,
-    getBoundingClientRect: () => ({ top: 100, bottom: 300, height: 200 }),
+    getBoundingClientRect: () => ({ left, right: left + 300, top: 100, bottom: 300, height: 200 }),
     setPointerCapture: vi.fn(),
     hasPointerCapture: () => false,
   };
@@ -204,7 +248,7 @@ function mountRows(pane, first = 0) {
     selection.register(index, key, {
       getBoundingClientRect() {
         const top = 100 + (index - first) * 50 - viewport.scrollTop;
-        return { top, bottom: top + 45, height: 45 };
+        return { left, right: left + 300, top, bottom: top + 45, height: 45 };
       },
     });
   };
@@ -299,6 +343,7 @@ it('never arms a long press during repeated Ctrl or Cmd clicks', async () => {
   for (const index of [0, 1, 2]) {
     const event = { ...pointer(125 + 50 * index), ctrlKey: index !== 1, metaKey: index === 1 };
     target(index).onPointerDown({ nativeEvent: event });
+    expect(document.dispatchEvent(new Event('dragstart', { cancelable: true }))).toBe(false);
     await wait(350);
     await change(() => {
       dispatch('pointerup', event.clientY);
@@ -314,7 +359,7 @@ it('abandons a quick swipe and stops dragging on cancellation or window blur', a
   const { panes, change } = await setup('web');
   const [pane] = panes;
   const { target, viewport } = mountRows(pane);
-  target(0).onPointerDown({ nativeEvent: pointer(125) });
+  target(0).onPointerDown({ nativeEvent: { ...pointer(125), pointerType: 'touch' } });
   dispatch('pointermove', 250);
   await wait(400);
   expect(pane.list.selectedItems).toEqual([]);
@@ -387,7 +432,7 @@ it('continues a native hold across a page boundary after the original row unmoun
   const offset = viewport.scrollTop;
   await wait(32);
   expect(viewport.scrollTop).toBeLessThan(offset);
-  pan.onFinalize();
+  pan.onFinalize({}, false);
   const stopped = viewport.scrollTop;
   await wait(100);
   expect(viewport.scrollTop).toBe(stopped);
@@ -408,6 +453,241 @@ it('chooses the web split direction when opening and keeps it until closed', asy
   const [remaining] = panes;
   await change(remaining['files.splitPane']);
   expect(screen.direction).toBe('row');
+});
+
+it('blocks browser drags even before the movement threshold and releases the guard with the pointer', async () => {
+  const { panes } = await setup('web');
+  const [pane] = panes;
+  const { target } = mountRows(pane);
+  const browserEvent = (type) => document.dispatchEvent(new Event(type, { cancelable: true }));
+  for (const end of ['pointerup', 'pointercancel', 'blur']) {
+    target(0).onPointerDown({ nativeEvent: pointer(125) });
+    expect(browserEvent('dragstart')).toBe(false);
+    expect(browserEvent('selectstart')).toBe(false);
+    dispatch(end, 125);
+    expect(browserEvent('dragstart')).toBe(true);
+    expect(browserEvent('selectstart')).toBe(true);
+  }
+});
+
+it('routes external files to the receiving pane and asks for a destination at merged Home', async () => {
+  const page = await setup('web');
+  const { panes, change, startUploads } = page;
+  const [left] = panes;
+  await change(left['files.splitPane']);
+  const [, right] = panes;
+  await change(() => right.list.openFolder({ serverId: 'b', groupId: 'two', uri: 'work' }));
+  const files = [new File(['a'], 'first.txt'), new File(['b'], 'second.txt')];
+  const send = (pane, type, types = ['Files']) => {
+    const dataTransfer = { types, files, items: [] };
+    const event = Object.assign(new Event(type, { cancelable: true }), { dataTransfer });
+    pane.element.dispatchEvent(event);
+    return event;
+  };
+  await change(() => {
+    expect(send(right, 'dragover', ['text/plain']).defaultPrevented).toBe(false);
+    expect(send(right, 'drop', ['text/plain']).defaultPrevented).toBe(false);
+    expect(send(right, 'dragover').dataTransfer.dropEffect).toBe('copy');
+    expect(send(right, 'drop').defaultPrevented).toBe(true);
+  });
+  expect(startUploads).toHaveBeenCalledExactlyOnceWith(files, {
+    kind: 'file',
+    serverId: 'b',
+    groupId: 'two',
+    path: 'work',
+  });
+  expect(page.modal).toBeUndefined();
+  await change(() => send(left, 'drop'));
+  expect(page.modal.props).toMatchObject({ kind: 'file', initialFiles: files });
+  expect(startUploads).toHaveBeenCalledTimes(1);
+  await change(() => {
+    for (const group of left.list.groups) {
+      if (group.serverId !== 'a' || group.id !== 'two') left.list.handleToggleIncludedGroup(group);
+    }
+  });
+  await change(() => send(left, 'drop'));
+  expect(startUploads).toHaveBeenLastCalledWith(files, { kind: 'file', serverId: 'a', groupId: 'two', path: '' });
+  await change(() => right.list.openFolder({ serverId: 'b', groupId: 'missing', uri: 'unavailable' }));
+  await change(() => {
+    expect(send(right, 'dragover').dataTransfer.dropEffect).toBe('none');
+    expect(send(right, 'drop').defaultPrevented).toBe(true);
+  });
+  expect(startUploads).toHaveBeenCalledTimes(2);
+});
+
+it('drags a single unselected row or the full mouse selection and resolves the exact folder on release', async () => {
+  const { panes, servers, client, change, overlay } = await setup('web');
+  const [pane] = panes;
+  servers[0].client.files.findAll.mockResolvedValue([
+    { groupId: 'one', name: 'same', uri: 'same', isDirectory: true },
+    { groupId: 'one', name: 'a', uri: 'a' },
+    { groupId: 'one', name: 'b', uri: 'b' },
+  ]);
+  servers[1].client.files.findAll.mockResolvedValue([{ groupId: 'one', name: 'same', uri: 'same', isDirectory: true }]);
+  await change(() => client.invalidateQueries({ queryKey: ['files'] }));
+  const { target } = mountRows(pane);
+  const first = pane.list.items.findIndex((item) => item.serverId === 'a' && item.isDirectory);
+  const other = 1 - first;
+  const drag = (from, to) =>
+    change(() => {
+      target(from).onPointerDown({ nativeEvent: pointer(125 + from * 50) });
+      dispatch('pointermove', 200, 80);
+      dispatch('pointerup', 125 + to * 50);
+      target(from).onPress({ nativeEvent: { detail: 1 } });
+    });
+  await change(() => pane.list.handleSelectItem(pane.list.items[2]));
+  await drag(3, other);
+  expect(overlay.reject).toHaveBeenCalledWith('files.crossServer');
+  expect(overlay.drop).not.toHaveBeenCalled();
+  await drag(3, first);
+  expect(overlay.drop).toHaveBeenCalledWith({
+    items: [pane.list.items[3]],
+    targets: [expect.objectContaining({ serverId: 'a', groupId: 'one', path: 'same' })],
+    onSuccess: undefined,
+  });
+  expect(pane.list.selectedItems).toEqual([pane.list.items[2]]);
+  await change(() => pane.list.handleSelectItem(pane.list.items[3]));
+  await drag(2, first);
+  expect(overlay.drop.mock.lastCall[0].items).toEqual(pane.list.items.slice(2));
+  await change(overlay.drop.mock.lastCall[0].onSuccess);
+  expect(pane.list.selectedItems).toEqual([]);
+});
+
+it('moves a new native hold across the divider and scrolls only the list under the pointer', async () => {
+  const { panes, change, overlay } = await setup();
+  const [left] = panes;
+  await change(() => left.list.openFolder({ serverId: 'a', groupId: 'one', uri: 'start' }));
+  await change(left['files.splitPane']);
+  const [, right] = panes;
+  await change(() => right.list.handlePathClick('dest'));
+  const { target, viewport } = mountRows(left);
+  const destination = mountRows(right, 0, 320);
+  const pan = left.selection.gesture;
+  const start = { absoluteX: 20, absoluteY: 125 };
+  const end = { absoluteX: 420, absoluteY: 295 };
+  target(0).onTouchStart();
+  await change(() => {
+    pan.onStart(start);
+    pan.onUpdate(end);
+    pan.onFinalize(end, true);
+  });
+  expect(overlay.drop).not.toHaveBeenCalled();
+  expect(left.list.selectedItems).toHaveLength(1);
+  target(0).onTouchStart();
+  await change(() => pan.onStart(start));
+  left.selection.register(0, '', null);
+  pan.onUpdate({ absoluteX: 310, absoluteY: 295 });
+  await wait(50);
+  expect(viewport.scrollTop).toBe(0);
+  pan.onUpdate(end);
+  await wait(100);
+  expect(destination.viewport.scrollTop).toBeGreaterThan(0);
+  expect(overlay.show.mock.lastCall[0]).toMatchObject({ count: 1, bounds: { left: 320 } });
+  await change(() => pan.onFinalize(end, true));
+  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', groupId: 'one', path: 'dest' }]);
+  expect(right.list.selectedItems).toEqual([]);
+  expect(overlay.show.mock.lastCall[0]).toBeUndefined();
+});
+
+it('drops over files into the other pane and gives folders priority over the pane', async () => {
+  const { panes, servers, change, overlay } = await setup('web');
+  const [left] = panes;
+  await change(() => left.list.openFolder({ serverId: 'a', groupId: 'one', uri: 'start' }));
+  await change(left['files.splitPane']);
+  const [, right] = panes;
+  servers[0].client.files.findAll.mockResolvedValue([
+    { groupId: 'one', name: 'child', uri: 'dest/child', isDirectory: true },
+    { groupId: 'one', name: 'file', uri: 'dest/file', isDirectory: false },
+  ]);
+  await change(() => right.list.handlePathClick('dest'));
+  const { target } = mountRows(left);
+  mountRows(right, 0, 320);
+  for (const [y, path, top] of [
+    [175, 'dest', 0],
+    [125, 'dest/child', 100],
+  ]) {
+    target(0).onPointerDown({ nativeEvent: pointer(125) });
+    await change(() => dispatch('pointermove', y, 400));
+    expect(overlay.show.mock.lastCall[0].bounds.top).toBe(top);
+    await change(() => dispatch('pointerup', y, 400));
+    expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', groupId: 'one', path }]);
+  }
+});
+
+it('uses a scoped ancestor and asks for a destination at merged Home until the filters leave one choice', async () => {
+  const { panes, change, overlay } = await setup('web');
+  const [left] = panes;
+  await change(left['files.splitPane']);
+  const [, right] = panes;
+  await change(() => left.list.openFolder({ serverId: 'a', groupId: 'one', uri: 'work/nested' }));
+  const { target } = mountRows(left);
+  const rect = (x) => ({ getBoundingClientRect: () => ({ top: 20, bottom: 60, left: x, right: x + 120 }) });
+  left.selection.pane.trail.current = rect(0);
+  left.selection.pane.crumbs.set('work', rect(0));
+  right.selection.pane.container.current = rect(400);
+  const drop = (x) =>
+    change(() => {
+      target(0).onPointerDown({ nativeEvent: pointer(125) });
+      dispatch('pointermove', 40, x);
+      dispatch('pointerup', 40, x);
+    });
+  await drop(20);
+  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', groupId: 'one', path: 'work' }]);
+  await drop(450);
+  expect(overlay.drop.mock.lastCall[0].targets).toHaveLength(4);
+  await change(() => {
+    for (const group of right.list.groups) {
+      if (group.serverId !== 'a' || group.id !== 'one') right.list.handleToggleIncludedGroup(group);
+    }
+  });
+  await drop(450);
+  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', groupId: 'one', path: '' }]);
+});
+
+it('never commits a canceled, out-of-bounds or mixed drag', async () => {
+  const { panes, change, overlay } = await setup('web');
+  const [pane] = panes;
+  const { target } = mountRows(pane);
+  await change(pane.list.handleSelectAll);
+  for (const end of ['pointercancel', 'blur', 'outside', 'mixed']) {
+    await change(() => {
+      target(0).onPointerDown({ nativeEvent: pointer(125) });
+      dispatch('pointermove', 175);
+      if (end === 'pointercancel' || end === 'blur') dispatch(end, 175);
+      dispatch('pointerup', 175, end === 'outside' ? 510 : 20);
+    });
+  }
+  expect(overlay.reject).toHaveBeenCalledExactlyOnceWith('files.oneServer');
+  expect(overlay.drop).not.toHaveBeenCalled();
+});
+
+it('keeps the native mouse drag alive when the long press fails and stops on cancellation', async () => {
+  const { panes, change, overlay } = await setup();
+  const [pane] = panes;
+  const { target } = mountRows(pane);
+  const hold = pane.selection.gesture;
+  const mouse = hold.mouse;
+  const manager = { fail: vi.fn(), activate: vi.fn() };
+  const start = { absoluteX: 20, absoluteY: 125 };
+  const otherGroup = pane.list.items.findIndex(
+    (item) => item.serverId === pane.list.items[0].serverId && item.groupId !== pane.list.items[0].groupId
+  );
+  const dest = { absoluteX: 20, absoluteY: 125 + 50 * otherGroup };
+  await change(() => {
+    target(0).onTouchStart();
+    hold.onBegin({ ...start, handlerTag: 1 });
+    mouse.onBegin({ ...start, handlerTag: 2 });
+    hold.onFinalize({ handlerTag: 1 }, false);
+    mouse.onTouchesMove({ pointerType: 2, changedTouches: [dest] }, manager);
+    expect(manager.activate).toHaveBeenCalledOnce();
+    mouse.onStart(dest);
+  });
+  expect(overlay.show.mock.lastCall[0]).toMatchObject({ count: 1, problem: 'files.crossGroup' });
+  await change(() => mouse.onFinalize({ ...dest, handlerTag: 2 }, false));
+  expect(pane.list.selectedItems).toEqual([]);
+  expect(overlay.show.mock.lastCall[0]).toBeUndefined();
+  expect(overlay.drop).not.toHaveBeenCalled();
+  expect(overlay.reject).not.toHaveBeenCalled();
 });
 
 it('keeps keyed panes independent through search, selection, Back, loss of access and closing either side', async () => {

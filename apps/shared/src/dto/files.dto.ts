@@ -54,9 +54,18 @@ export class UploadFileRequest extends CreateFileRequest {
 
 export class CreateFolderRequest extends CreateFileRequest {}
 
+export class CheckFileRequest extends CreateFileRequest {
+  @OptionalBoolean()
+  isDirectory?: boolean;
+}
+
 export class MoveFileRequest extends CreateFileRequest {
   @NonEmptyString()
   fileUri!: string;
+
+  @IsOptional()
+  @IsIn(['rename', 'replace'])
+  conflict?: 'rename' | 'replace';
 }
 
 export class CopyFileRequest extends MoveFileRequest {}

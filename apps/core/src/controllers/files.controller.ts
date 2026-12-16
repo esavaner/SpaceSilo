@@ -16,7 +16,7 @@ import {
 } from '@nestjs/common';
 import {
   CopyFileRequest,
-  CreateFileRequest,
+  CheckFileRequest,
   CreateFolderRequest,
   DownloadArchiveRequest,
   DownloadFileRequest,
@@ -58,7 +58,7 @@ export class FilesController {
   }
 
   @Post('/upload-check')
-  checkUpload(@Body() dto: CreateFileRequest, @User() user: TokenPayload): Promise<FileUploadCheckResponse> {
+  checkUpload(@Body() dto: CheckFileRequest, @User() user: TokenPayload): Promise<FileUploadCheckResponse> {
     return this.filesService.checkUpload(dto, user);
   }
 

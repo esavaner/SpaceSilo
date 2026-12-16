@@ -10,8 +10,6 @@ import {
   type MoveFileRequest,
   type RemoveFileRequest,
 } from '@repo/shared/common';
-import { transferItems } from '@/utils/file-transfers';
-import type { FileListItem } from './useFileList';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 
 type RequestWithServerId<T> = T & {
@@ -37,27 +35,6 @@ export const useFileActions = (clearSelection?: () => void) => {
   const onError = (key: string) => (error: Error) => {
     toast.error(tApiErr(t, error, key));
   };
-
-  const transfer = useMutation({
-    mutationKey: ['transferFiles'],
-    mutationFn: ({
-      action,
-      serverId,
-      items,
-      path,
-    }: {
-      action: 'move' | 'copy';
-      serverId: string;
-      items: FileListItem[];
-      path: string;
-    }) => transferItems(items, path, (dto) => getServerClient(serverId).files[action](dto)),
-    onSuccess: ({ succeeded }, { serverId }) => {
-      if (!succeeded) return;
-      clearSelection?.();
-      for (const resource of ['files', 'file-search', 'server-file-storage'])
-        void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
-    },
-  });
 
   const { mutate: create, isPending: isCreatePending } = useMutation({
     mutationKey: ['createFolder'],
@@ -113,10 +90,9 @@ export const useFileActions = (clearSelection?: () => void) => {
   });
 
   return {
-    transfer,
     create,
     remove,
     rename,
-    isPending: transfer.isPending || isCreatePending || isRemovePending || isRenamePending,
+    isPending: isCreatePending || isRemovePending || isRenamePending,
   };
 };

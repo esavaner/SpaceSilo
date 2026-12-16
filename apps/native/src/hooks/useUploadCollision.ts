@@ -6,9 +6,11 @@ type Action = UploadConflict | 'cancel';
 export const useUploadCollision = <T extends { id: string }>() => {
   const [collision, setCollision] = useState<T | null>(null);
   const pending = useRef(new Map<string, (action: Action) => void>());
+  const mounted = useRef(true);
 
   const requestCollision = (next: T) =>
     new Promise<Action>((resolve) => {
+      if (!mounted.current) return resolve('cancel');
       pending.current.set(next.id, resolve);
       setCollision(next);
     });
@@ -21,7 +23,14 @@ export const useUploadCollision = <T extends { id: string }>() => {
     resolve(action);
   };
 
-  useEffect(() => () => pending.current.forEach((resolve) => resolve('cancel')), []);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      pending.current.forEach((resolve) => resolve('cancel'));
+      pending.current.clear();
+    };
+  }, []);
 
   return { collision, requestCollision, resolveCollision };
 };

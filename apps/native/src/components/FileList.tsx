@@ -18,7 +18,7 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { getFileKey, type FileListItem, type useFileList } from '@/hooks/useFileList';
-import { useFileSelection } from '@/hooks/useFileSelection';
+import type { useFileSelection } from '@/hooks/useFileSelection';
 import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
 import { memo, useState } from 'react';
@@ -53,9 +53,11 @@ const FileEntry = styled.View<{ $selected: boolean; $menuOpen: boolean }>`
 `;
 
 const FileTarget = styled.Pressable`
-  flex: 1;
-  flex-direction: row;
-  align-items: center;
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   border-radius: ${theme.radius[150]};
   cursor: pointer;
   &:active {
@@ -133,9 +135,13 @@ const FileRow = memo(function FileRow({
 
   return (
     <FileEntry ref={(view) => selection.register(index, key, view)} $selected={selected} $menuOpen={menuOpen}>
-      <SelectionSlot $visible={selecting}>
+      <FileTarget
+        accessibilityLabel={item.name}
+        {...selection.target({ index, key, selected }, (toggleOnly) => onClick(item, toggleOnly))}
+      />
+      <SelectionSlot $visible={selecting} pointerEvents="box-none">
         {selecting && (
-          <SelectionPadding>
+          <SelectionPadding pointerEvents="box-none">
             <Checkbox
               hitSlop={10}
               label={t('files.select', { name: item.name })}
@@ -146,28 +152,23 @@ const FileRow = memo(function FileRow({
           </SelectionPadding>
         )}
       </SelectionSlot>
-      <FileTarget {...selection.target({ index, key, selected }, (toggleOnly) => onClick(item, toggleOnly))}>
-        <FileIcon>
-          <FileTypeIcon
-            size={item.isDirectory ? 28 : 18}
-            color={item.isDirectory ? colors.primary.default : undefined}
-          />
-        </FileIcon>
-        <FileDetails>
-          <Text.L>{item.name}</Text.L>
-          <Metadata>
-            {!item.isDirectory && <Text.S color={theme.colors.text.assistive}>{fileSize(item.size)},</Text.S>}
-            <Text.S color={theme.colors.text.assistive}>
-              {formatInTimeZone(new Date(item.modificationTime), timeZone, 'd MMM yyyy')}
-            </Text.S>
-          </Metadata>
-          {source && (
-            <Text.S numberOfLines={1} color={theme.colors.text.secondary}>
-              {source}
-            </Text.S>
-          )}
-        </FileDetails>
-      </FileTarget>
+      <FileIcon pointerEvents="none">
+        <FileTypeIcon size={item.isDirectory ? 28 : 18} color={item.isDirectory ? colors.primary.default : undefined} />
+      </FileIcon>
+      <FileDetails pointerEvents="none">
+        <Text.L>{item.name}</Text.L>
+        <Metadata>
+          {!item.isDirectory && <Text.S color={theme.colors.text.assistive}>{fileSize(item.size)},</Text.S>}
+          <Text.S color={theme.colors.text.assistive}>
+            {formatInTimeZone(new Date(item.modificationTime), timeZone, 'd MMM yyyy')}
+          </Text.S>
+        </Metadata>
+        {source && (
+          <Text.S numberOfLines={1} color={theme.colors.text.secondary}>
+            {source}
+          </Text.S>
+        )}
+      </FileDetails>
       {!selecting && (
         <FileOptionsDropdown
           file={item}
@@ -183,15 +184,15 @@ const FileRow = memo(function FileRow({
 
 type FileListProps = Pick<ScrollViewProps, 'refreshControl'> & {
   list: ReturnType<typeof useFileList>;
+  selection: ReturnType<typeof useFileSelection>;
   onHome: () => void;
 };
 
-export const FileList = ({ list, onHome, refreshControl }: FileListProps) => {
+export const FileList = ({ list, selection, onHome, refreshControl }: FileListProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { openModal } = useModal();
   const timeZone = getCalendars()[0].timeZone || 'UTC';
-  const selection = useFileSelection(list);
   const {
     canAdd,
     folder,

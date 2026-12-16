@@ -1,34 +1,37 @@
 import { useIsFocused } from 'expo-router';
-import { createRef, useLayoutEffect, useMemo } from 'react';
+import { useLayoutEffect, useMemo } from 'react';
 import {
   AppState,
   Platform,
-  type FlatList,
   type GestureResponderEvent,
   type PointerEvent as RowPointerEvent,
   type ViewInstance,
 } from 'react-native';
-import { Gesture } from 'react-native-gesture-handler';
-import type { FileListItem, useFileList } from './useFileList';
+import { Gesture, PointerType } from 'react-native-gesture-handler';
+import type { useFileList } from './useFileList';
+import { createEdgeScroll, startFileMove, type FileDrag, type PaneTargets } from './file-drag';
 
 const HOLD_MS = 320;
+const DRAG_DISTANCE = 10;
 const web = Platform.OS === 'web';
 type Origin = { index: number; key: string; selected: boolean };
 
 // Keep the recognizer and scroll loop on the pane. FlatList can recycle the
 // pressed row long before the pointer is released.
-function createSelection(add: (keys: string[]) => void) {
-  const listRef = createRef<FlatList<FileListItem>>();
-  const rows = new Map<number, { key: string; view: ViewInstance }>();
+function createSelection(add: (keys: string[]) => void, drag: FileDrag, pane: PaneTargets) {
+  const { listRef, rows } = pane;
+  let moving: ReturnType<typeof startFileMove>;
   let origin: Origin | undefined;
   let suppressPress = false;
   let stopPointer: (() => void) | undefined;
   let frame: number | undefined;
-  let pointerY = 0;
+  let point = { x: 0, y: 0 };
   let moved = false;
   let index = 0;
 
   function stop() {
+    moving?.stop();
+    moving = undefined;
     stopPointer?.();
     stopPointer = undefined;
     origin = undefined;
@@ -58,65 +61,75 @@ function createSelection(add: (keys: string[]) => void) {
     if (keys.length) add(keys);
   }
 
-  function move(y: number) {
-    if (frame === undefined || pointerY === y) return;
+  function move(x: number, y: number) {
+    if (frame === undefined || (point.y === y && point.x === x)) return;
+    point = { x, y };
     moved = true;
-    pointerY = y;
+    if (moving) return;
     const bounds = listRef.current?.getNativeScrollRef()?.getBoundingClientRect();
     if (bounds) sweep(Math.max(bounds.top, Math.min(bounds.bottom, y)));
   }
 
-  function activate(y: number) {
+  function release(x: number, y: number) {
+    move(x, y);
+    if (moved) moving?.drop(point);
+    stop();
+  }
+
+  function activate(x: number, y: number, direct = false) {
     const viewport = listRef.current?.getNativeScrollRef();
     if (!origin || !viewport || rows.get(origin.index)?.key !== origin.key) return cancel();
     suppressPress = true;
-    // A hold that began on a selected item is reserved for moving.
-    if (origin.selected) return;
-    index = origin.index;
-    pointerY = y;
-    moved = false;
-    add([origin.key]);
-    let offset = viewport.scrollTop;
+    point = { x, y };
+    moved = direct;
+    if (direct || origin.selected) {
+      moving = startFileMove(drag, pane, origin);
+      if (!moving) return cancel();
+    } else {
+      index = origin.index;
+      add([origin.key]);
+    }
+    const scroll = createEdgeScroll();
     let previous = performance.now();
     const tick = (now: number) => {
-      const { top, bottom, height } = viewport.getBoundingClientRect();
-      if (!height) return stop();
       const elapsed = Math.max(0, Math.min(32, now - previous));
       previous = now;
-      const edge = Math.min(72, height / 3);
-      const y = Math.max(top, Math.min(bottom, pointerY));
-      // Showing the selection controls can shift rows under a still finger.
-      if (moved) sweep(y);
-      const speed = Math.max(0, 1 - (bottom - y) / edge) - Math.max(0, 1 - (y - top) / edge);
-      const next = Math.max(0, Math.min(viewport.scrollHeight - height, offset + (speed * 720 * elapsed) / 1000));
-      if (next !== offset) {
-        moved = true;
-        offset = next;
-        listRef.current?.scrollToOffset({ animated: false, offset });
+      if (moving) {
+        moving.update(point, moved ? elapsed : 0);
+      } else {
+        const { top, bottom, height } = viewport.getBoundingClientRect();
+        if (!height) return stop();
+        // Showing the selection controls can shift rows under a still finger.
+        if (moved) sweep(Math.max(top, Math.min(bottom, point.y)));
+        if (scroll(listRef.current, point.y, elapsed)) moved = true;
       }
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
   }
 
-  function begin(row?: Origin) {
+  function begin(row: Origin) {
     stop();
     suppressPress = false;
     origin = row;
   }
 
   function pointerDown(row: Origin, { nativeEvent }: RowPointerEvent) {
-    const { button, isPrimary, pointerId, clientX, clientY, ctrlKey, metaKey } = nativeEvent;
+    const { button, isPrimary, pointerId, pointerType, clientX, clientY, ctrlKey, metaKey } = nativeEvent;
     if (button !== 0 || !isPrimary) return;
-    begin(ctrlKey || metaKey ? undefined : row);
-    if (!origin) return;
+    begin(row);
     const controller = new AbortController();
     const options = { capture: true, signal: controller.signal };
     const viewport = listRef.current?.getNativeScrollRef();
-    const timer = setTimeout(() => {
-      viewport?.setPointerCapture(pointerId);
-      activate(clientY);
-    }, HOLD_MS);
+    // Modifier clicks toggle selection without arming a hold. A mouse drag
+    // still belongs to the row if the modifier is held after selecting it.
+    const timer =
+      ctrlKey || metaKey
+        ? undefined
+        : setTimeout(() => {
+            viewport?.setPointerCapture(pointerId);
+            activate(clientX, clientY);
+          }, HOLD_MS);
     stopPointer = () => {
       clearTimeout(timer);
       controller.abort();
@@ -127,10 +140,13 @@ function createSelection(add: (keys: string[]) => void) {
       (event) => {
         if (event.pointerId !== pointerId) return;
         if (!(event.buttons & 1)) return cancel();
-        if (!suppressPress && Math.hypot(event.clientX - clientX, event.clientY - clientY) > 10) {
-          cancel();
+        if (!suppressPress && Math.hypot(event.clientX - clientX, event.clientY - clientY) > DRAG_DISTANCE) {
+          if (pointerType !== 'mouse') return cancel();
+          clearTimeout(timer);
+          viewport?.setPointerCapture(pointerId);
+          activate(event.clientX, event.clientY, true);
         } else {
-          move(event.clientY);
+          move(event.clientX, event.clientY);
         }
       },
       options
@@ -139,8 +155,7 @@ function createSelection(add: (keys: string[]) => void) {
       'pointerup',
       (event) => {
         if (event.pointerId !== pointerId) return;
-        move(event.clientY);
-        stop();
+        release(event.clientX, event.clientY);
       },
       options
     );
@@ -160,7 +175,18 @@ function createSelection(add: (keys: string[]) => void) {
       options
     );
     window.addEventListener('blur', cancel, { signal: controller.signal });
+    window.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape') cancel();
+      },
+      options
+    );
     document.addEventListener('visibilitychange', cancel, options);
+    // The browser can start dragging a selection before our movement threshold.
+    const preventBrowserDrag = (event: Event) => event.preventDefault();
+    document.addEventListener('dragstart', preventBrowserDrag, options);
+    document.addEventListener('selectstart', preventBrowserDrag, options);
     const preventDefault = (event: Event) => {
       if (suppressPress && event.cancelable) event.preventDefault();
     };
@@ -168,22 +194,42 @@ function createSelection(add: (keys: string[]) => void) {
     document.addEventListener('contextmenu', preventDefault, options);
   }
 
-  const gesture =
-    web || Platform.isTV
-      ? undefined
-      : Gesture.Pan()
-          .runOnJS(true)
-          .maxPointers(1)
-          .activateAfterLongPress(HOLD_MS)
-          .onStart((event) => activate(event.absoluteY))
-          .onUpdate((event) => move(event.absoluteY))
-          // Passing stop directly makes the worklets plugin snapshot the
-          // initial frame and listener instead of cleaning up the live ones.
-          .onFinalize(() => stop());
+  function nativeGesture() {
+    const pending = new Set<number>();
+    let startX = 0;
+    let startY = 0;
+    const pan = (direct: boolean) =>
+      Gesture.Pan()
+        .runOnJS(true)
+        .maxPointers(1)
+        .onBegin((event) => {
+          pending.add(event.handlerTag);
+          startX = event.absoluteX;
+          startY = event.absoluteY;
+        })
+        .onStart((event) => activate(event.absoluteX, event.absoluteY, direct))
+        .onUpdate((event) => move(event.absoluteX, event.absoluteY))
+        .onFinalize((event, success) => {
+          // The losing recognizer can finalize before the winner starts.
+          pending.delete(event.handlerTag);
+          if (success) release(event.absoluteX, event.absoluteY);
+          else if (!pending.size) stop();
+        });
+    const mouse = pan(true)
+      .manualActivation(true)
+      .onTouchesMove((event, manager) => {
+        if (event.pointerType !== PointerType.MOUSE) return manager.fail();
+        const pointer = event.changedTouches[0];
+        if (pointer && Math.hypot(pointer.absoluteX - startX, pointer.absoluteY - startY) > DRAG_DISTANCE)
+          manager.activate();
+      });
+    return Gesture.Race(pan(false).activateAfterLongPress(HOLD_MS), mouse);
+  }
 
   return {
     listRef,
-    gesture,
+    pane,
+    gesture: web || Platform.isTV ? undefined : nativeGesture(),
     cancel,
     register(index: number, key: string, view: ViewInstance | null) {
       if (view) rows.set(index, { key, view });
@@ -204,9 +250,21 @@ function createSelection(add: (keys: string[]) => void) {
   };
 }
 
-export function useFileSelection({ addToSelection, listKey }: ReturnType<typeof useFileList>) {
+export function useFileSelection(
+  list: ReturnType<typeof useFileList>,
+  drag: FileDrag,
+  pane: PaneTargets,
+  searching: boolean
+) {
+  const { addToSelection, listKey } = list;
   const focused = useIsFocused();
-  const selection = useMemo(() => createSelection(addToSelection), [addToSelection]);
+  const selection = useMemo(() => createSelection(addToSelection, drag, pane), [addToSelection, drag, pane]);
+  useLayoutEffect(() => {
+    drag.panes.set(pane, { list, searching });
+    return () => {
+      drag.panes.delete(pane);
+    };
+  }, [drag, list, searching, pane]);
   useLayoutEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => {
       if (state !== 'active') selection.cancel();
@@ -217,6 +275,6 @@ export function useFileSelection({ addToSelection, listKey }: ReturnType<typeof 
       subscription.remove();
       blur?.remove();
     };
-  }, [selection, listKey, focused]);
+  }, [selection, listKey, focused, searching]);
   return selection;
 }

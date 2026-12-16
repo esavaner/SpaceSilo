@@ -28,6 +28,7 @@ import { createId, fileSize } from '@/utils/common';
 
 type UploadPickerModalProps = {
   folder?: FileFolder;
+  initialFiles?: File[];
   initialAlbumId?: string;
   initialGroupId?: string;
   initialServerId?: string;
@@ -84,8 +85,21 @@ const getImagePreview = (source: FileUploadSource) => {
   return { uri: undefined, objectUrl: false };
 };
 
+function selectedFile(source: FileUploadSource, gallery: boolean): SelectedFile {
+  const preview = gallery ? getImagePreview(source) : { uri: undefined, objectUrl: false };
+  return {
+    id: createId(),
+    source,
+    name: source.name,
+    size: source.size,
+    previewUri: preview.uri,
+    previewObjectUrl: preview.objectUrl,
+  };
+}
+
 export const UploadPickerModal = ({
   folder,
+  initialFiles = [],
   initialAlbumId,
   initialGroupId,
   initialServerId,
@@ -95,7 +109,7 @@ export const UploadPickerModal = ({
   const { closeModal } = useModal();
   const { startUploads } = useFileUpload();
   const colors = useThemeColors();
-  const [files, setFiles] = useState<SelectedFile[]>([]);
+  const [files, setFiles] = useState(() => initialFiles.map((file) => selectedFile(file, false)));
   const [submitted, setSubmitted] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const filesRef = useRef(files);
@@ -121,20 +135,8 @@ export const UploadPickerModal = ({
 
   const addFiles = (selected: FileUploadSource[]) => {
     if (selected.length === 0) return;
-    setFiles((current) => [
-      ...current,
-      ...selected.map((source) => {
-        const preview = gallery ? getImagePreview(source) : { uri: undefined, objectUrl: false };
-        return {
-          id: createId(),
-          source,
-          name: source.name,
-          size: source.size,
-          previewUri: preview.uri,
-          previewObjectUrl: preview.objectUrl,
-        };
-      }),
-    ]);
+    const additions = selected.map((file) => selectedFile(file, gallery));
+    setFiles((current) => [...current, ...additions]);
   };
 
   const chooseFiles = async () => {

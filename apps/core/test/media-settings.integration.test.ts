@@ -223,6 +223,15 @@ it('shares cached file totals and moves nested content between Files and Trash',
   await change('/files', 'POST', upload);
   await change('/files/copy', 'POST', { groupId, fileUri: 'nested/a.txt', newPath: 'nested', name: 'b.txt' });
   expect((await usage()).files).toEqual({ count: 2, bytes: 10 });
+  upload.set('name', 'c.txt');
+  upload.set('file', new Blob(['abc']), 'c.txt');
+  await change('/files', 'POST', upload);
+  expect((await usage()).files).toEqual({ count: 3, bytes: 13 });
+  const replace = { groupId, newPath: 'nested', conflict: 'replace' };
+  await change('/files/copy', 'POST', { ...replace, fileUri: 'nested/a.txt', name: 'c.txt' });
+  expect((await usage()).files).toEqual({ count: 3, bytes: 15 });
+  await change('/files', 'PATCH', { ...replace, fileUri: 'nested/c.txt', name: 'b.txt' });
+  expect((await usage()).files).toEqual({ count: 2, bytes: 10 });
   const trash = (fileUri: string) => change('/files', 'DELETE', { groupId, fileUri });
   const action = (action: string) =>
     change('/trash', 'PATCH', { groupIds: [groupId], kind: 'file', ids: 'all', action });

@@ -26,7 +26,7 @@ import type {
   CopyFileRequest,
   CreateAlbumRequest,
   CreateBackupRequest,
-  CreateFileRequest,
+  CheckFileRequest,
   CreateUserRequest,
   DeleteAlbumRequest,
   DeleteAllTrashedAlbumsRequest,
@@ -432,8 +432,8 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     info: (dto: FindFileRequest) => this.get<FileInfoResponse>(buildQuery(`${endpoints.files}/info`, { ...dto })),
     findAll: (dto: FindAllFilesRequest) =>
       this.post<FindAllFilesRequest, FileEntryResponse[]>(`${endpoints.files}/all`, dto),
-    checkUpload: (dto: CreateFileRequest, config?: RequestInit) =>
-      this.post<CreateFileRequest, FileUploadCheckResponse>(`${endpoints.files}/upload-check`, dto, config),
+    checkUpload: (dto: CheckFileRequest, config?: RequestInit) =>
+      this.post<CheckFileRequest, FileUploadCheckResponse>(`${endpoints.files}/upload-check`, dto, config),
     search: (dto: SearchFilesRequest) =>
       this.get<FileSearchResponse[]>(buildQuery(`${endpoints.files}/search`, { ...dto })),
     createFile: (

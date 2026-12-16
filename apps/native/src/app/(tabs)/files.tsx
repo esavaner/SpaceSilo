@@ -1,6 +1,10 @@
 import { TitleDetails } from '@/components/layout';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { FileList } from '@/components/FileList';
+import { FileDragOverlay } from '@/components/FileDragOverlay';
+import { FilePaneUpload } from '@/components/FilePaneUpload';
+import { createFileDrag, createPaneTargets, type FileDrag, type PaneTargets } from '@/hooks/file-drag';
+import { useFileSelection } from '@/hooks/useFileSelection';
 import { ArchiveButton } from '@/components/ArchiveButton';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
@@ -76,21 +80,23 @@ const SearchResult = styled.Pressable`
   }
 `;
 
-type PaneState = { id: number; initial?: FileView };
+type PaneState = { id: number; initial?: FileView; pane: PaneTargets };
 
 export default function FilesPage() {
-  const [panes, setPanes] = useState<PaneState[]>([{ id: 0 }]);
+  const [panes, setPanes] = useState<PaneState[]>(() => [{ id: 0, pane: createPaneTargets() }]);
   const [activeId, setActiveId] = useState(0);
+  const [drag] = useState(createFileDrag);
   const [direction, setDirection] = useState<'row' | 'column'>('column');
   const split = panes.length === 2;
 
   return (
     <Panes style={{ flexDirection: direction }}>
-      {panes.map(({ id, initial }) => {
+      {panes.map(({ id, initial, pane }) => {
         const activate = () => setActiveId(id);
         return (
           <Pane
             key={id}
+            ref={pane.container}
             $split={split}
             $active={activeId === id}
             onTouchStart={activate}
@@ -98,6 +104,8 @@ export default function FilesPage() {
             onPointerDown={activate}
           >
             <FilePane
+              drag={drag}
+              pane={pane}
               initial={initial}
               active={!split || activeId === id}
               split={split}
@@ -107,7 +115,7 @@ export default function FilesPage() {
                   setActiveId(1 - id);
                 } else {
                   setDirection(splitDirection());
-                  setPanes([...panes, { id: 1 - id, initial: view }]);
+                  setPanes([...panes, { id: 1 - id, initial: view, pane: createPaneTargets() }]);
                   setActiveId(id);
                 }
               }}
@@ -115,11 +123,14 @@ export default function FilesPage() {
           </Pane>
         );
       })}
+      <FileDragOverlay drag={drag} />
     </Panes>
   );
 }
 
 type PaneProps = {
+  drag: FileDrag;
+  pane: PaneTargets;
   initial?: FileView;
   active: boolean;
   split: boolean;
@@ -130,7 +141,7 @@ function openFile(fileUri: string, groupId: string, serverId: string) {
   router.push({ pathname: '/view', params: { fileUri, groupId, serverId } });
 }
 
-function FilePane({ initial, active, split, toggleSplit }: PaneProps) {
+function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps) {
   const { t } = useTranslation();
   const focused = useIsFocused();
   const { openModal, currentModal } = useModal();
@@ -138,6 +149,7 @@ function FilePane({ initial, active, split, toggleSplit }: PaneProps) {
   const list = useFileList({ enabled: focused, initial, onFileSelect: openFile });
   const search = useFileSearch(list.groupIdsByServer);
   const searching = Boolean(search.query.trim()) && !list.unavailable;
+  const selection = useFileSelection(list, drag, pane, searching);
   const { servers } = useServerContext();
 
   const {
@@ -193,7 +205,13 @@ function FilePane({ initial, active, split, toggleSplit }: PaneProps) {
   };
 
   const renderResult = ({ item: file }: { item: FileSearchItem }) => (
-    <SearchResult onPress={() => handleSearchSelect(file)}>
+    <SearchResult
+      ref={(view) => {
+        if (view) pane.results.set(file, view);
+        else pane.results.delete(file);
+      }}
+      onPress={() => handleSearchSelect(file)}
+    >
       {file.isDirectory ? <Icon.Folder color={colors.primary.default} size={18} /> : <Icon.FileText size={18} />}
       <TitleDetails>
         <Text numberOfLines={1}>{file.name}</Text>
@@ -216,7 +234,7 @@ function FilePane({ initial, active, split, toggleSplit }: PaneProps) {
     />
   );
 
-  return (
+  const layout = (
     <BaseLayout
       refresh={{
         page: 'files',
@@ -227,10 +245,16 @@ function FilePane({ initial, active, split, toggleSplit }: PaneProps) {
       renderList={(refreshControl) => (
         <>
           <View style={{ flex: 1, display: searching ? 'none' : 'flex' }}>
-            <FileList list={list} onHome={() => navigate('')} refreshControl={searching ? undefined : refreshControl} />
+            <FileList
+              list={list}
+              selection={selection}
+              onHome={() => navigate('')}
+              refreshControl={searching ? undefined : refreshControl}
+            />
           </View>
           {searching && (
             <FlatList
+              ref={pane.searchRef}
               data={search.results}
               renderItem={renderResult}
               keyExtractor={getFileKey}
@@ -257,7 +281,7 @@ function FilePane({ initial, active, split, toggleSplit }: PaneProps) {
                 <Icon.X size={18} aria-hidden />
               </Button>
               <Text.S color={theme.colors.text.secondary}>
-                {selectedItems.length} {t('count.items')}
+                {selectedItems.length} {t('count.items', { count: selectedItems.length })}
               </Text.S>
               <ArchiveButton source="files" items={selectedItems} />
               <Button
@@ -337,7 +361,17 @@ function FilePane({ initial, active, split, toggleSplit }: PaneProps) {
                   {folder.label}
                 </Text.S>
               )}
-              <Breadcrumb pathItems={currentPath.split('/')} handlePathClick={navigate} homeDirName={t('home')} />
+              <View ref={pane.trail} collapsable={false}>
+                <Breadcrumb
+                  pathItems={currentPath.split('/')}
+                  handlePathClick={navigate}
+                  homeDirName={t('home')}
+                  segmentRef={(path, view) => {
+                    if (view) pane.crumbs.set(path, view);
+                    else pane.crumbs.delete(path);
+                  }}
+                />
+              </View>
             </TitleDetails>
             <Button
               isIcon
@@ -352,5 +386,11 @@ function FilePane({ initial, active, split, toggleSplit }: PaneProps) {
         </>
       )}
     />
+  );
+  return (
+    <>
+      {layout}
+      {web && focused && !currentModal && <FilePaneUpload list={list} pane={pane} />}
+    </>
   );
 }

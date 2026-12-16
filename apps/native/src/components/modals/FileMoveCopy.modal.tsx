@@ -1,9 +1,9 @@
 import { getFileKey, type FileListItem, useFileList } from '@/hooks/useFileList';
-import { insideSelection, transferSource } from '@/utils/file-transfers';
-import { tApiErr } from '@/i18n/translate';
+import { insideSelection, moveProblem, transferSource, type MoveTarget } from '@/utils/file-transfers';
+import type { FileDrop } from '@/hooks/file-drag';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { useFileActions } from '@/hooks/useFileActions';
+import { useFileTransfer } from '@/hooks/useFileTransfer';
 import { Breadcrumb } from '../breadcrumb';
 import { ServerErrors } from '../ServerErrors';
 import {
@@ -13,8 +13,6 @@ import {
   Modal,
   ModalButtons,
   ModalTitle,
-  Pagination,
-  usePagination,
   Text,
   theme,
   useModal,
@@ -65,10 +63,11 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
   const source = transferSource(selectedItems);
   const item = typeof source === 'string' ? undefined : source;
   const server = allServers.find((candidate) => candidate.id === item?.serverId);
-  const { transfer, isPending } = useFileActions(onSuccess);
+  const { transfer, prompt } = useFileTransfer();
+  const { isPending } = transfer;
   const { currentPath, groups, handleItemClick, handlePathClick, items, hasMore, isLoading, loadMore, serverErrors } =
     useFileList({
-      enabled: Boolean(item) && !transfer.data,
+      enabled: Boolean(item),
       directoriesOnly: true,
       initial: { folder: item && { path, serverId: item.serverId, groupId: item.groupId } },
     });
@@ -80,45 +79,13 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
     isPending || !writable || isLoading || serverErrors.length > 0 || insideSelection(selectedItems, destination);
   const apply = (action: 'copy' | 'move') => {
     if (disabled || !item) return;
-    transfer.mutate({ action, serverId: item.serverId, items: selectedItems, path: destination });
+    transfer.mutate(
+      { action, serverId: item.serverId, items: selectedItems, path: destination, onSuccess },
+      { onSettled: closeModal }
+    );
   };
 
-  const report = transfer.data;
-  const page = usePagination(report?.outcomes, 5);
-  if (report) {
-    const copying = transfer.variables.action === 'copy';
-    return (
-      <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')}>
-        <ModalTitle>
-          {t(copying ? 'files.copySummary' : 'files.moveSummary', {
-            succeeded: report.succeeded,
-            failed: report.failed,
-          })}
-        </ModalTitle>
-        {page.currentItems.map((result) => (
-          <Text key={result.fileUri}>
-            {'error' in result
-              ? t('files.itemFailed', {
-                  name: result.fileUri,
-                  reason: tApiErr(t, result.error, copying ? 'files.copyFailed' : 'files.moveFailed'),
-                })
-              : `${result.fileUri} → ${result.filePath}`}
-          </Text>
-        ))}
-        <Pagination
-          variant="simple"
-          currentPage={page.currentPage}
-          totalCount={page.totalCount}
-          perPage={page.itemsPerPage}
-          paginate={page.paginate}
-          labels={{ previous: t('trashActions.previous'), next: t('trashActions.next'), jump: t('trashActions.jump') }}
-        />
-        <ModalButtons>
-          <Button onPress={closeModal}>{t('close')}</Button>
-        </ModalButtons>
-      </Modal>
-    );
-  }
+  if (prompt) return prompt;
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')} disableClickOutside={isPending}>
@@ -137,7 +104,7 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
       </ScopeNotice>
       <ServerErrors errors={serverErrors} />
       <Text>
-        {selectedItems.length} {t('count.items')} {t('files.selected')}
+        {selectedItems.length} {t('count.items', { count: selectedItems.length })} {t('files.selected')}
       </Text>
       {writable ? (
         <>
@@ -187,3 +154,35 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
     </Modal>
   );
 };
+
+export function FileDropModal({ items, targets, onSelect }: FileDrop & { onSelect: (target: MoveTarget) => void }) {
+  const { t } = useTranslation();
+  const { closeModal } = useModal();
+  return (
+    <Modal closeLabel={t('close')} accessibilityLabel={t('files.chooseDestination')}>
+      <ModalTitle>{t('files.chooseDestination')}</ModalTitle>
+      {targets.map((target) => {
+        const reason = moveProblem(items, target);
+        return (
+          <FolderTarget
+            key={`${target.serverId}:${target.groupId}`}
+            disabled={!!reason}
+            onPress={() => {
+              closeModal();
+              onSelect(target);
+            }}
+            style={{ flexDirection: 'column', alignItems: 'flex-start' }}
+          >
+            <Text color={reason ? theme.colors.text.secondary : theme.colors.primary.default}>{target.label}</Text>
+            {reason && <Text.S color={theme.colors.text.secondary}>{t(reason)}</Text.S>}
+          </FolderTarget>
+        );
+      })}
+      <ModalButtons>
+        <Button onPress={closeModal} variant="secondary">
+          {t('cancel')}
+        </Button>
+      </ModalButtons>
+    </Modal>
+  );
+}

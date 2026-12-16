@@ -1,7 +1,8 @@
 import { parse } from 'node:path';
 
-export const numberedFilename = (filename: string, index: number) => {
+export const numberedFilename = (filename: string, index: number, directory = false) => {
   if (!index) return filename;
+  if (directory) return `${filename} (${index})`;
   const { name, ext } = parse(filename);
   return `${name} (${index})${ext}`;
 };
