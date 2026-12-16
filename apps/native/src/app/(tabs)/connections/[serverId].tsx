@@ -4,7 +4,7 @@ import { useFileStorage } from '@/hooks/useFileStorage';
 import { CompactStack, ItemDetails, SecondaryText, Section, WrappingRow } from '@/components/layout';
 import { SettingsContent, SettingsHeader, SettingsHeading, SettingsSections } from '@/components/settings-layout';
 import type { GalleryScanMode, GalleryScanResponse } from '@repo/shared/common';
-import { Badge, Button, Icon, Select, Switch, Tabs, Text, theme, useModal } from '@repo/shared/native';
+import { Button, Icon, Select, Switch, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { formSubmit } from '@/components/FormInput';
@@ -13,7 +13,7 @@ import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
 import { ServerSettings } from '@/components/server-settings';
-import { ServerName, SetDefaultServerButton } from '@/components/server-default';
+import { ServerSummary } from '@/components/server-default';
 import { useValidators } from '@/hooks/useValidators';
 import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -264,20 +264,7 @@ export default function ConnectionDetailsPage() {
   );
   const header = (refreshButton: ReactNode) => (
     <SettingsHeader>
-      <ItemDetails>
-        <WrappingRow>
-          <ServerName server={server} heading />
-          <Badge
-            style={{ alignSelf: 'center' }}
-            size="sm"
-            variant={connectionStatus === ConnectionStatus.ONLINE ? 'success' : 'warning'}
-          >
-            {t(`connections.status.${connectionStatus}`)}
-          </Badge>
-        </WrappingRow>
-        <SecondaryText selectable>{server.baseUrl}</SecondaryText>
-      </ItemDetails>
-      <SetDefaultServerButton server={server} />
+      <ServerSummary server={server} status={connectionStatus} heading />
       {refreshButton}
     </SettingsHeader>
   );

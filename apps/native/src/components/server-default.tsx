@@ -1,5 +1,7 @@
 import { useServerContext, type ServerConnection } from '@/providers/ServerProvider';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { ConnectionStatus } from '@/api/_client';
+import { ItemDetails, SecondaryText, WrappingRow } from '@/components/layout';
+import { Badge, Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -12,7 +14,15 @@ const NameRow = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
-export function ServerName({ server, heading }: { server: ServerConnection; heading?: boolean }) {
+export function ServerSummary({
+  server,
+  status,
+  heading,
+}: {
+  server: ServerConnection;
+  status: ConnectionStatus;
+  heading?: boolean;
+}) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { defaultServer } = useServerContext();
@@ -20,22 +30,36 @@ export function ServerName({ server, heading }: { server: ServerConnection; head
   const Name = heading ? Text.H2 : Text.L;
 
   return (
-    <NameRow>
-      <Name
-        style={{ flexShrink: 1 }}
-        accessibilityLabel={isDefault ? t('nav.defaultServer', { server: server.label }) : server.label}
-      >
-        {server.label}
-      </Name>
-      {isDefault && <Icon.Star size={heading ? 20 : 16} color={colors.primary.default} aria-hidden />}
-    </NameRow>
+    <>
+      <ItemDetails pointerEvents={heading ? 'auto' : 'none'} aria-hidden={!heading}>
+        <WrappingRow>
+          <NameRow>
+            <Name
+              style={{ flexShrink: 1 }}
+              accessibilityLabel={isDefault ? t('nav.defaultServer', { server: server.label }) : server.label}
+            >
+              {server.label}
+            </Name>
+            {isDefault && <Icon.Star size={heading ? 20 : 16} color={colors.primary.default} aria-hidden />}
+          </NameRow>
+          <Badge
+            style={{ alignSelf: 'center' }}
+            size="sm"
+            variant={status === ConnectionStatus.ONLINE ? 'success' : 'warning'}
+          >
+            {t(`connections.status.${status}`)}
+          </Badge>
+        </WrappingRow>
+        <SecondaryText selectable={heading}>{server.baseUrl}</SecondaryText>
+      </ItemDetails>
+      {!isDefault && <SetDefaultServerButton server={server} />}
+    </>
   );
 }
 
-export function SetDefaultServerButton({ server }: { server: ServerConnection }) {
+function SetDefaultServerButton({ server }: { server: ServerConnection }) {
   const { t } = useTranslation();
-  const { defaultServer, setDefaultServer } = useServerContext();
-  if (server.id === defaultServer?.id) return null;
+  const { setDefaultServer } = useServerContext();
 
   const label = t('connections.setDefault', { server: server.label });
   const handlePress = async () => {
