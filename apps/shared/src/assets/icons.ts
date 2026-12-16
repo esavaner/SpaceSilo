@@ -1,6 +1,8 @@
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarDays,
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -22,6 +24,7 @@ import {
   EyeOff,
   FileText,
   Filter,
+  Fingerprint,
   Folder,
   FolderInput,
   Image,
@@ -79,6 +82,8 @@ const filledIcon = (IconComponent: LucideIcon): LucideIcon => {
 export const Icon = {
   ArrowLeft,
   ArrowRight,
+  CalendarDays,
+  Camera,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -100,6 +105,7 @@ export const Icon = {
   EyeOff,
   FileText,
   Filter,
+  Fingerprint,
   Folder,
   FolderInput,
   Image,

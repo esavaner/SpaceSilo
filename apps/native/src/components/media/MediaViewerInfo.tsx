@@ -1,10 +1,11 @@
-import { CompactStack } from '../layout';
+import { CompactStack, ItemDetails, Row, SectionHeader } from '../layout';
 import { useServerContext } from '@/providers/ServerProvider';
 import { fileSize, formatMediaLocation } from '@/utils/common';
-import { getViewerFileKind, type FileInfoResponse, type MediaFileInfoResponse } from '@repo/shared/common';
-import { Button, Icon, Text, theme } from '@repo/shared/native';
+import { DEFAULT_MIME_TYPE, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
+import { Button, Icon, type LucideIcon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { type MediaViewerSource } from './MediaViewer.types';
@@ -12,14 +13,49 @@ import { type MediaViewerSource } from './MediaViewer.types';
 const Panel = styled.View`
   flex: 1;
   width: 100%;
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[400]};
 `;
 
-const PanelHeader = styled.View`
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
+const Header = styled(SectionHeader)`
+  padding: ${theme.spacing[300]} ${theme.spacing[400]};
+  border-bottom-width: ${theme.borderWeight[25]};
+  border-bottom-color: ${theme.colors.surface.stronger};
+`;
+
+const Details = styled.View`
+  padding: ${theme.spacing[400]};
+  gap: ${theme.spacing[300]};
+`;
+
+const Summary = styled(Row)`
+  gap: ${theme.spacing[300]};
+  padding: ${theme.spacing[200]} 0 ${theme.spacing[300]};
+`;
+
+const FileIcon = styled.View`
+  background-color: ${theme.colors.surface.brandPrimary};
+  border-radius: ${theme.radius[300]};
+  padding: ${theme.spacing[300]};
+`;
+
+const Card = styled.View`
+  background-color: ${theme.colors.surface.weak};
+  border-radius: ${theme.radius[300]};
+  padding: ${theme.spacing[400]};
+  gap: ${theme.spacing[300]};
+`;
+
+const Field = styled.View`
+  gap: ${theme.spacing[50]};
+`;
+
+const Label = styled(Text.S)`
+  color: ${theme.colors.text.secondary};
+  max-width: 42%;
+`;
+
+const Value = styled(Text)`
+  flex: 1;
+  text-align: right;
 `;
 
 const FileOption = styled(Button)<{ $selected: boolean }>`
@@ -33,37 +69,93 @@ const FileOption = styled(Button)<{ $selected: boolean }>`
   background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
 `;
 
-const DetailsScroll = styled.ScrollView`
-  flex: 1;
-`;
-
-const Details = styled.View`
-  gap: ${theme.spacing[300]};
-  padding-right: ${theme.spacing[200]};
-`;
-
-const Detail = styled.View`
-  padding-bottom: ${theme.spacing[300]};
-  border-bottom-width: ${theme.borderWeight[25]};
-  border-bottom-color: ${theme.colors.surface.darker};
-`;
-
 type MediaViewerInfoProps = {
   source: MediaViewerSource;
   onClose: () => void;
 };
 
-type DetailRowProps = {
-  label: string;
-  value: string;
+const mediaIcons: Partial<Record<ViewerFileKind, LucideIcon>> = {
+  image: Icon.Image,
+  video: Icon.Play,
+  audio: Icon.Music,
 };
 
-const DetailRow = ({ label, value }: DetailRowProps) => (
-  <Detail>
-    <Text.S color={theme.colors.text.assistive}>{label}</Text.S>
-    <Text.L selectable>{value}</Text.L>
-  </Detail>
-);
+type FileSummaryProps = {
+  name: string;
+  size?: number;
+  mimeType?: string;
+  extension?: string;
+  isDirectory?: boolean;
+  displayable?: boolean;
+};
+
+function FileSummary({ name, size, mimeType, extension, isDirectory, displayable }: FileSummaryProps) {
+  const { t } = useTranslation();
+  const colors = useThemeColors();
+  const kind = getViewerFileKind(name, mimeType, { previewAvailable: displayable });
+  const TypeIcon = isDirectory ? Icon.Folder : (mediaIcons[kind] ?? Icon.FileText);
+  const fileType = mimeType && mimeType !== DEFAULT_MIME_TYPE ? mimeType : extension?.toUpperCase();
+  const type = isDirectory ? t('folder') : fileType || t('file');
+  const metadata = [type, size != null && fileSize(size)].filter(Boolean).join(' · ');
+
+  return (
+    <Summary>
+      <FileIcon>
+        <TypeIcon size={24} color={colors.text.light} aria-hidden />
+      </FileIcon>
+      <ItemDetails>
+        <Text.L weight={700} selectable>
+          {name}
+        </Text.L>
+        <Text.S selectable color={theme.colors.text.secondary}>
+          {metadata}
+        </Text.S>
+      </ItemDetails>
+    </Summary>
+  );
+}
+
+type DetailSectionProps = {
+  title: string;
+  icon: LucideIcon;
+  rows: [label: string, value: string | null | undefined, layout?: 'stacked' | 'code'][];
+};
+
+function DetailSection({ title, icon: SectionIcon, rows }: DetailSectionProps) {
+  const colors = useThemeColors();
+  const fields = rows.filter(([, value]) => value);
+  if (!fields.length) return null;
+
+  return (
+    <Card>
+      <Row>
+        <SectionIcon size={18} color={colors.primary.inverted} aria-hidden />
+        <Text weight={700} accessibilityRole="header">
+          {title}
+        </Text>
+      </Row>
+      {fields.map(([label, value, layout]) =>
+        layout ? (
+          <Field key={label}>
+            <Text.S color={theme.colors.text.secondary}>{label}</Text.S>
+            {layout === 'code' ? (
+              <Text.S selectable style={{ fontFamily: 'monospace' }}>
+                {value}
+              </Text.S>
+            ) : (
+              <Text selectable>{value}</Text>
+            )}
+          </Field>
+        ) : (
+          <Row key={label}>
+            <Label>{label}</Label>
+            <Value selectable>{value}</Value>
+          </Row>
+        )
+      )}
+    </Card>
+  );
+}
 
 const formatExposureTime = (seconds: number) => (seconds < 1 ? `1/${Math.round(1 / seconds)} s` : `${seconds} s`);
 
@@ -96,174 +188,178 @@ export function MediaViewerInfo({ source, onClose }: MediaViewerInfoProps) {
   });
   const isLoading = local ? false : source.kind === 'file' ? fileQuery.isLoading : mediaQuery.isLoading;
   const isError = local ? false : source.kind === 'file' ? fileQuery.isError : mediaQuery.isError;
-  const formatDate = (value: Date | string) => new Date(value).toLocaleString(i18n.language);
-  const fileRows = (fileInfo: FileInfoResponse): DetailRowProps[] => {
-    const rows = [
-      { label: t('name'), value: fileInfo.name },
-      ...(!fileInfo.isDirectory && getViewerFileKind(fileInfo.name, fileInfo.mimeType) !== 'fallback'
-        ? [
-            {
-              label: t('type'),
-              value: fileInfo.mimeType ?? fileInfo.type?.toUpperCase() ?? t('unknown'),
-            },
-          ]
-        : []),
-      { label: t('size'), value: fileSize(fileInfo.size ?? 0) },
-      { label: t('files.info.modified'), value: formatDate(fileInfo.modificationTime) },
-      { label: t('files.info.created'), value: formatDate(fileInfo.createdAt) },
-      { label: t('path'), value: `/${fileInfo.uri}` },
-      ...(fileInfo.md5 ? [{ label: t('files.info.checksum'), value: fileInfo.md5 }] : []),
-      { label: t('group'), value: fileInfo.group.name },
-      { label: t('groupId'), value: fileInfo.group.id },
-      {
-        label: t('files.info.owner'),
-        value: fileInfo.group.owner.name || fileInfo.group.owner.email,
-      },
-      ...(fileInfo.group.access
-        ? [
-            {
-              label: t('files.info.access'),
-              value: t(`files.access.${fileInfo.group.access}`),
-            },
-          ]
-        : []),
-      { label: t('server'), value: server?.label ?? '' },
-      { label: t('files.info.server'), value: server?.baseUrl ?? '' },
-    ];
-    return rows;
-  };
+  const formatDate = (value: Date | string) =>
+    new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' });
 
-  const mediaInfo = mediaQuery.data;
-  const mediaFiles = mediaInfo?.files ?? [];
-  const selectedFile: MediaFileInfoResponse | undefined =
-    mediaFiles.find((file) => file.id === selectedFileId) ?? mediaFiles[0];
-  const rows: DetailRowProps[] = [];
+  const file = fileQuery.data;
+  const media = mediaQuery.data;
+  const mediaFiles = media?.files ?? [];
+  const selectedFile = mediaFiles.find((item) => item.id === selectedFileId) ?? mediaFiles[0];
+  let details;
 
-  if (source.kind === 'file' && fileQuery.data) {
-    rows.push(...fileRows(fileQuery.data));
+  if (source.kind === 'file' && file) {
+    const { group } = file;
+    details = (
+      <>
+        <FileSummary
+          name={file.name}
+          mimeType={file.mimeType}
+          extension={file.type}
+          size={file.size}
+          isDirectory={file.isDirectory}
+        />
+        <DetailSection
+          title={t('files.info.dates')}
+          icon={Icon.CalendarDays}
+          rows={[
+            [t('files.info.created'), formatDate(file.createdAt)],
+            [t('files.info.modified'), formatDate(file.modificationTime)],
+          ]}
+        />
+        <DetailSection
+          title={t('files.info.storage')}
+          icon={Icon.Folder}
+          rows={[
+            [t('path'), `/${file.uri}`, 'stacked'],
+            [t('server'), server?.label],
+            [t('files.info.server'), server?.baseUrl],
+          ]}
+        />
+        <DetailSection
+          title={t('files.info.groupAccess')}
+          icon={Icon.Users}
+          rows={[
+            [t('group'), group.name],
+            [t('files.info.owner'), group.owner.name || group.owner.email],
+            [t('files.info.access'), group.access && t(`files.access.${group.access}`)],
+          ]}
+        />
+        <DetailSection
+          title={t('files.info.identifiers')}
+          icon={Icon.Fingerprint}
+          rows={[
+            [t('groupId'), group.id, 'code'],
+            [t('files.info.checksum'), file.md5, 'code'],
+          ]}
+        />
+      </>
+    );
   } else if (source.kind === 'device-media') {
-    rows.push(
-      { label: t('name'), value: source.name },
-      { label: t('type'), value: source.mimeType },
-      { label: t('size'), value: fileSize(source.size) },
-      { label: t('gallery.info.added'), value: formatDate(source.createdAt) }
+    details = (
+      <>
+        <FileSummary name={source.name} mimeType={source.mimeType} size={source.size} />
+        <DetailSection
+          title={t('files.info.dates')}
+          icon={Icon.CalendarDays}
+          rows={[
+            [t('gallery.info.added'), formatDate(source.createdAt)],
+            [t('files.info.modified'), source.modifiedAt && formatDate(source.modifiedAt)],
+          ]}
+        />
+      </>
     );
-    if (source.modifiedAt) {
-      rows.push({ label: t('files.info.modified'), value: formatDate(source.modifiedAt) });
-    }
-  } else if (mediaInfo && selectedFile) {
-    rows.push(
-      { label: t('group'), value: mediaInfo.groupName },
-      { label: t('name'), value: selectedFile.originalName }
+  } else if (media && selectedFile) {
+    const { width, height, aperture, exposureTime, focalLength, latitude, longitude } = selectedFile;
+    details = (
+      <>
+        <FileSummary
+          name={selectedFile.originalName}
+          mimeType={selectedFile.mimeType}
+          extension={selectedFile.extension.slice(1)}
+          size={selectedFile.size}
+          displayable={selectedFile.displayable}
+        />
+        <DetailSection
+          title={t('gallery.info.properties')}
+          icon={Icon.Info}
+          rows={[
+            [t('gallery.info.status'), media.deletedAt && t('gallery.info.inTrash')],
+            [t('gallery.info.dimensions'), width && height ? `${width} × ${height}` : null],
+            [t('gallery.info.preview'), selectedFile.displayable ? t('yes') : t('no')],
+            [t('gallery.info.location'), formatMediaLocation(latitude, longitude)],
+          ]}
+        />
+        <DetailSection
+          title={t('files.info.dates')}
+          icon={Icon.CalendarDays}
+          rows={[
+            [t('gallery.info.captured'), media.capturedAt && formatDate(media.capturedAt)],
+            [t('gallery.info.added'), formatDate(selectedFile.createdAt)],
+          ]}
+        />
+        <DetailSection
+          title={t('gallery.info.cameraSettings')}
+          icon={Icon.Camera}
+          rows={[
+            [t('gallery.info.camera'), selectedFile.camera],
+            [t('gallery.info.lens'), selectedFile.lens],
+            [t('gallery.info.iso'), selectedFile.iso?.toString()],
+            [t('gallery.info.aperture'), aperture != null ? `f/${aperture}` : null],
+            [t('gallery.info.exposure'), exposureTime != null ? formatExposureTime(exposureTime) : null],
+            [t('gallery.info.focalLength'), focalLength != null ? `${focalLength} mm` : null],
+          ]}
+        />
+        <DetailSection
+          title={t('files.info.storage')}
+          icon={Icon.Folder}
+          rows={[
+            [t('group'), media.groupName],
+            [t('path'), selectedFile.path, 'stacked'],
+            [t('gallery.info.checksum'), selectedFile.hash, 'code'],
+          ]}
+        />
+      </>
     );
-    if (
-      getViewerFileKind(selectedFile.originalName, selectedFile.mimeType, {
-        previewAvailable: selectedFile.displayable,
-      }) !== 'fallback'
-    ) {
-      rows.push({
-        label: t('type'),
-        value: selectedFile.mimeType ?? (selectedFile.extension.slice(1).toUpperCase() || '-'),
-      });
-    }
-    rows.push(
-      { label: t('size'), value: fileSize(selectedFile.size) },
-      {
-        label: t('gallery.info.preview'),
-        value: selectedFile.displayable ? t('yes') : t('no'),
-      },
-      { label: t('gallery.info.added'), value: formatDate(selectedFile.createdAt) }
-    );
-
-    if (selectedFile.width && selectedFile.height) {
-      rows.push({
-        label: t('gallery.info.dimensions'),
-        value: `${selectedFile.width} × ${selectedFile.height}`,
-      });
-    }
-    if (selectedFile.camera) rows.push({ label: t('gallery.info.camera'), value: selectedFile.camera });
-    if (selectedFile.lens) rows.push({ label: t('gallery.info.lens'), value: selectedFile.lens });
-    if (selectedFile.iso != null) {
-      rows.push({ label: t('gallery.info.iso'), value: String(selectedFile.iso) });
-    }
-    if (selectedFile.aperture != null) {
-      rows.push({ label: t('gallery.info.aperture'), value: `f/${selectedFile.aperture}` });
-    }
-    if (selectedFile.exposureTime != null) {
-      rows.push({
-        label: t('gallery.info.exposure'),
-        value: formatExposureTime(selectedFile.exposureTime),
-      });
-    }
-    if (selectedFile.focalLength != null) {
-      rows.push({
-        label: t('gallery.info.focalLength'),
-        value: `${selectedFile.focalLength} mm`,
-      });
-    }
-    const location = formatMediaLocation(selectedFile.latitude, selectedFile.longitude);
-    if (location) rows.push({ label: t('gallery.info.location'), value: location });
-
-    rows.push(
-      { label: t('path'), value: selectedFile.path },
-      { label: t('gallery.info.checksum'), value: selectedFile.hash }
-    );
-
-    if (mediaInfo.capturedAt) {
-      rows.push({ label: t('gallery.info.captured'), value: formatDate(mediaInfo.capturedAt) });
-    }
-    if (mediaInfo.deletedAt) {
-      rows.push({ label: t('gallery.info.status'), value: t('gallery.info.inTrash') });
-    }
   }
 
   return (
     <Panel>
-      <PanelHeader>
+      <Header>
         <Text.H3>{source.kind === 'file' ? t('files.info.title') : t('details')}</Text.H3>
-        <Button isIcon variant="tertiary" size="small" onPress={onClose} accessibilityLabel={t('viewer.close')}>
+        <Button
+          isIcon
+          variant="tertiary"
+          size="small"
+          hitSlop={8}
+          onPress={onClose}
+          accessibilityLabel={t('viewer.close')}
+        >
           <Icon.X size={18} aria-hidden />
         </Button>
-      </PanelHeader>
+      </Header>
+      <ScrollView>
+        <Details>
+          {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loading')}</Text>}
+          {(isError || (!local && !server)) && <Text color={theme.colors.error.default}>{t('viewer.noDetails')}</Text>}
 
-      {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loading')}</Text>}
-      {(isError || (!local && !server)) && <Text color={theme.colors.error.default}>{t('viewer.noDetails')}</Text>}
-
-      {source.kind === 'media' && mediaFiles.length > 1 && (
-        <CompactStack>
-          <Text.S color={theme.colors.text.secondary}>{t('nav.files')}</Text.S>
-          {mediaFiles.map((file) => {
-            const selected = file.id === selectedFile?.id;
-            return (
-              <FileOption
-                key={file.id}
-                variant={selected ? 'secondary' : 'tertiary'}
-                onPress={() => setSelectedFileId(file.id)}
-                accessibilityState={{ selected }}
-                $selected={selected}
-              >
-                <Text style={{ flex: 1 }} numberOfLines={1}>
-                  {file.originalName}
-                </Text>
-                {file.isMain ? (
-                  <Text.Caption color={theme.colors.text.secondary}>{t('gallery.info.main')}</Text.Caption>
-                ) : null}
-                <Text.Caption color={theme.colors.text.secondary}>{fileSize(file.size)}</Text.Caption>
-              </FileOption>
-            );
-          })}
-        </CompactStack>
-      )}
-
-      {rows.length > 0 && (
-        <DetailsScroll>
-          <Details>
-            {rows.map((row) => (
-              <DetailRow key={row.label} label={row.label} value={row.value} />
-            ))}
-          </Details>
-        </DetailsScroll>
-      )}
+          {source.kind === 'media' && mediaFiles.length > 1 && (
+            <CompactStack>
+              <Text.S color={theme.colors.text.secondary}>{t('nav.files')}</Text.S>
+              {mediaFiles.map((file) => {
+                const selected = file.id === selectedFile?.id;
+                return (
+                  <FileOption
+                    key={file.id}
+                    variant={selected ? 'secondary' : 'tertiary'}
+                    onPress={() => setSelectedFileId(file.id)}
+                    accessibilityState={{ selected }}
+                    $selected={selected}
+                  >
+                    <Text style={{ flex: 1 }} numberOfLines={1}>
+                      {file.originalName}
+                    </Text>
+                    {file.isMain ? (
+                      <Text.Caption color={theme.colors.text.secondary}>{t('gallery.info.main')}</Text.Caption>
+                    ) : null}
+                    <Text.Caption color={theme.colors.text.secondary}>{fileSize(file.size)}</Text.Caption>
+                  </FileOption>
+                );
+              })}
+            </CompactStack>
+          )}
+          {details}
+        </Details>
+      </ScrollView>
     </Panel>
   );
 }

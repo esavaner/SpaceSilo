@@ -476,9 +476,13 @@
       "access": "Your access",
       "checksum": "Checksum (MD5)",
       "created": "Created",
+      "dates": "Dates",
+      "groupAccess": "Group and access",
+      "identifiers": "Identifiers",
       "modified": "Modified",
       "owner": "Group owner",
       "server": "Server address",
+      "storage": "Storage",
       "title": "File details"
     },
     "upload": {
@@ -558,6 +562,7 @@
       "added": "Added",
       "aperture": "Aperture",
       "camera": "Camera",
+      "cameraSettings": "Camera settings",
       "captured": "Captured",
       "checksum": "Checksum (SHA-256)",
       "dimensions": "Dimensions",
@@ -569,6 +574,7 @@
       "location": "Location",
       "main": "Main",
       "preview": "Preview available",
+      "properties": "Media properties",
       "status": "Status"
     },
     "upload": {
