@@ -1,6 +1,11 @@
-import { prisma } from './prisma';
+import { PrismaPg } from '@prisma/adapter-pg';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { PrismaClient } from './generated/client.ts';
+
+const connectionString = process.env.DATABASE_URL;
+if (!connectionString?.trim()) throw new Error('DATABASE_URL is required to seed the development database');
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
 
 const DEV_USER = {
   id: 'cmac7w7z90000filipseeduser0',

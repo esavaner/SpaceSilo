@@ -18,6 +18,7 @@ import {
 } from '../src/utils/gallery-feed-merge';
 import { getGalleryUploadEntry } from '../src/utils/gallery-upload';
 import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '../src/utils/capture-date';
+import { galleryDateFormatter, shortDateFormatter } from '../src/utils/dates';
 import {
   getAnchoredGalleryOffset,
   getGalleryAnchor,
@@ -40,6 +41,10 @@ describe('Gallery date corrections', () => {
     expect(parseCaptureDate(formatCaptureDate(local))).toBe(local.toISOString());
     expect(parseCaptureDate('2023-02-29 14:15:16')).toBeNull();
     expect(parseCaptureDate('2024-02-29')).toBeNull();
+    expect(parseCaptureDate('2024-02-29 24:00:00')).toBeNull();
+    expect(parseCaptureDate('2024-02-29T14:15:16Z')).toBeNull();
+    expect(parseCaptureDate('2024-02-29 14:15:16.123')).toBeNull();
+    expect(parseCaptureDate('0000-01-01 12:00:00')).toBeNull();
   });
 
   it('shifts earlier and later by whole minutes and rejects empty or ambiguous changes', () => {
@@ -48,6 +53,31 @@ describe('Gallery date corrections', () => {
     for (const invalid of ['', '0', '-1', '1.5', '12abc']) {
       expect(captureOffsetMinutes('', '', invalid, false)).toBeNull();
     }
+  });
+});
+
+describe('date display', () => {
+  it('shows the file modification date in the selected time zone', () => {
+    const instant = new Date('2024-02-29T23:30:00Z');
+    expect(shortDateFormatter('en', 'UTC').format(instant)).toBe('29 Feb 2024');
+    expect(shortDateFormatter('en', 'Europe/Warsaw').format(instant)).toBe('1 Mar 2024');
+  });
+
+  it('groups local calendar dates by day, month or year', () => {
+    const date = new Date(2024, 1, 29, 23, 59);
+    expect(galleryDateFormatter('day', 'en')!(date).label).toBe('Thursday, 29 February 2024');
+    expect(galleryDateFormatter('month', 'en')!(date).label).toBe('February 2024');
+    expect(galleryDateFormatter('year', 'en')!(date).label).toBe('2024');
+    expect(galleryDateFormatter('none', 'en')).toBeUndefined();
+  });
+
+  it('keeps Monday through Sunday together without merging two first weeks in one calendar year', () => {
+    const week = galleryDateFormatter('week', 'en')!;
+    const monday = week(new Date(2024, 11, 30));
+    expect(monday.label).toBe('30 Dec - 5 Jan 2025');
+    expect(week(new Date(2025, 0, 5, 23, 59))).toEqual(monday);
+    expect(week(new Date(2025, 0, 6)).key).not.toBe(monday.key);
+    expect(week(new Date(2024, 0, 1)).key).not.toBe(monday.key);
   });
 });
 

@@ -89,7 +89,7 @@ export function coreFixture() {
     vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
     vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
     vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
-    vi.stubEnv('JWT_SECRET', 'test-jwt-secret-that-is-at-least-32-chars');
+    vi.stubEnv('JWT_SECRET', '  test-jwt-secret-that-is-at-least-32-chars  ');
 
     execFileSync(process.execPath, [join(sharedDir, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
       cwd: sharedDir,

@@ -1,6 +1,6 @@
+import { existsSync } from 'node:fs';
 import { MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common';
 import { LoggerMiddleware } from './common/logger.middleware';
-import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
@@ -41,21 +41,17 @@ import { UsersService } from './services/users.service';
 import { SetupService } from './services/setup.service';
 import { SettingsService } from './services/settings.service';
 import { CommonModule } from './common/common.module';
-import { validateEnvironment } from './common/env.validation';
+import { environment, validateEnvironment } from './common/env.validation';
 import { FilesUploadInterceptor } from './common/files-upload.interceptor';
+
+if (existsSync('.env')) process.loadEnvFile();
+validateEnvironment(process.env);
 
 @Module({
   imports: [
-    ConfigModule.forRoot({
-      isGlobal: true,
-      validate: validateEnvironment,
-    }),
-    JwtModule.registerAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        secret: config.getOrThrow<string>('JWT_SECRET').trim(),
-        signOptions: { expiresIn: '30m' },
-      }),
+    JwtModule.register({
+      secret: environment.jwtSecret,
+      signOptions: { expiresIn: '30m' },
     }),
     ThrottlerModule.forRoot([
       {

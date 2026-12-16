@@ -1,14 +1,18 @@
-import { format, isValid, parse } from 'date-fns';
+const pad = (value: number) => String(value).padStart(2, '0');
 
-const pattern = 'yyyy-MM-dd HH:mm:ss';
-
-export const formatCaptureDate = (date: Date | string) => format(new Date(date), pattern);
+export const formatCaptureDate = (value: Date | string) => {
+  const date = new Date(value);
+  const day = [String(date.getFullYear()).padStart(4, '0'), pad(date.getMonth() + 1), pad(date.getDate())];
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(pad);
+  return `${day.join('-')} ${time.join(':')}`;
+};
 
 export const parseCaptureDate = (input: string) => {
   const value = input.trim();
-  const date = parse(value, pattern, new Date());
-  // A local time skipped by daylight saving must not silently roll forward.
-  return isValid(date) && formatCaptureDate(date) === value ? date.toISOString() : null;
+  if (!/^(?!0000)\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) return null;
+  const date = new Date(value.replace(' ', 'T'));
+  // Reject dates and local times that rolled forward, including daylight saving gaps.
+  return formatCaptureDate(date) === value ? date.toISOString() : null;
 };
 
 export const captureOffsetMinutes = (days: string, hours: string, minutes: string, earlier: boolean) => {

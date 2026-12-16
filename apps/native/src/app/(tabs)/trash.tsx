@@ -12,7 +12,7 @@ import {
 import { toast } from '@repo/shared/native/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, type ScrollViewInstance, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
@@ -23,6 +23,7 @@ import { ItemDetails, Row, Section, WrappingRow } from '@/components/layout';
 import { galleryColumnCount, hydrateGalleryItem } from '@/components/gallery/gallery-items';
 import { GalleryGrid, type GalleryItem, type GalleryScrollMetrics } from '@/components/gallery/GalleryBrowserGrid';
 import { groupGalleryItems } from '@/utils/gallery-feed-merge';
+import { galleryDateFormatter } from '@/utils/dates';
 import type { MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { TrashedNoteDetailsModal } from '@/components/modals/NoteDetails.modal';
@@ -164,17 +165,10 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
     );
   };
   const galleryEntries = new Map(photos.items.map((item) => [trashKey(item), item]));
+  const formatGroup = useMemo(() => galleryDateFormatter('day', i18n.language), [i18n.language]);
   const galleryGroups = groupGalleryItems(
     photos.items.map((entry) => ({ ...entry, createdAt: entry.deletedAt })),
-    (date) => ({
-      key: date.toDateString(),
-      label: date.toLocaleDateString(i18n.language, {
-        weekday: 'long',
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-      }),
-    })
+    formatGroup
   ).map((group) => ({
     ...group,
     items: group.items.flatMap((entry) => {

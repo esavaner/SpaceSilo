@@ -1,4 +1,4 @@
-export * from './prisma/prisma';
+export * from './prisma/generated/client';
 export * from './dto/group.dto';
 export * from './dto/user.dto';
 export * from './dto/album.dto';

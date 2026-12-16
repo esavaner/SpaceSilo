@@ -208,6 +208,11 @@ describe('backend permissions', () => {
     await expectRequest(401, '/users');
   });
 
+  it('signs access tokens with the trimmed, configured secret', () => {
+    const verifier = new JwtService({ secret: process.env.JWT_SECRET!.trim() });
+    expect(verifier.verify(serverOwner.accessToken)).toMatchObject({ sub: serverOwner.user.id, typ: 'access' });
+  });
+
   it('rejects tokens signed with a different secret', async () => {
     const forged = new JwtService({ secret: 'another-instance-secret-at-least-32-chars' }).sign({
       sub: serverOwner.user.id,

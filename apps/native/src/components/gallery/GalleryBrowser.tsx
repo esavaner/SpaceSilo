@@ -9,7 +9,6 @@ import {
   GalleryGrid,
   type GalleryAlbumItem,
   type GalleryDevicePhotoItem,
-  type GalleryGroup,
   type GalleryGridHandle,
   type GalleryItem,
   type GalleryPhotoItem,
@@ -32,7 +31,7 @@ import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useStartupLoader } from '@/providers/StartupProvider';
 import type { DeviceMediaSyncProfile } from '@/utils/device-media-sync-state';
 import { toast } from '@repo/shared/native/toast';
-import { resolveAppLanguage } from '@/i18n';
+import { galleryDateFormatter, type GroupBy } from '@/utils/dates';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { useGalleryFeed } from '@/hooks/useGalleryFeed';
@@ -60,9 +59,7 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { endOfWeek, format, startOfWeek } from 'date-fns';
-import { enUS, pl } from 'date-fns/locale';
-import { memo, type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   BackHandler,
@@ -107,10 +104,6 @@ const DeviceMediaMessage = styled(Text.S)`
   flex: 1;
   color: ${theme.colors.text.secondary};
 `;
-
-type GroupBy = 'day' | 'week' | 'month' | 'year' | 'none';
-
-type GalleryGroupMeta = Omit<GalleryGroup, 'items'>;
 
 type AlbumPathEntry = {
   id: string;
@@ -247,8 +240,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     return () => subscription.remove();
   }, [albumPath.length, isTv, viewerKey]);
 
-  const appLanguage = resolveAppLanguage(i18n.language);
-  const dateLocale = appLanguage === 'pl' ? pl : enUS;
+  const formatGroup = useMemo(() => galleryDateFormatter(groupBy, i18n.language), [groupBy, i18n.language]);
   const formatPhotoCount = (count: number) => t('count.photo', { count });
   const formatServerCount = (count: number) => t('count.server', { count });
   const groupByOptions: LabelledOption<GroupBy>[] = [
@@ -264,29 +256,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     { label: t('gallery.view.albums'), value: 'albums-only' },
     { label: t('gallery.view.loose'), value: 'photos-not-in-albums-only' },
   ];
-  const groupFormatters: Record<Exclude<GroupBy, 'none'>, (date: Date) => GalleryGroupMeta> = {
-    day: (date) => ({
-      key: format(date, 'yyyy-MM-dd'),
-      label: format(date, 'EEEE, d MMMM yyyy', { locale: dateLocale }),
-    }),
-    week: (date) => {
-      const start = startOfWeek(date, { weekStartsOn: 1 });
-      const end = endOfWeek(date, { weekStartsOn: 1 });
-
-      return {
-        key: format(start, "yyyy-'W'II"),
-        label: `${format(start, 'd MMM', { locale: dateLocale })} - ${format(end, 'd MMM yyyy', { locale: dateLocale })}`,
-      };
-    },
-    month: (date) => ({
-      key: format(date, 'yyyy-MM'),
-      label: format(date, 'MMMM yyyy', { locale: dateLocale }),
-    }),
-    year: (date) => ({
-      key: format(date, 'yyyy'),
-      label: format(date, 'yyyy', { locale: dateLocale }),
-    }),
-  };
   const selectedActions: Record<
     SelectedPhotoAction,
     {
@@ -598,7 +567,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   );
   const isSelectionMode = selectedItems.length > 0;
   const actionPending = pendingAction !== null;
-  const galleryGroups = groupGalleryItems(galleryItems, groupBy === 'none' ? undefined : groupFormatters[groupBy]);
+  const galleryGroups = groupGalleryItems(galleryItems, formatGroup);
   const viewerItems: MediaViewerSource[] = photos.map((photo) => {
     const item =
       photo.type === 'photo' && photo.deviceId && viewerKey === `device:${photo.deviceId}`

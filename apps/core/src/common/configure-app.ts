@@ -1,6 +1,6 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { API_PREFIX } from '@repo/shared/common';
-import { environment, parseCorsOrigins } from './env.validation';
+import { environment } from './env.validation';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { serveWebApp } from './web-app.middleware';
 import { SetupService } from '@/services/setup.service';
@@ -18,11 +18,11 @@ export function configureApp(app: INestApplication) {
       },
     })
   );
-  const corsOrigins = environment?.corsOrigins ?? parseCorsOrigins(process.env.CORS_ORIGINS);
+  const { corsOrigins, webDistPath } = environment;
   app.enableCors({
     origin: corsOrigins.length === 0 ? false : corsOrigins.includes('*') ? '*' : [...corsOrigins],
   });
-  if (environment?.webDistPath) {
-    serveWebApp(app, environment.webDistPath, app.get(SetupService));
+  if (webDistPath) {
+    serveWebApp(app, webDistPath, app.get(SetupService));
   }
 }

@@ -61,6 +61,4 @@ export function validateEnvironment(env: Record<string, unknown>) {
         ? env.BACKUP_RSYNC_SSH_USER.trim()
         : undefined,
   });
-
-  return env;
 }

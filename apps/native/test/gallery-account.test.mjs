@@ -79,7 +79,6 @@ async function setupGallery(isTV = false) {
     },
   }));
   vi.doMock('expo-router', () => ({ useIsFocused: () => screen.focused }));
-  vi.doMock('@/i18n', () => ({ resolveAppLanguage: () => 'en' }));
   vi.doMock('react-i18next', () => ({
     useTranslation: () => ({
       i18n: { language: 'en' },
@@ -123,7 +122,7 @@ async function setupGallery(isTV = false) {
   }));
   vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: vi.fn(), useMutation: () => ({}) }));
-  for (const name of ['gallery-actions', 'gallery-feed-merge', 'device-media-status', 'list-state'])
+  for (const name of ['dates', 'gallery-actions', 'gallery-feed-merge', 'device-media-status', 'list-state'])
     vi.doMock('@/utils/' + name, () => vi.importActual('../src/utils/' + name));
   for (const name of [
     '@/components/gallery/GalleryBrowserHeader',
@@ -142,8 +141,6 @@ async function setupGallery(isTV = false) {
     vi.doMock(name, () => ({}));
   vi.doMock('@/components/PermissionNotice', () => vi.importActual('../src/components/PermissionNotice'));
   vi.doMock('@/api/_client', () => ({ ClientStatus: { ERROR: 'error' } }));
-  vi.doMock('date-fns/locale', () => ({ enUS: {}, pl: {} }));
-  vi.doMock('date-fns', () => ({ format: () => 'day' }));
   const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
   const { StartupProvider } = await import('../src/providers/StartupProvider');
   const startup = (ready) =>

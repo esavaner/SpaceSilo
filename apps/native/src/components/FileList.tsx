@@ -3,7 +3,7 @@ import { GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { fileIcons } from '../utils/fileIcons';
 import { fileSize } from '@/utils/common';
-import { formatInTimeZone } from 'date-fns-tz';
+import { shortDateFormatter } from '@/utils/dates';
 import { getCalendars } from 'expo-localization';
 import { FileOptionsDropdown } from './dropdowns/FileOptions.dropdown';
 import {
@@ -21,7 +21,7 @@ import { getFileKey, type FileListItem, type useFileList } from '@/hooks/useFile
 import type { useFileSelection } from '@/hooks/useFileSelection';
 import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
 import { FileCreateFolderModal } from './modals/FileCreateFolder.modal';
 import { GroupBadge } from './GroupBadge';
@@ -139,7 +139,7 @@ type FileRowProps = {
   group?: GroupListItem;
   path: string;
   source?: string;
-  timeZone: string;
+  dateFormatter: Intl.DateTimeFormat;
   selection: ReturnType<typeof useFileSelection>;
   selecting: boolean;
   selected: boolean;
@@ -152,7 +152,7 @@ const FileRow = memo(function FileRow({
   group,
   path,
   source,
-  timeZone,
+  dateFormatter,
   selection,
   selecting,
   selected,
@@ -161,7 +161,7 @@ const FileRow = memo(function FileRow({
   const { t } = useTranslation();
   const [menuOpen, setMenuOpen] = useState(false);
   const key = getFileKey(item);
-  const date = formatInTimeZone(new Date(item.modificationTime), timeZone, 'd MMM yyyy');
+  const date = dateFormatter.format(new Date(item.modificationTime));
 
   return (
     <FileEntry ref={(view) => selection.register(index, key, view)} $selected={selected} $menuOpen={menuOpen}>
@@ -207,10 +207,11 @@ type FileListProps = Pick<ScrollViewProps, 'refreshControl'> & {
 };
 
 export const FileList = ({ list, selection, onHome, refreshControl }: FileListProps) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const colors = useThemeColors();
   const { openModal } = useModal();
   const timeZone = getCalendars()[0].timeZone || 'UTC';
+  const dateFormatter = useMemo(() => shortDateFormatter(i18n.language, timeZone), [i18n.language, timeZone]);
   const {
     canAdd,
     folder,
@@ -277,7 +278,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
           group={findGroup(item)}
           path={list.currentPath}
           source={folder ? undefined : sourceBadge(item)}
-          timeZone={timeZone}
+          dateFormatter={dateFormatter}
           selection={selection}
           selecting={hasSelectedItems}
           selected={selectedKeys.has(getFileKey(item))}

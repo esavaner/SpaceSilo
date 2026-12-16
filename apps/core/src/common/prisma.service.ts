@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { adapter, PrismaClient } from '@repo/shared/server';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@repo/shared/server';
+import { environment } from './env.validation';
 
 @Injectable()
 export class PrismaService extends PrismaClient {
   constructor() {
-    super({ adapter });
+    super({ adapter: new PrismaPg({ connectionString: environment.databaseUrl }) });
   }
 }
