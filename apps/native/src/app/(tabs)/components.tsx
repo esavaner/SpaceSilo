@@ -1,6 +1,7 @@
 // Test page: keep example text here; do not add translations for this file.
 import { Redirect, useRootNavigationState } from 'expo-router';
 import { BaseLayout } from '@/components/base-layout';
+import { GroupBadge } from '@/components/GroupBadge';
 import { Fragment, useEffect, useState } from 'react';
 import {
   Avatar,
@@ -317,6 +318,11 @@ export default function ComponentsPage() {
           <Badge textColor={baseColors.base.white} backgroundColor="#ef8354">
             Custom color
           </Badge>
+          <Row style={{ alignItems: 'center' }}>
+            <GroupBadge group={{ name: 'Group', color: baseColors.teal[500] }} />
+            <GroupBadge group={{ name: 'Compact group', color: baseColors.teal[500] }} compact />
+            <GroupBadge group={{ name: 'Personal', personal: true }} />
+          </Row>
         </Section>
 
         <Section>

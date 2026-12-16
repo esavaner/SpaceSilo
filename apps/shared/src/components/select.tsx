@@ -1,4 +1,4 @@
-import { forwardRef, useId, useImperativeHandle, useRef, useState } from 'react';
+import { forwardRef, useId, useImperativeHandle, useRef, useState, type ReactElement } from 'react';
 import { Platform, StyleSheet, View, type ViewInstance, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
@@ -12,6 +12,11 @@ import { pressableFocus, useNativeInteraction, webSpaceActivation } from './comp
 const TriggerContent = styled.View`
   min-height: 38px;
   justify-content: center;
+`;
+const OptionContent = styled.View.attrs({ pointerEvents: 'none', 'aria-hidden': true })<{ $disabled?: boolean }>`
+  align-items: flex-start;
+  flex-shrink: 1;
+  opacity: ${({ $disabled }) => ($disabled ? 0.6 : 1)};
 `;
 const Trigger = styled.Pressable<{ $active: boolean }>`
   border-radius: ${theme.radius[150]};
@@ -84,6 +89,8 @@ const parseValue = (rawValue: SelectValue | undefined, multiple?: boolean): stri
 export type SelectOption = {
   label: string;
   value: string;
+  /** Optional visual for the menu and selected value. The label still drives search and accessibility. */
+  content?: ReactElement;
 };
 
 export type SelectProps = Omit<InputProps, 'onChange' | 'onBlur' | 'value' | 'defaultValue'> & {
@@ -234,13 +241,17 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                   <SelectedValues pointerEvents="box-none">
                     {selectedOptions.map((option) => (
                       <SelectedValueChip key={option.value} pointerEvents="box-none">
-                        <Text.Label
-                          pointerEvents="none"
-                          aria-hidden
-                          color={disabled ? theme.colors.text.disabled : theme.colors.text.default}
-                        >
-                          {option.label}
-                        </Text.Label>
+                        {option.content ? (
+                          <OptionContent $disabled={disabled}>{option.content}</OptionContent>
+                        ) : (
+                          <Text.Label
+                            pointerEvents="none"
+                            aria-hidden
+                            color={disabled ? theme.colors.text.disabled : theme.colors.text.default}
+                          >
+                            {option.label}
+                          </Text.Label>
+                        )}
                         {!disabled && (
                           <ChipRemove
                             accessibilityLabel={removeLabel(option.label)}
@@ -257,6 +268,8 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                       </SelectedValueChip>
                     ))}
                   </SelectedValues>
+                ) : selectedOptions[0]?.content ? (
+                  <OptionContent $disabled={disabled}>{selectedOptions[0].content}</OptionContent>
                 ) : (
                   <Text.FormPlaceholder
                     pointerEvents="none"
@@ -295,6 +308,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                   <DropdownOption
                     key={option.value}
                     role="option"
+                    accessibilityLabel={option.label}
                     selected={isSelected}
                     tabIndex={isMobile ? undefined : -1}
                     hasTVPreferredFocus={Platform.isTV && option === preferred}
@@ -303,7 +317,11 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                       if (!multiple) close();
                     }}
                   >
-                    <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
+                    {option.content ? (
+                      <OptionContent style={{ flex: 1 }}>{option.content}</OptionContent>
+                    ) : (
+                      <Text.S style={{ flex: 1 }}>{option.label}</Text.S>
+                    )}
                     {isSelected && <Icon.Check size={20} aria-hidden />}
                   </DropdownOption>
                 );

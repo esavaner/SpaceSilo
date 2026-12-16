@@ -1,5 +1,5 @@
-import { forwardRef } from 'react';
-import { type ViewInstance } from 'react-native';
+import { forwardRef, isValidElement } from 'react';
+import { View, type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
 import { type ToggleProps, useToggleField } from './use-toggle-field';
@@ -92,11 +92,15 @@ export const Switch = forwardRef<ViewInstance, Props>(({ reverse, ...props }, re
         <Track $active={isActive} $checked={isChecked} $disabled={disabled} $error={!!error}>
           <Thumb $checked={isChecked} $disabled={disabled} />
         </Track>
-        {!hideLabel ? (
+        {hideLabel ? null : isValidElement(label) ? (
+          <View nativeID={labelId} style={{ flex: 1, alignItems: 'flex-start' }}>
+            {label}
+          </View>
+        ) : (
           <LabelText nativeID={labelId} $disabled={disabled}>
             {label}
           </LabelText>
-        ) : null}
+        )}
       </Control>
       {messages}
     </Wrapper>

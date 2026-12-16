@@ -3,6 +3,7 @@ import { fileParentPath } from '@/utils/file-pages';
 import { insideSelection, moveProblem, transferSource, type MoveTarget } from '@/utils/file-transfers';
 import { crossesGroups } from '@/utils/group-transfers';
 import { GroupTransferDestination, GroupTransferRoute } from '../GroupTransfer';
+import { GroupBadge } from '../GroupBadge';
 import type { FileDrop } from '@/hooks/file-drag';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -164,6 +165,7 @@ export function FileDropModal({ items, targets, onSelect }: FileDrop & { onSelec
         <Folders>
           {targets.map((target) => {
             const reason = moveProblem(items, target);
+            const group = groups.find((item) => item.serverId === target.serverId && item.id === target.groupId);
             return (
               <FolderTarget
                 key={`${target.serverId}:${target.groupId}`}
@@ -172,11 +174,9 @@ export function FileDropModal({ items, targets, onSelect }: FileDrop & { onSelec
                   closeModal();
                   onSelect(target);
                 }}
-                style={{ flexDirection: 'column', alignItems: 'flex-start' }}
+                style={{ flexDirection: 'column', alignItems: 'flex-start', opacity: reason ? 0.6 : 1 }}
               >
-                <Text weight={600} color={reason ? theme.colors.text.secondary : theme.colors.text.default}>
-                  {target.label}
-                </Text>
+                <GroupBadge group={group} label={target.label} wrap />
                 {reason && <Text.S color={theme.colors.text.secondary}>{t(reason)}</Text.S>}
               </FolderTarget>
             );

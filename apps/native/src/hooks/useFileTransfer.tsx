@@ -1,19 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import {
-  Button,
-  Modal,
-  ModalButtons,
-  ModalTitle,
-  Pagination,
-  Text,
-  theme,
-  useModal,
-  usePagination,
-} from '@repo/shared/native';
+import { useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
-import { GroupTransferConfirmation, TransferCards, TransferLocation } from '@/components/GroupTransfer';
+import { GroupTransferConfirmation } from '@/components/GroupTransfer';
 import { UploadCollisionModal } from '@/components/modals/UploadCollision.modal';
 import type { FileUploadCollision } from '@/providers/FileUploadProvider';
 import { tApiErr } from '@/i18n/translate';
@@ -34,10 +24,11 @@ type Transfer = {
 
 function summary(
   t: TFunction,
-  { action, target, labels }: Transfer,
+  { action, target, labels, items }: Transfer,
   result: Awaited<ReturnType<typeof transferItems>>
 ) {
-  const completed = t(action === 'move' ? 'files.moveSummary' : 'files.copySummary', {
+  const moveKey = items.some((item) => item.isDirectory) ? 'files.moveSummary' : 'files.moveFilesSummary';
+  const completed = t(action === 'move' ? moveKey : 'files.copySummary', {
     count: result.succeeded,
     path: [labels?.get(target.groupId), '/' + target.path].filter(Boolean).join(' '),
   });
@@ -121,55 +112,17 @@ function CrossGroupFileTransfer(request: Transfer) {
   const { closeModal } = useModal();
   const { transfer } = useTransferMutation();
   const { items, target, action } = request;
-  const { currentItems, currentPage, totalCount, itemsPerPage, paginate } = usePagination(transfer.data?.outcomes, 5);
-  if (!transfer.isSuccess) {
-    const skip = action === 'move' && items.some((item) => alreadyHere(item, target));
-    return (
-      <GroupTransferConfirmation
-        action={action}
-        items={items}
-        target={target}
-        sourcePath={fileParentPath(items[0].uri)}
-        destinationPath={target.path ? '/' + target.path : t('home')}
-        help={[t('files.keepExisting'), skip && t('files.skipExisting')].filter(Boolean).join(' ')}
-        loading={transfer.isPending}
-        onConfirm={(labels) => transfer.mutate({ ...request, labels })}
-      />
-    );
-  }
-  const label = (id: string) => transfer.variables.labels?.get(id) ?? id;
-  const title = t('files.transferResults');
+  const skip = action === 'move' && items.some((item) => alreadyHere(item, target));
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title}>
-      <ModalTitle>{title}</ModalTitle>
-      <Text>{summary(t, transfer.variables, transfer.data)}</Text>
-      {currentItems.map((outcome) => (
-        <TransferCards
-          key={outcome.groupId + ':' + outcome.fileUri}
-          source={<TransferLocation label={label(outcome.groupId)} detail={outcome.fileUri} />}
-        >
-          {'error' in outcome ? (
-            <Text.S color={theme.colors.text.error}>
-              {tApiErr(t, outcome.error, action === 'move' ? 'files.moveFailed' : 'files.copyFailed')}
-            </Text.S>
-          ) : 'skipped' in outcome ? (
-            <Text.S>{t('files.sameDirectory')}</Text.S>
-          ) : (
-            <TransferLocation label={label(outcome.destinationGroupId)} detail={outcome.filePath} />
-          )}
-        </TransferCards>
-      ))}
-      <Pagination
-        variant="simple"
-        currentPage={currentPage}
-        totalCount={totalCount}
-        perPage={itemsPerPage}
-        paginate={paginate}
-        labels={{ previous: t('trashActions.previous'), next: t('trashActions.next'), jump: t('trashActions.jump') }}
-      />
-      <ModalButtons>
-        <Button onPress={closeModal}>{t('close')}</Button>
-      </ModalButtons>
-    </Modal>
+    <GroupTransferConfirmation
+      action={action}
+      items={items}
+      target={target}
+      sourcePath={fileParentPath(items[0].uri)}
+      destinationPath={target.path ? '/' + target.path : t('home')}
+      help={[t('files.keepExisting'), skip && t('files.skipExisting')].filter(Boolean).join(' ')}
+      loading={transfer.isPending}
+      onConfirm={(labels) => transfer.mutate({ ...request, labels }, { onSettled: closeModal })}
+    />
   );
 }

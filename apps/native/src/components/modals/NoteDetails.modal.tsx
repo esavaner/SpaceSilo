@@ -1,4 +1,5 @@
-import { ActionRow } from '../layout';
+import { ActionRow, WrappingRow } from '../layout';
+import { GroupBadge } from '../GroupBadge';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { type GroupListItem } from '@/hooks/useGroupList';
 import { useNoteActions } from '@/hooks/useNoteActions';
@@ -15,10 +16,8 @@ import {
   ModalButtons,
   ModalError,
   ModalTitle,
-  Text,
   theme,
   useModal,
-  useThemeColors,
 } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { type TaskListItemPressEvent } from 'react-native-enriched-markdown';
@@ -31,17 +30,17 @@ import { NoteEditorModal } from './NoteEditor.modal';
 type NoteDetailsModalProps = {
   note: NoteListItem;
   groups: GroupListItem[];
-  groupName: string;
+  group?: GroupListItem;
   serverLabel: string;
   canEdit?: boolean;
 };
 
-type TrashedNoteDetailsProps = Pick<NoteDetailsModalProps, 'groups' | 'groupName'> & {
+type TrashedNoteDetailsProps = Pick<NoteDetailsModalProps, 'groups' | 'group'> & {
   server: ServerConnectionWithClient;
   noteId: string;
 };
 
-export function TrashedNoteDetailsModal({ server, noteId, groups, groupName }: TrashedNoteDetailsProps) {
+export function TrashedNoteDetailsModal({ server, noteId, groups, group }: TrashedNoteDetailsProps) {
   const { t } = useTranslation();
   const { data, error } = useQuery({
     queryKey: ['trash', server.id, 'note', server.client.account?.id, noteId],
@@ -60,7 +59,7 @@ export function TrashedNoteDetailsModal({ server, noteId, groups, groupName }: T
     <NoteDetailsModal
       note={{ ...data, serverId: server.id }}
       groups={groups}
-      groupName={groupName}
+      group={group}
       serverLabel={server.label}
     />
   );
@@ -94,9 +93,9 @@ const getTitle = (note: Pick<NoteListItem, 'title' | 'content'>, untitledLabel: 
   return preview.length > 64 ? `${preview.slice(0, 64).trimEnd()}...` : preview;
 };
 
-export const NoteDetailsModal = ({ note, groups, groupName, serverLabel, canEdit = false }: NoteDetailsModalProps) => {
+export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = false }: NoteDetailsModalProps) => {
   const { t, i18n } = useTranslation();
-  const colors = useThemeColors();
+  const groupName = group?.name ?? t('groups.unknown');
   const { openModal } = useModal();
   const { updateNote, isPending } = useNoteActions();
   const [currentNote, setCurrentNote] = useState(note);
@@ -129,7 +128,10 @@ export const NoteDetailsModal = ({ note, groups, groupName, serverLabel, canEdit
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={title}>
       <ModalTitle>{title}</ModalTitle>
-      <Text.S color={colors.text.secondary}>{t('notes.sharedVia', { group: groupName, server: serverLabel })}</Text.S>
+      <WrappingRow accessible accessibilityLabel={t('notes.sharedVia', { group: groupName, server: serverLabel })}>
+        <GroupBadge group={group} label={groupName} />
+        <Badge>{serverLabel}</Badge>
+      </WrappingRow>
       <ActionRow>
         <Badge>{t('notes.updatedAt', { value: formatDate(currentNote.updatedAt, i18n.language) })}</Badge>
         <Badge>{t('notes.createdAt', { value: formatDate(currentNote.createdAt, i18n.language) })}</Badge>

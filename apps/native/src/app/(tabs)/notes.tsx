@@ -5,6 +5,7 @@ import { useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
+import { GroupBadge } from '@/components/GroupBadge';
 import { NoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
@@ -114,7 +115,7 @@ export default function NotesPage() {
       <NoteDetailsModal
         note={note}
         groups={groups}
-        groupName={group?.name ?? t('groups.unknown')}
+        group={group}
         serverLabel={serverLabel}
         canEdit={Boolean(group && canEditGroup(group))}
       />
@@ -195,7 +196,7 @@ export default function NotesPage() {
                       <WrappingRow>
                         <Text.L weight={700}>{getNoteTitle(note, t('notes.untitled'))}</Text.L>
                         {!isOwnPersonalGroup(group, serverLookup.get(note.serverId)?.client.account?.id) && (
-                          <Badge>{group?.name ?? t('groups.unknown')}</Badge>
+                          <GroupBadge group={group} label={group?.name ?? t('groups.unknown')} />
                         )}
                         <ServerBadge serverId={note.serverId} />
                         {note.pinned ? <Badge>{t('notes.pinned')}</Badge> : null}

@@ -1,6 +1,7 @@
-import { TitleDetails } from '@/components/layout';
+import { Row, TitleDetails } from '@/components/layout';
 import { Breadcrumb } from '@/components/breadcrumb';
 import { FileItemDetails, FileList } from '@/components/FileList';
+import { GroupBadge } from '@/components/GroupBadge';
 import { FileDragOverlay } from '@/components/FileDragOverlay';
 import { FilePaneUpload } from '@/components/FilePaneUpload';
 import { createFileDrag, createPaneTargets, type FileDrag, type PaneTargets } from '@/hooks/file-drag';
@@ -158,6 +159,7 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
     canAdd,
     comparator,
     currentPath,
+    findGroup,
     groups,
     handleToggleIncludedGroup,
     handleSort,
@@ -180,7 +182,7 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
   const canEditSelection =
     selectedItems.length > 0 &&
     selectedItems.every((item) => {
-      const group = groups.find((candidate) => candidate.serverId === item.serverId && candidate.id === item.groupId);
+      const group = findGroup(item);
       return Boolean(group && canEditGroup(group));
     });
 
@@ -218,6 +220,7 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
       <FileItemDetails
         item={file}
         metadata={'/' + fileParentPath(file.uri)}
+        group={findGroup(file)}
         source={folder ? undefined : sourceBadge(file)}
       />
     </SearchResult>
@@ -358,9 +361,9 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
             {!searching && toggleAllCheckbox}
             <TitleDetails>
               {folderSource && (
-                <Text.S numberOfLines={1} color={theme.colors.text.secondary}>
-                  {folderSource}
-                </Text.S>
+                <Row>
+                  <GroupBadge group={findGroup(folder)} label={folderSource} />
+                </Row>
               )}
               <View ref={pane.trail} collapsable={false}>
                 <Breadcrumb

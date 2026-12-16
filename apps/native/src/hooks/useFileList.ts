@@ -51,9 +51,12 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const [selectedKeys, setSelectedKeys] = useState(() => new Set<string>());
   const [comparator, setComparator] = useState<FileSort>(initial?.comparator ?? { sort: 'name', order: 1 });
 
-  const sourceLabel = ({ serverId, groupId }: FileSource, badge = false) => {
-    const server = servers.find((item) => item.id === serverId);
-    const group = groups.find((item) => item.serverId === serverId && item.id === groupId);
+  const findGroup = ({ serverId, groupId }: FileSource) =>
+    groups.find((item) => item.serverId === serverId && item.id === groupId);
+
+  const sourceLabel = (source: FileSource, badge = false) => {
+    const server = servers.find((item) => item.id === source.serverId);
+    const group = findGroup(source);
     if (!server || !group) return;
     const showServer = servers.length > 1;
     if (badge && isOwnPersonalGroup(group, server.client.account?.id)) return showServer ? server.label : undefined;
@@ -181,6 +184,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     currentPath,
     folder: folder && { ...folder, label: sourceLabel(folder) ?? folder.label },
     openFolder,
+    findGroup,
     sourceLabel,
     sourceBadge: (source: FileSource) => sourceLabel(source, true),
     unavailable,

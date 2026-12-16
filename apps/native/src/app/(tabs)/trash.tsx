@@ -18,6 +18,7 @@ import { Platform, Pressable, type ScrollViewInstance, useWindowDimensions } fro
 import styled from 'styled-components/native';
 import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
+import { GroupBadge } from '@/components/GroupBadge';
 import { ItemDetails, Row, Section, WrappingRow } from '@/components/layout';
 import { galleryColumnCount, hydrateGalleryItem } from '@/components/gallery/gallery-items';
 import { GalleryGrid, type GalleryItem, type GalleryScrollMetrics } from '@/components/gallery/GalleryBrowserGrid';
@@ -28,7 +29,7 @@ import { TrashedNoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { ServerBadge } from '@/components/ServerBadge';
 import { ServerErrors } from '@/components/ServerErrors';
-import { canAdminGroup, canEditGroup, getGroupKey, isOwnPersonalGroup, useGroupList } from '@/hooks/useGroupList';
+import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useTrashSection } from '@/hooks/useTrashSection';
 import { tApiErr } from '@/i18n/translate';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
@@ -359,12 +360,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                         const server = servers.get(item.serverId);
                         if (!server) return;
                         openModal(
-                          <TrashedNoteDetailsModal
-                            server={server}
-                            noteId={item.id}
-                            groups={groups}
-                            groupName={group?.name ?? t('groups.unknown')}
-                          />
+                          <TrashedNoteDetailsModal server={server} noteId={item.id} groups={groups} group={group} />
                         );
                       }}
                     >
@@ -372,9 +368,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                         {item.name}
                       </Text.M>
                       <WrappingRow>
-                        {group && !isOwnPersonalGroup(group, servers.get(item.serverId)?.client.account?.id) && (
-                          <Text.Caption color={theme.colors.text.secondary}>{group.name}</Text.Caption>
-                        )}
+                        <GroupBadge group={group} compact />
                         <ServerBadge serverId={item.serverId} />
                         <Text.Caption color={theme.colors.text.secondary}>
                           {new Date(item.deletedAt).toLocaleString(i18n.language)}

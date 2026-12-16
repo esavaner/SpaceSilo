@@ -1,9 +1,13 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { createInstance } from 'i18next';
 import { act, Children, createElement, isValidElement, useState } from 'react';
 import { expect, it, vi } from 'vitest';
+import en from '../src/i18n/locales/en.json';
 import { createTestRoot } from './react-root.mjs';
 
-it('confirms the picker and drag actions, rechecks mixed selections and reports actual paths', async () => {
+it('confirms picker and drag actions, rechecks access and closes with one destination toast', async () => {
+  const i18n = createInstance();
+  await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
   vi.useFakeTimers();
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const root = createTestRoot(() => {
@@ -38,7 +42,7 @@ it('confirms the picker and drag actions, rechecks mixed selections and reports 
   const arrow = vi.fn(empty);
   vi.doMock('react-native', () => ({ useWindowDimensions: () => screen }));
   vi.doMock('styled-components/native', () => ({ default: { View: () => container, Pressable: () => container } }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: i18n.t.bind(i18n) }) }));
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
   }));
@@ -48,23 +52,22 @@ it('confirms the picker and drag actions, rechecks mixed selections and reports 
     useThemeColors: () => ({ primary: {}, text: {} }),
     Select: (props) => {
       picker = props;
-      return null;
+      return props.options.find((option) => option.value === props.value)?.content ?? null;
     },
     Icon: { Folder: empty, FolderInput: empty, ArrowRight: arrow, Cloud: empty },
     EmptyState: empty,
     Modal: container,
     ModalTitle: empty,
     ModalButtons: container,
-    Text: Object.assign(capture, { S: capture, Label: capture }),
+    Text: Object.assign(capture, { S: capture, Label: capture, Caption: capture }),
     Button: (props) => {
       buttons.set(props.children, props);
       return null;
     },
-    usePagination: (currentItems) => ({ currentItems }),
-    Pagination: empty,
   }));
-  vi.doMock('@repo/shared/native/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-  vi.doMock('../src/components/layout', () => ({ SecondaryText: empty }));
+  const toast = { success: vi.fn(), error: vi.fn() };
+  vi.doMock('@repo/shared/native/toast', () => ({ toast }));
+  vi.doMock('../src/components/layout', () => ({ Row: container, SecondaryText: empty }));
   vi.doMock('../src/components/breadcrumb', () => ({ Breadcrumb: empty }));
   vi.doMock('../src/components/ServerErrors', () => ({ ServerErrors: empty }));
   vi.doMock('@/components/modals/UploadCollision.modal', () => ({ UploadCollisionModal: empty }));
@@ -85,7 +88,7 @@ it('confirms the picker and drag actions, rechecks mixed selections and reports 
   let start;
   function Probe() {
     const [current, openModal] = useState();
-    Object.assign(modal, { openModal, closeModal: () => openModal(null) });
+    Object.assign(modal, { current, openModal, closeModal: () => openModal(null) });
     start = useFileTransfer().start;
     return current;
   }
@@ -99,18 +102,19 @@ it('confirms the picker and drag actions, rechecks mixed selections and reports 
   const onSuccess = vi.fn();
   const items = ['one', 'two'].map((groupId) => ({ serverId: 's', groupId, uri: 'a', name: 'a' }));
   await change(() => modal.openModal(createElement(FileMoveCopyModal, { selectedItems: items })));
-  expect(text).toEqual(expect.arrayContaining(['transfers.sources', 'ONE', 'TWO', 'a', 'transfers.to']));
+  expect(text).toEqual(expect.arrayContaining([en.transfers.sources, 'ONE', 'TWO', 'a', en.transfers.to]));
   expect(arrow.mock.lastCall[0].style).toBeUndefined();
   expect(text).not.toContain('Server');
   expect(picker.value).toBe('');
-  expect(buttons.get('files.copyHere').disabled).toBe(true);
+  expect(buttons.get(en.files.copyHere).disabled).toBe(true);
   expect(findAll).not.toHaveBeenCalled();
   await change(() => picker.onValueChange('dest'));
+  expect(text).toContain('DEST');
   expect(findAll).toHaveBeenCalledWith(expect.objectContaining({ items: [{ groupId: 'dest', path: '' }] }));
-  expect(buttons.get('files.copyHere').disabled).toBe(false);
-  await change(buttons.get('files.copyHere').onPress);
-  expect(buttons.get('copy').disabled).toBe(false);
-  await change(buttons.get('cancel').onPress);
+  expect(buttons.get(en.files.copyHere).disabled).toBe(false);
+  await change(buttons.get(en.files.copyHere).onPress);
+  expect(buttons.get(en.copy).disabled).toBe(false);
+  await change(buttons.get(en.cancel).onPress);
   expect(copy).not.toHaveBeenCalled();
   servers.push({ id: 'other', label: 'Elsewhere', client: {} });
   text.length = 0;
@@ -126,9 +130,9 @@ it('confirms the picker and drag actions, rechecks mixed selections and reports 
     )
   );
   expect(text).toEqual(
-    expect.arrayContaining(['Server', 'work/a', 'Server · DEST', 'Elsewhere · DEST', 'files.crossServer'])
+    expect.arrayContaining(['Server', 'work/a', 'Server · DEST', 'Elsewhere · DEST', en.files.crossServer])
   );
-  await change(buttons.get('cancel').onPress);
+  await change(buttons.get(en.cancel).onPress);
   servers.pop();
   const drop = () =>
     start({
@@ -143,16 +147,16 @@ it('confirms the picker and drag actions, rechecks mixed selections and reports 
   expect(text).toEqual(expect.arrayContaining(['ONE', 'TWO', 'DEST', '/dir']));
   expect(arrow.mock.lastCall[0].style.transform).toEqual([{ rotate: '90deg' }]);
   expect(text).not.toContain('Server');
-  await change(buttons.get('cancel').onPress);
+  await change(buttons.get(en.cancel).onPress);
   expect(move).not.toHaveBeenCalled();
   await change(drop);
   await change(() => setGroups([groups[0], { ...groups[1], access: 'read' }, groups[2]]));
-  expect(buttons.get('move').disabled).toBe(true);
-  await change(buttons.get('move').onPress);
+  expect(buttons.get(en.move).disabled).toBe(true);
+  await change(buttons.get(en.move).onPress);
   expect(move).not.toHaveBeenCalled();
   await change(() => setGroups(groups));
   const invalidate = vi.spyOn(client, 'invalidateQueries');
-  await change(buttons.get('move').onPress);
+  await change(buttons.get(en.move).onPress);
   expect(move.mock.calls.map(([dto]) => dto)).toMatchObject([
     { groupId: 'one', destinationGroupId: 'dest', newPath: 'dir' },
     { groupId: 'two', destinationGroupId: 'dest', newPath: 'dir' },
@@ -160,5 +164,6 @@ it('confirms the picker and drag actions, rechecks mixed selections and reports 
   expect(onSuccess).toHaveBeenCalledOnce();
   for (const key of ['files', 'file-search', 'server-file-storage'])
     expect(invalidate).toHaveBeenCalledWith({ queryKey: [key, 's'] });
-  expect(text).toContain('dir/a (1)');
+  expect(modal.current).toBeNull();
+  expect(toast.success).toHaveBeenCalledExactlyOnceWith('2 files moved to DEST /dir');
 });

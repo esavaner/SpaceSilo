@@ -466,6 +466,8 @@
     "moreFolders": "Load more folders",
     "moveCopy": "Move or copy",
     "moveFailed": "Error moving file",
+    "moveFilesSummary_one": "{{count}} file moved to {{path}}",
+    "moveFilesSummary_other": "{{count}} files moved to {{path}}",
     "moveHere": "Move here",
     "moveSummary_one": "{{count}} item moved to {{path}}",
     "moveSummary_other": "{{count}} items moved to {{path}}",
@@ -492,7 +494,6 @@
     "sort": "Sort files",
     "splitPane": "Split view",
     "transferFailed": "{{count}} failed",
-    "transferResults": "Transfer results",
     "unavailable": "This folder is unavailable. It may have moved, or you may have lost access to its server or group.",
     "access": {
       "admin": "Admin",

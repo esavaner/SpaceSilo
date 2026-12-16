@@ -140,7 +140,7 @@ async function setup(os = 'android') {
       },
     }),
     Icon: new Proxy({}, { get: () => empty }),
-    Text: Object.assign(() => null, { S: empty }),
+    Text: Object.assign(() => null, { S: empty, Caption: empty }),
     Checkbox: empty,
     InputIconButton: empty,
     EmptyState: empty,
@@ -158,7 +158,8 @@ async function setup(os = 'android') {
     BaseLayout: ({ header, renderList }) => createElement(Container, null, header(), renderList()),
     BaseLayoutHeaderActions: Container,
   }));
-  vi.doMock('@/components/layout', () => ({ TitleDetails: Container }));
+  vi.doMock('@/components/layout', () => ({ Row: Container, TitleDetails: Container }));
+  vi.doMock('../src/components/layout', () => ({ Row: Container }));
   const overlay = { show: vi.fn(), drop: vi.fn(), reject: vi.fn() };
   vi.doMock('@/components/FileDragOverlay', () => ({
     FileDragOverlay: ({ drag }) => {
@@ -189,6 +190,7 @@ async function setup(os = 'android') {
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
   for (const name of [
     'components/FilePaneUpload',
+    'components/GroupBadge',
     'hooks/useFileList',
     'hooks/useFileSelection',
     'hooks/file-drag',

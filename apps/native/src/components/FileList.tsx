@@ -24,6 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { memo, useState } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
 import { FileCreateFolderModal } from './modals/FileCreateFolder.modal';
+import { GroupBadge } from './GroupBadge';
 
 const EmptyActions = styled.View`
   flex-direction: row;
@@ -99,31 +100,14 @@ const Metadata = styled.View`
   gap: ${theme.spacing[200]};
 `;
 
-const SourceTag = styled.View`
-  max-width: 100%;
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[150]};
-  padding: ${theme.spacing[50]} ${theme.spacing[200]};
-  border-radius: ${theme.radius[150]};
-  background-color: ${theme.colors.surface.default};
-`;
-
-const GroupMarker = styled.View<{ $color: string }>`
-  width: ${theme.spacing[200]};
-  height: ${theme.spacing[200]};
-  border-radius: ${theme.radius.full};
-  background-color: ${({ $color }) => $color};
-`;
-
 type FileItemDetailsProps = {
   item: Pick<FileListItem, 'name' | 'isDirectory'>;
   metadata: string;
   source?: string;
-  color?: string | null;
+  group?: GroupListItem;
 };
 
-export function FileItemDetails({ item, metadata, source, color }: FileItemDetailsProps) {
+export function FileItemDetails({ item, metadata, source, group }: FileItemDetailsProps) {
   const colors = useThemeColors();
   const extension = item.name.split('.').pop()?.toLowerCase() ?? '';
   const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
@@ -142,14 +126,7 @@ export function FileItemDetails({ item, metadata, source, color }: FileItemDetai
           <Text.S numberOfLines={1} style={{ maxWidth: '100%' }} color={theme.colors.text.secondary}>
             {metadata}
           </Text.S>
-          {source && (
-            <SourceTag>
-              {color && <GroupMarker $color={color} />}
-              <Text.Caption numberOfLines={1} style={{ flexShrink: 1 }} color={theme.colors.text.secondary}>
-                {source}
-              </Text.Caption>
-            </SourceTag>
-          )}
+          {source && <GroupBadge group={group} label={source} />}
         </Metadata>
       </FileDetails>
     </>
@@ -209,7 +186,7 @@ const FileRow = memo(function FileRow({
         item={item}
         metadata={item.isDirectory ? date : `${fileSize(item.size)} · ${date}`}
         source={source}
-        color={group?.personal ? undefined : group?.color}
+        group={group}
       />
       {!selecting && (
         <FileOptionsDropdown
@@ -239,7 +216,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
     folder,
     sourceBadge,
     unavailable,
-    groups,
+    findGroup,
     items,
     handleItemClick,
     handleSelectItem,
@@ -297,7 +274,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
         <FileRow
           item={item}
           index={index}
-          group={groups.find((group) => group.serverId === item.serverId && group.id === item.groupId)}
+          group={findGroup(item)}
           path={list.currentPath}
           source={folder ? undefined : sourceBadge(item)}
           timeZone={timeZone}

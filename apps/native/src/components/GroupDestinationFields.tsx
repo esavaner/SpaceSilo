@@ -2,6 +2,8 @@ import { Select } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
+import { groupLabel } from '@/utils/group-transfers';
+import { groupOption } from './GroupBadge';
 
 type Props = {
   destination: {
@@ -18,6 +20,7 @@ type Props = {
 
 export const GroupDestinationFields = ({ destination, groupPlaceholder, showGroupSelect = true }: Props) => {
   const { t } = useTranslation();
+  const personal = t('personal');
   return (
     <>
       {destination.availableServers.length > 1 ? (
@@ -35,10 +38,11 @@ export const GroupDestinationFields = ({ destination, groupPlaceholder, showGrou
           label={t('belongsTo')}
           placeholder={groupPlaceholder}
           closeLabel={t('close')}
-          options={destination.serverGroups.map((group) => ({
-            value: getGroupKey(group),
-            label: group.personal ? `${group.name} · ${t('personal')}` : group.name,
-          }))}
+          options={destination.serverGroups.map((group) => {
+            const name = groupLabel(group, destination.serverGroups);
+            const label = group.personal && group.name !== personal ? `${name} · ${personal}` : name;
+            return groupOption(group, getGroupKey(group), label);
+          })}
           value={destination.targetGroup ? getGroupKey(destination.targetGroup) : ''}
           onValueChange={destination.selectGroup}
         />

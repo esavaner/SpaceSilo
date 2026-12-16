@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { canEditGroup, compareGroups, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { groupLabel, type GroupLocation, type TransferAction } from '@/utils/group-transfers';
+import { groupOption } from './GroupBadge';
 import { ConfirmModal } from './modals/Confirm.modal';
 import { ServerErrors } from './ServerErrors';
 
@@ -39,7 +40,7 @@ const Details = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
-export function TransferLocation({ label, detail }: { label: string; detail?: string }) {
+function TransferLocation({ label, detail }: { label: string; detail?: string }) {
   return (
     <Details>
       <Text weight={700}>{label}</Text>
@@ -48,7 +49,7 @@ export function TransferLocation({ label, detail }: { label: string; detail?: st
   );
 }
 
-export function TransferCards({ source, children }: { source: ReactNode; children: ReactNode }) {
+function TransferCards({ source, children }: { source: ReactNode; children: ReactNode }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { width, fontScale } = useWindowDimensions();
@@ -142,10 +143,7 @@ export function GroupTransferDestination({ groups, groupId, disabled, onSelect }
       options={groups
         .filter(canEditGroup)
         .sort(compareGroups)
-        .map((group) => ({
-          value: group.id,
-          label: groupLabel(group, groups),
-        }))}
+        .map((group) => groupOption(group, group.id, groupLabel(group, groups)))}
       onValueChange={onSelect}
     />
   );

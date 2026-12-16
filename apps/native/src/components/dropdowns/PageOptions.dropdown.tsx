@@ -1,4 +1,6 @@
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
+import { groupLabel } from '@/utils/group-transfers';
+import { groupOption } from '../GroupBadge';
 import { Fragment, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -122,16 +124,21 @@ const GroupFilterSection = ({
           <ServerLabel color={colors.text.secondary}>
             {servers.find((server) => server.id === serverId)?.label ?? t('connections.current')}
           </ServerLabel>
-          {items.map((group) => (
-            <SwitchWrapper key={getGroupKey(group)}>
-              <Switch
-                label={group.name}
-                checked={isGroupIncluded(group)}
-                onValueChange={() => handleToggleIncludedGroup(group)}
-                reverse
-              />
-            </SwitchWrapper>
-          ))}
+          {items.map((group) => {
+            const { value, label, content } = groupOption(group, getGroupKey(group), groupLabel(group, items));
+            return (
+              <SwitchWrapper key={value}>
+                <Switch
+                  label={label}
+                  checked={isGroupIncluded(group)}
+                  onValueChange={() => handleToggleIncludedGroup(group)}
+                  reverse
+                >
+                  {content}
+                </Switch>
+              </SwitchWrapper>
+            );
+          })}
         </Fragment>
       ))}
       {!groups.length && <Text color={colors.text.secondary}>{t('groups.none')}</Text>}
