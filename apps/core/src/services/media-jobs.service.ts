@@ -44,14 +44,11 @@ export class MediaJobsService implements OnModuleDestroy {
   }
 
   async storage(): Promise<MediaStorageStats> {
-    const aggregate = { _count: true, _sum: { size: true } } as const;
-    const [originals, thumbnails, previewFiles] = await Promise.all([
-      this.prisma.mediaFile.aggregate({ ...aggregate, where: { available: true } }),
-      this.prisma.mediaDerivative.aggregate({ ...aggregate, where: { path: { startsWith: 'thumbnails/' } } }),
-      this.prisma.mediaDerivative.aggregate({ ...aggregate, where: previews }),
+    const [originals, derivatives] = await Promise.all([
+      this.prisma.mediaFile.aggregate({ _count: true, _sum: { size: true }, where: { available: true } }),
+      this.assets.storage(),
     ]);
-    const stats = (row: typeof originals) => ({ count: row._count, bytes: Number(row._sum.size ?? 0) });
-    return { originals: stats(originals), thumbnails: stats(thumbnails), previews: stats(previewFiles) };
+    return { originals: { count: originals._count, bytes: Number(originals._sum.size ?? 0) }, ...derivatives };
   }
 
   withSettingsLock<T>(operation: () => T | Promise<T>, next?: MediaSettings) {

@@ -29,6 +29,7 @@ import * as fs from 'fs';
 import * as fsa from 'fs-extra';
 import * as path from 'path';
 import { hashFile } from '@/common/media-assets';
+import { FileStorageService } from './file-storage.service';
 import { GroupsService } from './groups.service';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';
@@ -80,8 +81,13 @@ export class FilesService {
     private readonly groupService: GroupsService,
     private readonly groupAccess: GroupAccessService,
     private readonly jwtService: JwtService,
-    private readonly settingsService: SettingsService
+    private readonly settingsService: SettingsService,
+    private readonly usage: FileStorageService
   ) {}
+
+  async storage(user: TokenPayload) {
+    return this.usage.read(await this.groupAccess.findAccessibleGroupIds(user));
+  }
 
   private async assertGroupAccess(
     groupId: string,
@@ -210,11 +216,16 @@ export class FilesService {
           throw Err.Conflict('api.filesUploadCannotReplaceFolder');
         }
         await fs.promises.rename(file.path, filePath);
+        this.usage.change(
+          dto.groupId,
+          existing.isFile() ? { count: 0, bytes: stats.size - existing.size } : { count: 1, bytes: stats.size }
+        );
       } else {
         for (let index = existing && conflict === 'rename' ? 1 : 0; ; index += 1) {
           filePath = resolveGroupPath(dto.groupId, dto.newPath, numberedFilename(name, index));
           try {
             await fs.promises.copyFile(file.path, filePath, fs.constants.COPYFILE_EXCL);
+            this.usage.change(dto.groupId, { count: 1, bytes: stats.size });
             await fs.promises.rm(file.path);
             break;
           } catch (error) {
@@ -432,6 +443,7 @@ export class FilesService {
     const directory = resolveFileTrashPath(dto.groupId);
     fs.mkdirSync(directory, { recursive: true });
     const id = randomUUID();
+    const stat = fs.lstatSync(filePath);
     this.changingTrash.add(id);
     try {
       await this.prisma.trashedFile.create({
@@ -439,7 +451,7 @@ export class FilesService {
           id,
           groupId: dto.groupId,
           originalPath,
-          isDirectory: fs.lstatSync(filePath).isDirectory(),
+          isDirectory: stat.isDirectory(),
           deletedBy: user.sub,
         },
       });
@@ -449,6 +461,9 @@ export class FilesService {
         await this.prisma.trashedFile.delete({ where: { id } });
         throw error;
       }
+      if (stat.isFile()) {
+        this.usage.change(dto.groupId, { count: -1, bytes: -stat.size }, { count: 1, bytes: stat.size });
+      } else if (stat.isDirectory()) this.usage.change(dto.groupId);
       return { message: 'api.filesRemoveSuccess' };
     } finally {
       this.changingTrash.delete(id);
@@ -472,6 +487,14 @@ export class FilesService {
         this.changingTrash.add(id);
         try {
           const source = path.join(resolveFileTrashPath(groupId), id);
+          let stat: fs.Stats | undefined;
+          if (!entry.isDirectory && this.usage.hasSnapshot(groupId)) {
+            try {
+              stat = await fs.promises.lstat(source);
+            } catch (error) {
+              if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+            }
+          }
           if (restore) {
             const { dir, base } = path.posix.parse(originalPath);
             fs.mkdirSync(resolveGroupPath(groupId, dir), { recursive: true });
@@ -485,6 +508,12 @@ export class FilesService {
           } else {
             await fs.promises.rm(source, { recursive: true, force: true });
           }
+          if (stat?.isFile()) {
+            this.usage.change(groupId, restore ? { count: 1, bytes: stat.size } : undefined, {
+              count: -1,
+              bytes: -stat.size,
+            });
+          } else this.usage.change(groupId);
           count += (await this.prisma.trashedFile.deleteMany({ where: { id } })).count;
         } finally {
           this.changingTrash.delete(id);
@@ -498,11 +527,20 @@ export class FilesService {
     const groupPath = resolveGroupPath(dto.groupId);
     const { filePath, target } = this.transferPaths(dto);
 
+    const copied = { count: 0, bytes: 0 };
     io(() =>
       fsa.copySync(filePath, target, {
-        filter: (source) => !fs.lstatSync(source).isSymbolicLink() || this.isSafeLink(dto.groupId, groupPath, source),
+        filter: (source) => {
+          const stat = fs.lstatSync(source);
+          if (stat.isFile()) {
+            copied.count++;
+            copied.bytes += stat.size;
+          }
+          return !stat.isSymbolicLink() || this.isSafeLink(dto.groupId, groupPath, source);
+        },
       })
     );
+    this.usage.change(dto.groupId, copied);
     return { message: 'api.filesCopySuccess' };
   }
 }

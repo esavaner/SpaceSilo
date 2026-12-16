@@ -6,17 +6,26 @@ import {
   type SettingsResponse,
 } from '@repo/shared/common';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Button, LoadingState, Switch, Text, theme } from '@repo/shared/native';
+import { Button, Icon, LoadingState, Switch, Text, theme } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
+import styled from 'styled-components/native';
 import { z } from 'zod';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { FormInput } from './FormInput';
-import { ActionRow, Panel, SecondaryText, Section } from './layout';
-import { GalleryMaintenance, useMediaJob } from './server-media-settings';
+import { CompactStack, SecondaryText, Section, WrappingGrid } from './layout';
+import { SettingsHeading } from './settings-layout';
+import { MediaJobControls, useMediaJob } from './server-media-settings';
+
+const Field = styled.View`
+  flex-grow: 1;
+  flex-basis: 134px;
+  min-width: 0;
+`;
 
 const MEBIBYTE = 1024 * 1024;
 const MAX_MEBIBYTES = Math.floor(Number.MAX_SAFE_INTEGER / MEBIBYTE);
@@ -31,9 +40,9 @@ function formValues(settings: SettingsResponse) {
   };
 }
 
-type Props = { server: ServerConnectionWithClient; visible: boolean };
+type Props = { server: ServerConnectionWithClient; visible: boolean; children: ReactNode };
 
-export function ServerSettings({ server, visible }: Props) {
+export function ServerSettings({ server, visible, children }: Props) {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const queryKey = ['server-settings', server.id];
@@ -66,7 +75,9 @@ export function ServerSettings({ server, visible }: Props) {
     formState: { isDirty, dirtyFields },
   } = useForm({
     resolver: zodResolver(schema),
-    values: data && formValues(data),
+    values: data
+      ? formValues(data)
+      : { serverName: '', maxUploadSizeMb: '', previewsEnabled: false, thumbnailMaxSize: '', previewMaxSize: '' },
   });
 
   const { mutate, isPending: isSaving } = useMutation({
@@ -88,8 +99,32 @@ export function ServerSettings({ server, visible }: Props) {
   });
 
   if (!visible) return null;
-  if (isError) return <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>;
-  if (!data) return <LoadingState label={t('loading')} />;
+  const galleryMaintenance = (
+    <Section>
+      <SettingsHeading icon={Icon.RefreshCw} title={t('mediaSettings.maintenance')} />
+      {children}
+      {data && (
+        <MediaJobControls
+          server={server}
+          maintenance={maintenance}
+          disabled={isSaving || isDirty || isError}
+          previewsEnabled={data.previewsEnabled}
+        />
+      )}
+    </Section>
+  );
+  if (isError || !data) {
+    return (
+      <>
+        {isError ? (
+          <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>
+        ) : (
+          <LoadingState label={t('loading')} />
+        )}
+        {galleryMaintenance}
+      </>
+    );
+  }
 
   const mediaBusy = maintenance.busy || isSaving;
   const mediaChanged = dirtyFields.previewsEnabled || dirtyFields.thumbnailMaxSize || dirtyFields.previewMaxSize;
@@ -106,31 +141,41 @@ export function ServerSettings({ server, visible }: Props) {
 
   return (
     <>
-      <Panel>
-        <Text.H3>{t('limits.title')}</Text.H3>
-        <SecondaryText>{t('limits.help')}</SecondaryText>
-        <FormInput
-          control={control}
-          name="serverName"
-          label={t('form.server')}
-          placeholder={t('form.serverHint')}
-          disabled={isSaving}
-        />
-        <FormInput
-          control={control}
-          name="maxUploadSizeMb"
-          label={t('limits.upload')}
-          info={t('limits.uploadHelp')}
-          keyboardType="number-pad"
-          disabled={isSaving}
-        />
-        <Section>
-          <Text.H3>{t('mediaSettings.title')}</Text.H3>
+      <Section>
+        <SettingsHeading icon={Icon.Settings} title={t('limits.general')} />
+        <WrappingGrid>
+          <Field>
+            <FormInput
+              filled
+              control={control}
+              name="serverName"
+              label={t('form.server')}
+              placeholder={t('form.serverHint')}
+              disabled={isSaving}
+            />
+          </Field>
+          <Field>
+            <FormInput
+              filled
+              control={control}
+              name="maxUploadSizeMb"
+              label={t('limits.upload')}
+              keyboardType="number-pad"
+              disabled={isSaving}
+            />
+          </Field>
+        </WrappingGrid>
+        <SecondaryText>{t('limits.uploadHelp')}</SecondaryText>
+      </Section>
+      <Section>
+        <SettingsHeading icon={Icon.Image} title={t('mediaSettings.title')} />
+        <CompactStack>
           <Controller
             control={control}
             name="previewsEnabled"
             render={({ field }) => (
               <Switch
+                reverse
                 label={t('mediaSettings.enable')}
                 checked={field.value}
                 disabled={mediaBusy}
@@ -139,38 +184,40 @@ export function ServerSettings({ server, visible }: Props) {
             )}
           />
           <SecondaryText>{t('mediaSettings.enableHelp')}</SecondaryText>
-          <FormInput
-            control={control}
-            name="thumbnailMaxSize"
-            label={t('mediaSettings.thumbnailSize')}
-            keyboardType="number-pad"
-            disabled={mediaBusy}
-          />
-          <FormInput
-            control={control}
-            name="previewMaxSize"
-            label={t('mediaSettings.previewSize')}
-            keyboardType="number-pad"
-            disabled={mediaBusy}
-          />
-          <SecondaryText>{t('mediaSettings.sizeHelp')}</SecondaryText>
-        </Section>
-        <ActionRow>
-          <Button
-            onPress={() => void apply()}
-            disabled={!isDirty || isSaving || Boolean(maintenance.busy && mediaChanged)}
-            loading={isSaving}
-          >
-            {t('apply')}
-          </Button>
-        </ActionRow>
-      </Panel>
-      <GalleryMaintenance
-        server={server}
-        maintenance={maintenance}
-        disabled={isSaving || isDirty}
-        previewsEnabled={data.previewsEnabled}
-      />
+        </CompactStack>
+        <WrappingGrid>
+          <Field>
+            <FormInput
+              filled
+              control={control}
+              name="thumbnailMaxSize"
+              label={t('mediaSettings.thumbnailSize')}
+              keyboardType="number-pad"
+              disabled={mediaBusy}
+            />
+          </Field>
+          <Field>
+            <FormInput
+              filled
+              control={control}
+              name="previewMaxSize"
+              label={t('mediaSettings.previewSize')}
+              keyboardType="number-pad"
+              disabled={mediaBusy}
+            />
+          </Field>
+        </WrappingGrid>
+        <SecondaryText>{t('mediaSettings.sizeHelp')}</SecondaryText>
+        <Button
+          style={{ alignSelf: 'stretch' }}
+          onPress={() => void apply()}
+          disabled={!isDirty || isSaving || Boolean(maintenance.busy && mediaChanged)}
+          loading={isSaving}
+        >
+          {t('limits.apply')}
+        </Button>
+      </Section>
+      {galleryMaintenance}
     </>
   );
 }

@@ -1,15 +1,13 @@
 import type { MediaJobAction } from '@repo/shared/common';
-import { Button, LoadingState, ProgressBar, Text, theme, useModal } from '@repo/shared/native';
+import { Button, Icon, ProgressBar, Text, theme, useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { fileSize } from '@/utils/common';
-import { ActionRow, CompactStack, Panel, SecondaryText } from './layout';
+import { ActionRow, CompactStack, SecondaryText, Section } from './layout';
 import { ConfirmModal } from './modals/Confirm.modal';
-import { SummaryRows } from './SummaryCard';
 
 export function useMediaJob(server: ServerConnectionWithClient, visible: boolean) {
   const { t } = useTranslation();
@@ -33,6 +31,7 @@ export function useMediaJob(server: ServerConnectionWithClient, visible: boolean
     const id = watching.current;
     watching.current = null;
     void queryClient.invalidateQueries({ queryKey: ['server-media-storage', server.id] });
+    void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', server.id] });
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
     void queryClient.invalidateQueries({ queryKey: ['viewer-media', server.id] });
     if (job?.id !== id || job.status === 'failed') {
@@ -66,13 +65,14 @@ type Props = {
   previewsEnabled: boolean;
 };
 
-export function GalleryMaintenance({ server, maintenance, disabled, previewsEnabled }: Props) {
-  const { t, i18n } = useTranslation();
+export function MediaJobControls({ server, maintenance, disabled, previewsEnabled }: Props) {
+  const { t } = useTranslation();
   const { openModal } = useModal();
   const { job, start, busy, isError } = maintenance;
   const storage = useQuery({
     queryKey: ['server-media-storage', server.id],
     queryFn: server.client.settings.storage,
+    enabled: !previewsEnabled,
   });
   const clear = () =>
     openModal(
@@ -84,39 +84,26 @@ export function GalleryMaintenance({ server, maintenance, disabled, previewsEnab
         onConfirm={() => start.mutate('clearPreviews')}
       />
     );
-  const stats = storage.data;
   return (
-    <Panel>
-      <Text.H3>{t('mediaSettings.storage')}</Text.H3>
-      {stats ? (
-        <SummaryRows
-          metrics={(['originals', 'thumbnails', 'previews'] as const).map((kind) => [
-            t(`mediaSettings.${kind}`),
-            `${stats[kind].count.toLocaleString(i18n.language)} · ${fileSize(stats[kind].bytes)}`,
-          ])}
-        />
-      ) : storage.isError ? (
-        <SecondaryText>{t('connections.statsFailed')}</SecondaryText>
-      ) : (
-        <LoadingState label={t('loading')} />
-      )}
-      <SecondaryText>{t('mediaSettings.storageHelp')}</SecondaryText>
+    <Section>
       {isError && <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>}
       <ActionRow>
-        <Button variant="secondary" disabled={busy || disabled || isError} onPress={() => start.mutate('thumbnails')}>
+        <Button variant="tertiary" disabled={busy || disabled || isError} onPress={() => start.mutate('thumbnails')}>
+          <Icon.RefreshCw size={17} aria-hidden />
           {t('mediaSettings.action.thumbnails')}
         </Button>
         <Button
-          variant="secondary"
+          variant="tertiary"
           disabled={busy || disabled || isError || !previewsEnabled}
           onPress={() => start.mutate('previews')}
         >
+          <Icon.RefreshCw size={17} aria-hidden />
           {t('mediaSettings.action.previews')}
         </Button>
         {!previewsEnabled && (
           <Button
             variant="destructive"
-            disabled={busy || disabled || isError || stats?.previews.count === 0}
+            disabled={busy || disabled || isError || storage.data?.previews.count === 0}
             onPress={clear}
           >
             {t('mediaSettings.action.clearPreviews')}
@@ -144,6 +131,6 @@ export function GalleryMaintenance({ server, maintenance, disabled, previewsEnab
           ) : null}
         </CompactStack>
       )}
-    </Panel>
+    </Section>
   );
 }

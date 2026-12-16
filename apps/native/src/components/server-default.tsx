@@ -17,7 +17,7 @@ export function ServerName({ server, heading }: { server: ServerConnection; head
   const colors = useThemeColors();
   const { defaultServer } = useServerContext();
   const isDefault = server.id === defaultServer?.id;
-  const Name = heading ? Text.H1 : Text.L;
+  const Name = heading ? Text.H2 : Text.L;
 
   return (
     <NameRow>

@@ -1,4 +1,5 @@
 import type { ApiMessageKey } from '../constants/api';
+import type { StorageUsage } from './files.dto';
 import { Transform } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -171,11 +172,15 @@ class GalleryTotals {
 
   @IsNumber()
   storageSize!: number;
+
+  trash!: StorageUsage;
 }
 
 export class GalleryStatsResponse extends GalleryTotals {
   @IsArray()
   groups!: GalleryGroupStatsResponse[];
+
+  derivatives?: { thumbnails: StorageUsage; previews: StorageUsage };
 }
 
 export class GalleryGroupStatsResponse extends GalleryTotals {

@@ -24,20 +24,24 @@ const TabButton = styled.Pressable<StyledProps>`
   flex: 1;
   align-items: center;
   justify-content: center;
-  padding: ${theme.spacing[100]} ${theme.spacing[300]};
+  min-height: 40px;
+  padding: ${theme.spacing[100]} ${theme.spacing[50]};
   border-radius: ${theme.radius[150]};
 
   cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    box-shadow 0.15s ease;
+  ${
+    Platform.OS === 'web' &&
+    css`
+      transition: background-color 0.15s ease;
 
-  &[aria-disabled='true'] {
-    cursor: not-allowed;
-  }
+      &[aria-disabled='true'] {
+        cursor: not-allowed;
+      }
 
-  &:hover:not([aria-disabled='true']) {
-    background-color: ${theme.colors.surface.darker};
+      &:hover:not([aria-disabled='true']) {
+        background-color: ${theme.colors.surface.darker};
+      }
+    `
   }
 
   &:focus-visible {
@@ -85,13 +89,13 @@ const Tab = ({ item, onValueChange, selected, tabIndex }: TabProps) => {
       {...webSpaceActivation}
       {...interactionHandlers}
     >
-      <Text.M
+      <Text.S
         weight={selected ? 700 : 500}
         color={item.disabled ? theme.colors.text.disabled : theme.colors.text.default}
         center
       >
         {item.label}
-      </Text.M>
+      </Text.S>
     </TabButton>
   );
 };

@@ -43,7 +43,10 @@ export const useFileActions = () => {
     mutationKey: ['copyFiles'],
     mutationFn: ({ serverId, ...data }: RequestWithServerId<CopyFileRequest>) =>
       getServerClient(serverId).files.copy(data),
-    onSuccess: onSuccess('api.file.copied'),
+    onSuccess: (response, { serverId }) => {
+      onSuccess('api.file.copied')(response);
+      void queryClient.invalidateQueries({ queryKey: ['server-file-storage', serverId] });
+    },
     onError: onError('files.copyFailed'),
   });
 
@@ -89,7 +92,7 @@ export const useFileActions = () => {
         closeModal();
         handleClearSelection();
         toast.success(t('trashActions.moved', { count: moved }));
-        for (const resource of ['files', 'file-search', 'trash'])
+        for (const resource of ['files', 'file-search', 'trash', 'server-file-storage'])
           queryClient.invalidateQueries({ queryKey: [resource] });
       }
       for (const [serverId, error] of failures) {

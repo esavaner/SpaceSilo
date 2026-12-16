@@ -129,6 +129,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
 
       if (tasks.some((task) => task.kind === 'file')) {
         void client.invalidateQueries({ queryKey: ['files'] });
+        void client.invalidateQueries({ queryKey: ['server-file-storage'] });
         void client.invalidateQueries({ queryKey: ['file-search'] });
       }
       if (tasks.some((task) => task.kind === 'note')) void client.invalidateQueries({ queryKey: ['notes'] });

@@ -12,7 +12,7 @@ import {
   type GalleryScanRequest,
   type GalleryScanResponse,
   type GalleryStatsResponse,
-  type Prisma,
+  Prisma,
   type ApiMessageKey,
   type TokenPayload,
 } from '@repo/shared/server';
@@ -127,13 +127,8 @@ export class GalleryService {
   ) {}
 
   private async accessibleGroups(user: TokenPayload) {
-    const groupIds = await this.groupAccess.findAccessibleGroupIds(user);
     return this.prisma.group.findMany({
-      where: groupIds.length
-        ? { id: { in: groupIds } }
-        : this.groupAccess.hasServerWideAccess(user)
-          ? {}
-          : { id: { in: [] } },
+      where: this.groupAccess.accessibleGroupFilter(user),
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     });
@@ -145,32 +140,55 @@ export class GalleryService {
 
   async getStats(user: TokenPayload): Promise<GalleryStatsResponse> {
     const groups = await this.accessibleGroups(user);
-    const stats = await Promise.all(
-      groups.map(async (group) => {
-        const files = await listFilesRecursive(await resolveStorageGroupPathAsync(group.id));
-        let storageSize = 0;
-        for (const filePath of files) {
-          storageSize += (await fs.promises.lstat(filePath)).size;
-        }
-        const indexedImages = await this.prisma.media.count({
-          where: { groupId: group.id, deletedAt: null, files: { some: { available: true } } },
-        });
-        return {
-          groupId: group.id,
-          groupName: group.name,
-          totalFiles: files.length,
-          totalImages: files.filter(isSupportedMedia).length,
-          indexedImages,
-          storageSize,
-        };
-      })
-    );
+    const ids = groups.map((group) => group.id);
+    // Aggregate the index in one pass. Each available sidecar belongs to the same bucket as its parent.
+    const rows = ids.length
+      ? await this.prisma.$queryRaw<
+          {
+            groupId: string;
+            totalFiles: number;
+            totalImages: number;
+            indexedImages: number;
+            storageSize: number;
+            trashCount: number;
+            trashBytes: number;
+          }[]
+        >`
+      SELECT m."groupId",
+        count(*) FILTER (WHERE m."deletedAt" IS NULL)::int AS "totalFiles",
+        count(*) FILTER (WHERE m."deletedAt" IS NULL AND f.displayable)::int AS "totalImages",
+        count(DISTINCT m.id) FILTER (WHERE m."deletedAt" IS NULL)::int AS "indexedImages",
+        coalesce(sum(f.size) FILTER (WHERE m."deletedAt" IS NULL), 0)::float8 AS "storageSize",
+        count(*) FILTER (WHERE m."deletedAt" IS NOT NULL)::int AS "trashCount",
+        coalesce(sum(f.size) FILTER (WHERE m."deletedAt" IS NOT NULL), 0)::float8 AS "trashBytes"
+      FROM "Media" m JOIN "MediaFile" f ON f."mediaId" = m.id
+      WHERE f.available AND m."groupId" IN (${Prisma.join(ids)})
+      GROUP BY m."groupId"`
+      : [];
+    const byGroup = new Map(rows.map((row) => [row.groupId, row]));
+    const stats = groups.map(({ id, name }) => {
+      const row = byGroup.get(id);
+      return {
+        groupId: id,
+        groupName: name,
+        totalFiles: row?.totalFiles ?? 0,
+        totalImages: row?.totalImages ?? 0,
+        indexedImages: row?.indexedImages ?? 0,
+        storageSize: row?.storageSize ?? 0,
+        trash: { count: row?.trashCount ?? 0, bytes: row?.trashBytes ?? 0 },
+      };
+    });
 
     return {
       totalFiles: stats.reduce((total, group) => total + group.totalFiles, 0),
       totalImages: stats.reduce((total, group) => total + group.totalImages, 0),
       indexedImages: stats.reduce((total, group) => total + group.indexedImages, 0),
       storageSize: stats.reduce((total, group) => total + group.storageSize, 0),
+      trash: {
+        count: stats.reduce((total, group) => total + group.trash.count, 0),
+        bytes: stats.reduce((total, group) => total + group.trash.bytes, 0),
+      },
+      derivatives: user.role === 'owner' ? await this.assets.storage() : undefined,
       groups: stats,
     };
   }

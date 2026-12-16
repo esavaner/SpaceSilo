@@ -35,6 +35,27 @@ export class MediaDerivativesService {
     return this.server.getSettings();
   }
 
+  async storage() {
+    // Derivatives are shared by content, so count stored paths only once, including for trashed media.
+    const [row] = await this.prisma.$queryRaw<
+      {
+        thumbnails: number;
+        thumbnailBytes: number;
+        previews: number;
+        previewBytes: number;
+      }[]
+    >`
+      SELECT count(*) FILTER (WHERE path LIKE 'thumbnails/%')::int AS thumbnails,
+        coalesce(sum(size) FILTER (WHERE path LIKE 'thumbnails/%'), 0)::float8 AS "thumbnailBytes",
+        count(*) FILTER (WHERE path LIKE 'previews/%')::int AS previews,
+        coalesce(sum(size) FILTER (WHERE path LIKE 'previews/%'), 0)::float8 AS "previewBytes"
+      FROM "MediaDerivative"`;
+    return {
+      thumbnails: { count: row.thumbnails, bytes: row.thumbnailBytes },
+      previews: { count: row.previews, bytes: row.previewBytes },
+    };
+  }
+
   thumbnailUrl(id: string) {
     const version = this.server.thumbnailRevision ? '?v=' + this.server.thumbnailRevision : '';
     return `${API_PREFIX_PATH}/gallery/photo/${id}/thumbnail${version}`;

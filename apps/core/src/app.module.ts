@@ -26,6 +26,7 @@ import { AuthService } from './services/auth.service';
 import { AlbumService } from './services/album.service';
 import { BackupsService } from './services/backups.service';
 import { FilesService } from './services/files.service';
+import { FileStorageService } from './services/file-storage.service';
 import { GalleryService } from './services/gallery.service';
 import { DeviceMediaService } from './services/device-media.service';
 import { DeviceMediaDerivativesService } from './services/device-media-derivatives.service';
@@ -84,6 +85,7 @@ import { FilesUploadInterceptor } from './common/files-upload.interceptor';
     AuthService,
     BackupsService,
     FilesService,
+    FileStorageService,
     FilesUploadInterceptor,
     GalleryService,
     DeviceMediaService,

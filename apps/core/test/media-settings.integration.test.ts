@@ -75,6 +75,33 @@ it('switches original serving, clears tracked previews and rebuilds each output 
     thumbnails: { count: 1, bytes: old.length },
     previews: { count: 1, bytes: original.length },
   });
+  const stats = async () => (await expectStatus(200, httpRequest(url + '/gallery/stats', { token }))).json();
+  const derivatives = { thumbnails: { count: 1, bytes: old.length }, previews: { count: 1, bytes: original.length } };
+  expect(await stats()).toMatchObject({
+    totalFiles: 1,
+    storageSize: original.length,
+    indexedImages: 1,
+    trash: { count: 0, bytes: 0 },
+    derivatives,
+  });
+  const photoAction = (action: string) =>
+    expectStatus(
+      200,
+      httpRequest(url + '/gallery/photo/' + action, {
+        token,
+        method: 'PATCH',
+        body: { photoIds: [photo.id] },
+      })
+    );
+  await photoAction('trash');
+  expect(await stats()).toMatchObject({
+    totalFiles: 0,
+    storageSize: 0,
+    indexedImages: 0,
+    trash: { count: 1, bytes: original.length },
+    derivatives,
+  });
+  await photoAction('restore');
   const updated = { ...settings, previewsEnabled: true, thumbnailMaxSize: 120, previewMaxSize: 240 };
   await save(updated);
   await expectStatus(201, start('previews'));
@@ -161,6 +188,68 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   await expectStatus(200, remove('DELETE', 'permanent'));
   for (const total of Object.values(await storage())) expect(total).toEqual({ count: 0, bytes: 0 });
 }, 30_000);
+
+it('shares cached file totals and moves nested content between Files and Trash', async () => {
+  const { id: groupId } = await fixture.prisma.group.findFirstOrThrow({ where: { personal: true } });
+  const root = join(fixture.tempDir, 'files', groupId);
+  await mkdir(join(root, 'nested'), { recursive: true });
+  await writeFile(join(root, 'nested', 'a.txt'), 'abc');
+  const usage = async () => (await (await expectStatus(200, httpRequest(url + '/files/storage', { token }))).json())[0];
+  const empty = { count: 0, bytes: 0 };
+  expect(await usage()).toEqual({ groupId, files: { count: 1, bytes: 3 }, trash: empty });
+  await writeFile(join(root, 'external.txt'), '1234');
+  // A normal request reuses the first measurement even after an out-of-band write.
+  expect((await usage()).files).toEqual({ count: 1, bytes: 3 });
+  const change = (path: string, method: string, body: object) =>
+    expectStatus(method === 'POST' ? 201 : 200, httpRequest(url + path, { token, method, body }));
+  const upload = new FormData();
+  upload.append('groupId', groupId);
+  upload.append('newPath', 'nested');
+  upload.append('name', 'a.txt');
+  upload.append('conflict', 'replace');
+  upload.append('file', new Blob(['abcde']), 'a.txt');
+  await change('/files', 'POST', upload);
+  await change('/files/copy', 'POST', { groupId, fileUri: 'nested/a.txt', newPath: 'nested', name: 'b.txt' });
+  expect((await usage()).files).toEqual({ count: 2, bytes: 10 });
+  const trash = (fileUri: string) => change('/files', 'DELETE', { groupId, fileUri });
+  const action = (action: string) =>
+    change('/trash', 'PATCH', { groupIds: [groupId], kind: 'file', ids: 'all', action });
+  await trash('nested/a.txt');
+  expect(await usage()).toMatchObject({ files: { count: 1, bytes: 5 }, trash: { count: 1, bytes: 5 } });
+  await action('restore');
+  expect(await usage()).toMatchObject({ files: { count: 2, bytes: 10 }, trash: empty });
+  await trash('nested');
+  expect(await usage()).toMatchObject({ files: { count: 1, bytes: 4 }, trash: { count: 2, bytes: 10 } });
+  await action('purge');
+  expect(await usage()).toMatchObject({ files: { count: 1, bytes: 4 }, trash: empty });
+});
+
+it('shares in-flight measurements, discards them after writes and reconciles external edits on demand', async () => {
+  const { FileStorageService } = await importBuilt<typeof import('../src/services/file-storage.service')>(
+    'services/file-storage.service'
+  );
+  const usage = new FileStorageService();
+  const group = 'file-cache';
+  const root = join(fixture.tempDir, 'files', group);
+  await mkdir(root, { recursive: true });
+  const first = usage.read([group]);
+  usage.change(group);
+  const second = usage.read([group]);
+  expect((await first)[0]).toBe((await second)[0]);
+  expect(usage.hasSnapshot(group)).toBe(false);
+
+  const file = join(root, 'test.txt');
+  await writeFile(file, 'a');
+  expect((await usage.read([group]))[0].files.bytes).toBe(1);
+  await writeFile(file, 'abc');
+  expect((await usage.read([group]))[0].files.bytes).toBe(1);
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000);
+  try {
+    expect((await usage.read([group]))[0].files.bytes).toBe(3);
+  } finally {
+    clock.mockRestore();
+  }
+});
 
 it('clears multiple pages without skipping records and keeps a failed deletion available for retry', async () => {
   const { prisma, tempDir } = fixture;

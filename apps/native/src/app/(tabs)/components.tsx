@@ -358,6 +358,15 @@ export default function ComponentsPage() {
             leftIcon={<Icon.Eye />}
           />
           <Input label="Disabled input" disabled icon={<Icon.Eye />} />
+          <Input filled label="Filled input" value={name} onChangeText={setName} />
+          <Input
+            filled
+            label="Filled input with error"
+            error="Enter a valid value."
+            value={invalidValue}
+            onChangeText={setInvalidValue}
+          />
+          <Input filled label="Disabled filled input" value={name} disabled />
         </Section>
         <Section>
           <SectionHeader>Input variations</SectionHeader>

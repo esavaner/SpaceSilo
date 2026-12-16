@@ -35,6 +35,7 @@ import type {
   DownloadFileRequest,
   FileActionResponse,
   FileInfoResponse,
+  FileStorageStats,
   FileUploadCheckResponse,
   FileUploadResponse,
   FileEntryResponse,
@@ -400,6 +401,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   }
 
   public readonly files = {
+    storage: (signal: AbortSignal) => this.get<FileStorageStats[]>(`${endpoints.files}/storage`, { signal }),
     find: (dto: FindFileRequest) => this.get<FileResponse>(buildQuery(endpoints.files, { ...dto })),
     info: (dto: FindFileRequest) => this.get<FileInfoResponse>(buildQuery(`${endpoints.files}/info`, { ...dto })),
     findAll: (dto: FindAllFilesRequest) =>

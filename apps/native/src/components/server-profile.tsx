@@ -1,4 +1,5 @@
-import { CompactStack, Panel } from './layout';
+import { CompactStack, Section } from './layout';
+import { SettingsHeading, SettingsSections } from './settings-layout';
 import { formInputActions, formSubmit } from './FormInput';
 import { requiredString, type ChangePasswordRequest } from '@repo/shared/common';
 import { ApiError } from '@/api/_client';
@@ -12,6 +13,7 @@ import {
   Avatar,
   Button,
   ColorPicker,
+  Icon,
   Input,
   LoadingState,
   PasswordInput,
@@ -31,13 +33,6 @@ const ProfilePreview = styled.View`
   flex-wrap: wrap;
   align-items: center;
   gap: ${theme.spacing[300]};
-`;
-
-const PasswordSection = styled(CompactStack)`
-  margin-top: ${theme.spacing[200]};
-  padding-top: ${theme.spacing[300]};
-  border-top-width: ${theme.borderWeight[25]};
-  border-top-color: ${theme.colors.neutral.base};
 `;
 
 const Actions = styled.View`
@@ -118,18 +113,19 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
   const trimmedName = name.trim();
 
   return (
-    <Panel>
-      <Text.H3>{t('profile.title')}</Text.H3>
+    <Section>
+      <SettingsHeading icon={Icon.User} title={t('profile.title')} />
       <Text.S color={theme.colors.text.secondary}>{t('profile.help')}</Text.S>
       {!userId || isPending ? (
         <LoadingState label={t('loading')} />
       ) : isError ? (
         <Text.S>{tApiErr(t, error, 'profile.loadFailed')}</Text.S>
       ) : profile ? (
-        <>
+        <SettingsSections>
           <CompactStack>
-            <Input label={t('form.email')} value={profile.email} editable={false} />
+            <Input filled label={t('form.email')} value={profile.email} editable={false} />
             <Input
+              filled
               label={t('name')}
               placeholder={t('profile.name')}
               value={name}
@@ -147,10 +143,11 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
             </Actions>
           </CompactStack>
 
-          <PasswordSection>
-            <Text.H3>{t('password.change')}</Text.H3>
+          <Section>
+            <SettingsHeading icon={Icon.EyeOff} title={t('password.change')} />
             <Text.S color={theme.colors.text.secondary}>{t('password.help')}</Text.S>
             <PasswordInput
+              filled
               label={t('password.current')}
               ref={currentPassword.field.ref}
               value={currentPassword.field.value}
@@ -163,6 +160,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
               hidePasswordLabel={t('password.hide')}
             />
             <SetPasswordInput
+              filled
               label={t('password.new')}
               ref={newPassword.field.ref}
               value={newPassword.field.value}
@@ -177,11 +175,11 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
                 {t('password.change')}
               </Button>
             </Actions>
-          </PasswordSection>
-        </>
+          </Section>
+        </SettingsSections>
       ) : (
         <Text.S>{t('profile.loadFailed')}</Text.S>
       )}
-    </Panel>
+    </Section>
   );
 }

@@ -1,8 +1,9 @@
 import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
-import { SummaryCard, SummaryRows } from '@/components/SummaryCard';
-import { CompactStack, Panel, SecondaryText } from '@/components/layout';
-import type { GalleryScanMode, GalleryScanResponse, GalleryStatsResponse } from '@repo/shared/common';
-import { Badge, Button, LoadingState, Select, Tabs, Text, theme, useModal } from '@repo/shared/native';
+import { ServerStorage } from '@/components/server-storage';
+import { CompactStack, ItemDetails, SecondaryText, Section, WrappingRow } from '@/components/layout';
+import { SettingsContent, SettingsHeader, SettingsHeading, SettingsSections } from '@/components/settings-layout';
+import type { GalleryScanMode, GalleryScanResponse } from '@repo/shared/common';
+import { Badge, Button, Icon, Select, Switch, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { formSubmit } from '@/components/FormInput';
@@ -11,16 +12,14 @@ import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
 import { ServerSettings } from '@/components/server-settings';
-import { ServerLogo } from '@/components/general/server-logo';
 import { ServerName, SetDefaultServerButton } from '@/components/server-default';
 import { useValidators } from '@/hooks/useValidators';
 import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
-import { fileSize } from '@/utils/common';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
@@ -37,18 +36,6 @@ const scanRequestByOption: Record<GalleryScanOption, { mode: GalleryScanMode; re
   'reset-index': { mode: 'index', reset: true },
   'reset-index-and-organize': { mode: 'index-and-organize', reset: true },
 };
-
-const ServerIcon = styled.View`
-  margin-top: ${theme.spacing[100]};
-`;
-
-const ServerDetails = styled.View`
-  flex: 1;
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[400]};
-  flex-wrap: wrap;
-`;
 
 const ActionButtons = styled.View`
   align-items: flex-start;
@@ -75,29 +62,18 @@ export default function ConnectionDetailsPage() {
   const isOwner = server?.client.account?.role === 'owner';
   const isServerDisabled = !!server?.client.serverDisabled;
   const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner);
-  const canManageScan = canQuery && server?.client.account?.role === 'owner';
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
-  const canManageServerSettings = canQuery && server?.client.account?.role === 'owner';
+  const canManageServerSettings = canQuery && isOwner;
 
   const { control, handleSubmit, reset, setFocus } = useForm<LoginForm>({
     resolver: zodResolver(validators.credentials),
     defaultValues: { email: server?.client.account?.email ?? '', password: '' },
   });
 
-  const {
-    data: stats,
-    isPending: isStatsPending,
-    isError: isStatsError,
-  } = useQuery({
-    queryKey: ['server-gallery-stats', serverId],
-    queryFn: () => server!.client.gallery.getStats(),
-    enabled: canQuery && isFocused && activeTab === 'overview',
-  });
-
   const { data: serverState, isPending: isServerStatePending } = useQuery({
     queryKey: ['server-state', serverId],
     queryFn: () => server!.client.serverState.get(),
-    enabled: canManageServerSettings && isFocused,
+    enabled: canManageServerSettings && isFocused && activeTab === 'settings',
   });
 
   const availabilityDisabled = serverState?.disabled ?? server?.client.serverDisabled ?? false;
@@ -114,7 +90,8 @@ export default function ConnectionDetailsPage() {
   const { data: scanStatus } = useQuery({
     queryKey: ['server-gallery-scan-status', serverId],
     queryFn: () => server!.client.gallery.getScanStatus(),
-    enabled: canManageScan && isFocused,
+    enabled: (query) =>
+      canManageServerSettings && isFocused && (activeTab === 'settings' || query.state.data?.status === 'running'),
     refetchInterval: (query) => (isFocused && query.state.data?.status === 'running' ? 2000 : false),
   });
 
@@ -126,6 +103,7 @@ export default function ConnectionDetailsPage() {
     }
 
     void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', serverId] });
+    void queryClient.invalidateQueries({ queryKey: ['server-media-storage', serverId] });
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
   }, [queryClient, scanStatus?.status, serverId]);
 
@@ -236,8 +214,8 @@ export default function ConnectionDetailsPage() {
     </>
   );
   const accountPanel = (
-    <Panel>
-      <Text.H3>{t('account')}</Text.H3>
+    <Section>
+      <SettingsHeading icon={Icon.User} title={t('account')} />
       {server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner) ? (
         <ActionButtons>
           <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
@@ -272,7 +250,7 @@ export default function ConnectionDetailsPage() {
           </ActionButtons>
         </>
       )}
-    </Panel>
+    </Section>
   );
   const tabItems = [
     { label: t('connections.overview'), value: 'overview' },
@@ -281,138 +259,114 @@ export default function ConnectionDetailsPage() {
     ...(canManageServerSettings ? [{ label: t('nav.settings'), value: 'settings' }] : []),
   ];
   const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
-  const header = (
-    <>
-      <ServerIcon>
-        <ServerLogo />
-      </ServerIcon>
-      <ServerDetails>
-        <ServerName server={server} heading />
-        <Text.S color={theme.colors.text.secondary}>{server.baseUrl}</Text.S>
-        <Badge>{t(`connections.status.${connectionStatus}`)}</Badge>
-        <SetDefaultServerButton server={server} />
-      </ServerDetails>
-    </>
+  const header = (refreshButton: ReactNode) => (
+    <SettingsHeader>
+      <ItemDetails>
+        <WrappingRow>
+          <ServerName server={server} heading />
+          <Badge
+            style={{ alignSelf: 'center' }}
+            size="sm"
+            variant={connectionStatus === ConnectionStatus.ONLINE ? 'success' : 'warning'}
+          >
+            {t(`connections.status.${connectionStatus}`)}
+          </Badge>
+        </WrappingRow>
+        <SecondaryText selectable>{server.baseUrl}</SecondaryText>
+      </ItemDetails>
+      <SetDefaultServerButton server={server} />
+      {refreshButton}
+    </SettingsHeader>
   );
 
   if (!canQuery) {
-    return <BaseLayout header={header}>{accountPanel}</BaseLayout>;
+    return (
+      <BaseLayout header={header}>
+        <SettingsContent>{accountPanel}</SettingsContent>
+      </BaseLayout>
+    );
   }
-
-  const storageMetrics = (totals: Omit<GalleryStatsResponse, 'groups'>) => {
-    const metrics: [string, number | string][] = [
-      [t('size'), fileSize(totals.storageSize)],
-      [t('connections.files'), totals.totalFiles],
-      [t('connections.images'), totals.indexedImages],
-    ];
-    if (totals.totalImages) metrics.push([t('mediaFiles'), totals.totalImages]);
-    return metrics;
-  };
 
   return (
     <BaseLayout header={header} refresh={{ page: 'server', serverId }}>
-      <Tabs
-        accessibilityLabel={t('connections.tabs')}
-        items={tabItems}
-        value={selectedTab}
-        onValueChange={setActiveTab}
-      />
+      <SettingsContent>
+        <Tabs
+          style={{ borderWidth: 0 }}
+          accessibilityLabel={t('connections.tabs')}
+          items={tabItems}
+          value={selectedTab}
+          onValueChange={setActiveTab}
+        />
 
-      {selectedTab === 'overview' && (
-        <>
-          {isStatsPending ? (
-            <LoadingState label={t('loading')} />
-          ) : isStatsError ? (
-            <SecondaryText>{t('connections.statsFailed')}</SecondaryText>
-          ) : (
-            <SummaryCard
-              title={t('connections.storage')}
-              metrics={storageMetrics(stats)}
-              details={
-                stats.groups.length > 1 &&
-                stats.groups.map((group) => (
-                  <CompactStack key={group.groupId}>
-                    <Text.M weight={600}>{group.groupName}</Text.M>
-                    <SummaryRows metrics={storageMetrics(group)} />
-                  </CompactStack>
-                ))
-              }
-            />
-          )}
+        {selectedTab === 'overview' && <ServerStorage server={server} focused={isFocused} />}
 
-          {canManageScan && scanStatus && <GalleryScanSummary key={String(scanStatus.startedAt)} scan={scanStatus} />}
+        {selectedTab === 'users' && canManageUsers && <ServerUsers server={server} />}
 
-          {canManageScan && (
-            <Panel>
-              <Text.H3>{t('scan.title')}</Text.H3>
-              <Select
-                label={t('scan.mode')}
-                hideLabel
-                options={[
-                  { label: t('scan.index'), value: 'index' },
-                  {
-                    label: t('scan.organize'),
-                    value: 'index-and-organize',
-                  },
-                  { label: t('scan.reset'), value: 'reset-index' },
-                  {
-                    label: t('scan.rebuild'),
-                    value: 'reset-index-and-organize',
-                  },
-                ]}
-                value={selectedScanOption}
-                onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
-                closeLabel={t('close')}
+        {selectedTab === 'account' && (
+          <SettingsSections>
+            <ServerProfile server={server} />
+            <ServerSessions server={server} />
+            {accountPanel}
+          </SettingsSections>
+        )}
+
+        {canManageServerSettings && (
+          <ServerSettings key={server.id} server={server} visible={selectedTab === 'settings'}>
+            <WrappingRow>
+              <ItemDetails>
+                <Select
+                  filled
+                  label={t('scan.mode')}
+                  options={[
+                    { label: t('scan.index'), value: 'index' },
+                    {
+                      label: t('scan.organize'),
+                      value: 'index-and-organize',
+                    },
+                    { label: t('scan.reset'), value: 'reset-index' },
+                    {
+                      label: t('scan.rebuild'),
+                      value: 'reset-index-and-organize',
+                    },
+                  ]}
+                  value={selectedScanOption}
+                  onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
+                  closeLabel={t('close')}
+                />
+              </ItemDetails>
+              <Button
+                style={{ alignSelf: 'flex-end' }}
+                onPress={confirmSelectedScan}
+                loading={isScanning}
+                disabled={isScanRunning}
+                variant={
+                  selectedScanRequest.reset || selectedScanRequest.mode === 'index-and-organize'
+                    ? 'destructive'
+                    : undefined
+                }
+              >
+                {t('scan.start')}
+              </Button>
+            </WrappingRow>
+            {scanStatus && <GalleryScanSummary key={String(scanStatus.startedAt)} scan={scanStatus} />}
+          </ServerSettings>
+        )}
+        {selectedTab === 'settings' && canManageServerSettings && (
+          <Section>
+            <SettingsHeading icon={Icon.Users} title={t('availability.title')} />
+            <CompactStack>
+              <Switch
+                reverse
+                label={t('availability.access')}
+                checked={!availabilityDisabled}
+                disabled={isServerStatePending || isUpdatingServerState}
+                onValueChange={confirmAvailabilityChange}
               />
-              <ActionButtons>
-                <Button
-                  onPress={confirmSelectedScan}
-                  loading={isScanning}
-                  disabled={isScanRunning}
-                  variant={
-                    selectedScanRequest.reset || selectedScanRequest.mode === 'index-and-organize'
-                      ? 'destructive'
-                      : undefined
-                  }
-                >
-                  {t('scan.start')}
-                </Button>
-              </ActionButtons>
-            </Panel>
-          )}
-        </>
-      )}
-
-      {selectedTab === 'users' && canManageUsers && <ServerUsers server={server} />}
-
-      {selectedTab === 'account' && (
-        <>
-          {accountPanel}
-          <ServerProfile server={server} />
-          <ServerSessions server={server} />
-        </>
-      )}
-
-      {selectedTab === 'settings' && canManageServerSettings && (
-        <Panel>
-          <Text.H3>{t('availability.title')}</Text.H3>
-          <Text.S color={theme.colors.text.secondary}>{t('availability.help')}</Text.S>
-          <Text.S>{t(availabilityDisabled ? 'availability.isDisabled' : 'availability.isEnabled')}</Text.S>
-          <ActionButtons>
-            <Button
-              variant={availabilityDisabled ? undefined : 'destructive'}
-              onPress={confirmAvailabilityChange}
-              loading={isUpdatingServerState}
-              disabled={isServerStatePending || isUpdatingServerState}
-            >
-              {t(availabilityDisabled ? 'availability.enable' : 'availability.disable')}
-            </Button>
-          </ActionButtons>
-        </Panel>
-      )}
-      {canManageServerSettings && (
-        <ServerSettings key={server.id} server={server} visible={selectedTab === 'settings'} />
-      )}
+              <SecondaryText>{t(availabilityDisabled ? 'availability.isDisabled' : 'availability.help')}</SecondaryText>
+            </CompactStack>
+          </Section>
+        )}
+      </SettingsContent>
     </BaseLayout>
   );
 }

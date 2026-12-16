@@ -22,6 +22,7 @@ type InputInfoProps = {
   $hasIconLeft?: boolean;
   $disabled?: boolean;
   $isActive?: boolean;
+  $filled?: boolean;
 };
 
 const InputWrapper = Platform.OS === 'web' ? View : Pressable;
@@ -89,6 +90,14 @@ const commonInputStyles = css<InputInfoProps>`
             : theme.colors.neutral.base};
   color: ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.text.default)};
   cursor: pointer;
+  ${({ $filled, $disabled, $isActive, $isError }) =>
+    $filled &&
+    css`
+      background-color: ${$disabled ? theme.colors.disabled : theme.colors.surface.default};
+      border-radius: ${theme.radius[300]};
+      min-height: 44px;
+      ${!$isActive && !$isError && 'border-color: transparent;'}
+    `}
 `;
 const inputStateStyles = css`
   &:hover:not(:disabled) {
@@ -187,6 +196,7 @@ export const getFieldA11y = (
 
 /** Uses TextInput props and refs on native and React Native Web. */
 export type InputProps = TextInputProps & {
+  filled?: boolean;
   disabled?: boolean;
   required?: boolean;
   label?: string;
@@ -206,6 +216,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
   (
     {
       hideLabel,
+      filled,
       info,
       error,
       icon,
@@ -281,6 +292,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
       'aria-describedby': describedBy,
       'aria-invalid': isError || undefined,
       'aria-required': required || undefined,
+      $filled: filled,
       $isError: isError,
       $hasIcon: hasIcon,
       $hasIconLeft: hasLeftIcon,
@@ -305,6 +317,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
                 nativeID={inputId}
                 // Expo widens TextStyle.cursor to string on web, though TextStyle extends ViewStyle.
                 style={props.style as ViewProps['style']}
+                $filled={filled}
                 $isError={isError}
                 $hasIcon={hasIcon}
                 $hasIconLeft={hasLeftIcon}

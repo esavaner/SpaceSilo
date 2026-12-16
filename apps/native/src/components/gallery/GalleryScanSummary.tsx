@@ -51,7 +51,7 @@ export function GalleryScanSummary({ scan }: Props) {
   if (scan.status === 'idle') return null;
   if (scan.status === 'running') {
     return (
-      <SummaryCard title={t('scan.running')}>
+      <SummaryCard plain title={t('scan.running')}>
         <SecondaryText>
           {t(`scan.stage.${scan.phase}`)} · {scan.progress}%
         </SecondaryText>
@@ -90,6 +90,7 @@ export function GalleryScanSummary({ scan }: Props) {
 
   return (
     <SummaryCard
+      plain
       title={t(failed ? 'scan.failed' : issues ? 'scan.issues' : 'scan.completed')}
       tone={failed ? 'error' : issues ? 'warning' : 'success'}
       metrics={metrics}

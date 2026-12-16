@@ -304,6 +304,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
 
         return (
           <ListRow
+            bordered={false}
             key={user.id}
             leading={<Avatar alt={displayName} color={user.color ?? colors.primary.default} size="md" />}
             title={

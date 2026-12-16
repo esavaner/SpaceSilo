@@ -12,6 +12,7 @@ export type PageRefresh =
 
 const serverResources = new Set([
   'profile',
+  'server-file-storage',
   'server-gallery-scan-status',
   'server-gallery-stats',
   'server-media-job',

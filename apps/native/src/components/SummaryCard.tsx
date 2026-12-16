@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import {
   Button,
   Icon,
+  type LucideIcon,
   Modal,
   ModalButtons,
   ModalTitle,
@@ -12,7 +13,7 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import styled from 'styled-components/native';
-import { CompactStack, ItemDetails, Panel, Row, SecondaryText, WrappingGrid } from './layout';
+import { CompactStack, ItemDetails, Panel, Row, SecondaryText, Section, WrappingGrid } from './layout';
 
 const Card = styled(Panel)`
   background-color: ${theme.colors.surface.default};
@@ -46,14 +47,26 @@ export function SummaryRows({ metrics }: { metrics: SummaryMetric[] }) {
 
 type Props = {
   title: string;
+  icon?: LucideIcon;
   tone?: 'success' | 'warning' | 'error';
   metrics?: SummaryMetric[];
   children?: ReactNode;
   details?: ReactNode;
   inModal?: boolean;
+  plain?: boolean;
 };
 
-export function SummaryCard({ title, tone, metrics = [], children, details, inModal = false }: Props) {
+export function SummaryCard({
+  title,
+  icon: TitleIcon,
+  tone,
+  metrics = [],
+  children,
+  details,
+  inModal = false,
+  plain,
+}: Props) {
+  const Container = plain ? Section : Card;
   const { t, i18n } = useTranslation();
   const colors = useThemeColors();
   const { openModal, closeModal } = useModal();
@@ -81,8 +94,9 @@ export function SummaryCard({ title, tone, metrics = [], children, details, inMo
   };
 
   return (
-    <Card>
+    <Container>
       <Row>
+        {TitleIcon && <TitleIcon size={21} color={colors.primary.inverted} aria-hidden />}
         {tone && <StatusIcon size={20} color={colors[tone].default} aria-hidden />}
         <ItemDetails>
           <Text.H3>{title}</Text.H3>
@@ -112,6 +126,6 @@ export function SummaryCard({ title, tone, metrics = [], children, details, inMo
         </WrappingGrid>
       )}
       {inModal && details}
-    </Card>
+    </Container>
   );
 }

@@ -68,6 +68,11 @@ export class FilesController {
     return this.filesService.findAll(dto, user);
   }
 
+  @Get('/storage')
+  storage(@User() user: TokenPayload) {
+    return this.filesService.storage(user);
+  }
+
   @Get('/search')
   search(@Query() dto: SearchFilesRequest, @User() user: TokenPayload): Promise<FileSearchResponse[]> {
     return this.filesService.search(dto, user);

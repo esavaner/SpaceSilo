@@ -280,6 +280,12 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
       if (notifiedBatches.current.has(batchId) || batch.some((item) => !isTerminal(item.status))) return;
       notifiedBatches.current.add(batchId);
       void queryClient.invalidateQueries({ queryKey: ['files'] });
+      const uploaded = batch.find((item) => item.status === 'uploaded');
+      if (uploaded) {
+        const { kind, serverId } = uploaded.target;
+        const resource = kind === 'gallery' ? 'server-gallery-stats' : 'server-file-storage';
+        void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
+      }
       if (batch.some((item) => item.target.kind === 'gallery')) {
         void queryClient.invalidateQueries({ queryKey: ['gallery'] });
         void queryClient.invalidateQueries({ queryKey: ['albums'] });

@@ -24,6 +24,9 @@ import {
 } from './validation';
 import { fileSortFields, type FileSort } from '../constants/files';
 
+export type StorageUsage = { count: number; bytes: number };
+export type FileStorageStats = { groupId: string; files: StorageUsage; trash: StorageUsage };
+
 /* ------------------------- Requests -------------------------- */
 
 export type UploadConflict = (typeof uploadConflicts)[number];
