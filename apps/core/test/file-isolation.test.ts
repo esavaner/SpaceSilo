@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { validateEnvironment } from '../src/common/env.validation';
 import { childPath, FileScope, visibleStats } from '../src/common/file-scope';
 import { prepareTransfer, publish, purge } from '../src/common/file-operations';
@@ -49,7 +49,7 @@ it.each(['folder', 'group'])('keeps reads and mutations on the held %s during re
   const own = scope.child(parent, 'data');
   expect(fs.readFileSync(own.path, 'utf8')).toBe('own');
   const staged = join(root, 'staged');
-  prepareTransfer(own, { count: 0, bytes: 0 }, { copyTo: staged, acrossGroups: false });
+  await prepareTransfer(own, { count: 0, bytes: 0 }, { copyTo: staged, acrossGroups: false });
   expect(publish(staged, parent, 'data', false)).toBe('data (1)');
   expect(publish(childPath(parent.path, 'data (1)'), parent, 'renamed', false)).toBe('renamed');
   expect(fs.readFileSync(childPath(parent.path, 'renamed'), 'utf8')).toBe('own');
@@ -65,7 +65,28 @@ it('treats a move onto the same name as a collision', () => {
   expect(fs.readFileSync(join(folder, 'data (1)'), 'utf8')).toBe('own');
 });
 
-it.runIf(process.platform === 'linux')('refuses to move a tree with a held descendant across groups', () => {
+it('bounds concurrent file copies and releases a slot after failure', async () => {
+  using scope = new FileScope();
+  const file = scope.entry('one', 'folder/data');
+  const resume = Promise.withResolvers<void>();
+  const copyFile = fs.promises.copyFile;
+  using copy = vi.spyOn(fs.promises, 'copyFile');
+  copy.mockImplementation(async (...args) => {
+    await resume.promise;
+    await copyFile(...args);
+  });
+  const pending = ['folder/data', 'second', 'third'].map((name) =>
+    prepareTransfer(file, { count: 0, bytes: 0 }, { copyTo: join(root, 'one', name), acrossGroups: false })
+  );
+  const started = copy.mock.calls.length;
+  resume.resolve();
+  const results = await Promise.allSettled(pending);
+  expect(started).toBe(2);
+  expect(results.map((result) => result.status)).toEqual(['rejected', 'fulfilled', 'fulfilled']);
+  expect(fs.readFileSync(join(root, 'one', 'third'), 'utf8')).toBe('own');
+});
+
+it('refuses to move a tree with a held descendant across groups', async () => {
   fs.mkdirSync(join(folder, 'nested'));
   using scope = new FileScope();
   const tree = scope.entry('one', 'folder');
@@ -73,9 +94,9 @@ it.runIf(process.platform === 'linux')('refuses to move a tree with a held desce
   {
     using reader = new FileScope();
     reader.directory('one', 'folder/nested');
-    expect(prepare).toThrow('api.commonConflict');
+    await expect(prepare()).rejects.toThrow('api.commonConflict');
   }
-  expect(prepare).not.toThrow();
+  await expect(prepare()).resolves.toBeUndefined();
 });
 
 it('holds the original leaf until a reader opens it and refuses new aliases', () => {
@@ -94,5 +115,21 @@ it('purges a tree without traversing a replaced child', async () => {
   fs.symlinkSync(other, join(folder, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
   await purge(parent, 'folder');
   expect(fs.existsSync(folder)).toBe(false);
+  expect(fs.readFileSync(join(other, 'data'), 'utf8')).toBe('private');
+});
+
+it('copies and purges multiple directory batches while skipping unsafe aliases', async () => {
+  using scope = new FileScope();
+  const parent = scope.directory('one');
+  const source = scope.child(parent, 'folder');
+  for (let i = 0; i < 80; i++) fs.writeFileSync(join(folder, String(i)), 'x');
+  fs.linkSync(join(other, 'data'), join(folder, 'alias'));
+  fs.symlinkSync(other, join(folder, 'link'), process.platform === 'win32' ? 'junction' : 'dir');
+  const usage = { count: 0, bytes: 0 };
+  await prepareTransfer(source, usage, { copyTo: join(root, 'one', 'copy'), acrossGroups: false });
+  expect(usage).toEqual({ count: 81, bytes: 83 });
+  expect(fs.readdirSync(join(root, 'one', 'copy'))).toHaveLength(81);
+  await purge(parent, 'copy');
+  expect(fs.existsSync(join(root, 'one', 'copy'))).toBe(false);
   expect(fs.readFileSync(join(other, 'data'), 'utf8')).toBe('private');
 });

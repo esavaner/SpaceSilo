@@ -28,7 +28,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
-import { childPath, FileScope, moveExclusive, type FileEntry } from '@/common/file-scope';
+import { assertSameEntry, childPath, FileScope, moveExclusive, type FileEntry } from '@/common/file-scope';
 import { inspect, listEntries, prepareTransfer, publish, purge } from '@/common/file-operations';
 import * as path from 'path';
 import { createArchive } from '@/common/archive';
@@ -376,33 +376,41 @@ export class FilesService {
       if (!stats.isFile() || !replaced.isFile()) throw Err.Conflict('api.filesUploadCannotReplaceFolder');
       if (stats.dev === replaced.dev && stats.ino === replaced.ino) throw Err.BadRequest('api.filesInvalidPath');
     }
-    const save = (from: string) => {
-      if (!replaced) return publish(from, target, name, stats.isDirectory(), conflict === 'rename');
-      fs.renameSync(from, targetPath);
-      return name;
-    };
+    await using cleanup = new AsyncDisposableStack();
     const delta = { count: 0, bytes: 0 };
-    let savedName: string;
-    if (copy) {
-      const staging = fs.mkdtempSync(path.join(scope.uploads().path, 'copy-'));
-      try {
-        const staged = path.join(staging, 'item');
-        prepareTransfer(scope.child(parent, base), delta, { copyTo: staged, acrossGroups });
-        savedName = save(staged);
-      } finally {
-        fs.rmSync(staging, { recursive: true, force: true });
-      }
-    } else {
-      if (acrossGroups) {
-        // Release the source handle before the exclusive rename on Windows.
+    let copyTo: string | undefined;
+    if (copy || acrossGroups) {
+      {
         using check = new FileScope();
-        prepareTransfer(check.child(parent, base), delta, { acrossGroups });
+        const entry = check.child(parent, base);
+        if (copy) {
+          const uploads = scope.uploads();
+          const staging = await fs.promises.mkdtemp(path.join(uploads.path, 'copy-'));
+          cleanup.defer(() => purge(uploads, path.basename(staging)));
+          copyTo = path.join(staging, 'item');
+        }
+        await prepareTransfer(entry, delta, { copyTo, acrossGroups });
+        await this.groupAccess.assertTransfer(user, groupId, destinationGroupId);
       }
-      savedName = save(source);
+
+      // Release the source handle for Windows, then recheck the original paths
+      // and publish without yielding. Linux allows renaming held directories.
+      assertSameEntry(parent.stats, scope.directory(groupId, dir).stats);
+      assertSameEntry(stats, inspect(parent, base));
+      assertSameEntry(target.stats, scope.directory(destinationGroupId, destination).stats);
     }
+
+    let savedName: string;
     if (replaced) {
+      const current = inspect(target, name);
+      assertSameEntry(replaced, current);
+      if (current.ctimeMs !== replaced.ctimeMs) throw Err.Conflict('api.commonConflict');
+      fs.renameSync(copyTo ?? source, targetPath);
+      savedName = name;
       delta.count--;
       delta.bytes -= replaced.size;
+    } else {
+      savedName = publish(copyTo ?? source, target, name, stats.isDirectory(), conflict === 'rename');
     }
     if (copy || replaced || acrossGroups) this.usage.change(destinationGroupId, delta);
     if (acrossGroups && !copy) this.usage.change(groupId, { count: -delta.count, bytes: -delta.bytes });
@@ -438,11 +446,8 @@ export class FilesService {
       });
       try {
         const current = inspect(parent, base);
-        if (
-          current.dev !== stat.dev ||
-          current.ino !== stat.ino ||
-          !moveExclusive(childPath(parent.path, base), childPath(trash.path, id))
-        ) {
+        assertSameEntry(stat, current);
+        if (!moveExclusive(childPath(parent.path, base), childPath(trash.path, id))) {
           throw Err.Conflict('api.commonConflict');
         }
       } catch (error) {
@@ -488,6 +493,8 @@ export class FilesService {
               await purge(trash, id);
             }
           } catch (error) {
+            // A failed folder purge can already have removed some children.
+            if (!restore && stat?.isDirectory()) this.usage.change(groupId);
             if (restore || !(error instanceof NotFoundException)) throw error;
           }
           if (stat?.isFile()) {

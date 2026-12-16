@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException } from '@nestjs/common';
 import koffi from 'koffi';
 import fs from 'node:fs';
 import { constants } from 'node:os';
@@ -54,12 +54,29 @@ function mountId(info: string) {
 
 export type FileEntry = { path: string; stats: fs.Stats; mount?: string };
 
-// Linux permits renaming a directory while a different request still has it
-// open. That request must never be able to follow its handle into another group.
-const heldDirectories = new Map<number, number>();
+export function assertSameEntry(before: fs.Stats, current: fs.Stats) {
+  if (before.dev !== current.dev || before.ino !== current.ino) throw Err.Conflict('api.commonConflict');
+}
 
-export function assertMovableDirectory({ stats }: FileEntry) {
-  if ((heldDirectories.get(stats.ino) ?? 0) > 1) throw Err.Conflict('api.commonConflict');
+// An open directory must not follow a move into another group. Keep new
+// requests out of the source tree while its asynchronous checks are in flight.
+const heldDirectories = new Map<number, { count: number; moving: boolean }>();
+
+function trackDirectory(handles: DisposableStack | AsyncDisposableStack, { stats }: FileEntry) {
+  if (!stats.isDirectory()) return;
+  const held = heldDirectories.get(stats.ino) ?? { count: 0, moving: false };
+  if (held.moving) throw Err.Conflict('api.commonConflict');
+  held.count++;
+  heldDirectories.set(stats.ino, held);
+  handles.defer(() => {
+    if (--held.count === 0) heldDirectories.delete(stats.ino);
+  });
+}
+
+export function reserveDirectoryForMove({ stats }: FileEntry) {
+  const held = heldDirectories.get(stats.ino);
+  if (held?.count !== 1) throw Err.Conflict('api.commonConflict');
+  held.moving = true;
 }
 
 // O_PATH | O_NOFOLLOW pins even a special file without opening it for I/O.
@@ -74,30 +91,53 @@ function checkWindowsHandle(handle: number) {
   if (!fileInfo!(handle, info) || info.readUInt32LE() & 0x400) throw invalid();
 }
 
-// Listing, search and storage scans only need metadata. Release each child
-// before yielding its result, while the caller continues to hold the parent.
-export async function visibleStats(parent: FileEntry, name: string) {
+// The parent stays pinned until the child and all work using it have closed.
+export async function holdChild(
+  handles: AsyncDisposableStack,
+  parent: FileEntry,
+  name: string,
+  { required = false, metadataOnly = false } = {}
+) {
   try {
     const location = childPath(parent.path, name);
-    let stats: fs.Stats;
+    let entry: FileEntry;
     if (openWindows) {
       const handle = await openWindows(path.toNamespacedPath(location), ...windowsFlags);
-      if (handle === -1) return;
-      try {
-        checkWindowsHandle(handle);
-        stats = await fs.promises.lstat(location);
-      } finally {
-        closeHandle!(handle);
+      if (handle === -1) {
+        if (!required) return;
+        await fs.promises.lstat(location);
+        throw invalid();
       }
+      handles.defer(() => closeHandle!(handle));
+      checkWindowsHandle(handle);
+      entry = { path: location, stats: await fs.promises.lstat(location) };
     } else {
-      await using handle = await fs.promises.open(location, pinFlags);
-      if (mountId(await fs.promises.readFile('/proc/self/fdinfo/' + handle.fd, 'utf8')) !== parent.mount) return;
-      stats = await handle.stat();
+      const handle = handles.use(await fs.promises.open(location, pinFlags));
+      const mount = mountId(await fs.promises.readFile('/proc/self/fdinfo/' + handle.fd, 'utf8'));
+      if (mount !== parent.mount) throw invalid();
+      entry = { path: '/proc/self/fd/' + handle.fd, stats: await handle.stat(), mount };
     }
-    if (supported(stats)) return stats;
+    if (!supported(entry.stats)) throw invalid();
+    if (!metadataOnly && entry.stats.isDirectory()) {
+      trackDirectory(handles, entry);
+      // On Linux the directory could have moved between opening the handle
+      // and registering its inode. Confirm it is still under the held parent.
+      if (!kernel) assertSameEntry(entry.stats, await fs.promises.lstat(location));
+    }
+    return entry;
   } catch (error) {
-    if (!(error instanceof BadRequestException) && (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      if (required) throw missing();
+      return;
+    }
+    if (required || !(error instanceof BadRequestException)) throw error;
   }
+}
+
+// Metadata-only lookups never traverse a child, even if it is being moved.
+export async function visibleStats(parent: FileEntry, name: string) {
+  await using handles = new AsyncDisposableStack();
+  return (await holdChild(handles, parent, name, { metadataOnly: true }))?.stats;
 }
 
 // Each lookup consumes exactly one name below a held parent. Never resolve a
@@ -131,32 +171,14 @@ export class FileScope {
     this.handles.defer(() => fs.closeSync(fd));
     const mount = mountId(fs.readFileSync('/proc/self/fdinfo/' + fd, 'utf8'));
     if (parent && mount !== parent.mount) throw invalid();
-    const stats = fs.fstatSync(fd);
-    if (stats.isDirectory()) {
-      const { ino } = stats;
-      heldDirectories.set(ino, (heldDirectories.get(ino) ?? 0) + 1);
-      this.handles.defer(() => {
-        const remaining = heldDirectories.get(ino)! - 1;
-        if (remaining) heldDirectories.set(ino, remaining);
-        else heldDirectories.delete(ino);
-      });
-    }
-    return { path: '/proc/self/fd/' + fd, stats, mount };
+    return { path: '/proc/self/fd/' + fd, stats: fs.fstatSync(fd), mount };
   }
 
   child(parent: FileEntry, name: string) {
     const entry = this.hold(childPath(parent.path, name), parent);
     if (!supported(entry.stats)) throw invalid();
+    trackDirectory(this.handles, entry);
     return entry;
-  }
-
-  visibleChild(parent: FileEntry, name: string) {
-    try {
-      return this.child(parent, name);
-    } catch (error) {
-      if (error instanceof BadRequestException || error instanceof NotFoundException) return undefined;
-      throw error;
-    }
   }
 
   root(create = false) {

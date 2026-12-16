@@ -4,10 +4,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { Err } from './api-message';
 import {
-  assertMovableDirectory,
   childPath,
   FileScope,
+  holdChild,
   moveExclusive,
+  reserveDirectoryForMove,
   visibleStats,
   type FileEntry,
 } from './file-scope';
@@ -26,25 +27,42 @@ export function publish(source: string, parent: FileEntry, name: string, directo
   }
 }
 
-// Stage copies privately. For a cross-group move validate and count the whole
-// tree before renaming it in one operation. Never move a partially copied tree.
-export function prepareTransfer(
+// A large copy can occupy a libuv worker for its full duration. Leave room
+// in the default four-worker pool for browsing and uploads across requests.
+let copySlots = 2;
+const waitingCopies: Array<() => void> = [];
+
+async function copyFile(source: string, target: string) {
+  if (copySlots) copySlots--;
+  else await new Promise<void>((resume) => waitingCopies.push(resume));
+  try {
+    await fs.promises.copyFile(source, target, fs.constants.COPYFILE_EXCL);
+  } finally {
+    const next = waitingCopies.shift();
+    if (next) next();
+    else copySlots++;
+  }
+}
+
+// Walk one branch at a time. Even a wide folder has only one copy in flight
+// and the directory iterator buffers a limited number of names.
+export async function prepareTransfer(
   source: FileEntry,
   usage: StorageUsage,
   { copyTo, acrossGroups }: { copyTo?: string; acrossGroups: boolean }
 ) {
   if (source.stats.isFile()) {
-    if (copyTo) fs.copyFileSync(source.path, copyTo, fs.constants.COPYFILE_EXCL);
+    if (copyTo) await copyFile(source.path, copyTo);
     usage.count++;
     usage.bytes += source.stats.size;
     return;
   }
-  if (copyTo) fs.mkdirSync(copyTo);
-  else assertMovableDirectory(source);
-  for (const name of fs.readdirSync(source.path)) {
-    using scope = new FileScope();
-    const child = acrossGroups ? scope.child(source, name) : scope.visibleChild(source, name);
-    if (child) prepareTransfer(child, usage, { copyTo: copyTo && childPath(copyTo, name), acrossGroups });
+  if (copyTo) await fs.promises.mkdir(copyTo);
+  else reserveDirectoryForMove(source);
+  for await (const { name } of await fs.promises.opendir(source.path)) {
+    await using handles = new AsyncDisposableStack();
+    const child = await holdChild(handles, source, name, { required: acrossGroups });
+    if (child) await prepareTransfer(child, usage, { copyTo: copyTo && childPath(copyTo, name), acrossGroups });
   }
 }
 
@@ -82,14 +100,13 @@ export async function purge(parent: FileEntry, name: string) {
   try {
     let directory = false;
     {
-      using scope = new FileScope();
-      const entry = scope.visibleChild(parent, name);
+      await using handles = new AsyncDisposableStack();
+      const entry = await holdChild(handles, parent, name);
       if (entry?.stats.isDirectory()) {
         directory = true;
-        for (const child of await fs.promises.readdir(entry.path)) await purge(entry, child);
+        for await (const child of await fs.promises.opendir(entry.path)) await purge(entry, child.name);
       } else if (!entry) {
-        const stat = fs.lstatSync(target, { throwIfNoEntry: false });
-        if (!stat) return;
+        const stat = await fs.promises.lstat(target);
         if (!stat.isSymbolicLink() && !stat.isFile()) throw Err.BadRequest('api.filesInvalidPath');
       }
     }

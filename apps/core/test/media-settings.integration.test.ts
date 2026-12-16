@@ -1,4 +1,5 @@
 import type { MediaJobAction, SettingsResponse, MediaJobResponse, MediaStorageStats } from '@repo/shared/common';
+import fs from 'node:fs';
 import { mkdir, readFile, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
@@ -242,6 +243,15 @@ it('shares cached file totals and moves nested content between Files and Trash',
   await trash('nested');
   expect(await usage()).toBeUndefined();
   expect(await usage('POST')).toMatchObject({ files: { count: 1, bytes: 4 }, trash: { count: 2, bytes: 10 } });
+  {
+    const unlink = fs.promises.unlink;
+    using remove = vi.spyOn(fs.promises, 'unlink');
+    remove.mockImplementationOnce(unlink).mockRejectedValueOnce(new Error('Interrupted purge'));
+    const body = { groupIds: [groupId], kind: 'file', ids: 'all', action: 'purge' };
+    await expectStatus(500, httpRequest(url + '/trash', { token, method: 'PATCH', body }));
+    expect(await usage()).toBeUndefined();
+    expect(await usage('POST')).toMatchObject({ files: { count: 1, bytes: 4 }, trash: { count: 1, bytes: 5 } });
+  }
   await action('purge');
   expect(await usage()).toBeUndefined();
   expect(await usage('POST')).toMatchObject({ files: { count: 1, bytes: 4 }, trash: empty });

@@ -9,6 +9,7 @@ import type {
 } from '@repo/shared/server';
 import { compare } from 'bcrypt';
 import { createHash } from 'node:crypto';
+import fs from 'node:fs';
 import { link, lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -2471,6 +2472,115 @@ describe('backend permissions', () => {
     await expectRequest(200, '/files', editor, 'PATCH', { ...dto, conflict: 'replace' });
     expect(await readFile(join(root, 'original.txt'), 'utf8')).toBe('moved');
     await expect(lstat(join(root, 'incoming.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('serves browsing and uploads while a folder copy is in progress and keeps a late collision', async () => {
+    const groupId = 'shared-group';
+    const root = join(tempDir, 'files', groupId, 'slow-copy');
+    await mkdir(join(root, 'source', 'nested'), { recursive: true });
+    await writeFile(join(root, 'source', 'nested', 'file'), 'original');
+    const dto = { groupId, fileUri: 'slow-copy/source', newPath: 'slow-copy', name: 'result', conflict: 'rename' };
+    const started = Promise.withResolvers<void>();
+    const resume = Promise.withResolvers<void>();
+    const copyFile = fs.promises.copyFile;
+    using copy = vi.spyOn(fs.promises, 'copyFile');
+    copy.mockImplementationOnce(async (...args) => {
+      started.resolve();
+      await resume.promise;
+      await copyFile(...args);
+    });
+    const pending = request('/files/copy', editor, 'POST', dto);
+    try {
+      expect(await Promise.race([started.promise, pending])).toBeUndefined();
+      const listing = await expectRequest(201, '/files/all', reader, 'POST', {
+        items: [{ groupId, path: dto.newPath }],
+      });
+      expect(await listing.json()).toMatchObject([{ name: 'source' }]);
+      await expectStatus(201, uploadFile(owner, { groupId, newPath: dto.newPath, name: dto.name }, 'result', 'new'));
+    } finally {
+      resume.resolve();
+      await pending;
+    }
+    const response = await expectStatus(201, pending);
+    expect(await response.json()).toMatchObject({ filePath: 'slow-copy/result (1)' });
+    expect(await readFile(join(root, 'result'), 'utf8')).toBe('new');
+    expect(await readFile(join(root, 'result (1)', 'nested', 'file'), 'utf8')).toBe('original');
+  });
+
+  it('discards a partially staged folder after a copy error without changing either side', async () => {
+    const groupId = 'shared-group';
+    const root = join(tempDir, 'files', groupId, 'failed-copy');
+    await mkdir(join(root, 'source'), { recursive: true });
+    await writeFile(join(root, 'source', 'a'), 'first');
+    await writeFile(join(root, 'source', 'b'), 'second');
+    await writeFile(join(root, 'result'), 'existing');
+    const copyFile = fs.promises.copyFile;
+    using copy = vi.spyOn(fs.promises, 'copyFile');
+    copy.mockImplementationOnce(copyFile).mockRejectedValueOnce(new Error('Interrupted copy'));
+    await expectRequest(500, '/files/copy', editor, 'POST', {
+      groupId,
+      fileUri: 'failed-copy/source',
+      newPath: 'failed-copy',
+      name: 'result',
+      conflict: 'rename',
+    });
+    expect(copy).toHaveBeenCalledTimes(2);
+    expect((await readdir(root)).sort()).toEqual(['result', 'source']);
+    expect(await readFile(join(root, 'result'), 'utf8')).toBe('existing');
+    expect(await readFile(join(root, 'source', 'a'), 'utf8')).toBe('first');
+    expect(await readFile(join(root, 'source', 'b'), 'utf8')).toBe('second');
+    expect(await readdir(join(tempDir, 'files', '_uploads'))).toEqual([]);
+  });
+
+  it('refuses to replace a different file that arrived while copying', async () => {
+    const groupId = 'shared-group';
+    const newPath = 'replace-race';
+    const root = join(tempDir, 'files', groupId, newPath);
+    await mkdir(root);
+    await writeFile(join(root, 'source'), 'incoming');
+    await writeFile(join(root, 'target'), 'original');
+    const destination = { groupId, newPath, name: 'target', conflict: 'replace' };
+    const copyFile = fs.promises.copyFile;
+    using copy = vi.spyOn(fs.promises, 'copyFile');
+    copy.mockImplementationOnce(async (...args) => {
+      await copyFile(...args);
+      await expectStatus(201, uploadFile(owner, destination, 'target', 'newer'));
+    });
+    await expectRequest(409, '/files/copy', editor, 'POST', { ...destination, fileUri: 'replace-race/source' });
+    expect(await readFile(join(root, 'target'), 'utf8')).toBe('newer');
+    expect(await readFile(join(root, 'source'), 'utf8')).toBe('incoming');
+    expect(await readdir(join(tempDir, 'files', '_uploads'))).toEqual([]);
+  });
+
+  it('protects the moving folder and rechecks edit access after scanning it', async () => {
+    const groupId = 'shared-group';
+    const destinationGroupId = 'personal-editor';
+    const fileUri = 'move-race';
+    const root = join(tempDir, 'files', groupId, fileUri);
+    await mkdir(root);
+    await writeFile(join(root, 'source'), 'original');
+    const where = { groupId_userId: { groupId, userId: editor.user.id } };
+    const opendir = fs.promises.opendir;
+    using scan = vi.spyOn(fs.promises, 'opendir');
+    scan.mockImplementationOnce(async (...args) => {
+      await expectRequest(409, '/files/folder', owner, 'POST', { groupId, newPath: fileUri, name: 'late' });
+      await prisma.groupMember.update({ where, data: { access: 'read' } });
+      return opendir(...args);
+    });
+    try {
+      await expectRequest(403, '/files', editor, 'PATCH', {
+        groupId,
+        destinationGroupId,
+        fileUri,
+        newPath: '',
+        name: fileUri,
+      });
+    } finally {
+      await prisma.groupMember.update({ where, data: { access: 'edit' } });
+    }
+    expect(await readFile(join(root, 'source'), 'utf8')).toBe('original');
+    await expect(lstat(join(tempDir, 'files', destinationGroupId, fileUri))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expectRequest(201, '/files/folder', editor, 'POST', { groupId, newPath: fileUri, name: 'retry' });
   });
 
   it('returns actual paths for competing copies and moves alongside a failed item', async () => {
