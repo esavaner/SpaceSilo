@@ -3,7 +3,14 @@ import type { StorageUsage } from '@repo/shared/common';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Err } from './api-message';
-import { childPath, FileScope, moveExclusive, visibleStats, type FileEntry } from './file-scope';
+import {
+  assertMovableDirectory,
+  childPath,
+  FileScope,
+  moveExclusive,
+  visibleStats,
+  type FileEntry,
+} from './file-scope';
 import { numberedFilename } from './utils';
 
 export function inspect(parent: FileEntry, name: string) {
@@ -19,20 +26,25 @@ export function publish(source: string, parent: FileEntry, name: string, directo
   }
 }
 
-// Build the copy privately so a failure cannot expose a partial tree and a
-// concurrent creator can never cause a merge into an existing directory.
-export function copyItem(source: FileEntry, target: string, usage: StorageUsage) {
+// Stage copies privately. For a cross-group move validate and count the whole
+// tree before renaming it in one operation. Never move a partially copied tree.
+export function prepareTransfer(
+  source: FileEntry,
+  usage: StorageUsage,
+  { copyTo, acrossGroups }: { copyTo?: string; acrossGroups: boolean }
+) {
   if (source.stats.isFile()) {
-    fs.copyFileSync(source.path, target, fs.constants.COPYFILE_EXCL);
+    if (copyTo) fs.copyFileSync(source.path, copyTo, fs.constants.COPYFILE_EXCL);
     usage.count++;
     usage.bytes += source.stats.size;
     return;
   }
-  fs.mkdirSync(target);
+  if (copyTo) fs.mkdirSync(copyTo);
+  else assertMovableDirectory(source);
   for (const name of fs.readdirSync(source.path)) {
     using scope = new FileScope();
-    const child = scope.visibleChild(source, name);
-    if (child) copyItem(child, childPath(target, name), usage);
+    const child = acrossGroups ? scope.child(source, name) : scope.visibleChild(source, name);
+    if (child) prepareTransfer(child, usage, { copyTo: copyTo && childPath(copyTo, name), acrossGroups });
   }
 }
 

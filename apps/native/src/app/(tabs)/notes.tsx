@@ -10,7 +10,7 @@ import { NoteDeleteModal } from '@/components/modals/NoteDelete.modal';
 import { NoteEditorModal } from '@/components/modals/NoteEditor.modal';
 import { ServerErrors } from '@/components/ServerErrors';
 import { ServerBadge } from '@/components/ServerBadge';
-import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
+import { canEditGroup, getGroupKey, isOwnPersonalGroup, useGroupList } from '@/hooks/useGroupList';
 import { type NoteListItem, useNoteList } from '@/hooks/useNoteList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { getListState, mergeServerErrors } from '@/utils/list-state';
@@ -194,7 +194,9 @@ export default function NotesPage() {
                     <CompactStack>
                       <WrappingRow>
                         <Text.L weight={700}>{getNoteTitle(note, t('notes.untitled'))}</Text.L>
-                        <Badge>{group?.name ?? t('groups.unknown')}</Badge>
+                        {!isOwnPersonalGroup(group, serverLookup.get(note.serverId)?.client.account?.id) && (
+                          <Badge>{group?.name ?? t('groups.unknown')}</Badge>
+                        )}
                         <ServerBadge serverId={note.serverId} />
                         {note.pinned ? <Badge>{t('notes.pinned')}</Badge> : null}
                       </WrappingRow>

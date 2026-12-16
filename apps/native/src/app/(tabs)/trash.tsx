@@ -28,7 +28,7 @@ import { TrashedNoteDetailsModal } from '@/components/modals/NoteDetails.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { ServerBadge } from '@/components/ServerBadge';
 import { ServerErrors } from '@/components/ServerErrors';
-import { canAdminGroup, canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
+import { canAdminGroup, canEditGroup, getGroupKey, isOwnPersonalGroup, useGroupList } from '@/hooks/useGroupList';
 import { useTrashSection } from '@/hooks/useTrashSection';
 import { tApiErr } from '@/i18n/translate';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
@@ -372,7 +372,9 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                         {item.name}
                       </Text.M>
                       <WrappingRow>
-                        <Text.Caption color={theme.colors.text.secondary}>{group?.name}</Text.Caption>
+                        {group && !isOwnPersonalGroup(group, servers.get(item.serverId)?.client.account?.id) && (
+                          <Text.Caption color={theme.colors.text.secondary}>{group.name}</Text.Caption>
+                        )}
                         <ServerBadge serverId={item.serverId} />
                         <Text.Caption color={theme.colors.text.secondary}>
                           {new Date(item.deletedAt).toLocaleString(i18n.language)}

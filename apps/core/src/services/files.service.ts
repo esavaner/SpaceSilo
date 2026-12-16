@@ -29,7 +29,7 @@ import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
 import { childPath, FileScope, moveExclusive, type FileEntry } from '@/common/file-scope';
-import { copyItem, inspect, listEntries, publish, purge } from '@/common/file-operations';
+import { inspect, listEntries, prepareTransfer, publish, purge } from '@/common/file-operations';
 import * as path from 'path';
 import { createArchive } from '@/common/archive';
 import { hashFile } from '@/common/media-assets';
@@ -345,14 +345,18 @@ export class FilesService {
   }
 
   private async transfer(dto: MoveFileRequest, user: TokenPayload, copy: boolean): Promise<FileTransferResponse> {
-    const { groupId, name } = dto;
-    await this.assertGroupAccess(groupId, user, GroupAccess.edit);
+    const { groupId, destinationGroupId = groupId, name } = dto;
+    assertValidGroupId(groupId);
+    assertValidGroupId(destinationGroupId);
+    await this.groupAccess.assertTransfer(user, groupId, destinationGroupId);
+    const acrossGroups = groupId !== destinationGroupId;
+    const conflict = acrossGroups ? 'rename' : dto.conflict;
     this.assertValidName(name);
     const uri = fileUri(groupId, dto.fileUri);
-    const destination = fileUri(groupId, dto.newPath);
-    fileUri(groupId, destination, name);
+    const destination = fileUri(destinationGroupId, dto.newPath);
+    fileUri(destinationGroupId, destination, name);
     const relative = path.relative(uri, destination);
-    if (!uri || !relative || (relative !== '..' && !relative.startsWith('..' + path.sep))) {
+    if (!uri || (!acrossGroups && relative !== '..' && !relative.startsWith('..' + path.sep))) {
       throw Err.BadRequest('api.filesInvalidPath');
     }
 
@@ -361,19 +365,19 @@ export class FilesService {
     const parent = scope.directory(groupId, dir);
     const source = childPath(parent.path, base);
     const stats = inspect(parent, base);
-    const target = scope.directory(groupId, destination, true);
+    const target = scope.directory(destinationGroupId, destination, true);
     const targetPath = childPath(target.path, name);
     const existing = fs.lstatSync(targetPath, { throwIfNoEntry: false });
     // Avoid staging an entire copy just to ask about a name. publish still
     // checks atomically if another writer wins the name after this lookup.
-    if (existing && !dto.conflict) throw Err.Conflict('api.filesUploadCollision');
-    const replaced = existing && dto.conflict === 'replace' ? inspect(target, name) : undefined;
+    if (existing && !conflict) throw Err.Conflict('api.filesUploadCollision');
+    const replaced = existing && conflict === 'replace' ? inspect(target, name) : undefined;
     if (replaced) {
       if (!stats.isFile() || !replaced.isFile()) throw Err.Conflict('api.filesUploadCannotReplaceFolder');
       if (stats.dev === replaced.dev && stats.ino === replaced.ino) throw Err.BadRequest('api.filesInvalidPath');
     }
     const save = (from: string) => {
-      if (!replaced) return publish(from, target, name, stats.isDirectory(), dto.conflict === 'rename');
+      if (!replaced) return publish(from, target, name, stats.isDirectory(), conflict === 'rename');
       fs.renameSync(from, targetPath);
       return name;
     };
@@ -383,22 +387,30 @@ export class FilesService {
       const staging = fs.mkdtempSync(path.join(scope.uploads().path, 'copy-'));
       try {
         const staged = path.join(staging, 'item');
-        copyItem(scope.child(parent, base), staged, delta);
+        prepareTransfer(scope.child(parent, base), delta, { copyTo: staged, acrossGroups });
         savedName = save(staged);
       } finally {
         fs.rmSync(staging, { recursive: true, force: true });
       }
     } else {
+      if (acrossGroups) {
+        // Release the source handle before the exclusive rename on Windows.
+        using check = new FileScope();
+        prepareTransfer(check.child(parent, base), delta, { acrossGroups });
+      }
       savedName = save(source);
     }
     if (replaced) {
       delta.count--;
       delta.bytes -= replaced.size;
     }
-    if (copy || replaced) this.usage.change(groupId, delta);
+    if (copy || replaced || acrossGroups) this.usage.change(destinationGroupId, delta);
+    if (acrossGroups && !copy) this.usage.change(groupId, { count: -delta.count, bytes: -delta.bytes });
     return {
       message: copy ? 'api.filesCopySuccess' : 'api.filesMoveSuccess',
+      groupId,
       fileUri: uri,
+      destinationGroupId,
       filePath: path.posix.join(destination, savedName),
     };
   }

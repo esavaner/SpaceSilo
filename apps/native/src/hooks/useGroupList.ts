@@ -21,6 +21,10 @@ const getGroupAccess = (group: GroupResponse, account: UserResponse | undefined)
 
 export const canEditGroup = (group: Pick<GroupListItem, 'access'>) => group.access !== GroupAccessLevel.read;
 
+// Server admins can also see other users' personal groups.
+export const isOwnPersonalGroup = (group: GroupListItem | undefined, accountId: string | undefined) =>
+  group?.personal && group.ownerId === accountId;
+
 export const compareGroups = (left: GroupListItem, right: GroupListItem) =>
   Number(Boolean(right.personal)) - Number(Boolean(left.personal)) || left.name.localeCompare(right.name);
 

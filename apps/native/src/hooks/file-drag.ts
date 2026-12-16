@@ -155,13 +155,16 @@ export function startFileMove(
   if (origin.selected && !list.selectedKeys.has(origin.key)) return;
   const items = origin.selected ? list.selectedItems : [item];
   const source = transferSource(items);
+  const sources = [...new Map(items.map((item) => [item.groupId, item])).values()];
   const scroll = createEdgeScroll();
 
   function problem(hit: Hit | undefined, targets: MoveTarget[]) {
     if (typeof source === 'string') return source;
     const current = drag.panes.get(pane)?.list;
-    const group = current && availableGroup(current, source);
-    if (!group || !canEditGroup(group)) return 'files.editRequired';
+    for (const item of sources) {
+      const group = current && availableGroup(current, item);
+      if (!group || !canEditGroup(group)) return 'files.editRequired';
+    }
     if (!hit) return;
     if (!targets.length) return 'files.destinationUnavailable';
     if (targets.length === 1) return moveProblem(items, targets[0]);

@@ -54,6 +54,14 @@ function mountId(info: string) {
 
 export type FileEntry = { path: string; stats: fs.Stats; mount?: string };
 
+// Linux permits renaming a directory while a different request still has it
+// open. That request must never be able to follow its handle into another group.
+const heldDirectories = new Map<number, number>();
+
+export function assertMovableDirectory({ stats }: FileEntry) {
+  if ((heldDirectories.get(stats.ino) ?? 0) > 1) throw Err.Conflict('api.commonConflict');
+}
+
 // O_PATH | O_NOFOLLOW pins even a special file without opening it for I/O.
 const pinFlags = 0x200000 | fs.constants.O_NOFOLLOW;
 // GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_EXISTING, BACKUP_SEMANTICS | OPEN_REPARSE_POINT.
@@ -123,7 +131,17 @@ export class FileScope {
     this.handles.defer(() => fs.closeSync(fd));
     const mount = mountId(fs.readFileSync('/proc/self/fdinfo/' + fd, 'utf8'));
     if (parent && mount !== parent.mount) throw invalid();
-    return { path: '/proc/self/fd/' + fd, stats: fs.fstatSync(fd), mount };
+    const stats = fs.fstatSync(fd);
+    if (stats.isDirectory()) {
+      const { ino } = stats;
+      heldDirectories.set(ino, (heldDirectories.get(ino) ?? 0) + 1);
+      this.handles.defer(() => {
+        const remaining = heldDirectories.get(ino)! - 1;
+        if (remaining) heldDirectories.set(ino, remaining);
+        else heldDirectories.delete(ino);
+      });
+    }
+    return { path: '/proc/self/fd/' + fd, stats, mount };
   }
 
   child(parent: FileEntry, name: string) {

@@ -2318,6 +2318,115 @@ describe('backend permissions', () => {
     expect(await copied.json()).toEqual([expect.objectContaining({ name: 'inside.txt' })]);
   });
 
+  it('copies and moves between groups without merging or replacing, updating both cached totals', async () => {
+    const groupId = 'personal-editor';
+    const destinationGroupId = 'shared-group';
+    const source = join(tempDir, 'files', groupId, 'transfer');
+    const target = join(tempDir, 'files', destinationGroupId, 'transfer');
+    await mkdir(join(source, 'empty'), { recursive: true });
+    await mkdir(join(target, 'transfer'), { recursive: true });
+    await writeFile(join(source, 'file.txt'), 'abc');
+    await writeFile(join(target, 'file.txt'), 'existing');
+    const usage = async (refresh = false) => {
+      const response = await expectRequest(refresh ? 201 : 200, '/files/storage', editor, refresh ? 'POST' : 'GET');
+      const { groups } = await response.json();
+      return [groupId, destinationGroupId].map(
+        (id) => groups.find((group: { groupId: string }) => group.groupId === id).files
+      );
+    };
+    const [before, other] = await usage(true);
+    const dto = { groupId, destinationGroupId, newPath: 'transfer', name: 'file.txt', fileUri: 'transfer/file.txt' };
+    const copy = await expectRequest(201, '/files/copy', editor, 'POST', { ...dto, conflict: 'replace' });
+    expect(await copy.json()).toMatchObject({
+      groupId,
+      destinationGroupId,
+      fileUri: dto.fileUri,
+      filePath: 'transfer/file (1).txt',
+    });
+    expect(await readFile(join(source, 'file.txt'), 'utf8')).toBe('abc');
+    expect(await readFile(join(target, 'file.txt'), 'utf8')).toBe('existing');
+    expect(await readFile(join(target, 'file (1).txt'), 'utf8')).toBe('abc');
+    expect(await usage()).toEqual([before, { count: other.count + 1, bytes: other.bytes + 3 }]);
+
+    // The destination has the same relative path as the source directory.
+    const moved = await expectRequest(200, '/files', editor, 'PATCH', {
+      ...dto,
+      name: 'transfer',
+      fileUri: 'transfer',
+    });
+    expect(await moved.json()).toMatchObject({
+      groupId,
+      destinationGroupId,
+      fileUri: 'transfer',
+      filePath: 'transfer/transfer (1)',
+    });
+    await expect(lstat(source)).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readdir(join(target, 'transfer'))).toEqual([]);
+    expect(await readdir(join(target, 'transfer (1)', 'empty'))).toEqual([]);
+    expect(await readFile(join(target, 'transfer (1)', 'file.txt'), 'utf8')).toBe('abc');
+    expect(await usage()).toEqual([
+      { count: before.count - 1, bytes: before.bytes - 3 },
+      { count: other.count + 2, bytes: other.bytes + 6 },
+    ]);
+    const reverse = { groupId: destinationGroupId, destinationGroupId: groupId, newPath: '', name: 'transfer' };
+    await expectRequest(201, '/files/copy', editor, 'POST', { ...reverse, fileUri: 'transfer/transfer (1)' });
+    expect(await readdir(join(source, 'empty'))).toEqual([]);
+    expect(await readFile(join(source, 'file.txt'), 'utf8')).toBe('abc');
+    const fileMove = await expectRequest(200, '/files', editor, 'PATCH', {
+      ...reverse,
+      fileUri: 'transfer/file (1).txt',
+      newPath: 'transfer',
+      name: 'file.txt',
+      conflict: 'replace',
+    });
+    expect(await fileMove.json()).toMatchObject({ filePath: 'transfer/file (1).txt' });
+    await expect(lstat(join(target, 'file (1).txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+    expect(await readFile(join(source, 'file (1).txt'), 'utf8')).toBe('abc');
+    expect(await usage()).toEqual(await usage(true));
+  });
+
+  it('requires edit access at both ends and preserves the whole source on an unsafe group transfer', async () => {
+    const groupId = 'shared-group';
+    const destinationGroupId = 'personal-editor';
+    const source = join(tempDir, 'files', groupId, 'unsafe-tree');
+    const target = join(tempDir, 'files', destinationGroupId);
+    await mkdir(source);
+    await mkdir(target, { recursive: true });
+    await writeFile(join(source, 'file.txt'), 'keep');
+    const linkType = process.platform === 'win32' ? 'junction' : 'dir';
+    await symlink(join(tempDir, 'storage'), join(source, 'link'), linkType);
+    await symlink(source, join(target, 'link'), linkType);
+    try {
+      for (const [endpoint, method] of [
+        ['/files', 'PATCH'],
+        ['/files/copy', 'POST'],
+      ]) {
+        const dto = { groupId, destinationGroupId, fileUri: 'unsafe-tree', name: 'unsafe-tree', newPath: '' };
+        await expectRequest(403, endpoint, reader, method, { ...dto, destinationGroupId: 'personal-reader' });
+        await expectRequest(403, endpoint, reader, method, {
+          ...dto,
+          groupId: 'personal-reader',
+          destinationGroupId: groupId,
+        });
+        await expectRequest(400, endpoint, editor, method, { ...dto, destinationGroupId: '../other' });
+        await expectRequest(400, endpoint, editor, method, { ...dto, destinationGroupId: null });
+        await expectRequest(400, endpoint, editor, method, { ...dto, newPath: '../other' });
+        await expectRequest(400, endpoint, editor, method, {
+          ...dto,
+          fileUri: 'unsafe-tree/file.txt',
+          newPath: 'link',
+        });
+        await expectRequest(400, endpoint, editor, method, dto);
+        await expect(lstat(join(target, 'unsafe-tree'))).rejects.toMatchObject({ code: 'ENOENT' });
+        expect(await readFile(join(source, 'file.txt'), 'utf8')).toBe('keep');
+        expect((await lstat(join(source, 'link'))).isSymbolicLink()).toBe(true);
+      }
+    } finally {
+      await rm(join(source, 'link'));
+      await rm(join(target, 'link'));
+    }
+  });
+
   it('requires a collision choice and only replaces distinct regular files', async () => {
     const groupId = 'shared-group';
     const root = join(tempDir, 'files', groupId, 'choices');

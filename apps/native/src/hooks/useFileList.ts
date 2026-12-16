@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { canEditGroup, useGroupList } from './useGroupList';
+import { canEditGroup, isOwnPersonalGroup, useGroupList } from './useGroupList';
 import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '@/utils/file-pages';
 import { getListState, mergeServerErrors } from '@/utils/list-state';
+import { groupLabel } from '../utils/group-transfers';
 
 export { getFileKey, type FileListItem };
 
@@ -21,13 +22,15 @@ type Props = {
   initial?: FileView;
   onFileSelect?: (fileUri: string, groupId: string, serverId: string) => void;
   directoriesOnly?: boolean;
+  serverId?: string;
 };
 
-export const useFileList = ({ enabled = true, initial, onFileSelect, directoriesOnly = false }: Props) => {
+export const useFileList = ({ enabled = true, initial, onFileSelect, directoriesOnly = false, serverId }: Props) => {
   const { servers, filteredServers } = useServerContext();
   const [folder, setFolder] = useState(initial?.folder);
   const currentPath = folder?.path ?? '';
-  const queryServers = folder ? filteredServers.filter((server) => server.id === folder.serverId) : filteredServers;
+  const scope = folder?.serverId ?? serverId;
+  const queryServers = scope ? filteredServers.filter((server) => server.id === scope) : filteredServers;
   const {
     groups,
     groupErrors,
@@ -48,10 +51,14 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const [selectedKeys, setSelectedKeys] = useState(() => new Set<string>());
   const [comparator, setComparator] = useState<FileSort>(initial?.comparator ?? { sort: 'name', order: 1 });
 
-  const sourceLabel = ({ serverId, groupId }: FileSource) => {
+  const sourceLabel = ({ serverId, groupId }: FileSource, badge = false) => {
     const server = servers.find((item) => item.id === serverId);
     const group = groups.find((item) => item.serverId === serverId && item.id === groupId);
-    return server && group ? `${server.label} · ${group.name}` : undefined;
+    if (!server || !group) return;
+    const showServer = servers.length > 1;
+    if (badge && isOwnPersonalGroup(group, server.client.account?.id)) return showServer ? server.label : undefined;
+    const name = groupLabel(group, groups);
+    return showServer ? `${server.label} · ${name}` : name;
   };
 
   const scopedGroups = folder ? groups.filter((group) => group.id === folder.groupId) : includedGroups;
@@ -175,6 +182,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     folder: folder && { ...folder, label: sourceLabel(folder) ?? folder.label },
     openFolder,
     sourceLabel,
+    sourceBadge: (source: FileSource) => sourceLabel(source, true),
     unavailable,
     view: { folder, comparator, excludedGroupKeys },
     groupIdsByServer,

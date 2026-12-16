@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { validateEnvironment } from '../src/common/env.validation';
 import { childPath, FileScope, visibleStats } from '../src/common/file-scope';
-import { copyItem, publish, purge } from '../src/common/file-operations';
+import { prepareTransfer, publish, purge } from '../src/common/file-operations';
 
 let root: string;
 let folder: string;
@@ -49,7 +49,7 @@ it.each(['folder', 'group'])('keeps reads and mutations on the held %s during re
   const own = scope.child(parent, 'data');
   expect(fs.readFileSync(own.path, 'utf8')).toBe('own');
   const staged = join(root, 'staged');
-  copyItem(own, staged, { count: 0, bytes: 0 });
+  prepareTransfer(own, { count: 0, bytes: 0 }, { copyTo: staged, acrossGroups: false });
   expect(publish(staged, parent, 'data', false)).toBe('data (1)');
   expect(publish(childPath(parent.path, 'data (1)'), parent, 'renamed', false)).toBe('renamed');
   expect(fs.readFileSync(childPath(parent.path, 'renamed'), 'utf8')).toBe('own');
@@ -63,6 +63,19 @@ it('treats a move onto the same name as a collision', () => {
   const parent = scope.directory('one', 'folder');
   expect(publish(childPath(parent.path, 'data'), parent, 'data', false)).toBe('data (1)');
   expect(fs.readFileSync(join(folder, 'data (1)'), 'utf8')).toBe('own');
+});
+
+it.runIf(process.platform === 'linux')('refuses to move a tree with a held descendant across groups', () => {
+  fs.mkdirSync(join(folder, 'nested'));
+  using scope = new FileScope();
+  const tree = scope.entry('one', 'folder');
+  const prepare = () => prepareTransfer(tree, { count: 0, bytes: 0 }, { acrossGroups: true });
+  {
+    using reader = new FileScope();
+    reader.directory('one', 'folder/nested');
+    expect(prepare).toThrow('api.commonConflict');
+  }
+  expect(prepare).not.toThrow();
 });
 
 it('holds the original leaf until a reader opens it and refuses new aliases', () => {

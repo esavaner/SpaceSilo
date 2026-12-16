@@ -63,6 +63,11 @@ export class MoveFileRequest extends CreateFileRequest {
   @NonEmptyString()
   fileUri!: string;
 
+  // groupId identifies the source. Omitting the destination stays in that group.
+  @ValidateIf((_, value) => value !== undefined)
+  @NonEmptyString()
+  destinationGroupId?: string;
+
   @IsOptional()
   @IsIn(['rename', 'replace'])
   conflict?: 'rename' | 'replace';
@@ -246,7 +251,9 @@ export class FileActionResponse {
 }
 
 export type FileTransferResponse = {
+  groupId: string;
   fileUri: string;
+  destinationGroupId: string;
   filePath: string;
   message: 'api.filesCopySuccess' | 'api.filesMoveSuccess';
 };

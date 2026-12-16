@@ -1,6 +1,6 @@
 import { TitleDetails } from '@/components/layout';
 import { Breadcrumb } from '@/components/breadcrumb';
-import { FileList } from '@/components/FileList';
+import { FileItemDetails, FileList } from '@/components/FileList';
 import { FileDragOverlay } from '@/components/FileDragOverlay';
 import { FilePaneUpload } from '@/components/FilePaneUpload';
 import { createFileDrag, createPaneTargets, type FileDrag, type PaneTargets } from '@/hooks/file-drag';
@@ -30,6 +30,7 @@ import {
 } from '@repo/shared/native';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { getFileKey, useFileList, type FileView } from '@/hooks/useFileList';
+import { fileParentPath } from '@/utils/file-pages';
 import { useServerContext } from '@/providers/ServerProvider';
 import { FileAddDropdown } from '@/components/dropdowns/FileAdd.dropdown';
 import { OptionSection, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
@@ -71,12 +72,13 @@ const Controls = styled.View`
 const SearchResult = styled.Pressable`
   flex-direction: row;
   align-items: center;
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[200]} ${theme.spacing[300]};
+  padding: ${theme.spacing[300]};
+  margin-bottom: ${theme.spacing[100]};
+  border-radius: ${theme.radius[300]};
   cursor: pointer;
   &:hover,
   &:active {
-    background-color: ${theme.colors.surface.medium};
+    background-color: ${theme.colors.surface.default};
   }
 `;
 
@@ -170,8 +172,9 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
     selectedItems,
     serverErrors,
     folder,
-    sourceLabel,
+    sourceBadge,
   } = list;
+  const folderSource = folder && sourceBadge(folder);
   const Direction = comparator.order === 1 ? Icon.ChevronUp : Icon.ChevronDown;
   const SplitIcon = !split && splitDirection() === 'row' ? Icon.Columns2 : Icon.Rows2;
   const canEditSelection =
@@ -186,7 +189,7 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
     handlePathClick(path);
   };
   const goUp = useEffectEvent(() => {
-    navigate(currentPath.split('/').slice(0, -1).join('/'));
+    navigate(fileParentPath(currentPath));
     return true;
   });
   useEffect(() => {
@@ -212,14 +215,11 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
       }}
       onPress={() => handleSearchSelect(file)}
     >
-      {file.isDirectory ? <Icon.Folder color={colors.primary.default} size={18} /> : <Icon.FileText size={18} />}
-      <TitleDetails>
-        <Text numberOfLines={1}>{file.name}</Text>
-        <Text.S color={theme.colors.text.secondary} numberOfLines={1}>
-          /{file.uri}
-        </Text.S>
-        {!folder && <Text.S numberOfLines={1}>{sourceLabel(file)}</Text.S>}
-      </TitleDetails>
+      <FileItemDetails
+        item={file}
+        metadata={'/' + fileParentPath(file.uri)}
+        source={folder ? undefined : sourceBadge(file)}
+      />
     </SearchResult>
   );
 
@@ -321,6 +321,7 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
                   hideLabel
                   disabled={list.unavailable}
                   label={t('files.search')}
+                  leftIcon={<Icon.Search size={16} color={colors.text.secondary} aria-hidden />}
                   value={search.query}
                   onChangeText={search.setQuery}
                   iconComponent={
@@ -356,9 +357,9 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
           <Controls>
             {!searching && toggleAllCheckbox}
             <TitleDetails>
-              {folder && (
+              {folderSource && (
                 <Text.S numberOfLines={1} color={theme.colors.text.secondary}>
-                  {folder.label}
+                  {folderSource}
                 </Text.S>
               )}
               <View ref={pane.trail} collapsable={false}>

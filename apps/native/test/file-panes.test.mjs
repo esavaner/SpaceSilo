@@ -133,7 +133,7 @@ async function setup(os = 'android') {
       zIndex: {},
       colors: { primary: {}, surface: {}, text: {}, neutral: {} },
     },
-    useThemeColors: () => ({ primary: {} }),
+    useThemeColors: () => ({ primary: {}, text: {} }),
     useModal: () => ({
       openModal: (element) => {
         modal = element;
@@ -167,6 +167,7 @@ async function setup(os = 'android') {
     },
   }));
   vi.doMock('@/components/FileList', () => ({
+    FileItemDetails: empty,
     FileList: ({ list, selection }) => {
       const pane = useContext(context);
       pane.list = list;
@@ -275,6 +276,35 @@ const pointer = (clientY) => ({
 const dispatch = (type, y, x = 20, buttons = type === 'pointermove' ? 1 : 0) =>
   window.dispatchEvent(Object.assign(new Event(type), pointer(y), { clientX: x, buttons }));
 const wait = (ms) => act(async () => vi.advanceTimersByTimeAsync(ms));
+
+it('keeps destinations explicit while hiding redundant personal and single-server badges', async () => {
+  const { panes, client, servers, connections, render, change } = await setup('web');
+  const [pane] = panes;
+  const personal = { serverId: 'a', groupId: 'one' };
+  const shared = { serverId: 'a', groupId: 'two' };
+  const other = { serverId: 'a', groupId: 'three' };
+  await change(() =>
+    client.setQueryData(
+      ['groups', 'a'],
+      [
+        { serverId: 'a', id: 'one', name: 'Mine', ownerId: 'user', personal: true },
+        { serverId: 'a', id: 'two', name: 'Shared', personal: false },
+        { serverId: 'a', id: 'three', name: 'Other', ownerId: 'other', personal: true },
+      ]
+    )
+  );
+  expect(pane.list.sourceBadge(personal)).toBe('A');
+  expect(pane.list.sourceBadge(shared)).toBe('A · Shared');
+  connections.servers = connections.filteredServers = servers.slice(0, 1);
+  await render();
+  expect(pane.list.sourceBadge(personal)).toBeUndefined();
+  expect(pane.list.sourceBadge(shared)).toBe('Shared');
+  expect(pane.list.sourceBadge(other)).toBe('Other');
+  expect(pane.list.sourceLabel(personal)).toBe('Mine');
+  await change(() => pane.list.openFolder({ ...personal, uri: 'work' }));
+  expect(pane.list.sourceBadge(pane.list.folder)).toBeUndefined();
+  expect(pane.list.folder.label).toBe('Mine');
+});
 
 it('toggles with Ctrl or Cmd and sweeps only the starting pane, including skipped and already selected rows', async () => {
   const { panes, change } = await setup('web');
@@ -644,7 +674,47 @@ it('uses a scoped ancestor and asks for a destination at merged Home until the f
   expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'a', groupId: 'one', path: '' }]);
 });
 
-it('never commits a canceled, out-of-bounds or mixed drag', async () => {
+it('drags a mixed Home selection into another group and rejects it if either source loses edit access', async () => {
+  const { panes, servers, client, change, overlay } = await setup('web');
+  const [pane] = panes;
+  const groups = [
+    { id: 'one', name: 'One', access: 'owner' },
+    { id: 'two', name: 'Two', access: 'owner' },
+    { id: 'three', name: 'Three', access: 'owner' },
+  ].map((group) => ({ ...group, serverId: 'a' }));
+  servers[0].client.files.findAll.mockResolvedValue([
+    { groupId: 'three', name: 'dest', uri: 'dest', isDirectory: true },
+    { groupId: 'one', name: 'file', uri: 'file', isDirectory: false },
+    { groupId: 'two', name: 'file', uri: 'file', isDirectory: false },
+  ]);
+  servers[1].client.files.findAll.mockResolvedValue([]);
+  await change(() => {
+    client.setQueryData(['groups', 'a'], groups);
+    client.invalidateQueries({ queryKey: ['files'] });
+  });
+  await change(() => {
+    pane.list.handleSelectItem(pane.list.items[1]);
+    pane.list.handleSelectItem(pane.list.items[2]);
+  });
+  const { target } = mountRows(pane);
+  const drag = () =>
+    change(() => {
+      target(1).onPointerDown({ nativeEvent: pointer(175) });
+      dispatch('pointermove', 125);
+      dispatch('pointerup', 125);
+    });
+  await drag();
+  expect(overlay.drop.mock.lastCall[0]).toMatchObject({
+    items: [{ groupId: 'one' }, { groupId: 'two' }],
+    targets: [{ serverId: 'a', groupId: 'three', path: 'dest' }],
+  });
+  await change(() => client.setQueryData(['groups', 'a'], [groups[0], { ...groups[1], access: 'read' }, groups[2]]));
+  await drag();
+  expect(overlay.reject).toHaveBeenCalledWith('files.editRequired');
+  expect(overlay.drop).toHaveBeenCalledTimes(1);
+});
+
+it('never commits a canceled, out-of-bounds or cross-server drag', async () => {
   const { panes, change, overlay } = await setup('web');
   const [pane] = panes;
   const { target } = mountRows(pane);
@@ -682,7 +752,7 @@ it('keeps the native mouse drag alive when the long press fails and stops on can
     expect(manager.activate).toHaveBeenCalledOnce();
     mouse.onStart(dest);
   });
-  expect(overlay.show.mock.lastCall[0]).toMatchObject({ count: 1, problem: 'files.crossGroup' });
+  expect(overlay.show.mock.lastCall[0]).toMatchObject({ count: 1, problem: undefined });
   await change(() => mouse.onFinalize({ ...dest, handlerTag: 2 }, false));
   expect(pane.list.selectedItems).toEqual([]);
   expect(overlay.show.mock.lastCall[0]).toBeUndefined();

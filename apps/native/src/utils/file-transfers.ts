@@ -1,24 +1,32 @@
 import type { FileTransferResponse, MoveFileRequest, UploadConflict } from '@repo/shared/common';
 import { ApiError } from '../api/_client';
-import type { FileListItem } from './file-pages';
+import { fileParentPath, type FileListItem } from './file-pages';
+import { crossesGroups, sameGroup, type GroupLocation, type TransferAction } from './group-transfers';
 
 type Item = Pick<FileListItem, 'name' | 'uri' | 'isDirectory' | 'serverId' | 'groupId'>;
 
 export function transferSource(items: Item[]) {
   const first = items[0];
   if (!first || items.some((item) => item.serverId !== first.serverId)) return 'files.oneServer';
-  if (items.some((item) => item.groupId !== first.groupId)) return 'files.oneGroup';
   return first;
 }
 
-export function insideSelection(items: Item[], uri: string) {
-  return items.some((item) => item.isDirectory && (uri === item.uri || uri.startsWith(item.uri + '/')));
+type Destination = GroupLocation & { path: string };
+
+export function insideSelection(items: Item[], target: Destination) {
+  return items.some(
+    (item) =>
+      item.isDirectory &&
+      sameGroup(item, target) &&
+      (target.path === item.uri || target.path.startsWith(item.uri + '/'))
+  );
 }
 
-export type MoveTarget = {
-  serverId: string;
-  groupId: string;
-  path: string;
+export function alreadyHere(item: Item, target: Destination) {
+  return sameGroup(item, target) && fileParentPath(item.uri) === target.path;
+}
+
+export type MoveTarget = Destination & {
   label?: string;
   writable: boolean;
 };
@@ -28,29 +36,45 @@ export function moveProblem(items: Item[], target: MoveTarget) {
   if (typeof source === 'string') return source;
   if (!target.writable) return 'files.readOnlyDestination';
   if (source.serverId !== target.serverId) return 'files.crossServer';
-  if (source.groupId !== target.groupId) return 'files.crossGroup';
-  if (insideSelection(items, target.path)) return 'files.insideSelection';
-  if (source.uri.split('/').slice(0, -1).join('/') === target.path) return 'files.sameDirectory';
+  if (insideSelection(items, target)) return 'files.insideSelection';
+  if (items.every((item) => alreadyHere(item, target))) return 'files.sameDirectory';
 }
+
+type TransferOutcome =
+  FileTransferResponse | (Pick<FileTransferResponse, 'groupId' | 'fileUri'> & ({ error: unknown } | { skipped: true }));
 
 export async function transferItems(
   items: Item[],
-  newPath: string,
+  target: Destination,
+  action: TransferAction,
   send: (request: MoveFileRequest) => Promise<FileTransferResponse>,
   resolve: (item: Item) => Promise<UploadConflict | 'cancel' | undefined>
 ) {
-  const outcomes: (FileTransferResponse | { fileUri: string; error: unknown } | { fileUri: string; skipped: true })[] =
-    [];
+  const outcomes: TransferOutcome[] = [];
+  const acrossGroups = crossesGroups(items, target);
   let succeeded = 0;
   let skipped = 0;
   for (const item of items) {
     const { uri: fileUri, name, groupId } = item;
-    const request = { groupId, fileUri, name, newPath };
+    if (action === 'move' && alreadyHere(item, target)) {
+      outcomes.push({ groupId, fileUri, skipped: true });
+      skipped++;
+      continue;
+    }
+    const request: MoveFileRequest = {
+      groupId,
+      fileUri,
+      name,
+      newPath: target.path,
+      destinationGroupId: target.groupId,
+      conflict: acrossGroups ? 'rename' : undefined,
+    };
     try {
       try {
         outcomes.push(await send(request));
       } catch (error) {
         if (
+          acrossGroups ||
           !(error instanceof ApiError) ||
           error.status !== 409 ||
           error.responseBody?.message !== 'api.filesUploadCollision'
@@ -59,7 +83,7 @@ export async function transferItems(
         const conflict = await resolve(item);
         if (conflict === 'cancel') break;
         if (conflict === 'skip') {
-          outcomes.push({ fileUri, skipped: true });
+          outcomes.push({ groupId, fileUri, skipped: true });
           skipped++;
           continue;
         }
@@ -67,7 +91,7 @@ export async function transferItems(
       }
       succeeded++;
     } catch (error) {
-      outcomes.push({ fileUri, error });
+      outcomes.push({ groupId, fileUri, error });
     }
   }
   return { outcomes, succeeded, skipped, failed: outcomes.length - succeeded - skipped };

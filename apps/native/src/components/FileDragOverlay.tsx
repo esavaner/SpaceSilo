@@ -24,7 +24,7 @@ const Badge = styled(Outline)`
 export function FileDragOverlay({ drag }: { drag: FileDrag }) {
   const { t } = useTranslation();
   const { openModal } = useModal();
-  const { transfer, prompt } = useFileTransfer();
+  const { transfer, start, prompt } = useFileTransfer();
   const colors = useThemeColors();
   const root = useRef<ViewInstance>(null);
   const [preview, setPreview] = useState<Preview & { rect: ReturnType<ViewInstance['getBoundingClientRect']> }>();
@@ -35,8 +35,7 @@ export function FileDragOverlay({ drag }: { drag: FileDrag }) {
     },
     drop: ({ items, targets, onSuccess }) => {
       if (transfer.isPending) return toast.info(t('files.moving'));
-      const move = ({ serverId, path }: MoveTarget) =>
-        transfer.mutate({ action: 'move', items, path, serverId, onSuccess });
+      const move = (target: MoveTarget) => start({ action: 'move', items, target, onSuccess });
       if (targets.length === 1) move(targets[0]);
       else openModal(<FileDropModal items={items} targets={targets} onSelect={move} />);
     },

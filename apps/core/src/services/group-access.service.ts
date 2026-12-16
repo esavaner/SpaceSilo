@@ -62,6 +62,18 @@ export class GroupAccessService {
     return { id: group.id, ownerId: group.ownerId, access };
   }
 
+  async assertTransfer(user: TokenPayload, groupId: string, destinationGroupId: string) {
+    if (groupId === destinationGroupId) {
+      await this.assert(user, groupId, GroupAccess.edit);
+      return;
+    }
+    // Check both ends against the same snapshot of current memberships.
+    const editable = await this.prisma.group.count({
+      where: { id: { in: [groupId, destinationGroupId] }, ...this.accessibleGroupFilter(user, GroupAccess.edit) },
+    });
+    if (editable !== 2) throw Err.Forbidden('api.groupsAccessDenied');
+  }
+
   async resolveGroupId(
     user: TokenPayload,
     groupId: string | undefined,

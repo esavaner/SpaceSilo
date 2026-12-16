@@ -1,5 +1,8 @@
 import { getFileKey, type FileListItem, useFileList } from '@/hooks/useFileList';
+import { fileParentPath } from '@/utils/file-pages';
 import { insideSelection, moveProblem, transferSource, type MoveTarget } from '@/utils/file-transfers';
+import { crossesGroups } from '@/utils/group-transfers';
+import { GroupTransferDestination, GroupTransferRoute } from '../GroupTransfer';
 import type { FileDrop } from '@/hooks/file-drag';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -8,7 +11,6 @@ import { Breadcrumb } from '../breadcrumb';
 import { ServerErrors } from '../ServerErrors';
 import {
   Button,
-  EmptyState,
   Icon,
   Modal,
   ModalButtons,
@@ -18,8 +20,7 @@ import {
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
-import { canEditGroup } from '@/hooks/useGroupList';
-import { useServerContext } from '@/providers/ServerProvider';
+import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
 
 type Props = {
   path?: string;
@@ -29,16 +30,15 @@ type Props = {
 
 const Folders = styled.View`
   width: 100%;
-  padding: ${theme.spacing[200]};
+  gap: ${theme.spacing[100]};
 `;
 
 const FolderTarget = styled.Pressable`
   flex-direction: row;
   align-items: center;
-  gap: ${theme.spacing[400]};
-  margin-bottom: ${theme.spacing[200]};
-  padding: ${theme.spacing[200]};
-  border-radius: ${theme.radius[150]};
+  gap: ${theme.spacing[300]};
+  padding: ${theme.spacing[300]};
+  border-radius: ${theme.radius[200]};
   cursor: pointer;
   &:hover,
   &:active {
@@ -46,43 +46,44 @@ const FolderTarget = styled.Pressable`
   }
 `;
 
-const ScopeNotice = styled.View`
-  flex-direction: row;
-  align-items: flex-start;
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[300]};
-  border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.medium};
-`;
-
 export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const colors = useThemeColors();
-  const { allServers } = useServerContext();
   const source = transferSource(selectedItems);
   const item = typeof source === 'string' ? undefined : source;
-  const server = allServers.find((candidate) => candidate.id === item?.serverId);
-  const { transfer, prompt } = useFileTransfer();
+  const { transfer, start, prompt } = useFileTransfer();
   const { isPending } = transfer;
-  const { currentPath, groups, handleItemClick, handlePathClick, items, hasMore, isLoading, loadMore, serverErrors } =
-    useFileList({
-      enabled: Boolean(item),
-      directoriesOnly: true,
-      initial: { folder: item && { path, serverId: item.serverId, groupId: item.groupId } },
-    });
-  const group = groups.find((candidate) => candidate.serverId === item?.serverId && candidate.id === item?.groupId);
-  const writable = group && canEditGroup(group);
-  const folders = items.filter((folder) => !insideSelection(selectedItems, folder.uri));
-  const destination = currentPath.replaceAll('\\', '/');
-  const disabled =
-    isPending || !writable || isLoading || serverErrors.length > 0 || insideSelection(selectedItems, destination);
+  const {
+    currentPath,
+    folder,
+    openFolder,
+    groups,
+    handleItemClick,
+    handlePathClick,
+    items,
+    hasMore,
+    isLoading,
+    loadMore,
+    serverErrors,
+  } = useFileList({
+    enabled: Boolean(item),
+    directoriesOnly: true,
+    serverId: item?.serverId,
+    initial:
+      item && !crossesGroups(selectedItems, item)
+        ? { folder: { path, serverId: item.serverId, groupId: item.groupId } }
+        : undefined,
+  });
+  const writable = new Set(groups.filter(canEditGroup).map((group) => group.id));
+  const canTransfer = item && selectedItems.every(({ groupId }) => writable.has(groupId));
+  const target = folder && { ...folder, writable: writable.has(folder.groupId) };
+  const folders = items.filter((entry) => !insideSelection(selectedItems, { ...entry, path: entry.uri }));
+  const problem = target && moveProblem(selectedItems, target);
+  const disabled = isPending || !canTransfer || isLoading || serverErrors.length > 0 || !target;
   const apply = (action: 'copy' | 'move') => {
-    if (disabled || !item) return;
-    transfer.mutate(
-      { action, serverId: item.serverId, items: selectedItems, path: destination, onSuccess },
-      { onSettled: closeModal }
-    );
+    if (disabled || !target) return;
+    start({ action, target, items: selectedItems, onSuccess }, closeModal);
   };
 
   if (prompt) return prompt;
@@ -90,62 +91,59 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')} disableClickOutside={isPending}>
       <ModalTitle>{t('files.moveCopy')}</ModalTitle>
-      <ScopeNotice>
-        <Icon.Info size={18} color={colors.primary.default} aria-hidden />
-        <Text.S color={colors.text.secondary}>
-          {typeof source === 'string'
-            ? t(source)
-            : writable
-              ? t('files.serverScope', { group: group.name, server: server?.label ?? t('connections.current') })
-              : isLoading
-                ? t('loading')
-                : t('files.editRequired')}
-        </Text.S>
-      </ScopeNotice>
       <ServerErrors errors={serverErrors} />
-      <Text>
-        {selectedItems.length} {t('count.items', { count: selectedItems.length })} {t('files.selected')}
-      </Text>
-      {writable ? (
-        <>
-          <Breadcrumb
-            pathItems={currentPath.split(/\/|\\/)}
-            handlePathClick={handlePathClick}
-            homeDirName={t('home')}
+      {canTransfer ? (
+        <GroupTransferRoute items={selectedItems} groups={groups} sourcePath={path}>
+          <GroupTransferDestination
+            groups={groups}
+            groupId={target?.groupId}
+            disabled={isPending}
+            onSelect={(groupId) => openFolder({ serverId: item.serverId, groupId, uri: '' })}
           />
-          <Folders>
-            {!isLoading && !serverErrors.length && !folders.length ? (
-              <EmptyState description={t('files.noFolders')} />
-            ) : null}
-            {folders.map((item) => (
-              <FolderTarget disabled={isPending} key={getFileKey(item)} onPress={() => handleItemClick(item)}>
-                <Icon.Folder size={18} color={colors.primary.default} />
-                <Text.L>{item.name}</Text.L>
-              </FolderTarget>
-            ))}
-            {isLoading ? <Text.S>{t('loading')}</Text.S> : null}
-            {hasMore ? (
-              <Button variant="secondary" onPress={loadMore}>
-                {t('files.moreFolders')}
-              </Button>
-            ) : null}
-          </Folders>
-        </>
+          {target?.writable && (
+            <Breadcrumb pathItems={currentPath.split('/')} handlePathClick={handlePathClick} homeDirName={t('home')} />
+          )}
+        </GroupTransferRoute>
+      ) : (
+        <Text.S>{typeof source === 'string' ? t(source) : t(isLoading ? 'loading' : 'files.editRequired')}</Text.S>
+      )}
+      {canTransfer && target?.writable ? (
+        <Folders>
+          {!isLoading && !serverErrors.length && !folders.length ? (
+            <Text.S center color={theme.colors.text.secondary}>
+              {t('files.noFolders')}
+            </Text.S>
+          ) : null}
+          {folders.map((item) => (
+            <FolderTarget disabled={isPending} key={getFileKey(item)} onPress={() => handleItemClick(item)}>
+              <Icon.Folder size={20} color={colors.primary.inverted} aria-hidden />
+              <Text style={{ flex: 1 }}>{item.name}</Text>
+              <Icon.ChevronRight size={16} color={colors.text.secondary} aria-hidden />
+            </FolderTarget>
+          ))}
+          {isLoading ? <Text.S>{t('loading')}</Text.S> : null}
+          {hasMore ? (
+            <Button variant="secondary" onPress={loadMore}>
+              {t('files.moreFolders')}
+            </Button>
+          ) : null}
+        </Folders>
       ) : null}
       <ModalButtons>
-        <Button onPress={closeModal} variant="secondary" disabled={isPending}>
+        <Button onPress={closeModal} variant="tertiary" disabled={isPending}>
           {t('cancel')}
         </Button>
         <Button
+          variant="secondary"
           onPress={() => apply('copy')}
-          disabled={disabled}
+          disabled={disabled || (!!problem && problem !== 'files.sameDirectory')}
           loading={transfer.isPending && transfer.variables.action === 'copy'}
         >
           {t('files.copyHere')}
         </Button>
         <Button
           onPress={() => apply('move')}
-          disabled={disabled}
+          disabled={disabled || !!problem}
           loading={transfer.isPending && transfer.variables.action === 'move'}
         >
           {t('files.moveHere')}
@@ -158,26 +156,33 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
 export function FileDropModal({ items, targets, onSelect }: FileDrop & { onSelect: (target: MoveTarget) => void }) {
   const { t } = useTranslation();
   const { closeModal } = useModal();
+  const { groups } = useGroupList({ serverId: items[0].serverId });
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('files.chooseDestination')}>
       <ModalTitle>{t('files.chooseDestination')}</ModalTitle>
-      {targets.map((target) => {
-        const reason = moveProblem(items, target);
-        return (
-          <FolderTarget
-            key={`${target.serverId}:${target.groupId}`}
-            disabled={!!reason}
-            onPress={() => {
-              closeModal();
-              onSelect(target);
-            }}
-            style={{ flexDirection: 'column', alignItems: 'flex-start' }}
-          >
-            <Text color={reason ? theme.colors.text.secondary : theme.colors.primary.default}>{target.label}</Text>
-            {reason && <Text.S color={theme.colors.text.secondary}>{t(reason)}</Text.S>}
-          </FolderTarget>
-        );
-      })}
+      <GroupTransferRoute items={items} groups={groups} sourcePath={fileParentPath(items[0].uri)}>
+        <Folders>
+          {targets.map((target) => {
+            const reason = moveProblem(items, target);
+            return (
+              <FolderTarget
+                key={`${target.serverId}:${target.groupId}`}
+                disabled={!!reason}
+                onPress={() => {
+                  closeModal();
+                  onSelect(target);
+                }}
+                style={{ flexDirection: 'column', alignItems: 'flex-start' }}
+              >
+                <Text weight={600} color={reason ? theme.colors.text.secondary : theme.colors.text.default}>
+                  {target.label}
+                </Text>
+                {reason && <Text.S color={theme.colors.text.secondary}>{t(reason)}</Text.S>}
+              </FolderTarget>
+            );
+          })}
+        </Folders>
+      </GroupTransferRoute>
       <ModalButtons>
         <Button onPress={closeModal} variant="secondary">
           {t('cancel')}

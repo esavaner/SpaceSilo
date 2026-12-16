@@ -36,17 +36,17 @@ const FileEntry = styled.View<{ $selected: boolean; $menuOpen: boolean }>`
   position: relative;
   flex-direction: row;
   align-items: center;
-  padding: ${theme.spacing[200]} ${theme.spacing[400]};
-  margin-bottom: ${theme.spacing[200]};
-  border-radius: ${theme.radius[150]};
-  background-color: ${({ $selected }) => ($selected ? theme.colors.surface.stronger : 'transparent')};
+  padding: ${theme.spacing[300]};
+  margin-bottom: ${theme.spacing[100]};
+  border-radius: ${theme.radius[300]};
+  background-color: ${({ $selected }) => ($selected ? theme.colors.tertiary.hover : 'transparent')};
   z-index: ${({ $menuOpen }) => ($menuOpen ? theme.zIndex.raised : theme.zIndex.base)};
   ${
     Platform.OS === 'web' &&
-    css`
+    css<{ $selected: boolean }>`
       user-select: none;
       &:hover {
-        background-color: ${theme.colors.surface.medium};
+        background-color: ${({ $selected }) => ($selected ? theme.colors.tertiary.hover : theme.colors.surface.default)};
       }
     `
   }
@@ -58,7 +58,7 @@ const FileTarget = styled.Pressable`
   right: 0;
   bottom: 0;
   left: 0;
-  border-radius: ${theme.radius[150]};
+  border-radius: ${theme.radius[300]};
   cursor: pointer;
   &:active {
     background-color: ${theme.colors.surface.medium};
@@ -67,39 +67,94 @@ const FileTarget = styled.Pressable`
 
 const SelectionSlot = styled.View<{ $visible: boolean }>`
   overflow: hidden;
-  width: ${({ $visible }) => ($visible ? theme.spacing[1200] : '0px')};
+  width: ${({ $visible }) => ($visible ? theme.spacing[1000] : '0px')};
   margin-right: ${({ $visible }) => ($visible ? theme.spacing[200] : '0px')};
 `;
 
 const SelectionPadding = styled.View`
-  padding: ${theme.spacing[300]};
+  padding: ${theme.spacing[200]};
 `;
 
-const FileIcon = styled.View`
-  width: 28px;
+const FileIcon = styled.View<{ $folder: boolean }>`
+  width: ${theme.spacing[1000]};
+  height: ${theme.spacing[1000]};
+  border-radius: ${theme.radius[300]};
+  background-color: ${({ $folder }) => ($folder ? theme.colors.tertiary.hover : theme.colors.surface.default)};
   align-items: center;
   justify-content: center;
-  margin-right: ${theme.spacing[400]};
+  margin-right: ${theme.spacing[300]};
 `;
 
 const FileDetails = styled.View`
   flex: 1;
+  min-width: 0;
+  margin-right: ${theme.spacing[200]};
+  gap: ${theme.spacing[100]};
 `;
 
 const Metadata = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
-  gap: ${theme.spacing[100]};
+  align-items: center;
+  gap: ${theme.spacing[200]};
 `;
 
-const GroupMarker = styled.View<{ $color?: string | null }>`
-  position: absolute;
-  left: 0;
-  width: ${theme.spacing[100]};
-  height: 28px;
+const SourceTag = styled.View`
+  max-width: 100%;
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[150]};
+  padding: ${theme.spacing[50]} ${theme.spacing[200]};
   border-radius: ${theme.radius[150]};
-  background-color: ${({ $color }) => $color ?? 'transparent'};
+  background-color: ${theme.colors.surface.default};
 `;
+
+const GroupMarker = styled.View<{ $color: string }>`
+  width: ${theme.spacing[200]};
+  height: ${theme.spacing[200]};
+  border-radius: ${theme.radius.full};
+  background-color: ${({ $color }) => $color};
+`;
+
+type FileItemDetailsProps = {
+  item: Pick<FileListItem, 'name' | 'isDirectory'>;
+  metadata: string;
+  source?: string;
+  color?: string | null;
+};
+
+export function FileItemDetails({ item, metadata, source, color }: FileItemDetailsProps) {
+  const colors = useThemeColors();
+  const extension = item.name.split('.').pop()?.toLowerCase() ?? '';
+  const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
+  return (
+    <>
+      <FileIcon $folder={item.isDirectory} pointerEvents="none">
+        <FileTypeIcon
+          size={22}
+          color={item.isDirectory ? colors.primary.inverted : colors.text.secondary}
+          aria-hidden
+        />
+      </FileIcon>
+      <FileDetails pointerEvents="none">
+        <Text.M weight={600}>{item.name}</Text.M>
+        <Metadata>
+          <Text.S numberOfLines={1} style={{ maxWidth: '100%' }} color={theme.colors.text.secondary}>
+            {metadata}
+          </Text.S>
+          {source && (
+            <SourceTag>
+              {color && <GroupMarker $color={color} />}
+              <Text.Caption numberOfLines={1} style={{ flexShrink: 1 }} color={theme.colors.text.secondary}>
+                {source}
+              </Text.Caption>
+            </SourceTag>
+          )}
+        </Metadata>
+      </FileDetails>
+    </>
+  );
+}
 
 type FileRowProps = {
   item: FileListItem;
@@ -127,11 +182,9 @@ const FileRow = memo(function FileRow({
   onClick,
 }: FileRowProps) {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const [menuOpen, setMenuOpen] = useState(false);
   const key = getFileKey(item);
-  const extension = item.name.split('.').pop()?.toLowerCase() ?? '';
-  const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
+  const date = formatInTimeZone(new Date(item.modificationTime), timeZone, 'd MMM yyyy');
 
   return (
     <FileEntry ref={(view) => selection.register(index, key, view)} $selected={selected} $menuOpen={menuOpen}>
@@ -152,23 +205,12 @@ const FileRow = memo(function FileRow({
           </SelectionPadding>
         )}
       </SelectionSlot>
-      <FileIcon pointerEvents="none">
-        <FileTypeIcon size={item.isDirectory ? 28 : 18} color={item.isDirectory ? colors.primary.default : undefined} />
-      </FileIcon>
-      <FileDetails pointerEvents="none">
-        <Text.L>{item.name}</Text.L>
-        <Metadata>
-          {!item.isDirectory && <Text.S color={theme.colors.text.assistive}>{fileSize(item.size)},</Text.S>}
-          <Text.S color={theme.colors.text.assistive}>
-            {formatInTimeZone(new Date(item.modificationTime), timeZone, 'd MMM yyyy')}
-          </Text.S>
-        </Metadata>
-        {source && (
-          <Text.S numberOfLines={1} color={theme.colors.text.secondary}>
-            {source}
-          </Text.S>
-        )}
-      </FileDetails>
+      <FileItemDetails
+        item={item}
+        metadata={item.isDirectory ? date : `${fileSize(item.size)} · ${date}`}
+        source={source}
+        color={group?.personal ? undefined : group?.color}
+      />
       {!selecting && (
         <FileOptionsDropdown
           file={item}
@@ -177,7 +219,6 @@ const FileRow = memo(function FileRow({
           onOpenChange={setMenuOpen}
         />
       )}
-      <GroupMarker $color={group?.color} pointerEvents="none" />
     </FileEntry>
   );
 });
@@ -196,7 +237,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
   const {
     canAdd,
     folder,
-    sourceLabel,
+    sourceBadge,
     unavailable,
     groups,
     items,
@@ -258,7 +299,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
           index={index}
           group={groups.find((group) => group.serverId === item.serverId && group.id === item.groupId)}
           path={list.currentPath}
-          source={folder ? undefined : sourceLabel(item)}
+          source={folder ? undefined : sourceBadge(item)}
           timeZone={timeZone}
           selection={selection}
           selecting={hasSelectedItems}
