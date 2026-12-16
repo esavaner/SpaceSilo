@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { canEditGroup, useGroupList } from './useGroupList';
 import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -80,6 +80,10 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     setPaging({ key: listKey, counts: {} });
   }, [listKey]);
 
+  useEffect(() => {
+    if (!enabled) setSelectedKeys(new Set());
+  }, [enabled]);
+
   const {
     sources,
     isLoading: isFilesLoading,
@@ -129,12 +133,23 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const openFolder = (item: FileSource & { uri: string }) =>
     setFolder({ serverId: item.serverId, groupId: item.groupId, path: item.uri, label: sourceLabel(item) });
 
-  const handleSelectItem = (item: FileListItem) => {
+  const handleSelectItem = useCallback((item: FileListItem) => {
     const itemKey = getFileKey(item);
-    const next = new Set(selectedItems.map(getFileKey));
-    if (!next.delete(itemKey)) next.add(itemKey);
-    setSelectedKeys(next);
-  };
+    setSelectedKeys((previous) => {
+      const next = new Set(previous);
+      if (!next.delete(itemKey)) next.add(itemKey);
+      return next;
+    });
+  }, []);
+
+  const addToSelection = useCallback((keys: string[]) => {
+    setSelectedKeys((previous) => {
+      if (keys.every((key) => previous.has(key))) return previous;
+      const next = new Set(previous);
+      for (const key of keys) next.add(key);
+      return next;
+    });
+  }, []);
 
   const handleClearSelection = () => {
     setSelectedKeys(new Set());
@@ -148,8 +163,8 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     setComparator((prev) => ({ sort, order: prev.sort === sort && prev.order === 1 ? -1 : 1 }));
   };
 
-  const handleItemClick = (item: FileListItem) => {
-    if (hasSelectedItems) return handleSelectItem(item);
+  const handleItemClick = (item: FileListItem, toggleOnly = false) => {
+    if (toggleOnly || hasSelectedItems) return handleSelectItem(item);
     if (item.isDirectory) return openFolder(item);
     onFileSelect?.(item.uri, item.groupId, item.serverId);
   };
@@ -177,6 +192,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     ),
     serverErrors: mergeServerErrors(groupErrors, fileErrors),
     groups,
+    addToSelection,
     handleItemClick,
     handleClearSelection,
     handleToggleIncludedGroup,

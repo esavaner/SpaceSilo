@@ -1,4 +1,5 @@
-import { ActivityIndicator, FlatList, Platform, type ScrollViewProps } from 'react-native';
+import { ActivityIndicator, FlatList, Platform, View, type ScrollViewProps } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { fileIcons } from '../utils/fileIcons';
 import { fileSize } from '@/utils/common';
@@ -17,9 +18,10 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { getFileKey, type FileListItem, type useFileList } from '@/hooks/useFileList';
-import { canEditGroup } from '@/hooks/useGroupList';
+import { useFileSelection } from '@/hooks/useFileSelection';
+import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
 import { FileCreateFolderModal } from './modals/FileCreateFolder.modal';
 
@@ -42,6 +44,7 @@ const FileEntry = styled.View<{ $selected: boolean; $menuOpen: boolean }>`
   ${
     Platform.OS === 'web' &&
     css`
+      user-select: none;
       &:hover {
         background-color: ${theme.colors.surface.medium};
       }
@@ -96,24 +99,87 @@ const GroupMarker = styled.View<{ $color?: string | null }>`
   background-color: ${({ $color }) => $color ?? 'transparent'};
 `;
 
-type SelectionToggleProps = {
-  checked: boolean;
-  onPress: () => void;
-  label: string;
+type FileRowProps = {
+  item: FileListItem;
+  index: number;
+  group?: GroupListItem;
+  path: string;
+  source?: string;
+  timeZone: string;
+  selection: ReturnType<typeof useFileSelection>;
+  selecting: boolean;
+  selected: boolean;
+  onClick: (item: FileListItem, toggleOnly: boolean) => void;
 };
 
-const SelectionToggle = ({ checked, onPress, label }: SelectionToggleProps) => (
-  <SelectionPadding>
-    <Checkbox
-      hitSlop={10}
-      label={label}
-      hideLabel
-      checked={checked}
-      onValueChange={onPress}
-      onPress={(event) => event.stopPropagation()}
-    />
-  </SelectionPadding>
-);
+const FileRow = memo(function FileRow({
+  item,
+  index,
+  group,
+  path,
+  source,
+  timeZone,
+  selection,
+  selecting,
+  selected,
+  onClick,
+}: FileRowProps) {
+  const { t } = useTranslation();
+  const colors = useThemeColors();
+  const [menuOpen, setMenuOpen] = useState(false);
+  const key = getFileKey(item);
+  const extension = item.name.split('.').pop()?.toLowerCase() ?? '';
+  const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
+
+  return (
+    <FileEntry ref={(view) => selection.register(index, key, view)} $selected={selected} $menuOpen={menuOpen}>
+      <SelectionSlot $visible={selecting}>
+        {selecting && (
+          <SelectionPadding>
+            <Checkbox
+              hitSlop={10}
+              label={t('files.select', { name: item.name })}
+              hideLabel
+              checked={selected}
+              onValueChange={() => onClick(item, true)}
+            />
+          </SelectionPadding>
+        )}
+      </SelectionSlot>
+      <FileTarget {...selection.target({ index, key, selected }, (toggleOnly) => onClick(item, toggleOnly))}>
+        <FileIcon>
+          <FileTypeIcon
+            size={item.isDirectory ? 28 : 18}
+            color={item.isDirectory ? colors.primary.default : undefined}
+          />
+        </FileIcon>
+        <FileDetails>
+          <Text.L>{item.name}</Text.L>
+          <Metadata>
+            {!item.isDirectory && <Text.S color={theme.colors.text.assistive}>{fileSize(item.size)},</Text.S>}
+            <Text.S color={theme.colors.text.assistive}>
+              {formatInTimeZone(new Date(item.modificationTime), timeZone, 'd MMM yyyy')}
+            </Text.S>
+          </Metadata>
+          {source && (
+            <Text.S numberOfLines={1} color={theme.colors.text.secondary}>
+              {source}
+            </Text.S>
+          )}
+        </FileDetails>
+      </FileTarget>
+      {!selecting && (
+        <FileOptionsDropdown
+          file={item}
+          path={path}
+          canEdit={Boolean(group && canEditGroup(group))}
+          onOpenChange={setMenuOpen}
+        />
+      )}
+      <GroupMarker $color={group?.color} pointerEvents="none" />
+    </FileEntry>
+  );
+});
 
 type FileListProps = Pick<ScrollViewProps, 'refreshControl'> & {
   list: ReturnType<typeof useFileList>;
@@ -124,7 +190,8 @@ export const FileList = ({ list, onHome, refreshControl }: FileListProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { openModal } = useModal();
-  const [openMenu, setOpenMenu] = useState<string | null>(null);
+  const timeZone = getCalendars()[0].timeZone || 'UTC';
+  const selection = useFileSelection(list);
   const {
     canAdd,
     folder,
@@ -142,24 +209,12 @@ export const FileList = ({ list, onHome, refreshControl }: FileListProps) => {
     serverErrors,
   } = list;
 
-  const getIcon = (item: FileListItem) => {
-    const extension = item.name.split('.').pop()?.toLowerCase() ?? '';
-    const FileTypeIcon = item.isDirectory ? Icon.Folder : (fileIcons[extension] ?? Icon.FileText);
-    return (
-      <FileTypeIcon size={item.isDirectory ? 28 : 18} color={item.isDirectory ? colors.primary.default : undefined} />
-    );
-  };
-
-  const getItemTime = (time: string | Date) => {
-    const date = new Date(time);
-    const timeZone = getCalendars()[0].timeZone || 'UTC';
-    return formatInTimeZone(date, timeZone, 'd MMM yyyy');
-  };
-
-  return (
+  const content = (
     <FlatList
+      ref={selection.listRef}
       key={listKey}
       data={items}
+      windowSize={Platform.OS === 'web' ? 7 : undefined}
       keyExtractor={getFileKey}
       keyboardShouldPersistTaps="handled"
       refreshControl={refreshControl}
@@ -196,51 +251,27 @@ export const FileList = ({ list, onHome, refreshControl }: FileListProps) => {
           />
         ) : undefined
       }
-      renderItem={({ item }) => {
-        const itemKey = getFileKey(item);
-        const isSelected = selectedKeys.has(itemKey);
-        const itemGroup = groups.find((group) => group.serverId === item.serverId && group.id === item.groupId);
-        return (
-          <FileEntry $selected={isSelected} $menuOpen={openMenu === itemKey}>
-            <FileTarget onPress={() => handleItemClick(item)} onLongPress={() => handleSelectItem(item)}>
-              <SelectionSlot $visible={hasSelectedItems}>
-                {hasSelectedItems && (
-                  <SelectionToggle
-                    checked={isSelected}
-                    label={t('files.select', { name: item.name })}
-                    onPress={() => handleSelectItem(item)}
-                  />
-                )}
-              </SelectionSlot>
-
-              <FileIcon>{getIcon(item)}</FileIcon>
-              <FileDetails>
-                <Text.L>{item.name}</Text.L>
-                <Metadata>
-                  {!item.isDirectory && <Text.S color={theme.colors.text.assistive}>{fileSize(item.size)},</Text.S>}
-                  <Text.S color={theme.colors.text.assistive}>{getItemTime(item.modificationTime)}</Text.S>
-                </Metadata>
-                {!folder && (
-                  <Text.S numberOfLines={1} color={theme.colors.text.secondary}>
-                    {sourceLabel(item)}
-                  </Text.S>
-                )}
-              </FileDetails>
-            </FileTarget>
-
-            {!hasSelectedItems && (
-              <FileOptionsDropdown
-                file={item}
-                path={list.currentPath}
-                canEdit={Boolean(itemGroup && canEditGroup(itemGroup))}
-                onOpenChange={(open) => setOpenMenu(open ? itemKey : null)}
-              />
-            )}
-
-            <GroupMarker $color={itemGroup?.color} pointerEvents="none" />
-          </FileEntry>
-        );
-      }}
+      renderItem={({ item, index }) => (
+        <FileRow
+          item={item}
+          index={index}
+          group={groups.find((group) => group.serverId === item.serverId && group.id === item.groupId)}
+          path={list.currentPath}
+          source={folder ? undefined : sourceLabel(item)}
+          timeZone={timeZone}
+          selection={selection}
+          selecting={hasSelectedItems}
+          selected={selectedKeys.has(getFileKey(item))}
+          onClick={hasSelectedItems ? handleSelectItem : handleItemClick}
+        />
+      )}
     />
+  );
+
+  if (!selection.gesture) return content;
+  return (
+    <GestureDetector gesture={selection.gesture}>
+      <View style={{ flex: 1 }}>{content}</View>
+    </GestureDetector>
   );
 };
