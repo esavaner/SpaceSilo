@@ -1,6 +1,7 @@
 import { act, createElement } from 'react';
 import { createInstance } from 'i18next';
 import { expect, it, vi } from 'vitest';
+import { baseColors } from '../../shared/src/config/colors';
 import { createTestRoot } from './react-root.mjs';
 import en from '../src/i18n/locales/en.json';
 import { SummaryCard } from '../src/components/SummaryCard';
@@ -16,8 +17,8 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('react-native-svg', () => ({
   default: ({ children }) => children,
   Circle: () => null,
-  Path: ({ d }) => {
-    view.paths.push(d);
+  Path: ({ fill }) => {
+    view.fills.push(fill);
     return null;
   },
 }));
@@ -32,7 +33,8 @@ vi.mock('styled-components/native', () => {
       children;
   return { default: styled };
 });
-vi.mock('@repo/shared/native', () => {
+vi.mock('@repo/shared/native', async () => {
+  const { baseColors } = await import('../../shared/src/config/colors');
   const Text = ({ children }) => {
     view.text.push([children].flat().join(''));
     return null;
@@ -67,7 +69,7 @@ vi.mock('@repo/shared/native', () => {
       return null;
     },
     theme: {
-      baseColors: { blue: {}, green: {}, purple: {}, blush: {}, yellow: {}, slate: {} },
+      baseColors,
       breakpointNumbers: {},
       spacing: {},
       radius: {},
@@ -104,7 +106,7 @@ async function openDetails() {
 
 const empty = { count: 0, bytes: 0 };
 function renderStorage(groups, files, derivatives) {
-  view.paths = [];
+  view.fills = [];
   view['server-file-storage'] = files;
   view['server-gallery-stats'] = groups && {
     groups,
@@ -116,34 +118,54 @@ function renderStorage(groups, files, derivatives) {
   return renderSummary(createElement(ServerStorage, { server: { id: 'home', client: {} }, focused: true }));
 }
 
-it('counts active originals, files, derivatives and both trash sources once', async () => {
+it('groups slices by path with separate trash entries and only one overall total', async () => {
   await renderStorage(
     [{ groupId: 'home', storageSize: 6144, totalFiles: 3, trash: { bytes: 512, count: 1 } }],
     [{ groupId: 'home', files: { bytes: 1024, count: 1 }, trash: { bytes: 384, count: 1 } }],
-    { thumbnails: { bytes: 128, count: 1 }, previews: empty }
+    { thumbnails: { bytes: 64, count: 1 }, previews: { bytes: 64, count: 1 } }
   );
-  expect(view.text).toContain('8.0 KB');
-  expect(view.text).toContain('75%');
-  expect(view.paths).toHaveLength(4);
+  expect(view.fills).toEqual([
+    baseColors.blue[600],
+    baseColors.blue[300],
+    baseColors.green[600],
+    baseColors.green[300],
+    baseColors.yellow[600],
+    baseColors.yellow[300],
+  ]);
   expect(view.button).toBeUndefined();
-  expect(view.text).toContain('10.9%');
+  expect(view.text.slice(view.text.indexOf('8.0 KB'), view.text.indexOf('Storage by path'))).toEqual([
+    '8.0 KB',
+    'Originals',
+    '75%',
+    'Gallery trash',
+    '6.3%',
+    'Files',
+    '12.5%',
+    'File trash',
+    '4.7%',
+    'Thumbnails',
+    '0.8%',
+    'Previews',
+    '0.8%',
+  ]);
   const details = view.text.slice(view.text.indexOf('Storage by path') + 1);
   const gallery = details.slice(0, details.indexOf('FILES_PATH'));
   const files = details.slice(details.indexOf('FILES_PATH'), details.indexOf('APPDATA_PATH'));
   const appData = details.slice(details.indexOf('APPDATA_PATH'));
-  expect(gallery.slice(0, 3)).toEqual(['STORAGE_PATH', '6.5 KB', 'Originals']);
-  expect(gallery).toEqual(expect.arrayContaining(['Avg. 2.0 KB', 'Gallery trash', 'Avg. 512.0 B']));
-  expect(files.slice(0, 3)).toEqual(['FILES_PATH', '1.4 KB', 'Files']);
-  expect(files).toEqual(expect.arrayContaining(['Avg. 1.0 KB', 'File trash', 'Avg. 384.0 B']));
-  expect(appData.slice(0, 3)).toEqual(['APPDATA_PATH', '128.0 B', 'Thumbnails']);
-  expect(appData).toEqual(expect.arrayContaining(['Avg. 128.0 B', 'Previews', 'Avg. —']));
+  expect(gallery.slice(0, 2)).toEqual(['STORAGE_PATH', 'Originals']);
+  expect(gallery).toEqual(expect.arrayContaining(['6.0 KB', 'Avg. 2.0 KB', 'Gallery trash', '512.0 B']));
+  expect(files.slice(0, 2)).toEqual(['FILES_PATH', 'Files']);
+  expect(files).toEqual(expect.arrayContaining(['1.0 KB', 'Avg. 1.0 KB', 'File trash', '384.0 B']));
+  expect(appData.slice(0, 2)).toEqual(['APPDATA_PATH', 'Thumbnails']);
+  expect(appData).toEqual(expect.arrayContaining(['64.0 B', 'Avg. 64.0 B', 'Previews']));
 });
 
 it('shows gallery data during a cold Files measurement and handles zero storage', async () => {
   await renderStorage([], undefined);
   expect(view.text).toContain('0 B');
   expect(view.text).toContain(en.connections.measuring);
-  expect(view.paths).toEqual([]);
+  expect(view.fills).toEqual([]);
+  expect(view.text).toContain('Avg. —');
   expect(view.text).not.toContain('Thumbnails');
   expect(view.text).not.toContain('APPDATA_PATH');
   expect(view.text).not.toContain('FILES_PATH');

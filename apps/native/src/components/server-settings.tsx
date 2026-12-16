@@ -146,7 +146,6 @@ export function ServerSettings({ server, visible, children }: Props) {
         <WrappingGrid>
           <Field>
             <FormInput
-              filled
               control={control}
               name="serverName"
               label={t('form.server')}
@@ -156,7 +155,6 @@ export function ServerSettings({ server, visible, children }: Props) {
           </Field>
           <Field>
             <FormInput
-              filled
               control={control}
               name="maxUploadSizeMb"
               label={t('limits.upload')}
@@ -188,7 +186,6 @@ export function ServerSettings({ server, visible, children }: Props) {
         <WrappingGrid>
           <Field>
             <FormInput
-              filled
               control={control}
               name="thumbnailMaxSize"
               label={t('mediaSettings.thumbnailSize')}
@@ -198,7 +195,6 @@ export function ServerSettings({ server, visible, children }: Props) {
           </Field>
           <Field>
             <FormInput
-              filled
               control={control}
               name="previewMaxSize"
               label={t('mediaSettings.previewSize')}

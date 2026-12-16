@@ -130,6 +130,7 @@ export const baseColors = {
 } as const;
 
 export const lightColors = {
+  base: baseColors,
   shadow: {
     base: 'rgba(0, 0, 0, 0.15)',
     focus: '#f5f2ef',

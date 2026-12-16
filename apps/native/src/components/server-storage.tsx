@@ -58,7 +58,6 @@ type Slice = StorageUsage & { label: string; color: string };
 type StoragePath = {
   name: 'STORAGE_PATH' | 'FILES_PATH' | 'APPDATA_PATH';
   items: Slice[];
-  trash?: Slice;
 };
 
 function StoragePie({ slices }: { slices: Slice[] }) {
@@ -106,22 +105,15 @@ function StoragePie({ slices }: { slices: Slice[] }) {
   );
 }
 
-function PathDetails({ name, items, trash }: StoragePath) {
-  const total = items.reduce((sum, item) => sum + item.bytes, trash?.bytes ?? 0);
+function PathDetails({ name, items }: StoragePath) {
   return (
     <StorageSummary>
-      <Row accessible>
-        <ItemDetails>
-          <Text.S weight={700} color={theme.colors.primary.inverted} selectable>
-            {name}
-          </Text.S>
-        </ItemDetails>
-        <Text.M weight={700}>{fileSize(total)}</Text.M>
-      </Row>
+      <Text.S weight={700} color={theme.colors.primary.inverted} selectable>
+        {name}
+      </Text.S>
       {items.map((item) => (
         <StorageRow key={item.label} {...item} />
       ))}
-      {trash && <StorageRow {...trash} />}
     </StorageSummary>
   );
 }
@@ -155,10 +147,10 @@ export function ServerStorage({ server, focused }: { server: ServerConnectionWit
           label: t('mediaSettings.originals'),
           bytes: stats.storageSize,
           count: stats.totalFiles,
-          color: palette.blue[500],
+          color: palette.blush[600],
         },
+        { label: t('mediaSettings.galleryTrash'), ...stats.trash, color: palette.blush[400] },
       ],
-      trash: { label: t('mediaSettings.galleryTrash'), ...stats.trash, color: palette.blush[500] },
     });
   }
   if (files.data) {
@@ -174,8 +166,10 @@ export function ServerStorage({ server, focused }: { server: ServerConnectionWit
     }
     paths.push({
       name: 'FILES_PATH',
-      items: [{ label: t('nav.files'), ...active, color: palette.green[500] }],
-      trash: { label: t('mediaSettings.fileTrash'), ...trash, color: palette.blush[500] },
+      items: [
+        { label: t('nav.files'), ...active, color: palette.blue[600] },
+        { label: t('mediaSettings.fileTrash'), ...trash, color: palette.blue[400] },
+      ],
     });
   }
   if (stats?.derivatives) {
@@ -183,19 +177,12 @@ export function ServerStorage({ server, focused }: { server: ServerConnectionWit
       name: 'APPDATA_PATH',
       items: [
         { label: t('mediaSettings.thumbnails'), ...stats.derivatives.thumbnails, color: palette.yellow[500] },
-        { label: t('mediaSettings.previews'), ...stats.derivatives.previews, color: palette.purple[500] },
+        { label: t('mediaSettings.previews'), ...stats.derivatives.previews, color: palette.yellow[300] },
       ],
     });
   }
 
   const slices = paths.flatMap((path) => path.items);
-  const trash = { label: t('trash'), color: palette.blush[500], count: 0, bytes: 0 };
-  for (const path of paths) {
-    if (!path.trash) continue;
-    trash.bytes += path.trash.bytes;
-    trash.count += path.trash.count;
-  }
-  slices.push(trash);
 
   return (
     <>
