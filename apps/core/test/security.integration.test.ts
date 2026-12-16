@@ -9,7 +9,7 @@ import type {
 } from '@repo/shared/server';
 import { compare } from 'bcrypt';
 import { createHash } from 'node:crypto';
-import { lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { unzipSync, strFromU8 } from 'fflate';
@@ -2244,7 +2244,7 @@ describe('backend permissions', () => {
     }
   });
 
-  it('skips outside symlinks in listings and search, and rejects reading or writing through them', async () => {
+  it('skips all symlinks in listings and search, and rejects reading or writing through them', async () => {
     const groupId = 'shared-group';
     const groupRoot = join(tempDir, 'files', groupId);
     const outside = join(tempDir, 'outside');
@@ -2259,10 +2259,10 @@ describe('backend permissions', () => {
 
     const listing = await expectRequest(201, '/files/all', owner, 'POST', { items: [{ groupId, path: '' }] });
     const entries = (await listing.json()) as { name: string }[];
-    expect(entries).toContainEqual(expect.objectContaining({ name: 'inside-link' }));
+    expect(entries).not.toContainEqual(expect.objectContaining({ name: 'inside-link' }));
     expect(entries).not.toContainEqual(expect.objectContaining({ name: 'outside-link' }));
     const insideQuery = new URLSearchParams({ groupId, fileUri: 'inside-link/inside.txt' });
-    expect(await (await request(`/files/download?${insideQuery}`, owner)).text()).toBe('inside data');
+    await expectRequest(400, `/files/download?${insideQuery}`, owner);
 
     const outsideQuery = new URLSearchParams({ groupId, fileUri: 'outside-link/outside-secret.txt' });
     await expectRequest(400, `/files/download?${outsideQuery}`, owner);
@@ -2298,19 +2298,85 @@ describe('backend permissions', () => {
     expect(await copied.json()).toEqual([expect.objectContaining({ name: 'inside.txt' })]);
   });
 
+  it('returns actual paths for competing copies and moves alongside a failed item', async () => {
+    const groupId = 'shared-group';
+    const root = join(tempDir, 'files', groupId, 'bulk');
+    await mkdir(root);
+    for (const name of ['report.txt', 'report (1).txt', 'a', 'b']) await writeFile(join(root, name), name);
+    const transfer = (source: string, method: string, status: number) =>
+      expectRequest(status, method === 'POST' ? '/files/copy' : '/files', editor, method, {
+        groupId,
+        fileUri: 'bulk/' + source,
+        newPath: 'bulk',
+        name: 'report.txt',
+      });
+    const [copy, move] = await Promise.all([
+      transfer('a', 'POST', 201),
+      transfer('b', 'PATCH', 200),
+      transfer('missing', 'PATCH', 404),
+    ]);
+    const results = await Promise.all([copy.json(), move.json()]);
+    expect(results.map((item) => item.filePath).sort()).toEqual(['bulk/report (2).txt', 'bulk/report (3).txt']);
+    expect(results.map((item) => item.fileUri)).toEqual(['bulk/a', 'bulk/b']);
+    for (const { fileUri, filePath } of results) {
+      expect(await readFile(join(root, '..', filePath), 'utf8')).toBe(fileUri.slice(5));
+    }
+    for (const name of ['report.txt', 'report (1).txt', 'a'])
+      expect(await readFile(join(root, name), 'utf8')).toBe(name);
+    await expect(lstat(join(root, 'b'))).rejects.toMatchObject({ code: 'ENOENT' });
+  });
+
+  it('rejects root, self and descendant destinations before creating directories', async () => {
+    const groupId = 'shared-group';
+    const folder = join(tempDir, 'files', groupId, 'self');
+    await mkdir(folder);
+    for (const endpoint of ['/files', '/files/copy']) {
+      const transfer = (fileUri: string, newPath: string, name = 'item') =>
+        expectRequest(400, endpoint, editor, endpoint === '/files' ? 'PATCH' : 'POST', {
+          groupId,
+          fileUri,
+          newPath,
+          name,
+        });
+      await transfer('.', '');
+      await transfer('self', 'self');
+      await transfer('self', 'self\\nested/deep');
+      await transfer('self', '', 'self/nested');
+    }
+    expect(await readdir(folder)).toEqual([]);
+  });
+
+  it('refuses hard-linked files in downloads, metadata, copies and searches', async () => {
+    const groupId = 'shared-group';
+    const fileUri = 'another-group-link.txt';
+    const other = join(tempDir, 'other-private.txt');
+    const alias = join(tempDir, 'files', groupId, fileUri);
+    await writeFile(other, 'private');
+    await link(other, alias);
+    try {
+      const query = new URLSearchParams({ groupId, fileUri });
+      await expectRequest(400, '/files/download?' + query, editor);
+      await expectRequest(400, '/files/info?' + query, editor);
+      await expectRequest(400, '/files/copy', editor, 'POST', { groupId, fileUri, newPath: '', name: 'new' });
+      expect(await (await expectRequest(200, '/files/search?query=' + fileUri, editor)).json()).toEqual([]);
+    } finally {
+      await rm(alias);
+    }
+  });
+
   it('does not merge a copied folder into an existing suffix containing an outside symlink', async () => {
     const groupId = 'shared-group';
     const groupRoot = join(tempDir, 'files', groupId);
     const outside = join(tempDir, 'copy-outside');
     await mkdir(join(groupRoot, 'copy-source', 'nested'), { recursive: true });
     await mkdir(join(groupRoot, 'collision'));
-    await mkdir(join(groupRoot, 'collision_copy'));
+    await mkdir(join(groupRoot, 'collision (1)'));
     await mkdir(outside);
     await writeFile(join(groupRoot, 'copy-source', 'nested', 'file.txt'), 'group data');
     await writeFile(join(outside, 'file.txt'), 'outside data');
     await symlink(
       outside,
-      join(groupRoot, 'collision_copy', 'nested'),
+      join(groupRoot, 'collision (1)', 'nested'),
       process.platform === 'win32' ? 'junction' : 'dir'
     );
 
@@ -2320,7 +2386,7 @@ describe('backend permissions', () => {
       newPath: '',
       name: 'collision',
     });
-    expect(await readFile(join(groupRoot, 'collision_copy_copy', 'nested', 'file.txt'), 'utf8')).toBe('group data');
+    expect(await readFile(join(groupRoot, 'collision (2)', 'nested', 'file.txt'), 'utf8')).toBe('group data');
     expect(await readFile(join(outside, 'file.txt'), 'utf8')).toBe('outside data');
   });
 

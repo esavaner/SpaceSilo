@@ -63,6 +63,11 @@ function resolveGroupTarget(rootPath: string, groupId: string, segments: string[
   return { groupRoot, target, parts: ['', ...path.relative(groupRoot, target).split(path.sep).filter(Boolean)] };
 }
 
+export function fileUri(groupId: string, ...segments: string[]) {
+  assertValidGroupId(groupId);
+  return resolveGroupTarget(environment.filesPath, groupId, segments).parts.slice(1).join('/');
+}
+
 function throwInvalidSymlink(error: unknown): never {
   if (error instanceof Error && 'code' in error && ['ENOENT', 'ELOOP', 'ENOTDIR'].includes(String(error.code))) {
     throw invalidPath();
@@ -133,24 +138,6 @@ async function resolveRootGroupPathAsync(rootPath: string, groupId: string, segm
     }
   }
 
-  return target;
-}
-
-export function resolveGroupPath(groupId: string, ...segments: string[]): string {
-  assertValidGroupId(groupId);
-  return resolveRootGroupPath(environment.filesPath, groupId, segments);
-}
-
-export async function resolveGroupPathAsync(groupId: string, ...segments: string[]): Promise<string> {
-  assertValidGroupId(groupId);
-  return resolveRootGroupPathAsync(environment.filesPath, groupId, segments);
-}
-
-// A sibling of the group roots, on the same filesystem for atomic moves.
-export function resolveFileTrashPath(groupId: string) {
-  assertValidGroupId(groupId);
-  const target = resolveRootGroupPath(environment.filesPath, '_trash', [groupId]);
-  if (fs.lstatSync(target, { throwIfNoEntry: false })?.isSymbolicLink()) throw invalidPath();
   return target;
 }
 

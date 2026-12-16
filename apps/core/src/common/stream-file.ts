@@ -2,7 +2,7 @@ import { HttpException, HttpStatus, StreamableFile } from '@nestjs/common';
 import { getFileMimeType } from '@repo/shared/common';
 import type { Response } from 'express';
 import * as fs from 'node:fs';
-import * as path from 'node:path';
+import { basename } from 'node:path';
 
 type ByteRange = {
   start: number;
@@ -50,12 +50,12 @@ const contentDisposition = (fileName: string) => {
 };
 
 export const createStreamableFile = (
-  filePath: string,
+  source: string | fs.promises.FileHandle,
   response: Response,
-  rangeHeader?: string,
-  fileName = path.basename(filePath)
+  rangeHeader: string | undefined,
+  fileName = typeof source === 'string' ? basename(source) : ''
 ) => {
-  const stats = fs.statSync(filePath);
+  const stats = typeof source === 'string' ? fs.statSync(source) : fs.fstatSync(source.fd);
   const mimeType = getFileMimeType(fileName);
   let range: ByteRange | undefined;
 
@@ -80,9 +80,13 @@ export const createStreamableFile = (
     response.setHeader('Content-Range', `bytes ${start}-${end}/${stats.size}`);
   }
 
-  return new StreamableFile(fs.createReadStream(filePath, range ? { start, end } : undefined), {
-    type: mimeType,
-    disposition: contentDisposition(fileName),
-    length,
-  });
+  const options = range ? { start, end } : undefined;
+  return new StreamableFile(
+    typeof source === 'string' ? fs.createReadStream(source, options) : source.createReadStream(options),
+    {
+      type: mimeType,
+      disposition: contentDisposition(fileName),
+      length,
+    }
+  );
 };

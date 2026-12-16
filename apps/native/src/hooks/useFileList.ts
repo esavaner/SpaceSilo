@@ -15,6 +15,7 @@ type Props = {
   path?: string;
   serverId?: string;
   directoriesOnly?: boolean;
+  writableGroupId?: string;
 };
 
 export const useFileList = ({
@@ -24,6 +25,7 @@ export const useFileList = ({
   path = '',
   serverId,
   directoriesOnly = false,
+  writableGroupId,
 }: Props) => {
   const { servers, filteredServers } = useServerContext();
   const queryServers = serverId ? servers.filter((server) => server.id === serverId) : filteredServers;
@@ -42,6 +44,7 @@ export const useFileList = ({
 
   const groupIdsByServer = new Map<string, string[]>();
   for (const group of includedGroups) {
+    if (writableGroupId !== undefined && (group.id !== writableGroupId || !canEditGroup(group))) continue;
     const ids = groupIdsByServer.get(group.serverId) ?? [];
     ids.push(group.id);
     groupIdsByServer.set(group.serverId, ids);
@@ -52,6 +55,7 @@ export const useFileList = ({
     currentPath,
     comparator,
     directoriesOnly,
+    writableGroupId,
     queryServers.map((server) => [server.id, server.client.account?.id]),
     groups
       .filter((group) => !isGroupIncluded(group))

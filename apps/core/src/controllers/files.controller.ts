@@ -21,6 +21,7 @@ import {
   DownloadArchiveRequest,
   DownloadFileRequest,
   FileActionResponse,
+  type FileTransferResponse,
   FileEntryResponse,
   FileInfoResponse,
   FileUploadCheckResponse,
@@ -121,12 +122,12 @@ export class FilesController {
   }
 
   @Patch()
-  move(@Body() dto: MoveFileRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
+  move(@Body() dto: MoveFileRequest, @User() user: TokenPayload): Promise<FileTransferResponse> {
     return this.filesService.move(dto, user);
   }
 
   @Post('/copy')
-  copy(@Body() dto: CopyFileRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
+  copy(@Body() dto: CopyFileRequest, @User() user: TokenPayload): Promise<FileTransferResponse> {
     return this.filesService.copy(dto, user);
   }
 

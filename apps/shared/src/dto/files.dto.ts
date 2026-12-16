@@ -231,6 +231,12 @@ export class FileActionResponse {
   folderDir?: string;
 }
 
+export type FileTransferResponse = {
+  fileUri: string;
+  filePath: string;
+  message: 'api.filesCopySuccess' | 'api.filesMoveSuccess';
+};
+
 export class FileUploadResponse {
   @IsString()
   message!: ApiMessageKey;

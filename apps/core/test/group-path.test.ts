@@ -3,9 +3,10 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { FileScope } from '../src/common/file-scope';
 import { validateEnvironment } from '../src/common/env.validation';
 import {
-  resolveGroupPath,
+  fileUri,
   resolveStorageGroupPath,
   resolveStorageGroupPathAsync,
   resolveStorageNamespacePath,
@@ -52,16 +53,12 @@ describe('validateEnvironment JWT_SECRET', () => {
   });
 });
 
-describe('resolveGroupPath', () => {
+describe('fileUri', () => {
   it('resolves the group root and relative paths with either separator', () => {
-    expect(resolveGroupPath('group')).toBe(groupRoot);
-    expect(resolveGroupPath('group', '')).toBe(groupRoot);
-    expect(resolveGroupPath('group', 'safe\\nested', 'photo.jpg')).toBe(
-      path.join(groupRoot, 'safe', 'nested', 'photo.jpg')
-    );
-    expect(resolveGroupPath('group', 'safe/nested', 'photo.jpg')).toBe(
-      path.join(groupRoot, 'safe', 'nested', 'photo.jpg')
-    );
+    expect(fileUri('group')).toBe('');
+    expect(fileUri('group', '')).toBe('');
+    expect(fileUri('group', 'safe\\nested', 'photo.jpg')).toBe('safe/nested/photo.jpg');
+    expect(fileUri('group', 'safe/nested', 'photo.jpg')).toBe('safe/nested/photo.jpg');
   });
 
   it.each([
@@ -77,7 +74,7 @@ describe('resolveGroupPath', () => {
     'group:other',
     '_system',
   ])('rejects an unsafe group ID: %s', (groupId) => {
-    expect(() => resolveGroupPath(groupId)).toThrow(BadRequestException);
+    expect(() => fileUri(groupId)).toThrow(BadRequestException);
   });
 
   it.each([
@@ -94,19 +91,20 @@ describe('resolveGroupPath', () => {
     '%25%32%65%25%32%65%25%32%66secret',
     'safe/\0file',
   ])('rejects unsafe path segments: %s', (segment) => {
-    expect(() => resolveGroupPath('group', segment)).toThrow('api.filesInvalidPath');
+    expect(() => fileUri('group', segment)).toThrow('api.filesInvalidPath');
   });
 
-  it('allows links within the group but rejects links to another group, including the group root', () => {
-    expect(resolveGroupPath('group', 'inside-link', 'new', 'file.txt')).toBe(
-      path.join(groupRoot, 'inside-link', 'new', 'file.txt')
-    );
-    expect(() => resolveGroupPath('group', 'outside-link', 'file.txt')).toThrow('api.filesInvalidPath');
-    expect(() => resolveGroupPath('linked-group')).toThrow('api.filesInvalidPath');
+  it('rejects links at any depth including the group root', () => {
+    using scope = new FileScope();
+    for (const link of ['inside-link', 'outside-link']) {
+      expect(() => scope.directory('group', link)).toThrow('api.filesInvalidPath');
+    }
+    expect(() => scope.directory('linked-group')).toThrow('api.filesInvalidPath');
   });
 
   it.skipIf(process.platform !== 'win32')('rejects group IDs that alias another group by case', () => {
-    expect(() => resolveGroupPath('GROUP')).toThrow('api.filesInvalidPath');
+    using scope = new FileScope();
+    expect(() => scope.directory('GROUP')).toThrow('api.filesInvalidPath');
   });
 });
 

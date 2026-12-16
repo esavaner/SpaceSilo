@@ -6,12 +6,13 @@ import { useModal } from '@repo/shared/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
-  type CopyFileRequest,
   type CreateFolderRequest,
   type FileActionResponse,
   type MoveFileRequest,
   type RemoveFileRequest,
 } from '@repo/shared/common';
+import { transferItems } from '@/utils/file-transfers';
+import type { FileListItem } from './useFileList';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 
 type RequestWithServerId<T> = T & {
@@ -39,15 +40,25 @@ export const useFileActions = () => {
     toast.error(tApiErr(t, error, key));
   };
 
-  const { mutate: copy, isPending: isCopyPending } = useMutation({
-    mutationKey: ['copyFiles'],
-    mutationFn: ({ serverId, ...data }: RequestWithServerId<CopyFileRequest>) =>
-      getServerClient(serverId).files.copy(data),
-    onSuccess: (response, { serverId }) => {
-      onSuccess('api.file.copied')(response);
-      void queryClient.invalidateQueries({ queryKey: ['server-file-storage', serverId] });
+  const transfer = useMutation({
+    mutationKey: ['transferFiles'],
+    mutationFn: ({
+      action,
+      serverId,
+      items,
+      path,
+    }: {
+      action: 'move' | 'copy';
+      serverId: string;
+      items: FileListItem[];
+      path: string;
+    }) => transferItems(items, path, (dto) => getServerClient(serverId).files[action](dto)),
+    onSuccess: ({ succeeded }, { serverId }) => {
+      if (!succeeded) return;
+      handleClearSelection();
+      for (const resource of ['files', 'file-search', 'server-file-storage'])
+        void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
     },
-    onError: onError('files.copyFailed'),
   });
 
   const { mutate: create, isPending: isCreatePending } = useMutation({
@@ -59,14 +70,6 @@ export const useFileActions = () => {
       const message = tApiErr(t, error);
       toast.error(message === t('genericError') ? t('files.folderFailed', { name }) : message);
     },
-  });
-
-  const { mutate: move, isPending: isMovePending } = useMutation({
-    mutationKey: ['moveFiles'],
-    mutationFn: ({ serverId, ...data }: RequestWithServerId<MoveFileRequest>) =>
-      getServerClient(serverId).files.move(data),
-    onSuccess: onSuccess('api.file.moved'),
-    onError: onError('files.moveFailed'),
   });
 
   const { mutate: remove, isPending: isRemovePending } = useMutation({
@@ -112,11 +115,10 @@ export const useFileActions = () => {
   });
 
   return {
-    copy,
+    transfer,
     create,
-    move,
     remove,
     rename,
-    isPending: isCopyPending || isCreatePending || isMovePending || isRemovePending || isRenamePending,
+    isPending: transfer.isPending || isCreatePending || isRemovePending || isRenamePending,
   };
 };

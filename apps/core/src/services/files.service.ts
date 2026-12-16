@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   CopyFileRequest,
   CreateFileRequest,
@@ -8,6 +8,7 @@ import {
   FileActionResponse,
   fileComparator,
   FileEntryResponse,
+  type FileTransferResponse,
   FileInfoResponse,
   FileUploadCheckResponse,
   FileUploadResponse,
@@ -27,7 +28,8 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
-import * as fsa from 'fs-extra';
+import { childPath, FileScope, moveExclusive, type FileEntry } from '@/common/file-scope';
+import { copyItem, inspect, listEntries, publish, purge } from '@/common/file-operations';
 import * as path from 'path';
 import { createArchive } from '@/common/archive';
 import { hashFile } from '@/common/media-assets';
@@ -36,7 +38,7 @@ import { GroupsService } from './groups.service';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
-import { assertValidGroupId, resolveFileTrashPath, resolveGroupPath, resolveGroupPathAsync } from '@/common/group-path';
+import { assertValidGroupId, fileUri } from '@/common/group-path';
 import type { Response } from 'express';
 import { createStreamableFile } from '@/common/stream-file';
 import { signViewerToken } from '@/common/viewer-token';
@@ -44,34 +46,6 @@ import { numberedFilename } from '@/common/utils';
 import { SettingsService } from './settings.service';
 
 const extensionOf = (name: string) => getFileExtension(name).slice(1);
-const groupUri = (groupPath: string, filePath: string) => path.relative(groupPath, filePath).split(path.sep).join('/');
-
-type ListingEntry = Omit<FileEntryResponse, 'modificationTime'> & { filePath: string; modificationTime?: Date };
-
-// Name and type sorts only need metadata for the final page. Size and date
-// need it before sorting, so keep the number of outstanding stat calls bounded.
-async function loadMetadata(entries: ListingEntry[]) {
-  const batchSize = 32;
-  for (let i = 0; i < entries.length; i += batchSize) {
-    await Promise.all(
-      entries.slice(i, i + batchSize).map(async (entry) => {
-        if (entry.modificationTime) return;
-        const stats = await fs.promises.stat(entry.filePath);
-        entry.size = stats.size;
-        entry.modificationTime = stats.mtime;
-        entry.isDirectory = stats.isDirectory();
-      })
-    );
-  }
-}
-
-const io = <T>(action: () => T): T => {
-  try {
-    return action();
-  } catch (error) {
-    throw new InternalServerErrorException(error);
-  }
-};
 
 @Injectable()
 export class FilesService {
@@ -105,25 +79,6 @@ export class FilesService {
     return this.groupAccess.assert(user, groupId, required);
   }
 
-  private isSafeLink(groupId: string, groupPath: string, filePath: string) {
-    try {
-      resolveGroupPath(groupId, groupUri(groupPath, filePath));
-      return true;
-    } catch (error) {
-      if (error instanceof BadRequestException) return false;
-      throw error;
-    }
-  }
-
-  private existingPath(groupId: string, fileUri: string) {
-    const filePath = resolveGroupPath(groupId, fileUri);
-    if (!fs.existsSync(filePath)) {
-      throw Err.NotFound('api.filesFileErrorNotFound');
-    }
-
-    return filePath;
-  }
-
   async archive({ groupId, source, items }: DownloadArchiveRequest, user: TokenPayload, signal: AbortSignal) {
     await this.assertGroupAccess(groupId, user);
     if (source === 'files') return createArchive(groupId, { paths: items }, signal);
@@ -142,53 +97,31 @@ export class FilesService {
     return createArchive(groupId, { originals }, signal);
   }
 
-  private async readTarget({ groupId, fileUri, trashId }: DownloadFileRequest) {
-    if (trashId === undefined) {
-      const filePath = this.existingPath(groupId, fileUri);
-      return { filePath, uri: groupUri(resolveGroupPath(groupId), filePath) };
-    }
-    const entry = await this.prisma.trashedFile.findUnique({
-      where: { id: trashId, groupId, originalPath: fileUri, isDirectory: false },
-      select: { id: true, originalPath: true },
+  private async readTarget(scope: FileScope, { groupId, fileUri: requested, trashId }: DownloadFileRequest) {
+    const uri = fileUri(groupId, requested);
+    if (trashId === undefined) return { entry: scope.entry(groupId, uri), uri };
+    const record = await this.prisma.trashedFile.findUnique({
+      where: { id: trashId, groupId, originalPath: requested, isDirectory: false },
+      select: { id: true },
     });
-    if (!entry) throw Err.NotFound('api.filesFileErrorNotFound');
-    const filePath = path.join(resolveFileTrashPath(groupId), entry.id);
-    // A symlink moved out of the group could point elsewhere from its new directory.
-    if (!fs.lstatSync(filePath, { throwIfNoEntry: false })?.isFile()) {
-      throw Err.NotFound('api.filesFileErrorNotFound');
-    }
-    return { filePath, uri: entry.originalPath };
+    if (!record) throw Err.NotFound('api.filesFileErrorNotFound');
+    const entry = scope.entry(groupId, record.id, true);
+    if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
+    return { entry, uri };
   }
 
-  // Copy and move never overwrite: a taken target name gets a `_copy` suffix.
-  private transferPaths(dto: MoveFileRequest) {
-    let target = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
-    const filePath = this.existingPath(dto.groupId, dto.fileUri);
-    let name = dto.name;
-    while (filePath === target || fs.existsSync(target)) {
-      name += '_copy';
-      target = resolveGroupPath(dto.groupId, dto.newPath, name);
-    }
-    return { filePath, target };
-  }
-
-  private availableUploadName(dto: CreateFileRequest) {
-    for (let index = 0; ; index += 1) {
-      const name = numberedFilename(dto.name, index);
-      const candidate = resolveGroupPath(dto.groupId, dto.newPath, name);
-      if (!fs.existsSync(candidate)) return name;
-    }
-  }
-
-  private assertValidUploadName(name: string) {
+  private assertValidName(name: string) {
     if (!name.trim() || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
       throw Err.BadRequest('api.filesInvalidPath');
     }
   }
 
-  private async toFileResponse(filePath: string, groupId: string, uri: string): Promise<FileResponse> {
-    const stats = await fs.promises.stat(filePath);
-    const name = path.posix.basename(uri) || path.basename(filePath);
+  private async toFileResponse(
+    { path: filePath, stats }: FileEntry,
+    groupId: string,
+    uri: string
+  ): Promise<FileResponse> {
+    const name = path.posix.basename(uri) || groupId;
     const md5 = stats.isFile() ? await hashFile(filePath, 'md5') : '';
 
     return {
@@ -216,55 +149,35 @@ export class FilesService {
     try {
       await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
       const name = dto.name;
-      this.assertValidUploadName(name);
+      this.assertValidName(name);
 
       const stats = await fs.promises.stat(file.path);
       const maxBytes = this.settingsService.getMaxUploadSize();
       if (stats.size > maxBytes) throw Err.FileTooLarge(maxBytes);
 
-      const groupPath = resolveGroupPath(dto.groupId);
-      const targetDirectory = resolveGroupPath(dto.groupId, dto.newPath);
-      await fs.promises.mkdir(targetDirectory, { recursive: true });
-      const requestedPath = resolveGroupPath(dto.groupId, dto.newPath, name);
-      const conflict = dto.conflict;
-      const existing = fs.lstatSync(requestedPath, { throwIfNoEntry: false });
-      let filePath = requestedPath;
-      let skipped = false;
-
-      if (existing && !conflict) {
-        throw Err.Conflict('api.filesUploadCollision');
-      }
-      if (existing && conflict === 'skip') {
-        skipped = true;
-      } else if (existing && conflict === 'replace') {
-        if (existing.isDirectory()) {
-          throw Err.Conflict('api.filesUploadCannotReplaceFolder');
-        }
-        await fs.promises.rename(file.path, filePath);
-        this.usage.change(
-          dto.groupId,
-          existing.isFile() ? { count: 0, bytes: stats.size - existing.size } : { count: 1, bytes: stats.size }
-        );
-      } else {
-        for (let index = existing && conflict === 'rename' ? 1 : 0; ; index += 1) {
-          filePath = resolveGroupPath(dto.groupId, dto.newPath, numberedFilename(name, index));
-          try {
-            await fs.promises.copyFile(file.path, filePath, fs.constants.COPYFILE_EXCL);
-            this.usage.change(dto.groupId, { count: 1, bytes: stats.size });
-            await fs.promises.rm(file.path);
-            break;
-          } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
-            if (conflict !== 'rename') throw Err.Conflict('api.filesUploadCollision');
-          }
-        }
+      const dir = fileUri(dto.groupId, dto.newPath);
+      fileUri(dto.groupId, dir, name);
+      using scope = new FileScope();
+      const parent = scope.directory(dto.groupId, dir, true);
+      const target = childPath(parent.path, name);
+      const existing = fs.lstatSync(target, { throwIfNoEntry: false });
+      const skipped = Boolean(existing && dto.conflict === 'skip');
+      let savedName = name;
+      if (existing && dto.conflict === 'replace') {
+        const previous = inspect(parent, name);
+        if (previous.isDirectory()) throw Err.Conflict('api.filesUploadCannotReplaceFolder');
+        fs.renameSync(file.path, target);
+        this.usage.change(dto.groupId, { count: 0, bytes: stats.size - previous.size });
+      } else if (!skipped) {
+        savedName = publish(file.path, parent, name, false, dto.conflict === 'rename');
+        this.usage.change(dto.groupId, { count: 1, bytes: stats.size });
       }
 
-      const uri = groupUri(groupPath, filePath);
+      const uri = path.posix.join(dir, savedName);
       return {
         message: skipped ? 'api.filesUploadSkipped' : 'api.filesCreateFileSuccess',
         filePath: uri,
-        file: await this.toFileResponse(filePath, dto.groupId, uri),
+        file: await this.toFileResponse(scope.child(parent, savedName), dto.groupId, uri),
         skipped,
       };
     } finally {
@@ -274,78 +187,60 @@ export class FilesService {
 
   async checkUpload(dto: CreateFileRequest, user: TokenPayload): Promise<FileUploadCheckResponse> {
     await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
-    this.assertValidUploadName(dto.name);
-    const requestedPath = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
-    const stats = fs.lstatSync(requestedPath, { throwIfNoEntry: false });
-    return {
-      collision: Boolean(stats),
-      suggestedName: stats ? this.availableUploadName(dto) : dto.name,
-      canReplace: !stats?.isDirectory(),
-    };
+    this.assertValidName(dto.name);
+    fileUri(dto.groupId, dto.newPath, dto.name);
+    using scope = new FileScope();
+    try {
+      const parent = scope.directory(dto.groupId, dto.newPath);
+      const stats = inspect(parent, dto.name);
+      for (let index = 1; ; index++) {
+        const suggestedName = numberedFilename(dto.name, index);
+        if (!fs.lstatSync(childPath(parent.path, suggestedName), { throwIfNoEntry: false })) {
+          return { collision: true, suggestedName, canReplace: !stats.isDirectory() };
+        }
+      }
+    } catch (error) {
+      if (!(error instanceof NotFoundException)) throw error;
+      return { collision: false, suggestedName: dto.name, canReplace: true };
+    }
   }
 
   async createFolder(dto: CreateFolderRequest, user: TokenPayload): Promise<FileActionResponse> {
     await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
-    const groupPath = resolveGroupPath(dto.groupId);
-    const folderDir = resolveGroupPath(dto.groupId, dto.newPath, dto.name);
-    fs.mkdirSync(folderDir, { recursive: true });
-    return { message: 'api.filesCreateFolderSuccess', folderDir: groupUri(groupPath, folderDir) };
+    this.assertValidName(dto.name);
+    const folderDir = fileUri(dto.groupId, dto.newPath, dto.name);
+    using scope = new FileScope();
+    scope.directory(dto.groupId, folderDir, true);
+    return { message: 'api.filesCreateFolderSuccess', folderDir };
   }
 
   async findAll(dto: FindAllFilesRequest, user: TokenPayload): Promise<FileEntryResponse[]> {
     const { sort = 'name', order = 1, skip = 0, take } = dto;
     const compare = fileComparator({ sort, order });
-    const files: ListingEntry[] = [];
-
+    const files: FileEntryResponse[] = [];
     for (const item of dto.items) {
       const { groupId } = item;
       await this.assertGroupAccess(groupId, user);
-      const groupPath = await resolveGroupPathAsync(groupId);
-      const fileDir = item.path ? await resolveGroupPathAsync(groupId, item.path) : groupPath;
-      let entries: fs.Dirent[];
-      try {
-        entries = await fs.promises.readdir(fileDir, { withFileTypes: true });
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
-        throw error;
-      }
-
-      const folder: ListingEntry[] = [];
-      for (const entry of entries) {
-        const filePath = path.join(fileDir, entry.name);
-        const file = {
-          filePath,
+      const folder: FileEntryResponse[] = [];
+      for await (const { name, uri, stats } of listEntries(groupId, fileUri(groupId, item.path ?? ''))) {
+        if (dto.directoriesOnly && !stats.isDirectory()) continue;
+        folder.push({
+          name,
           groupId,
-          name: entry.name,
-          uri: groupUri(groupPath, filePath),
-          isDirectory: entry.isDirectory(),
-          type: extensionOf(entry.name),
-        };
-        if (entry.isSymbolicLink()) {
-          try {
-            await resolveGroupPathAsync(groupId, file.uri);
-            await loadMetadata([file]);
-          } catch (error) {
-            if (error instanceof BadRequestException) continue;
-            throw error;
-          }
-        }
-        if (!dto.directoriesOnly || file.isDirectory) folder.push(file);
+          uri,
+          isDirectory: stats.isDirectory(),
+          type: extensionOf(name),
+          size: stats.size,
+          modificationTime: stats.mtime,
+          mimeType: getFileMimeType(name),
+        });
       }
-      if (sort === 'date' || sort === 'size') await loadMetadata(folder);
       const start = item.skip ?? 0;
       if (start || item.take != null) folder.sort(compare);
       const end = item.take == null ? folder.length : Math.min(start + item.take, folder.length);
       for (let i = start; i < end; i++) files.push(folder[i]);
     }
-
-    const page = files.sort(compare).slice(skip, take == null ? undefined : skip + take);
-    await loadMetadata(page);
-    return page.map(({ filePath, modificationTime, ...entry }) => ({
-      ...entry,
-      modificationTime: modificationTime!,
-      mimeType: getFileMimeType(filePath),
-    }));
+    return files.sort(compare).slice(skip, take == null ? undefined : skip + take);
   }
 
   async search(dto: SearchFilesRequest, user: TokenPayload): Promise<FileSearchResponse[]> {
@@ -363,45 +258,22 @@ export class FilesService {
         break;
       }
 
-      const groupPath = await resolveGroupPathAsync(groupId);
-      const directories = [groupPath];
-
-      while (directories.length > 0 && results.length < limit) {
-        const directoryPath = directories.pop()!;
-        let directory: fs.Dir;
-
-        try {
-          await resolveGroupPathAsync(groupId, groupUri(groupPath, directoryPath));
-          directory = await fs.promises.opendir(directoryPath);
-        } catch (error) {
-          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') continue;
-          throw error;
-        }
-
-        for await (const entry of directory) {
-          if (results.length >= limit) {
-            break;
-          }
-
-          if (entry.isSymbolicLink()) {
-            continue;
-          }
-
-          const filePath = path.join(directoryPath, entry.name);
-          const uri = groupUri(groupPath, filePath);
-
+      const directories = [''];
+      while (directories.length && results.length < limit) {
+        for await (const { name, uri, stats: entry } of listEntries(groupId, directories.pop()!)) {
+          if (results.length >= limit) break;
           if (`/${uri}`.toLocaleLowerCase().includes(query)) {
             results.push({
-              name: entry.name,
+              name,
               uri,
               isDirectory: entry.isDirectory(),
               groupId,
-              type: entry.isDirectory() ? '' : extensionOf(entry.name),
+              type: entry.isDirectory() ? '' : extensionOf(name),
             });
           }
 
           if (entry.isDirectory()) {
-            directories.push(filePath);
+            directories.push(uri);
           }
         }
       }
@@ -412,35 +284,43 @@ export class FilesService {
 
   async findFile(dto: FindFileRequest, user: TokenPayload): Promise<FileResponse> {
     await this.assertGroupAccess(dto.groupId, user);
-    const { filePath, uri } = await this.readTarget(dto);
-    return this.toFileResponse(filePath, dto.groupId, uri);
+    using scope = new FileScope();
+    const { entry, uri } = await this.readTarget(scope, dto);
+    return await this.toFileResponse(entry, dto.groupId, uri);
   }
 
   async findInfo(dto: FindFileRequest, user: TokenPayload): Promise<FileInfoResponse> {
     assertValidGroupId(dto.groupId);
     const group = await this.groupService.findFileInfoGroup(dto.groupId, user);
-    const { filePath, uri } = await this.readTarget(dto);
-
+    using scope = new FileScope();
+    const { entry, uri } = await this.readTarget(scope, dto);
     return {
-      ...(await this.toFileResponse(filePath, dto.groupId, uri)),
-      createdAt: fs.statSync(filePath).birthtime,
+      ...(await this.toFileResponse(entry, dto.groupId, uri)),
+      createdAt: entry.stats.birthtime,
       group,
     };
   }
 
   async download(dto: DownloadFileRequest, user: TokenPayload, response: Response, range?: string) {
     await this.assertGroupAccess(dto.groupId, user);
-    const { filePath, uri } = await this.readTarget(dto);
+    using scope = new FileScope();
+    const { entry, uri } = await this.readTarget(scope, dto);
+    if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
     if (dto.trashId) response.setHeader('Cache-Control', 'private, no-store');
-    return createStreamableFile(filePath, response, range, path.posix.basename(uri));
+    const handle = await fs.promises.open(entry.path, 'r');
+    try {
+      return createStreamableFile(handle, response, range, path.posix.basename(uri));
+    } catch (error) {
+      await handle.close();
+      throw error;
+    }
   }
 
   async createViewerToken(dto: DownloadFileRequest, user: TokenPayload): Promise<ViewerTokenResponse> {
     await this.assertGroupAccess(dto.groupId, user);
-    const { filePath } = await this.readTarget(dto);
-    if (!fs.statSync(filePath).isFile()) {
-      throw Err.NotFound('api.filesFileErrorNotFound');
-    }
+    using scope = new FileScope();
+    const { entry } = await this.readTarget(scope, dto);
+    if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
     return {
       token: signViewerToken(this.jwtService, user, {
         kind: 'file',
@@ -451,24 +331,64 @@ export class FilesService {
     };
   }
 
-  async move(dto: MoveFileRequest, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
-    const { filePath, target } = this.transferPaths(dto);
+  move(dto: MoveFileRequest, user: TokenPayload) {
+    return this.transfer(dto, user, false);
+  }
 
-    io(() => fsa.moveSync(filePath, target));
-    return { message: 'api.filesMoveSuccess' };
+  copy(dto: CopyFileRequest, user: TokenPayload) {
+    return this.transfer(dto, user, true);
+  }
+
+  private async transfer(dto: MoveFileRequest, user: TokenPayload, copy: boolean): Promise<FileTransferResponse> {
+    const { groupId, name } = dto;
+    await this.assertGroupAccess(groupId, user, GroupAccess.edit);
+    this.assertValidName(name);
+    const uri = fileUri(groupId, dto.fileUri);
+    const destination = fileUri(groupId, dto.newPath);
+    fileUri(groupId, destination, name);
+    const relative = path.relative(uri, destination);
+    if (!uri || !relative || (relative !== '..' && !relative.startsWith('..' + path.sep))) {
+      throw Err.BadRequest('api.filesInvalidPath');
+    }
+
+    using scope = new FileScope();
+    const { dir, base } = path.posix.parse(uri);
+    const parent = scope.directory(groupId, dir);
+    const source = childPath(parent.path, base);
+    const stats = inspect(parent, base);
+    const target = scope.directory(groupId, destination, true);
+    let savedName: string;
+    if (copy) {
+      const staging = fs.mkdtempSync(path.join(scope.uploads().path, 'copy-'));
+      try {
+        const staged = path.join(staging, 'item');
+        const copied = { count: 0, bytes: 0 };
+        copyItem(scope.child(parent, base), staged, copied);
+        savedName = publish(staged, target, name, stats.isDirectory());
+        this.usage.change(groupId, copied);
+      } finally {
+        fs.rmSync(staging, { recursive: true, force: true });
+      }
+    } else {
+      savedName = publish(source, target, name, stats.isDirectory());
+    }
+    return {
+      message: copy ? 'api.filesCopySuccess' : 'api.filesMoveSuccess',
+      fileUri: uri,
+      filePath: path.posix.join(destination, savedName),
+    };
   }
 
   async remove(dto: RemoveFileRequest, user: TokenPayload): Promise<FileActionResponse> {
     await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
-    const filePath = this.existingPath(dto.groupId, dto.fileUri);
-
-    const originalPath = groupUri(resolveGroupPath(dto.groupId), filePath);
+    const originalPath = fileUri(dto.groupId, dto.fileUri);
     if (!originalPath) throw Err.BadRequest('api.filesInvalidPath');
-    const directory = resolveFileTrashPath(dto.groupId);
-    fs.mkdirSync(directory, { recursive: true });
+    using scope = new FileScope();
+    const { dir, base } = path.posix.parse(originalPath);
+    const parent = scope.directory(dto.groupId, dir);
+    const stat = inspect(parent, base);
+    const trash = scope.directory(dto.groupId, '', true, true);
     const id = randomUUID();
-    const stat = fs.lstatSync(filePath);
     this.changingTrash.add(id);
     try {
       await this.prisma.trashedFile.create({
@@ -481,7 +401,14 @@ export class FilesService {
         },
       });
       try {
-        fs.renameSync(resolveGroupPath(dto.groupId, originalPath), path.join(directory, id));
+        const current = inspect(parent, base);
+        if (
+          current.dev !== stat.dev ||
+          current.ino !== stat.ino ||
+          !moveExclusive(childPath(parent.path, base), childPath(trash.path, id))
+        ) {
+          throw Err.Conflict('api.commonConflict');
+        }
       } catch (error) {
         await this.prisma.trashedFile.delete({ where: { id } });
         throw error;
@@ -511,27 +438,21 @@ export class FilesService {
         if (this.changingTrash.has(id)) throw Err.Conflict('api.commonConflict');
         this.changingTrash.add(id);
         try {
-          const source = path.join(resolveFileTrashPath(groupId), id);
+          using scope = new FileScope();
           let stat: fs.Stats | undefined;
-          if (!entry.isDirectory && this.usage.hasSnapshot(groupId)) {
-            try {
-              stat = await fs.promises.lstat(source);
-            } catch (error) {
-              if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+          try {
+            const trash = scope.directory(groupId, '', false, true);
+            if (restore) {
+              stat = inspect(trash, id);
+              const { dir, base } = path.posix.parse(fileUri(groupId, originalPath));
+              const parent = scope.directory(groupId, dir, true);
+              if (publish(childPath(trash.path, id), parent, base, stat.isDirectory()) !== base) renamed++;
+            } else {
+              stat = fs.lstatSync(childPath(trash.path, id), { throwIfNoEntry: false });
+              await purge(trash, id);
             }
-          }
-          if (restore) {
-            const { dir, base } = path.posix.parse(originalPath);
-            fs.mkdirSync(resolveGroupPath(groupId, dir), { recursive: true });
-            for (let index = 0; ; index++) {
-              const target = resolveGroupPath(groupId, dir, numberedFilename(base, index));
-              if (fs.lstatSync(target, { throwIfNoEntry: false })) continue;
-              fs.renameSync(source, target);
-              if (index) renamed++;
-              break;
-            }
-          } else {
-            await fs.promises.rm(source, { recursive: true, force: true });
+          } catch (error) {
+            if (restore || !(error instanceof NotFoundException)) throw error;
           }
           if (stat?.isFile()) {
             this.usage.change(groupId, restore ? { count: 1, bytes: stat.size } : undefined, {
@@ -545,27 +466,5 @@ export class FilesService {
         }
       }
     }
-  }
-
-  async copy(dto: CopyFileRequest, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
-    const groupPath = resolveGroupPath(dto.groupId);
-    const { filePath, target } = this.transferPaths(dto);
-
-    const copied = { count: 0, bytes: 0 };
-    io(() =>
-      fsa.copySync(filePath, target, {
-        filter: (source) => {
-          const stat = fs.lstatSync(source);
-          if (stat.isFile()) {
-            copied.count++;
-            copied.bytes += stat.size;
-          }
-          return !stat.isSymbolicLink() || this.isSafeLink(dto.groupId, groupPath, source);
-        },
-      })
-    );
-    this.usage.change(dto.groupId, copied);
-    return { message: 'api.filesCopySuccess' };
   }
 }

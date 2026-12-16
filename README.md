@@ -159,6 +159,14 @@ Replacing a phone backup requires hard links within the Gallery storage director
 
 The backend reads the in-container `/data/...` paths, not the original host path strings directly. On Windows, set these to absolute Windows paths like `C:\data\spacesilo\files`; on Linux, use absolute POSIX paths like `/srv/spacesilo/files`.
 
+#### Files isolation
+
+Use the Linux container with a case-sensitive local filesystem, mounted procfs and support for `renameat2(RENAME_NOREPLACE)`. Direct Windows development requires local NTFS. Core uses Koffi's prebuilt binaries for native file operations. Other hosts should run core in the Linux container.
+
+Keep `FILES_PATH` and its ancestors under administrator control. Give only core access to the private `_uploads` staging area and `_trash`. Use a separate directory for each group on the same filesystem. Do not mount other trees under these directories, move live objects between groups outside core, change reparse data in place or give untrusted users host access. Stop core before reorganizing the storage layout. Network shares and filesystems that emulate handles or link counts are unsupported.
+
+Files holds each directory during traversal. Linux uses no-follow descriptors and rejects changes of mount ID, including bind mounts. Windows denies delete sharing and rejects reparse points, including junctions. Files skips symbolic links, multiply linked files and special entries in listings, search and folder copies. Direct access and ZIP selections containing those entries fail. Purging a folder can unlink a link without visiting its target. Concurrent edits can cause a request to fail or a listing to change. A download reads the opened file and does not snapshot its contents.
+
 ### 3. Build and start the production stack
 
 ```powershell

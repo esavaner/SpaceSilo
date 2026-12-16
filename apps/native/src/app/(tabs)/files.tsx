@@ -145,6 +145,7 @@ export default function FilesPage() {
                 <Icon.Copy size={18} />
                 {t('files.moveCopy')}
               </Button>
+              {!canEditSelection && <Text.S>{t('files.editRequired')}</Text.S>}
               <Button
                 onPress={() => openModal(<FileRemoveModal files={selectedItems} />)}
                 variant="destructive"

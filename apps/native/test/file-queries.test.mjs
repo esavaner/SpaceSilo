@@ -89,6 +89,27 @@ it('keeps files from a fast server visible while another server is still loading
   client.clear();
 });
 
+it('queries only the writable source group when picking a destination', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const folders = (writableGroupId) =>
+    capture(client, () => useFileList({ serverId: 'a', writableGroupId, directoriesOnly: true }));
+  client.setQueryData(
+    ['groups', 'a'],
+    [
+      { serverId: 'a', id: 'g', access: 'edit' },
+      { serverId: 'a', id: 'other', access: 'edit' },
+      { serverId: 'a', id: 'read', access: 'read' },
+    ]
+  );
+  const key = ['files', 'a', '', ['g'], 'user', { sort: 'name', order: 1 }, true, 0];
+  const file = { name: 'work', uri: 'work', groupId: 'g', serverId: 'a', isDirectory: true };
+  client.setQueryData(key, [file]);
+  expect(folders('g').items).toEqual([file]);
+  expect(folders('read').items).toEqual([]);
+  expect(client.getQueriesData({ queryKey: ['files'] })).toEqual([[key, [file]]]);
+  client.clear();
+});
+
 it('merges Trash counts without requiring the same page count on each server', () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const groups = servers.map((server) => ({ id: 'g', serverId: server.id }));

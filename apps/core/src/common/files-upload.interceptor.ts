@@ -6,11 +6,9 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import * as fs from 'node:fs';
-import * as path from 'node:path';
-import type { Observable } from 'rxjs';
+import { finalize, type Observable } from 'rxjs';
 import { Err } from './api-message';
-import { environment } from './env.validation';
+import { FileScope } from './file-scope';
 import { SettingsService } from '@/services/settings.service';
 
 @Injectable()
@@ -18,20 +16,17 @@ export class FilesUploadInterceptor implements NestInterceptor {
   constructor(private readonly settingsService: SettingsService) {}
 
   async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
-    const destination = path.join(environment.filesPath, '_uploads');
-    fs.mkdirSync(destination, { recursive: true });
+    const scope = new FileScope();
     const maxBytes = this.settingsService.getMaxUploadSize();
-    const Interceptor = FileInterceptor('file', {
-      dest: destination,
-      limits: {
-        fileSize: maxBytes,
-        files: 1,
-      },
-    });
-
     try {
-      return await new Interceptor().intercept(context, next);
+      const Interceptor = FileInterceptor('file', {
+        dest: scope.uploads().path,
+        limits: { fileSize: maxBytes, files: 1 },
+      });
+      const result = await new Interceptor().intercept(context, next);
+      return result.pipe(finalize(() => scope[Symbol.dispose]()));
     } catch (error) {
+      scope[Symbol.dispose]();
       if (error instanceof PayloadTooLargeException) {
         throw Err.FileTooLarge(maxBytes);
       }

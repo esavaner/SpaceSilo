@@ -16,7 +16,8 @@ import {
 import { PrismaService } from '@/common/prisma.service';
 import * as fs from 'fs';
 import { Err } from '@/common/api-message';
-import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
+import { checkFileGroup, createFileGroup } from '@/common/file-operations';
+import { resolveStorageGroupPath } from '@/common/group-path';
 import { randomUUID } from 'node:crypto';
 import { FileStorageService } from './file-storage.service';
 import { GroupAccess, GroupAccessService } from './group-access.service';
@@ -105,7 +106,7 @@ export class GroupsService {
 
   async create(dto: CreateGroupRequest, userId: string): Promise<GroupResponse> {
     const id = dto.id ?? randomUUID();
-    resolveGroupPath(id);
+    checkFileGroup(id);
     const members = dto.members ?? [];
     await this.validateInvitees(members, userId, { personal: dto.personal });
 
@@ -127,7 +128,7 @@ export class GroupsService {
       ...this.options,
     });
 
-    fs.mkdirSync(resolveGroupPath(id), { recursive: true });
+    createFileGroup(id);
     fs.mkdirSync(resolveStorageGroupPath(id), { recursive: true });
 
     return group;

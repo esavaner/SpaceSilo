@@ -14,6 +14,8 @@ permissions:
     build: false
   esbuild:
     build: true
+  koffi:
+    build: false
   prisma:
     build: true
   protobufjs:

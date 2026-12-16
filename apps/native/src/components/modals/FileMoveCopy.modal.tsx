@@ -1,4 +1,6 @@
 import { getFileKey, type FileListItem, useFileList } from '@/hooks/useFileList';
+import { insideSelection, transferSource } from '@/utils/file-transfers';
+import { tApiErr } from '@/i18n/translate';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { useFileActions } from '@/hooks/useFileActions';
@@ -11,6 +13,8 @@ import {
   Modal,
   ModalButtons,
   ModalTitle,
+  Pagination,
+  usePagination,
   Text,
   theme,
   useModal,
@@ -57,59 +61,86 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
   const { closeModal } = useModal();
   const colors = useThemeColors();
   const { allServers } = useServerContext();
-  const selectedServerIds = new Set(selectedItems.map((item) => item.serverId));
-  const sourceServerId = selectedItems[0]?.serverId;
-  const hasSingleSourceServer = selectedServerIds.size === 1;
-  const sourceServer = allServers.find((server) => server.id === sourceServerId);
+  const source = transferSource(selectedItems);
+  const item = typeof source === 'string' ? undefined : source;
+  const server = allServers.find((candidate) => candidate.id === item?.serverId);
+  const { transfer, isPending } = useFileActions();
   const { currentPath, groups, handleItemClick, handlePathClick, items, hasMore, isLoading, loadMore, serverErrors } =
     useFileList({
-      enabled: hasSingleSourceServer,
+      enabled: Boolean(item) && !transfer.data,
       directoriesOnly: true,
       path,
-      serverId: sourceServerId,
+      serverId: item?.serverId,
+      writableGroupId: item?.groupId,
     });
-  const { copy, move, isPending } = useFileActions();
-  const directoryItems = hasSingleSourceServer
-    ? items.filter((item) => item.isDirectory && item.serverId === sourceServerId)
-    : [];
-  const canEditSelection =
-    hasSingleSourceServer &&
-    selectedItems.length > 0 &&
-    selectedItems.every((item) => {
-      const group = groups.find((candidate) => candidate.serverId === item.serverId && candidate.id === item.groupId);
-      return Boolean(group && canEditGroup(group));
-    });
-
-  const applyToSelection = (action: typeof move) => {
-    if (!canEditSelection) return;
-    selectedItems.forEach((item) => {
-      action({
-        fileUri: item.uri,
-        newPath: currentPath,
-        name: item.name,
-        groupId: item.groupId,
-        serverId: item.serverId,
-      });
-    });
+  const group = groups.find((candidate) => candidate.serverId === item?.serverId && candidate.id === item?.groupId);
+  const writable = group && canEditGroup(group);
+  const folders = items.filter((folder) => !insideSelection(selectedItems, folder.uri));
+  const destination = currentPath.replaceAll('\\', '/');
+  const disabled =
+    isPending || !writable || isLoading || serverErrors.length > 0 || insideSelection(selectedItems, destination);
+  const apply = (action: 'copy' | 'move') => {
+    if (disabled || !item) return;
+    transfer.mutate({ action, serverId: item.serverId, items: selectedItems, path: destination });
   };
 
+  const report = transfer.data;
+  const page = usePagination(report?.outcomes, 5);
+  if (report) {
+    const copying = transfer.variables.action === 'copy';
+    return (
+      <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')}>
+        <ModalTitle>
+          {t(copying ? 'files.copySummary' : 'files.moveSummary', {
+            succeeded: report.succeeded,
+            failed: report.failed,
+          })}
+        </ModalTitle>
+        {page.currentItems.map((result) => (
+          <Text key={result.fileUri}>
+            {'error' in result
+              ? t('files.itemFailed', {
+                  name: result.fileUri,
+                  reason: tApiErr(t, result.error, copying ? 'files.copyFailed' : 'files.moveFailed'),
+                })
+              : `${result.fileUri} → ${result.filePath}`}
+          </Text>
+        ))}
+        <Pagination
+          variant="simple"
+          currentPage={page.currentPage}
+          totalCount={page.totalCount}
+          perPage={page.itemsPerPage}
+          paginate={page.paginate}
+          labels={{ previous: t('trashActions.previous'), next: t('trashActions.next'), jump: t('trashActions.jump') }}
+        />
+        <ModalButtons>
+          <Button onPress={closeModal}>{t('close')}</Button>
+        </ModalButtons>
+      </Modal>
+    );
+  }
+
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')}>
+    <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')} disableClickOutside={isPending}>
       <ModalTitle>{t('files.moveCopy')}</ModalTitle>
       <ScopeNotice>
         <Icon.Info size={18} color={colors.primary.default} aria-hidden />
         <Text.S color={colors.text.secondary}>
-          {hasSingleSourceServer
-            ? t('files.serverScope', {
-                server: sourceServer?.label ?? t('connections.current'),
-              })
-            : t('files.oneServer')}
+          {typeof source === 'string'
+            ? t(source)
+            : writable
+              ? t('files.serverScope', { group: group.name, server: server?.label ?? t('connections.current') })
+              : isLoading
+                ? t('loading')
+                : t('files.editRequired')}
         </Text.S>
       </ScopeNotice>
+      <ServerErrors errors={serverErrors} />
       <Text>
         {selectedItems.length} {t('count.items')} {t('files.selected')}
       </Text>
-      {hasSingleSourceServer ? (
+      {writable ? (
         <>
           <Breadcrumb
             pathItems={currentPath.split(/\/|\\/)}
@@ -117,12 +148,11 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
             homeDirName={t('home')}
           />
           <Folders>
-            <ServerErrors errors={serverErrors} />
-            {!isLoading && !serverErrors.length && !directoryItems.length ? (
+            {!isLoading && !serverErrors.length && !folders.length ? (
               <EmptyState description={t('files.noFolders')} />
             ) : null}
-            {directoryItems.map((item) => (
-              <FolderTarget key={getFileKey(item)} onPress={() => handleItemClick(item)}>
+            {folders.map((item) => (
+              <FolderTarget disabled={isPending} key={getFileKey(item)} onPress={() => handleItemClick(item)}>
                 <Icon.Folder size={18} color={colors.primary.default} />
                 <Text.L>{item.name}</Text.L>
               </FolderTarget>
@@ -140,10 +170,18 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
         <Button onPress={closeModal} variant="secondary" disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={() => applyToSelection(copy)} disabled={isPending || !canEditSelection}>
+        <Button
+          onPress={() => apply('copy')}
+          disabled={disabled}
+          loading={transfer.isPending && transfer.variables.action === 'copy'}
+        >
           {t('files.copyHere')}
         </Button>
-        <Button onPress={() => applyToSelection(move)} disabled={isPending || !canEditSelection}>
+        <Button
+          onPress={() => apply('move')}
+          disabled={disabled}
+          loading={transfer.isPending && transfer.variables.action === 'move'}
+        >
           {t('files.moveHere')}
         </Button>
       </ModalButtons>

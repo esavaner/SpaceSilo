@@ -1,40 +1,19 @@
 import { Injectable } from '@nestjs/common';
 import type { FileStorageResponse, FileStorageStats, StorageUsage } from '@repo/shared/server';
-import { lstat, opendir } from 'node:fs/promises';
-import { join } from 'node:path';
-import { resolveFileTrashPath, resolveGroupPathAsync } from '@/common/group-path';
+import { listEntries } from '@/common/file-operations';
 
-async function measure(root: string): Promise<StorageUsage> {
+async function measure(groupId: string, trash = false): Promise<StorageUsage> {
   const usage = { bytes: 0, count: 0 };
-  const directories = [root];
-  const batch: string[] = [];
-  async function addFile(path: string) {
-    try {
-      const stat = await lstat(path);
-      if (stat.isFile()) {
-        usage.count++;
-        usage.bytes += stat.size;
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    }
-  }
+  const directories = [''];
   while (directories.length) {
-    const directory = directories.pop()!;
-    try {
-      if (directory !== root && !(await lstat(directory)).isDirectory()) continue;
-      for await (const entry of await opendir(directory)) {
-        const path = join(directory, entry.name);
-        if (entry.isDirectory()) directories.push(path);
-        if (!entry.isFile()) continue;
-        batch.push(path);
-        if (batch.length === 8) await Promise.all(batch.splice(0).map(addFile));
+    for await (const { stats, uri } of listEntries(groupId, directories.pop()!, trash)) {
+      if (stats.isDirectory()) directories.push(uri);
+      else {
+        usage.count++;
+        usage.bytes += stats.size;
       }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     }
   }
-  await Promise.all(batch.map(addFile));
   return usage;
 }
 
@@ -83,8 +62,8 @@ export class FileStorageService {
   }
 
   private async measureGroup(groupId: string): Promise<FileStorageStats> {
-    const files = await measure(await resolveGroupPathAsync(groupId));
-    const trash = await measure(resolveFileTrashPath(groupId));
+    const files = await measure(groupId);
+    const trash = await measure(groupId, true);
     return { groupId, files, trash, measuredAt: Date.now() };
   }
 

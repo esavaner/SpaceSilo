@@ -37,6 +37,7 @@ import type {
   DownloadFileRequest,
   FileActionResponse,
   FileInfoResponse,
+  FileTransferResponse,
   FileStorageResponse,
   FileUploadCheckResponse,
   FileUploadResponse,
@@ -455,8 +456,8 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       ),
     createFolder: (dto: CreateFolderRequest) =>
       this.post<CreateFolderRequest, FileActionResponse>(`${endpoints.files}/folder`, dto),
-    move: (dto: MoveFileRequest) => this.patch<MoveFileRequest, FileActionResponse>(endpoints.files, dto),
-    copy: (dto: CopyFileRequest) => this.post<CopyFileRequest, FileActionResponse>(`${endpoints.files}/copy`, dto),
+    move: (dto: MoveFileRequest) => this.patch<MoveFileRequest, FileTransferResponse>(endpoints.files, dto),
+    copy: (dto: CopyFileRequest) => this.post<CopyFileRequest, FileTransferResponse>(`${endpoints.files}/copy`, dto),
     remove: (dto: RemoveFileRequest) => this.delete<RemoveFileRequest, FileActionResponse>(endpoints.files, dto),
     archive: (dto: DownloadArchiveRequest) => this.downloadResponse(`${endpoints.files}/archive`, dto),
     downloadUrl: (dto: DownloadFileRequest, viewerToken?: string) =>

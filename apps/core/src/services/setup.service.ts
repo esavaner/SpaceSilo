@@ -3,7 +3,8 @@ import { Prisma, type SetupRequest, type AuthResponse, type InstanceSetupState }
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
 import { Err, requireText } from '@/common/api-message';
-import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
+import { createFileGroup, purgeFileGroup } from '@/common/file-operations';
+import { resolveStorageGroupPath } from '@/common/group-path';
 import { PrismaService } from '@/common/prisma.service';
 import { AuthService } from './auth.service';
 import { SettingsService } from './settings.service';
@@ -46,11 +47,11 @@ export class SetupService implements OnModuleInit {
     }
 
     const groupId = `personal-${randomUUID()}`;
-    const groupPath = resolveGroupPath(groupId);
     const storageGroupPath = resolveStorageGroupPath(groupId);
     const serverName = requireText(dto.serverName, 'api.setupServerNameRequired');
     const password = await this.usersService.hashPassword(dto.password);
-    await Promise.all([mkdir(groupPath, { recursive: true }), mkdir(storageGroupPath, { recursive: true })]);
+    createFileGroup(groupId);
+    await mkdir(storageGroupPath, { recursive: true });
 
     try {
       const result = await this.prisma.$transaction(async (tx) => {
@@ -88,10 +89,7 @@ export class SetupService implements OnModuleInit {
       this.settingsService.setServerName(serverName);
       return result;
     } catch (error) {
-      await Promise.all([
-        rm(groupPath, { recursive: true, force: true }),
-        rm(storageGroupPath, { recursive: true, force: true }),
-      ]);
+      await Promise.all([purgeFileGroup(groupId), rm(storageGroupPath, { recursive: true, force: true })]);
       const persisted = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
       if (persisted) this.state = persisted.state;
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {

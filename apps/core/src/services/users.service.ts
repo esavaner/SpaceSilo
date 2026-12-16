@@ -15,7 +15,8 @@ import { randomUUID } from 'node:crypto';
 import { GroupsService } from './groups.service';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
-import { resolveFileTrashPath, resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
+import { checkFileGroup, purgeFileGroup } from '@/common/file-operations';
+import { resolveStorageGroupPath } from '@/common/group-path';
 
 @Injectable()
 export class UsersService {
@@ -45,7 +46,7 @@ export class UsersService {
 
   async create(dto: CreateUserRequest, caller?: Pick<TokenPayload, 'role'>) {
     const groupId = dto.groupId ?? `personal-${randomUUID()}`;
-    resolveGroupPath(groupId);
+    checkFileGroup(groupId);
     const existingUser = await this.findByEmail(dto.email);
     if (existingUser) {
       throw Err.Conflict('api.authUserAlreadyExists');
@@ -238,13 +239,13 @@ export class UsersService {
       where: { ownerId: id, personal: true, deletedAt: null },
       select: { id: true },
     });
-    const pathsToDelete =
+    const groupsToDelete =
       dto.personalGroupAction === 'delete'
-        ? personalGroups.flatMap(({ id: groupId }) => [
-            resolveGroupPath(groupId),
-            resolveFileTrashPath(groupId),
-            resolveStorageGroupPath(groupId),
-          ])
+        ? personalGroups.map(({ id }) => {
+            checkFileGroup(id);
+            checkFileGroup(id, true);
+            return { id, storage: resolveStorageGroupPath(id) };
+          })
         : [];
     const deletedAt = new Date();
     const user = await this.prisma.$transaction(async (tx) => {
@@ -282,7 +283,10 @@ export class UsersService {
       });
     });
 
-    await Promise.all(pathsToDelete.map((path) => rm(path, { recursive: true, force: true })));
+    for (const group of groupsToDelete) {
+      await purgeFileGroup(group.id);
+      await rm(group.storage, { recursive: true, force: true });
+    }
     return user;
   }
 }

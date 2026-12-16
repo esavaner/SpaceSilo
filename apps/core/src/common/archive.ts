@@ -5,7 +5,8 @@ import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import { ZipFile } from 'yazl';
 import { Err } from './api-message';
-import { resolveGroupPathAsync, resolveStorageGroupPathAsync } from './group-path';
+import { FileScope } from './file-scope';
+import { resolveStorageGroupPathAsync } from './group-path';
 import { numberedFilename } from './utils';
 
 type Entry = { path: string; name: string; stats: Stats };
@@ -26,7 +27,6 @@ export async function createArchive(
   signal: AbortSignal
 ) {
   const gallery = 'originals' in selection;
-  const resolve = gallery ? resolveStorageGroupPathAsync : resolveGroupPathAsync;
   const entries = new Map<string, Entry>();
 
   // Validate the entire selection before committing any response headers.
@@ -35,8 +35,10 @@ export async function createArchive(
     validate(path);
     validate(name);
     if (entries.has(path)) return;
-    const resolved = await resolve(groupId, path);
-    const stats = await lstat(resolved);
+    using scope = new FileScope();
+    const entry = gallery ? undefined : scope.entry(groupId, path);
+    const resolved = entry?.path ?? (await resolveStorageGroupPathAsync(groupId, path));
+    const stats = entry?.stats ?? (await lstat(resolved));
     if (!stats.isFile() && (gallery || !stats.isDirectory())) throw Err.BadRequest('api.filesInvalidPath');
     await access(resolved, constants.R_OK);
     entries.set(path, { path, name, stats });
@@ -81,7 +83,9 @@ export async function createArchive(
 
   // Open just one file at a time. Recheck its identity in case it changed while queued.
   async function openEntry({ path, stats }: Entry) {
-    const handle = await open(await resolve(groupId, path), 'r');
+    using scope = new FileScope();
+    const resolved = gallery ? await resolveStorageGroupPathAsync(groupId, path) : scope.entry(groupId, path).path;
+    const handle = await open(resolved, 'r');
     try {
       const actual = await handle.stat();
       if (actual.dev !== stats.dev || actual.ino !== stats.ino || actual.size !== stats.size || output.destroyed) {
