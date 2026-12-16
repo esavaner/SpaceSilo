@@ -63,12 +63,14 @@ export const useServerQueries = <T extends object>({
       serverId: server.id,
       pages: pages.map((page) => page.data),
       isLoadingMore: pages.some((page, index) => index > 0 && page.isLoading),
+      firstPageFailed: pages[0]?.isError,
       isError: failed.length > 0,
     };
   });
 
   return {
     sources,
+    refetch: () => Promise.all(results.map((result) => result.refetch())),
     data: results.flatMap((result) => result.data ?? []),
     isLoading: results.some((result) => result.isLoading),
     isFetching: results.some((result) => result.isFetching),
@@ -79,11 +81,13 @@ export const useServerQueries = <T extends object>({
 export const useDebouncedServerSearch = <T extends object>({
   resource,
   servers,
+  params,
   queryFn,
   enabled = true,
 }: {
   resource: string;
   servers: ServerConnectionWithClient[];
+  params?: UseServerQueriesOptions<T>['params'];
   queryFn: (server: ServerConnectionWithClient, query: string) => Promise<T[]>;
   enabled?: boolean;
 }) => {
@@ -101,16 +105,18 @@ export const useDebouncedServerSearch = <T extends object>({
   }, [normalizedInput]);
 
   const active = enabled && Boolean(query) && normalizedInput === query;
-  const { data, errors } = useServerQueries({
+  const { data, errors, refetch, isLoading } = useServerQueries({
     resource,
     servers,
-    params: () => [query],
+    params: (server) => [query, ...(params?.(server) ?? [])],
     queryFn: (server) => queryFn(server, query),
     enabled: active,
   });
 
   return {
     clearSearch: () => setInput(''),
+    refetch: active ? refetch : undefined,
+    isLoading: normalizedInput !== query || isLoading,
     query: input,
     results: active ? data : [],
     errors: active ? errors : [],

@@ -71,12 +71,12 @@ it('retries only the failed page on the named server', async () => {
 
 it('keeps files from a fast server visible while another server is still loading', () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
-  const folder = () => capture(client, () => useFileList({ path: 'music' }));
+  const folder = () => capture(client, () => useFileList({}));
   expect(folder().listState).toBe('loading');
 
   client.setQueryData(['groups', 'a'], [{ id: 'g', serverId: 'a', access: 'read' }]);
-  const key = ['files', 'a', 'music', ['g'], 'user', { sort: 'name', order: 1 }, false, 0];
-  const file = { name: 'song', uri: 'music/song', groupId: 'g', serverId: 'a' };
+  const key = ['files', 'a', '', ['g'], 'user', { sort: 'name', order: 1 }, false, 0];
+  const file = { name: 'song', uri: 'song', groupId: 'g', serverId: 'a' };
   client.setQueryData(key, [file]);
   expect(folder()).toMatchObject({ listState: 'refreshing', items: [file] });
   client.setQueryData(['groups', 'b'], []);
@@ -92,7 +92,9 @@ it('keeps files from a fast server visible while another server is still loading
 it('queries only the writable source group when picking a destination', () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
   const folders = (writableGroupId) =>
-    capture(client, () => useFileList({ serverId: 'a', writableGroupId, directoriesOnly: true }));
+    capture(client, () =>
+      useFileList({ initial: { folder: { serverId: 'a', groupId: writableGroupId, path: '' } }, directoriesOnly: true })
+    );
   client.setQueryData(
     ['groups', 'a'],
     [
@@ -205,10 +207,33 @@ it.each(['read', 'edit'])('offers empty folder actions according to %s access', 
   client.setQueryData(['groups', 'a'], [{ id: 'g', serverId: 'a', access }]);
   client.setQueryData(['groups', 'b'], []);
   client.setQueryData(['files', 'a', 'music', ['g'], 'user', { sort: 'name', order: 1 }, false, 0], []);
-  const result = capture(client, () => useFileList({ path: 'music' }));
+  const result = capture(client, () =>
+    useFileList({ initial: { folder: { serverId: 'a', groupId: 'g', path: 'music' } } })
+  );
   expect(result.items).toEqual([]);
   expect(result.isLoading).toBe(false);
   expect(result.canAdd).toBe(access === 'edit');
+  client.clear();
+});
+
+it('locks folder creation and uploads to the current source, even if its access changes', () => {
+  const client = new QueryClient();
+  const folder = { serverId: 'b', groupId: 'target', path: 'music' };
+  const destination = () => capture(client, () => useUploadDestination({ folder, includeAlbums: false }));
+  const target = { serverId: 'b', id: 'target', name: 'Target', access: 'edit' };
+  const other = { serverId: 'b', id: 'other', name: 'Other', personal: true, access: 'owner' };
+  client.setQueryData(['groups', 'a'], [{ ...target, serverId: 'a' }]);
+  client.setQueryData(['groups', 'b'], [target, other]);
+  expect(destination()).toMatchObject({ availableServers: [{ id: 'b' }], serverGroups: [target], targetGroup: target });
+  client.setQueryData(['groups', 'b'], [{ ...target, access: 'read' }, other]);
+  expect(destination().targetGroup).toBeNull();
+  client.setQueryData(['groups', 'b'], [other]);
+  expect(destination().targetGroup).toBeNull();
+  expect(capture(client, () => useFileList({ initial: { folder } }))).toMatchObject({
+    unavailable: true,
+    canAdd: false,
+    items: [],
+  });
   client.clear();
 });
 

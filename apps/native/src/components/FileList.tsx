@@ -5,7 +5,6 @@ import { fileSize } from '@/utils/common';
 import { formatInTimeZone } from 'date-fns-tz';
 import { getCalendars } from 'expo-localization';
 import { FileOptionsDropdown } from './dropdowns/FileOptions.dropdown';
-import { useFilesContext } from '@/providers/FilesProvider';
 import {
   Button,
   Checkbox,
@@ -17,9 +16,8 @@ import {
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
-import { getFileKey, type FileListItem } from '@/hooks/useFileList';
+import { getFileKey, type FileListItem, type useFileList } from '@/hooks/useFileList';
 import { canEditGroup } from '@/hooks/useGroupList';
-import { ServerBadge } from './ServerBadge';
 import { useTranslation } from 'react-i18next';
 import { useState } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
@@ -117,14 +115,21 @@ const SelectionToggle = ({ checked, onPress, label }: SelectionToggleProps) => (
   </SelectionPadding>
 );
 
-export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshControl'>) => {
+type FileListProps = Pick<ScrollViewProps, 'refreshControl'> & {
+  list: ReturnType<typeof useFileList>;
+  onHome: () => void;
+};
+
+export const FileList = ({ list, onHome, refreshControl }: FileListProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { openModal } = useModal();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const {
     canAdd,
-    currentPath,
+    folder,
+    sourceLabel,
+    unavailable,
     groups,
     items,
     handleItemClick,
@@ -135,7 +140,7 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
     loadMore,
     selectedKeys,
     serverErrors,
-  } = useFilesContext();
+  } = list;
 
   const getIcon = (item: FileListItem) => {
     const extension = item.name.split('.').pop()?.toLowerCase() ?? '';
@@ -167,7 +172,9 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
         ) : undefined
       }
       ListEmptyComponent={
-        listState === 'loading' ? (
+        unavailable ? (
+          <EmptyState description={t('files.unavailable')} action={<Button onPress={onHome}>{t('home')}</Button>} />
+        ) : listState === 'loading' ? (
           <LoadingState label={t('loading')} />
         ) : !serverErrors.length ? (
           <EmptyState
@@ -175,14 +182,11 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
             action={
               canAdd && (
                 <EmptyActions>
-                  <Button onPress={() => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />)}>
+                  <Button onPress={() => openModal(<UploadPickerModal kind="file" folder={folder} />)}>
                     <Icon.Plus size={18} />
                     {t('files.upload.title')}
                   </Button>
-                  <Button
-                    variant="secondary"
-                    onPress={() => openModal(<FileCreateFolderModal currentPath={currentPath} />)}
-                  >
+                  <Button variant="secondary" onPress={() => openModal(<FileCreateFolderModal folder={folder} />)}>
                     <Icon.Folder size={18} />
                     {t('files.createFolder')}
                   </Button>
@@ -215,14 +219,19 @@ export const FileList = ({ refreshControl }: Pick<ScrollViewProps, 'refreshContr
                 <Metadata>
                   {!item.isDirectory && <Text.S color={theme.colors.text.assistive}>{fileSize(item.size)},</Text.S>}
                   <Text.S color={theme.colors.text.assistive}>{getItemTime(item.modificationTime)}</Text.S>
-                  <ServerBadge serverId={item.serverId} />
                 </Metadata>
+                {!folder && (
+                  <Text.S numberOfLines={1} color={theme.colors.text.secondary}>
+                    {sourceLabel(item)}
+                  </Text.S>
+                )}
               </FileDetails>
             </FileTarget>
 
             {!hasSelectedItems && (
               <FileOptionsDropdown
                 file={item}
+                path={list.currentPath}
                 canEdit={Boolean(itemGroup && canEditGroup(itemGroup))}
                 onOpenChange={(open) => setOpenMenu(open ? itemKey : null)}
               />

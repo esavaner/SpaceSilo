@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { canEditGroup, getGroupKey, useGroupList } from './useGroupList';
+import { canEditGroup, useGroupList } from './useGroupList';
 import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
@@ -8,43 +8,56 @@ import { getListState, mergeServerErrors } from '@/utils/list-state';
 
 export { getFileKey, type FileListItem };
 
-type Props = {
-  enabled?: boolean;
-  onPathChange?: (path: string) => void;
-  onFileSelect?: (fileUri: string, groupId: string, serverId: string) => void;
-  path?: string;
-  serverId?: string;
-  directoriesOnly?: boolean;
-  writableGroupId?: string;
+type FileSource = Pick<FileListItem, 'serverId' | 'groupId'>;
+export type FileFolder = FileSource & { path: string; label?: string };
+export type FileView = {
+  folder?: FileFolder;
+  comparator?: FileSort;
+  excludedGroupKeys?: string[];
 };
 
-export const useFileList = ({
-  enabled = true,
-  onPathChange,
-  onFileSelect,
-  path = '',
-  serverId,
-  directoriesOnly = false,
-  writableGroupId,
-}: Props) => {
+type Props = {
+  enabled?: boolean;
+  initial?: FileView;
+  onFileSelect?: (fileUri: string, groupId: string, serverId: string) => void;
+  directoriesOnly?: boolean;
+};
+
+export const useFileList = ({ enabled = true, initial, onFileSelect, directoriesOnly = false }: Props) => {
   const { servers, filteredServers } = useServerContext();
-  const queryServers = serverId ? servers.filter((server) => server.id === serverId) : filteredServers;
+  const [folder, setFolder] = useState(initial?.folder);
+  const currentPath = folder?.path ?? '';
+  const queryServers = folder ? filteredServers.filter((server) => server.id === folder.serverId) : filteredServers;
   const {
     groups,
     groupErrors,
+    excludedGroupKeys,
+    refetchGroups,
     handleToggleIncludedGroup,
     includedGroups,
     isGroupIncluded,
     isGroupsLoading,
     isGroupsFetching,
-  } = useGroupList({ enabled, serverId });
-  const [currentPath, setCurrentPath] = useState(path);
+  } = useGroupList({
+    enabled,
+    serverScope: queryServers,
+    initialExcludedGroupKeys: initial?.excludedGroupKeys,
+    // Keep Home filters when browsing a single source or a server drops offline.
+    pruneExcluded: false,
+  });
   const [selectedKeys, setSelectedKeys] = useState(() => new Set<string>());
-  const [comparator, setComparator] = useState<FileSort>({ sort: 'name', order: 1 });
+  const [comparator, setComparator] = useState<FileSort>(initial?.comparator ?? { sort: 'name', order: 1 });
 
+  const sourceLabel = ({ serverId, groupId }: FileSource) => {
+    const server = servers.find((item) => item.id === serverId);
+    const group = groups.find((item) => item.serverId === serverId && item.id === groupId);
+    return server && group ? `${server.label} · ${group.name}` : undefined;
+  };
+
+  const scopedGroups = folder ? groups.filter((group) => group.id === folder.groupId) : includedGroups;
   const groupIdsByServer = new Map<string, string[]>();
-  for (const group of includedGroups) {
-    if (writableGroupId !== undefined && (group.id !== writableGroupId || !canEditGroup(group))) continue;
+  for (const group of scopedGroups) {
+    if (directoriesOnly && (!folder || !canEditGroup(group))) continue;
     const ids = groupIdsByServer.get(group.serverId) ?? [];
     ids.push(group.id);
     groupIdsByServer.set(group.serverId, ids);
@@ -55,12 +68,9 @@ export const useFileList = ({
     currentPath,
     comparator,
     directoriesOnly,
-    writableGroupId,
+    folder?.groupId,
     queryServers.map((server) => [server.id, server.client.account?.id]),
-    groups
-      .filter((group) => !isGroupIncluded(group))
-      .map(getGroupKey)
-      .sort(),
+    !folder && excludedGroupKeys,
   ]);
   const [paging, setPaging] = useState<{ key: string; counts: Record<string, number> }>({ key: listKey, counts: {} });
   const counts = paging.key === listKey ? paging.counts : {};
@@ -75,6 +85,7 @@ export const useFileList = ({
     isLoading: isFilesLoading,
     isFetching: isFilesFetching,
     errors: fileErrors,
+    refetch: refetchFiles,
   } = useServerQueries({
     resource: 'files',
     servers: queryServers.filter((server) => groupIdsByServer.has(server.id)),
@@ -97,7 +108,10 @@ export const useFileList = ({
     enabled,
   });
 
-  const { items, next } = mergeFilePages(sources, comparator);
+  const unavailable = Boolean(
+    folder && !isGroupsLoading && (!scopedGroups.length || groupErrors.length || sources[0]?.firstPageFailed)
+  );
+  const { items, next } = mergeFilePages(unavailable ? [] : sources, comparator);
   const loadMore = () => {
     if (!enabled || !next) return;
     setPaging({ key: listKey, counts: { ...counts, [next.serverId]: next.page + 1 } });
@@ -108,12 +122,12 @@ export const useFileList = ({
   const hasSelectedAll = items.length > 0 && selectedItems.length === items.length;
 
   const handlePathClick = (newPath: string) => {
-    if (selectedItems.length > 0) {
-      return;
-    }
-    setCurrentPath(newPath);
-    onPathChange?.(newPath);
+    // The transfer picker stays inside its writable group even at the root.
+    setFolder((current) => (current && (newPath || directoriesOnly) ? { ...current, path: newPath } : undefined));
   };
+
+  const openFolder = (item: FileSource & { uri: string }) =>
+    setFolder({ serverId: item.serverId, groupId: item.groupId, path: item.uri, label: sourceLabel(item) });
 
   const handleSelectItem = (item: FileListItem) => {
     const itemKey = getFileKey(item);
@@ -136,19 +150,25 @@ export const useFileList = ({
 
   const handleItemClick = (item: FileListItem) => {
     if (hasSelectedItems) return handleSelectItem(item);
-    if (item.isDirectory) return handlePathClick(item.uri);
+    if (item.isDirectory) return openFolder(item);
     onFileSelect?.(item.uri, item.groupId, item.serverId);
   };
 
   return {
     comparator,
     currentPath,
-    setCurrentPath,
+    folder: folder && { ...folder, label: sourceLabel(folder) ?? folder.label },
+    openFolder,
+    sourceLabel,
+    unavailable,
+    view: { folder, comparator, excludedGroupKeys },
+    groupIdsByServer,
+    refetch: () => Promise.all([refetchGroups(), refetchFiles()]),
     items,
     listKey,
     loadMore,
     hasMore: Boolean(next),
-    canAdd: includedGroups.some(canEditGroup) || (!serverId && servers.some((server) => server.hidden)),
+    canAdd: !unavailable && (scopedGroups.some(canEditGroup) || (!folder && servers.some((server) => server.hidden))),
     isLoading: isGroupsLoading || isFilesLoading,
     listState: getListState(
       items.length,

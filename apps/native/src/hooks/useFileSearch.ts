@@ -7,13 +7,14 @@ export type FileSearchItem = FileSearchResponse & {
   serverId: string;
 };
 
-export const useFileSearch = () => {
+export const useFileSearch = (groupIdsByServer: Map<string, string[]>) => {
   const isFocused = useIsFocused();
   const { filteredServers } = useServerContext();
   return useDebouncedServerSearch({
     resource: 'file-search',
     enabled: isFocused,
-    servers: filteredServers,
-    queryFn: (server, search) => server.client.files.search({ query: search }),
+    servers: filteredServers.filter((server) => groupIdsByServer.has(server.id)),
+    params: (server) => [groupIdsByServer.get(server.id), server.client.account?.id],
+    queryFn: (server, query) => server.client.files.search({ query, groupIds: groupIdsByServer.get(server.id)! }),
   });
 };

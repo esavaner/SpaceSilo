@@ -4,7 +4,7 @@ import type { ServerConnectionWithClient } from '../providers/ServerProvider';
 
 export type PageRefresh =
   | { page: 'gallery'; refreshDeviceMedia?: () => Promise<void> }
-  | { page: 'files'; path: string }
+  | { page: 'files'; serverId?: string; refetch: () => Promise<unknown> }
   | { page: 'group'; groupId: string; serverId: string | undefined }
   | { page: 'server'; serverId: string; refreshFileStorage?: () => Promise<void> }
   | { page: 'sync'; serverId: string }
@@ -31,8 +31,6 @@ function matchesPage(target: PageRefresh, key: QueryKey) {
       return groupList || resource === 'gallery' || resource === 'album-search';
     case 'trash':
       return groupList || resource === 'trash';
-    case 'files':
-      return groupList || (resource === 'files' && param === target.path) || resource === 'file-search';
     case 'notes':
       return groupList || resource === 'notes';
     case 'groups':
@@ -47,6 +45,7 @@ function matchesPage(target: PageRefresh, key: QueryKey) {
       return (
         typeof resource === 'string' && serverResources.has(resource) && (resource !== 'users' || key.length === 2)
       );
+    case 'files':
     case 'connections':
       return false;
   }
@@ -60,19 +59,22 @@ export async function refreshPage(
 ) {
   const scope = servers.filter((server) => {
     if (target.page === 'backups') return target.serverIds.includes(server.id);
+    if (target.page === 'files') return !server.hidden && (!target.serverId || server.id === target.serverId);
     if ('serverId' in target) return !target.serverId || server.id === target.serverId;
     return target.page === 'connections' || !server.hidden;
   });
   const ids = new Set(scope.map((server) => server.id));
   await Promise.all([
-    client.refetchQueries({
-      type: 'active',
-      predicate: ({ queryKey }) => {
-        const id = queryKey[1];
-        const inScope = id === null ? target.page === 'group' : typeof id === 'string' && ids.has(id);
-        return inScope && matchesPage(target, queryKey);
-      },
-    }),
+    target.page === 'files'
+      ? target.refetch()
+      : client.refetchQueries({
+          type: 'active',
+          predicate: ({ queryKey }) => {
+            const id = queryKey[1];
+            const inScope = id === null ? target.page === 'group' : typeof id === 'string' && ids.has(id);
+            return inScope && matchesPage(target, queryKey);
+          },
+        }),
     target.page === 'gallery' && target.refreshDeviceMedia?.(),
     target.page === 'server' && target.refreshFileStorage?.(),
     ...scope.map(async ({ id, label, client: server }) => {

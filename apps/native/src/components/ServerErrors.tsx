@@ -46,14 +46,16 @@ function ConnectionError({ server }: { server: ServerConnectionWithClient }) {
 type Props = {
   errors: ServerQueryError[];
   disconnected?: 'visible' | 'backups';
+  serverId?: string;
 };
 
-export function ServerErrors({ errors, disconnected }: Props) {
+export function ServerErrors({ errors, disconnected, serverId }: Props) {
   const { t } = useTranslation();
   const { allServers } = useServerContext();
   // Offline sessions are absent from filteredServers, so there is no query to refetch.
   const offline = disconnected
-    ? allServers.filter(({ hidden, client }) => {
+    ? allServers.filter(({ id, hidden, client }) => {
+        if (serverId && id !== serverId) return false;
         if (hidden || client.status === ClientStatus.LOGGED_OUT || client.status === ClientStatus.INITIALIZING)
           return false;
         if (disconnected === 'backups' && client.account && client.account.role !== 'admin') return false;

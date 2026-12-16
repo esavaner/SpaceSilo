@@ -222,7 +222,10 @@ export class FilesService {
       const { groupId } = item;
       await this.assertGroupAccess(groupId, user);
       const folder: FileEntryResponse[] = [];
-      for await (const { name, uri, stats } of listEntries(groupId, fileUri(groupId, item.path ?? ''))) {
+      const directory = fileUri(groupId, item.path ?? '');
+      // A focused folder can disappear while open in the other pane.
+      const required = dto.items.length === 1 && Boolean(directory);
+      for await (const { name, uri, stats } of listEntries(groupId, directory, { required })) {
         if (dto.directoriesOnly && !stats.isDirectory()) continue;
         folder.push({
           name,
@@ -250,7 +253,9 @@ export class FilesService {
     }
 
     const limit = dto.limit ?? 50;
-    const groupIds = await this.groupAccess.findAccessibleGroupIds(user);
+    const accessible = await this.groupAccess.findAccessibleGroupIds(user);
+    const requested = dto.groupIds && new Set(dto.groupIds);
+    const groupIds = requested ? accessible.filter((id) => requested.has(id)) : accessible;
     const results: FileSearchResponse[] = [];
 
     for (const groupId of groupIds) {

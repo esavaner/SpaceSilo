@@ -2,18 +2,20 @@ import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
 import { Pagination, Text, usePagination } from '@repo/shared/native';
 import { getFileKey, type FileListItem } from '@/hooks/useFileList';
-import { canEditGroup } from '@/hooks/useGroupList';
-import { useFilesContext } from '@/providers/FilesProvider';
+import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
 import { ConfirmModal } from './Confirm.modal';
 
 type FileRemoveModalProps = {
   files: FileListItem[];
+  onSuccess?: () => void;
 };
 
-export const FileRemoveModal = ({ files }: FileRemoveModalProps) => {
+export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
   const { t } = useTranslation();
-  const { remove, isPending } = useFileActions();
-  const { groups } = useFilesContext();
+  const { remove, isPending } = useFileActions(onSuccess);
+  const { groups } = useGroupList({
+    serverId: files.every((file) => file.serverId === files[0].serverId) ? files[0]?.serverId : undefined,
+  });
   const { currentItems, currentPage, totalCount, itemsPerPage, paginate } = usePagination(files, 5);
   const canRemove =
     files.length > 0 &&

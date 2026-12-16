@@ -1,5 +1,5 @@
 import type { ApiMessageKey } from '../constants/api';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
@@ -19,6 +19,7 @@ import {
   OptionalBoolean,
   OptionalCount,
   OptionalString,
+  OptionalStrings,
   PageSize,
   SearchLimit,
   uploadConflicts,
@@ -142,6 +143,10 @@ export class FindAllFilesRequest {
 export class SearchFilesRequest {
   @NonEmptyString()
   query!: string;
+
+  @Transform(({ value }) => (value === undefined || Array.isArray(value) ? value : [value]))
+  @OptionalStrings()
+  groupIds?: string[];
 
   @SearchLimit()
   limit?: number;

@@ -7,8 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
 import { FileListItem } from '@/hooks/useFileList';
 import { Button, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
-import { canEditGroup } from '@/hooks/useGroupList';
-import { useFilesContext } from '@/providers/FilesProvider';
+import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
 
 type FileRenameModalProps = {
   file: FileListItem;
@@ -18,7 +17,7 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
   const { t } = useTranslation();
   const { rename, isPending } = useFileActions();
   const { closeModal } = useModal();
-  const { groups } = useFilesContext();
+  const { groups } = useGroupList({ serverId: file.serverId });
   const group = groups.find((candidate) => candidate.serverId === file.serverId && candidate.id === file.groupId);
   const canRename = Boolean(group && canEditGroup(group));
   const schema = z.object({

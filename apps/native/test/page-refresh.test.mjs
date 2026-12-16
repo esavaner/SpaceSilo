@@ -56,9 +56,20 @@ it('refreshes visible Gallery pages, server state, groups and search without tou
   for (const load of [...untouched, hidden.client.serverState.get]) expect(load).not.toHaveBeenCalled();
 });
 
+it('refreshes only the requesting Files pane and its server', async () => {
+  const a = server('a');
+  const b = server('b');
+  const refetch = vi.fn(async () => {});
+  const otherFolder = observe(['files', 'a', 'music', ['other']]);
+  const otherSearch = observe(['file-search', 'a', 'tune', ['other']]);
+  await refreshPage(client, [a, b], { page: 'files', serverId: 'a', refetch }, vi.fn());
+  expect(refetch).toHaveBeenCalledTimes(1);
+  expect(a.client.serverState.get).toHaveBeenCalledTimes(1);
+  for (const load of [b.client.serverState.get, otherFolder, otherSearch]) expect(load).not.toHaveBeenCalled();
+});
+
 it.each([
   [{ page: 'trash' }, ['groups', 'trashedPhotos', 'trashedFiles', 'trashedNotes']],
-  [{ page: 'files', path: 'music' }, ['groups', 'folder', 'nextPage', 'search']],
   [{ page: 'notes' }, ['groups', 'notes']],
   [{ page: 'groups' }, ['groups', 'invites']],
   [{ page: 'group', serverId: 'a', groupId: 'x' }, ['detail']],

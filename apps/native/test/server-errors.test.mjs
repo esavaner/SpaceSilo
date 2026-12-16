@@ -52,7 +52,16 @@ function mount() {
 }
 
 it.each([
-  ['file', useFileSearch],
+  [
+    'file',
+    () =>
+      useFileSearch(
+        new Map([
+          ['0', ['g']],
+          ['1', ['g']],
+        ])
+      ),
+  ],
   ['album', useAlbumSearch],
 ])('keeps other %s hits and retries only the current failed search', async (_, useSearch) => {
   vi.useFakeTimers();

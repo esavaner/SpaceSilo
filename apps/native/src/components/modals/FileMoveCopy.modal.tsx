@@ -26,6 +26,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 type Props = {
   path?: string;
   selectedItems: FileListItem[];
+  onSuccess?: () => void;
 };
 
 const Folders = styled.View`
@@ -56,7 +57,7 @@ const ScopeNotice = styled.View`
   background-color: ${theme.colors.surface.medium};
 `;
 
-export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
+export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const colors = useThemeColors();
@@ -64,14 +65,12 @@ export const FileMoveCopyModal = ({ path = '', selectedItems }: Props) => {
   const source = transferSource(selectedItems);
   const item = typeof source === 'string' ? undefined : source;
   const server = allServers.find((candidate) => candidate.id === item?.serverId);
-  const { transfer, isPending } = useFileActions();
+  const { transfer, isPending } = useFileActions(onSuccess);
   const { currentPath, groups, handleItemClick, handlePathClick, items, hasMore, isLoading, loadMore, serverErrors } =
     useFileList({
       enabled: Boolean(item) && !transfer.data,
       directoriesOnly: true,
-      path,
-      serverId: item?.serverId,
-      writableGroupId: item?.groupId,
+      initial: { folder: item && { path, serverId: item.serverId, groupId: item.groupId } },
     });
   const group = groups.find((candidate) => candidate.serverId === item?.serverId && candidate.id === item?.groupId);
   const writable = group && canEditGroup(group);

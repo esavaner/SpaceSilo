@@ -32,6 +32,8 @@ type UseGroupListOptions = {
   serverId?: string;
   serverScope?: ServerConnectionWithClient[];
   includeAllServers?: boolean;
+  initialExcludedGroupKeys?: string[];
+  pruneExcluded?: boolean;
 };
 
 export const useGroupList = ({
@@ -39,9 +41,11 @@ export const useGroupList = ({
   serverId,
   serverScope,
   includeAllServers = false,
+  initialExcludedGroupKeys = [],
+  pruneExcluded = true,
 }: UseGroupListOptions = {}) => {
   const { servers, filteredServers } = useServerContext();
-  const [excludedGroupKeys, setExcludedGroupKeys] = useState<string[]>([]);
+  const [excludedGroupKeys, setExcludedGroupKeys] = useState(initialExcludedGroupKeys);
   const availableServers = serverScope ?? (includeAllServers ? servers : filteredServers);
   const queryServers = serverId ? availableServers.filter((server) => server.id === serverId) : availableServers;
 
@@ -50,6 +54,7 @@ export const useGroupList = ({
     isLoading: isGroupsLoading,
     isFetching: isGroupsFetching,
     errors: groupErrors,
+    refetch: refetchGroups,
   } = useServerQueries({
     resource: 'groups',
     servers: queryServers,
@@ -72,7 +77,7 @@ export const useGroupList = ({
     !excludedGroupKeySet.has(getGroupKey(group));
 
   const availableGroupKeys = groupList.map(getGroupKey).join('|');
-  const canPruneExcluded = !isGroupsLoading && groupErrors.length === 0;
+  const canPruneExcluded = pruneExcluded && !isGroupsLoading && groupErrors.length === 0;
 
   useEffect(() => {
     if (!canPruneExcluded) return;
@@ -94,6 +99,8 @@ export const useGroupList = ({
 
   return {
     groups: groupList,
+    excludedGroupKeys,
+    refetchGroups,
     groupErrors,
     includedGroups: groupList.filter(isGroupIncluded),
     isGroupsLoading,

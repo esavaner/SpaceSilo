@@ -9,7 +9,6 @@ import 'react-native-reanimated';
 import '@/i18n';
 import { QueryProvider } from '@/providers/QueryProvider';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import { FilesProvider } from '@/providers/FilesProvider';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
 import { StartupProvider, useStartupLoader } from '@/providers/StartupProvider';
@@ -78,33 +77,31 @@ function AppLayout() {
           <GestureHandlerRootView style={{ flex: 1 }}>
             <ServerProvider>
               <BundledHomeGate>
-                <FilesProvider>
-                  <FileUploadProvider>
-                    <DeviceMediaUploadProvider>
-                      <DeviceMediaSyncProvider>
-                        <ModalProvider>
-                          <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
-                            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                            <Stack.Screen name="setup" options={{ headerShown: false }} />
-                            <Stack.Screen name="login" options={{ headerShown: false }} />
-                            <Stack.Screen
-                              name="view/index"
-                              options={{
-                                headerTintColor: colors.text.default,
-                                headerStyle: { backgroundColor },
-                                navigationBarHidden: true,
-                              }}
-                            />
-                            <Stack.Screen name="+not-found" options={{ headerShown: false }} />
-                          </Stack>
-                          <UploadStatusBanner />
-                          <UploadCollisionHost />
-                          <Toaster />
-                        </ModalProvider>
-                      </DeviceMediaSyncProvider>
-                    </DeviceMediaUploadProvider>
-                  </FileUploadProvider>
-                </FilesProvider>
+                <FileUploadProvider>
+                  <DeviceMediaUploadProvider>
+                    <DeviceMediaSyncProvider>
+                      <ModalProvider>
+                        <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
+                          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                          <Stack.Screen name="setup" options={{ headerShown: false }} />
+                          <Stack.Screen name="login" options={{ headerShown: false }} />
+                          <Stack.Screen
+                            name="view/index"
+                            options={{
+                              headerTintColor: colors.text.default,
+                              headerStyle: { backgroundColor },
+                              navigationBarHidden: true,
+                            }}
+                          />
+                          <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+                        </Stack>
+                        <UploadStatusBanner />
+                        <UploadCollisionHost />
+                        <Toaster />
+                      </ModalProvider>
+                    </DeviceMediaSyncProvider>
+                  </DeviceMediaUploadProvider>
+                </FileUploadProvider>
               </BundledHomeGate>
             </ServerProvider>
           </GestureHandlerRootView>

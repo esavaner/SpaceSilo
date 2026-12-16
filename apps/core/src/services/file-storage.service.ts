@@ -6,7 +6,7 @@ async function measure(groupId: string, trash = false): Promise<StorageUsage> {
   const usage = { bytes: 0, count: 0 };
   const directories = [''];
   while (directories.length) {
-    for await (const { stats, uri } of listEntries(groupId, directories.pop()!, trash)) {
+    for await (const { stats, uri } of listEntries(groupId, directories.pop()!, { trash })) {
       if (stats.isDirectory()) directories.push(uri);
       else {
         usage.count++;

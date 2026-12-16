@@ -1,6 +1,5 @@
 import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
-import { useFilesContext } from '@/providers/FilesProvider';
 import { useServerClient } from '@/hooks/useServerQueries';
 import { useModal } from '@repo/shared/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -19,21 +18,20 @@ type RequestWithServerId<T> = T & {
   serverId: string;
 };
 
-export const useFileActions = () => {
+export const useFileActions = (clearSelection?: () => void) => {
   const { t } = useTranslation();
   const { allServers } = useServerContext();
   const queryClient = useQueryClient();
   const { closeModal } = useModal();
-  const { handleClearSelection } = useFilesContext();
   const getServerClient = useServerClient();
 
   const onSuccess =
     (fallbackKey: string) =>
-    ({ message }: FileActionResponse) => {
+    ({ message }: FileActionResponse, { serverId }: { serverId: string }) => {
       closeModal();
-      handleClearSelection();
       toast.success(translateDescriptor(t, message, fallbackKey));
-      queryClient.invalidateQueries({ queryKey: ['files'] });
+      for (const resource of ['files', 'file-search'])
+        void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
     };
 
   const onError = (key: string) => (error: Error) => {
@@ -55,7 +53,7 @@ export const useFileActions = () => {
     }) => transferItems(items, path, (dto) => getServerClient(serverId).files[action](dto)),
     onSuccess: ({ succeeded }, { serverId }) => {
       if (!succeeded) return;
-      handleClearSelection();
+      clearSelection?.();
       for (const resource of ['files', 'file-search', 'server-file-storage'])
         void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
     },
@@ -93,7 +91,7 @@ export const useFileActions = () => {
     onSuccess: ({ moved, failures }) => {
       if (moved) {
         closeModal();
-        handleClearSelection();
+        clearSelection?.();
         toast.success(t('trashActions.moved', { count: moved }));
         for (const resource of ['files', 'file-search', 'trash', 'server-file-storage'])
           queryClient.invalidateQueries({ queryKey: [resource] });

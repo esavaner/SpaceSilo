@@ -3,8 +3,10 @@ import { useEffect, useState } from 'react';
 import { ClientStatus } from '@/api/_client';
 import { canEditGroup, compareGroups, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
+import type { FileFolder } from './useFileList';
 
 type UseUploadDestinationOptions = {
+  folder?: FileFolder;
   initialAlbumId?: string;
   initialGroupId?: string;
   initialServerId?: string;
@@ -14,6 +16,7 @@ type UseUploadDestinationOptions = {
 };
 
 export const useUploadDestination = ({
+  folder,
   initialAlbumId,
   initialGroupId,
   initialServerId,
@@ -21,12 +24,14 @@ export const useUploadDestination = ({
   loggedInOnly = false,
   personalGroupOnly = false,
 }: UseUploadDestinationOptions) => {
-  const { servers, defaultDestination } = useServerContext();
-  const availableServers = loggedInOnly
-    ? servers.filter((server) => server.client.status === ClientStatus.LOGGED_IN)
-    : servers;
-  const { groups, groupErrors, isGroupsLoading } = useGroupList({ includeAllServers: true });
-  const fallback = defaultDestination?.id ?? availableServers[0]?.id ?? '';
+  const { servers, filteredServers, defaultDestination } = useServerContext();
+  const availableServers = folder
+    ? filteredServers.filter((server) => server.id === folder.serverId)
+    : loggedInOnly
+      ? servers.filter((server) => server.client.status === ClientStatus.LOGGED_IN)
+      : servers;
+  const { groups, groupErrors, isGroupsLoading } = useGroupList({ serverScope: folder ? availableServers : servers });
+  const fallback = folder?.serverId ?? defaultDestination?.id ?? availableServers[0]?.id ?? '';
   const [requestedServerId, setRequestedServerId] = useState(initialServerId ?? fallback);
   const [requestedGroupKey, setRequestedGroupKey] = useState('');
   const [requestedAlbumId, setRequestedAlbumId] = useState(initialAlbumId ?? '');
@@ -36,7 +41,11 @@ export const useUploadDestination = ({
   const selectedServer = availableServers.find((server) => server.id === selectedServerId) ?? null;
   const serverGroups = groups
     .filter(
-      (group) => group.serverId === selectedServerId && canEditGroup(group) && (!personalGroupOnly || group.personal)
+      (group) =>
+        group.serverId === selectedServerId &&
+        canEditGroup(group) &&
+        (!personalGroupOnly || group.personal) &&
+        (!folder || (group.id === folder.groupId && !groupErrors.length))
     )
     .sort(compareGroups);
   const targetGroup = personalGroupOnly

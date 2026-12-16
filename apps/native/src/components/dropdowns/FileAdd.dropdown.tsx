@@ -4,13 +4,15 @@ import { Button, DropdownMenu, DropdownOption, Icon, Text, useModal } from '@rep
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
+import type { FileFolder } from '@/hooks/useFileList';
 
 type FileAddDropdownProps = {
-  currentPath: string;
+  folder?: FileFolder;
   disabled: boolean;
+  compact: boolean;
 };
 
-export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps) => {
+export const FileAddDropdown = ({ folder, disabled, compact }: FileAddDropdownProps) => {
   const { t } = useTranslation();
   const { openModal } = useModal();
   const pendingAction = useRef<(() => void) | null>(null);
@@ -26,6 +28,8 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
       }}
       trigger={({ isOpen, toggle, menuId }) => (
         <Button
+          accessibilityLabel={t('add')}
+          isIcon={compact}
           disabled={disabled}
           onPress={toggle}
           aria-haspopup="menu"
@@ -33,7 +37,7 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
           aria-controls={isOpen ? menuId : undefined}
         >
           <Icon.Plus size={18} />
-          {t('add')}
+          {!compact && t('add')}
         </Button>
       )}
     >
@@ -41,7 +45,7 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
         <View nativeID={menuId} role="menu" accessibilityLabel={t('add')}>
           <DropdownOption
             onPress={() => {
-              pendingAction.current = () => openModal(<FileCreateFolderModal currentPath={currentPath} />);
+              pendingAction.current = () => openModal(<FileCreateFolderModal folder={folder} />);
               close();
             }}
           >
@@ -50,7 +54,7 @@ export const FileAddDropdown = ({ currentPath, disabled }: FileAddDropdownProps)
           </DropdownOption>
           <DropdownOption
             onPress={() => {
-              pendingAction.current = () => openModal(<UploadPickerModal kind="file" currentPath={currentPath} />);
+              pendingAction.current = () => openModal(<UploadPickerModal kind="file" folder={folder} />);
               close();
             }}
           >

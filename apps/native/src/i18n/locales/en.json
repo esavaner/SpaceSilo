@@ -442,6 +442,8 @@
     "server_other": "{{count}} servers"
   },
   "files": {
+    "clearSearch": "Clear search",
+    "closePane": "Close pane",
     "copyFailed": "Error copying file",
     "copyHere": "Copy here",
     "copySummary": "{{succeeded}} copied, {{failed}} failed.",
@@ -464,6 +466,7 @@
     "newFolder": "New folder",
     "newName": "New name",
     "noFolders": "No folders",
+    "noMatches": "No matching files or folders",
     "oneGroup": "To move or copy items together, select them from one group.",
     "oneServer": "Move and copy are not available across servers. Select items from one server.",
     "remove": "Move selected items to Trash?",
@@ -471,12 +474,14 @@
     "rename": "Rename item(s)",
     "renamed": "File renamed",
     "renameFailed": "Error renaming file",
-    "search": "Search all files",
+    "search": "Search files",
     "select": "Select {{name}}",
     "selectAll": "Select all loaded items",
     "selected": "selected",
     "serverScope": "Choose a folder in {{group}} on {{server}}. Duplicate names get a number.",
     "sort": "Sort files",
+    "splitPane": "Split view",
+    "unavailable": "This folder is unavailable. It may have moved, or you may have lost access to its server or group.",
     "access": {
       "admin": "Admin",
       "edit": "Can edit",

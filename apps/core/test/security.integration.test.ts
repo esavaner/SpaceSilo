@@ -347,6 +347,26 @@ describe('backend permissions', () => {
     await expectRequest(403, '/groups/all', owner);
   });
 
+  it('scopes file search to selected readable groups before limiting results', async () => {
+    const groups = ['personal-owner', 'shared-group'];
+    const uri = 'pane-match';
+    for (const groupId of groups) await mkdir(join(tempDir, 'files', groupId, uri), { recursive: true });
+    const search = async (actor: Account, scope: string) =>
+      (await expectRequest(200, '/files/search?query=pane-match&' + scope, actor)).json();
+    for (const groupId of groups) {
+      expect(await search(owner, 'limit=1&groupIds=' + groupId)).toEqual([
+        expect.objectContaining({ groupId, uri, isDirectory: true }),
+      ]);
+    }
+    const both = 'groupIds=personal-owner&groupIds=shared-group';
+    expect(await search(owner, both)).toHaveLength(2);
+    expect(await search(reader, both)).toEqual([expect.objectContaining({ groupId: 'shared-group' })]);
+    expect(await search(reader, 'groupIds=personal-owner')).toEqual([]);
+    await expectRequest(404, '/files/all', owner, 'POST', {
+      items: [{ groupId: 'shared-group', path: 'missing-pane-folder' }],
+    });
+  });
+
   it('applies read, edit, admin, and owner levels to files', async () => {
     const groupId = 'shared-group';
     const sourceUri = 'permission-source.txt';

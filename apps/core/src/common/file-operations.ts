@@ -37,13 +37,13 @@ export function copyItem(source: FileEntry, target: string, usage: StorageUsage)
 }
 
 // Keep the directory open until its iterator closes, including on early return.
-export async function* listEntries(groupId: string, uri: string, trash = false) {
+export async function* listEntries(groupId: string, uri: string, { trash = false, required = false } = {}) {
   using scope = new FileScope();
   let directory: FileEntry;
   try {
     directory = scope.directory(groupId, uri, false, trash);
   } catch (error) {
-    if (error instanceof NotFoundException) return;
+    if (!required && error instanceof NotFoundException) return;
     throw error;
   }
   const batch: string[] = [];

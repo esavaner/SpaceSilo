@@ -16,18 +16,19 @@ import {
   theme,
   useModal,
 } from '@repo/shared/native';
-import { useGroupDestination } from '@/hooks/useGroupDestination';
+import { useUploadDestination } from '@/hooks/useUploadDestination';
+import type { FileFolder } from '@/hooks/useFileList';
 import { GroupDestinationFields } from '../GroupDestinationFields';
 
 type FileCreateFolderModalProps = {
-  currentPath?: string;
+  folder?: FileFolder;
 };
 
-export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModalProps) => {
+export const FileCreateFolderModal = ({ folder }: FileCreateFolderModalProps) => {
   const { t } = useTranslation();
   const { create, isPending } = useFileActions();
   const { closeModal } = useModal();
-  const destination = useGroupDestination();
+  const destination = useUploadDestination({ folder, includeAlbums: false });
   const { targetGroup, isGroupsLoading } = destination;
   const schema = z.object({
     folder: nonBlankString(t('files.folderRequired')),
@@ -50,7 +51,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
       if (!targetGroup || isGroupsLoading) return;
 
       create({
-        newPath: currentPath,
+        newPath: folder?.path ?? '',
         name: values.folder,
         groupId: targetGroup.id,
         serverId: targetGroup.serverId,
@@ -62,8 +63,16 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('files.createFolder')}>
       <ModalTitle>{t('files.createFolder')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>{t('files.folderHelp')}</Text.S>
-      <GroupDestinationFields destination={destination} groupPlaceholder={t('groups.select')} />
+      {folder ? (
+        <Text.S>
+          {folder.label} / {folder.path}
+        </Text.S>
+      ) : (
+        <>
+          <Text.S color={theme.colors.text.secondary}>{t('files.folderHelp')}</Text.S>
+          <GroupDestinationFields destination={destination} groupPlaceholder={t('groups.select')} />
+        </>
+      )}
       {!targetGroup &&
         (isGroupsLoading ? (
           <Text.S color={theme.colors.text.secondary}>{t('loading')}</Text.S>
@@ -77,7 +86,7 @@ export const FileCreateFolderModal = ({ currentPath = '' }: FileCreateFolderModa
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={submit} loading={isPending}>
+        <Button onPress={submit} loading={isPending} disabled={!!folder && !targetGroup}>
           {t('create')}
         </Button>
       </ModalButtons>

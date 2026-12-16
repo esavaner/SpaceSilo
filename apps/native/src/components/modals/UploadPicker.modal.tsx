@@ -22,11 +22,12 @@ import styled from 'styled-components/native';
 import type { FileUploadSource } from '@/api/core.client';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
+import type { FileFolder } from '@/hooks/useFileList';
 import { useFileUpload } from '@/providers/FileUploadProvider';
 import { createId, fileSize } from '@/utils/common';
 
 type UploadPickerModalProps = {
-  currentPath?: string;
+  folder?: FileFolder;
   initialAlbumId?: string;
   initialGroupId?: string;
   initialServerId?: string;
@@ -84,7 +85,7 @@ const getImagePreview = (source: FileUploadSource) => {
 };
 
 export const UploadPickerModal = ({
-  currentPath = '',
+  folder,
   initialAlbumId,
   initialGroupId,
   initialServerId,
@@ -102,6 +103,7 @@ export const UploadPickerModal = ({
   const gallery = kind === 'gallery';
   const translationPrefix = gallery ? 'gallery.upload' : 'files.upload';
   const destination = useUploadDestination({
+    folder,
     initialAlbumId,
     initialGroupId,
     initialServerId,
@@ -173,7 +175,7 @@ export const UploadPickerModal = ({
             kind: 'file',
             serverId: destination.targetGroup.serverId,
             groupId: destination.targetGroup.id,
-            path: currentPath,
+            path: folder?.path ?? '',
           }
     );
     closeModal();
@@ -182,8 +184,9 @@ export const UploadPickerModal = ({
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t(`${translationPrefix}.title`)}>
       <ModalTitle>{t(`${translationPrefix}.title`)}</ModalTitle>
-      <SecondaryText>{t(`${translationPrefix}.help`)}</SecondaryText>
+      {!folder && <SecondaryText>{t(`${translationPrefix}.help`)}</SecondaryText>}
       <UploadDestinationFields
+        showGroupSelect={!folder}
         destination={destination}
         submitted={submitted}
         groupRequired={t('groups.noWritable')}
@@ -198,7 +201,7 @@ export const UploadPickerModal = ({
       {!gallery ? (
         <Destination>
           <Text.Label>{t('files.upload.destination')}</Text.Label>
-          <Text.S>{currentPath || t('home')}</Text.S>
+          <Text.S>{folder ? `${folder.label} / ${folder.path}` : t('home')}</Text.S>
         </Destination>
       ) : null}
 
@@ -285,7 +288,9 @@ export const UploadPickerModal = ({
         <Button variant="secondary" onPress={closeModal}>
           {t('cancel')}
         </Button>
-        <Button onPress={upload}>{t(`${translationPrefix}.count`, { count: files.length })}</Button>
+        <Button onPress={upload} disabled={!!folder && !destination.targetGroup}>
+          {t(`${translationPrefix}.count`, { count: files.length })}
+        </Button>
       </ModalButtons>
     </Modal>
   );

@@ -14,6 +14,7 @@ import { type FileListItem } from '@/hooks/useFileList';
 
 type FileOptionsDropdownProps = {
   file: FileListItem;
+  path: string;
   canEdit: boolean;
   onOpenChange: (open: boolean) => void;
 };
@@ -22,7 +23,7 @@ const OptionsMenu = styled(ItemActionsDropdown)`
   margin-left: auto;
 `;
 
-export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptionsDropdownProps) => {
+export const FileOptionsDropdown = ({ file, path, canEdit, onOpenChange }: FileOptionsDropdownProps) => {
   const { t } = useTranslation();
   const { openModal } = useModal();
   const [infoOpen, setInfoOpen] = useState(false);
@@ -64,7 +65,7 @@ export const FileOptionsDropdown = ({ file, canEdit, onOpenChange }: FileOptions
           {
             label: `${t('move')} / ${t('copy')}`,
             icon: <Icon.Copy size={18} />,
-            onPress: () => openModal(<FileMoveCopyModal selectedItems={[file]} />),
+            onPress: () => openModal(<FileMoveCopyModal path={path} selectedItems={[file]} />),
           },
           {
             label: t('trashActions.move'),
