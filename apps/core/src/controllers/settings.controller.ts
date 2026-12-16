@@ -23,6 +23,12 @@ export class SettingsController {
     return this.jobs.storage();
   }
 
+  @Get('media/has-previews')
+  @Roles('owner')
+  hasPreviews() {
+    return this.jobs.hasPreviews();
+  }
+
   @Post('media/jobs')
   @Roles('owner')
   startMediaJob(@Body() dto: StartMediaJobRequest) {

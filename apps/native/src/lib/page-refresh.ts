@@ -6,17 +6,17 @@ export type PageRefresh =
   | { page: 'gallery'; refreshDeviceMedia?: () => Promise<void> }
   | { page: 'files'; path: string }
   | { page: 'group'; groupId: string; serverId: string | undefined }
-  | { page: 'server' | 'sync'; serverId: string }
+  | { page: 'server'; serverId: string; refreshFileStorage?: () => Promise<void> }
+  | { page: 'sync'; serverId: string }
   | { page: 'backups'; serverIds: string[] }
   | { page: 'trash' | 'notes' | 'groups' | 'connections' };
 
 const serverResources = new Set([
   'profile',
-  'server-file-storage',
   'server-gallery-scan-status',
   'server-gallery-stats',
   'server-media-job',
-  'server-media-storage',
+  'server-has-previews',
   'server-settings',
   'sessions',
   'users',
@@ -74,6 +74,7 @@ export async function refreshPage(
       },
     }),
     target.page === 'gallery' && target.refreshDeviceMedia?.(),
+    target.page === 'server' && target.refreshFileStorage?.(),
     ...scope.map(async ({ id, label, client: server }) => {
       try {
         if (server.status === ClientStatus.ERROR) {

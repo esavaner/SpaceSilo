@@ -1,11 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import type { FileStorageStats, StorageUsage } from '@repo/shared/server';
+import type { FileStorageResponse, FileStorageStats, StorageUsage } from '@repo/shared/server';
 import { lstat, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { resolveFileTrashPath, resolveGroupPathAsync } from '@/common/group-path';
-
-// Files can also change outside SpaceSilo. Reconcile on demand, never on a background timer.
-const MAX_AGE = 15 * 60_000;
 
 async function measure(root: string): Promise<StorageUsage> {
   const usage = { bytes: 0, count: 0 };
@@ -43,7 +40,6 @@ async function measure(root: string): Promise<StorageUsage> {
 
 type Snapshot = {
   data?: FileStorageStats;
-  expires: number;
   reading?: Promise<FileStorageStats>;
   invalidated?: boolean;
 };
@@ -52,26 +48,34 @@ type Snapshot = {
 export class FileStorageService {
   private readonly snapshots = new Map<string, Snapshot>();
 
-  async read(groupIds: string[]) {
+  // Opening Overview only reads memory. External edits are reconciled on explicit refresh.
+  cached(groupIds: string[]): FileStorageResponse {
     const result: FileStorageStats[] = [];
     for (const id of groupIds) {
-      result.push(await this.group(id));
+      const data = this.snapshots.get(id)?.data;
+      if (!data) return { groups: null };
+      result.push(data);
     }
-    return result;
+    return { groups: result };
   }
 
-  private async group(groupId: string): Promise<FileStorageStats> {
-    const cached = this.snapshots.get(groupId);
-    if (cached?.reading) return cached.reading;
-    if (cached?.data && cached.expires > Date.now()) return cached.data;
+  async refresh(groupIds: string[]): Promise<FileStorageResponse> {
+    const started = Date.now();
+    for (const id of groupIds) {
+      // Another request may have finished this group while we measured earlier ones.
+      if ((this.snapshots.get(id)?.data?.measuredAt ?? 0) > started) continue;
+      await this.refreshGroup(id);
+    }
+    return this.cached(groupIds);
+  }
 
-    const snapshot: Snapshot = { expires: 0 };
+  private async refreshGroup(groupId: string) {
+    const snapshot = this.snapshots.get(groupId) ?? {};
+    if (snapshot.reading) return snapshot.reading;
     this.snapshots.set(groupId, snapshot);
     snapshot.reading = this.measureGroup(groupId);
     try {
       snapshot.data = await snapshot.reading;
-      snapshot.expires = Date.now() + MAX_AGE;
-      return snapshot.data;
     } finally {
       snapshot.reading = undefined;
       if (snapshot.invalidated || !snapshot.data) this.snapshots.delete(groupId);
@@ -81,12 +85,11 @@ export class FileStorageService {
   private async measureGroup(groupId: string): Promise<FileStorageStats> {
     const files = await measure(await resolveGroupPathAsync(groupId));
     const trash = await measure(resolveFileTrashPath(groupId));
-    return { groupId, files, trash };
+    return { groupId, files, trash, measuredAt: Date.now() };
   }
 
-  hasSnapshot(groupId: string) {
-    const cached = this.snapshots.get(groupId);
-    return !!cached?.data && cached.expires > Date.now();
+  hasSnapshot(groupId?: string) {
+    return groupId === undefined ? this.snapshots.size > 0 : !!this.snapshots.get(groupId)?.data;
   }
 
   // Apply known changes without a new walk. Folder moves and concurrent scans have no reliable delta.
@@ -96,6 +99,7 @@ export class FileStorageService {
     if (cached.reading) {
       // Keep concurrent readers on this walk, but don't cache potentially inconsistent counts.
       cached.invalidated = true;
+      cached.data = undefined;
       return;
     }
     if (!cached.data || (!files && !trash)) {

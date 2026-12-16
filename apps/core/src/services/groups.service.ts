@@ -18,6 +18,7 @@ import * as fs from 'fs';
 import { Err } from '@/common/api-message';
 import { resolveGroupPath, resolveStorageGroupPath } from '@/common/group-path';
 import { randomUUID } from 'node:crypto';
+import { FileStorageService } from './file-storage.service';
 import { GroupAccess, GroupAccessService } from './group-access.service';
 
 const pendingInvite = (inviterId: string, member: AddGroupMemberRequest) => ({
@@ -58,7 +59,8 @@ export class GroupsService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly groupAccess: GroupAccessService
+    private readonly groupAccess: GroupAccessService,
+    private readonly usage: FileStorageService
   ) {}
 
   async findFileInfoGroup(groupId: string, user: TokenPayload) {
@@ -235,10 +237,12 @@ export class GroupsService {
   async remove(id: string, user: TokenPayload): Promise<GroupResponse> {
     await this.groupAccess.assert(user, id, GroupAccess.owner);
 
-    return this.prisma.group.delete({
+    const group = await this.prisma.group.delete({
       where: { id },
       ...this.options,
     });
+    this.usage.change(id);
+    return group;
   }
 
   findInvites(user: TokenPayload): Promise<GroupInviteResponse[]> {

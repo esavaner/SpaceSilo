@@ -1,7 +1,10 @@
-import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query';
+import { act, createElement } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ClientStatus } from '../src/api/_client';
+import { useFileStorage } from '../src/hooks/useFileStorage';
 import { refreshPage } from '../src/lib/page-refresh';
+import { createTestRoot } from './react-root.mjs';
 
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 const unsubscribes = [];
@@ -91,6 +94,44 @@ it.each([
   expect(Object.keys(requests).filter((key) => requests[key].mock.calls.length)).toEqual(expected);
   expect(a.client.serverState.get).toHaveBeenCalledTimes(1);
   expect(b.client.serverState.get).toHaveBeenCalledTimes(target.page === 'connections' ? 1 : 0);
+});
+
+it('only measures Files on Calculate or Overview refresh, without a second cache read', async () => {
+  const home = server('home');
+  const storage = vi.fn(async () => ({ groups: null }));
+  const refreshStorage = vi.fn(async () => ({ groups: [{ groupId: 'mine' }] }));
+  home.client.files = { storage, refreshStorage };
+  const root = createTestRoot();
+  let files;
+  function Overview({ visible }) {
+    files = useFileStorage(home, visible);
+    return null;
+  }
+  const render = (visible) =>
+    act(async () => {
+      root.render(createElement(QueryClientProvider, { client }, createElement(Overview, { visible })));
+    });
+  const target = { page: 'server', serverId: home.id };
+  const queryKey = ['server-file-storage', home.id];
+  await render(true);
+  expect(storage).toHaveBeenCalledTimes(1);
+  await render(false);
+  await refreshPage(client, [home], target, vi.fn());
+  await client.invalidateQueries({ queryKey });
+  await render(true);
+  expect(storage).toHaveBeenCalledTimes(2);
+  expect(refreshStorage).not.toHaveBeenCalled();
+
+  await act(async () => files.calculate());
+  await render(true);
+  expect(files.groups).toEqual([{ groupId: 'mine' }]);
+  expect(refreshStorage).toHaveBeenCalledTimes(1);
+  await act(async () => refreshPage(client, [home], { ...target, refreshFileStorage: files.calculate }, vi.fn()));
+  expect(refreshStorage).toHaveBeenCalledTimes(2);
+  expect(storage).toHaveBeenCalledTimes(2);
+  await act(async () => client.invalidateQueries({ queryKey }));
+  expect(storage).toHaveBeenCalledTimes(3);
+  expect(refreshStorage).toHaveBeenCalledTimes(2);
 });
 
 it('refreshes only the configured sync target even when it is hidden from merged views', async () => {

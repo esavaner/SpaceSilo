@@ -1,5 +1,6 @@
 import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
 import { ServerStorage } from '@/components/server-storage';
+import { useFileStorage } from '@/hooks/useFileStorage';
 import { CompactStack, ItemDetails, SecondaryText, Section, WrappingRow } from '@/components/layout';
 import { SettingsContent, SettingsHeader, SettingsHeading, SettingsSections } from '@/components/settings-layout';
 import type { GalleryScanMode, GalleryScanResponse } from '@repo/shared/common';
@@ -64,6 +65,15 @@ export default function ConnectionDetailsPage() {
   const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner);
   const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
   const canManageServerSettings = canQuery && isOwner;
+  const tabItems = [
+    { label: t('connections.overview'), value: 'overview' },
+    ...(canManageUsers ? [{ label: t('users.title'), value: 'users' }] : []),
+    { label: t('account'), value: 'account' },
+    ...(canManageServerSettings ? [{ label: t('nav.settings'), value: 'settings' }] : []),
+  ];
+  const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
+  const overview = canQuery && isFocused && selectedTab === 'overview';
+  const files = useFileStorage(server, overview);
 
   const { control, handleSubmit, reset, setFocus } = useForm<LoginForm>({
     resolver: zodResolver(validators.credentials),
@@ -87,7 +97,7 @@ export default function ConnectionDetailsPage() {
     onError: (error) => toast.error(tApiErr(t, error, 'availability.saveFailed')),
   });
 
-  const { data: scanStatus } = useQuery({
+  const { data: scanStatus, isFetchedAfterMount: checkedScan } = useQuery({
     queryKey: ['server-gallery-scan-status', serverId],
     queryFn: () => server!.client.gallery.getScanStatus(),
     enabled: (query) =>
@@ -98,14 +108,14 @@ export default function ConnectionDetailsPage() {
   const isScanRunning = scanStatus?.status === 'running';
 
   useEffect(() => {
-    if (scanStatus?.status !== 'completed') {
+    if (!checkedScan || scanStatus?.status !== 'completed') {
       return;
     }
 
     void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', serverId] });
-    void queryClient.invalidateQueries({ queryKey: ['server-media-storage', serverId] });
+    void queryClient.invalidateQueries({ queryKey: ['server-has-previews', serverId] });
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
-  }, [queryClient, scanStatus?.status, serverId]);
+  }, [checkedScan, queryClient, scanStatus?.status, serverId]);
 
   const { mutate: triggerScan, isPending: isScanning } = useMutation({
     mutationKey: ['server-gallery-scan', serverId],
@@ -252,13 +262,6 @@ export default function ConnectionDetailsPage() {
       )}
     </Section>
   );
-  const tabItems = [
-    { label: t('connections.overview'), value: 'overview' },
-    ...(canManageUsers ? [{ label: t('users.title'), value: 'users' }] : []),
-    { label: t('account'), value: 'account' },
-    ...(canManageServerSettings ? [{ label: t('nav.settings'), value: 'settings' }] : []),
-  ];
-  const selectedTab = tabItems.some((item) => item.value === activeTab) ? activeTab : 'overview';
   const header = (refreshButton: ReactNode) => (
     <SettingsHeader>
       <ItemDetails>
@@ -288,7 +291,11 @@ export default function ConnectionDetailsPage() {
   }
 
   return (
-    <BaseLayout header={header} refresh={{ page: 'server', serverId }}>
+    <BaseLayout
+      header={header}
+      refresh={{ page: 'server', serverId, refreshFileStorage: overview ? files.calculate : undefined }}
+      refreshing={overview && files.measuring}
+    >
       <SettingsContent>
         <Tabs
           style={{ borderWidth: 0 }}
@@ -298,7 +305,7 @@ export default function ConnectionDetailsPage() {
           onValueChange={setActiveTab}
         />
 
-        {selectedTab === 'overview' && <ServerStorage server={server} focused={isFocused} />}
+        {selectedTab === 'overview' && <ServerStorage server={server} focused={isFocused} files={files} />}
 
         {selectedTab === 'users' && canManageUsers && <ServerUsers server={server} />}
 
@@ -315,7 +322,6 @@ export default function ConnectionDetailsPage() {
             <WrappingRow>
               <ItemDetails>
                 <Select
-                  filled
                   label={t('scan.mode')}
                   options={[
                     { label: t('scan.index'), value: 'index' },

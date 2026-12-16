@@ -43,6 +43,10 @@ export class MediaJobsService implements OnModuleDestroy {
     return { job: this.job };
   }
 
+  async hasPreviews() {
+    return !!(await this.prisma.mediaDerivative.findFirst({ where: previews, select: { path: true } }));
+  }
+
   async storage(): Promise<MediaStorageStats> {
     const [originals, derivatives] = await Promise.all([
       this.prisma.mediaFile.aggregate({ _count: true, _sum: { size: true }, where: { available: true } }),

@@ -1,9 +1,10 @@
-import type { StorageUsage } from '@repo/shared/common';
-import { Icon, LoadingState, Text, theme } from '@repo/shared/native';
+import type { FileStorageStats, GalleryStatsResponse, StorageUsage } from '@repo/shared/common';
+import { Button, Icon, LoadingState, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import Svg, { Circle, Path } from 'react-native-svg';
 import styled from 'styled-components/native';
+import type { useFileStorage } from '@/hooks/useFileStorage';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
 import { CompactStack, ItemDetails, Row, SecondaryText, Section, WrappingGrid } from './layout';
@@ -118,24 +119,39 @@ function PathDetails({ name, items }: StoragePath) {
   );
 }
 
-export function ServerStorage({ server, focused }: { server: ServerConnectionWithClient; focused: boolean }) {
-  const { t } = useTranslation();
+type Props = {
+  server: ServerConnectionWithClient;
+  focused: boolean;
+  files: ReturnType<typeof useFileStorage>;
+};
+
+function fileTotals(files: FileStorageStats[] | null | undefined, stats?: GalleryStatsResponse) {
+  if (!files) return;
+  // The two requests can straddle a group membership change.
+  const remaining = stats && new Set(stats.groups.map((group) => group.groupId));
+  const active = { bytes: 0, count: 0 };
+  const trash = { bytes: 0, count: 0 };
+  let measuredAt: number | undefined;
+  for (const usage of files) {
+    if (remaining && !remaining.delete(usage.groupId)) continue;
+    measuredAt = Math.min(measuredAt ?? usage.measuredAt, usage.measuredAt);
+    active.bytes += usage.files.bytes;
+    active.count += usage.files.count;
+    trash.bytes += usage.trash.bytes;
+    trash.count += usage.trash.count;
+  }
+  if (!remaining?.size) return { active, trash, measuredAt };
+}
+
+export function ServerStorage({ server, focused, files }: Props) {
+  const { t, i18n } = useTranslation();
   const { data: stats, isError } = useQuery({
     queryKey: ['server-gallery-stats', server.id, server.client.account?.id, server.client.account?.role],
     queryFn: () => server.client.gallery.getStats(),
     enabled: focused,
+    refetchOnWindowFocus: false,
   });
-  const files = useQuery({
-    queryKey: ['server-file-storage', server.id, server.client.account?.id, server.client.account?.role],
-    // A cold directory measurement can outlast the normal JSON timeout.
-    queryFn: ({ signal }) => server.client.files.storage(signal),
-    retry: false,
-    enabled: focused,
-  });
-  if (!stats && !files.data && isError && files.isError) {
-    return <SecondaryText>{t('connections.statsFailed')}</SecondaryText>;
-  }
-  if (!stats && (!isError || !files.data)) return <LoadingState label={t('loading')} />;
+  if (!stats && !isError) return <LoadingState label={t('loading')} />;
 
   const palette = theme.baseColors;
   const paths: StoragePath[] = [];
@@ -153,22 +169,13 @@ export function ServerStorage({ server, focused }: { server: ServerConnectionWit
       ],
     });
   }
-  if (files.data) {
-    const groups = stats && new Set(stats.groups.map((group) => group.groupId));
-    const active = { bytes: 0, count: 0 };
-    const trash = { bytes: 0, count: 0 };
-    for (const usage of files.data) {
-      if (groups && !groups.has(usage.groupId)) continue;
-      active.bytes += usage.files.bytes;
-      active.count += usage.files.count;
-      trash.bytes += usage.trash.bytes;
-      trash.count += usage.trash.count;
-    }
+  const totals = fileTotals(files.groups, stats);
+  if (totals) {
     paths.push({
       name: 'FILES_PATH',
       items: [
-        { label: t('nav.files'), ...active, color: palette.blue[600] },
-        { label: t('mediaSettings.fileTrash'), ...trash, color: palette.blue[400] },
+        { label: t('nav.files'), ...totals.active, color: palette.blue[600] },
+        { label: t('mediaSettings.fileTrash'), ...totals.trash, color: palette.blue[400] },
       ],
     });
   }
@@ -188,22 +195,34 @@ export function ServerStorage({ server, focused }: { server: ServerConnectionWit
     <>
       <Section>
         <SettingsHeading icon={Icon.Folder} title={t('connections.storage')} />
-        <StoragePie slices={slices} />
+        {slices.length > 0 && <StoragePie slices={slices} />}
         {isError && <SecondaryText>{t('connections.galleryStatsFailed')}</SecondaryText>}
-        {files.isError ? (
-          <SecondaryText>{t('connections.fileStatsFailed')}</SecondaryText>
-        ) : (
-          !files.data && <SecondaryText>{t('connections.measuring')}</SecondaryText>
+        {files.failed && <SecondaryText>{t('connections.fileStatsFailed')}</SecondaryText>}
+        {files.measuring && <SecondaryText>{t('connections.measuring')}</SecondaryText>}
+        {!files.measuring && files.loading && <LoadingState label={t('loading')} />}
+        {!files.measuring && !files.loading && !totals && (
+          <>
+            <SecondaryText>{t('connections.filesExcluded')}</SecondaryText>
+            <Button variant="tertiary" onPress={files.calculate}>
+              {t('connections.calculateFiles')}
+            </Button>
+          </>
         )}
       </Section>
-      <Section>
-        <SettingsHeading icon={Icon.DatabaseBackup} title={t('mediaSettings.storage')} />
-        {paths.map((path) => (
-          <PathDetails key={path.name} {...path} />
-        ))}
-        {stats && <SecondaryText>{t('mediaSettings.storageHelp')}</SecondaryText>}
-        {files.data && <SecondaryText>{t('connections.fileStatsHelp')}</SecondaryText>}
-      </Section>
+      {paths.length > 0 && (
+        <Section>
+          <SettingsHeading icon={Icon.DatabaseBackup} title={t('mediaSettings.storage')} />
+          {paths.map((path) => (
+            <PathDetails key={path.name} {...path} />
+          ))}
+          {stats && <SecondaryText>{t('mediaSettings.storageHelp')}</SecondaryText>}
+          {totals?.measuredAt !== undefined && (
+            <SecondaryText>
+              {t('connections.fileStatsHelp', { date: new Date(totals.measuredAt).toLocaleString(i18n.language) })}
+            </SecondaryText>
+          )}
+        </Section>
+      )}
     </>
   );
 }

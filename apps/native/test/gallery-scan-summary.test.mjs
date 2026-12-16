@@ -107,7 +107,7 @@ async function openDetails() {
 const empty = { count: 0, bytes: 0 };
 function renderStorage(groups, files, derivatives) {
   view.fills = [];
-  view['server-file-storage'] = files;
+  view.calculate = vi.fn();
   view['server-gallery-stats'] = groups && {
     groups,
     totalFiles: groups.reduce((sum, g) => sum + g.totalFiles, 0),
@@ -115,7 +115,18 @@ function renderStorage(groups, files, derivatives) {
     trash: groups.reduce((sum, g) => ({ bytes: sum.bytes + g.trash.bytes, count: sum.count + g.trash.count }), empty),
     derivatives,
   };
-  return renderSummary(createElement(ServerStorage, { server: { id: 'home', client: {} }, focused: true }));
+  return renderSummary(
+    createElement(ServerStorage, {
+      server: { id: 'home', client: {} },
+      focused: true,
+      files: {
+        groups: files?.map((row) => ({ measuredAt: 123456789, ...row })),
+        measuring: files === undefined,
+        failed: files === null,
+        calculate: view.calculate,
+      },
+    })
+  );
 }
 
 it('groups slices by path with separate trash entries and only one overall total', async () => {
@@ -125,14 +136,15 @@ it('groups slices by path with separate trash entries and only one overall total
     { thumbnails: { bytes: 64, count: 1 }, previews: { bytes: 64, count: 1 } }
   );
   expect(view.fills).toEqual([
+    baseColors.blush[600],
+    baseColors.blush[400],
     baseColors.blue[600],
-    baseColors.blue[300],
-    baseColors.green[600],
-    baseColors.green[300],
-    baseColors.yellow[600],
+    baseColors.blue[400],
+    baseColors.yellow[500],
     baseColors.yellow[300],
   ]);
   expect(view.button).toBeUndefined();
+  expect(view.text).toContain(i18n.t('connections.fileStatsHelp', { date: new Date(123456789).toLocaleString('en') }));
   expect(view.text.slice(view.text.indexOf('8.0 KB'), view.text.indexOf('Storage by path'))).toEqual([
     '8.0 KB',
     'Originals',
@@ -169,6 +181,17 @@ it('shows gallery data during a cold Files measurement and handles zero storage'
   expect(view.text).not.toContain('Thumbnails');
   expect(view.text).not.toContain('APPDATA_PATH');
   expect(view.text).not.toContain('FILES_PATH');
+  expect(view.button).toBeUndefined();
+});
+
+it('offers a manual calculation instead of counting missing groups as zero', async () => {
+  await renderStorage([{ groupId: 'home', storageSize: 1024, totalFiles: 1, trash: empty }], []);
+  expect(view.text).toContain(en.connections.filesExcluded);
+  expect(view.text).not.toContain('FILES_PATH');
+  expect(view.button.children).toBe(en.connections.calculateFiles);
+  expect(view.calculate).not.toHaveBeenCalled();
+  await act(async () => view.button.onPress());
+  expect(view.calculate).toHaveBeenCalledTimes(1);
 });
 
 it('keeps file storage visible when gallery stats fail', async () => {
@@ -190,7 +213,10 @@ it('uses the combined file count across groups without a duplicate group view', 
     { groupId: 'a', groupName: 'A', storageSize: 1024, totalFiles: 1, totalImages: 1, indexedImages: 0, trash: empty },
     { groupId: 'b', groupName: 'B', storageSize: 9216, totalFiles: 3, totalImages: 2, indexedImages: 2, trash: empty },
   ];
-  await renderStorage(groups, []);
+  await renderStorage(
+    groups,
+    groups.map(({ groupId }) => ({ groupId, files: empty, trash: empty }))
+  );
   expect(view.text).toContain('Avg. 2.5 KB');
   expect(view.button).toBeUndefined();
   expect(view.text).not.toContain('Avg. 1.0 KB');

@@ -73,7 +73,6 @@ export default function SettingsPage() {
             onValueChange={(value) => setMode(value as ThemeMode)}
           />
           <Select
-            filled
             label={t('settings.appLanguage')}
             options={AVAILABLE_LANGUAGES.map((value) => ({ value, label: t(`settings.languages.${value}`) }))}
             value={resolveAppLanguage(i18n.language)}
@@ -85,7 +84,6 @@ export default function SettingsPage() {
         <Section>
           <SettingsHeading icon={Icon.Image} title={t('nav.viewer')} />
           <Select
-            filled
             label={t('settings.duration')}
             options={SLIDESHOW_DURATION_OPTIONS.map((seconds) => ({
               value: String(seconds),

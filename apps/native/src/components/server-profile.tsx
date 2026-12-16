@@ -123,9 +123,8 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
       ) : profile ? (
         <SettingsSections>
           <CompactStack>
-            <Input filled label={t('form.email')} value={profile.email} editable={false} />
+            <Input label={t('form.email')} value={profile.email} editable={false} />
             <Input
-              filled
               label={t('name')}
               placeholder={t('profile.name')}
               value={name}
@@ -147,7 +146,6 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
             <SettingsHeading icon={Icon.EyeOff} title={t('password.change')} />
             <Text.S color={theme.colors.text.secondary}>{t('password.help')}</Text.S>
             <PasswordInput
-              filled
               label={t('password.current')}
               ref={currentPassword.field.ref}
               value={currentPassword.field.value}
@@ -160,7 +158,6 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
               hidePasswordLabel={t('password.hide')}
             />
             <SetPasswordInput
-              filled
               label={t('password.new')}
               ref={newPassword.field.ref}
               value={newPassword.field.value}

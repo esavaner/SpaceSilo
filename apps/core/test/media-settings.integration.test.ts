@@ -28,6 +28,7 @@ const request = (path = '', method = 'GET', body?: object) =>
 const getSettings = async (): Promise<SettingsResponse> => (await expectStatus(200, request())).json();
 const state = async (): Promise<MediaJobResponse> => (await expectStatus(200, request('/media/jobs'))).json();
 const storage = async (): Promise<MediaStorageStats> => (await expectStatus(200, request('/media/storage'))).json();
+const hasPreviews = async () => (await expectStatus(200, request('/media/has-previews'))).json();
 const save = (settings: SettingsResponse) => expectStatus(200, request('', 'PATCH', settings));
 const start = (action: MediaJobAction) => request('/media/jobs', 'POST', { action });
 async function finish(action: MediaJobAction, total: number, failed = 0) {
@@ -150,6 +151,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   expect((await storage()).thumbnails).toEqual({ count: 1, bytes: next.length });
 
   await save({ ...updated, previewsEnabled: false });
+  expect(await hasPreviews()).toBe(true);
   await expectStatus(409, start('previews'));
   expect((await item()).previewPath).toMatch(/\/file$/);
   expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
@@ -158,6 +160,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   const preview = await prisma.mediaDerivative.findFirstOrThrow({ where: { path: { startsWith: 'previews/' } } });
   await expectStatus(201, start('clearPreviews'));
   await finish('clearPreviews', 1);
+  expect(await hasPreviews()).toBe(false);
   await expect(stat(join(tempDir, 'appdata', preview.path))).rejects.toMatchObject({ code: 'ENOENT' });
   expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
   expect((await storage()).previews).toEqual({ count: 0, bytes: 0 });
@@ -194,9 +197,18 @@ it('shares cached file totals and moves nested content between Files and Trash',
   const root = join(fixture.tempDir, 'files', groupId);
   await mkdir(join(root, 'nested'), { recursive: true });
   await writeFile(join(root, 'nested', 'a.txt'), 'abc');
-  const usage = async () => (await (await expectStatus(200, httpRequest(url + '/files/storage', { token }))).json())[0];
+  const usage = async (method = 'GET') => {
+    const response = await expectStatus(
+      method === 'POST' ? 201 : 200,
+      httpRequest(url + '/files/storage', { token, method })
+    );
+    return (await response.json()).groups?.[0];
+  };
   const empty = { count: 0, bytes: 0 };
-  expect(await usage()).toEqual({ groupId, files: { count: 1, bytes: 3 }, trash: empty });
+  expect(await usage()).toBeUndefined();
+  const first = await usage('POST');
+  expect(first).toEqual({ groupId, files: { count: 1, bytes: 3 }, trash: empty, measuredAt: expect.any(Number) });
+  expect(await usage()).toEqual(first);
   await writeFile(join(root, 'external.txt'), '1234');
   // A normal request reuses the first measurement even after an out-of-band write.
   expect((await usage()).files).toEqual({ count: 1, bytes: 3 });
@@ -219,9 +231,24 @@ it('shares cached file totals and moves nested content between Files and Trash',
   await action('restore');
   expect(await usage()).toMatchObject({ files: { count: 2, bytes: 10 }, trash: empty });
   await trash('nested');
-  expect(await usage()).toMatchObject({ files: { count: 1, bytes: 4 }, trash: { count: 2, bytes: 10 } });
+  expect(await usage()).toBeUndefined();
+  expect(await usage('POST')).toMatchObject({ files: { count: 1, bytes: 4 }, trash: { count: 2, bytes: 10 } });
   await action('purge');
-  expect(await usage()).toMatchObject({ files: { count: 1, bytes: 4 }, trash: empty });
+  expect(await usage()).toBeUndefined();
+  expect(await usage('POST')).toMatchObject({ files: { count: 1, bytes: 4 }, trash: empty });
+});
+
+it('drops cached totals when a group is removed and its ID is reused', async () => {
+  const group = { id: 'measured-group', name: 'Measured' };
+  const create = () => expectStatus(201, httpRequest(url + '/groups', { token, method: 'POST', body: group }));
+  const remove = () => expectStatus(200, httpRequest(url + '/groups/' + group.id, { token, method: 'DELETE' }));
+  await create();
+  await expectStatus(201, httpRequest(url + '/files/storage', { token, method: 'POST' }));
+  await remove();
+  await create();
+  const cached = await expectStatus(200, httpRequest(url + '/files/storage', { token }));
+  expect(await cached.json()).toEqual({ groups: null });
+  await remove();
 });
 
 it('shares in-flight measurements, discards them after writes and reconciles external edits on demand', async () => {
@@ -232,20 +259,23 @@ it('shares in-flight measurements, discards them after writes and reconciles ext
   const group = 'file-cache';
   const root = join(fixture.tempDir, 'files', group);
   await mkdir(root, { recursive: true });
-  const first = usage.read([group]);
+  const first = usage.refresh([group]);
   usage.change(group);
-  const second = usage.read([group]);
-  expect((await first)[0]).toBe((await second)[0]);
+  const second = usage.refresh([group]);
+  expect(await Promise.all([first, second])).toEqual([{ groups: null }, { groups: null }]);
   expect(usage.hasSnapshot(group)).toBe(false);
 
   const file = join(root, 'test.txt');
   await writeFile(file, 'a');
-  expect((await usage.read([group]))[0].files.bytes).toBe(1);
+  const [a, b] = await Promise.all([usage.refresh([group]), usage.refresh([group])]);
+  expect(a.groups![0]).toBe(b.groups![0]);
+  expect(a.groups![0].files.bytes).toBe(1);
+  expect(usage.cached([group, 'unmeasured'])).toEqual({ groups: null });
   await writeFile(file, 'abc');
-  expect((await usage.read([group]))[0].files.bytes).toBe(1);
   const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000);
   try {
-    expect((await usage.read([group]))[0].files.bytes).toBe(3);
+    expect(usage.cached([group])).toEqual(a);
+    expect((await usage.refresh([group])).groups![0].files.bytes).toBe(3);
   } finally {
     clock.mockRestore();
   }

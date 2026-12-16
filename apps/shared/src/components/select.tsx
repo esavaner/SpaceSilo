@@ -37,7 +37,6 @@ const SelectedValueChip = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[50]} ${theme.spacing[100]};
   border-radius: ${theme.radius[150]};
-  border: 1px solid ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.stronger};
 `;
 const ChipRemoveVisual = styled.Pressable<{ $active: boolean }>`

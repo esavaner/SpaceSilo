@@ -35,7 +35,7 @@ import type {
   DownloadFileRequest,
   FileActionResponse,
   FileInfoResponse,
-  FileStorageStats,
+  FileStorageResponse,
   FileUploadCheckResponse,
   FileUploadResponse,
   FileEntryResponse,
@@ -58,7 +58,6 @@ import type {
   MediaBulkScopeRequest,
   MediaInfoResponse,
   MediaJobResponse,
-  MediaStorageStats,
   StartMediaJobRequest,
   RefreshResponse,
   RemoveGroupMemberRequest,
@@ -326,7 +325,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     update: async (dto: UpdateSettingsRequest) =>
       this.applySettings(await this.patch<UpdateSettingsRequest, SettingsResponse>(endpoints.settings, dto)),
     mediaJob: () => this.get<MediaJobResponse>(`${endpoints.settings}/media/jobs`),
-    storage: () => this.get<MediaStorageStats>(`${endpoints.settings}/media/storage`),
+    hasPreviews: () => this.get<boolean>(`${endpoints.settings}/media/has-previews`),
     startMediaJob: (dto: StartMediaJobRequest) =>
       this.post<StartMediaJobRequest, MediaJobResponse>(`${endpoints.settings}/media/jobs`, dto),
   };
@@ -401,7 +400,8 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   }
 
   public readonly files = {
-    storage: (signal: AbortSignal) => this.get<FileStorageStats[]>(`${endpoints.files}/storage`, { signal }),
+    storage: () => this.get<FileStorageResponse>(`${endpoints.files}/storage`),
+    refreshStorage: () => this.post<void, FileStorageResponse>(`${endpoints.files}/storage`),
     find: (dto: FindFileRequest) => this.get<FileResponse>(buildQuery(endpoints.files, { ...dto })),
     info: (dto: FindFileRequest) => this.get<FileInfoResponse>(buildQuery(`${endpoints.files}/info`, { ...dto })),
     findAll: (dto: FindAllFilesRequest) =>

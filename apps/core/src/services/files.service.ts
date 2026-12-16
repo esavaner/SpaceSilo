@@ -86,7 +86,12 @@ export class FilesService {
   ) {}
 
   async storage(user: TokenPayload) {
-    return this.usage.read(await this.groupAccess.findAccessibleGroupIds(user));
+    if (!this.usage.hasSnapshot()) return { groups: null };
+    return this.usage.cached(await this.groupAccess.findAccessibleGroupIds(user));
+  }
+
+  async refreshStorage(user: TokenPayload) {
+    return this.usage.refresh(await this.groupAccess.findAccessibleGroupIds(user));
   }
 
   private async assertGroupAccess(

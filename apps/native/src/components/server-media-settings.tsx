@@ -30,7 +30,7 @@ export function useMediaJob(server: ServerConnectionWithClient, visible: boolean
     if (!watching.current || !data) return;
     const id = watching.current;
     watching.current = null;
-    void queryClient.invalidateQueries({ queryKey: ['server-media-storage', server.id] });
+    void queryClient.invalidateQueries({ queryKey: ['server-has-previews', server.id] });
     void queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', server.id] });
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
     void queryClient.invalidateQueries({ queryKey: ['viewer-media', server.id] });
@@ -69,9 +69,9 @@ export function MediaJobControls({ server, maintenance, disabled, previewsEnable
   const { t } = useTranslation();
   const { openModal } = useModal();
   const { job, start, busy, isError } = maintenance;
-  const storage = useQuery({
-    queryKey: ['server-media-storage', server.id],
-    queryFn: server.client.settings.storage,
+  const previews = useQuery({
+    queryKey: ['server-has-previews', server.id],
+    queryFn: server.client.settings.hasPreviews,
     enabled: !previewsEnabled,
   });
   const clear = () =>
@@ -103,7 +103,7 @@ export function MediaJobControls({ server, maintenance, disabled, previewsEnable
         {!previewsEnabled && (
           <Button
             variant="destructive"
-            disabled={busy || disabled || isError || storage.data?.previews.count === 0}
+            disabled={busy || disabled || isError || previews.data === false}
             onPress={clear}
           >
             {t('mediaSettings.action.clearPreviews')}

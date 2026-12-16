@@ -1759,8 +1759,9 @@ describe('backend permissions', () => {
     const statsResponse = await expectRequest(200, '/gallery/stats', reader);
     const stats = (await statsResponse.json()) as { groups: { groupId: string }[] };
     expect(stats).not.toHaveProperty('derivatives');
-    const storage = await (await expectRequest(200, '/files/storage', reader)).json();
-    expect(storage.map((group: { groupId: string }) => group.groupId).sort()).toEqual(
+    const storage = await (await expectRequest(201, '/files/storage', reader, 'POST')).json();
+    expect(await (await expectRequest(200, '/files/storage', reader)).json()).toEqual(storage);
+    expect(storage.groups.map((group: { groupId: string }) => group.groupId).sort()).toEqual(
       stats.groups.map((group) => group.groupId).sort()
     );
     expect(stats.groups.map((group) => group.groupId)).toEqual(
