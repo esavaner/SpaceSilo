@@ -1,15 +1,11 @@
 import { ItemDetails } from './layout';
-import { useEffect, useRef } from 'react';
 import { Button, ProgressBar, Text, theme, useModal } from '@repo/shared/native';
-import type { UploadConflict } from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { UploadCollisionModal } from '@/components/modals/UploadCollision.modal';
+import { useQueuedCollision } from '@/components/modals/UploadCollision.modal';
 import { useFileUpload } from '@/providers/FileUploadProvider';
-import type { FileUploadCollision } from '@/providers/FileUploadProvider';
 import { UploadDetailsModal } from '@/components/modals/UploadDetails.modal';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
-import type { DeviceMediaUploadCollision } from '@/providers/DeviceMediaUploadProvider';
 import { getUploadResult, getUploadSummary } from '@/utils/upload-summary';
 
 const Banner = styled.View`
@@ -58,40 +54,8 @@ export const UploadStatusBanner = () => {
   );
 };
 
-type UploadCollision = FileUploadCollision | DeviceMediaUploadCollision;
-
-const useUploadCollisionHost = (
-  collision: UploadCollision | null,
-  resolveCollision: (id: string, action: UploadConflict | 'cancel') => void
-) => {
-  const { openModal, closeModal } = useModal();
-  const openedCollision = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (!collision) {
-      openedCollision.current = null;
-      return;
-    }
-    if (openedCollision.current === collision.id) return;
-    openedCollision.current = collision.id;
-    openModal(
-      <UploadCollisionModal
-        collision={collision}
-        onResolve={(action) => {
-          resolveCollision(collision.id, action);
-          closeModal();
-        }}
-      />
-    );
-  }, [closeModal, collision, openModal, resolveCollision]);
-
-  return null;
-};
-
 export const UploadCollisionHost = () => {
-  const files = useFileUpload();
-  const device = useDeviceMediaUpload();
-  useUploadCollisionHost(files.collision, files.resolveCollision);
-  useUploadCollisionHost(device.collision, device.resolveCollision);
-  return null;
+  const { currentModal } = useModal();
+  const prompt = useQueuedCollision();
+  return currentModal ? null : prompt;
 };

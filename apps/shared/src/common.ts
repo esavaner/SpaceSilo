@@ -14,6 +14,7 @@ export type * from './dto/album.dto';
 export type * from './dto/gallery.dto';
 export type * from './dto/media.dto';
 export type * from './dto/files.dto';
+export type * from './dto/transfer.dto';
 export type * from './dto/auth.dto';
 export type * from './dto/notes.dto';
 export type * from './dto/trash.dto';

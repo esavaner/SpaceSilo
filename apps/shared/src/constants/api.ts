@@ -67,6 +67,8 @@ export const apiMessageKeys = {
   'api.filesMoveSuccess': 'api.file.moved',
   'api.filesRangeUnsatisfiable': 'api.file.range',
   'api.filesRemoveSuccess': 'api.file.removed',
+  'api.file.sourceChanged': 'api.file.sourceChanged',
+  'api.file.verificationFailed': 'api.file.verificationFailed',
   'api.filesUploadCannotReplaceFolder': 'api.file.isFolder',
   'api.filesUploadCollision': 'api.file.exists',
   'api.filesUploadSkipped': 'api.file.skipped',

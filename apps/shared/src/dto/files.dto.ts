@@ -176,6 +176,8 @@ export interface FileSearchResponse {
 export interface FileEntryResponse extends FileSearchResponse {
   size?: number;
   modificationTime: Date;
+  // An opaque identity for a listed entry that may wait in a transfer queue.
+  version?: string;
   mimeType?: string;
 }
 

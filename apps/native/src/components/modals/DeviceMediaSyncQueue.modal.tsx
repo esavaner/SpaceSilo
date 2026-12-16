@@ -4,8 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
-import { prioritizeDeviceMediaUploadQueue } from '@/utils/device-media-upload-state';
-import { isUploadFinished } from '@/utils/upload-summary';
+import { isUploadFinished, prioritizeUploadQueue } from '@/utils/upload-summary';
 import { formatSyncProgress } from '@/utils/device-media-sync-text';
 import { useServerContext } from '@/providers/ServerProvider';
 
@@ -19,7 +18,7 @@ export const DeviceMediaSyncQueueModal = () => {
   const bound = servers.some(
     (server) => server.id === profile.serverId && server.client.account?.id === profile.accountId
   );
-  const items = prioritizeDeviceMediaUploadQueue(
+  const items = prioritizeUploadQueue(
     uploads.items.filter(
       (item) =>
         bound &&

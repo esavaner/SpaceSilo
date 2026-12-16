@@ -7,7 +7,20 @@ type UploadSummaryItem = {
   placement?: string;
 };
 
-export const isUploadFinished = (status: string) => ['uploaded', 'skipped', 'failed', 'canceled'].includes(status);
+export const isUploadFinished = (status: string) =>
+  ['uploaded', 'copied', 'moved', 'skipped', 'failed', 'canceled'].includes(status);
+
+export const prioritizeUploadQueue = <T extends { status: string }>(items: T[]) => {
+  const priority = (status: string) => {
+    if (status === 'failed') return 1;
+    if (status === 'suspended') return 2;
+    if (status === 'queued') return 3;
+    return isUploadFinished(status) ? 4 : 0;
+  };
+  const buckets: T[][] = [[], [], [], [], []];
+  for (const item of items) buckets[priority(item.status)].push(item);
+  return buckets.flat();
+};
 
 export const getUploadSummary = (items: UploadSummaryItem[]) => {
   const total = items.length;

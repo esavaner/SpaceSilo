@@ -28,8 +28,23 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { randomUUID } from 'node:crypto';
 import * as fs from 'fs';
-import { assertSameEntry, childPath, FileScope, moveExclusive, type FileEntry } from '@/common/file-scope';
-import { inspect, listEntries, prepareTransfer, publish, purge } from '@/common/file-operations';
+import {
+  assertSameEntry,
+  childPath,
+  FileScope,
+  moveExclusive,
+  reserveDirectoryForMove,
+  type FileEntry,
+} from '@/common/file-scope';
+import { fileManifest, fileVersion, listingVersion } from '@/common/file-manifest';
+import {
+  inspect,
+  listEntries,
+  prepareTransfer,
+  publish,
+  purge,
+  type RecordPublication,
+} from '@/common/file-operations';
 import * as path from 'path';
 import { createArchive } from '@/common/archive';
 import { hashFile } from '@/common/media-assets';
@@ -235,6 +250,7 @@ export class FilesService {
           type: extensionOf(name),
           size: stats.size,
           modificationTime: stats.mtime,
+          version: listingVersion(stats),
           mimeType: getFileMimeType(name),
         });
       }
@@ -344,13 +360,21 @@ export class FilesService {
     return this.transfer(dto, user, true);
   }
 
-  private async transfer(dto: MoveFileRequest, user: TokenPayload, copy: boolean): Promise<FileTransferResponse> {
+  async transfer(
+    dto: MoveFileRequest,
+    user: TokenPayload,
+    copy: boolean,
+    record?: RecordPublication,
+    version?: string
+  ): Promise<FileTransferResponse> {
     const { groupId, destinationGroupId = groupId, name } = dto;
     assertValidGroupId(groupId);
     assertValidGroupId(destinationGroupId);
     await this.groupAccess.assertTransfer(user, groupId, destinationGroupId);
     const acrossGroups = groupId !== destinationGroupId;
-    const conflict = acrossGroups ? 'rename' : dto.conflict;
+    // Standalone group transfers confirm Keep both up front. Mixed server
+    // batches collect a choice for each collision, including local entries.
+    const conflict = acrossGroups && !record ? 'rename' : dto.conflict;
     this.assertValidName(name);
     const uri = fileUri(groupId, dto.fileUri);
     const destination = fileUri(destinationGroupId, dto.newPath);
@@ -365,6 +389,7 @@ export class FilesService {
     const parent = scope.directory(groupId, dir);
     const source = childPath(parent.path, base);
     const stats = inspect(parent, base);
+    if (version && listingVersion(stats) !== version) throw Err.Conflict('api.file.sourceChanged');
     const target = scope.directory(destinationGroupId, destination, true);
     const targetPath = childPath(target.path, name);
     const existing = fs.lstatSync(targetPath, { throwIfNoEntry: false });
@@ -410,7 +435,7 @@ export class FilesService {
       delta.count--;
       delta.bytes -= replaced.size;
     } else {
-      savedName = publish(copyTo ?? source, target, name, stats.isDirectory(), conflict === 'rename');
+      savedName = publish(copyTo ?? source, target, name, stats.isDirectory(), conflict === 'rename', record);
     }
     if (copy || replaced || acrossGroups) this.usage.change(destinationGroupId, delta);
     if (acrossGroups && !copy) this.usage.change(groupId, { count: -delta.count, bytes: -delta.bytes });
@@ -423,30 +448,70 @@ export class FilesService {
     };
   }
 
-  async remove(dto: RemoveFileRequest, user: TokenPayload): Promise<FileActionResponse> {
+  async remove(
+    dto: RemoveFileRequest,
+    user: TokenPayload,
+    verifiedMove?: { trashId: string; revision: string; digest: string; signal: AbortSignal }
+  ): Promise<FileActionResponse> {
     await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     const originalPath = fileUri(dto.groupId, dto.fileUri);
     if (!originalPath) throw Err.BadRequest('api.filesInvalidPath');
-    using scope = new FileScope();
-    const { dir, base } = path.posix.parse(originalPath);
-    const parent = scope.directory(dto.groupId, dir);
-    const stat = inspect(parent, base);
-    const trash = scope.directory(dto.groupId, '', true, true);
-    const id = randomUUID();
+    const id = verifiedMove?.trashId ?? randomUUID();
+    if (this.changingTrash.has(id)) throw Err.Conflict('api.commonConflict');
     this.changingTrash.add(id);
     try {
-      await this.prisma.trashedFile.create({
-        data: {
-          id,
-          groupId: dto.groupId,
-          originalPath,
-          isDirectory: stat.isDirectory(),
-          deletedBy: user.sub,
-        },
-      });
+      using scope = new FileScope();
+      const trash = scope.directory(dto.groupId, '', true, true);
+      if (verifiedMove) {
+        const previous = await this.prisma.trashedFile.findUnique({ where: { id } });
+        if (previous) {
+          if (
+            previous.groupId !== dto.groupId ||
+            previous.originalPath !== originalPath ||
+            previous.deletedBy !== user.sub
+          )
+            throw Err.Conflict('api.file.verificationFailed');
+          // A lost reply must not send a replacement to Trash. A crash between
+          // the database insert and rename leaves only a reservation to retry.
+          if (fs.lstatSync(childPath(trash.path, id), { throwIfNoEntry: false }))
+            return { message: 'api.filesRemoveSuccess' };
+          await this.prisma.trashedFile.delete({ where: { id } });
+        }
+      }
+      const { dir, base } = path.posix.parse(originalPath);
+      const parent = scope.directory(dto.groupId, dir);
+      const stat = inspect(parent, base);
+      {
+        using check = new FileScope();
+        if (verifiedMove) {
+          // Keep the entire tree reserved through the final asynchronous work.
+          // Close the Windows handle immediately before the exclusive rename.
+          const entry = check.child(parent, base);
+          if (stat.isDirectory()) reserveDirectoryForMove(entry);
+          const current = await fileManifest(entry, verifiedMove.signal);
+          if (current.revision !== verifiedMove.revision || current.digest !== verifiedMove.digest)
+            throw Err.Conflict('api.file.sourceChanged');
+          await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
+          verifiedMove.signal.throwIfAborted();
+        }
+        await this.prisma.trashedFile.create({
+          data: {
+            id,
+            groupId: dto.groupId,
+            originalPath,
+            isDirectory: stat.isDirectory(),
+            deletedBy: user.sub,
+          },
+        });
+      }
       try {
         const current = inspect(parent, base);
         assertSameEntry(stat, current);
+        if (verifiedMove) {
+          verifiedMove.signal.throwIfAborted();
+          assertSameEntry(parent.stats, scope.directory(dto.groupId, dir).stats);
+          if (fileVersion(current) !== fileVersion(stat)) throw Err.Conflict('api.file.sourceChanged');
+        }
         if (!moveExclusive(childPath(parent.path, base), childPath(trash.path, id))) {
           throw Err.Conflict('api.commonConflict');
         }

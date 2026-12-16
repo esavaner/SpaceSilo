@@ -19,6 +19,8 @@ import { AuthController } from './controllers/auth.controller';
 import { SetupController } from './controllers/setup.controller';
 import { BackupsController } from './controllers/backups.controller';
 import { FilesController } from './controllers/files.controller';
+import { FileTransferController } from './controllers/file-transfer.controller';
+import { FileTransferService } from './services/file-transfer.service';
 import { UsersController } from './controllers/users.controller';
 import { SettingsController } from './controllers/settings.controller';
 import { ServerController } from './controllers/server.controller';
@@ -81,6 +83,7 @@ validateEnvironment(process.env);
     AuthService,
     BackupsService,
     FilesService,
+    FileTransferService,
     FileStorageService,
     FilesUploadInterceptor,
     GalleryService,
@@ -100,6 +103,7 @@ validateEnvironment(process.env);
     AuthController,
     BackupsController,
     FilesController,
+    FileTransferController,
     GalleryController,
     DeviceMediaController,
     GroupsController,

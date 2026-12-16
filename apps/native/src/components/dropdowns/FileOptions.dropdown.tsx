@@ -62,11 +62,19 @@ export const FileOptionsDropdown = ({ file, path, canEdit, onOpenChange }: FileO
             icon: <Icon.PencilLine size={18} />,
             onPress: () => openModal(<FileRenameModal file={file} />),
           },
+        ]
+      : []),
+    ...(canEdit || servers.some((candidate) => !candidate.hidden && candidate.id !== file.serverId)
+      ? [
           {
-            label: `${t('move')} / ${t('copy')}`,
+            label: canEdit ? `${t('move')} / ${t('copy')}` : t('copy'),
             icon: <Icon.Copy size={18} />,
             onPress: () => openModal(<FileMoveCopyModal path={path} selectedItems={[file]} />),
           },
+        ]
+      : []),
+    ...(canEdit
+      ? [
           {
             label: t('trashActions.move'),
             icon: <Icon.Trash size={18} />,

@@ -9,6 +9,14 @@ export function crossesGroups(items: GroupLocation[], destination: GroupLocation
   return items.some((item) => !sameGroup(item, destination));
 }
 
+export function crossesServers(items: GroupLocation[], destination: GroupLocation) {
+  return items.some((item) => item.serverId !== destination.serverId);
+}
+
+export function needsSourceEdit(item: GroupLocation, destination: GroupLocation, action: TransferAction) {
+  return action === 'move' || item.serverId === destination.serverId;
+}
+
 type NamedGroup = { serverId: string; id: string; name: string };
 
 export function groupLabel(group: NamedGroup, groups: NamedGroup[]) {

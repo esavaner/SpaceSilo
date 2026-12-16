@@ -9,7 +9,9 @@ import type { FileUploadCollision } from '@/providers/FileUploadProvider';
 import { tApiErr } from '@/i18n/translate';
 import { fileParentPath } from '@/utils/file-pages';
 import { alreadyHere, moveProblem, transferItems, type MoveTarget } from '@/utils/file-transfers';
-import { crossesGroups, type TransferAction } from '@/utils/group-transfers';
+import { crossesGroups, crossesServers, type TransferAction } from '@/utils/group-transfers';
+import { useTransfers } from '@/providers/TransferProvider';
+import { getGroupKey } from './useGroupList';
 import type { FileListItem } from './useFileList';
 import { useServerClient } from './useServerQueries';
 import { useUploadCollision } from './useUploadCollision';
@@ -30,7 +32,7 @@ function summary(
   const moveKey = items.some((item) => item.isDirectory) ? 'files.moveSummary' : 'files.moveFilesSummary';
   const completed = t(action === 'move' ? moveKey : 'files.copySummary', {
     count: result.succeeded,
-    path: [labels?.get(target.groupId), '/' + target.path].filter(Boolean).join(' '),
+    path: [labels?.get(getGroupKey(target)), '/' + target.path].filter(Boolean).join(' '),
   });
   return [
     completed,
@@ -49,10 +51,41 @@ export function useFileTransfer() {
     const { items, target, action } = request;
     const problem = moveProblem(items, target);
     if (problem && !(action === 'copy' && problem === 'files.sameDirectory')) return toast.error(t(problem));
-    if (crossesGroups(items, target)) openModal(<CrossGroupFileTransfer {...request} />);
+    if (crossesServers(items, target)) openModal(<ServerTransfer {...request} />);
+    else if (crossesGroups(items, target)) openModal(<CrossGroupFileTransfer {...request} />);
     else transfer.mutate(request, { onSettled });
   };
   return { transfer, start, prompt };
+}
+
+function ServerTransfer({ items, action, target, onSuccess }: Transfer) {
+  const { t } = useTranslation();
+  const { closeModal } = useModal();
+  const { enqueue } = useTransfers();
+  const move = action === 'move';
+  return (
+    <GroupTransferConfirmation
+      action={action}
+      items={items}
+      target={target}
+      sourcePath={fileParentPath(items[0].uri)}
+      destinationPath={target.path ? '/' + target.path : t('home')}
+      help={[
+        t('transfers.session'),
+        move && t('transfers.trash'),
+        t('transfers.conflicts'),
+        move && items.some((item) => alreadyHere(item, target)) && t('files.skipExisting'),
+      ]
+        .filter(Boolean)
+        .join(' ')}
+      loading={false}
+      onConfirm={(labels) => {
+        enqueue({ items, action, target, labels });
+        closeModal();
+        onSuccess?.();
+      }}
+    />
+  );
 }
 
 function useTransferMutation() {

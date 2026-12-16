@@ -82,6 +82,17 @@ import type {
   DeviceMediaUploadStartResponse,
   UpdateUserRequest,
   TransferGroupOwnershipRequest,
+  CommitTransferRequest,
+  CompleteTransferRequest,
+  LocalTransferRequest,
+  PrepareTransferEntryRequest,
+  ReadTransferChunkRequest,
+  StartFileTransferRequest,
+  TransferManifestRequest,
+  TransferReceipt,
+  TransferSession,
+  TransferSnapshot,
+  WriteTransferChunkRequest,
   UserResponse,
   UserSearchResponse,
   UpdateSettingsRequest,
@@ -414,6 +425,45 @@ export class CoreApiClient extends ApiClient {
       return response;
     });
   }
+
+  public readonly fileTransfer = {
+    start: (dto: StartFileTransferRequest, signal: AbortSignal) =>
+      this.send<TransferSession>('POST', '/files/transfer/start', dto, signal),
+    local: (dto: LocalTransferRequest, signal: AbortSignal) =>
+      this.send<{ filePath: string }>('POST', '/files/transfer/local', dto, signal),
+    snapshot: (dto: TransferManifestRequest, signal: AbortSignal) =>
+      this.send<TransferSnapshot>('POST', '/files/transfer/snapshot', dto, signal),
+    prepare: (dto: PrepareTransferEntryRequest, signal: AbortSignal) =>
+      this.send<{ offset: number }>('POST', '/files/transfer/prepare', dto, signal),
+    read: (dto: ReadTransferChunkRequest, signal: AbortSignal) =>
+      this.authenticatedRequest(async () => {
+        const response = await this.rawRequest<Response>(
+          '/files/transfer/read',
+          {
+            method: 'POST',
+            body: JSON.stringify(dto),
+            signal,
+          },
+          'raw'
+        );
+        return response.blob();
+      }),
+    write: (dto: WriteTransferChunkRequest, body: Blob, signal: AbortSignal) =>
+      this.authenticatedRequest(async () => {
+        const response = await fetch(this.buildApiUrl(buildQuery('/files/transfer/write', { ...dto })), {
+          method: 'POST',
+          body,
+          signal,
+          headers: { ...this.getAuthHeaders(), 'Content-Type': 'application/octet-stream' },
+        });
+        if (!response.ok) throw await createApiError(response);
+        return (await response.json()) as { offset: number };
+      }),
+    commit: (dto: CommitTransferRequest, signal: AbortSignal) =>
+      this.send<TransferReceipt>('POST', '/files/transfer/commit', dto, signal),
+    complete: (dto: CompleteTransferRequest, signal: AbortSignal) =>
+      this.send<{ moved: boolean }>('POST', '/files/transfer/complete', dto, signal),
+  };
 
   public readonly files = {
     storage: () => this.get<FileStorageResponse>(`${endpoints.files}/storage`),

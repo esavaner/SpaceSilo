@@ -1,11 +1,13 @@
 import { createInstance } from 'i18next';
 import en from '../src/i18n/locales/en.json';
 import { describe, expect, it } from 'vitest';
+import { restoreDeviceMediaUploadQueue } from '../src/utils/device-media-upload-state';
 import {
-  prioritizeDeviceMediaUploadQueue,
-  restoreDeviceMediaUploadQueue,
-} from '../src/utils/device-media-upload-state';
-import { getUploadResult, getUploadSummary, groupUploadBatches } from '../src/utils/upload-summary';
+  getUploadResult,
+  getUploadSummary,
+  groupUploadBatches,
+  prioritizeUploadQueue,
+} from '../src/utils/upload-summary';
 
 describe('device media upload queue state', () => {
   it('restores interrupted work to queued without retargeting its account or destination', () => {
@@ -71,11 +73,6 @@ describe('device media upload queue state', () => {
       { id: 'failed', status: 'failed' as const },
       { id: 'current', status: 'uploading' as const },
     ];
-    expect(prioritizeDeviceMediaUploadQueue(items).map((item) => item.id)).toEqual([
-      'current',
-      'failed',
-      'next',
-      'done',
-    ]);
+    expect(prioritizeUploadQueue(items).map((item) => item.id)).toEqual(['current', 'failed', 'next', 'done']);
   });
 });

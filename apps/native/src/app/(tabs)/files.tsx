@@ -15,10 +15,12 @@ import styled from 'styled-components/native';
 import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
 import { FileMoveCopyModal } from '@/components/modals/FileMoveCopy.modal';
 import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
+import { UploadDetailsModal } from '@/components/modals/UploadDetails.modal';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
 import {
   Button,
   Checkbox,
+  DropdownOption,
   EmptyState,
   Icon,
   Input,
@@ -185,6 +187,16 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
       const group = findGroup(item);
       return Boolean(group && canEditGroup(group));
     });
+  const canTransferSelection =
+    canEditSelection ||
+    servers.some(
+      (server) =>
+        !server.hidden &&
+        selectedItems.every((item) => {
+          const group = findGroup(item);
+          return group && (item.serverId !== server.id || canEditGroup(group));
+        })
+    );
 
   const navigate = (path: string) => {
     search.clearSearch();
@@ -299,13 +311,13 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
                 }
                 isIcon={split}
                 variant="tertiary"
-                disabled={!canEditSelection}
+                disabled={!canTransferSelection}
                 accessibilityLabel={t('files.moveCopy')}
               >
                 <Icon.Copy size={18} />
                 {!split && t('files.moveCopy')}
               </Button>
-              {!canEditSelection && <Text.S>{t('files.editRequired')}</Text.S>}
+              {!canTransferSelection && <Text.S>{t('files.editRequired')}</Text.S>}
               <Button
                 onPress={() => openModal(<FileRemoveModal files={selectedItems} onSuccess={handleClearSelection} />)}
                 isIcon={split}
@@ -340,15 +352,20 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
               <PageOptionsDropdown
                 groupFilter={folder ? undefined : { groups, servers, isGroupIncluded, handleToggleIncludedGroup }}
               >
-                {({ close }) => (
-                  <OptionSection
-                    label={t('files.sort')}
-                    options={fileSortFields.map((value) => ({ value, label: t(value) }))}
-                    value={comparator.sort}
-                    onChange={handleSort}
-                    close={close}
-                    selectedIcon={<Direction size={18} aria-hidden />}
-                  />
+                {({ close, closeAndRun }) => (
+                  <>
+                    <DropdownOption onPress={() => closeAndRun(() => openModal(<UploadDetailsModal />))}>
+                      <Text.S>{t('uploads.queue')}</Text.S>
+                    </DropdownOption>
+                    <OptionSection
+                      label={t('files.sort')}
+                      options={fileSortFields.map((value) => ({ value, label: t(value) }))}
+                      value={comparator.sort}
+                      onChange={handleSort}
+                      close={close}
+                      selectedIcon={<Direction size={18} aria-hidden />}
+                    />
+                  </>
                 )}
               </PageOptionsDropdown>
               <BaseLayoutHeaderActions>

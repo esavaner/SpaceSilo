@@ -19,10 +19,27 @@ export function inspect(parent: FileEntry, name: string) {
   return scope.child(parent, name).stats;
 }
 
-export function publish(source: string, parent: FileEntry, name: string, directory: boolean, rename = true) {
+export type RecordPublication = (candidate: string, source: string) => () => void;
+
+export function publish(
+  source: string,
+  parent: FileEntry,
+  name: string,
+  directory: boolean,
+  rename = true,
+  record?: RecordPublication
+) {
   for (let index = 0; ; index++) {
     const candidate = numberedFilename(name, index, directory);
-    if (moveExclusive(source, childPath(parent.path, candidate))) return candidate;
+    const target = childPath(parent.path, candidate);
+    if (record && fs.lstatSync(target, { throwIfNoEntry: false })) {
+      if (rename) continue;
+      throw Err.Conflict('api.filesUploadCollision');
+    }
+    const discardIntent = record?.(candidate, source);
+    if (moveExclusive(source, target)) return candidate;
+    // Another writer won the exclusive rename. Its entry is not ours to replay.
+    discardIntent?.();
     if (!rename) throw Err.Conflict('api.filesUploadCollision');
   }
 }

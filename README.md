@@ -167,6 +167,18 @@ Keep `FILES_PATH` and its ancestors under administrator control. Give only core 
 
 Files holds each directory during traversal. Linux uses no-follow descriptors and rejects changes of mount ID, including bind mounts. Windows denies delete sharing and rejects reparse points, including junctions. Files skips symbolic links, multiply linked files and special entries in listings, search and same-group folder copies. Direct access and ZIP selections containing those entries fail. Purging a folder can unlink a link without visiting its target. Concurrent edits can cause a request to fail or a listing to change. A download reads the opened file and does not snapshot its contents.
 
+#### Transfers between servers
+
+Keep the signed-in client open. It relays one 2 MiB chunk at a time between the two connections. Each server must be reachable from the client. No backup pair or network route between the servers is needed. A browser must be allowed to contact both APIs. Use HTTPS on untrusted networks.
+
+The client keeps the queue, file manifests and retry information in memory for this session. Open **Files → Options → Upload queue** to check progress, cancel work or retry after reconnecting. Closing the app, reloading the page or clearing results loses that retry information. Check both locations and the source Trash before starting a new transfer.
+
+If a name is taken, choose **Keep both** to number the incoming item, **Skip** to leave that item in place, or **Cancel remaining** to stop the rest of the batch. These choices also apply to local items in a mixed selection. The destination checks the name again when publishing. Existing files and folders are never replaced.
+
+Core stages each incoming item under `FILES_PATH/_uploads/transfer-<id>`. It checks the destination's per-file limit and verifies the entire staged tree against a SHA-256 manifest before publishing it with an exclusive rename. A move requires a receipt signed by the destination key the client provided at the start. The source checks the original content and file identities again before moving it to Trash. A cleanup retry verifies the published copy again. A failed cleanup can leave both copies in place.
+
+Core removes private transfer data after 24 hours of inactivity, checking at startup and hourly. The move authorization lasts 24 hours from the source snapshot. Expiration leaves published files and originals in place.
+
 ### 3. Build and start the production stack
 
 ```powershell

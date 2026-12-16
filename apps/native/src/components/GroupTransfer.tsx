@@ -3,9 +3,15 @@ import { useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { Icon, Select, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { canEditGroup, compareGroups, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
-import { useServerContext } from '@/providers/ServerProvider';
-import { groupLabel, type GroupLocation, type TransferAction } from '@/utils/group-transfers';
+import { canEditGroup, compareGroups, getGroupKey, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
+import { useServerContext, type ServerConnection } from '@/providers/ServerProvider';
+import {
+  crossesServers,
+  groupLabel,
+  needsSourceEdit,
+  type GroupLocation,
+  type TransferAction,
+} from '@/utils/group-transfers';
 import { groupOption } from './GroupBadge';
 import { ConfirmModal } from './modals/Confirm.modal';
 import { ServerErrors } from './ServerErrors';
@@ -84,6 +90,14 @@ function TransferCards({ source, children }: { source: ReactNode; children: Reac
 
 type TransferItem = GroupLocation & { name?: string };
 
+function locationLabel(group: GroupListItem, groups: GroupListItem[], servers: ServerConnection[]) {
+  const label = groupLabel(group, groups);
+  const server = servers.find(({ id }) => id === group.serverId);
+  if (!server || servers.length === 1) return label;
+  const duplicate = servers.some(({ id, label }) => id !== server.id && label === server.label);
+  return [server.label, duplicate && server.baseUrl, label].filter(Boolean).join(' · ');
+}
+
 type RouteProps = {
   items: TransferItem[];
   groups: GroupListItem[];
@@ -93,45 +107,35 @@ type RouteProps = {
 
 export function GroupTransferRoute({ items, groups, sourcePath, children }: RouteProps) {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const { servers } = useServerContext();
-  const server = servers.length > 1 && servers.find(({ id }) => id === items[0]?.serverId);
   const sources = new Map<string, { count: number; name?: string }>();
-  for (const { groupId, name } of items) {
-    const source = sources.get(groupId);
+  for (const item of items) {
+    const key = getGroupKey(item);
+    const source = sources.get(key);
     if (source) source.count++;
-    else sources.set(groupId, { count: 1, name });
+    else sources.set(key, { count: 1, name: item.name });
   }
   const locations = [...sources].map(([id, { count, name }]) => {
-    const group = groups.find((candidate) => candidate.id === id);
+    const group = groups.find((candidate) => getGroupKey(candidate) === id);
     const detail =
       count === 1 && name
         ? [sourcePath, name].filter(Boolean).join('/')
         : [`${count} ${t('count.items', { count })}`, sourcePath && '/' + sourcePath].filter(Boolean).join(' · ');
-    return <TransferLocation key={id} label={group ? groupLabel(group, groups) : id} detail={detail} />;
+    return <TransferLocation key={id} label={group ? locationLabel(group, groups, servers) : id} detail={detail} />;
   });
-  return (
-    <>
-      {server && (
-        <Heading>
-          <Icon.Cloud size={16} color={colors.text.secondary} aria-hidden />
-          <Text.S color={theme.colors.text.secondary}>{server.label}</Text.S>
-        </Heading>
-      )}
-      <TransferCards source={locations}>{children}</TransferCards>
-    </>
-  );
+  return <TransferCards source={locations}>{children}</TransferCards>;
 }
 
 type DestinationProps = {
   groups: GroupListItem[];
-  groupId?: string;
+  target?: GroupLocation;
   disabled?: boolean;
-  onSelect: (groupId: string) => void;
+  onSelect: (group: GroupListItem) => void;
 };
 
-export function GroupTransferDestination({ groups, groupId, disabled, onSelect }: DestinationProps) {
+export function GroupTransferDestination({ groups, target, disabled, onSelect }: DestinationProps) {
   const { t } = useTranslation();
+  const { servers } = useServerContext();
   return (
     <Select
       hideLabel
@@ -139,12 +143,15 @@ export function GroupTransferDestination({ groups, groupId, disabled, onSelect }
       label={t('transfers.destination')}
       placeholder={t('groups.select')}
       closeLabel={t('close')}
-      value={groupId ?? ''}
+      value={target ? getGroupKey(target) : ''}
       options={groups
         .filter(canEditGroup)
         .sort(compareGroups)
-        .map((group) => groupOption(group, group.id, groupLabel(group, groups)))}
-      onValueChange={onSelect}
+        .map((group) => groupOption(group, getGroupKey(group), locationLabel(group, groups, servers)))}
+      onValueChange={(key) => {
+        const group = groups.find((candidate) => getGroupKey(candidate) === key);
+        if (group && canEditGroup(group)) onSelect(group);
+      }}
     />
   );
 }
@@ -171,20 +178,30 @@ export function GroupTransferConfirmation({
   onConfirm,
 }: ConfirmationProps) {
   const { t } = useTranslation();
-  const { filteredServers } = useServerContext();
-  const server = filteredServers.find(({ id }) => id === target.serverId);
-  const { groups, isGroupsLoading, isGroupsFetching, groupErrors } = useGroupList({ serverId: target.serverId });
-  const involved = new Set([...items.map((item) => item.groupId), target.groupId]);
-  const labels = new Map(
-    groups
-      .filter((group) => involved.has(group.id) && canEditGroup(group))
-      .map((group) => [group.id, groupLabel(group, groups)])
-  );
-  const available = server && labels.size === involved.size && items.every((item) => item.serverId === server.id);
+  const { servers, filteredServers } = useServerContext();
+  const involved = new Set([...items.map((item) => item.serverId), target.serverId]);
+  const { groups, isGroupsLoading, isGroupsFetching, groupErrors } = useGroupList({
+    serverScope: filteredServers.filter(({ id }) => involved.has(id)),
+  });
+  const labels = new Map(groups.map((group) => [getGroupKey(group), locationLabel(group, groups, servers)]));
+  const available = [...items, target].every((location) => {
+    const group = groups.find((candidate) => getGroupKey(candidate) === getGroupKey(location));
+    return group && (canEditGroup(group) || !needsSourceEdit(location, target, action));
+  });
+  const remote = crossesServers(items, target);
   const disabled = !available || isGroupsFetching || groupErrors.length > 0;
   return (
     <ConfirmModal
-      title={t(action === 'move' ? 'transfers.move' : 'transfers.copy', { count: items.length })}
+      title={t(
+        remote
+          ? action === 'move'
+            ? 'transfers.moveServers'
+            : 'transfers.copyServers'
+          : action === 'move'
+            ? 'transfers.move'
+            : 'transfers.copy',
+        { count: items.length }
+      )}
       confirmLabel={t(action)}
       loading={loading}
       confirmDisabled={disabled}
@@ -197,7 +214,7 @@ export function GroupTransferConfirmation({
       {available ? (
         <>
           <GroupTransferRoute items={items} groups={groups} sourcePath={sourcePath}>
-            <TransferLocation label={labels.get(target.groupId) ?? target.groupId} detail={destinationPath} />
+            <TransferLocation label={labels.get(getGroupKey(target)) ?? target.groupId} detail={destinationPath} />
           </GroupTransferRoute>
           <Details>
             <Text.S>{t('transfers.access')}</Text.S>

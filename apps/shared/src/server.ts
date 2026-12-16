@@ -5,6 +5,7 @@ export * from './dto/album.dto';
 export * from './dto/gallery.dto';
 export * from './dto/media.dto';
 export * from './dto/files.dto';
+export * from './dto/transfer.dto';
 export * from './dto/auth.dto';
 export * from './dto/notes.dto';
 export * from './dto/trash.dto';

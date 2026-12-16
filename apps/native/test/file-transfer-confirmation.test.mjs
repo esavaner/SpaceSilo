@@ -66,6 +66,8 @@ it('confirms picker and drag actions, rechecks access and closes with one destin
     },
   }));
   const toast = { success: vi.fn(), error: vi.fn() };
+  const enqueue = vi.fn();
+  vi.doMock('@/providers/TransferProvider', () => ({ useTransfers: () => ({ enqueue }) }));
   vi.doMock('@repo/shared/native/toast', () => ({ toast }));
   vi.doMock('../src/components/layout', () => ({ Row: container, SecondaryText: empty }));
   vi.doMock('../src/components/breadcrumb', () => ({ Breadcrumb: empty }));
@@ -108,7 +110,7 @@ it('confirms picker and drag actions, rechecks access and closes with one destin
   expect(picker.value).toBe('');
   expect(buttons.get(en.files.copyHere).disabled).toBe(true);
   expect(findAll).not.toHaveBeenCalled();
-  await change(() => picker.onValueChange('dest'));
+  await change(() => picker.onValueChange('s:dest'));
   expect(text).toContain('DEST');
   expect(findAll).toHaveBeenCalledWith(expect.objectContaining({ items: [{ groupId: 'dest', path: '' }] }));
   expect(buttons.get(en.files.copyHere).disabled).toBe(false);
@@ -117,6 +119,10 @@ it('confirms picker and drag actions, rechecks access and closes with one destin
   await change(buttons.get(en.cancel).onPress);
   expect(copy).not.toHaveBeenCalled();
   servers.push({ id: 'other', label: 'Elsewhere', client: {} });
+  client.setQueryData(
+    ['groups', 'other'],
+    groups.map((group) => ({ ...group, serverId: 'other' }))
+  );
   text.length = 0;
   await change(() =>
     modal.openModal(
@@ -129,10 +135,36 @@ it('confirms picker and drag actions, rechecks access and closes with one destin
       })
     )
   );
-  expect(text).toEqual(
-    expect.arrayContaining(['Server', 'work/a', 'Server · DEST', 'Elsewhere · DEST', en.files.crossServer])
-  );
+  expect(text).toEqual(expect.arrayContaining(['Server · ONE', 'work/a', 'Server · DEST', 'Elsewhere · DEST']));
   await change(buttons.get(en.cancel).onPress);
+  const mixed = [items[0], { ...items[0], serverId: 'other' }];
+  const remoteTarget = { serverId: 'other', groupId: 'dest', path: 'dir', writable: true };
+  await change(() => start({ items: mixed, action: 'move', target: remoteTarget }));
+  expect(text).toEqual(expect.arrayContaining(['Server · ONE', 'Elsewhere · ONE', 'Elsewhere · DEST', '/dir']));
+  expect(enqueue).not.toHaveBeenCalled();
+  await change(() => setGroups([{ ...groups[0], access: 'read' }, ...groups.slice(1)]));
+  expect(buttons.get(en.move).disabled).toBe(true);
+  await change(buttons.get(en.cancel).onPress);
+  await change(() => modal.openModal(createElement(FileMoveCopyModal, { selectedItems: mixed })));
+  expect(picker.options.map((option) => option.value)).toEqual(expect.arrayContaining(['s:dest', 'other:dest']));
+  await change(() => picker.onValueChange('s:dest'));
+  expect(buttons.get(en.files.copyHere).disabled).toBe(true);
+  servers[1].client.files = { findAll };
+  await change(() => picker.onValueChange('other:dest'));
+  expect(buttons.get(en.files.moveHere).disabled).toBe(true);
+  expect(buttons.get(en.files.copyHere).disabled).toBe(false);
+  await change(buttons.get(en.files.copyHere).onPress);
+  expect(enqueue).not.toHaveBeenCalled();
+  await change(buttons.get(en.copy).onPress);
+  expect(enqueue).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      items: mixed,
+      action: 'copy',
+      target: expect.objectContaining({ serverId: 'other', groupId: 'dest', path: '' }),
+    })
+  );
+  expect(copy).not.toHaveBeenCalled();
+  await change(() => setGroups(groups));
   servers.pop();
   const drop = () =>
     start({

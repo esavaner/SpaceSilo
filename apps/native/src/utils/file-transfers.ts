@@ -5,12 +5,6 @@ import { crossesGroups, sameGroup, type GroupLocation, type TransferAction } fro
 
 type Item = Pick<FileListItem, 'name' | 'uri' | 'isDirectory' | 'serverId' | 'groupId'>;
 
-export function transferSource(items: Item[]) {
-  const first = items[0];
-  if (!first || items.some((item) => item.serverId !== first.serverId)) return 'files.oneServer';
-  return first;
-}
-
 type Destination = GroupLocation & { path: string };
 
 export function insideSelection(items: Item[], target: Destination) {
@@ -22,7 +16,7 @@ export function insideSelection(items: Item[], target: Destination) {
   );
 }
 
-export function alreadyHere(item: Item, target: Destination) {
+export function alreadyHere(item: GroupLocation & { uri: string }, target: Destination) {
   return sameGroup(item, target) && fileParentPath(item.uri) === target.path;
 }
 
@@ -32,10 +26,8 @@ export type MoveTarget = Destination & {
 };
 
 export function moveProblem(items: Item[], target: MoveTarget) {
-  const source = transferSource(items);
-  if (typeof source === 'string') return source;
+  if (!items.length) return 'files.destinationUnavailable';
   if (!target.writable) return 'files.readOnlyDestination';
-  if (source.serverId !== target.serverId) return 'files.crossServer';
   if (insideSelection(items, target)) return 'files.insideSelection';
   if (items.every((item) => alreadyHere(item, target))) return 'files.sameDirectory';
 }

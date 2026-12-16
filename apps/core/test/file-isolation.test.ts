@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { validateEnvironment } from '../src/common/env.validation';
 import { childPath, FileScope, visibleStats } from '../src/common/file-scope';
 import { prepareTransfer, publish, purge } from '../src/common/file-operations';
+import { fileManifest } from '../src/common/file-manifest';
 
 let root: string;
 let folder: string;
@@ -28,6 +29,28 @@ beforeEach(() => {
 });
 
 afterEach(() => fs.rmSync(root, { force: true, recursive: true }));
+
+it('distinguishes content, empty folders and source identity across full transfer trees', async () => {
+  const read = async (group = 'one', path = 'folder') => {
+    using scope = new FileScope();
+    return await fileManifest(scope.entry(group, path));
+  };
+  fs.mkdirSync(join(folder, 'empty'));
+  fs.writeFileSync(join(folder, 'zero'), '');
+  const initial = await read();
+  fs.cpSync(folder, join(other, 'copy'), { recursive: true });
+  const copy = await read('two', 'copy');
+  expect(copy.digest).toBe(initial.digest);
+  expect(copy.revision).not.toBe(initial.revision);
+  expect((await read()).revision).toBe(initial.revision);
+  fs.writeFileSync(join(folder, 'data'), 'new');
+  expect((await read()).digest).not.toBe(initial.digest);
+  fs.writeFileSync(join(folder, 'data'), 'own');
+  fs.rmdirSync(join(folder, 'empty'));
+  expect((await read()).digest).not.toBe(initial.digest);
+  fs.linkSync(join(other, 'data'), join(folder, 'alias'));
+  await expect(read()).rejects.toThrow('api.filesInvalidPath');
+});
 
 // Interleave the replacement at the lookup/use boundary without timing a background loop.
 function replace(location: string, target: string) {

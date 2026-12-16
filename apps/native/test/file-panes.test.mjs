@@ -142,6 +142,10 @@ async function setup(os = 'android') {
     Icon: new Proxy({}, { get: () => empty }),
     Text: Object.assign(() => null, { S: empty, Caption: empty }),
     Checkbox: empty,
+    DropdownOption: ({ onPress }) => {
+      useContext(context).openQueue = onPress;
+      return null;
+    },
     InputIconButton: empty,
     EmptyState: empty,
     LoadingState: empty,
@@ -180,7 +184,11 @@ async function setup(os = 'android') {
   vi.doMock('@/components/ArchiveButton', () => ({ ArchiveButton: empty }));
   vi.doMock('@/components/ServerErrors', () => ({ ServerErrors: empty }));
   vi.doMock('@/components/dropdowns/FileAdd.dropdown', () => ({ FileAddDropdown: empty }));
-  vi.doMock('@/components/dropdowns/PageOptions.dropdown', () => ({ PageOptionsDropdown: empty }));
+  vi.doMock('@/components/dropdowns/PageOptions.dropdown', () => ({
+    PageOptionsDropdown: ({ children }) => children({ closeAndRun: (action) => action() }),
+    OptionSection: empty,
+  }));
+  vi.doMock('@/components/modals/UploadDetails.modal', () => ({ UploadDetailsModal: empty }));
   vi.doMock('@/components/modals/FileRemove.modal', () => ({ FileRemoveModal: empty }));
   vi.doMock('../src/components/modals/UploadPicker.modal', () => ({ UploadPickerModal: empty }));
   const startUploads = vi.fn();
@@ -229,6 +237,14 @@ async function setup(os = 'android') {
     },
   };
 }
+
+it('opens the existing upload queue on demand from Files options', async () => {
+  const screen = await setup();
+  const [pane] = screen.panes;
+  expect(screen.modal).toBeUndefined();
+  await screen.change(pane.openQueue);
+  expect(screen.modal.type).toBe((await import('@/components/modals/UploadDetails.modal')).UploadDetailsModal);
+});
 
 function mountRows(pane, first = 0, left = 0) {
   const { selection } = pane;
@@ -569,8 +585,8 @@ it('drags a single unselected row or the full mouse selection and resolves the e
     });
   await change(() => pane.list.handleSelectItem(pane.list.items[2]));
   await drag(3, other);
-  expect(overlay.reject).toHaveBeenCalledWith('files.crossServer');
-  expect(overlay.drop).not.toHaveBeenCalled();
+  expect(overlay.reject).not.toHaveBeenCalled();
+  expect(overlay.drop.mock.lastCall[0].targets).toMatchObject([{ serverId: 'b', groupId: 'one', path: 'same' }]);
   await drag(3, first);
   expect(overlay.drop).toHaveBeenCalledWith({
     items: [pane.list.items[3]],
@@ -716,7 +732,7 @@ it('drags a mixed Home selection into another group and rejects it if either sou
   expect(overlay.drop).toHaveBeenCalledTimes(1);
 });
 
-it('never commits a canceled, out-of-bounds or cross-server drag', async () => {
+it('never commits a canceled, out-of-bounds or self-nested mixed-server drag', async () => {
   const { panes, change, overlay } = await setup('web');
   const [pane] = panes;
   const { target } = mountRows(pane);
@@ -729,7 +745,7 @@ it('never commits a canceled, out-of-bounds or cross-server drag', async () => {
       dispatch('pointerup', 175, end === 'outside' ? 510 : 20);
     });
   }
-  expect(overlay.reject).toHaveBeenCalledExactlyOnceWith('files.oneServer');
+  expect(overlay.reject).toHaveBeenCalledExactlyOnceWith('files.insideSelection');
   expect(overlay.drop).not.toHaveBeenCalled();
 });
 

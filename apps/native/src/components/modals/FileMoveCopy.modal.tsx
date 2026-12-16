@@ -1,7 +1,7 @@
 import { getFileKey, type FileListItem, useFileList } from '@/hooks/useFileList';
 import { fileParentPath } from '@/utils/file-pages';
-import { insideSelection, moveProblem, transferSource, type MoveTarget } from '@/utils/file-transfers';
-import { crossesGroups } from '@/utils/group-transfers';
+import { insideSelection, moveProblem, type MoveTarget } from '@/utils/file-transfers';
+import { crossesGroups, needsSourceEdit } from '@/utils/group-transfers';
 import { GroupTransferDestination, GroupTransferRoute } from '../GroupTransfer';
 import { GroupBadge } from '../GroupBadge';
 import type { FileDrop } from '@/hooks/file-drag';
@@ -21,7 +21,7 @@ import {
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
-import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
+import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 
 type Props = {
   path?: string;
@@ -51,15 +51,14 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const colors = useThemeColors();
-  const source = transferSource(selectedItems);
-  const item = typeof source === 'string' ? undefined : source;
+  const item = selectedItems[0];
+  const { groups, groupErrors, isGroupsLoading } = useGroupList();
   const { transfer, start, prompt } = useFileTransfer();
   const { isPending } = transfer;
   const {
     currentPath,
     folder,
     openFolder,
-    groups,
     handleItemClick,
     handlePathClick,
     items,
@@ -70,20 +69,24 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
   } = useFileList({
     enabled: Boolean(item),
     directoriesOnly: true,
-    serverId: item?.serverId,
     initial:
       item && !crossesGroups(selectedItems, item)
         ? { folder: { path, serverId: item.serverId, groupId: item.groupId } }
         : undefined,
   });
-  const writable = new Set(groups.filter(canEditGroup).map((group) => group.id));
-  const canTransfer = item && selectedItems.every(({ groupId }) => writable.has(groupId));
-  const target = folder && { ...folder, writable: writable.has(folder.groupId) };
+  const writable = new Set(groups.filter(canEditGroup).map(getGroupKey));
+  const canTransfer =
+    item && selectedItems.every((item) => groups.some((group) => getGroupKey(item) === getGroupKey(group)));
+  const target = folder && { ...folder, writable: writable.has(getGroupKey(folder)) };
+  const canMove = selectedItems.every((source) => writable.has(getGroupKey(source)));
+  const canCopy =
+    target &&
+    selectedItems.every((source) => !needsSourceEdit(source, target, 'copy') || writable.has(getGroupKey(source)));
   const folders = items.filter((entry) => !insideSelection(selectedItems, { ...entry, path: entry.uri }));
   const problem = target && moveProblem(selectedItems, target);
   const disabled = isPending || !canTransfer || isLoading || serverErrors.length > 0 || !target;
   const apply = (action: 'copy' | 'move') => {
-    if (disabled || !target) return;
+    if (disabled || !target || !(action === 'move' ? canMove : canCopy)) return;
     start({ action, target, items: selectedItems, onSuccess }, closeModal);
   };
 
@@ -92,22 +95,27 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')} disableClickOutside={isPending}>
       <ModalTitle>{t('files.moveCopy')}</ModalTitle>
-      <ServerErrors errors={serverErrors} />
+      <ServerErrors
+        errors={
+          folder ? [...groupErrors.filter((error) => error.serverId !== folder.serverId), ...serverErrors] : groupErrors
+        }
+      />
       {canTransfer ? (
         <GroupTransferRoute items={selectedItems} groups={groups} sourcePath={path}>
           <GroupTransferDestination
             groups={groups}
-            groupId={target?.groupId}
+            target={target}
             disabled={isPending}
-            onSelect={(groupId) => openFolder({ serverId: item.serverId, groupId, uri: '' })}
+            onSelect={({ serverId, id }) => openFolder({ serverId, groupId: id, uri: '' })}
           />
           {target?.writable && (
             <Breadcrumb pathItems={currentPath.split('/')} handlePathClick={handlePathClick} homeDirName={t('home')} />
           )}
         </GroupTransferRoute>
       ) : (
-        <Text.S>{typeof source === 'string' ? t(source) : t(isLoading ? 'loading' : 'files.editRequired')}</Text.S>
+        <Text.S>{t(isGroupsLoading ? 'loading' : 'transfers.unavailable')}</Text.S>
       )}
+      {canTransfer && !canMove && <Text.S>{t('transfers.readOnly')}</Text.S>}
       {canTransfer && target?.writable ? (
         <Folders>
           {!isLoading && !serverErrors.length && !folders.length ? (
@@ -137,14 +145,14 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
         <Button
           variant="secondary"
           onPress={() => apply('copy')}
-          disabled={disabled || (!!problem && problem !== 'files.sameDirectory')}
+          disabled={disabled || !canCopy || (!!problem && problem !== 'files.sameDirectory')}
           loading={transfer.isPending && transfer.variables.action === 'copy'}
         >
           {t('files.copyHere')}
         </Button>
         <Button
           onPress={() => apply('move')}
-          disabled={disabled || !!problem}
+          disabled={disabled || !canMove || !!problem}
           loading={transfer.isPending && transfer.variables.action === 'move'}
         >
           {t('files.moveHere')}
@@ -157,7 +165,7 @@ export const FileMoveCopyModal = ({ path = '', selectedItems, onSuccess }: Props
 export function FileDropModal({ items, targets, onSelect }: FileDrop & { onSelect: (target: MoveTarget) => void }) {
   const { t } = useTranslation();
   const { closeModal } = useModal();
-  const { groups } = useGroupList({ serverId: items[0].serverId });
+  const { groups } = useGroupList();
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('files.chooseDestination')}>
       <ModalTitle>{t('files.chooseDestination')}</ModalTitle>

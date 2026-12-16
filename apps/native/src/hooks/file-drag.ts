@@ -2,8 +2,8 @@ import { createRef } from 'react';
 import type { FlatList, ViewInstance } from 'react-native';
 import { getFileKey, type FileFolder, type FileListItem, type useFileList } from './useFileList';
 import type { FileSearchItem } from './useFileSearch';
-import { canEditGroup } from './useGroupList';
-import { moveProblem, transferSource, type MoveTarget } from '../utils/file-transfers';
+import { canEditGroup, getGroupKey } from './useGroupList';
+import { moveProblem, type MoveTarget } from '../utils/file-transfers';
 
 type List = ReturnType<typeof useFileList>;
 type Bounds = Pick<ReturnType<ViewInstance['getBoundingClientRect']>, 'left' | 'right' | 'top' | 'bottom'>;
@@ -154,12 +154,10 @@ export function startFileMove(
   if (!list || !item || getFileKey(item) !== origin.key) return;
   if (origin.selected && !list.selectedKeys.has(origin.key)) return;
   const items = origin.selected ? list.selectedItems : [item];
-  const source = transferSource(items);
-  const sources = [...new Map(items.map((item) => [item.groupId, item])).values()];
+  const sources = [...new Map(items.map((item) => [getGroupKey(item), item])).values()];
   const scroll = createEdgeScroll();
 
   function problem(hit: Hit | undefined, targets: MoveTarget[]) {
-    if (typeof source === 'string') return source;
     const current = drag.panes.get(pane)?.list;
     for (const item of sources) {
       const group = current && availableGroup(current, item);

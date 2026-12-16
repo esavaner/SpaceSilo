@@ -1,6 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { ApiError } from '../src/api/_client';
-import { insideSelection, moveProblem, transferItems, transferSource } from '../src/utils/file-transfers';
+import { insideSelection, moveProblem, transferItems } from '../src/utils/file-transfers';
 import { crossesGroups, groupLabel } from '../src/utils/group-transfers';
 
 const folder = { serverId: 'home', groupId: 'family', name: 'work', uri: 'work', isDirectory: true };
@@ -13,7 +13,7 @@ it('validates the entire drop against exact writable identities and path boundar
   expect(moveProblem([folder, file], { ...target, path: 'work' })).toBe('files.insideSelection');
   expect(moveProblem([file, folder], { ...target, path: 'work/a' })).toBe('files.insideSelection');
   expect(moveProblem([file], { ...target, writable: false })).toBe('files.readOnlyDestination');
-  expect(moveProblem([file], { ...target, serverId: 'away' })).toBe('files.crossServer');
+  expect(moveProblem([file], { ...target, serverId: 'away' })).toBeUndefined();
   expect(moveProblem([file], { ...target, groupId: 'other', path: '' })).toBeUndefined();
   expect(moveProblem([file, { ...folder, groupId: 'other' }], { ...target, path: 'work' })).toBeUndefined();
   expect(moveProblem([file, { ...folder, groupId: 'other' }], { ...target, groupId: 'other', path: 'work' })).toBe(
@@ -21,10 +21,9 @@ it('validates the entire drop against exact writable identities and path boundar
   );
 });
 
-it('allows mixed groups on one server and excludes only the selected subtree in its own group', () => {
-  expect(transferSource([folder, file])).toEqual(folder);
-  expect(transferSource([folder, { ...file, groupId: 'other' }])).toEqual(folder);
-  expect(transferSource([folder, { ...file, serverId: 'other' }])).toBe('files.oneServer');
+it('allows mixed servers and excludes only the selected subtree in its own group', () => {
+  expect(moveProblem([folder, { ...file, serverId: 'other' }], target)).toBeUndefined();
+  expect(moveProblem([folder], { ...target, serverId: 'away', path: 'work' })).toBeUndefined();
   expect(insideSelection([folder, file], { ...target, path: 'work' })).toBe(true);
   expect(insideSelection([folder, file], { ...target, path: 'work/child' })).toBe(true);
   expect(insideSelection([folder, file], target)).toBe(false);
