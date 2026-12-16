@@ -37,7 +37,6 @@ export const useFileActions = (clearSelection?: () => void) => {
   };
 
   const { mutate: create, isPending: isCreatePending } = useMutation({
-    mutationKey: ['createFolder'],
     mutationFn: ({ serverId, ...data }: RequestWithServerId<CreateFolderRequest>) =>
       getServerClient(serverId).files.createFolder(data),
     onSuccess: onSuccess('files.folderCreated'),
@@ -48,7 +47,6 @@ export const useFileActions = (clearSelection?: () => void) => {
   });
 
   const { mutate: remove, isPending: isRemovePending } = useMutation({
-    mutationKey: ['removeFiles'],
     mutationFn: async (items: RequestWithServerId<RemoveFileRequest>[]) => {
       const failures = new Map<string, unknown>();
       let moved = 0;
@@ -82,7 +80,6 @@ export const useFileActions = (clearSelection?: () => void) => {
   });
 
   const { mutate: rename, isPending: isRenamePending } = useMutation({
-    mutationKey: ['renameFiles'],
     mutationFn: ({ serverId, ...data }: RequestWithServerId<MoveFileRequest>) =>
       getServerClient(serverId).files.move(data),
     onSuccess: onSuccess('files.renamed'),

@@ -45,6 +45,12 @@ export async function expectStatus(status: number, pending: Promise<Response>) {
   return response;
 }
 
+export async function setupOwner(apiUrl: string): Promise<string> {
+  const body = { email: 'owner@example.test', password: 'test-password', name: 'Owner', serverName: 'Test' };
+  const response = await expectStatus(201, httpRequest(apiUrl + '/setup', { method: 'POST', body }));
+  return (await response.json()).accessToken;
+}
+
 export function coreFixture() {
   let tempDir: string | undefined;
   let container: StartedPostgreSqlContainer | undefined;

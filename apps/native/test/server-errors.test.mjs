@@ -20,14 +20,7 @@ vi.mock('@repo/shared/native/toast', () => ({ toast }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key, params) => (params?.server ? key + ' ' + params.server : key) }),
 }));
-vi.mock('styled-components/native', () => {
-  const styled = (component) => () => component;
-  styled.View =
-    () =>
-    ({ children }) =>
-      children;
-  return { default: styled };
-});
+vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('@repo/shared/native', () => ({
   theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { error: {} } },
   useThemeColors: () => ({ text: {} }),

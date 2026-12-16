@@ -1,6 +1,8 @@
+import type { GroupAccessLevel, Role } from '../prisma/generated/enums';
+
 export const uniqueIds = (ids?: readonly string[]) => [...new Set((ids ?? []).filter(Boolean))];
 
-type DatedItem = {
+export type DatedItem = {
   id: string;
   capturedAt?: Date | string | null;
   createdAt: Date | string;
@@ -17,3 +19,11 @@ export const sanitizeServerKey = (value: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9.-]+/g, '-')
     .replace(/^[.-]+|[.-]+$/g, '');
+
+export const hasServerWideAccess = (role?: Role) => role === 'owner' || role === 'admin';
+
+export type GroupAccessRequirement = GroupAccessLevel | 'owner';
+const accessRank: Record<GroupAccessRequirement, number> = { read: 1, edit: 2, admin: 3, owner: 4 };
+
+export const hasGroupAccess = (access: GroupAccessRequirement, required: GroupAccessRequirement) =>
+  accessRank[access] >= accessRank[required];

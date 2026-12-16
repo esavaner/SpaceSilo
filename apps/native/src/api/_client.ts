@@ -1,4 +1,10 @@
-import { API_PREFIX_PATH, readApiMessage, SERVER_DISABLED_MESSAGE, type ApiErrorResponse } from '@repo/shared/common';
+import {
+  API_PREFIX_PATH,
+  readApiMessage,
+  SERVER_DISABLED_MESSAGE,
+  type ApiMessage,
+  type UserResponse,
+} from '@repo/shared/common';
 import { normalizeServerUrl } from '../lib/server-url';
 
 export const ServerType = { CORE: 'core' } as const;
@@ -36,52 +42,36 @@ export const getConnectionStatus = (status: ClientStatus, serverDisabled = false
   return ConnectionStatus.OFFLINE;
 };
 
-const parseApiErrorResponse = (body: string): ApiErrorResponse | undefined => {
-  if (!body) {
-    return undefined;
-  }
-
+function parseApiErrorResponse(body: string): ApiMessage | undefined {
   try {
-    const parsed = JSON.parse(body) as Partial<ApiErrorResponse>;
-
-    const descriptor = readApiMessage(parsed);
-    if (!descriptor || typeof parsed.statusCode !== 'number') return;
-    return {
-      statusCode: parsed.statusCode,
-      timestamp: typeof parsed.timestamp === 'string' ? parsed.timestamp : '',
-      path: typeof parsed.path === 'string' ? parsed.path : '',
-      ...descriptor,
-    };
+    const parsed = JSON.parse(body);
+    if (typeof parsed?.statusCode === 'number') return readApiMessage(parsed);
   } catch {
-    return undefined;
+    // A proxy can return plain text or HTML.
   }
-};
+}
 
 export class ApiError extends Error {
-  public readonly status: number;
-  public readonly statusText: string;
-  public readonly responseBody?: ApiErrorResponse;
+  readonly responseBody?: ApiMessage;
 
-  constructor(status: number, statusText: string, body: string, responseBody = parseApiErrorResponse(body)) {
-    super(responseBody?.message ?? '');
-    this.status = status;
-    this.statusText = statusText;
-    this.responseBody = responseBody;
+  constructor(
+    readonly status: number,
+    body: string
+  ) {
+    const response = parseApiErrorResponse(body);
+    super(response?.message ?? '');
+    this.responseBody = response;
   }
 }
 
 export const isServerDisabledError = (error: unknown) =>
   error instanceof ApiError && error.status === 503 && error.responseBody?.message === SERVER_DISABLED_MESSAGE;
 
-export const createApiErrorFromText = (status: number, statusText: string, body: string) =>
-  new ApiError(status, statusText, body);
+export const createApiError = async (response: Response) => new ApiError(response.status, await response.text());
 
-export const createApiError = async (response: Response) =>
-  createApiErrorFromText(response.status, response.statusText, await response.text());
-
-export const parseApiResponse = <Res>(status: number, statusText: string, body: string): Res => {
+export const parseApiResponse = <Res>(status: number, body: string): Res => {
   if (status < 200 || status >= 300) {
-    throw createApiErrorFromText(status, statusText, body);
+    throw new ApiError(status, body);
   }
   if (status === 204 || !body) return undefined as Res;
 
@@ -100,11 +90,11 @@ export type ApiClientOptions = {
   onServerDisabledChange?: (disabled: boolean) => void;
 };
 
-export class ApiClient<TAccount extends { id: string } = { id: string }> {
+export abstract class ApiClient {
   public readonly baseUrl: string;
   public status: ClientStatus = ClientStatus.INITIALIZING;
   public serverDisabled = false;
-  public account?: TAccount;
+  public account?: UserResponse;
   public loginError?: Error;
 
   protected accessToken?: string;
@@ -187,36 +177,11 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
     return { Authorization: `Bearer ${this.accessToken}` };
   }
 
-  private headersToRecord(headers?: HeadersInit) {
-    if (!headers) return {};
-    if (headers instanceof Headers) {
-      const out: Record<string, string> = {};
-      headers.forEach((value, key) => {
-        out[key] = value;
-      });
-      return out;
-    }
-    return Array.isArray(headers) ? Object.fromEntries(headers) : headers;
-  }
-
-  private buildHeaders(config: RequestInit) {
-    const headers: Record<string, string> = {
-      ...this.headersToRecord(config.headers),
-      ...this.getAuthHeaders(),
-    };
-
-    if (
-      !Object.keys(headers).some((key) => key.toLowerCase() === 'content-type') &&
-      config.body !== undefined &&
-      !(config.body instanceof FormData)
-    ) {
-      headers['Content-Type'] = 'application/json';
-    }
-
-    return headers;
-  }
-
-  protected async rawRequest<Res>(path: string, config: RequestInit = {}, mode: 'json' | 'raw' | 'auth' = 'json') {
+  protected async rawRequest<Res>(
+    path: string,
+    config: Pick<RequestInit, 'method' | 'body' | 'signal'>,
+    mode: 'json' | 'raw' | 'auth' = 'json'
+  ) {
     // A stalled session refresh also blocks the initial restore of other servers.
     const timed = mode === 'auth' || (mode === 'json' && config.method === 'GET');
     const timeout =
@@ -226,7 +191,10 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
       const response = await fetch(this.buildApiUrl(path), {
         ...config,
         ...(timeout ? { signal: timeout.signal } : {}),
-        headers: mode === 'auth' ? config.headers : this.buildHeaders(config),
+        headers: {
+          ...(mode === 'auth' ? {} : this.getAuthHeaders()),
+          ...(config.body === undefined ? {} : { 'Content-Type': 'application/json' }),
+        },
       });
       if (!response.ok) {
         const error = await createApiError(response);
@@ -258,9 +226,7 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
       };
 
       xhr.open('POST', this.buildApiUrl(path));
-      Object.entries(this.buildHeaders({ method: 'POST', body })).forEach(([name, value]) =>
-        xhr.setRequestHeader(name, value)
-      );
+      Object.entries(this.getAuthHeaders()).forEach(([name, value]) => xhr.setRequestHeader(name, value));
       xhr.upload.onprogress = (event) => {
         onProgress?.({ loaded: event.loaded, total: event.lengthComputable ? event.total : 0 });
       };
@@ -275,7 +241,7 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
       xhr.onload = () => {
         cleanup();
         try {
-          resolve(parseApiResponse<Res>(xhr.status, xhr.statusText, xhr.responseText));
+          resolve(parseApiResponse<Res>(xhr.status, xhr.responseText));
         } catch (error) {
           reject(error);
         }
@@ -319,29 +285,17 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
     }
   }
 
-  private request<Res>(path: string, config: RequestInit = {}, unparsed = false) {
-    return this.authenticatedRequest(() => this.rawRequest<Res>(path, config, unparsed ? 'raw' : 'json'));
+  protected get<Res>(path: string) {
+    return this.authenticatedRequest(() => this.rawRequest<Res>(path, { method: 'GET' }));
   }
 
-  public get<Res>(path: string, config?: RequestInit) {
-    return this.request<Res>(path, { ...config, method: 'GET' });
-  }
-
-  public async getText(path: string, config?: RequestInit) {
-    const response = await this.request<Response>(path, { ...config, method: 'GET' }, true);
+  protected async getText(path: string) {
+    const response = await this.authenticatedRequest(() => this.rawRequest<Response>(path, { method: 'GET' }, 'raw'));
     return response.text();
   }
 
-  private bodyRequest<Req, Res>(method: string, path: string, body?: Req, config?: RequestInit) {
-    return this.request<Res>(path, {
-      ...config,
-      method,
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    });
-  }
-
-  public post<Req, Res>(path: string, body?: Req, config?: RequestInit) {
-    return this.bodyRequest<Req, Res>('POST', path, body, config);
+  protected send<Res>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal) {
+    return this.authenticatedRequest(() => this.rawRequest<Res>(path, { method, body: JSON.stringify(body), signal }));
   }
 
   protected postFormDataWithProgress<Res>(
@@ -352,15 +306,5 @@ export class ApiClient<TAccount extends { id: string } = { id: string }> {
     return this.authenticatedRequest(() => this.rawFormDataRequest<Res>(path, createBody, options));
   }
 
-  public patch<Req, Res>(path: string, body?: Req, config?: RequestInit) {
-    return this.bodyRequest<Req, Res>('PATCH', path, body, config);
-  }
-
-  public delete<Req, Res>(path: string, body?: Req, config?: RequestInit) {
-    return this.bodyRequest<Req, Res>('DELETE', path, body, config);
-  }
-
-  public async reconnect() {
-    return false;
-  }
+  public abstract reconnect(): Promise<boolean>;
 }

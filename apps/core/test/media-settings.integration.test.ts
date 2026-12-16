@@ -4,7 +4,7 @@ import { mkdir, readFile, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, setupOwner, importBuilt } from './core-fixture';
 
 const startCore = coreFixture();
 let fixture: Awaited<ReturnType<typeof startCore>>;
@@ -14,14 +14,7 @@ let token: string;
 beforeAll(async () => {
   fixture = await startCore({ http: true });
   url = (await fixture.app.getUrl()) + '/api';
-  const setup = await expectStatus(
-    201,
-    httpRequest(url + '/setup', {
-      method: 'POST',
-      body: { email: 'owner@example.test', password: 'test-password', name: 'Owner', serverName: 'Test' },
-    })
-  );
-  token = (await setup.json()).accessToken;
+  token = await setupOwner(url);
 }, 120_000);
 
 const request = (path = '', method = 'GET', body?: object) =>

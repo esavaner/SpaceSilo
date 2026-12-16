@@ -1,5 +1,5 @@
-import { IsDate, IsEmail, IsEnum, IsHexColor, IsIn, IsOptional, IsString, IsStrongPassword } from 'class-validator';
-import { NonEmptyString, OptionalBoolean, OptionalDate, OptionalString, OptionalStrings } from './validation';
+import { IsEmail, IsEnum, IsHexColor, IsIn, IsOptional, IsStrongPassword } from 'class-validator';
+import { NonEmptyString, OptionalBoolean, OptionalString } from './validation';
 
 import { Prisma, Role } from '../prisma/generated/client';
 
@@ -83,48 +83,18 @@ export class ChangePasswordRequest {
 
 /* ------------------------- Responses ------------------------- */
 
-export class UserSearchResponse {
-  @IsString()
-  id!: string;
-
-  @IsEmail()
-  email!: string;
-
-  @OptionalString()
+export interface UserSearchResponse {
+  id: string;
+  email: string;
   name?: string | null;
 }
 
-export class UserResponse extends UserSearchResponse {
-  @OptionalString()
+export interface UserResponse extends UserSearchResponse {
   color?: string | null;
-
-  @IsEnum(Role)
-  role!: Role;
-
-  @IsDate()
-  createdAt!: Date;
-
-  @IsDate()
-  updatedAt!: Date;
-
-  @OptionalDate()
+  role: Role;
+  createdAt: Date;
+  updatedAt: Date;
   disabledAt?: Date | null;
-
-  @OptionalDate()
   deletedAt?: Date | null;
-
-  @IsOptional()
   settings?: Prisma.JsonValue | null;
-
-  @OptionalStrings()
-  photoIds?: string[];
-
-  @OptionalStrings()
-  albumIds?: string[];
-
-  @OptionalStrings()
-  ownerGroupIds?: string[];
-
-  @OptionalStrings()
-  memberGroupIds?: string[];
 }

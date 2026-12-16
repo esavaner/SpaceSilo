@@ -1,11 +1,9 @@
+import type { UserSearchResponse } from './user.dto';
 import type { ApiMessageKey } from '../constants/api';
-import { Transform, Type } from 'class-transformer';
+import { Type } from 'class-transformer';
 import {
   ArrayNotEmpty,
   IsArray,
-  IsBoolean,
-  IsDate,
-  IsDefined,
   IsIn,
   IsOptional,
   IsString,
@@ -19,7 +17,7 @@ import {
   OptionalBoolean,
   OptionalCount,
   OptionalString,
-  OptionalStrings,
+  QueryStrings,
   PageSize,
   SearchLimit,
   uploadConflicts,
@@ -158,8 +156,7 @@ export class SearchFilesRequest {
   @NonEmptyString()
   query!: string;
 
-  @Transform(({ value }) => (value === undefined || Array.isArray(value) ? value : [value]))
-  @OptionalStrings()
+  @QueryStrings()
   groupIds?: string[];
 
   @SearchLimit()
@@ -168,85 +165,40 @@ export class SearchFilesRequest {
 
 /* ------------------------- Responses ------------------------- */
 
-export class FileSearchResponse {
-  @IsString()
-  name!: string;
-
-  @IsString()
-  uri!: string;
-
-  @IsBoolean()
-  isDirectory!: boolean;
-
-  @IsString()
-  groupId!: string;
-
-  @OptionalString()
+export interface FileSearchResponse {
+  name: string;
+  uri: string;
+  isDirectory: boolean;
+  groupId: string;
   type?: string;
 }
 
-export class FileEntryResponse extends FileSearchResponse {
-  @IsOptional()
+export interface FileEntryResponse extends FileSearchResponse {
   size?: number;
-
-  @IsDate()
-  modificationTime!: Date;
-
-  @OptionalString()
+  modificationTime: Date;
   mimeType?: string;
 }
 
-export class FileResponse extends FileEntryResponse {
-  @IsString()
-  md5!: string;
+export interface FileResponse extends FileEntryResponse {
+  md5: string;
 }
 
-export class FileInfoOwnerResponse {
-  @IsString()
-  id!: string;
-
-  @IsString()
-  email!: string;
-
-  @OptionalString()
-  name?: string | null;
-}
-
-export class FileInfoGroupResponse {
-  @IsString()
-  id!: string;
-
-  @IsString()
-  name!: string;
-
-  @OptionalBoolean()
+export interface FileInfoGroupResponse {
+  id: string;
+  name: string;
   personal?: boolean | null;
-
-  @ValidateNested()
-  @Type(() => FileInfoOwnerResponse)
-  owner!: FileInfoOwnerResponse;
-
-  @OptionalString()
+  owner: UserSearchResponse;
   access?: string;
 }
 
-export class FileInfoResponse extends FileResponse {
-  @IsDate()
-  createdAt!: Date;
-
-  @ValidateNested()
-  @Type(() => FileInfoGroupResponse)
-  group!: FileInfoGroupResponse;
+export interface FileInfoResponse extends FileResponse {
+  createdAt: Date;
+  group: FileInfoGroupResponse;
 }
 
-export class FileActionResponse {
-  @IsString()
-  message!: ApiMessageKey;
-
-  @OptionalString()
+export interface FileActionResponse {
+  message: ApiMessageKey;
   filePath?: string;
-
-  @OptionalString()
   folderDir?: string;
 }
 
@@ -258,34 +210,19 @@ export type FileTransferResponse = {
   message: 'api.filesCopySuccess' | 'api.filesMoveSuccess';
 };
 
-export class FileUploadResponse {
-  @IsString()
-  message!: ApiMessageKey;
-
-  @NonEmptyString()
-  filePath!: string;
-
-  @IsDefined()
-  @ValidateNested()
-  @Type(() => FileResponse)
-  file!: FileResponse;
-
-  @IsBoolean()
-  skipped!: boolean;
+export interface FileUploadResponse {
+  message: ApiMessageKey;
+  filePath: string;
+  file: FileResponse;
+  skipped: boolean;
 }
 
-export class FileUploadCheckResponse {
-  @IsBoolean()
-  collision!: boolean;
-
-  @NonEmptyString()
-  suggestedName!: string;
-
-  @IsBoolean()
-  canReplace!: boolean;
+export interface FileUploadCheckResponse {
+  collision: boolean;
+  suggestedName: string;
+  canReplace: boolean;
 }
 
-export class ViewerTokenResponse {
-  @IsString()
-  token!: string;
+export interface ViewerTokenResponse {
+  token: string;
 }

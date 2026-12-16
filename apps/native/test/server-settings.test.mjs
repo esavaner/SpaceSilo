@@ -23,14 +23,7 @@ vi.mock('@repo/shared/native', () => ({
 }));
 vi.mock('@repo/shared/native/toast', () => ({}));
 vi.mock('@/i18n/translate', () => ({}));
-vi.mock('styled-components/native', () => ({
-  default: {
-    View:
-      () =>
-      ({ children }) =>
-        children,
-  },
-}));
+vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('../src/components/layout', () => {
   const Stack = ({ children }) => children;
   return { CompactStack: Stack, Section: Stack, WrappingGrid: Stack, SecondaryText: () => null };

@@ -1,20 +1,10 @@
-import { Transform } from 'class-transformer';
-import { IsBoolean, IsDate, IsHexColor, IsOptional, IsString } from 'class-validator';
-import {
-  NonEmptyString,
-  OptionalCount,
-  OptionalStrings,
-  PageSize,
-  OptionalBoolean,
-  OptionalDate,
-  OptionalString,
-} from './validation';
+import { IsDate, IsHexColor, IsOptional } from 'class-validator';
+import { NonEmptyString, OptionalCount, QueryStrings, PageSize, OptionalBoolean, OptionalString } from './validation';
 
 /* ------------------------- Requests -------------------------- */
 
 export class FindNotesRequest {
-  @Transform(({ value }) => (value === undefined || Array.isArray(value) ? value : [value]))
-  @OptionalStrings()
+  @QueryStrings()
   groupIds?: string[];
 
   @OptionalString()
@@ -27,15 +17,9 @@ export class FindNotesRequest {
   take?: number;
 }
 
-export class CreateNoteRequest {
-  @NonEmptyString()
-  groupId!: string;
-
+class NoteOptions {
   @OptionalString()
   title?: string;
-
-  @NonEmptyString()
-  content!: string;
 
   @OptionalBoolean()
   pinned?: boolean;
@@ -45,7 +29,15 @@ export class CreateNoteRequest {
   color?: string | null;
 }
 
-export class UpdateNoteRequest {
+export class CreateNoteRequest extends NoteOptions {
+  @NonEmptyString()
+  groupId!: string;
+
+  @NonEmptyString()
+  content!: string;
+}
+
+export class UpdateNoteRequest extends NoteOptions {
   @IsDate()
   updatedAt!: Date;
 
@@ -53,52 +45,22 @@ export class UpdateNoteRequest {
   @NonEmptyString()
   groupId?: string;
 
-  @OptionalString()
-  title?: string;
-
   @IsOptional()
   @NonEmptyString()
   content?: string;
-
-  @OptionalBoolean()
-  pinned?: boolean;
-
-  @IsOptional()
-  @IsHexColor()
-  color?: string | null;
 }
 
 /* ------------------------- Responses ------------------------- */
 
-export class NoteResponse {
-  @IsString()
-  id!: string;
-
-  @IsString()
-  groupId!: string;
-
-  @IsString()
-  ownerId!: string;
-
-  @OptionalString()
+export interface NoteResponse {
+  id: string;
+  groupId: string;
+  ownerId: string;
   title?: string | null;
-
-  @IsString()
-  content!: string;
-
-  @IsBoolean()
-  pinned!: boolean;
-
-  @IsOptional()
-  @IsHexColor()
+  content: string;
+  pinned: boolean;
   color?: string | null;
-
-  @IsDate()
-  createdAt!: Date;
-
-  @IsDate()
-  updatedAt!: Date;
-
-  @OptionalDate()
+  createdAt: Date;
+  updatedAt: Date;
   deletedAt?: Date | null;
 }

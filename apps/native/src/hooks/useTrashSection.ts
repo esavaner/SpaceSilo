@@ -2,6 +2,7 @@ import type { TrashPageResponse, TrashSection } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useServerContext } from '@/providers/ServerProvider';
 import type { GroupListItem } from './useGroupList';
+import { sortedGroupIds } from '../utils/list-state';
 import { useServerQueries } from './useServerQueries';
 
 export function useTrashSection(section: TrashSection, groups: GroupListItem[], enabled: boolean, pageSize = 10) {
@@ -13,11 +14,7 @@ export function useTrashSection(section: TrashSection, groups: GroupListItem[], 
     previous?: (TrashPageResponse & { serverId: string })[];
   }>({ offset: 0, perPage: pageSize });
   const page = Math.floor(offset / perPage);
-  const groupIds = (id: string) =>
-    groups
-      .filter((group) => group.serverId === id)
-      .map((group) => group.id)
-      .sort();
+  const groupIds = sortedGroupIds(groups);
   const {
     data: loaded,
     errors,
@@ -26,12 +23,12 @@ export function useTrashSection(section: TrashSection, groups: GroupListItem[], 
   } = useServerQueries({
     resource: 'trash',
     enabled,
-    servers: filteredServers.filter((server) => groupIds(server.id).length),
-    params: (server) => [section, server.client.account?.id, groupIds(server.id), page, perPage],
+    servers: filteredServers.filter((server) => groupIds.has(server.id)),
+    params: (server) => [section, server.client.account?.id, groupIds.get(server.id)!, page, perPage],
     queryFn: async (server) => [
       await server.client.trash.page({
         section,
-        groupIds: groupIds(server.id),
+        groupIds: groupIds.get(server.id)!,
         skip: page * perPage,
         take: perPage,
       }),

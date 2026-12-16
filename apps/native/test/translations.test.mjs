@@ -16,7 +16,7 @@ await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
 const t = i18n.t.bind(i18n);
 
 it('translates existing server responses and accepts new keys directly', () => {
-  const error = new ApiError(403, 'Forbidden', '', { message: 'api.usersSelfCredentialsFlowRequired' });
+  const error = new ApiError(403, JSON.stringify({ statusCode: 403, message: 'api.usersSelfCredentialsFlowRequired' }));
   expect(tApiErr(t, error)).toBe('Email and password must be changed through account settings');
   expect(tApiErr(t, error)).toBe(t('api.user.credentials'));
   expect(translateDescriptor(t, SERVER_DISABLED_MESSAGE)).toBe('This server is temporarily disabled');
@@ -29,7 +29,6 @@ it('has translations for the shared API catalog and formats approved parameters'
   for (const key of Object.values(apiMessageKeys)) expect(i18n.exists(key), key).toBe(true);
   const error = new ApiError(
     413,
-    'Too large',
     JSON.stringify({
       statusCode: 413,
       message: 'api.filesUploadTooLarge',
@@ -45,8 +44,8 @@ it('falls back for raw errors, unknown keys and invalid parameters', () => {
   for (const error of [
     new Error('private path'),
     new Error('api.authInvalidCredentials'),
-    new ApiError(502, 'private', '<html>private</html>'),
-    new ApiError(400, 'Bad request', JSON.stringify({ statusCode: 400, message: 'auth.title' })),
+    new ApiError(502, '<html>private</html>'),
+    new ApiError(400, JSON.stringify({ statusCode: 400, message: 'auth.title' })),
     { message: 'api.unknown' },
     { message: 'api.filesUploadTooLarge', params: { maxBytes: 'private' } },
     { message: 'api.filesUploadTooLarge' },

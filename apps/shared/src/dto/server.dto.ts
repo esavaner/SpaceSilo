@@ -1,16 +1,11 @@
-import { IsBoolean, Matches } from 'class-validator';
-import { NonEmptyString } from './validation';
+import { IsBoolean } from 'class-validator';
 
 export class UpdateServerStateRequest {
   @IsBoolean()
   disabled!: boolean;
 }
 
-export class ServerStateResponse {
-  @IsBoolean()
-  disabled!: boolean;
-
-  @NonEmptyString()
-  @Matches(/\S/)
-  serverName!: string;
+export interface ServerStateResponse {
+  disabled: boolean;
+  serverName: string;
 }

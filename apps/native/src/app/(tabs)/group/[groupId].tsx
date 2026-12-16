@@ -23,25 +23,11 @@ import { GroupAddMembersModal } from '@/components/modals/GroupAddMembers.modal'
 import { GroupExitModal } from '@/components/modals/GroupExit.modal';
 import { GroupTransferOwnershipModal } from '@/components/modals/GroupTransferOwnership.modal';
 import { BaseLayout } from '@/components/base-layout';
+import { groupAccessOptions, type GroupDetail } from '@/hooks/useGroupList';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
-import {
-  type AddGroupMemberRequest,
-  GroupAccessLevel,
-  type GroupResponse,
-  type UserResponse,
-} from '@repo/shared/common';
+import { GroupAccessLevel, hasServerWideAccess } from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
-
-type AccessLevel = NonNullable<AddGroupMemberRequest['access']>;
-type GroupMemberWithUser = NonNullable<GroupResponse['members']>[number] & {
-  user: Pick<UserResponse, 'id' | 'email' | 'name' | 'color'>;
-};
-
-type GroupDetail = Omit<GroupResponse, 'members'> & {
-  serverId: string;
-  members: GroupMemberWithUser[];
-};
 
 const Stack = styled.View`
   gap: ${theme.spacing[400]};
@@ -69,14 +55,16 @@ const ColorSwatch = styled.View<{ $color: string }>`
   border-radius: ${theme.radius.full};
   background-color: ${({ $color }) => $color};
 `;
-const AccessSelect = ({ value, onChange }: { value: AccessLevel; onChange: (value: AccessLevel) => void }) => {
+const AccessSelect = ({
+  value,
+  onChange,
+}: {
+  value: GroupAccessLevel;
+  onChange: (value: GroupAccessLevel) => void;
+}) => {
   const { t } = useTranslation();
-  const accessOptions = [
-    { label: t('admin'), value: 'admin' },
-    { label: t('edit'), value: 'edit' },
-    { label: t('read'), value: 'read' },
-  ] as const satisfies { label: string; value: AccessLevel }[];
-  const selectedLabel = accessOptions.find((option) => option.value === value)?.label ?? t('read');
+  const accessOptions = groupAccessOptions(t);
+  const selectedLabel = t(value);
 
   return (
     <DropdownMenu
@@ -144,7 +132,7 @@ export default function SingleGroupPage() {
 
       const loadGroup = async (server: ServerConnectionWithClient) => {
         const result = await server.client.groups.findOne(groupId);
-        return { ...result, members: (result.members ?? []) as GroupMemberWithUser[], serverId: server.id };
+        return { ...result, serverId: server.id };
       };
       const directServer = getServerById(serverId);
       if (directServer) return loadGroup(directServer);
@@ -166,7 +154,7 @@ export default function SingleGroupPage() {
   const currentAccount = currentServer?.client.account;
   const currentUserId = currentAccount?.id;
   const isOwner = Boolean(group && currentUserId && group.ownerId === currentUserId);
-  const canManageGroup = isOwner || currentAccount?.role === 'owner' || currentAccount?.role === 'admin';
+  const canManageGroup = isOwner || hasServerWideAccess(currentAccount?.role);
   const canAdminGroup =
     canManageGroup ||
     Boolean(
@@ -179,22 +167,6 @@ export default function SingleGroupPage() {
     group.members.some((member) => member.userId === currentUserId)
   );
   const transferCandidates = group?.members.filter((member) => member.userId !== group.ownerId) ?? [];
-
-  const handleAccessChange = (member: GroupMemberWithUser, access: AccessLevel) => {
-    if (!group) {
-      return;
-    }
-
-    updateMember({ id: group.id, serverId: group.serverId, userId: member.userId, access });
-  };
-
-  const handleRemoveMember = (member: GroupMemberWithUser) => {
-    if (!group) {
-      return;
-    }
-
-    removeMember({ id: group.id, serverId: group.serverId, userId: member.userId });
-  };
 
   if (!group && isFetching) {
     return (
@@ -342,7 +314,12 @@ export default function SingleGroupPage() {
                   trailing={
                     canAdminGroup && !memberIsOwner ? (
                       <WrappingRow>
-                        <AccessSelect value={member.access} onChange={(value) => handleAccessChange(member, value)} />
+                        <AccessSelect
+                          value={member.access}
+                          onChange={(access) =>
+                            updateMember({ id: group.id, serverId: group.serverId, userId: member.userId, access })
+                          }
+                        />
                         <Button
                           isIcon
                           variant="tertiary"
@@ -351,7 +328,9 @@ export default function SingleGroupPage() {
                           accessibilityLabel={t('groups.removeMember', {
                             name: member.user.name ?? member.user.email,
                           })}
-                          onPress={() => handleRemoveMember(member)}
+                          onPress={() =>
+                            removeMember({ id: group.id, serverId: group.serverId, userId: member.userId })
+                          }
                         >
                           <Icon.Trash
                             size={18}

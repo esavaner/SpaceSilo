@@ -25,7 +25,12 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
-import { type PersonalGroupDeleteAction, type UpdateUserRequest, type UserResponse } from '@repo/shared/common';
+import {
+  hasServerWideAccess,
+  type PersonalGroupDeleteAction,
+  type UpdateUserRequest,
+  type UserResponse,
+} from '@repo/shared/common';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
@@ -196,7 +201,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
   const queryClient = useQueryClient();
   const { openModal } = useModal();
   const account = server.client.account;
-  const canManage = server.client.status === 'logged_in' && (account?.role === 'owner' || account?.role === 'admin');
+  const canManage = server.client.status === 'logged_in' && !!account && hasServerWideAccess(account.role);
   const usersQueryKey = ['users', server.id];
   const {
     data: users = [],

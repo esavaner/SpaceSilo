@@ -1,9 +1,9 @@
 import { Type } from 'class-transformer';
-import { IsArray, IsDate, IsEnum, IsOptional, IsString, ValidateNested } from 'class-validator';
-import { NonEmptyString, OptionalBoolean, OptionalDate, OptionalString, OptionalStrings } from './validation';
+import { IsArray, IsEnum, IsOptional, ValidateNested } from 'class-validator';
+import { NonEmptyString, OptionalBoolean, OptionalString } from './validation';
 
-import { GroupAccessLevel } from '../prisma/generated/client';
-import { GroupMemberResponse } from './group-member.dto';
+import { GroupAccessLevel, type GroupInviteStatus } from '../prisma/generated/enums';
+import type { UserResponse } from './user.dto';
 
 /* ------------------------- Requests -------------------------- */
 
@@ -66,40 +66,40 @@ export class TransferGroupOwnershipRequest extends RemoveGroupMemberRequest {}
 
 /* ------------------------- Responses ------------------------- */
 
-export class GroupResponse {
-  @IsString()
-  id!: string;
+type GroupUser = Pick<UserResponse, 'id' | 'email' | 'name' | 'color'>;
 
-  @IsString()
-  name!: string;
+export interface GroupMemberResponse {
+  groupId: string;
+  userId: string;
+  user: GroupUser;
+  access: GroupAccessLevel;
+  createdAt: Date;
+  updatedAt: Date;
+}
 
-  @IsDate()
-  createdAt!: Date;
-
-  @IsDate()
-  updatedAt!: Date;
-
-  @OptionalDate()
+export interface GroupResponse {
+  id: string;
+  name: string;
+  createdAt: Date;
+  updatedAt: Date;
   deletedAt?: Date | null;
-
-  @IsString()
-  ownerId!: string;
-
-  @OptionalBoolean()
+  ownerId: string;
   personal?: boolean | null;
-
-  @OptionalString()
   color?: string | null;
-
-  @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => GroupMemberResponse)
-  members?: GroupMemberResponse[];
-
-  @OptionalStrings()
+  members: GroupMemberResponse[];
   albumIds?: string[];
-
-  @OptionalStrings()
   photoIds?: string[];
+}
+
+export interface GroupInviteResponse {
+  id: string;
+  groupId: string;
+  inviteeId: string;
+  inviterId: string;
+  access: GroupAccessLevel;
+  status: GroupInviteStatus;
+  createdAt: Date;
+  updatedAt: Date;
+  group: Pick<GroupResponse, 'id' | 'name' | 'ownerId' | 'color' | 'personal'>;
+  inviter: GroupUser;
 }

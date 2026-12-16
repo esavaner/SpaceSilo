@@ -35,8 +35,8 @@ import { toast } from '@repo/shared/native/toast';
 import { resolveAppLanguage } from '@/i18n';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
-import { GALLERY_PAGE_SIZE, useGalleryFeed } from '@/hooks/useGalleryFeed';
-import { getListState, mergeServerErrors } from '@/utils/list-state';
+import { useGalleryFeed } from '@/hooks/useGalleryFeed';
+import { getListState, idsByServer, mergeServerErrors } from '@/utils/list-state';
 import { useDeviceMediaGallery, useGalleryPairReservations } from '@/hooks/useDeviceMediaGallery';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
@@ -46,7 +46,7 @@ import { isDeviceMediaUploadTerminal } from '@/utils/device-media-upload-state';
 import { getDeviceMediaGalleryBadgeStatus, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { LocalMessageError, tApiErr } from '@/i18n/translate';
-import { getFileMimeType, type GalleryViewMode } from '@repo/shared/common';
+import { GALLERY_PAGE_SIZE, getFileMimeType, type GalleryViewMode } from '@repo/shared/common';
 import {
   Button,
   EmptyState,
@@ -326,14 +326,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const visibleServerIds = JSON.stringify(galleryServers.map((server) => [server.id, server.client.account?.id]));
   const columnCount = galleryColumnCount(width);
   const serversById = new Map(servers.map((server) => [server.id, server]));
-  const excludedGroupIdsByServer = new Map<string, string[]>();
-
-  for (const group of groups) {
-    if (!isGroupIncluded(group)) {
-      excludedGroupIdsByServer.set(group.serverId, [...(excludedGroupIdsByServer.get(group.serverId) ?? []), group.id]);
-    }
-  }
-
+  const excludedGroupIdsByServer = idsByServer(groups.filter((group) => !isGroupIncluded(group)));
   const excludedGroupFilterKey = JSON.stringify([...excludedGroupIdsByServer.entries()]);
   useEffect(() => {
     if (currentAlbum) {
@@ -552,12 +545,13 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   );
   const selectedAlbums = selectedItems.filter((item): item is GalleryAlbumItem => item.type === 'album');
   const selectedItemKeys = new Set(Object.keys(selectedItemMap));
-  const selectedPhotoGroups = galleryServers
-    .map((server) => ({
-      server,
-      photoIds: selectedPhotos.filter((photo) => photo.serverId === server.id).map((photo) => photo.id),
-    }))
-    .filter((group) => group.photoIds.length > 0);
+  const photoGroups = (photos: GalleryPhotoItem[]) => {
+    const byServer = idsByServer(photos);
+    return galleryServers.flatMap((server) => {
+      const photoIds = byServer.get(server.id);
+      return photoIds ? [{ server, photoIds }] : [];
+    });
+  };
   const selectedGroupKeys = new Set(
     selectedItems
       .filter((item): item is GalleryPhotoItem | GalleryAlbumItem => item.type !== 'device-photo')
@@ -939,7 +933,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         onSave={(change) =>
           void runServerTasks({
             action: 'capture-date',
-            tasks: selectedPhotoGroups.map(({ server, photoIds }) => ({
+            tasks: photoGroups(selectedPhotos).map(({ server, photoIds }) => ({
               serverId: server.id,
               photoIds,
               run: () => server.client.photo.changeCaptureDate({ photoIds, ...change }),
@@ -981,11 +975,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
     const config = selectedActions[action];
     const photosForAction = action === 'remove-from-album' ? selectedCurrentAlbumPhotos : selectedPhotos;
-    const photoIdsByServer = new Map<string, string[]>();
-    for (const photo of photosForAction) {
-      photoIdsByServer.set(photo.serverId, [...(photoIdsByServer.get(photo.serverId) ?? []), photo.id]);
-    }
-
     const confirmation = config.confirm?.(photosForAction.length);
     if (confirmation && !confirmed) {
       openModal(
@@ -1003,10 +992,11 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
     return runServerTasks({
       action,
-      tasks: selectedPhotoGroups.flatMap(({ server }) => {
-        const photoIds = photoIdsByServer.get(server.id) ?? [];
-        return photoIds.length ? [{ serverId: server.id, photoIds, run: () => config.run(server, photoIds) }] : [];
-      }),
+      tasks: photoGroups(photosForAction).map(({ server, photoIds }) => ({
+        serverId: server.id,
+        photoIds,
+        run: () => config.run(server, photoIds),
+      })),
       messages: config,
       onSuccess: finishPhotoAction,
     });

@@ -4,11 +4,8 @@ import { useTranslation } from 'react-i18next';
 import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
-import {
-  isDeviceMediaUploadTerminal,
-  partitionDeviceMediaUploadItems,
-  prioritizeDeviceMediaUploadQueue,
-} from '@/utils/device-media-upload-state';
+import { prioritizeDeviceMediaUploadQueue } from '@/utils/device-media-upload-state';
+import { isUploadFinished } from '@/utils/upload-summary';
 import { formatSyncProgress } from '@/utils/device-media-sync-text';
 import { useServerContext } from '@/providers/ServerProvider';
 
@@ -23,18 +20,17 @@ export const DeviceMediaSyncQueueModal = () => {
     (server) => server.id === profile.serverId && server.client.account?.id === profile.accountId
   );
   const items = prioritizeDeviceMediaUploadQueue(
-    partitionDeviceMediaUploadItems(uploads.items).automatic.filter(
+    uploads.items.filter(
       (item) =>
         bound &&
         (item.status !== 'suspended' || profile.activeRunId === runtime.runId) &&
         item.serverId === profile.serverId &&
         item.accountId === profile.accountId &&
-        item.automatic?.runId === runtime.runId
+        item.automatic &&
+        item.automatic.runId === runtime.runId
     )
   );
-  const active = items.some(
-    (item) => !isDeviceMediaUploadTerminal(item.status) && item.status !== 'failed' && item.status !== 'suspended'
-  );
+  const active = items.some((item) => !isUploadFinished(item.status) && item.status !== 'suspended');
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('sync.queue.title')}>
@@ -46,7 +42,6 @@ export const DeviceMediaSyncQueueModal = () => {
       ) : null}
       {items.length > 0 ? (
         <UploadQueue
-          kind="device"
           items={items}
           uploading={active || runtime.status === 'running'}
           pageSize={20}

@@ -1,5 +1,4 @@
 import { SectionHeader } from './layout';
-import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { Button, Icon, ListRow, Text, theme, useThemeColors } from '@repo/shared/native';
@@ -22,19 +21,13 @@ const InviteActions = styled.View`
   gap: ${theme.spacing[200]};
 `;
 
-type ActingInvite = {
-  inviteId: string;
-  serverId: string;
-  action: 'accept' | 'decline';
-};
-
 export const PendingGroupInvites = () => {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { allServers } = useServerContext();
   const { data: invites, isLoading, errors } = useGroupInvites();
-  const { acceptInvite, declineInvite, isAcceptingInvite, isDecliningInvite } = useGroupActions();
-  const [actingInvite, setActingInvite] = useState<ActingInvite>();
+  const { invite: response } = useGroupActions();
+  const actingInvite = response.isPending ? response.variables : undefined;
 
   if (!isLoading && invites.length === 0 && errors.length === 0) {
     return null;
@@ -61,12 +54,7 @@ export const PendingGroupInvites = () => {
         ]
           .filter(Boolean)
           .join(' · ');
-        const isActing = actingInvite?.inviteId === invite.id && actingInvite.serverId === invite.serverId;
-
-        const clearActingInvite = () =>
-          setActingInvite((current) =>
-            current?.inviteId === invite.id && current.serverId === invite.serverId ? undefined : current
-          );
+        const isActing = actingInvite?.id === invite.id && actingInvite.serverId === invite.serverId;
 
         return (
           <ListRow
@@ -79,29 +67,18 @@ export const PendingGroupInvites = () => {
             description={description}
             trailing={
               <InviteActions>
-                <Button
-                  variant="secondary"
-                  size="small"
-                  disabled={Boolean(actingInvite) || isAcceptingInvite || isDecliningInvite}
-                  loading={isActing && actingInvite?.action === 'decline'}
-                  onPress={() => {
-                    setActingInvite({ inviteId: invite.id, serverId: invite.serverId, action: 'decline' });
-                    declineInvite({ inviteId: invite.id, serverId: invite.serverId }, { onSettled: clearActingInvite });
-                  }}
-                >
-                  {t('decline')}
-                </Button>
-                <Button
-                  size="small"
-                  disabled={Boolean(actingInvite) || isAcceptingInvite || isDecliningInvite}
-                  loading={isActing && actingInvite?.action === 'accept'}
-                  onPress={() => {
-                    setActingInvite({ inviteId: invite.id, serverId: invite.serverId, action: 'accept' });
-                    acceptInvite({ inviteId: invite.id, serverId: invite.serverId }, { onSettled: clearActingInvite });
-                  }}
-                >
-                  {t('accept')}
-                </Button>
+                {(['decline', 'accept'] as const).map((action) => (
+                  <Button
+                    key={action}
+                    variant={action === 'decline' ? 'secondary' : 'primary'}
+                    size="small"
+                    disabled={response.isPending}
+                    loading={isActing && actingInvite.action === action}
+                    onPress={() => response.mutate({ id: invite.id, serverId: invite.serverId, action })}
+                  >
+                    {t(action)}
+                  </Button>
+                ))}
               </InviteActions>
             }
           />

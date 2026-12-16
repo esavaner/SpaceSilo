@@ -30,6 +30,8 @@ it('shows the first error per server with its original retry action', () => {
   expect(errors).toEqual([group, file]);
 });
 
+const cachedClient = () => new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+
 function capture(client, useHook) {
   let result;
   function Probe() {
@@ -70,7 +72,7 @@ it('retries only the failed page on the named server', async () => {
 });
 
 it('keeps files from a fast server visible while another server is still loading', () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = cachedClient();
   const folder = () => capture(client, () => useFileList({}));
   expect(folder().listState).toBe('loading');
 
@@ -90,7 +92,7 @@ it('keeps files from a fast server visible while another server is still loading
 });
 
 it('queries only the writable source group when picking a destination', () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = cachedClient();
   const folders = (writableGroupId) =>
     capture(client, () =>
       useFileList({ initial: { folder: { serverId: 'a', groupId: writableGroupId, path: '' } }, directoriesOnly: true })
@@ -113,7 +115,7 @@ it('queries only the writable source group when picking a destination', () => {
 });
 
 it('merges Trash counts without requiring the same page count on each server', () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = cachedClient();
   const groups = servers.map((server) => ({ id: 'g', serverId: server.id }));
   const section = () => capture(client, () => useTrashSection('photos', groups, true, 14));
   for (const [serverId, count, kind, deletedAt] of [
@@ -145,7 +147,7 @@ it('merges Trash counts without requiring the same page count on each server', (
 });
 
 it('requests two rows of Trash photos and separates pages by grid width', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = cachedClient();
   const groups = [{ id: 'g', serverId: 'a' }];
   const page = servers[0].client.trash.page.mockImplementation(async ({ take }) => ({
     items: Array.from({ length: take }, (_, id) => ({ kind: 'photo', id, deletedAt: id })),
@@ -166,7 +168,7 @@ it('requests two rows of Trash photos and separates pages by grid width', async 
 });
 
 it('keeps pinned notes first across servers and hides the extra row used to detect another page', () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = cachedClient();
   const groups = servers.map((server) => ({ id: 'g', serverId: server.id }));
   const notes = Array.from({ length: 41 }, (_, i) => ({
     id: String(i),
@@ -187,7 +189,7 @@ it('keeps pinned notes first across servers and hides the extra row used to dete
 });
 
 it('distinguishes loading another page from refreshing cached pages', () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = cachedClient();
   const state = () => {
     const { sources, data, isFetching } = capture(client, () =>
       useServerQueries({ resource: 'files', servers: [servers[0]], pageCount: () => 2, queryFn: async () => [] })
@@ -203,7 +205,7 @@ it('distinguishes loading another page from refreshing cached pages', () => {
 });
 
 it.each(['read', 'edit'])('offers empty folder actions according to %s access', (access) => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = cachedClient();
   client.setQueryData(['groups', 'a'], [{ id: 'g', serverId: 'a', access }]);
   client.setQueryData(['groups', 'b'], []);
   client.setQueryData(['files', 'a', 'music', ['g'], 'user', { sort: 'name', order: 1 }, false, 0], []);
@@ -255,7 +257,7 @@ it('prefers writable personal groups for new folders and preserves the server an
 });
 
 it('preselects a hidden default for new items and uploads and keeps overrides local', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const client = cachedClient();
   const root = createTestRoot(() => {
     client.clear();
     delete connections.defaultDestination;

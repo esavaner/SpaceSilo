@@ -14,3 +14,20 @@ export function mergeServerErrors(...sources: ServerQueryError[][]) {
   }
   return [...errors.values()];
 }
+
+export function idsByServer(items: { serverId: string; id: string }[]) {
+  const result = new Map<string, string[]>();
+  for (const { serverId, id } of items) {
+    const ids = result.get(serverId);
+    if (ids) ids.push(id);
+    else result.set(serverId, [id]);
+  }
+  return result;
+}
+
+// A group's position in the UI should not change the query key.
+export function sortedGroupIds(groups: { serverId: string; id: string }[]) {
+  const ids = idsByServer(groups);
+  for (const values of ids.values()) values.sort();
+  return ids;
+}

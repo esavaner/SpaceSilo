@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, setupOwner } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
@@ -29,14 +29,7 @@ beforeAll(async () => {
   });
   prisma = fixture.prisma;
   baseUrl = (await fixture.app.getUrl()) + '/api';
-  const setup = await expectStatus(
-    201,
-    httpRequest(baseUrl + '/setup', {
-      method: 'POST',
-      body: { email: 'owner@example.test', password: 'test-password', name: 'Owner', serverName: 'Test' },
-    })
-  );
-  token = (await setup.json()).accessToken;
+  token = await setupOwner(baseUrl);
 }, 120_000);
 
 function upload(name: string, content: string | Buffer, fields: Record<string, string> = {}) {

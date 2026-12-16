@@ -1,3 +1,4 @@
+import { notePreview, noteTitle } from '@/utils/common';
 import { WrappingRow, CompactStack, SearchField } from '@/components/layout';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
@@ -54,28 +55,6 @@ const NoteContent = styled.Pressable`
   flex: 1;
   gap: ${theme.spacing[300]};
 `;
-
-const getNoteTitle = (note: Pick<NoteListItem, 'title' | 'content'>, untitledLabel: string) => {
-  const title = note.title?.trim();
-
-  if (title) {
-    return title;
-  }
-
-  const [firstLine] = note.content.split(/\r?\n/);
-  const preview = firstLine?.trim() || untitledLabel;
-  return preview.length > 72 ? `${preview.slice(0, 72).trimEnd()}...` : preview;
-};
-
-const getNotePreview = (content: string) => {
-  const collapsed = content.replace(/\s+/g, ' ').trim();
-
-  if (collapsed.length <= 180) {
-    return collapsed;
-  }
-
-  return `${collapsed.slice(0, 180).trimEnd()}...`;
-};
 
 const formatUpdatedAt = (value: Date | string, language: string) => new Date(value).toLocaleString(language);
 
@@ -194,7 +173,7 @@ export default function NotesPage() {
                   <NoteContent onPress={() => openDetailsModal(note)}>
                     <CompactStack>
                       <WrappingRow>
-                        <Text.L weight={700}>{getNoteTitle(note, t('notes.untitled'))}</Text.L>
+                        <Text.L weight={700}>{noteTitle(note, t('notes.untitled'), 72)}</Text.L>
                         {!isOwnPersonalGroup(group, serverLookup.get(note.serverId)?.client.account?.id) && (
                           <GroupBadge group={group} label={group?.name ?? t('groups.unknown')} />
                         )}
@@ -203,7 +182,7 @@ export default function NotesPage() {
                       </WrappingRow>
 
                       <Text.S color={colors.text.secondary} numberOfLines={3}>
-                        {getNotePreview(note.content)}
+                        {notePreview(note.content, 180)}
                       </Text.S>
                     </CompactStack>
 

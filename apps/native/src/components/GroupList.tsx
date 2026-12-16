@@ -82,11 +82,6 @@ export const GroupList = ({ groups, loading, emptyAction, emptyText, scrollable 
   const [openMenu, setOpenMenu] = useState<string | null>(null);
   const columns = width >= theme.breakpointNumbers.md ? 3 : width >= theme.breakpointNumbers.sm ? 2 : 1;
 
-  const formatCount = (value: number, label: 'member' | 'album' | 'photo') => {
-    const nounKey = { album: 'albums', member: 'members', photo: 'photos' }[label];
-    return `${value} ${t(`count.${nounKey}`)}`;
-  };
-
   const content =
     groups && groups.length > 0 ? (
       <Grid>
@@ -117,9 +112,9 @@ export const GroupList = ({ groups, loading, emptyAction, emptyText, scrollable 
                   </Row>
                   <ActionRow>
                     <ServerBadge serverId={group.serverId} />
-                    <Badge>{formatCount(group.members?.length ?? 0, 'member')}</Badge>
-                    <Badge>{formatCount(group.albumIds?.length ?? 0, 'album')}</Badge>
-                    <Badge>{formatCount(group.photoIds?.length ?? 0, 'photo')}</Badge>
+                    <Badge>{`${group.members.length} ${t('count.members')}`}</Badge>
+                    <Badge>{`${group.albumIds?.length ?? 0} ${t('count.albums')}`}</Badge>
+                    <Badge>{`${group.photoIds?.length ?? 0} ${t('count.photos')}`}</Badge>
                   </ActionRow>
                   <CardFooter>
                     <ColorSwatch $color={group.color ?? undefined} />

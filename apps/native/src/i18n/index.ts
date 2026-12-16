@@ -3,26 +3,16 @@ import { initReactI18next } from 'react-i18next';
 import { getLocales } from 'expo-localization';
 import { storage } from '@/utils/storage';
 import translationEn from './locales/en.json';
-// import translationPl from './locales/pl.json';
 
-export const SUPPORTED_LANGUAGES = ['en', 'pl'] as const;
-
-export type AppLanguage = (typeof SUPPORTED_LANGUAGES)[number];
-
-export const DEFAULT_LANGUAGE: AppLanguage = 'en';
-
-// Polish stays hidden until OUTDATED_pl.json is brought up to date and added back to resources.
-const resources: Partial<Record<AppLanguage, { translation: typeof translationEn }>> = {
-  en: { translation: translationEn },
-  // pl: { translation: translationPl },
-};
-
-export const AVAILABLE_LANGUAGES = SUPPORTED_LANGUAGES.filter((language) => language in resources);
+type AppLanguage = 'en' | 'pl';
+// Polish stays hidden until OUTDATED_pl.json is brought up to date.
+const resources = { en: { translation: translationEn } };
+export const AVAILABLE_LANGUAGES = Object.keys(resources) as AppLanguage[];
 
 export const resolveAppLanguage = (language?: string | null): AppLanguage => {
   const normalized = language?.toLowerCase().split(/[-_]/)[0];
 
-  return AVAILABLE_LANGUAGES.includes(normalized as AppLanguage) ? (normalized as AppLanguage) : DEFAULT_LANGUAGE;
+  return AVAILABLE_LANGUAGES.find((value) => value === normalized) ?? 'en';
 };
 
 const LANGUAGE_KEY = 'language';
@@ -40,19 +30,15 @@ export const setAppLanguage = async (language: AppLanguage) => {
   await storage.set(LANGUAGE_KEY, language);
 };
 
-const initI18n = () => {
-  i18n.use(initReactI18next).init({
-    resources,
-    lng: getInitialLanguage(),
-    fallbackLng: 'en',
-    supportedLngs: AVAILABLE_LANGUAGES,
-    nonExplicitSupportedLngs: true,
-    interpolation: {
-      escapeValue: false,
-    },
-  });
-};
-
-initI18n();
+i18n.use(initReactI18next).init({
+  resources,
+  lng: getInitialLanguage(),
+  fallbackLng: 'en',
+  supportedLngs: AVAILABLE_LANGUAGES,
+  nonExplicitSupportedLngs: true,
+  interpolation: {
+    escapeValue: false,
+  },
+});
 
 export default i18n;

@@ -12,28 +12,14 @@ import {
   useModal,
 } from '@repo/shared/native';
 import { useGroupActions } from '@/hooks/useGroupActions';
-import { type UserResponse } from '@repo/shared/common';
+import type { GroupDetail } from '@/hooks/useGroupList';
 
-type TransferMember = {
-  userId: string;
-  user: Pick<UserResponse, 'id' | 'email' | 'name' | 'color'>;
-};
-
-type Props = {
-  group: {
-    id: string;
-    name: string;
-    ownerId: string;
-    serverId: string;
-    personal?: boolean | null;
-    members: TransferMember[];
-  };
-};
+type Props = { group: GroupDetail };
 
 export const GroupTransferOwnershipModal = ({ group }: Props) => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
-  const { transferOwnership, isTransferringOwnership } = useGroupActions();
+  const { transferOwnership, isPending } = useGroupActions();
   const candidates = group.members.filter((member) => member.userId !== group.ownerId);
   const [selectedUserId, setSelectedUserId] = useState(candidates[0]?.userId ?? '');
 
@@ -56,38 +42,31 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
   };
 
   return (
-    <Modal
-      closeLabel={t('close')}
-      accessibilityLabel={t('groups.transfer')}
-    >
+    <Modal closeLabel={t('close')} accessibilityLabel={t('groups.transfer')}>
       <ModalTitle>{t('groups.transfer')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>
-        {t('groups.transferHelp', { name: group.name })}
-      </Text.S>
+      <Text.S color={theme.colors.text.secondary}>{t('groups.transferHelp', { name: group.name })}</Text.S>
       {candidates.length === 0 ? (
-        <EmptyState
-          description={t('groups.noCandidates')}
-        />
+        <EmptyState description={t('groups.noCandidates')} />
       ) : (
         <Select
           label={t('groups.newOwner')}
           value={selectedUserId}
           options={options}
           closeLabel={t('close')}
-          disabled={isTransferringOwnership}
+          disabled={isPending}
           onOptionChange={(option) => setSelectedUserId(option.value)}
           noOptionsLabel={t('groups.noCandidates')}
         />
       )}
       <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isTransferringOwnership}>
+        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
         <Button
           variant="destructive"
           onPress={handleTransfer}
-          loading={isTransferringOwnership}
-          disabled={isTransferringOwnership || !selectedUserId}
+          loading={isPending}
+          disabled={isPending || !selectedUserId}
         >
           {t('groups.transfer')}
         </Button>

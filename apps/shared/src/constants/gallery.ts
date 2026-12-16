@@ -1,10 +1,10 @@
-export const galleryItemTypes = ['photo', 'album'] as const;
+export const GALLERY_PAGE_SIZE = 60;
 
 export const MAX_DERIVATIVE_SIZE = 8192;
 export const mediaJobActions = ['thumbnails', 'previews', 'clearPreviews'] as const;
 export type MediaJobAction = (typeof mediaJobActions)[number];
 
-export type GalleryItemType = (typeof galleryItemTypes)[number];
+export type GalleryItemType = 'photo' | 'album';
 
 export const galleryViewModes = [
   'photos-only',

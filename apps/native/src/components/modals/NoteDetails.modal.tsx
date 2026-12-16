@@ -1,3 +1,4 @@
+import { noteTitle } from '@/utils/common';
 import { ActionRow, WrappingRow } from '../layout';
 import { GroupBadge } from '../GroupBadge';
 import { MarkdownContent } from '@/components/MarkdownContent';
@@ -81,25 +82,13 @@ const ColorSwatch = styled.View`
 
 const formatDate = (value: Date | string, language: string) => new Date(value).toLocaleString(language);
 
-const getTitle = (note: Pick<NoteListItem, 'title' | 'content'>, untitledLabel: string) => {
-  const title = note.title?.trim();
-
-  if (title) {
-    return title;
-  }
-
-  const [firstLine] = note.content.split(/\r?\n/);
-  const preview = firstLine?.trim() || untitledLabel;
-  return preview.length > 64 ? `${preview.slice(0, 64).trimEnd()}...` : preview;
-};
-
 export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = false }: NoteDetailsModalProps) => {
   const { t, i18n } = useTranslation();
   const groupName = group?.name ?? t('groups.unknown');
   const { openModal } = useModal();
   const { updateNote, isPending } = useNoteActions();
   const [currentNote, setCurrentNote] = useState(note);
-  const title = getTitle(currentNote, t('notes.untitled'));
+  const title = noteTitle(currentNote, t('notes.untitled'), 64);
 
   const handleTaskPress = ({ index, checked }: TaskListItemPressEvent) => {
     if (!canEdit || isPending) return;

@@ -1,12 +1,11 @@
 import { User } from '@/decorators/user.decorator';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import {
-  AddPhotosToAlbumRequest,
+  AlbumPhotosRequest,
   CreateAlbumRequest,
   DeleteAllTrashedAlbumsRequest,
   DeleteAlbumRequest,
   FindAlbumsRequest,
-  RemovePhotosFromAlbumRequest,
   SearchAlbumsRequest,
   SyncAlbumMembershipRequest,
   type TokenPayload,
@@ -24,8 +23,8 @@ export class AlbumController {
   }
 
   @Post(':id/photos')
-  addPhotos(@Param('id') id: string, @Body() dto: AddPhotosToAlbumRequest, @User() user: TokenPayload) {
-    return this.albumService.addPhotos(id, dto, user);
+  addPhotos(@Param('id') id: string, @Body() dto: AlbumPhotosRequest, @User() user: TokenPayload) {
+    return this.albumService.changePhotos(id, dto.photoIds, 'connect', user);
   }
 
   @Post(':id/sync-membership')
@@ -34,12 +33,8 @@ export class AlbumController {
   }
 
   @Delete(':id/photos')
-  removePhotos(
-    @Param('id') id: string,
-    @Body() dto: RemovePhotosFromAlbumRequest,
-    @User() user: TokenPayload
-  ) {
-    return this.albumService.removePhotos(id, dto, user);
+  removePhotos(@Param('id') id: string, @Body() dto: AlbumPhotosRequest, @User() user: TokenPayload) {
+    return this.albumService.changePhotos(id, dto.photoIds, 'disconnect', user);
   }
 
   @Get()

@@ -1,27 +1,5 @@
-import {
-  ArrayNotEmpty,
-  IsArray,
-  IsBoolean,
-  IsDate,
-  IsDateString,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Matches,
-  Min,
-  ValidateIf,
-} from 'class-validator';
-import {
-  NonEmptyString,
-  NonNegativeInt,
-  OptionalDate,
-  OptionalNumber,
-  OptionalString,
-  OptionalStrings,
-  StringArray,
-  uploadConflicts,
-} from './validation';
+import { ArrayNotEmpty, IsDateString, IsIn, IsInt, IsOptional, Matches, ValidateIf } from 'class-validator';
+import { NonEmptyString, OptionalStrings, StringArray, uploadConflicts } from './validation';
 import type { UploadConflict } from './files.dto';
 
 /* ------------------------- Requests -------------------------- */
@@ -67,125 +45,52 @@ export class MediaBulkScopeRequest {
 
 /* ------------------------- Responses ------------------------- */
 
-export class MediaBulkActionResponse {
-  @IsString()
-  action!: 'trash' | 'restore' | 'delete-permanently';
-
-  @StringArray()
-  photoIds!: string[];
-
-  @IsString()
-  scope!: 'selected' | 'all';
-
-  @IsString()
-  status!: 'success';
-
-  @NonNegativeInt()
-  count!: number;
+export interface MediaBulkActionResponse {
+  action: 'trash' | 'restore' | 'delete-permanently';
+  photoIds: string[];
+  scope: 'selected' | 'all';
+  status: 'success';
+  count: number;
 }
 
-export class MediaFileInfoResponse {
-  @IsString()
-  id!: string;
-
-  @IsString()
-  originalName!: string;
-
-  @IsString()
-  extension!: string;
-
-  @OptionalString()
+export interface MediaFileInfoResponse {
+  id: string;
+  originalName: string;
+  extension: string;
   mimeType?: string;
-
-  @NonNegativeInt()
-  size!: number;
-
-  @IsString()
-  hash!: string;
+  size: number;
+  hash: string;
 
   // Relative to the storage root.
-  @IsString()
-  path!: string;
-
-  @IsBoolean()
-  displayable!: boolean;
-
-  @IsBoolean()
-  isMain!: boolean;
-
-  @IsBoolean()
-  available!: boolean;
-
-  @OptionalDate()
+  path: string;
+  displayable: boolean;
+  isMain: boolean;
+  available: boolean;
   modifiedAt?: Date | null;
-
-  @IsDate()
-  createdAt!: Date;
-
-  @IsOptional()
-  @IsInt()
+  createdAt: Date;
   width?: number;
-
-  @IsOptional()
-  @IsInt()
   height?: number;
-
-  @OptionalNumber()
-  @Min(0)
   duration?: number;
-
-  @OptionalString()
   camera?: string;
-
-  @OptionalString()
   lens?: string;
-
-  @OptionalNumber()
   iso?: number;
-
-  @OptionalNumber()
   aperture?: number;
-
-  @OptionalNumber()
   exposureTime?: number;
-
-  @OptionalNumber()
   focalLength?: number;
-
-  @OptionalNumber()
   latitude?: number;
-
-  @OptionalNumber()
   longitude?: number;
 }
 
-export class MediaInfoResponse {
-  @IsOptional()
-  @NonNegativeInt()
+export interface MediaInfoResponse {
   previewRevision?: number;
-
-  @IsString()
-  id!: string;
-
-  @IsString()
-  groupId!: string;
-
-  @IsString()
-  groupName!: string;
-
-  @IsString()
-  access!: string;
-
-  @OptionalDate()
+  id: string;
+  groupId: string;
+  groupName: string;
+  access: string;
   capturedAt?: Date | null;
-
-  @IsDate()
-  createdAt!: Date;
-
-  @OptionalDate()
+  createdAt: Date;
   deletedAt?: Date | null;
 
   // The main file comes first, then sidecars in the order they were added.
-  @IsArray()
-  files!: MediaFileInfoResponse[];
+  files: MediaFileInfoResponse[];
 }

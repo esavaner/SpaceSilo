@@ -1,3 +1,5 @@
+import type { NoteResponse } from '@repo/shared/common';
+
 export const fileSize = (bytes = 0) => {
   if (bytes === 0) return '0 B';
   const k = 1024;
@@ -15,3 +17,15 @@ export const createId = () =>
   typeof crypto !== 'undefined' && 'randomUUID' in crypto
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
+
+function truncate(preview: string, limit: number) {
+  return preview.length > limit ? `${preview.slice(0, limit).trimEnd()}...` : preview;
+}
+
+export const notePreview = (content: string, limit: number) => truncate(content.replace(/\s+/g, ' ').trim(), limit);
+
+export function noteTitle(note: Pick<NoteResponse, 'title' | 'content'>, fallback: string, limit: number) {
+  const title = note.title?.trim();
+  if (title) return title;
+  return truncate(note.content.split(/\r?\n/, 1)[0].trim() || fallback, limit);
+}

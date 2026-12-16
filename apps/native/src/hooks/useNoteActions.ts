@@ -29,7 +29,6 @@ export const useNoteActions = () => {
   };
 
   const { mutate: createNote, isPending: isCreatingNote } = useMutation<NoteResponse, Error, CreateNoteMutation>({
-    mutationKey: ['createNote'],
     mutationFn: async ({ serverId, ...dto }) => getServerClient(serverId).notes.create(dto),
     onSuccess: () => success(t('notes.created')),
     onError: (error) => {
@@ -38,7 +37,6 @@ export const useNoteActions = () => {
   });
 
   const { mutate: updateNote, isPending: isUpdatingNote } = useMutation<NoteResponse, Error, UpdateNoteMutation>({
-    mutationKey: ['updateNote'],
     mutationFn: async ({ id, serverId, quiet: _quiet, ...dto }) => getServerClient(serverId).notes.update(id, dto),
     onSuccess: (_note, variables) => success(t('notes.updated'), variables.quiet),
     onError: (error) => {
@@ -47,7 +45,6 @@ export const useNoteActions = () => {
   });
 
   const { mutate: removeNote, isPending: isRemovingNote } = useMutation<NoteResponse, Error, RemoveNoteMutation>({
-    mutationKey: ['removeNote'],
     mutationFn: async ({ id, serverId }) => getServerClient(serverId).notes.remove(id),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['trash'] });

@@ -4,7 +4,7 @@ import { useServerQueries } from './useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '@/utils/file-pages';
-import { getListState, mergeServerErrors } from '@/utils/list-state';
+import { getListState, mergeServerErrors, sortedGroupIds } from '@/utils/list-state';
 import { groupLabel } from '../utils/group-transfers';
 
 export { getFileKey, type FileListItem };
@@ -65,14 +65,9 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   };
 
   const scopedGroups = folder ? groups.filter((group) => group.id === folder.groupId) : includedGroups;
-  const groupIdsByServer = new Map<string, string[]>();
-  for (const group of scopedGroups) {
-    if (directoriesOnly && (!folder || !canEditGroup(group))) continue;
-    const ids = groupIdsByServer.get(group.serverId) ?? [];
-    ids.push(group.id);
-    groupIdsByServer.set(group.serverId, ids);
-  }
-  for (const ids of groupIdsByServer.values()) ids.sort();
+  const groupIdsByServer = sortedGroupIds(
+    directoriesOnly ? scopedGroups.filter((group) => folder && canEditGroup(group)) : scopedGroups
+  );
   // A slow group query resolving must not reset pages already read on another server.
   const listKey = JSON.stringify([
     currentPath,

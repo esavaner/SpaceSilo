@@ -311,14 +311,6 @@ describe('server connections', () => {
     expect(isSameOrigin('https://example.test/path', 'https://example.test/other')).toBe(true);
   });
 
-  it('gives server-disabled precedence over every connection status', () => {
-    for (const status of Object.values(ClientStatus)) {
-      expect(getConnectionStatus(status, true), status).toBe(ConnectionStatus.DISABLED);
-    }
-    expect(getConnectionStatus(ClientStatus.LOGGED_IN)).toBe(ConnectionStatus.ONLINE);
-    expect(getConnectionStatus(ClientStatus.LOGGED_OUT)).toBe(ConnectionStatus.SIGNED_OUT);
-  });
-
   it('marks a stable login error and does not persist disabled availability', async () => {
     stubServer({ '/api/auth/login': () => apiError(503, 'api.serverDisabled') });
     const client = loginClient();

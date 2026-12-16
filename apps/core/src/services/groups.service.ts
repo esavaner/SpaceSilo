@@ -3,9 +3,10 @@ import {
   AddGroupMemberRequest,
   AddGroupMembersRequest,
   CreateGroupRequest,
-  GroupInviteResponse,
+  type GroupInviteResponse,
   GroupInviteStatus,
-  GroupResponse,
+  hasServerWideAccess,
+  type GroupResponse,
   RemoveGroupMemberRequest,
   TransferGroupOwnershipRequest,
   UpdateGroupRequest,
@@ -135,7 +136,7 @@ export class GroupsService {
   }
 
   async findAll(user: TokenPayload) {
-    if (!this.groupAccess.hasServerWideAccess(user)) {
+    if (!hasServerWideAccess(user.role)) {
       throw Err.Unauthorized('api.groupsResourceAccessDenied');
     }
     return this.prisma.group.findMany({

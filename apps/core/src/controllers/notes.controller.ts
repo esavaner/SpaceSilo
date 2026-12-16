@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
-import { FindNotesRequest, CreateNoteRequest, NoteResponse, UpdateNoteRequest } from '@repo/shared/server';
+import { FindNotesRequest, CreateNoteRequest, type NoteResponse, UpdateNoteRequest } from '@repo/shared/server';
 import { NotesService } from '@/services/notes.service';
 import { User } from '@/decorators/user.decorator';
 import { type TokenPayload } from '@repo/shared/server';

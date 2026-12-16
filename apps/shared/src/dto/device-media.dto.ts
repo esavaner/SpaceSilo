@@ -4,8 +4,6 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
-  IsBoolean,
-  IsDate,
   IsIn,
   IsInt,
   IsOptional,
@@ -20,10 +18,6 @@ import { NonNegativeInt, OptionalBoolean, OptionalDate, OptionalString, uploadCo
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   DEVICE_MEDIA_COMPONENT_MAX,
-  DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
-  deviceMediaPlacementStatuses,
-  deviceMediaResolvedStatuses,
-  deviceMediaUploadSessionStatuses,
   type DeviceMediaPlacementStatus,
   type DeviceMediaResolvedStatus,
   type DeviceMediaUploadSessionStatus,
@@ -41,7 +35,7 @@ export class DeviceMediaManifestComponent {
   sha256!: string;
 }
 
-export class DeviceMediaAssetCheckRequest {
+class DeviceMediaAssetId {
   @IsString()
   @Length(1, 256)
   sourceId!: string;
@@ -49,7 +43,9 @@ export class DeviceMediaAssetCheckRequest {
   @IsString()
   @Length(1, 256)
   assetId!: string;
+}
 
+export class DeviceMediaAssetCheckRequest extends DeviceMediaAssetId {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(DEVICE_MEDIA_COMPONENT_MAX)
@@ -71,42 +67,18 @@ export class DeviceMediaHashCheckRequest {
   assets!: DeviceMediaAssetCheckRequest[];
 }
 
-export class DeviceMediaHashCheckResult {
-  @IsOptional()
-  @Matches(/^[a-f0-9]{64}$/)
+export interface DeviceMediaHashCheckResult extends DeviceMediaAssetId {
   creationKey?: string;
-
-  @IsString()
-  sourceId!: string;
-
-  @IsString()
-  assetId!: string;
-
-  @IsIn(deviceMediaResolvedStatuses)
-  status!: DeviceMediaResolvedStatus;
-
-  @NonNegativeInt()
-  verifiedComponents!: number;
-
-  @IsInt()
-  @Min(1)
-  requiredComponents!: number;
-
-  @OptionalString()
+  status: DeviceMediaResolvedStatus;
+  verifiedComponents: number;
+  requiredComponents: number;
   receiptId?: string;
-
-  @OptionalString()
   mediaId?: string;
 }
 
-export class DeviceMediaHashCheckResponse {
-  @IsString()
-  personalGroupId!: string;
-
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => DeviceMediaHashCheckResult)
-  results!: DeviceMediaHashCheckResult[];
+export interface DeviceMediaHashCheckResponse {
+  personalGroupId: string;
+  results: DeviceMediaHashCheckResult[];
 }
 
 export class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
@@ -124,7 +96,7 @@ export class DeviceMediaUploadComponentRequest extends DeviceMediaManifestCompon
   modifiedAt?: Date;
 }
 
-export class DeviceMediaUploadStartRequest {
+export class DeviceMediaUploadStartRequest extends DeviceMediaAssetId {
   @IsString()
   @Length(1, 128)
   clientUploadId!: string;
@@ -132,14 +104,6 @@ export class DeviceMediaUploadStartRequest {
   @IsString()
   @Length(1, 128)
   installationId!: string;
-
-  @IsString()
-  @Length(1, 256)
-  sourceId!: string;
-
-  @IsString()
-  @Length(1, 256)
-  assetId!: string;
 
   @IsArray()
   @ArrayMinSize(1)
@@ -177,109 +141,51 @@ export class DeviceMediaUploadFinalizeRequest {
   collisionVersion?: string;
 }
 
-export class DeviceMediaUploadCollisionResponse {
-  @IsString()
-  mediaId!: string;
-
-  @IsString()
-  name!: string;
-
-  @IsString()
-  suggestedName!: string;
-
-  @IsString()
-  version!: string;
-
-  @IsBoolean()
-  canReplace!: boolean;
+export interface DeviceMediaUploadCollisionResponse {
+  mediaId: string;
+  name: string;
+  suggestedName: string;
+  version: string;
+  canReplace: boolean;
 }
 
-export class DeviceMediaUploadComponentResponse {
-  @IsString()
-  id!: string;
-
-  @NonNegativeInt()
-  position!: number;
-
-  @IsString()
-  role!: string;
-
-  @IsString()
-  filename!: string;
-
-  @IsInt()
-  @Min(1)
-  size!: number;
-
-  @NonNegativeInt()
-  bytesReceived!: number;
+export interface DeviceMediaUploadComponentResponse {
+  id: string;
+  position: number;
+  role: string;
+  filename: string;
+  size: number;
+  bytesReceived: number;
 }
 
-export class DeviceMediaUploadSessionResponse {
-  @IsString()
-  id!: string;
-
-  @IsIn(deviceMediaUploadSessionStatuses)
-  status!: DeviceMediaUploadSessionStatus;
-
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => DeviceMediaUploadComponentResponse)
-  components!: DeviceMediaUploadComponentResponse[];
-
-  @IsDate()
-  expiresAt!: Date;
+export interface DeviceMediaUploadSessionResponse {
+  id: string;
+  status: DeviceMediaUploadSessionStatus;
+  components: DeviceMediaUploadComponentResponse[];
+  expiresAt: Date;
 }
 
-class DeviceMediaUploadResult {
+interface DeviceMediaUploadResult {
   // A committed response with null reused content or has no automatic run.
-  @IsOptional()
-  @Matches(/^[a-f0-9]{64}$/)
   creationKey?: string | null;
-
-  @OptionalString()
   mediaId?: string;
-
-  @OptionalString()
   receiptId?: string;
-
-  @IsOptional()
-  @IsIn(deviceMediaPlacementStatuses)
   placement?: DeviceMediaPlacementStatus;
 }
 
-export class DeviceMediaUploadStartResponse extends DeviceMediaUploadResult {
-  @IsIn(['upload', 'blocked', 'committed', 'skipped'])
-  outcome!: 'upload' | 'blocked' | 'committed' | 'skipped';
-
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => DeviceMediaUploadSessionResponse)
+export interface DeviceMediaUploadStartResponse extends DeviceMediaUploadResult {
+  outcome: 'upload' | 'blocked' | 'committed' | 'skipped';
   session?: DeviceMediaUploadSessionResponse;
-
-  @OptionalString()
   errorKey?: ApiMessageKey;
 }
 
-export class DeviceMediaUploadChunkResponse {
-  @IsString()
-  componentId!: string;
-
-  @NonNegativeInt()
-  bytesReceived!: number;
-
-  @IsInt()
-  @Min(1)
-  @Max(DEVICE_MEDIA_UPLOAD_CHUNK_MAX)
-  chunkSize!: number;
+export interface DeviceMediaUploadChunkResponse {
+  componentId: string;
+  bytesReceived: number;
+  chunkSize: number;
 }
 
-export class DeviceMediaUploadFinalizeResponse extends DeviceMediaUploadResult {
-  @IsIn(['committed', 'collision', 'skipped'])
-  outcome!: 'committed' | 'collision' | 'skipped';
-
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => DeviceMediaUploadCollisionResponse)
+export interface DeviceMediaUploadFinalizeResponse extends DeviceMediaUploadResult {
+  outcome: 'committed' | 'collision' | 'skipped';
   collision?: DeviceMediaUploadCollisionResponse;
 }

@@ -1,4 +1,3 @@
-import { validate } from 'class-validator';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -47,18 +46,6 @@ async function login(email: string) {
 }
 
 describe('first-run setup', () => {
-  it('requires a nonblank server name in the setup contract', async () => {
-    const { SetupRequest } = await import('@repo/shared/server');
-    const dto = Object.assign(new SetupRequest(), {
-      email: 'owner@example.test',
-      password: 'test-password',
-      serverName: '   ',
-    });
-
-    const errors = await validate(dto);
-    expect(errors).toEqual(expect.arrayContaining([expect.objectContaining({ property: 'serverName' })]));
-  });
-
   it('redirects page requests and injects the unconfigured marker without a status endpoint', async () => {
     const home = await expectStatus(302, request('/', { headers: htmlHeaders }));
     expect(home.headers.get('location')).toBe('/setup');
@@ -88,6 +75,7 @@ describe('first-run setup', () => {
       })
     );
 
+    await expectStatus(400, setup('owner@example.test', '   '));
     const crossSite = await expectStatus(403, setup('owner@example.test', 'Family SpaceSilo', 'https://evil.example'));
     expect(await crossSite.json()).toMatchObject({ message: 'setup.originNotAllowed' });
   });
@@ -250,7 +238,7 @@ describe('first-run setup', () => {
   it('rate limits setup writes', async () => {
     const attempt = () => setup('limited@example.test', 'Limited SpaceSilo');
 
-    for (let index = 0; index < 5; index += 1) await expectStatus(409, attempt());
+    for (let index = 0; index < 4; index += 1) await expectStatus(409, attempt());
     const throttled = await expectStatus(429, attempt());
     expect(await throttled.json()).toMatchObject({ message: 'api.commonTooManyRequests' });
   });

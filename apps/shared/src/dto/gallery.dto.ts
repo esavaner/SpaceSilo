@@ -1,34 +1,11 @@
 import type { ApiMessageKey } from '../constants/api';
 import type { StorageUsage } from './files.dto';
 import { Transform } from 'class-transformer';
+import { ArrayMaxSize, ArrayNotEmpty, IsBoolean, IsIn, IsOptional } from 'class-validator';
+import { OptionalBoolean, OptionalCount, OptionalString, PageSize, QueryStrings } from './validation';
 import {
-  ArrayMaxSize,
-  ArrayNotEmpty,
-  IsArray,
-  IsBoolean,
-  IsDate,
-  IsIn,
-  IsNumber,
-  IsOptional,
-  IsString,
-  Max,
-  Min,
-} from 'class-validator';
-import {
-  NonNegativeInt,
-  OptionalBoolean,
-  OptionalCount,
-  OptionalDate,
-  OptionalNumber,
-  OptionalString,
-  PageSize,
-  StringArray,
-} from './validation';
-import {
-  galleryItemTypes,
+  GALLERY_PAGE_SIZE,
   galleryScanModes,
-  galleryScanPhases,
-  galleryScanStatuses,
   galleryViewModes,
   type GalleryItemType,
   type GalleryScanMode,
@@ -41,15 +18,10 @@ export * from '../constants/gallery';
 
 /* ------------------------- Requests -------------------------- */
 
-const AsArray = () => Transform(({ value }) => (value === undefined || Array.isArray(value) ? value : [value]));
-
 export class FindGalleryImagesRequest {
-  @IsOptional()
-  @AsArray()
-  @IsArray()
+  @QueryStrings()
   @ArrayNotEmpty()
-  @ArrayMaxSize(60)
-  @IsString({ each: true })
+  @ArrayMaxSize(GALLERY_PAGE_SIZE)
   itemIds?: string[];
 
   @OptionalCount()
@@ -68,14 +40,10 @@ export class FindGalleryImagesRequest {
   @OptionalBoolean()
   trash?: boolean;
 
-  @IsOptional()
-  @AsArray()
-  @StringArray()
+  @QueryStrings()
   groupIds?: string[];
 
-  @IsOptional()
-  @AsArray()
-  @StringArray()
+  @QueryStrings()
   excludedGroupIds?: string[];
 }
 
@@ -92,188 +60,85 @@ export class GalleryScanRequest {
 
 /* ------------------------- Responses ------------------------- */
 
-export class GalleryImageResponse {
-  @IsString()
-  id!: string;
-
-  @IsIn(galleryItemTypes)
-  type!: GalleryItemType;
-
-  @IsString()
-  groupId!: string;
-
-  @IsString()
-  groupName!: string;
-
-  @OptionalString()
+export interface GalleryImageResponse {
+  id: string;
+  type: GalleryItemType;
+  groupId: string;
+  groupName: string;
   name?: string;
-
-  @OptionalString()
   imagePath?: string;
-
-  @OptionalString()
   previewPath?: string;
-
-  @OptionalString()
   thumbnailPath?: string;
-
-  @OptionalBoolean()
   thumbnailPending?: boolean;
 
   // False when no file in the group can be rendered; the tile is an empty box.
-  @OptionalBoolean()
   displayable?: boolean;
-
-  @OptionalNumber()
-  @Min(0)
   duration?: number;
 
   // Number of files besides the main one.
-  @OptionalCount()
   sidecarCount?: number;
-
-  @OptionalDate()
   capturedAt?: Date | null;
-
-  @IsDate()
-  createdAt!: Date;
+  createdAt: Date;
 
   // For a photo, set only when it is directly in the requested parent album.
-  @OptionalString()
   parentAlbumId?: string | null;
-
-  @OptionalCount()
   photoCount?: number;
-
-  @OptionalCount()
   subalbumCount?: number;
 }
 
-export class GalleryImagePageResponse {
-  @IsArray()
-  items!: GalleryImageResponse[];
-
-  @IsBoolean()
-  hasMore!: boolean;
-
-  @OptionalCount()
+export interface GalleryImagePageResponse {
+  items: GalleryImageResponse[];
+  hasMore: boolean;
   nextSkip?: number;
 }
 
-class GalleryTotals {
-  @IsNumber()
-  totalFiles!: number;
-
-  @IsNumber()
-  totalImages!: number;
-
-  @IsNumber()
-  indexedImages!: number;
-
-  @IsNumber()
-  storageSize!: number;
-
-  trash!: StorageUsage;
+interface GalleryTotals {
+  totalFiles: number;
+  totalImages: number;
+  indexedImages: number;
+  storageSize: number;
+  trash: StorageUsage;
 }
 
-export class GalleryStatsResponse extends GalleryTotals {
-  @IsArray()
-  groups!: GalleryGroupStatsResponse[];
-
+export interface GalleryStatsResponse extends GalleryTotals {
+  groups: GalleryGroupStatsResponse[];
   derivatives?: { thumbnails: StorageUsage; previews: StorageUsage };
 }
 
-export class GalleryGroupStatsResponse extends GalleryTotals {
-  @IsString()
-  groupId!: string;
-
-  @IsString()
-  groupName!: string;
+export interface GalleryGroupStatsResponse extends GalleryTotals {
+  groupId: string;
+  groupName: string;
 }
 
-export class GalleryScanFailureResponse {
-  @IsString()
-  path!: string;
-
-  @IsString()
-  messageKey!: ApiMessageKey;
+export interface GalleryScanFailureResponse {
+  path: string;
+  messageKey: ApiMessageKey;
 }
 
-export class GalleryScanResponse {
-  @IsIn(galleryScanStatuses)
-  status!: GalleryScanStatus;
-
-  @IsIn(galleryScanPhases)
-  phase!: GalleryScanPhase;
-
-  @IsIn(galleryScanModes)
-  mode!: GalleryScanMode;
-
-  @IsBoolean()
-  reset!: boolean;
-
-  @IsNumber()
-  @Min(0)
-  @Max(100)
-  progress!: number;
-
-  @NonNegativeInt()
-  totalFiles!: number;
-
-  @NonNegativeInt()
-  processedFiles!: number;
-
-  @NonNegativeInt()
-  filesSeen!: number;
-
-  @NonNegativeInt()
-  imageFiles!: number;
-
-  @NonNegativeInt()
-  sidecarFiles!: number;
-
-  @NonNegativeInt()
-  otherFiles!: number;
-
-  @NonNegativeInt()
-  indexedFiles!: number;
-
-  @NonNegativeInt()
-  movedFiles!: number;
-
-  @NonNegativeInt()
-  movedItems!: number;
-
-  @NonNegativeInt()
-  collisionRenamedItems!: number;
-
-  @NonNegativeInt()
-  skippedFiles!: number;
-
-  @NonNegativeInt()
-  skippedItems!: number;
-
-  @NonNegativeInt()
-  failedFiles!: number;
-
-  @NonNegativeInt()
-  failedItems!: number;
-
-  @StringArray()
-  reservedRoots!: string[];
-
-  @StringArray()
-  unknownRoots!: string[];
-
-  @IsArray()
-  failures!: GalleryScanFailureResponse[];
-
-  @OptionalDate()
+export interface GalleryScanResponse {
+  status: GalleryScanStatus;
+  phase: GalleryScanPhase;
+  mode: GalleryScanMode;
+  reset: boolean;
+  progress: number;
+  totalFiles: number;
+  processedFiles: number;
+  filesSeen: number;
+  imageFiles: number;
+  sidecarFiles: number;
+  otherFiles: number;
+  indexedFiles: number;
+  movedFiles: number;
+  movedItems: number;
+  collisionRenamedItems: number;
+  skippedFiles: number;
+  skippedItems: number;
+  failedFiles: number;
+  failedItems: number;
+  reservedRoots: string[];
+  unknownRoots: string[];
+  failures: GalleryScanFailureResponse[];
   startedAt?: Date;
-
-  @OptionalDate()
   completedAt?: Date;
-
-  @OptionalString()
   errorKey?: ApiMessageKey;
 }

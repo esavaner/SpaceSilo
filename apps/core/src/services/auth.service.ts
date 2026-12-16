@@ -2,11 +2,10 @@ import { Injectable } from '@nestjs/common';
 import { UsersService } from '@/services/users.service';
 import { JwtService } from '@nestjs/jwt';
 import {
-  AuthResponse,
+  type AuthResponse,
   LoginRequest,
   RefreshRequest,
-  RefreshResponse,
-  SessionResponse,
+  type SessionResponse,
   TokenClaims,
   TokenPayload,
   type Prisma,
@@ -78,7 +77,7 @@ export class AuthService {
     return this.createSession(user, deviceLabel);
   }
 
-  async refresh(dto: RefreshRequest): Promise<RefreshResponse> {
+  async refresh(dto: RefreshRequest): Promise<AuthResponse> {
     let payload: TokenPayload;
     try {
       payload = this.jwtService.verify<TokenPayload>(dto.refreshToken, { ignoreExpiration: true });

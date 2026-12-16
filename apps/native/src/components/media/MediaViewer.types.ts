@@ -26,8 +26,6 @@ export type MediaViewerSource =
       deviceItem?: DeviceMediaItem;
     };
 
-export const mediaViewerSourceNeedsServer = (source: MediaViewerSource) => source.kind !== 'device-media';
-
 export const mediaViewerSourceKey = (source: MediaViewerSource) =>
   source.kind === 'file'
     ? JSON.stringify(['file', source.serverId, source.groupId, source.fileUri, source.trashId])

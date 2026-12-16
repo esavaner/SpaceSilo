@@ -8,7 +8,7 @@ import type { FileUploadSource } from '@/api/core.client';
 import { LocalMessageError, tApiErr } from '@/i18n/translate';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
-import { getUploadResult, groupUploadBatches } from '@/utils/upload-summary';
+import { getUploadResult, groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
 import { createId } from '@/utils/common';
 
 export type FileUploadStatus =
@@ -53,9 +53,6 @@ type FileUploadContextType = {
 };
 
 const FileUploadContext = createContext<FileUploadContextType | undefined>(undefined);
-
-const isTerminal = (status: FileUploadStatus) =>
-  status === 'uploaded' || status === 'skipped' || status === 'failed' || status === 'canceled';
 
 const isAbortError = (error: unknown) =>
   error !== null &&
@@ -105,7 +102,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
 
   const uploadItem = async (id: string) => {
     const item = itemsRef.current.find((candidate) => candidate.id === id);
-    if (!item || isTerminal(item.status)) return;
+    if (!item || isUploadFinished(item.status)) return;
 
     const controller = new AbortController();
     controllers.current.set(id, controller);
@@ -163,7 +160,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
         name: item.name,
       };
       updateItem(id, { status: 'checking', progress: 0, error: undefined });
-      const check = await client.files.checkUpload(checkDto, { signal: controller.signal });
+      const check = await client.files.checkUpload(checkDto, controller.signal);
       if (controller.signal.aborted) return;
 
       let conflict: UploadConflict | undefined;
@@ -185,7 +182,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
           return;
         } catch (error) {
           if (!(error instanceof ApiError) || error.status !== 409) throw error;
-          const latest = await client.files.checkUpload(checkDto, { signal: controller.signal });
+          const latest = await client.files.checkUpload(checkDto, controller.signal);
           conflict = await chooseConflict(item, latest);
           if (!conflict) return;
         }
@@ -223,7 +220,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
   const startUploads = (files: FileUploadSource[], target: FileUploadTarget) => {
     if (files.length === 0) return;
     const batchId = createId();
-    const hasPreviousActive = itemsRef.current.some((item) => !isTerminal(item.status));
+    const hasPreviousActive = itemsRef.current.some((item) => !isUploadFinished(item.status));
     const orderedFiles =
       target.kind === 'gallery'
         ? [...files].sort(
@@ -258,10 +255,10 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
 
   const cancelRemaining = () => {
     for (const item of itemsRef.current) {
-      if (!isTerminal(item.status)) abortItem(item.id);
+      if (!isUploadFinished(item.status)) abortItem(item.id);
     }
     updateItems((current) =>
-      current.map((item) => (isTerminal(item.status) ? item : { ...item, status: 'canceled', error: undefined }))
+      current.map((item) => (isUploadFinished(item.status) ? item : { ...item, status: 'canceled', error: undefined }))
     );
   };
 
@@ -277,7 +274,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
     const batches = groupUploadBatches(items);
 
     batches.forEach((batch, batchId) => {
-      if (notifiedBatches.current.has(batchId) || batch.some((item) => !isTerminal(item.status))) return;
+      if (notifiedBatches.current.has(batchId) || batch.some((item) => !isUploadFinished(item.status))) return;
       notifiedBatches.current.add(batchId);
       const uploaded = batch.find((item) => item.status === 'uploaded');
       if (uploaded) {
@@ -306,7 +303,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
     []
   );
 
-  const hasActiveUploads = items.some((item) => !isTerminal(item.status));
+  const hasActiveUploads = items.some((item) => !isUploadFinished(item.status));
 
   return (
     <FileUploadContext.Provider

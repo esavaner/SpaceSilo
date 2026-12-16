@@ -12,7 +12,7 @@ type Props = {
 
 export const GroupExitModal = ({ group, action, onSuccess }: Props) => {
   const { t } = useTranslation();
-  const { leaveGroup, removeGroup, isLeavingGroup, isPending } = useGroupActions();
+  const { leaveGroup, removeGroup, isPending } = useGroupActions();
   const leaving = action === 'leave';
   const confirm = leaving ? leaveGroup : removeGroup;
   const title = t(leaving ? 'groups.leave' : 'groups.remove');
@@ -23,7 +23,7 @@ export const GroupExitModal = ({ group, action, onSuccess }: Props) => {
       message={t(leaving ? 'groups.leaveHelp' : 'groups.removeHelp')}
       confirmLabel={leaving ? title : t('remove')}
       destructive
-      loading={leaving ? isLeavingGroup : isPending}
+      loading={isPending}
       closeOnConfirm={false}
       onConfirm={() => confirm({ id: group.id, serverId: group.serverId }, { onSuccess })}
     >

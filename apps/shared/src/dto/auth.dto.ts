@@ -1,8 +1,7 @@
-import { IsBoolean, IsDate, IsEmail, IsString, Matches, ValidateNested } from 'class-validator';
+import { IsEmail, Matches } from 'class-validator';
 import { NonEmptyString, OptionalString } from './validation';
-import { Type } from 'class-transformer';
 
-import { UserResponse } from './user.dto';
+import type { UserResponse } from './user.dto';
 
 /* ------------------------- Requests -------------------------- */
 
@@ -14,16 +13,10 @@ export class LoginRequest {
   password!: string;
 }
 
-export class SetupRequest {
-  @IsEmail()
-  email!: string;
-
+export class SetupRequest extends LoginRequest {
   @NonEmptyString()
   @Matches(/\S/)
   serverName!: string;
-
-  @NonEmptyString()
-  password!: string;
 
   @OptionalString()
   name?: string;
@@ -36,36 +29,17 @@ export class RefreshRequest {
 
 /* ------------------------- Responses ------------------------- */
 
-export class AuthResponse {
-  @NonEmptyString()
-  accessToken!: string;
-
-  @NonEmptyString()
-  refreshToken!: string;
-
-  @ValidateNested()
-  @Type(() => UserResponse)
-  user!: UserResponse;
+export interface AuthResponse {
+  accessToken: string;
+  refreshToken: string;
+  user: UserResponse;
 }
 
-export class RefreshResponse extends AuthResponse {}
-
-export class SessionResponse {
-  @IsString()
-  id!: string;
-
-  @OptionalString()
-  deviceLabel!: string | null;
-
-  @IsDate()
-  createdAt!: Date;
-
-  @IsDate()
-  lastUsedAt!: Date;
-
-  @IsDate()
-  expiresAt!: Date;
-
-  @IsBoolean()
-  isCurrent!: boolean;
+export interface SessionResponse {
+  id: string;
+  deviceLabel: string | null;
+  createdAt: Date;
+  lastUsedAt: Date;
+  expiresAt: Date;
+  isCurrent: boolean;
 }

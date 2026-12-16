@@ -14,8 +14,7 @@ import type {
   TrashPageRequest,
   TrashPageResponse,
   AddGroupMembersRequest,
-  AddPhotosToAlbumRequest,
-  AlbumBulkActionResponse,
+  AlbumPhotosRequest,
   AlbumResponse,
   AlbumSearchResponse,
   SyncAlbumMembershipRequest,
@@ -29,7 +28,6 @@ import type {
   CheckFileRequest,
   CreateUserRequest,
   DeleteAlbumRequest,
-  DeleteAllTrashedAlbumsRequest,
   UploadFileRequest,
   CreateGroupRequest,
   CreateFolderRequest,
@@ -42,7 +40,6 @@ import type {
   FileUploadCheckResponse,
   FileUploadResponse,
   FileEntryResponse,
-  FileResponse,
   FindAlbumsRequest,
   FindAllFilesRequest,
   FindFileRequest,
@@ -59,14 +56,11 @@ import type {
   ChangeCaptureDateRequest,
   MediaBulkActionRequest,
   MediaBulkActionResponse,
-  MediaBulkScopeRequest,
   MediaInfoResponse,
   MediaJobResponse,
   StartMediaJobRequest,
-  RefreshResponse,
   RemoveGroupMemberRequest,
   RemoveFileRequest,
-  RemovePhotosFromAlbumRequest,
   SearchFilesRequest,
   SettingsResponse,
   ServerStateResponse,
@@ -136,7 +130,7 @@ export function withSessionLock<T>(key: string | undefined, action: () => Promis
 const mediaPath = (id: string, fileId?: string) =>
   `${endpoints.photo}/${encodeURIComponent(id)}${fileId ? `/components/${encodeURIComponent(fileId)}` : ''}`;
 
-export class CoreApiClient extends ApiClient<UserResponse> {
+export class CoreApiClient extends ApiClient {
   private readonly loadRefreshToken?: Options['loadRefreshToken'];
   private readonly getRefreshLockKey?: Options['getRefreshLockKey'];
   private readonly onServerNameChange?: Options['onServerNameChange'];
@@ -166,18 +160,14 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   }
 
   private authPost<T>(path: string, body: unknown) {
-    return this.rawRequest<T>(
-      path,
-      { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-      'auth'
-    );
+    return this.rawRequest<T>(path, { method: 'POST', body: JSON.stringify(body) }, 'auth');
   }
 
   private async login(email: string, password: string) {
     await this.applyAuthResponse(await this.authPost<AuthResponse>(endpoints.login, { email, password }));
   }
 
-  private setSessionCredentials(result: AuthResponse | RefreshResponse | null | undefined, errorMessage: string) {
+  private setSessionCredentials(result: AuthResponse | null | undefined, errorMessage: string) {
     if (
       !result ||
       typeof result.accessToken !== 'string' ||
@@ -246,7 +236,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
     if (!refreshToken) {
       return false;
     }
-    const refreshed = await this.authPost<RefreshResponse | null>(endpoints.refresh, { refreshToken });
+    const refreshed = await this.authPost<AuthResponse | null>(endpoints.refresh, { refreshToken });
     const nextRefreshToken = this.setSessionCredentials(refreshed, 'Invalid refresh response');
     this.unsavedRefreshToken = true;
     await this.saveRefreshToken(nextRefreshToken);
@@ -299,7 +289,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
 
   public readonly auth = {
     listSessions: () => this.get<SessionResponse[]>(endpoints.sessions),
-    revokeSession: (id: string) => this.delete<undefined, void>(`${endpoints.sessions}/${encodeURIComponent(id)}`),
+    revokeSession: (id: string) => this.send<void>('DELETE', `${endpoints.sessions}/${encodeURIComponent(id)}`),
   };
 
   public readonly serverState = {
@@ -308,7 +298,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       return this.applyServerState(state);
     },
     update: async (dto: UpdateServerStateRequest) => {
-      const state = await this.patch<UpdateServerStateRequest, ServerStateResponse>(endpoints.serverState, dto);
+      const state = await this.send<ServerStateResponse>('PATCH', endpoints.serverState, dto);
       return this.applyServerState(state);
     },
   };
@@ -330,11 +320,11 @@ export class CoreApiClient extends ApiClient<UserResponse> {
   public readonly settings = {
     get: async () => this.applySettings(await this.get<SettingsResponse>(endpoints.settings)),
     update: async (dto: UpdateSettingsRequest) =>
-      this.applySettings(await this.patch<UpdateSettingsRequest, SettingsResponse>(endpoints.settings, dto)),
+      this.applySettings(await this.send<SettingsResponse>('PATCH', endpoints.settings, dto)),
     mediaJob: () => this.get<MediaJobResponse>(`${endpoints.settings}/media/jobs`),
     hasPreviews: () => this.get<boolean>(`${endpoints.settings}/media/has-previews`),
     startMediaJob: (dto: StartMediaJobRequest) =>
-      this.post<StartMediaJobRequest, MediaJobResponse>(`${endpoints.settings}/media/jobs`, dto),
+      this.send<MediaJobResponse>('POST', `${endpoints.settings}/media/jobs`, dto),
   };
 
   private async applySettings(settings: SettingsResponse) {
@@ -375,7 +365,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
       });
       try {
         const result = await task.uploadAsync();
-        return parseApiResponse<T>(result.status, '', result.body);
+        return parseApiResponse<T>(result.status, result.body);
       } finally {
         task.release();
       }
@@ -427,13 +417,11 @@ export class CoreApiClient extends ApiClient<UserResponse> {
 
   public readonly files = {
     storage: () => this.get<FileStorageResponse>(`${endpoints.files}/storage`),
-    refreshStorage: () => this.post<void, FileStorageResponse>(`${endpoints.files}/storage`),
-    find: (dto: FindFileRequest) => this.get<FileResponse>(buildQuery(endpoints.files, { ...dto })),
+    refreshStorage: () => this.send<FileStorageResponse>('POST', `${endpoints.files}/storage`),
     info: (dto: FindFileRequest) => this.get<FileInfoResponse>(buildQuery(`${endpoints.files}/info`, { ...dto })),
-    findAll: (dto: FindAllFilesRequest) =>
-      this.post<FindAllFilesRequest, FileEntryResponse[]>(`${endpoints.files}/all`, dto),
-    checkUpload: (dto: CheckFileRequest, config?: RequestInit) =>
-      this.post<CheckFileRequest, FileUploadCheckResponse>(`${endpoints.files}/upload-check`, dto, config),
+    findAll: (dto: FindAllFilesRequest) => this.send<FileEntryResponse[]>('POST', `${endpoints.files}/all`, dto),
+    checkUpload: (dto: CheckFileRequest, signal?: AbortSignal) =>
+      this.send<FileUploadCheckResponse>('POST', `${endpoints.files}/upload-check`, dto, signal),
     search: (dto: SearchFilesRequest) =>
       this.get<FileSearchResponse[]>(buildQuery(`${endpoints.files}/search`, { ...dto })),
     createFile: (
@@ -454,110 +442,89 @@ export class CoreApiClient extends ApiClient<UserResponse> {
         fileName,
         options
       ),
-    createFolder: (dto: CreateFolderRequest) =>
-      this.post<CreateFolderRequest, FileActionResponse>(`${endpoints.files}/folder`, dto),
-    move: (dto: MoveFileRequest) => this.patch<MoveFileRequest, FileTransferResponse>(endpoints.files, dto),
-    copy: (dto: CopyFileRequest) => this.post<CopyFileRequest, FileTransferResponse>(`${endpoints.files}/copy`, dto),
-    remove: (dto: RemoveFileRequest) => this.delete<RemoveFileRequest, FileActionResponse>(endpoints.files, dto),
+    createFolder: (dto: CreateFolderRequest) => this.send<FileActionResponse>('POST', `${endpoints.files}/folder`, dto),
+    move: (dto: MoveFileRequest) => this.send<FileTransferResponse>('PATCH', endpoints.files, dto),
+    copy: (dto: CopyFileRequest) => this.send<FileTransferResponse>('POST', `${endpoints.files}/copy`, dto),
+    remove: (dto: RemoveFileRequest) => this.send<FileActionResponse>('DELETE', endpoints.files, dto),
     archive: (dto: DownloadArchiveRequest) => this.downloadResponse(`${endpoints.files}/archive`, dto),
     downloadUrl: (dto: DownloadFileRequest, viewerToken?: string) =>
       this.buildApiUrl(buildQuery(`${endpoints.files}/download`, { ...dto, viewerToken })),
     viewerToken: (dto: DownloadFileRequest) =>
-      this.post<DownloadFileRequest, ViewerTokenResponse>(`${endpoints.files}/viewer-token`, dto),
+      this.send<ViewerTokenResponse>('POST', `${endpoints.files}/viewer-token`, dto),
     download: (dto: DownloadFileRequest) =>
       this.downloadResponse(buildQuery(`${endpoints.files}/download`, { ...dto })),
     downloadText: (dto: DownloadFileRequest) => this.getText(buildQuery(`${endpoints.files}/download`, { ...dto })),
   };
 
   public readonly groups = {
-    create: (dto: CreateGroupRequest) => this.post<CreateGroupRequest, GroupResponse>(endpoints.groups, dto),
+    create: (dto: CreateGroupRequest) => this.send<GroupResponse>('POST', endpoints.groups, dto),
     addMembers: (id: string, dto: AddGroupMembersRequest) =>
-      this.patch<AddGroupMembersRequest, GroupResponse>(`${endpoints.groups}/${id}/add_members`, dto),
+      this.send<GroupResponse>('PATCH', `${endpoints.groups}/${id}/add_members`, dto),
     removeMember: (id: string, dto: RemoveGroupMemberRequest) =>
-      this.patch<RemoveGroupMemberRequest, GroupResponse>(`${endpoints.groups}/${id}/remove_member`, dto),
+      this.send<GroupResponse>('PATCH', `${endpoints.groups}/${id}/remove_member`, dto),
     update: (id: string, dto: UpdateGroupRequest) =>
-      this.patch<UpdateGroupRequest, GroupResponse>(`${endpoints.groups}/${id}`, dto),
+      this.send<GroupResponse>('PATCH', `${endpoints.groups}/${id}`, dto),
     updateMember: (id: string, dto: UpdateGroupMemberRequest) =>
-      this.patch<UpdateGroupMemberRequest, GroupResponse>(`${endpoints.groups}/${id}/update_member`, dto),
+      this.send<GroupResponse>('PATCH', `${endpoints.groups}/${id}/update_member`, dto),
     findInvites: () => this.get<GroupInviteResponse[]>(`${endpoints.groups}/invites`),
-    acceptInvite: (inviteId: string) =>
-      this.post<undefined, GroupInviteResponse>(`${endpoints.groups}/invites/${encodeURIComponent(inviteId)}/accept`),
-    declineInvite: (inviteId: string) =>
-      this.post<undefined, GroupInviteResponse>(`${endpoints.groups}/invites/${encodeURIComponent(inviteId)}/decline`),
-    leave: (id: string) => this.post<undefined, GroupResponse>(`${endpoints.groups}/${encodeURIComponent(id)}/leave`),
+    respondToInvite: (id: string, action: 'accept' | 'decline') =>
+      this.send<GroupInviteResponse>('POST', `${endpoints.groups}/invites/${encodeURIComponent(id)}/${action}`),
+    leave: (id: string) => this.send<GroupResponse>('POST', `${endpoints.groups}/${encodeURIComponent(id)}/leave`),
     transferOwnership: (id: string, dto: TransferGroupOwnershipRequest) =>
-      this.post<TransferGroupOwnershipRequest, GroupResponse>(
-        `${endpoints.groups}/${encodeURIComponent(id)}/transfer_ownership`,
-        dto
-      ),
+      this.send<GroupResponse>('POST', `${endpoints.groups}/${encodeURIComponent(id)}/transfer_ownership`, dto),
     findUserGroups: () => this.get<GroupResponse[]>(endpoints.groups),
     findAll: () => this.get<GroupResponse[]>(`${endpoints.groups}/all`),
     findOne: (id: string) => this.get<GroupResponse>(`${endpoints.groups}/${id}`),
-    remove: (id: string) => this.delete<undefined, GroupResponse>(`${endpoints.groups}/${id}`),
+    remove: (id: string) => this.send<GroupResponse>('DELETE', `${endpoints.groups}/${id}`),
   };
 
   public readonly trash = {
-    page: (dto: TrashPageRequest) => this.post<TrashPageRequest, TrashPageResponse>('/trash/page', dto),
-    change: (dto: TrashActionRequest) =>
-      this.patch<TrashActionRequest, { count: number; renamed?: number }>('/trash', dto),
+    page: (dto: TrashPageRequest) => this.send<TrashPageResponse>('POST', '/trash/page', dto),
+    change: (dto: TrashActionRequest) => this.send<{ count: number; renamed?: number }>('PATCH', '/trash', dto),
   };
 
   public readonly notes = {
-    create: (dto: CreateNoteRequest) => this.post<CreateNoteRequest, NoteResponse>(endpoints.notes, dto),
+    create: (dto: CreateNoteRequest) => this.send<NoteResponse>('POST', endpoints.notes, dto),
     findTrashed: (id: string) => this.get<NoteResponse>(`${endpoints.notes}/${id}/trash`),
     findAll: (dto: FindNotesRequest) => this.get<NoteResponse[]>(buildQuery(endpoints.notes, { ...dto })),
-    update: (id: string, dto: UpdateNoteRequest) =>
-      this.patch<UpdateNoteRequest, NoteResponse>(`${endpoints.notes}/${id}`, dto),
-    remove: (id: string) => this.delete<undefined, NoteResponse>(`${endpoints.notes}/${id}`),
+    update: (id: string, dto: UpdateNoteRequest) => this.send<NoteResponse>('PATCH', `${endpoints.notes}/${id}`, dto),
+    remove: (id: string) => this.send<NoteResponse>('DELETE', `${endpoints.notes}/${id}`),
   };
 
   public readonly users = {
     findAll: () => this.get<UserResponse[]>(endpoints.users),
-    create: (dto: CreateUserRequest) => this.post<CreateUserRequest, UserResponse>(endpoints.users, dto),
+    create: (dto: CreateUserRequest) => this.send<UserResponse>('POST', endpoints.users, dto),
     getMe: () => this.get<UserResponse>(`${endpoints.users}/me`),
-    updateMe: (dto: UpdateProfileRequest) =>
-      this.patch<UpdateProfileRequest, UserResponse>(`${endpoints.users}/me`, dto),
-    changePassword: (dto: ChangePasswordRequest) =>
-      this.post<ChangePasswordRequest, void>(`${endpoints.users}/me/password`, dto),
+    updateMe: (dto: UpdateProfileRequest) => this.send<UserResponse>('PATCH', `${endpoints.users}/me`, dto),
+    changePassword: (dto: ChangePasswordRequest) => this.send<void>('POST', `${endpoints.users}/me/password`, dto),
     findOne: (id: string) => this.get<UserResponse>(`${endpoints.users}/${id}`),
-    update: (id: string, dto: UpdateUserRequest) =>
-      this.patch<UpdateUserRequest, UserResponse>(`${endpoints.users}/${id}`, dto),
-    remove: (id: string, dto: DeleteUserRequest) =>
-      this.delete<DeleteUserRequest, UserResponse>(`${endpoints.users}/${id}`, dto),
+    update: (id: string, dto: UpdateUserRequest) => this.send<UserResponse>('PATCH', `${endpoints.users}/${id}`, dto),
+    remove: (id: string, dto: DeleteUserRequest) => this.send<UserResponse>('DELETE', `${endpoints.users}/${id}`, dto),
     search: (query: string) => this.get<UserSearchResponse[]>(`${endpoints.users}/search/${encodeURIComponent(query)}`),
   };
 
   public readonly backups = {
     findAll: () => this.get<BackupResponse[]>(endpoints.backups),
     createIncoming: (dto: CreateBackupRequest) =>
-      this.post<CreateBackupRequest, BackupResponse>(`${endpoints.backups}/incoming`, dto),
+      this.send<BackupResponse>('POST', `${endpoints.backups}/incoming`, dto),
     createOutgoing: (dto: CreateBackupRequest) =>
-      this.post<CreateBackupRequest, BackupResponse>(`${endpoints.backups}/outgoing`, dto),
+      this.send<BackupResponse>('POST', `${endpoints.backups}/outgoing`, dto),
     update: (id: string, dto: UpdateBackupRequest) =>
-      this.patch<UpdateBackupRequest, BackupResponse>(`${endpoints.backups}/${id}`, dto),
-    trigger: (id: string) => this.post<undefined, BackupResponse>(`${endpoints.backups}/${id}/trigger`),
-    remove: (id: string) => this.delete<undefined, BackupResponse>(`${endpoints.backups}/${id}`),
+      this.send<BackupResponse>('PATCH', `${endpoints.backups}/${id}`, dto),
+    trigger: (id: string) => this.send<BackupResponse>('POST', `${endpoints.backups}/${id}/trigger`),
+    remove: (id: string) => this.send<BackupResponse>('DELETE', `${endpoints.backups}/${id}`),
   };
 
   public readonly gallery = {
     findAll: (dto?: FindGalleryImagesRequest) =>
-      this.get<GalleryImagePageResponse>(buildQuery(endpoints.gallery, { ...(dto ?? {}) })),
+      this.get<GalleryImagePageResponse>(buildQuery(endpoints.gallery, { ...dto })),
     getStats: () => this.get<GalleryStatsResponse>(`${endpoints.gallery}/stats`),
-    scan: (dto?: GalleryScanRequest) =>
-      this.post<GalleryScanRequest, GalleryScanResponse>(`${endpoints.gallery}/scan`, dto),
+    scan: (dto?: GalleryScanRequest) => this.send<GalleryScanResponse>('POST', `${endpoints.gallery}/scan`, dto),
     getScanStatus: () => this.get<GalleryScanResponse>(`${endpoints.gallery}/scan/status`),
     checkDeviceMedia: (dto: DeviceMediaHashCheckRequest, signal?: AbortSignal) =>
-      this.post<DeviceMediaHashCheckRequest, DeviceMediaHashCheckResponse>(
-        `${endpoints.gallery}/device-media/check`,
-        dto,
-        { signal }
-      ),
+      this.send<DeviceMediaHashCheckResponse>('POST', `${endpoints.gallery}/device-media/check`, dto, signal),
     startDeviceMediaUpload: (dto: DeviceMediaUploadStartRequest, signal?: AbortSignal) =>
-      this.post<DeviceMediaUploadStartRequest, DeviceMediaUploadStartResponse>(
-        `${endpoints.gallery}/device-media/upload`,
-        dto,
-        { signal }
-      ),
+      this.send<DeviceMediaUploadStartResponse>('POST', `${endpoints.gallery}/device-media/upload`, dto, signal),
     uploadDeviceMediaChunk: (
       sessionId: string,
       componentId: string,
@@ -573,50 +540,46 @@ export class CoreApiClient extends ApiClient<UserResponse> {
         'chunk'
       ),
     finalizeDeviceMediaUpload: (sessionId: string, dto: DeviceMediaUploadFinalizeRequest, signal?: AbortSignal) =>
-      this.post<DeviceMediaUploadFinalizeRequest, DeviceMediaUploadFinalizeResponse>(
+      this.send<DeviceMediaUploadFinalizeResponse>(
+        'POST',
         `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/finalize`,
         dto,
-        { signal }
+        signal
       ),
     cancelDeviceMediaUpload: (sessionId: string, signal?: AbortSignal) =>
-      this.delete<undefined, void>(
+      this.send<void>(
+        'DELETE',
         `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}`,
         undefined,
-        { signal }
+        signal
       ),
   };
 
   public readonly album = {
-    create: (dto: CreateAlbumRequest) => this.post<CreateAlbumRequest, AlbumResponse>(endpoints.album, dto),
-    findAll: (dto?: FindAlbumsRequest) => this.get<AlbumResponse[]>(buildQuery(endpoints.album, { ...(dto ?? {}) })),
+    create: (dto: CreateAlbumRequest) => this.send<AlbumResponse>('POST', endpoints.album, dto),
+    findAll: (dto?: FindAlbumsRequest) => this.get<AlbumResponse[]>(buildQuery(endpoints.album, { ...dto })),
     syncMembership: (id: string, dto: SyncAlbumMembershipRequest, signal?: AbortSignal) =>
-      this.post<SyncAlbumMembershipRequest, SyncAlbumMembershipResponse>(
+      this.send<SyncAlbumMembershipResponse>(
+        'POST',
         `${endpoints.album}/${encodeURIComponent(id)}/sync-membership`,
         dto,
-        { signal }
+        signal
       ),
     search: (query: string, groupId?: string) =>
       this.get<AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query, groupId })),
-    addPhotos: (id: string, dto: AddPhotosToAlbumRequest, signal?: AbortSignal) =>
-      this.post<AddPhotosToAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}/photos`, dto, { signal }),
-    removePhotos: (id: string, dto: RemovePhotosFromAlbumRequest) =>
-      this.delete<RemovePhotosFromAlbumRequest, AlbumResponse>(
-        `${endpoints.album}/${encodeURIComponent(id)}/photos`,
-        dto
-      ),
-    update: (id: string, dto: UpdateAlbumRequest) =>
-      this.patch<UpdateAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}`, dto),
-    restore: (id: string) => this.patch<undefined, AlbumResponse>(`${endpoints.album}/${id}/restore`),
+    addPhotos: (id: string, dto: AlbumPhotosRequest, signal?: AbortSignal) =>
+      this.send<AlbumResponse>('POST', `${endpoints.album}/${id}/photos`, dto, signal),
+    removePhotos: (id: string, dto: AlbumPhotosRequest) =>
+      this.send<AlbumResponse>('DELETE', `${endpoints.album}/${encodeURIComponent(id)}/photos`, dto),
+    update: (id: string, dto: UpdateAlbumRequest) => this.send<AlbumResponse>('PATCH', `${endpoints.album}/${id}`, dto),
     remove: (id: string, dto: DeleteAlbumRequest) =>
-      this.delete<DeleteAlbumRequest, AlbumResponse>(`${endpoints.album}/${id}`, dto),
-    removeAllTrashed: (dto: DeleteAllTrashedAlbumsRequest = {}) =>
-      this.delete<DeleteAllTrashedAlbumsRequest, AlbumBulkActionResponse>(`${endpoints.album}/trash`, dto),
+      this.send<AlbumResponse>('DELETE', `${endpoints.album}/${id}`, dto),
   };
 
   public readonly photo = {
     info: (id: string) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`),
     changeCaptureDate: (dto: ChangeCaptureDateRequest) =>
-      this.patch<ChangeCaptureDateRequest, { count: number }>(`${endpoints.photo}/capture-date`, dto),
+      this.send<{ count: number }>('PATCH', `${endpoints.photo}/capture-date`, dto),
     fileUrl: (id: string, viewerToken?: string, fileId?: string) =>
       this.buildApiUrl(buildQuery(`${mediaPath(id, fileId)}/file`, { viewerToken })),
     previewUrl: (id: string, revision: number, viewerToken?: string) =>
@@ -624,7 +587,7 @@ export class CoreApiClient extends ApiClient<UserResponse> {
         buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/preview`, { v: revision, viewerToken })
       ),
     viewerToken: (id: string, fileId?: string) =>
-      this.post<undefined, ViewerTokenResponse>(`${mediaPath(id, fileId)}/viewer-token`),
+      this.send<ViewerTokenResponse>('POST', `${mediaPath(id, fileId)}/viewer-token`),
     download: (id: string, fileId?: string) => this.downloadResponse(`${mediaPath(id, fileId)}/file`),
     downloadText: (id: string, fileId?: string) => this.getText(`${mediaPath(id, fileId)}/file`),
     uploadFile: (
@@ -642,14 +605,6 @@ export class CoreApiClient extends ApiClient<UserResponse> {
         options
       ),
     trashMany: (dto: MediaBulkActionRequest) =>
-      this.patch<MediaBulkActionRequest, MediaBulkActionResponse>(`${endpoints.photo}/trash`, dto),
-    restoreMany: (dto: MediaBulkActionRequest) =>
-      this.patch<MediaBulkActionRequest, MediaBulkActionResponse>(`${endpoints.photo}/restore`, dto),
-    restoreAll: (dto: MediaBulkScopeRequest = {}) =>
-      this.patch<MediaBulkScopeRequest, MediaBulkActionResponse>(`${endpoints.photo}/restore-all`, dto),
-    removeManyPermanently: (dto: MediaBulkActionRequest) =>
-      this.delete<MediaBulkActionRequest, MediaBulkActionResponse>(`${endpoints.photo}/permanent`, dto),
-    removeAllTrashed: (dto: MediaBulkScopeRequest = {}) =>
-      this.delete<MediaBulkScopeRequest, MediaBulkActionResponse>(`${endpoints.photo}/trash`, dto),
+      this.send<MediaBulkActionResponse>('PATCH', `${endpoints.photo}/trash`, dto),
   };
 }

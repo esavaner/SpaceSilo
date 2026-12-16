@@ -1,31 +1,20 @@
 import { Injectable } from '@nestjs/common';
-import { GroupAccessLevel, type TokenPayload } from '@repo/shared/server';
+import {
+  hasGroupAccess,
+  hasServerWideAccess,
+  type GroupAccessRequirement,
+  GroupAccessLevel,
+  type TokenPayload,
+} from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 
-export const GroupAccess = {
-  read: GroupAccessLevel.read,
-  edit: GroupAccessLevel.edit,
-  admin: GroupAccessLevel.admin,
-  owner: 'owner',
-} as const;
-
-export type GroupAccessRequirement = (typeof GroupAccess)[keyof typeof GroupAccess];
-
-const ACCESS_RANK: Record<GroupAccessRequirement, number> = {
-  [GroupAccess.read]: 1,
-  [GroupAccess.edit]: 2,
-  [GroupAccess.admin]: 3,
-  [GroupAccess.owner]: 4,
-};
+export const GroupAccess = { ...GroupAccessLevel, owner: 'owner' } as const;
+export type { GroupAccessRequirement };
 
 @Injectable()
 export class GroupAccessService {
   constructor(private readonly prisma: PrismaService) {}
-
-  hasServerWideAccess(user: TokenPayload) {
-    return user.role === 'owner' || user.role === 'admin';
-  }
 
   async assert(user: TokenPayload, groupId: string, required: GroupAccessRequirement = GroupAccess.read) {
     const group = await this.prisma.group.findFirst({
@@ -44,7 +33,7 @@ export class GroupAccessService {
       throw Err.NotFound('api.groupsErrorNotFound');
     }
 
-    if (this.hasServerWideAccess(user) || group.ownerId === user.sub) {
+    if (hasServerWideAccess(user.role) || group.ownerId === user.sub) {
       return { id: group.id, ownerId: group.ownerId, access: GroupAccess.owner };
     }
 
@@ -55,7 +44,7 @@ export class GroupAccessService {
         : Err.Forbidden('api.groupsAccessDenied');
     }
 
-    if (ACCESS_RANK[access] < ACCESS_RANK[required]) {
+    if (!hasGroupAccess(access, required)) {
       throw Err.Forbidden('api.groupsAccessDenied');
     }
 
@@ -98,16 +87,14 @@ export class GroupAccessService {
   }
 
   async scope(user: TokenPayload, required: GroupAccessRequirement) {
-    return this.hasServerWideAccess(user) ? {} : { groupId: { in: await this.findAccessibleGroupIds(user, required) } };
+    return hasServerWideAccess(user.role) ? {} : { groupId: { in: await this.findAccessibleGroupIds(user, required) } };
   }
 
   accessibleGroupFilter(user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {
-    const memberAccess = Object.values(GroupAccessLevel).filter(
-      (access) => ACCESS_RANK[access] >= ACCESS_RANK[required]
-    );
+    const memberAccess = Object.values(GroupAccessLevel).filter((access) => hasGroupAccess(access, required));
     return {
       deletedAt: null,
-      ...(!this.hasServerWideAccess(user) && {
+      ...(!hasServerWideAccess(user.role) && {
         OR: [{ ownerId: user.sub }, { members: { some: { userId: user.sub, access: { in: memberAccess } } } }],
       }),
     };

@@ -69,14 +69,7 @@ vi.mock('../src/components/media/ViewerFileActions', () => ({
     return null;
   },
 }));
-vi.mock('styled-components/native', () => {
-  const styled = (component) => () => component;
-  styled.View =
-    () =>
-    ({ children }) =>
-      children;
-  return { default: styled };
-});
+vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('@repo/shared/native', () => {
   const Text = ({ children }) => {
     view.labels.push(children);

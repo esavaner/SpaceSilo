@@ -5,15 +5,13 @@ import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useFileUpload } from '@/providers/FileUploadProvider';
 import { getUploadResult, getUploadSummary } from '@/utils/upload-summary';
-import { partitionDeviceMediaUploadItems } from '@/utils/device-media-upload-state';
 
 export const UploadDetailsModal = () => {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const files = useFileUpload();
   const device = useDeviceMediaUpload();
-  const deviceItems = partitionDeviceMediaUploadItems(device.items).manual;
-  const items = [...files.items, ...deviceItems];
+  const items = [...files.items, ...device.manualItems];
   const hasActiveUploads = files.hasActiveUploads || device.hasActiveUploads;
   const summary = getUploadSummary(items);
   const result = !summary.inProgress && items.length ? getUploadResult(t, items) : null;
@@ -32,7 +30,6 @@ export const UploadDetailsModal = () => {
         <>
           <Text.Label>{t('uploads.files')}</Text.Label>
           <UploadQueue
-            kind="file"
             items={files.items}
             uploading={files.hasActiveUploads}
             onCancel={files.cancelItem}
@@ -40,12 +37,11 @@ export const UploadDetailsModal = () => {
           />
         </>
       ) : null}
-      {deviceItems.length > 0 ? (
+      {device.manualItems.length > 0 ? (
         <>
           <Text.Label>{t('uploads.phone')}</Text.Label>
           <UploadQueue
-            kind="device"
-            items={deviceItems}
+            items={device.manualItems}
             uploading={device.hasActiveUploads}
             onCancel={device.cancelItem}
             onRetry={device.retryItem}

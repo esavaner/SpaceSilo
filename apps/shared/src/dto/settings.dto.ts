@@ -1,3 +1,4 @@
+import type { StorageUsage } from './files.dto';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, Matches, Max, Min } from 'class-validator';
 import { MAX_DERIVATIVE_SIZE, mediaJobActions, type MediaJobAction } from '../constants/gallery';
@@ -37,7 +38,7 @@ export type MediaJob = {
 
 export type MediaJobResponse = { job: MediaJob | null };
 
-export type MediaStorageStats = Record<'originals' | 'thumbnails' | 'previews', { count: number; bytes: number }>;
+export type MediaStorageStats = Record<'originals' | 'thumbnails' | 'previews', StorageUsage>;
 
 export class UpdateSettingsRequest extends MediaSettings {
   @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])

@@ -3,6 +3,7 @@ import { mergePages } from '../utils/merge-pages';
 import type { GroupListItem } from './useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type NoteResponse } from '@repo/shared/common';
+import { sortedGroupIds } from '../utils/list-state';
 import { useServerQueries } from './useServerQueries';
 
 export type NoteListItem = NoteResponse & {
@@ -29,15 +30,11 @@ export const useNoteList = (enabled: boolean, groups: GroupListItem[], input: st
     return () => clearTimeout(timeout);
   }, [search]);
 
-  const groupIds = (serverId: string) =>
-    groups
-      .filter((group) => group.serverId === serverId)
-      .map((group) => group.id)
-      .sort();
-  const servers = filteredServers.filter((server) => groupIds(server.id).length);
+  const groupIds = sortedGroupIds(groups);
+  const servers = filteredServers.filter((server) => groupIds.has(server.id));
   const scope = JSON.stringify([
     query,
-    servers.map((server) => [server.id, server.client.account?.id, groupIds(server.id)]),
+    servers.map((server) => [server.id, server.client.account?.id, groupIds.get(server.id)!]),
   ]);
   const [paging, setPaging] = useState<{ scope: string; counts: Record<string, number> }>({ scope, counts: {} });
   const counts = paging.scope === scope ? paging.counts : {};
@@ -45,11 +42,11 @@ export const useNoteList = (enabled: boolean, groups: GroupListItem[], input: st
     resource: 'notes',
     enabled,
     servers,
-    params: (server) => [server.client.account?.id, groupIds(server.id), query, server.label],
+    params: (server) => [server.client.account?.id, groupIds.get(server.id)!, query, server.label],
     pageCount: (server) => counts[server.id] ?? 1,
     queryFn: (server, page) =>
       server.client.notes.findAll({
-        groupIds: groupIds(server.id),
+        groupIds: groupIds.get(server.id)!,
         query: server.label.toLowerCase().includes(query.toLowerCase()) ? undefined : query,
         skip: page * pageSize,
         take: pageSize + 1,

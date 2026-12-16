@@ -1,25 +1,35 @@
+import type { TFunction } from 'i18next';
 import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
-import { GroupAccessLevel, type GroupResponse, type UserResponse } from '@repo/shared/common';
+import {
+  hasGroupAccess,
+  hasServerWideAccess,
+  type GroupAccessRequirement,
+  type GroupResponse,
+  type UserResponse,
+} from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useServerQueries } from './useServerQueries';
 
-export type GroupListItem = GroupResponse & {
-  serverId: string;
-  access: GroupAccessLevel | 'owner';
+export const groupAccessOptions = (t: TFunction) =>
+  (['admin', 'edit', 'read'] as const).map((value) => ({ label: t(value), value }));
+
+export type GroupDetail = GroupResponse & { serverId: string };
+export type GroupListItem = GroupDetail & {
+  access: GroupAccessRequirement;
 };
 
 export const getGroupKey = (group: { serverId: string } & ({ id: string } | { groupId: string })) =>
   `${group.serverId}:${'groupId' in group ? group.groupId : group.id}`;
 
 const getGroupAccess = (group: GroupResponse, account: UserResponse | undefined): GroupListItem['access'] => {
-  if (account?.role === 'owner' || account?.role === 'admin' || group.ownerId === account?.id) {
+  if (hasServerWideAccess(account?.role) || group.ownerId === account?.id) {
     return 'owner';
   }
 
-  return group.members?.find((member) => member.userId === account?.id)?.access ?? GroupAccessLevel.read;
+  return group.members.find((member) => member.userId === account?.id)?.access ?? 'read';
 };
 
-export const canEditGroup = (group: Pick<GroupListItem, 'access'>) => group.access !== GroupAccessLevel.read;
+export const canEditGroup = (group: Pick<GroupListItem, 'access'>) => hasGroupAccess(group.access, 'edit');
 
 // Server admins can also see other users' personal groups.
 export const isOwnPersonalGroup = (group: GroupListItem | undefined, accountId: string | undefined) =>
@@ -28,8 +38,7 @@ export const isOwnPersonalGroup = (group: GroupListItem | undefined, accountId: 
 export const compareGroups = (left: GroupListItem, right: GroupListItem) =>
   Number(Boolean(right.personal)) - Number(Boolean(left.personal)) || left.name.localeCompare(right.name);
 
-export const canAdminGroup = (group: Pick<GroupListItem, 'access'>) =>
-  group.access === GroupAccessLevel.admin || group.access === 'owner';
+export const canAdminGroup = (group: Pick<GroupListItem, 'access'>) => hasGroupAccess(group.access, 'admin');
 
 type UseGroupListOptions = {
   enabled?: boolean;
@@ -65,10 +74,9 @@ export const useGroupList = ({
     enabled,
     queryFn: async (server) => {
       const account = server.client.account;
-      const groups =
-        account?.role === 'owner' || account?.role === 'admin'
-          ? await server.client.groups.findAll()
-          : await server.client.groups.findUserGroups();
+      const groups = hasServerWideAccess(account?.role)
+        ? await server.client.groups.findAll()
+        : await server.client.groups.findUserGroups();
       return groups.map((group) => ({
         ...group,
         access: getGroupAccess(group, account),

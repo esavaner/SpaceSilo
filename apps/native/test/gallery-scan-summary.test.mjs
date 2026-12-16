@@ -25,14 +25,7 @@ vi.mock('react-native-svg', () => ({
 vi.mock('@/utils/common', () => vi.importActual('../src/utils/common'));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) }));
 vi.mock('@/i18n/translate', () => vi.importActual('../src/i18n/translate'));
-vi.mock('styled-components/native', () => {
-  const styled = (component) => () => component;
-  styled.View =
-    () =>
-    ({ children }) =>
-      children;
-  return { default: styled };
-});
+vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('@repo/shared/native', async () => {
   const { baseColors } = await import('../../shared/src/config/colors');
   const Text = ({ children }) => {

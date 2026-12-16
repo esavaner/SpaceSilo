@@ -39,7 +39,7 @@ export default function GroupsPage() {
 
   const matchesFilters = (group: GroupListItem) => {
     const isOwned = viewerIds.includes(group.ownerId);
-    const hasMembers = (group.members?.length ?? 0) > 0;
+    const hasMembers = group.members.length > 0;
     const matchesSearch =
       normalizedQuery.length === 0 ||
       group.name.toLowerCase().includes(normalizedQuery) ||

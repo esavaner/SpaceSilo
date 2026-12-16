@@ -14,13 +14,12 @@ import {
   theme,
   useModal,
 } from '@repo/shared/native';
-import { type AddGroupMemberRequest, type UserSearchResponse } from '@repo/shared/common';
+import { type GroupAccessLevel, type UserSearchResponse } from '@repo/shared/common';
+import { groupAccessOptions, type GroupListItem } from '@/hooks/useGroupList';
 import { useGroupActions } from '@/hooks/useGroupActions';
-import { type GroupListItem } from '@/hooks/useGroupList';
 import { useUserSearch } from '@/hooks/useUserSearch';
 
-type AccessLevel = NonNullable<AddGroupMemberRequest['access']>;
-type SelectedUser = UserSearchResponse & { access: AccessLevel };
+type SelectedUser = UserSearchResponse & { access: GroupAccessLevel };
 
 type Props = {
   group: Pick<GroupListItem, 'id' | 'serverId' | 'ownerId' | 'members' | 'personal'>;
@@ -39,14 +38,9 @@ export const GroupAddMembersModal = ({ group }: Props) => {
   const { closeModal } = useModal();
   const { addMembers, isPending } = useGroupActions();
   const { query, results, isSearchLoading, searchError, searchUsers } = useUserSearch(group.serverId);
-  const existingMembers = group.members ?? [];
   const [selectedMembers, setSelectedMembers] = useState<SelectedUser[]>([]);
   const [submitted, setSubmitted] = useState(false);
-  const accessOptions = [
-    { label: t('admin'), value: 'admin' },
-    { label: t('edit'), value: 'edit' },
-    { label: t('read'), value: 'read' },
-  ] as const satisfies { label: string; value: AccessLevel }[];
+  const accessOptions = groupAccessOptions(t);
 
   const handleSelect = (user: UserSearchResponse) => {
     setSelectedMembers((current) =>
@@ -69,7 +63,7 @@ export const GroupAddMembersModal = ({ group }: Props) => {
     (user) =>
       user.id !== group.ownerId &&
       !selectedMembers.some((member) => member.id === user.id) &&
-      !existingMembers.some((member) => member.userId === user.id)
+      !group.members.some((member) => member.userId === user.id)
   );
   const options = availableUsers.map((user) => ({
     label: user.name ? `${user.name} (${user.email})` : user.email,

@@ -1,5 +1,4 @@
-import { type AuthResponse } from '@repo/shared/common';
-import { API_PREFIX_PATH } from '@repo/shared/common';
+import { API_PREFIX_PATH, type AuthResponse, type SetupRequest } from '@repo/shared/common';
 import { createApiError } from '../api/_client';
 import { useEffect, useState } from 'react';
 
@@ -12,7 +11,9 @@ export type BundledHome = {
   baseUrl: string;
 };
 
-export function readHomeSetupState(root: ParentNode | undefined = typeof document === 'undefined' ? undefined : document) {
+export function readHomeSetupState(
+  root: ParentNode | undefined = typeof document === 'undefined' ? undefined : document
+) {
   const state = root?.querySelector<HTMLMetaElement>('meta[name="spacesilo-home"]')?.content;
   return HOME_SETUP_STATES.includes(state as HomeSetupState) ? (state as HomeSetupState) : undefined;
 }
@@ -37,10 +38,7 @@ export function isSameOrigin(first: string, second: string) {
   }
 }
 
-export async function requestHomeSetup(
-  baseUrl: string,
-  { email, password, name, serverName }: { email: string; password: string; name?: string; serverName: string }
-) {
+export async function requestHomeSetup(baseUrl: string, { email, password, name, serverName }: SetupRequest) {
   const response = await fetch(`${baseUrl}${API_PREFIX_PATH}/setup`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

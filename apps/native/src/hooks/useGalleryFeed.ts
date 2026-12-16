@@ -1,11 +1,14 @@
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { type FindGalleryImagesRequest, type GalleryImageResponse } from '@repo/shared/common';
+import {
+  compareNewest,
+  GALLERY_PAGE_SIZE,
+  type FindGalleryImagesRequest,
+  type GalleryImageResponse,
+} from '@repo/shared/common';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type ServerQueryError } from './useServerQueries';
-import { compareGalleryItems, refreshPendingThumbnails } from '@/utils/gallery-feed-merge';
-
-export const GALLERY_PAGE_SIZE = 60;
+import { refreshPendingThumbnails } from '@/utils/gallery-feed-merge';
 
 export type GalleryFeedItem = GalleryImageResponse & { serverId: string };
 
@@ -27,9 +30,6 @@ const initialFeed = (feedKey: string): FeedState => ({
   targetCount: GALLERY_PAGE_SIZE,
   remaining: PAGE_LIMIT,
 });
-
-/** Newest first, matching the backend gallery order (capturedAt ?? createdAt desc, then id desc). */
-export { compareGalleryItems };
 
 /**
  * Merges per-server gallery pages into one chronological feed.
@@ -137,7 +137,7 @@ export const useGalleryFeed = ({
   const watermark = blockers
     .map((feed) => feed.items[feed.items.length - 1])
     .filter((item): item is GalleryFeedItem => Boolean(item))
-    .sort(compareGalleryItems)[0];
+    .sort(compareNewest)[0];
 
   const seen = new Set<string>();
   const items = empty
@@ -150,8 +150,8 @@ export const useGalleryFeed = ({
           seen.add(key);
           return true;
         })
-        .sort(compareGalleryItems)
-        .filter((item) => !watermark || compareGalleryItems(item, watermark) <= 0);
+        .sort(compareNewest)
+        .filter((item) => !watermark || compareNewest(item, watermark) <= 0);
 
   const hasMore = blockers.length > 0;
   const isFetching = feeds.some((feed) => feed.isFetching);
@@ -162,7 +162,7 @@ export const useGalleryFeed = ({
       ? settled.current.items
       : undefined;
   const boundary = previous?.[Math.min(state.targetCount, previous.length) - 1];
-  const shifted = Boolean(boundary && watermark && compareGalleryItems(watermark, boundary) < 0);
+  const shifted = Boolean(boundary && watermark && compareNewest(watermark, boundary) < 0);
   const needsMore = hasMore && (items.length < state.targetCount || shifted);
   const paused = needsMore && !isFetching && state.remaining === 0;
   const holding = enabled && previous?.length && (isFetching || shifted);

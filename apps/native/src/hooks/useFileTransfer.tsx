@@ -61,7 +61,6 @@ function useTransferMutation() {
   const queryClient = useQueryClient();
   const { collision, requestCollision, resolveCollision } = useUploadCollision<FileUploadCollision>();
   const transfer = useMutation({
-    mutationKey: ['transferFiles'],
     mutationFn: ({ action, target, items }: Transfer) => {
       const { files } = getServerClient(target.serverId);
       const { path } = target;

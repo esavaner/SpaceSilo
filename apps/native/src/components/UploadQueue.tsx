@@ -5,38 +5,16 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import type { DeviceMediaUploadItem } from '@/providers/DeviceMediaUploadProvider';
 import type { FileUploadItem } from '@/providers/FileUploadProvider';
+import { isUploadFinished } from '@/utils/upload-summary';
 import { fileSize } from '@/utils/common';
 import { syncErrorText } from '@/utils/device-media-sync-text';
 
-type UploadQueueProps =
-  | {
-      items: FileUploadItem[];
-      kind: 'file';
-      onCancel: (id: string) => void;
-      onRetry: (id: string) => void;
-      pageSize?: number;
-      uploading: boolean;
-    }
-  | {
-      items: DeviceMediaUploadItem[];
-      kind: 'device';
-      onCancel: (id: string) => void;
-      onRetry: (id: string) => void;
-      pageSize?: number;
-      uploading: boolean;
-    };
-
-type QueueItem = {
-  canCancel: boolean;
-  canRetry: boolean;
-  error?: string;
-  id: string;
-  kind: 'file' | 'device';
-  name: string;
-  note?: string;
-  progress: number;
-  size?: number;
-  status: string;
+type UploadQueueProps = {
+  items: FileUploadItem[] | DeviceMediaUploadItem[];
+  onCancel: (id: string) => void;
+  onRetry: (id: string) => void;
+  pageSize?: number;
+  uploading: boolean;
 };
 
 const QueueItemContainer = styled.View`
@@ -72,32 +50,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
   const currentPage = Math.min(page, Math.max(0, pageCount - 1));
   const pageStart = currentPage * pageSize;
   const pageEnd = (currentPage + 1) * pageSize;
-  const items: QueueItem[] =
-    props.kind === 'file'
-      ? props.items.slice(pageStart, pageEnd).map((item) => ({
-          id: item.id,
-          kind: 'file',
-          name: item.name,
-          size: item.size,
-          progress: item.progress,
-          status: item.status,
-          error: item.error,
-          note: item.warning,
-          canCancel: ['queued', 'checking', 'collision', 'uploading'].includes(item.status),
-          canRetry: item.status === 'failed' || item.status === 'canceled',
-        }))
-      : props.items.slice(pageStart, pageEnd).map((item) => ({
-          id: item.id,
-          kind: 'device',
-          name: item.name,
-          size: item.size,
-          progress: item.progress,
-          status: item.status,
-          error: item.error && syncErrorText(t, item.error),
-          note: item.placement === 'not-in-target-album' ? t('phone.upload.missingAlbum') : undefined,
-          canCancel: ['queued', 'hashing', 'checking', 'collision', 'uploading', 'suspended'].includes(item.status),
-          canRetry: item.status === 'failed',
-        }));
+  const items = props.items.slice(pageStart, pageEnd);
 
   const statusColor = (status: string) => {
     if (status === 'uploaded') return colors.success.default;
@@ -109,6 +62,15 @@ export const UploadQueue = (props: UploadQueueProps) => {
     <>
       <CompactStack accessibilityLabel={t('uploads.queue')}>
         {items.map((item) => {
+          const device = 'deviceItem' in item;
+          const error = device && item.error ? syncErrorText(t, item.error) : item.error;
+          const note = device
+            ? item.placement === 'not-in-target-album'
+              ? t('phone.upload.missingAlbum')
+              : undefined
+            : item.warning;
+          const canCancel = !isUploadFinished(item.status);
+          const canRetry = item.status === 'failed' || (!device && item.status === 'canceled');
           const progress = Math.max(0, Math.min(100, item.progress));
           const color = statusColor(item.status);
           return (
@@ -120,7 +82,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
                   <Icon.TriangleExclamationPoint size={18} color={color} aria-hidden />
                 ) : item.status === 'skipped' ? (
                   <Icon.Info size={18} color={color} aria-hidden />
-                ) : item.kind === 'device' ? (
+                ) : device ? (
                   <Icon.Image size={18} color={color} aria-hidden />
                 ) : (
                   <Icon.FileText size={18} color={color} aria-hidden />
@@ -135,11 +97,11 @@ export const UploadQueue = (props: UploadQueueProps) => {
                 </ItemDetails>
               </Row>
               <ProgressBar label={t('uploads.itemProgress', { name: item.name })} value={progress} />
-              {item.error ? <Text.Caption color={colors.error.default}>{item.error}</Text.Caption> : null}
-              {item.note ? <Text.Caption color={colors.text.secondary}>{item.note}</Text.Caption> : null}
-              {(item.canCancel || item.canRetry) && (
+              {error ? <Text.Caption color={colors.error.default}>{error}</Text.Caption> : null}
+              {note ? <Text.Caption color={colors.text.secondary}>{note}</Text.Caption> : null}
+              {(canCancel || canRetry) && (
                 <ItemActions>
-                  {item.canCancel && (
+                  {canCancel && (
                     <Button
                       variant="secondary"
                       size="small"
@@ -149,7 +111,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
                       {t('cancel')}
                     </Button>
                   )}
-                  {item.canRetry && (
+                  {canRetry && (
                     <Button
                       variant="secondary"
                       size="small"

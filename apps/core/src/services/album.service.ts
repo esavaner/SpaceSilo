@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import {
-  AddPhotosToAlbumRequest,
   compareNewest,
   type AlbumBulkActionResponse,
   type AlbumResponse,
@@ -11,7 +10,6 @@ import {
   type FindAlbumsRequest,
   type GalleryImageResponse,
   Prisma,
-  type RemovePhotosFromAlbumRequest,
   type SearchAlbumsRequest,
   type SyncAlbumMembershipResponse,
   type TokenPayload,
@@ -422,42 +420,24 @@ export class AlbumService {
     return this.findOne(createdAlbum.id, user);
   }
 
-  async addPhotos(id: string, dto: AddPhotosToAlbumRequest, user: TokenPayload) {
+  async changePhotos(id: string, ids: string[], action: 'connect' | 'disconnect', user: TokenPayload) {
     const album = await this.findAccessibleAlbumOrThrow(id, user, GroupAccess.edit);
-    const photoIds = uniqueIds(dto.photoIds);
+    const photoIds = uniqueIds(ids);
     await this.ensureEditablePhotos(photoIds, user, album.groupId);
 
-    if (photoIds.length) {
-      await this.prisma.album.update({
+    let changes = connectIds(photoIds);
+    if (action === 'disconnect' && photoIds.length) {
+      const current = await this.prisma.album.findUniqueOrThrow({
         where: { id: album.id },
-        data: { media: { connect: connectIds(photoIds) } },
+        select: { media: { where: { id: { in: photoIds } }, select: { id: true } } },
       });
-
-      await this.refreshAlbumCapturedAtCascade(album.id);
+      changes = current.media;
     }
-
-    return this.findOne(album.id, user);
-  }
-
-  async removePhotos(id: string, dto: RemovePhotosFromAlbumRequest, user: TokenPayload) {
-    const album = await this.findAccessibleAlbumOrThrow(id, user, GroupAccess.edit);
-    const photoIds = uniqueIds(dto.photoIds);
-    await this.ensureEditablePhotos(photoIds, user, album.groupId);
-    const connectedPhotoIds = photoIds.length
-      ? (
-          await this.prisma.album.findUniqueOrThrow({
-            where: { id: album.id },
-            select: { media: { where: { id: { in: photoIds } }, select: { id: true } } },
-          })
-        ).media.map((photo) => photo.id)
-      : [];
-
-    if (connectedPhotoIds.length) {
+    if (changes.length) {
       await this.prisma.album.update({
         where: { id: album.id },
-        data: { media: { disconnect: connectIds(connectedPhotoIds) } },
+        data: { media: { [action]: changes } },
       });
-
       await this.refreshAlbumCapturedAtCascade(album.id);
     }
 

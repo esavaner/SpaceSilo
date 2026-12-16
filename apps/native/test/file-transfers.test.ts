@@ -94,7 +94,7 @@ it('keeps the failed item and the actual numbered destination in a single report
 });
 
 it('waits for each collision choice, skips without retrying and stops the batch on cancel', async () => {
-  const collision = new ApiError(409, 'Conflict', '{"statusCode":409,"message":"api.filesUploadCollision"}');
+  const collision = new ApiError(409, '{"statusCode":409,"message":"api.filesUploadCollision"}');
   const choices = ['rename', 'replace', 'skip', 'cancel'] as const;
   const items = ['first', 'second', 'third', 'fourth', 'last'].map((name) => ({ ...file, name, uri: name }));
   const send = vi.fn(async ({ fileUri, conflict }: { fileUri: string; conflict?: string }) => {

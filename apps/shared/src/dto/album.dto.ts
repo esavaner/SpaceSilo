@@ -1,26 +1,6 @@
-import { Transform, Type } from 'class-transformer';
-import {
-  ArrayMaxSize,
-  IsArray,
-  IsBoolean,
-  IsDate,
-  IsIn,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  MaxLength,
-  ValidateNested,
-} from 'class-validator';
-import {
-  NonEmptyString,
-  NonNegativeInt,
-  OptionalCount,
-  OptionalDate,
-  OptionalString,
-  OptionalStrings,
-  SearchLimit,
-  StringArray,
-} from './validation';
+import { Transform } from 'class-transformer';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
+import { NonEmptyString, OptionalString, OptionalStrings, SearchLimit, StringArray } from './validation';
 import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '../constants/device-media';
 
 export const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
@@ -43,12 +23,10 @@ export class CreateAlbumRequest {
   groupId?: string;
 }
 
-export class AddPhotosToAlbumRequest {
+export class AlbumPhotosRequest {
   @StringArray()
   photoIds!: string[];
 }
-
-export class RemovePhotosFromAlbumRequest extends AddPhotosToAlbumRequest {}
 
 export class SyncAlbumMembershipRequest {
   @IsArray()
@@ -112,78 +90,36 @@ export class UpdateAlbumRequest {
 
 /* ------------------------- Responses ------------------------- */
 
-export class AlbumSearchPathItem {
-  @IsString()
-  id!: string;
-
-  @IsString()
-  name!: string;
+export interface AlbumSearchPathItem {
+  id: string;
+  name: string;
 }
 
-export class AlbumSearchResponse extends AlbumSearchPathItem {
-  @IsString()
-  groupId!: string;
-
-  @OptionalString()
+export interface AlbumSearchResponse extends AlbumSearchPathItem {
+  groupId: string;
   parentId?: string | null;
-
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => AlbumSearchPathItem)
-  path!: AlbumSearchPathItem[];
+  path: AlbumSearchPathItem[];
 }
 
-export class AlbumResponse extends AlbumSearchPathItem {
-  @OptionalDate()
+export interface AlbumResponse extends AlbumSearchPathItem {
   capturedAt?: Date | null;
-
-  @IsDate()
-  createdAt!: Date;
-
-  @IsDate()
-  updatedAt!: Date;
-
-  @OptionalDate()
+  createdAt: Date;
+  updatedAt: Date;
   deletedAt?: Date | null;
-
-  @IsString()
-  ownerId!: string;
-
-  @IsString()
-  groupId!: string;
-
-  @IsString()
-  groupName!: string;
-
-  @OptionalString()
+  ownerId: string;
+  groupId: string;
+  groupName: string;
   parentId?: string | null;
-
-  @OptionalStrings()
   subalbumIds?: string[];
-
-  @OptionalStrings()
   photoIds?: string[];
-
-  @OptionalCount()
   photoCount?: number;
-
-  @OptionalCount()
   subalbumCount?: number;
 }
 
-export class AlbumBulkActionResponse {
-  @IsString()
-  action!: 'delete-permanently';
-
-  @StringArray()
-  albumIds!: string[];
-
-  @IsString()
-  scope!: 'all';
-
-  @IsString()
-  status!: 'success';
-
-  @NonNegativeInt()
-  count!: number;
+export interface AlbumBulkActionResponse {
+  action: 'delete-permanently';
+  albumIds: string[];
+  scope: 'all';
+  status: 'success';
+  count: number;
 }

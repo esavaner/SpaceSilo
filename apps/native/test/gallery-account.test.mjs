@@ -109,7 +109,6 @@ async function setupGallery(isTV = false) {
   vi.doMock('@/hooks/useAlbumSearch', () => ({ useAlbumSearch: () => ({ results: [] }) }));
   const feed = { items: [photo], errors: [], loadMore: vi.fn() };
   vi.doMock('@/hooks/useGalleryFeed', () => ({
-    GALLERY_PAGE_SIZE: 60,
     useGalleryFeed: () => ({ feedKey: server.client.account.id, ...feed }),
   }));
   vi.doMock('@/hooks/useDeviceMediaGallery', () => ({

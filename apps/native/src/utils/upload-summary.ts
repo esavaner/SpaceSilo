@@ -7,13 +7,15 @@ type UploadSummaryItem = {
   placement?: string;
 };
 
+export const isUploadFinished = (status: string) => ['uploaded', 'skipped', 'failed', 'canceled'].includes(status);
+
 export const getUploadSummary = (items: UploadSummaryItem[]) => {
   const total = items.length;
   let completed = 0;
   let sum = 0;
   let inProgress = false;
   for (const item of items) {
-    if (['uploaded', 'skipped', 'failed', 'canceled'].includes(item.status)) {
+    if (isUploadFinished(item.status)) {
       completed++;
       sum += 100;
     } else {
@@ -35,23 +37,16 @@ export const groupUploadBatches = <T extends { batchId: string }>(items: T[]) =>
   return batches;
 };
 
-export const countUploadResults = (batch: UploadSummaryItem[]) => ({
-  uploaded: batch.filter((item) => item.status === 'uploaded').length,
-  skipped: batch.filter((item) => item.status === 'skipped').length,
-  failed: batch.filter((item) => item.status === 'failed').length,
-  suspended: batch.filter((item) => item.status === 'suspended').length,
-  canceled: batch.filter((item) => item.status === 'canceled').length,
-});
-
 const hasAlbumWarning = (item: UploadSummaryItem) =>
   item.status === 'uploaded' && (Boolean(item.warning) || item.placement === 'not-in-target-album');
 
 export function getUploadResult(t: TFunction, items: UploadSummaryItem[]) {
-  const counts = countUploadResults(items);
+  const counts = { uploaded: 0, failed: 0, skipped: 0, canceled: 0, suspended: 0 };
+  for (const { status } of items) {
+    if (Object.hasOwn(counts, status)) counts[status as keyof typeof counts]++;
+  }
   const albumWarning = items.some(hasAlbumWarning) ? t('uploads.albumWarning') : undefined;
-  const outcomes = (['uploaded', 'failed', 'skipped', 'canceled', 'suspended'] as const).filter(
-    (key) => counts[key] > 0
-  );
+  const outcomes = Object.entries(counts).filter(([, count]) => count > 0);
   const warning = Boolean(counts.failed || counts.skipped || counts.canceled || counts.suspended || albumWarning);
   const canceled = items.length > 0 && counts.canceled === items.length;
   const title = t(
@@ -63,11 +58,11 @@ export function getUploadResult(t: TFunction, items: UploadSummaryItem[]) {
           ? 'uploads.issues'
           : 'uploads.completed'
   );
-  const message = outcomes.map((key) => `${counts[key]} ${t(`uploads.result.${key}`)}`).join(' · ');
+  const message = outcomes.map(([key, count]) => `${count} ${t(`uploads.result.${key}`)}`).join(' · ');
   return {
     title,
     tone: warning ? 'warning' : 'success',
-    metrics: outcomes.map((key): [string, number] => [t(`uploads.status.${key}`), counts[key]]),
+    metrics: outcomes.map(([key, count]): [string, number] => [t(`uploads.status.${key}`), count]),
     albumWarning,
     message: canceled ? t('uploads.canceled') : albumWarning ? message + ' · ' + albumWarning : message,
   } as const;

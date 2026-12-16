@@ -1,27 +1,24 @@
-import { compareNewest, type GalleryImagePageResponse, type GalleryImageResponse } from '@repo/shared/common';
+import {
+  compareNewest,
+  type DatedItem,
+  type GalleryImagePageResponse,
+  type GalleryImageResponse,
+} from '@repo/shared/common';
 import type { QueryClient, QueryKey } from '@tanstack/react-query';
 
-type DatedGalleryItem = {
-  capturedAt?: Date | string | null;
-  createdAt: Date | string;
-  id: string;
-};
-
-export type GalleryFeedSource<T extends DatedGalleryItem> = {
+export type GalleryFeedSource<T extends DatedItem> = {
   hasMore: boolean;
   id: string;
   items: T[];
   pending: boolean;
 };
 
-export const compareGalleryItems = compareNewest;
-
 // Server cursors use descending IDs to break ties. Camera Roll cursors do
 // not. A stable sort preserves their provider order for equal timestamps.
-const compareMixedItems = <T extends DatedGalleryItem & { serverId: string }>(a: T, b: T) => {
+const compareMixedItems = <T extends DatedItem & { serverId: string }>(a: T, b: T) => {
   const localA = a.serverId === 'device';
   const localB = b.serverId === 'device';
-  if (!localA && !localB) return compareGalleryItems(a, b);
+  if (!localA && !localB) return compareNewest(a, b);
   return (
     +new Date(b.capturedAt ?? b.createdAt) - +new Date(a.capturedAt ?? a.createdAt) || Number(localA) - Number(localB)
   );
@@ -49,7 +46,7 @@ export function sameGalleryTileProps<T extends TileProps>(before: T, after: T) {
   return sameFields(a, b) && sameFields(oldHeaders ?? {}, newHeaders ?? {});
 }
 
-export function groupGalleryItems<T extends DatedGalleryItem>(
+export function groupGalleryItems<T extends DatedItem>(
   items: T[],
   formatGroup?: (date: Date) => { key: string; label: string }
 ) {
@@ -125,7 +122,7 @@ export function indexGalleryPhotos(photos: { id: string; serverId: string; devic
   return index;
 }
 
-export const mergeGalleryFeedSources = <T extends DatedGalleryItem & { serverId: string }>(
+export const mergeGalleryFeedSources = <T extends DatedItem & { serverId: string }>(
   sources: Array<GalleryFeedSource<T>>,
   pairedServerCount = 0
 ) => {
@@ -198,7 +195,7 @@ export const matchDeviceMediaToServerGallery = <T extends { id: string; serverId
 
 // The server copy can cross the date boundary long before its device slot.
 // Only reserve space for matches in the current Camera Roll scope.
-export function mergeGalleryPairs<T extends DatedGalleryItem & { serverId: string; type: string }>(
+export function mergeGalleryPairs<T extends DatedItem & { serverId: string; type: string }>(
   items: T[],
   serverId: string,
   statuses: Record<string, string>,

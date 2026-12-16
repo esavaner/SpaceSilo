@@ -7,7 +7,7 @@ import {
   getTvViewerAction,
   resolveSlideshowDurationSeconds,
 } from '../src/utils/viewer-slideshow';
-import { mediaViewerSourceKey, mediaViewerSourceNeedsServer } from '../src/components/media/MediaViewer.types';
+import { mediaViewerSourceKey } from '../src/components/media/MediaViewer.types';
 
 describe('media info', () => {
   it('keeps main file and sidecar viewer state separate', () => {
@@ -38,28 +38,6 @@ describe('viewer slideshow', () => {
     expect(getSlideshowAdvanceIndex(2, 3)).toBe(0);
     expect(getSlideshowAdvanceIndex(0, 3, -1)).toBe(2);
     expect(getSlideshowAdvanceIndex(0, 0)).toBe(0);
-  });
-
-  it('does not require a server for device media', () => {
-    expect(
-      mediaViewerSourceNeedsServer({
-        kind: 'device-media',
-        id: '1',
-        name: 'photo.jpg',
-        uri: 'file:///photo.jpg',
-        mimeType: 'image/jpeg',
-        size: 1,
-        createdAt: new Date(),
-        modifiedAt: null,
-      })
-    ).toBe(false);
-    expect(
-      mediaViewerSourceNeedsServer({
-        kind: 'media',
-        serverId: 'server',
-        mediaId: 'media',
-      })
-    ).toBe(true);
   });
 
   it.each([

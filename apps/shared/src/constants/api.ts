@@ -125,6 +125,12 @@ export type ApiMessage = {
   params?: { maxBytes: number };
 };
 
+export type ApiErrorResponse = ApiMessage & {
+  statusCode: number;
+  timestamp: string;
+  path: string;
+};
+
 const knownKeys = new Set<string>([...Object.keys(apiMessageKeys), ...Object.values(apiMessageKeys)]);
 export const isApiMessageKey = (key: unknown): key is ApiMessageKey => typeof key === 'string' && knownKeys.has(key);
 
