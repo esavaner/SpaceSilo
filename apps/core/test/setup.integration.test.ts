@@ -14,6 +14,7 @@ const request = (path: string, options: RequestOptions = {}) =>
 
 const htmlHeaders = { Accept: 'text/html' };
 const credentials = (email: string) => ({ email, password: 'test-password' });
+const groupDirectories = async () => (await readdir(join(tempDir, 'files'))).filter((name) => name !== '_uploads');
 const setup = (email: string, serverName: string, origin = baseUrl) =>
   request('/api/setup', {
     method: 'POST',
@@ -94,7 +95,7 @@ describe('first-run setup', () => {
     expect(await prisma.instanceSettings.findUnique({ where: { id: 1 } })).toMatchObject({ state: 'unconfigured' });
     expect(await prisma.session.count()).toBe(0);
     expect(await prisma.group.count()).toBe(0);
-    expect(await readdir(join(tempDir, 'files'))).toEqual([]);
+    expect(await groupDirectories()).toEqual([]);
   });
 
   it('allows exactly one concurrent owner setup and returns a usable session', async () => {
@@ -122,7 +123,8 @@ describe('first-run setup', () => {
     expect(await prisma.group.count()).toBe(1);
     expect(await prisma.session.count()).toBe(1);
     expect((await prisma.instanceSettings.findUnique({ where: { id: 1 } }))?.serverName).toBe('Family SpaceSilo');
-    expect(await readdir(join(tempDir, 'files'))).toHaveLength(1);
+    const group = await prisma.group.findFirstOrThrow({ where: { ownerId: auth.user.id, personal: true } });
+    expect(await groupDirectories()).toEqual([group.id]);
 
     const serverState = await expectStatus(200, request('/api/server/state'));
     expect(await serverState.json()).toEqual({ disabled: false, serverName: 'Family SpaceSilo' });
