@@ -4,6 +4,7 @@ import { LocalMessageError } from '../i18n/translate';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 
 export type ServerQueryError = {
+  resource: string;
   serverId: string;
   label: string;
   error: Error;
@@ -56,6 +57,7 @@ export const useServerQueries = <T extends object>({
     const failed = pages.filter((page) => page.isError);
     if (failed.length) {
       errors.push({
+        resource,
         serverId: server.id,
         label: server.label,
         error: failed[0].error ?? new Error('Request failed'),

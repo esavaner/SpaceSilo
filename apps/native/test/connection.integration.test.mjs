@@ -200,7 +200,7 @@ describe('device default server', () => {
       await login('second');
     });
     const [first, second] = context.servers;
-    return { current: () => context, first, second, restart, login };
+    return { current: () => context, first, second, restart, login, client };
   }
 
   it('restores a hidden default and only temporarily falls back while it is signed out', async () => {
@@ -269,6 +269,46 @@ describe('device default server', () => {
     offline = false;
     await act(async () => current().defaultServer.client.reconnect());
     expect(current().defaultDestination.id).toBe(second.id);
+  });
+
+  it('keeps a dismissal through failed retries and shows subsequent outages again', async () => {
+    const { current, first, second } = await mountConnections();
+    const dismissed = () => Boolean(current().allServers.find((server) => server.id === second.id).dismissedError);
+    let offline = true;
+    stubTwoServers(({ url, name, user }) => {
+      if (!url.endsWith('/auth/refresh')) return;
+      if (offline) throw new TypeError('Offline');
+      return loginResponse(user, name + '-access', name + '-refresh');
+    });
+    await act(async () => second.client.reconnect());
+    await act(async () => current().dismissServerError(second.id));
+    await act(async () => second.client.reconnect());
+    expect(dismissed()).toBe(true);
+    expect(current().filteredServers.map((server) => server.id)).toEqual([first.id]);
+    offline = false;
+    await act(async () => second.client.reconnect());
+    expect(dismissed()).toBeFalsy();
+    await act(async () => second.client.setServerDisabled(true));
+    expect(dismissed()).toBeFalsy();
+    await act(async () => current().dismissServerError(second.id));
+    expect(dismissed()).toBe(true);
+    await act(async () => second.client.setServerDisabled(false));
+    expect(dismissed()).toBeFalsy();
+  });
+
+  it('clears a dismissed request failure only after fetching that resource from that server again', async () => {
+    const { current, first, second, client } = await mountConnections();
+    const dismissed = () => Boolean(current().allServers.find((server) => server.id === second.id).dismissedError);
+    const groups = (server) => ['groups', server.id];
+    await act(async () => current().dismissServerError(second.id, 'groups'));
+    await act(async () => {
+      client.setQueryData(groups(second), []);
+      await client.fetchQuery({ queryKey: ['notifications', second.id], queryFn: async () => [] });
+      await client.fetchQuery({ queryKey: groups(first), queryFn: async () => [] });
+    });
+    expect(dismissed()).toBe(true);
+    await act(async () => client.fetchQuery({ queryKey: groups(second), queryFn: async () => [] }));
+    expect(dismissed()).toBeFalsy();
   });
 
   it('replaces a removed default and clears the preference after removing the last connection', async () => {

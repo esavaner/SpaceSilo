@@ -30,6 +30,8 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   let button;
   const items = new Map();
   const routeIcon = vi.fn(() => null);
+  const statusIcons = { Unplug: vi.fn(() => null), Ban: vi.fn(() => null), LogIn: vi.fn(() => null) };
+  const visibility = vi.fn(() => null);
   const Container = ({ children }) => children;
   const styled = (component) => () => component;
   styled.View = styled(Container);
@@ -60,9 +62,10 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
       borderWeight: {},
       zIndex: {},
     },
-    useThemeColors: () => ({ text: {}, primary: {} }),
+    useThemeColors: () => ({ text: {}, primary: {}, error: { default: 'red' }, warning: { default: 'amber' } }),
     Text: new Proxy(() => null, { get: (target, key) => target[key] ?? (() => null) }),
-    Icon: new Proxy({}, { get: () => routeIcon }),
+    Icon: new Proxy(statusIcons, { get: (target, key) => target[key] ?? routeIcon }),
+    Switch: visibility,
     outlineOffset: () => '',
     Button: () => null,
     Badge: ({ children }) => {
@@ -76,13 +79,21 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   }));
   vi.doMock('@/constants/routes', () => vi.importActual('../src/constants/routes'));
   vi.doMock('@/components/page-refresh', () => ({ usePageRefresh: () => ({}) }));
-  vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ allServers: [] }) }));
+  vi.doMock('@/api/_client', () => vi.importActual('../src/api/_client'));
+  const { ClientStatus } = await import('../src/api/_client');
+  const allServers = [
+    { id: 'a', label: 'Home', client: { status: ClientStatus.ERROR } },
+    { id: 'b', label: 'Work', client: { status: ClientStatus.LOGGED_IN, serverDisabled: true } },
+    { id: 'c', label: 'Family', client: { status: ClientStatus.LOGGED_OUT } },
+    { id: 'd', label: 'NAS', client: { status: ClientStatus.LOGGED_IN } },
+  ];
+  vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ allServers }) }));
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({ useDeviceMediaSync: () => useContext(Sync) }));
   vi.doMock('@/hooks/useNotifications', () => ({
     useNotifications: () => ({ unread }),
   }));
-  for (const name of ['@/api/_client', '@/components/general/server-logo', '@repo/shared/native/toast'])
-    vi.doMock(name, () => ({}));
+  vi.doMock('@/components/general/server-logo', () => ({ ServerLogo: () => null }));
+  vi.doMock('@repo/shared/native/toast', () => ({}));
   vi.doMock('@/utils/drawer-navigation', () => vi.importActual('../src/utils/drawer-navigation'));
   vi.doMock('@/components/navigation', () => vi.importActual('../src/components/navigation'));
   vi.doMock('expo-router', () => ({
@@ -121,6 +132,11 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   expect(drawer.open).toBe(true);
   expect(button.accessibilityState.expanded).toBe(true);
   expect(badge).toBe('sync.nav.running');
+  expect(items.has('Home, connections.status.offline')).toBe(true);
+  expect(statusIcons.Unplug.mock.lastCall[0].color).toBe('red');
+  expect(statusIcons.Ban.mock.lastCall[0].color).toBe('red');
+  expect(statusIcons.LogIn.mock.lastCall[0].color).toBe('amber');
+  expect(visibility).toHaveBeenCalledOnce();
   const iconRenders = routeIcon.mock.calls.length;
   await act(async () => publishProgress('waiting'));
   expect(badge).toBe('sync.nav.waiting');

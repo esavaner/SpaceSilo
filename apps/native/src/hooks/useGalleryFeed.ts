@@ -194,7 +194,17 @@ export const useGalleryFeed = ({
   };
 
   const errors: ServerQueryError[] = feeds.flatMap((feed) =>
-    feed.error ? [{ serverId: feed.server.id, label: feed.server.label, error: feed.error, refetch: feed.retry }] : []
+    feed.error
+      ? [
+          {
+            resource: 'gallery',
+            serverId: feed.server.id,
+            label: feed.server.label,
+            error: feed.error,
+            refetch: feed.retry,
+          },
+        ]
+      : []
   );
 
   return {

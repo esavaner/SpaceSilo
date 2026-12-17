@@ -1,23 +1,22 @@
-import { ActionRow, Row, Section, SectionHeader } from '@/components/layout';
+import { ActionRow, Section } from '@/components/layout';
 import { SettingsContent, SettingsHeading } from '@/components/settings-layout';
 import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { AddButton } from '@/components/page-header';
 import { BaseLayout } from '@/components/base-layout';
-import { ServerSummary } from '@/components/server-default';
+import { ConnectionList } from '@/components/ConnectionList';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { EmailPasswordFields } from '@/components/onboarding/auth-form';
-import { ConnectionStatus, getConnectionStatus, ServerType } from '@/api/_client';
+import { ServerType } from '@/api/_client';
 import { useValidators } from '@/hooks/useValidators';
 import { useServerContext } from '@/providers/ServerProvider';
 import { toast } from '@repo/shared/native/toast';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { Link, router } from 'expo-router';
+import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import { useForm } from 'react-hook-form';
-import styled from 'styled-components/native';
-import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, useModal } from '@repo/shared/native';
 import { Platform, type ScrollViewInstance } from 'react-native';
 
 type CoreNasForm = {
@@ -26,32 +25,11 @@ type CoreNasForm = {
   password: string;
 };
 
-const ServerCard = styled(Section)`
-  padding: ${theme.spacing[300]};
-  border-radius: ${theme.radius[400]};
-  background-color: ${theme.colors.surface.default};
-`;
-
-const CardLink = styled.Pressable`
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  border-radius: ${theme.radius[400]};
-  cursor: pointer;
-  &:hover,
-  &:focus-visible {
-    background-color: ${theme.colors.surface.stronger};
-  }
-`;
-
 export default function ConnectionsPage() {
   const { t } = useTranslation();
-  const colors = useThemeColors();
   const { openModal } = useModal();
   const validators = useValidators();
-  const { allServers, defaultServer, loginAndSaveServer, removeServer } = useServerContext();
+  const { loginAndSaveServer, removeServer } = useServerContext();
   const [adding, setAdding] = useState(false);
   const scroller = useRef<ScrollViewInstance>(null);
   const startAdding = () => {
@@ -162,45 +140,7 @@ export default function ConnectionsPage() {
           </Button>
         ) : null}
 
-        {allServers.length > 0 && (
-          <Section>
-            <SettingsHeading icon={Icon.DatabaseBackup} title={t('connections.existing')} />
-            {allServers.map((server) => {
-              const connectionStatus = getConnectionStatus(server.client.status, server.client.serverDisabled);
-              const name =
-                server.id === defaultServer?.id ? t('nav.defaultServer', { server: server.label }) : server.label;
-              return (
-                <ServerCard key={server.id}>
-                  {/* Keep the full-card link behind the controls so they remain separate focus targets. */}
-                  <Link asChild href={{ pathname: '/connections/[serverId]', params: { serverId: server.id } }}>
-                    <CardLink
-                      accessibilityRole="link"
-                      accessibilityLabel={`${name}, ${t(`connections.status.${connectionStatus}`)}, ${server.baseUrl}`}
-                      android_ripple={{ color: colors.surface.stronger }}
-                    />
-                  </Link>
-                  <Row pointerEvents="box-none">
-                    <ServerSummary server={server} status={connectionStatus} />
-                  </Row>
-                  <SectionHeader pointerEvents="box-none">
-                    <Button
-                      variant="destructive"
-                      accessibilityLabel={t('connections.removeNamed', { name: server.label })}
-                      onPress={() => confirmRemoveCoreServer(server.id, server.label)}
-                      loading={busyServerId === server.id}
-                    >
-                      {t('remove')}
-                    </Button>
-                    <Row pointerEvents="none" aria-hidden>
-                      {connectionStatus === ConnectionStatus.SIGNED_OUT && <Text.M>{t('connections.login')}</Text.M>}
-                      <Icon.ChevronRight size={20} color={colors.text.secondary} />
-                    </Row>
-                  </SectionHeader>
-                </ServerCard>
-              );
-            })}
-          </Section>
-        )}
+        <ConnectionList busyServerId={busyServerId} onRemove={confirmRemoveCoreServer} />
       </SettingsContent>
     </BaseLayout>
   );

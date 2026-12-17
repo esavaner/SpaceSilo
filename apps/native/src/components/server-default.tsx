@@ -31,7 +31,7 @@ export function ServerSummary({
 
   return (
     <>
-      <ItemDetails pointerEvents={heading ? 'auto' : 'none'} aria-hidden={!heading}>
+      <ItemDetails>
         <WrappingRow>
           <NameRow>
             <Name
@@ -52,12 +52,12 @@ export function ServerSummary({
         </WrappingRow>
         <SecondaryText selectable={heading}>{server.baseUrl}</SecondaryText>
       </ItemDetails>
-      {!isDefault && <SetDefaultServerButton server={server} />}
+      {heading && !isDefault && <SetDefaultServerButton server={server} />}
     </>
   );
 }
 
-function SetDefaultServerButton({ server }: { server: ServerConnection }) {
+export function SetDefaultServerButton({ server }: { server: ServerConnection }) {
   const { t } = useTranslation();
   const { setDefaultServer } = useServerContext();
 

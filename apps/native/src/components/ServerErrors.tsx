@@ -22,7 +22,14 @@ const Message = styled(Text)`
   flex: 1;
 `;
 
-function RetryBanner({ message, retry, pending }: { message: string; retry: () => void; pending?: boolean }) {
+type DismissProps = { onDismiss?: () => void };
+
+function RetryBanner({
+  message,
+  retry,
+  pending,
+  onDismiss,
+}: DismissProps & { message: string; retry: () => void; pending?: boolean }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
 
@@ -33,15 +40,27 @@ function RetryBanner({ message, retry, pending }: { message: string; retry: () =
       <Button variant="tertiary" size="small" onPress={retry} loading={pending}>
         {t('retry')}
       </Button>
+      {onDismiss && (
+        <Button variant="tertiary" center isIcon size="small" accessibilityLabel={t('close')} onPress={onDismiss}>
+          <Icon.X size={18} color={colors.text.light} aria-hidden />
+        </Button>
+      )}
     </Banner>
   );
 }
 
-function ConnectionError({ server }: { server: ServerConnectionWithClient }) {
+function ConnectionError({ server, onDismiss }: DismissProps & { server: ServerConnectionWithClient }) {
   const { t } = useTranslation();
   const { mutate, isPending } = useReconnectServer(server);
   const key = server.client.serverDisabled ? 'connections.unavailable' : 'connections.offline';
-  return <RetryBanner message={t(key, { server: server.label })} retry={() => mutate()} pending={isPending} />;
+  return (
+    <RetryBanner
+      message={t(key, { server: server.label })}
+      retry={() => mutate()}
+      pending={isPending}
+      onDismiss={onDismiss}
+    />
+  );
 }
 
 type Props = {
@@ -53,7 +72,7 @@ type Props = {
 
 export function ServerErrors({ errors, disconnected, serverId, fallback }: Props) {
   const { t } = useTranslation();
-  const { allServers } = useServerContext();
+  const { allServers, filteredServers, dismissServerError } = useServerContext();
   // Offline sessions are absent from filteredServers, so there is no query to refetch.
   const offline = disconnected
     ? allServers.filter(({ id, hidden, client }) => {
@@ -65,17 +84,38 @@ export function ServerErrors({ errors, disconnected, serverId, fallback }: Props
       })
     : [];
 
-  if (!offline.length && !errors.length) return fallback ?? null;
+  // Use the same visible connections on every tab, even when only admins can load backups.
+  const canDismiss =
+    disconnected &&
+    !serverId &&
+    filteredServers.some((server) => !errors.some((error) => error.serverId === server.id));
+  const dismissed = (id: string) =>
+    canDismiss && allServers.some((server) => server.id === id && server.dismissedError);
+  const connections = offline.filter((server) => !dismissed(server.id));
+  const failures = errors.filter(
+    (error) => !dismissed(error.serverId) && !offline.some((server) => server.id === error.serverId)
+  );
+  if (!connections.length && !failures.length) return fallback ?? null;
 
   return (
     <>
-      {offline.map((server) => (
-        <ConnectionError key={server.id} server={server} />
+      {connections.map((server) => (
+        <ConnectionError
+          key={server.id}
+          server={server}
+          onDismiss={canDismiss ? () => dismissServerError(server.id) : undefined}
+        />
       ))}
-      {errors.map(({ serverId, label, error, refetch }) => {
-        if (offline.some((server) => server.id === serverId)) return null;
+      {failures.map(({ serverId, resource, label, error, refetch }) => {
         const key = isServerDisabledError(error) ? 'connections.unavailable' : 'connections.loadFailed';
-        return <RetryBanner key={serverId} message={t(key, { server: label })} retry={refetch} />;
+        return (
+          <RetryBanner
+            key={serverId}
+            message={t(key, { server: label })}
+            retry={refetch}
+            onDismiss={canDismiss ? () => dismissServerError(serverId, resource) : undefined}
+          />
+        );
       })}
     </>
   );

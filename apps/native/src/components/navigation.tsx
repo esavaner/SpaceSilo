@@ -17,7 +17,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { ServerLogo } from '@/components/general/server-logo';
 import { useTranslation } from 'react-i18next';
 import { createContext, useState } from 'react';
-import { ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
+import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { toast } from '@repo/shared/native/toast';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useNotifications } from '@/hooks/useNotifications';
@@ -308,14 +308,20 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
         <SectionLabel>{t('nav.servers')}</SectionLabel>
         {renderRoute(routes.connections)}
         {allServers.map((server) => {
-          const loggedIn = server.client.status === ClientStatus.LOGGED_IN;
           const isDefault = defaultServer?.id === server.id;
           const status = getConnectionStatus(server.client.status, server.client.serverDisabled);
+          const label = isDefault ? t('nav.defaultServer', { server: server.label }) : server.label;
+          const StatusIcon = {
+            [ConnectionStatus.ONLINE]: null,
+            [ConnectionStatus.OFFLINE]: Icon.Unplug,
+            [ConnectionStatus.DISABLED]: Icon.Ban,
+            [ConnectionStatus.SIGNED_OUT]: Icon.LogIn,
+          }[status];
           return (
             <ServerItem key={server.id}>
               <ServerTarget
                 accessibilityRole="button"
-                accessibilityLabel={isDefault ? t('nav.defaultServer', { server: server.label }) : server.label}
+                accessibilityLabel={`${label}, ${t(`connections.status.${status}`)}`}
                 onPress={() => {
                   router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } });
                   onClose?.();
@@ -326,8 +332,16 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
                   {server.label}
                 </Text>
                 {isDefault && <Icon.Star size={15} color={colors.primary.inverted} aria-hidden />}
+                {StatusIcon && (
+                  <StatusIcon
+                    style={{ marginLeft: 'auto' }}
+                    size={20}
+                    color={status === ConnectionStatus.SIGNED_OUT ? colors.warning.default : colors.error.default}
+                    aria-hidden
+                  />
+                )}
               </ServerTarget>
-              {loggedIn && status !== ConnectionStatus.DISABLED ? (
+              {status === ConnectionStatus.ONLINE && (
                 <Switch
                   label={t('nav.showServer', { server: server.label })}
                   hideLabel
@@ -337,8 +351,6 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
                     void setServerVisible(server.id, visible).catch(() => toast.error(t('nav.saveFailed')));
                   }}
                 />
-              ) : (
-                <Badge>{t(`connections.status.${status}`)}</Badge>
               )}
             </ServerItem>
           );

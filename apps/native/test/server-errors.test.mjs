@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
-import { expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 import { ClientStatus } from '../src/api/_client';
 import { useFileSearch } from '../src/hooks/useFileSearch';
@@ -11,6 +11,12 @@ const context = { allServers: [], filteredServers: [] };
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 const buttons = [];
 const messages = [];
+beforeEach(() => {
+  buttons.length = 0;
+  messages.length = 0;
+  context.allServers = [];
+  context.filteredServers = [];
+});
 vi.mock('expo-router', () => ({ useIsFocused: () => true }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => context }));
 vi.mock('@/api/_client', () => vi.importActual('../src/api/_client'));
@@ -24,13 +30,13 @@ vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('@repo/shared/native', () => ({
   theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { error: {} } },
   useThemeColors: () => ({ text: {} }),
-  Icon: { TriangleExclamationPoint: () => null },
+  Icon: { TriangleExclamationPoint: () => null, X: () => null },
   Text: ({ children }) => {
     messages.push(children);
     return null;
   },
-  Button: ({ onPress }) => {
-    buttons.push(onPress);
+  Button: (props) => {
+    buttons.push(props);
     return null;
   },
 }));
@@ -115,9 +121,9 @@ it('reconnects only the visible offline session and keeps disabled recovery dist
     render(createElement(ServerErrors, { errors: [], disconnected: 'visible', fallback: createElement(empty) }));
   await banners();
   expect(messages).toEqual(['connections.offline Home', 'connections.unavailable Work']);
-  await act(async () => buttons[0]());
+  await act(async () => buttons[0].onPress());
   expect(toast.error).toHaveBeenCalledExactlyOnceWith('connections.retryFailed');
-  await act(async () => buttons[0]());
+  await act(async () => buttons[0].onPress());
   expect(toast.success).toHaveBeenCalledExactlyOnceWith('connections.restored');
   expect(disabled.reconnect).not.toHaveBeenCalled();
   offline.status = ClientStatus.LOGGED_IN;
@@ -128,4 +134,47 @@ it('reconnects only the visible offline session and keeps disabled recovery dist
   disabled.serverDisabled = false;
   await banners();
   expect(empty).toHaveBeenCalledOnce();
+});
+
+it('dismisses only the affected server across tabs and keeps retry available in its own folder', async () => {
+  const home = { id: 'a', label: 'Home', client: { status: ClientStatus.ERROR } };
+  const work = { id: 'b', label: 'Work', client: { status: ClientStatus.LOGGED_IN, account: { role: 'user' } } };
+  context.allServers = [home, work];
+  context.filteredServers = [work];
+  context.dismissServerError = vi.fn((id) => {
+    context.allServers.find((server) => server.id === id).dismissedError = {};
+  });
+  const render = mount();
+  const fallback = vi.fn(() => null);
+  const tab = (key, serverId) => {
+    buttons.length = 0;
+    messages.length = 0;
+    return render(
+      createElement(ServerErrors, {
+        key,
+        serverId,
+        disconnected: key === 'backups' ? 'backups' : 'visible',
+        fallback: createElement(fallback),
+        errors: [{ serverId: 'a', label: 'Home', error: new Error(), refetch: vi.fn() }],
+      })
+    );
+  };
+  await tab('backups');
+  expect(buttons.some((button) => button.accessibilityLabel === 'close')).toBe(true);
+  await tab('notes');
+  expect(messages).toEqual(['connections.offline Home']);
+  await act(async () => buttons.find((button) => button.accessibilityLabel === 'close').onPress());
+  expect(context.dismissServerError).toHaveBeenCalledExactlyOnceWith('a');
+  await tab('notifications');
+  expect(messages).toEqual([]);
+  expect(fallback).toHaveBeenCalledOnce();
+  await tab('backups');
+  expect(messages).toEqual([]);
+  await tab('files', 'a');
+  expect(messages).toEqual(['connections.offline Home']);
+  expect(buttons.map((button) => button.children)).toEqual(['retry']);
+  context.filteredServers = [];
+  await tab('groups');
+  expect(messages).toEqual(['connections.offline Home']);
+  expect(buttons.map((button) => button.children)).toEqual(['retry']);
 });

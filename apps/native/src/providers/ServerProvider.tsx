@@ -24,6 +24,7 @@ type StoredServerConnection = Omit<ServerConnection, 'hidden'> & {
 
 export type ServerConnectionWithClient = ServerConnection & {
   client: CoreApiClient;
+  dismissedError?: { resource?: string };
 };
 
 export type LoginAndSaveServerInput = {
@@ -48,6 +49,7 @@ type ServerContextType = {
   removeServer: (serverId: string) => Promise<boolean>;
   setDefaultServer: (serverId: string) => Promise<void>;
   setServerVisible: (serverId: string, visible: boolean) => Promise<void>;
+  dismissServerError: (serverId: string, resource?: string) => void;
 };
 
 const SERVER_LIST_KEY = 'servers';
@@ -124,16 +126,32 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     queryClient.removeQueries({ predicate: (query) => query.queryKey[1] === serverId });
   };
 
+  const dismissServerError = (serverId: string, resource?: string) => {
+    setServers((current) =>
+      current.map((server) => (server.id === serverId ? { ...server, dismissedError: { resource } } : server))
+    );
+  };
+
+  const refreshConnection = (serverId: string, keepDismissal: boolean) => {
+    setServers((current) =>
+      current.map((server) =>
+        server.id === serverId
+          ? { ...server, dismissedError: keepDismissal ? server.dismissedError : undefined }
+          : server
+      )
+    );
+  };
+
   const onClientStatusChange = (serverId: string, client: CoreApiClient, status: ClientStatus) => {
     if (activeClients.current.get(serverId) !== client) return;
     if (status === ClientStatus.LOGGED_OUT) clearServerQueries(serverId);
-    setServers((current) => current.map((server) => (server.id === serverId ? { ...server } : server)));
+    refreshConnection(serverId, status === ClientStatus.ERROR);
   };
 
   const onClientServerDisabledChange = (serverId: string, client: CoreApiClient, disabled: boolean) => {
     if (activeClients.current.get(serverId) !== client) return;
     if (disabled && client.account?.role !== 'owner') clearServerQueries(serverId);
-    setServers((current) => current.map((server) => (server.id === serverId ? { ...server } : server)));
+    refreshConnection(serverId, disabled);
   };
 
   const updateRefreshTokenInStorage = async (serverId: string, client: CoreApiClient, token: string | undefined) => {
@@ -381,6 +399,19 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
   const defaultDestination = servers.find((server) => server.id === defaultServerId) ?? servers[0];
   const filteredServers = servers.filter((server) => !server.hidden);
 
+  // Background reads of unrelated resources (e.g. notifications) don't resolve a failed content request.
+  useEffect(() => {
+    const dismissed = allServers.filter((server) => server.dismissedError?.resource);
+    if (!dismissed.length) return;
+    return queryClient.getQueryCache().subscribe((event) => {
+      if (event.type !== 'updated' || event.action.type !== 'success' || event.action.manual) return;
+      const [resource, id] = event.query.queryKey;
+      const recovered = dismissed.find((server) => server.id === id && server.dismissedError?.resource === resource);
+      if (recovered && recovered.client.status === ClientStatus.LOGGED_IN && !recovered.client.serverDisabled)
+        refreshConnection(recovered.id, false);
+    });
+  }, [allServers, queryClient]);
+
   const saveDefaultServer = (serverId: string | null) =>
     queueStorageWrite(async () => {
       if (serverId) await storage.set(DEFAULT_SERVER_ID_KEY, serverId);
@@ -416,6 +447,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
         removeServer,
         setDefaultServer,
         setServerVisible,
+        dismissServerError,
       }}
     >
       {children}

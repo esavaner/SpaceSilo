@@ -467,8 +467,8 @@ export default function BackupsPage() {
       refresh={{ page: 'backups', serverIds: adminServers.map((server) => server.id) }}
       refreshing={listState === 'refreshing'}
       title={t('nav.backups')}
+      subheader={<ServerErrors disconnected="backups" errors={backupErrors} />}
     >
-      <ServerErrors disconnected="backups" errors={backupErrors} />
       <MutedText>{t('backups.help')}</MutedText>
       {adminServers.length < 2 && !currentEditingBackup ? (
         <EmptyState title={t('backups.needServers')} description={t('backups.serversHelp')} />
