@@ -1,16 +1,15 @@
 import styled from 'styled-components/native';
-import { Row, ItemDetails, WrappingRow } from '@/components/layout';
+import { AddButton } from '@/components/page-header';
 import { useIsFocused } from 'expo-router';
-import { Fragment, useState } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, EmptyState, Icon, Input, LoadingState, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Button, EmptyState, Icon, LoadingState, theme, useModal } from '@repo/shared/native';
 import { GroupFormModal } from '@/components/modals/GroupForm.modal';
 import { GroupList } from '@/components/GroupList';
 import { ServerErrors } from '@/components/ServerErrors';
 import { compareGroups, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
 import { OptionSection, PageOptionsDropdown, type LabelledOption } from '@/components/dropdowns/PageOptions.dropdown';
-import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
+import { BaseLayout } from '@/components/base-layout';
 import { useServerContext } from '@/providers/ServerProvider';
 import { PendingGroupInvites } from '@/components/PendingGroupInvites';
 import { getListState } from '@/utils/list-state';
@@ -24,8 +23,6 @@ type GroupFilter = 'all' | 'owned' | 'personal' | 'shared' | 'with-members';
 
 export default function GroupsPage() {
   const { t } = useTranslation();
-  const colors = useThemeColors();
-  const compact = useWindowDimensions().width < theme.breakpointNumbers.sm;
   const { openModal } = useModal();
   const { servers } = useServerContext();
   const { groups, groupErrors, isGroupsFetching } = useGroupList({ enabled: useIsFocused() });
@@ -73,20 +70,14 @@ export default function GroupsPage() {
   const filtered = Boolean(normalizedQuery || filter !== 'all');
   const create = () => openModal(<GroupFormModal />);
 
-  const toolbar = (
-    <WrappingRow style={compact ? { width: '100%' } : { flex: 1 }}>
-      <Row style={{ flexGrow: 1, flexBasis: 260, maxWidth: '100%' }}>
-        <ItemDetails>
-          <Input
-            value={query}
-            onChangeText={setQuery}
-            label={t('groups.search')}
-            hideLabel
-            placeholder={t('groups.search')}
-            leftIcon={<Icon.Search color={colors.text.secondary} size={16} aria-hidden />}
-          />
-        </ItemDetails>
-        <PageOptionsDropdown label={t('groups.filter.title')}>
+  return (
+    <BaseLayout
+      title={t('nav.groups')}
+      refresh={{ page: 'groups' }}
+      refreshing={listState === 'refreshing'}
+      search={{ label: t('groups.search'), value: query, onChangeText: setQuery }}
+      options={
+        <PageOptionsDropdown label={t('nav.filters')} active={filter !== 'all'}>
           {({ close }) => (
             <OptionSection
               label={t('groups.filter.show')}
@@ -97,35 +88,16 @@ export default function GroupsPage() {
             />
           )}
         </PageOptionsDropdown>
-      </Row>
-      {filter !== 'all' && (
-        <Button size="small" variant="tertiary" accessibilityLabel={t('reset')} onPress={() => setFilter('all')}>
-          {filters.find(({ value }) => value === filter)?.label}
-          <Icon.X size={16} aria-hidden />
-        </Button>
-      )}
-    </WrappingRow>
-  );
-
-  return (
-    <BaseLayout
-      refresh={{ page: 'groups' }}
-      refreshing={listState === 'refreshing'}
-      header={(refreshButton) => (
-        <Fragment key="groups">
-          {!compact && toolbar}
-          <BaseLayoutHeaderActions>
-            <Row>{refreshButton}</Row>
-            <Button onPress={create} disabled={!servers.length}>
-              <Icon.Plus size={18} aria-hidden />
-              {t('create')}
-            </Button>
-          </BaseLayoutHeaderActions>
-          {compact && toolbar}
-        </Fragment>
-      )}
+      }
+      action={<AddButton label={t('groups.create')} onPress={create} disabled={!servers.length} />}
     >
       <Content>
+        {filter !== 'all' && (
+          <Button size="small" variant="tertiary" accessibilityLabel={t('reset')} onPress={() => setFilter('all')}>
+            {filters.find(({ value }) => value === filter)?.label}
+            <Icon.X size={16} aria-hidden />
+          </Button>
+        )}
         <ServerErrors disconnected="visible" errors={groupErrors} />
         <PendingGroupInvites />
         {visibleGroups.length ? (

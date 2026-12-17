@@ -1,5 +1,5 @@
-import { ItemDetails, SecondaryText, Section } from '@/components/layout';
-import { SettingsContent, SettingsHeader, SettingsHeading } from '@/components/settings-layout';
+import { SecondaryText, Section } from '@/components/layout';
+import { SettingsContent, SettingsHeading } from '@/components/settings-layout';
 import { BaseLayout } from '@/components/base-layout';
 import { getConnectionStatus } from '@/api/_client';
 import { ServerLogo } from '@/components/general/server-logo';
@@ -7,17 +7,7 @@ import { AVAILABLE_LANGUAGES, resolveAppLanguage, setAppLanguage } from '@/i18n'
 import { useServerContext } from '@/providers/ServerProvider';
 import { SLIDESHOW_DURATION_OPTIONS } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds, setSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
-import {
-  Button,
-  Icon,
-  ListRow,
-  Select,
-  Tabs,
-  Text,
-  useThemeColors,
-  useThemeMode,
-  type ThemeMode,
-} from '@repo/shared/native';
+import { Button, Icon, ListRow, Select, Tabs, useThemeColors, useThemeMode, type ThemeMode } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
@@ -51,17 +41,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <BaseLayout
-      refresh={{ page: 'connections' }}
-      header={(refreshButton) => (
-        <SettingsHeader>
-          <ItemDetails>
-            <Text.H2>{t('nav.settings')}</Text.H2>
-          </ItemDetails>
-          {refreshButton}
-        </SettingsHeader>
-      )}
-    >
+    <BaseLayout title={t('nav.settings')} refresh={{ page: 'connections' }}>
       <SettingsContent>
         <Section>
           <SettingsHeading icon={Icon.Settings} title={t('settings.appearance')} />

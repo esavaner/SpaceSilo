@@ -88,6 +88,6 @@ Core rejects nested mounts, reparse points, symbolic links, multiply linked file
 
 ### Transfers between servers
 
-The signed-in client must reach both servers and stay open. Retry through **Files → Options → Upload queue** before reloading. A failed move can leave both copies. Check the destination, source and source Trash before starting over.
+The signed-in client must reach both servers and stay open. Retry through **Files → Add (+) → Upload queue** before reloading. A failed move can leave both copies. Check the destination, source and source Trash before starting over.
 
 Server backup jobs require rsync over SSH. The current image lacks those tools. Mirroring propagates deletions, and removing an incoming backup configuration deletes its destination.

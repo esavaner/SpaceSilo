@@ -1,4 +1,3 @@
-import { Row } from '../layout';
 import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
 import { Badge, Button, Icon, outlineOffset, Text, theme, useThemeColors } from '@repo/shared/native';
 import { Image } from 'expo-image';
@@ -123,7 +122,7 @@ const AlbumCaption = styled.View`
   right: 0;
   bottom: 0;
   gap: ${theme.spacing[100]};
-  padding: ${theme.spacing[300]};
+  padding: ${theme.spacing[200]};
   background-color: ${theme.colors.overlay};
 `;
 
@@ -382,7 +381,7 @@ function useGalleryThumbnail(item: GalleryItem) {
         style={{ width: '100%', height: '100%' }}
       />
     ) : server?.thumbnailPending ? null : (
-      <EmptyTile>
+      <EmptyTile style={item.type === 'album' ? { paddingBottom: 52 } : undefined}>
         {item.type === 'album' ? <Icon.Folder size={36} aria-hidden /> : <Icon.FileText size={36} aria-hidden />}
       </EmptyTile>
     );
@@ -627,16 +626,13 @@ function GalleryTileContent({
 
           {item.type === 'album' ? (
             <AlbumCaption>
-              <Row>
-                <Icon.Folder size={16} aria-hidden />
-                <Text color={theme.colors.text.default} style={{ flex: 1 }}>
-                  {item.name}
-                </Text>
-              </Row>
-              <Text.Caption color={theme.colors.text.default}>
+              <Text.S color={theme.colors.text.light} weight={600} numberOfLines={1}>
+                {item.name}
+              </Text.S>
+              <Text.Caption color={theme.colors.text.light} numberOfLines={1}>
                 {[
-                  item.subalbumCount ? `${item.subalbumCount} ${t('count.albums')}` : '',
-                  item.photoCount ? `${item.photoCount} ${t('count.photos')}` : '',
+                  item.subalbumCount ? t('count.album', { count: item.subalbumCount }) : '',
+                  item.photoCount ? t('count.photo', { count: item.photoCount }) : '',
                 ]
                   .filter(Boolean)
                   .join(' / ') || t('albums.emptyLabel')}
@@ -674,7 +670,7 @@ function GalleryTileContent({
               onToggleItemSelection(item);
             }}
           >
-            {isSelected ? <Icon.Check color={colors.text.inverted} size={24} aria-hidden /> : null}
+            {isSelected ? <Icon.Check color={colors.text.light} size={24} aria-hidden /> : null}
           </SelectionButton>
         ) : null}
       </TileFrame>

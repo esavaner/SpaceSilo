@@ -81,6 +81,7 @@ async function setup(os = 'android') {
     AppState: { addEventListener: () => ({ remove() {} }) },
     Platform: { OS: os },
     Dimensions: { get: () => screen },
+    useWindowDimensions: () => screen,
     BackHandler: {
       addEventListener: (_, fn) => {
         back = fn;
@@ -142,25 +143,24 @@ async function setup(os = 'android') {
     Icon: new Proxy({}, { get: () => empty }),
     Text: Object.assign(() => null, { S: empty, Caption: empty }),
     Checkbox: empty,
-    DropdownOption: ({ onPress }) => {
-      useContext(context).openQueue = onPress;
-      return null;
-    },
-    InputIconButton: empty,
     EmptyState: empty,
     LoadingState: empty,
-    Input: (props) => {
-      useContext(context).input = props;
-      return null;
-    },
     Button: (props) => {
       useContext(context)[props.accessibilityLabel] = props.onPress;
       return null;
     },
   }));
   vi.doMock('@/components/base-layout', () => ({
-    BaseLayout: ({ header, renderList }) => createElement(Container, null, header(), renderList()),
-    BaseLayoutHeaderActions: Container,
+    BaseLayout: ({ options, action, selection, search, subheader, renderList }) => {
+      useContext(context).input = search;
+      return createElement(
+        Container,
+        null,
+        selection ? selection.actions : createElement(Container, null, options, action),
+        subheader,
+        renderList()
+      );
+    },
   }));
   vi.doMock('@/components/layout', () => ({ Row: Container, TitleDetails: Container }));
   vi.doMock('../src/components/layout', () => ({ Row: Container }));
@@ -183,12 +183,22 @@ async function setup(os = 'android') {
   vi.doMock('@/components/breadcrumb', () => ({ Breadcrumb: empty }));
   vi.doMock('@/components/ArchiveButton', () => ({ ArchiveButton: empty }));
   vi.doMock('@/components/ServerErrors', () => ({ ServerErrors: empty }));
-  vi.doMock('@/components/dropdowns/FileAdd.dropdown', () => ({ FileAddDropdown: empty }));
-  vi.doMock('@/components/dropdowns/PageOptions.dropdown', () => ({
+  vi.doMock('@/components/dropdowns/Upload.dropdown', () =>
+    vi.importActual('../src/components/dropdowns/Upload.dropdown')
+  );
+  const menu = () => ({
     PageOptionsDropdown: ({ children }) => children({ closeAndRun: (action) => action() }),
+    MenuAction: ({ label, onPress }) => {
+      useContext(context)[label] = onPress;
+      return null;
+    },
+    PageOptionsSeparator: empty,
     OptionSection: empty,
-  }));
-  vi.doMock('@/components/modals/UploadDetails.modal', () => ({ UploadDetailsModal: empty }));
+  });
+  vi.doMock('@/components/dropdowns/PageOptions.dropdown', menu);
+  vi.doMock('../src/components/dropdowns/PageOptions.dropdown', menu);
+  vi.doMock('../src/components/modals/FileCreateFolder.modal', () => ({ FileCreateFolderModal: empty }));
+  vi.doMock('../src/components/modals/UploadDetails.modal', () => ({ UploadDetailsModal: empty }));
   vi.doMock('@/components/modals/FileRemove.modal', () => ({ FileRemoveModal: empty }));
   vi.doMock('../src/components/modals/UploadPicker.modal', () => ({ UploadPickerModal: empty }));
   const startUploads = vi.fn();
@@ -238,12 +248,12 @@ async function setup(os = 'android') {
   };
 }
 
-it('opens the existing upload queue on demand from Files options', async () => {
+it('opens the existing upload queue on demand from the Files Add menu', async () => {
   const screen = await setup();
   const [pane] = screen.panes;
   expect(screen.modal).toBeUndefined();
-  await screen.change(pane.openQueue);
-  expect(screen.modal.type).toBe((await import('@/components/modals/UploadDetails.modal')).UploadDetailsModal);
+  await screen.change(pane['uploads.queue']);
+  expect(screen.modal.type).toBe((await import('../src/components/modals/UploadDetails.modal')).UploadDetailsModal);
 });
 
 function mountRows(pane, first = 0, left = 0) {
@@ -500,6 +510,12 @@ it('chooses the web split direction when opening and keeps it until closed', asy
   await change(first['files.closePane']);
   const [remaining] = panes;
   await change(remaining['files.splitPane']);
+  expect(screen.direction).toBe('row');
+  screen.width = 375;
+  await render();
+  expect(screen.direction).toBe('column');
+  screen.width = 1200;
+  await render();
   expect(screen.direction).toBe('row');
 });
 

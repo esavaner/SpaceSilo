@@ -140,7 +140,7 @@ const SyncPage = () => {
     <BaseLayout
       refresh={profile.serverId ? { page: 'sync', serverId: profile.serverId } : { page: 'connections' }}
       refreshing={isGroupsFetching && Boolean(personalGroup || profile.mappings.length)}
-      header={<Text.H1>{t('nav.sync')}</Text.H1>}
+      title={t('nav.sync')}
     >
       {notificationPermission?.status === 'denied' ? (
         <PermissionNotice description={t('sync.notificationsOff')} />

@@ -29,6 +29,7 @@ async function setupGallery(isTV = false) {
     mediaIds: { one: 'copy' },
   };
   const screen = { focused: true };
+  const openModal = vi.fn();
   const openSettings = vi.fn().mockResolvedValue(undefined);
   const buttons = [];
   const startUploads = vi.fn();
@@ -65,7 +66,7 @@ async function setupGallery(isTV = false) {
     },
     outlineOffset: () => '',
     useThemeColors: () => ({}),
-    useModal: () => ({}),
+    useModal: () => ({ openModal }),
     Text: Object.assign(() => null, {
       H3: () => null,
       S: (props) => {
@@ -89,6 +90,17 @@ async function setupGallery(isTV = false) {
     labels.length = buttons.length = 0;
     return children;
   });
+  vi.doMock('../src/components/gallery/GalleryBrowserHeader', () => ({
+    AlbumTrail: Container,
+    GalleryOptions: Container,
+  }));
+  vi.doMock('../src/components/dropdowns/PageOptions.dropdown', () => ({
+    PageOptionsDropdown: Container,
+    MenuAction: Container,
+  }));
+  vi.doMock('../src/components/dropdowns/Upload.dropdown', () => ({ UploadDropdown: Container }));
+  vi.doMock('../src/components/search', () => ({ SearchResults: Container }));
+  vi.doMock('../src/components/ServerErrors', () => ({ ServerErrors: Container }));
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: layout }));
   const grid = vi.fn(() => null);
   vi.doMock('@/components/gallery/GalleryBrowserGrid', () => ({ GalleryGrid: grid }));
@@ -126,20 +138,21 @@ async function setupGallery(isTV = false) {
   for (const name of ['dates', 'gallery-actions', 'gallery-feed-merge', 'device-media-status', 'list-state'])
     vi.doMock('@/utils/' + name, () => vi.importActual('../src/utils/' + name));
   for (const name of [
-    '@/components/gallery/GalleryBrowserHeader',
     '@/components/modals/GalleryAlbum.modal',
     '@/components/modals/Confirm.modal',
     '@/components/modals/UploadPicker.modal',
-    '@/components/modals/DeviceMediaUploadDestination.modal',
     '@/lib/device-media-refresh',
     '@/lib/device-media-store',
     '@/lib/device-media-library',
-    '@/utils/gallery-upload',
     '@/utils/device-media-upload-state',
     '@/i18n/translate',
     '@repo/shared/native/toast',
   ])
     vi.doMock(name, () => ({}));
+  vi.doMock('@/utils/gallery-upload', () => vi.importActual('../src/utils/gallery-upload'));
+  vi.doMock('@/components/modals/DeviceMediaUploadDestination.modal', () => ({
+    DeviceMediaUploadDestinationModal: Container,
+  }));
   vi.doMock('@/components/PermissionNotice', () => vi.importActual('../src/components/PermissionNotice'));
   vi.doMock('@/api/_client', () => ({ ClientStatus: { ERROR: 'error' } }));
   const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
@@ -156,6 +169,7 @@ async function setupGallery(isTV = false) {
     layout,
     loader,
     loadingState,
+    openModal,
     openSettings,
     screen,
     server,
@@ -186,6 +200,34 @@ it.each(['populated', 'empty'])('keeps one startup loader until the gallery is %
   startup(true);
   expect(loader).toHaveBeenCalledTimes(2);
   expect(loadingState).toHaveBeenCalledOnce();
+});
+
+it('offers upload for selected phone photos and clears selection when the upload starts', async () => {
+  const { grid, layout, openModal, show, startUploads } = await setupGallery();
+  show();
+  const tile = grid.mock.lastCall[0].galleryGroups
+    .flatMap((group) => group.items)
+    .find((item) => item.type === 'device-photo');
+  act(() => grid.mock.lastCall[0].onToggleItemSelection(tile));
+  const { selection } = layout.mock.lastCall[0];
+  expect(selection.actions.props.disabled).toBe(false);
+  selection.actions.props.onPress();
+  expect(startUploads).not.toHaveBeenCalled();
+  startUploads.mockReturnValue(true);
+  const target = { serverId: 's', groupId: 'group' };
+  act(() => openModal.mock.lastCall[0].props.onSelect(target));
+  expect(startUploads).toHaveBeenCalledWith([tile.deviceItem], target);
+  expect(layout.mock.lastCall[0].selection).toBeUndefined();
+});
+
+it('keeps TV gallery controls read-only, including inside albums', async () => {
+  const { grid, layout, show } = await setupGallery(true);
+  show();
+  expect(layout.mock.lastCall[0].action).toBe(false);
+  act(() => grid.mock.lastCall[0].onOpenAlbum({ id: 'album', type: 'album', serverId: 's', name: 'Album' }));
+  expect(layout.mock.lastCall[0].subheader.props.canEdit).toBe(false);
+  act(() => layout.mock.lastCall[0].back.onPress());
+  expect(layout.mock.lastCall[0].back).toBeUndefined();
 });
 
 async function setupPagedGallery() {

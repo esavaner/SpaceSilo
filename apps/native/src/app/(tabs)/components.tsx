@@ -231,7 +231,7 @@ export default function ComponentsPage() {
           </>
         }
       />
-      <BaseLayout style={{ backgroundColor: colors.surface.medium }}>
+      <BaseLayout title="Components" style={{ backgroundColor: colors.surface.medium }}>
         <PendingGroupInvites />
         <Section>
           <SectionHeader>Button</SectionHeader>

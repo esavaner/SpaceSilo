@@ -42,6 +42,12 @@ vi.mock('@repo/shared/native', () => ({
     return null;
   },
 }));
+vi.mock('../src/components/dropdowns/PageOptions.dropdown', () => ({
+  MenuAction: (props) => {
+    view.button = props;
+    return null;
+  },
+}));
 vi.mock('styled-components/native', () => ({ default: (component) => () => component }));
 vi.mock('../src/components/modals/FileRename.modal', () => ({}));
 vi.mock('../src/components/modals/FileRemove.modal', () => ({}));
@@ -96,7 +102,7 @@ it('streams ZIPs to the web save picker and skips the request when cancelled', a
     .fn()
     .mockRejectedValueOnce(new DOMException('cancelled', 'AbortError'))
     .mockResolvedValueOnce({ createWritable: () => new WritableStream({ write: output }) });
-  act(() => root.render(createElement(ArchiveButton, { source: 'files', items: [item] })));
+  act(() => root.render(createElement(ArchiveButton, { closeAndRun: (run) => run(), source: 'files', items: [item] })));
   files.archive.mockClear();
   view.button.onPress();
   await view.pending;
@@ -112,7 +118,10 @@ it.each(['files', 'gallery'])('shares a streamed %s ZIP and blocks mixed groups 
   const root = createTestRoot();
   const first = { ...item, id: '1' };
   const second = { ...item, uri: 'dir/two.txt', id: '2' };
-  const render = (other) => act(() => root.render(createElement(ArchiveButton, { source, items: [first, other] })));
+  const render = (other) =>
+    act(() =>
+      root.render(createElement(ArchiveButton, { closeAndRun: (run) => run(), source, items: [first, other] }))
+    );
   render(second);
   expect(view.button.disabled).toBe(false);
   view.button.onPress();

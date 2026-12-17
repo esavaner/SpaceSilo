@@ -2,10 +2,6 @@ import { Text, theme, useThemeColors, type LucideIcon } from '@repo/shared/nativ
 import styled from 'styled-components/native';
 import { ItemDetails, Row } from './layout';
 
-export const SettingsHeader = styled(Row)`
-  flex: 1;
-`;
-
 export const SettingsSections = styled.View`
   gap: ${theme.spacing[800]};
 `;

@@ -2,7 +2,7 @@ import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
 import { ServerStorage } from '@/components/server-storage';
 import { useFileStorage } from '@/hooks/useFileStorage';
 import { CompactStack, ItemDetails, SecondaryText, Section, WrappingRow } from '@/components/layout';
-import { SettingsContent, SettingsHeader, SettingsHeading, SettingsSections } from '@/components/settings-layout';
+import { SettingsContent, SettingsHeading, SettingsSections } from '@/components/settings-layout';
 import type { GalleryScanMode, GalleryScanResponse } from '@repo/shared/common';
 import { Button, Icon, Select, Switch, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
@@ -19,8 +19,9 @@ import { toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useIsFocused, useLocalSearchParams } from 'expo-router';
-import { type ReactNode, useEffect, useState } from 'react';
+import { router, useIsFocused, useLocalSearchParams } from 'expo-router';
+import { Platform } from 'react-native';
+import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
@@ -63,8 +64,8 @@ export default function ConnectionDetailsPage() {
   const isOwner = server?.client.account?.role === 'owner';
   const isServerDisabled = !!server?.client.serverDisabled;
   const canQuery = !!server && server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner);
-  const canManageUsers = canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
-  const canManageServerSettings = canQuery && isOwner;
+  const canManageUsers = !Platform.isTV && canQuery && ['admin', 'owner'].includes(server?.client.account?.role ?? '');
+  const canManageServerSettings = !Platform.isTV && canQuery && isOwner;
   const tabItems = [
     { label: t('connections.overview'), value: 'overview' },
     ...(canManageUsers ? [{ label: t('users.title'), value: 'users' }] : []),
@@ -204,9 +205,10 @@ export default function ConnectionDetailsPage() {
     );
   };
 
+  const back = { label: t('nav.backToConnections'), onPress: () => router.replace('/connections') };
   if (!server) {
     return (
-      <BaseLayout header={<Text.H1>{t('nav.connection')}</Text.H1>}>
+      <BaseLayout title={t('nav.connection')} back={back}>
         <SecondaryText>{t('connections.notFound')}</SecondaryText>
       </BaseLayout>
     );
@@ -214,17 +216,17 @@ export default function ConnectionDetailsPage() {
 
   const submitLogin = formSubmit(handleSubmit, login, isLoggingIn);
   const loginForm = (
-    <>
+    <Fragment key="login">
       <EmailPasswordFields control={control} submit={submitLogin} focusPassword={() => setFocus('password')} />
       <ActionButtons>
         <Button onPress={submitLogin} loading={isLoggingIn}>
           {t('connections.login')}
         </Button>
       </ActionButtons>
-    </>
+    </Fragment>
   );
   const accountPanel = (
-    <Section>
+    <Section key="account">
       <SettingsHeading icon={Icon.User} title={t('account')} />
       {server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner) ? (
         <ActionButtons>
@@ -233,7 +235,7 @@ export default function ConnectionDetailsPage() {
           </Button>
         </ActionButtons>
       ) : isServerDisabled ? (
-        <>
+        <Fragment key="disabled">
           <Text.S color={theme.colors.text.secondary}>{t('connections.disabledHelp')}</Text.S>
           {isOwner ? (
             <ActionButtons>
@@ -244,46 +246,50 @@ export default function ConnectionDetailsPage() {
           ) : (
             loginForm
           )}
-        </>
+        </Fragment>
       ) : connectionStatus === ConnectionStatus.SIGNED_OUT ? (
-        <>
+        <Fragment key="signed-out">
           <Text.S color={theme.colors.text.secondary}>{t('connections.signedOutHelp')}</Text.S>
           {loginForm}
-        </>
+        </Fragment>
       ) : (
-        <>
+        <Fragment key="offline">
           <Text.S color={theme.colors.text.secondary}>{t('connections.offlineHelp')}</Text.S>
           <ActionButtons>
             <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
               {t('connections.retry')}
             </Button>
           </ActionButtons>
-        </>
+        </Fragment>
       )}
     </Section>
   );
-  const header = (refreshButton: ReactNode) => (
-    <SettingsHeader>
+  const summary = (
+    <WrappingRow key="summary">
       <ServerSummary server={server} status={connectionStatus} heading />
-      {refreshButton}
-    </SettingsHeader>
+    </WrappingRow>
   );
 
   if (!canQuery) {
     return (
-      <BaseLayout header={header}>
-        <SettingsContent>{accountPanel}</SettingsContent>
+      <BaseLayout title={t('nav.connection')} back={back}>
+        <SettingsContent>
+          {summary}
+          {accountPanel}
+        </SettingsContent>
       </BaseLayout>
     );
   }
 
   return (
     <BaseLayout
-      header={header}
+      title={t('nav.connection')}
+      back={back}
       refresh={{ page: 'server', serverId, refreshFileStorage: overview ? files.calculate : undefined }}
       refreshing={overview && files.measuring}
     >
       <SettingsContent>
+        {summary}
         <Tabs
           style={{ borderWidth: 0 }}
           accessibilityLabel={t('connections.tabs')}
@@ -298,8 +304,8 @@ export default function ConnectionDetailsPage() {
 
         {selectedTab === 'account' && (
           <SettingsSections>
-            <ServerProfile server={server} />
-            <ServerSessions server={server} />
+            {!Platform.isTV && <ServerProfile server={server} />}
+            {!Platform.isTV && <ServerSessions server={server} />}
             {accountPanel}
           </SettingsSections>
         )}

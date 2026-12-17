@@ -17,14 +17,22 @@ export const tvRoutes = [routes.gallery, routes.connections, routes.settings] as
 
 export type AppRoute = (typeof routes)[keyof typeof routes];
 
+export const primaryRoutes: readonly AppRoute[] = [routes.gallery, routes.files, routes.notes, routes.groups];
+
+export const managementRoutes = (native: boolean) => [
+  routes.trash,
+  ...(native ? [routes.sync] : []),
+  routes.backups,
+  routes.settings,
+  ...(__DEV__ ? [routes.components] : []),
+];
+
 export const routeHref = <Route extends AppRoute>(route: Route) => `/${route}` as const;
 
-export const visibleRoutes = (tv: boolean, native = true): readonly AppRoute[] =>
-  tv
-    ? tvRoutes
-    : Object.values(routes).filter(
-        (route) => (route !== routes.components || __DEV__) && (route !== routes.sync || native)
-      );
+export function activeRoute(pathname: string) {
+  if (pathname.startsWith('/group/')) return routes.groups;
+  return Object.values(routes).find((route) => pathname === routeHref(route) || pathname.startsWith(`/${route}/`));
+}
 
 export const isTvRoute = (pathname: string) =>
   tvRoutes.some((route) => {

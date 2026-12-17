@@ -1,10 +1,11 @@
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { mediaViewerSourceKey, type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { useServerContext } from '@/providers/ServerProvider';
-import { Text, theme } from '@repo/shared/native';
+import { Button, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect } from 'react';
+import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@repo/shared/native/toast';
 import styled from 'styled-components/native';
@@ -87,8 +88,8 @@ export default function ViewPage() {
   const activeIndex = items.findIndex((item) => mediaViewerSourceKey(item) === sourceKey);
   const handleBack = useCallback(() => {
     if (router.canGoBack()) router.back();
-    else router.replace('/files');
-  }, []);
+    else router.replace(Platform.isTV || !fileUri ? '/gallery' : '/files');
+  }, [fileUri]);
   const handleIndexChange = (index: number) => {
     const next = items[index];
     if (next?.kind !== 'file') return;
@@ -110,7 +111,10 @@ export default function ViewPage() {
         <MediaViewer items={items} index={activeIndex} onIndexChange={handleIndexChange} onClose={handleBack} />
       ) : (
         <InvalidRoute>
-          <Text color={theme.colors.text.inverted}>{t('viewer.invalidLink')}</Text>
+          <Text color={theme.colors.text.light}>{t('viewer.invalidLink')}</Text>
+          <Button center onPress={handleBack}>
+            {t('close')}
+          </Button>
         </InvalidRoute>
       )}
     </Page>

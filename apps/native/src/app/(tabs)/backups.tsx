@@ -35,7 +35,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
 import { ApiError, ServerType } from '@/api/_client';
 import { LocalMessageError, tApiErr, translateDescriptor } from '@/i18n/translate';
-import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
+import { BaseLayout } from '@/components/base-layout';
 import { ServerErrors } from '@/components/ServerErrors';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { toast } from '@repo/shared/native/toast';
@@ -462,15 +462,10 @@ export default function BackupsPage() {
     <BaseLayout
       refresh={{ page: 'backups', serverIds: adminServers.map((server) => server.id) }}
       refreshing={listState === 'refreshing'}
-      header={(refreshButton) => (
-        <>
-          <Text.H2>{t('nav.backups')}</Text.H2>
-          <MutedText>{t('backups.help')}</MutedText>
-          <BaseLayoutHeaderActions>{refreshButton}</BaseLayoutHeaderActions>
-          <ServerErrors disconnected="backups" errors={backupErrors} />
-        </>
-      )}
+      title={t('nav.backups')}
     >
+      <ServerErrors disconnected="backups" errors={backupErrors} />
+      <MutedText>{t('backups.help')}</MutedText>
       {adminServers.length < 2 && !currentEditingBackup ? (
         <EmptyState title={t('backups.needServers')} description={t('backups.serversHelp')} />
       ) : (

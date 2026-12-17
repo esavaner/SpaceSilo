@@ -1,10 +1,11 @@
 import { notePreview, noteTitle } from '@/utils/common';
-import { WrappingRow, CompactStack, SearchField } from '@/components/layout';
+import { WrappingRow, CompactStack } from '@/components/layout';
 import { useIsFocused } from 'expo-router';
 import { useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
+import { AddButton } from '@/components/page-header';
+import { BaseLayout } from '@/components/base-layout';
 import { PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
 import { GroupBadge } from '@/components/GroupBadge';
 import { NoteDetailsModal } from '@/components/modals/NoteDetails.modal';
@@ -22,7 +23,6 @@ import {
   Button,
   EmptyState,
   Icon,
-  Input,
   LoadingState,
   Text,
   theme,
@@ -117,31 +117,17 @@ export default function NotesPage() {
       }}
       refresh={{ page: 'notes' }}
       refreshing={listState === 'refreshing'}
-      header={(refreshButton) => (
-        <>
-          <SearchField>
-            <Input
-              value={query}
-              onChangeText={setQuery}
-              placeholder={t('notes.search')}
-              leftIcon={<Icon.Search size={16} color={colors.text.secondary} />}
-              hideLabel
-            />
-          </SearchField>
-          <PageOptionsDropdown
-            groupFilter={{ groups, servers: allServers, isGroupIncluded, handleToggleIncludedGroup }}
-          />
-          <BaseLayoutHeaderActions>
-            {refreshButton}
-            <Button onPress={openCreateModal}>
-              <Icon.Plus size={18} />
-              <Text.S>{t('notes.new')}</Text.S>
-            </Button>
-          </BaseLayoutHeaderActions>
-          <ServerErrors disconnected="visible" errors={serverErrors} />
-        </>
-      )}
+      title={t('nav.notes')}
+      search={{ label: t('notes.search'), value: query, onChangeText: setQuery }}
+      options={
+        <PageOptionsDropdown
+          label={t('nav.filters')}
+          groupFilter={{ groups, servers: allServers, isGroupIncluded, handleToggleIncludedGroup }}
+        />
+      }
+      action={<AddButton onPress={openCreateModal} label={t('notes.new')} />}
     >
+      <ServerErrors disconnected="visible" errors={serverErrors} />
       {listState === 'loading' ? (
         <LoadingState label={t('notes.loading')} />
       ) : listState === 'empty' ? (
@@ -158,7 +144,7 @@ export default function NotesPage() {
           }
         />
       ) : (
-        <NotesGrid>
+        <NotesGrid style={columnCount === 1 ? { alignSelf: 'center' } : undefined}>
           {visibleNotes.map((note) => {
             const group = groupLookup.get(getGroupKey(note));
             const canEdit = Boolean(group && canEditGroup(group));

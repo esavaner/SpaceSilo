@@ -1,6 +1,7 @@
 import type { FileStorageStats, GalleryStatsResponse, StorageUsage } from '@repo/shared/common';
 import { Button, Icon, LoadingState, Text, theme } from '@repo/shared/native';
 import { useQuery } from '@tanstack/react-query';
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import Svg, { Circle, Path } from 'react-native-svg';
 import styled from 'styled-components/native';
@@ -201,12 +202,12 @@ export function ServerStorage({ server, focused, files }: Props) {
         {files.measuring && <SecondaryText>{t('connections.measuring')}</SecondaryText>}
         {!files.measuring && files.loading && <LoadingState label={t('loading')} />}
         {!files.measuring && !files.loading && !totals && (
-          <>
+          <Fragment key="calculate">
             <SecondaryText>{t('connections.filesExcluded')}</SecondaryText>
             <Button variant="tertiary" onPress={files.calculate}>
               {t('connections.calculateFiles')}
             </Button>
-          </>
+          </Fragment>
         )}
       </Section>
       {paths.length > 0 && (

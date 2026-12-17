@@ -1,17 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Navigation, NavigationToggleContext } from '@/components/navigation';
-import {
-  BackHandler,
-  Platform,
-  TVFocusGuideView,
-  useTVEventHandler,
-  useWindowDimensions,
-  View,
-  type ViewInstance,
-} from 'react-native';
-import { Redirect, Tabs, useIsFocused, usePathname, useRouter } from 'expo-router';
-import { SideDrawer, theme } from '@repo/shared/native';
+import { BottomNavigation, Navigation, NavigationToggleContext, useNavigationSize } from '@/components/navigation';
+import { Platform, View, type ViewInstance } from 'react-native';
+import { Redirect, Tabs, useIsFocused, usePathname } from 'expo-router';
+import { SideDrawer } from '@repo/shared/native';
 import { useServerContext } from '@/providers/ServerProvider';
 import { isTvRoute, routeHref, routes } from '@/constants/routes';
 import { webDrawerNavigation } from '@/utils/drawer-navigation';
@@ -40,7 +32,7 @@ function WebTabScreen({
     <View
       style={{ flex: 1 }}
       ref={focused ? contentRef : undefined}
-      {...(focused ? webDrawerNavigation('content', open, drawerRef) : { inert: true })}
+      {...(focused ? webDrawerNavigation('content', open, drawerRef) : { inert: true, 'aria-hidden': true })}
     >
       {children}
     </View>
@@ -49,8 +41,7 @@ function WebTabScreen({
 
 function RegularTabLayout() {
   const { t } = useTranslation();
-  const { width } = useWindowDimensions();
-  const wide = width > theme.breakpointNumbers.md;
+  const { wide } = useNavigationSize();
   const [wideOpen, setWideOpen] = useState(true);
   const [narrowOpen, setNarrowOpen] = useState(false);
   const open = wide ? wideOpen : narrowOpen;
@@ -58,8 +49,9 @@ function RegularTabLayout() {
   const contentRef = useRef<ViewInstance>(null);
 
   const closeNarrowDrawer = useCallback(() => setNarrowOpen(false), []);
-  // The overlay covers its trigger. A queued press should only open it.
-  const toggle = () => (wide ? setWideOpen(!wideOpen) : setNarrowOpen(true));
+  useEffect(() => {
+    if (wide) closeNarrowDrawer();
+  }, [wide, closeNarrowDrawer]);
   // Only the web push drawer changes keyboard navigation inside the tabs.
   const webPushOpen = Platform.OS === 'web' && wide && open;
   const tabs = useMemo(
@@ -89,6 +81,8 @@ function RegularTabLayout() {
       accessibilityLabel={t('nav.title')}
       open={open}
       mode={wide ? 'push' : 'overlay'}
+      side={wide ? 'left' : 'right'}
+      width={wide ? 260 : 320}
       onClose={closeNarrowDrawer}
       panel={
         <View
@@ -100,17 +94,17 @@ function RegularTabLayout() {
         </View>
       }
     >
-      <NavigationToggleContext.Provider value={{ open, toggle }}>{tabs}</NavigationToggleContext.Provider>
+      <NavigationToggleContext.Provider value={wide ? { open, toggle: () => setWideOpen(!wideOpen) } : null}>
+        {tabs}
+      </NavigationToggleContext.Provider>
+      {!wide && <BottomNavigation open={open} onOpen={() => setNarrowOpen(true)} />}
     </SideDrawer>
   );
 }
 
 function TvTabLayout() {
-  const { t } = useTranslation();
   const pathname = usePathname();
-  const router = useRouter();
   const { allServers, servers } = useServerContext();
-  const [navigationOpen, setNavigationOpen] = useState(true);
   const galleryHref = routeHref(routes.gallery);
   const connectionsHref = routeHref(routes.connections);
   const needsConnection = allServers.length > 0 && servers.length === 0 && !pathname.startsWith(connectionsHref);
@@ -122,57 +116,13 @@ function TvTabLayout() {
         : !isTvRoute(pathname)
           ? galleryHref
           : undefined;
-  const closeNavigation = useCallback(() => setNavigationOpen(false), []);
-
-  useEffect(() => {
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (navigationOpen) {
-        closeNavigation();
-        return true;
-      }
-      if (router.canGoBack()) {
-        router.back();
-        return true;
-      }
-      if (pathname !== galleryHref && servers.length > 0) {
-        router.replace(galleryHref);
-        return true;
-      }
-      return false;
-    });
-
-    return () => subscription.remove();
-  }, [closeNavigation, galleryHref, navigationOpen, pathname, router, servers.length]);
-
-  useTVEventHandler((event) => {
-    if (navigationOpen && event.eventType === 'right' && Number(event.eventKeyAction) !== 1) {
-      closeNavigation();
-    }
-  });
 
   if (destination) return <Redirect href={destination} />;
 
   return (
-    <SideDrawer
-      accessibilityLabel={t('nav.title')}
-      open={navigationOpen}
-      mode="overlay"
-      width={320}
-      onClose={closeNavigation}
-      panel={
-        <TVFocusGuideView autoFocus style={{ flex: 1 }}>
-          <Navigation tv onClose={closeNavigation} />
-        </TVFocusGuideView>
-      }
-    >
-      <NavigationToggleContext.Provider
-        value={{ open: navigationOpen, toggle: () => setNavigationOpen(!navigationOpen) }}
-      >
-        <Tabs backBehavior="initialRoute" screenOptions={{ headerShown: false }} tabBar={() => null}>
-          {tabScreens}
-        </Tabs>
-      </NavigationToggleContext.Provider>
-    </SideDrawer>
+    <Tabs backBehavior="initialRoute" screenOptions={{ headerShown: false }} tabBar={() => null}>
+      {tabScreens}
+    </Tabs>
   );
 }
 

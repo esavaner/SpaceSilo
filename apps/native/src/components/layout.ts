@@ -57,11 +57,6 @@ export const ItemDetails = styled.View`
   gap: ${theme.spacing[50]};
 `;
 
-export const SearchField = styled.View`
-  flex: 1;
-  min-width: 200px;
-`;
-
 export const Row = styled.View`
   flex-direction: row;
   align-items: center;

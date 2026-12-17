@@ -1,6 +1,7 @@
-import { ActionRow, ItemDetails, Row, Section, SectionHeader } from '@/components/layout';
-import { SettingsContent, SettingsHeader, SettingsHeading } from '@/components/settings-layout';
+import { ActionRow, Row, Section, SectionHeader } from '@/components/layout';
+import { SettingsContent, SettingsHeading } from '@/components/settings-layout';
 import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
+import { AddButton } from '@/components/page-header';
 import { BaseLayout } from '@/components/base-layout';
 import { ServerSummary } from '@/components/server-default';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
@@ -11,13 +12,13 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { toast } from '@repo/shared/native/toast';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Link, router } from 'expo-router';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import { useForm } from 'react-hook-form';
 import styled from 'styled-components/native';
 import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
-import { Platform } from 'react-native';
+import { Platform, type ScrollViewInstance } from 'react-native';
 
 type CoreNasForm = {
   serverUrl: string;
@@ -52,6 +53,11 @@ export default function ConnectionsPage() {
   const validators = useValidators();
   const { allServers, defaultServer, loginAndSaveServer, removeServer } = useServerContext();
   const [adding, setAdding] = useState(false);
+  const scroller = useRef<ScrollViewInstance>(null);
+  const startAdding = () => {
+    scroller.current?.scrollTo({ y: 0, animated: false });
+    setAdding(true);
+  };
   const [isSavingCoreNas, setIsSavingCoreNas] = useState(false);
   const [busyServerId, setBusyServerId] = useState<string | null>(null);
   const isTv = Platform.isTV;
@@ -118,15 +124,11 @@ export default function ConnectionsPage() {
 
   return (
     <BaseLayout
+      title={t('nav.connections')}
+      scrollerRef={scroller}
+      back={adding ? { onPress: () => setAdding(false) } : undefined}
       refresh={{ page: 'connections' }}
-      header={(refreshButton) => (
-        <SettingsHeader>
-          <ItemDetails>
-            <Text.H2>{t('nav.connections')}</Text.H2>
-          </ItemDetails>
-          {refreshButton}
-        </SettingsHeader>
-      )}
+      action={!isTv && !adding && <AddButton label={t('connections.add')} onPress={startAdding} />}
     >
       <SettingsContent>
         {adding ? (
@@ -137,7 +139,7 @@ export default function ConnectionsPage() {
               name="serverUrl"
               label={t('form.url')}
               placeholder={t('form.urlHint')}
-              autoFocus={isTv}
+              autoFocus
               autoCapitalize="none"
               autoCorrect={false}
               keyboardType="url"
@@ -153,17 +155,12 @@ export default function ConnectionsPage() {
               </Button>
             </ActionRow>
           </Section>
-        ) : (
-          <Button
-            size="large"
-            style={{ alignSelf: 'stretch' }}
-            onPress={() => setAdding(true)}
-            hasTVPreferredFocus={isTv}
-          >
+        ) : isTv ? (
+          <Button size="large" style={{ alignSelf: 'stretch' }} onPress={startAdding}>
             <Icon.Plus size={22} aria-hidden />
             {t('connections.add')}
           </Button>
-        )}
+        ) : null}
 
         {allServers.length > 0 && (
           <Section>

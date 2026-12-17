@@ -16,8 +16,8 @@ import { useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, type ScrollViewInstance, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
-import { PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
+import { BaseLayout } from '@/components/base-layout';
+import { MenuAction, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
 import { GroupBadge } from '@/components/GroupBadge';
 import { ItemDetails, Row, Section, WrappingRow } from '@/components/layout';
 import { galleryColumnCount, hydrateGalleryItem } from '@/components/gallery/gallery-items';
@@ -201,62 +201,70 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       scrollEventThrottle={16}
       refresh={{ page: 'trash' }}
       refreshing={refreshing}
-      header={(refreshButton) => (
-        <>
-          <PageOptionsDropdown
-            groupFilter={{ groups, servers: filteredServers, isGroupIncluded, handleToggleIncludedGroup }}
-          />
-          <BaseLayoutHeaderActions>
-            {refreshButton}
-            {selected.length ? (
-              <>
-                <Text.S>{t('gallery.selected', { itemCount: selected.length })}</Text.S>
-                <Button
-                  variant="tertiary"
-                  isIcon
-                  accessibilityLabel={t('clearSelection')}
-                  onPress={() => setSelected([])}
-                >
-                  <Icon.X size={18} />
-                </Button>
-                <Button
-                  variant="secondary"
-                  disabled={pending || !selected.every((item) => canAct(item))}
-                  onPress={() => run('restore', selected)}
-                >
-                  {t('gallery.restoreSelected')}
-                </Button>
-                <Button
-                  variant="destructive"
-                  disabled={pending || !selected.every((item) => canAct(item, true))}
-                  onPress={() => confirmPurge(selected, t('trashActions.confirmSelection'))}
-                >
-                  {t('gallery.delete')}
-                </Button>
-              </>
-            ) : (
+      title={t('trash')}
+      active={!preview}
+      options={
+        <PageOptionsDropdown
+          label={t('nav.filters')}
+          groupFilter={{ groups, servers: filteredServers, isGroupIncluded, handleToggleIncludedGroup }}
+        />
+      }
+      action={
+        !!(restorable.length || deletable.length) && (
+          <PageOptionsDropdown kind="actions" label={t('actions')} disabled={!actionsEnabled}>
+            {({ closeAndRun }) => (
               <>
                 {restorable.length > 0 && (
-                  <Button variant="secondary" disabled={!actionsEnabled} onPress={() => run('restore', restorable)}>
-                    {t('gallery.restoreAll')}
-                  </Button>
+                  <MenuAction
+                    icon={Icon.Undo2}
+                    label={t('gallery.restoreAll')}
+                    onPress={() => closeAndRun(() => void run('restore', restorable))}
+                  />
                 )}
                 {deletable.length > 0 && (
-                  <Button
-                    variant="destructive"
-                    disabled={!actionsEnabled}
-                    onPress={() => confirmPurge(deletable, t('trashActions.confirmAll'))}
-                  >
-                    {t('gallery.clearTrash')}
-                  </Button>
+                  <MenuAction
+                    icon={Icon.Trash}
+                    destructive
+                    label={t('gallery.clearTrash')}
+                    onPress={() => closeAndRun(() => confirmPurge(deletable, t('trashActions.confirmAll')))}
+                  />
                 )}
               </>
             )}
-          </BaseLayoutHeaderActions>
-          <ServerErrors disconnected="visible" errors={errors} />
-        </>
-      )}
+          </PageOptionsDropdown>
+        )
+      }
+      selection={
+        selected.length
+          ? {
+              label: t('gallery.selected', { itemCount: selected.length }),
+              onClear: () => setSelected([]),
+              actions: (
+                <PageOptionsDropdown kind="actions" label={t('actions')} disabled={pending}>
+                  {({ closeAndRun }) => (
+                    <>
+                      <MenuAction
+                        icon={Icon.Undo2}
+                        label={t('gallery.restoreSelected')}
+                        disabled={!selected.every((item) => canAct(item))}
+                        onPress={() => closeAndRun(() => void run('restore', selected))}
+                      />
+                      <MenuAction
+                        icon={Icon.Trash}
+                        destructive
+                        label={t('gallery.delete')}
+                        disabled={!selected.every((item) => canAct(item, true))}
+                        onPress={() => closeAndRun(() => confirmPurge(selected, t('trashActions.confirmSelection')))}
+                      />
+                    </>
+                  )}
+                </PageOptionsDropdown>
+              ),
+            }
+          : undefined
+      }
     >
+      <ServerErrors disconnected="visible" errors={errors} />
       {!counts.length && !refreshing && !errors.length && <EmptyState title={t('gallery.emptyTrash')} />}
       {sections.map(({ section, items, counts, pagination, total, isLoading }) => {
         if (!total) return null;
@@ -268,7 +276,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
               <Text.H3>
                 {titles[section]} ({total})
               </Text.H3>
-              <BaseLayoutHeaderActions>
+              <WrappingRow style={{ marginLeft: 'auto', maxWidth: '100%' }}>
                 <Pagination
                   {...pagination}
                   variant="simple"
@@ -301,7 +309,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                     {t('trashActions.deleteSection')}
                   </Button>
                 )}
-              </BaseLayoutHeaderActions>
+              </WrappingRow>
             </SectionHeading>
             {section === 'photos' ? (
               <GalleryGrid

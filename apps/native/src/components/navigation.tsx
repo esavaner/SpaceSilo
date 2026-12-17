@@ -1,8 +1,18 @@
 import { router, usePathname } from 'expo-router';
-import { Platform, ScrollView } from 'react-native';
+import { Platform, ScrollView, TVFocusGuideView, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { Badge, Icon, Switch, Text, outlineOffset, theme, useThemeColors } from '@repo/shared/native';
-import { routeHref, routeIcons, routeLabels, routes, visibleRoutes, type AppRoute } from '@/constants/routes';
+import { Badge, Button, Icon, Switch, Text, outlineOffset, theme, useThemeColors } from '@repo/shared/native';
+import {
+  activeRoute,
+  managementRoutes,
+  primaryRoutes,
+  routeHref,
+  routeIcons,
+  routeLabels,
+  routes,
+  tvRoutes,
+  type AppRoute,
+} from '@/constants/routes';
 import { useServerContext } from '@/providers/ServerProvider';
 import { ServerLogo } from '@/components/general/server-logo';
 import { useTranslation } from 'react-i18next';
@@ -13,21 +23,78 @@ import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 
 export const NavigationToggleContext = createContext<{ open: boolean; toggle: () => void } | null>(null);
 
-const AppTitle = styled(Text)`
-  align-self: center;
-  margin: ${theme.spacing[600]} 0;
+export function useNavigationSize() {
+  const { width, height } = useWindowDimensions();
+  const wide = width > theme.breakpointNumbers.md;
+  const landscape = height < 450 && width >= 600;
+  return { wide, landscape, barHeight: wide || Platform.isTV ? 0 : landscape ? 48 : 68 };
+}
+
+const DrawerHead = styled.View`
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 ${theme.spacing[400]};
+  min-height: 64px;
 `;
 
-const MenuItem = styled.Pressable<{ $active?: boolean; $focused?: boolean; $tv?: boolean }>`
+const Brand = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[200]};
+`;
+
+const SectionLabel = styled(Text.Label)`
+  margin: ${theme.spacing[400]} ${theme.spacing[600]} ${theme.spacing[200]};
+  color: ${theme.colors.text.secondary};
+`;
+
+const MenuItem = styled.Pressable<{ $active: boolean; $focused: boolean }>`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[300]};
-  margin: 0 ${theme.spacing[200]} ${theme.spacing[200]};
-  padding: ${({ $tv }) => ($tv ? theme.spacing[400] : theme.spacing[200])};
-  border-width: ${theme.borderWeight[50]};
-  border-color: ${({ $active, $focused }) => ($focused ? theme.colors.primary.hover : $active ? theme.colors.primary.default : 'transparent')};
-  border-radius: ${theme.radius[150]};
+  min-height: ${theme.spacing[1200]};
+  margin: ${Platform.isTV ? '0px' : `0 ${theme.spacing[300]} ${theme.spacing[100]}`};
+  padding: 0 ${theme.spacing[300]};
+  background-color: ${({ $active }) => ($active ? theme.colors.primary.default : 'transparent')};
+  border-radius: ${theme.radius[300]};
+  cursor: pointer;
   &:hover {
+    background-color: ${({ $active }) => ($active ? theme.colors.primary.hover : theme.colors.tertiary.hover)};
+  }
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.neutral.active};
+    ${outlineOffset('2px')}
+  }
+`;
+
+const TvItem = styled(MenuItem)`
+  padding: 0 ${theme.spacing[200]};
+  border: 2px solid ${({ $focused }) => ($focused ? theme.colors.text.default : 'transparent')};
+  background-color: ${({ $focused, $active }) =>
+    $focused ? theme.colors.text.default : $active ? theme.colors.primary.default : 'transparent'};
+`;
+
+const BottomBar = styled.View`
+  flex-direction: row;
+  align-items: stretch;
+  border-top-width: ${theme.borderWeight[25]};
+  border-top-color: ${theme.colors.neutral.base};
+  background-color: ${theme.colors.surface.weak};
+  padding: ${theme.spacing[100]};
+`;
+
+const BarItem = styled.Pressable<{ $landscape: boolean }>`
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  align-items: center;
+  flex-direction: ${({ $landscape }) => ($landscape ? 'row' : 'column')};
+  gap: ${theme.spacing[50]};
+  cursor: pointer;
+  border-radius: ${theme.radius[200]};
+  &:hover,
+  &:active {
     background-color: ${theme.colors.tertiary.hover};
   }
   &:focus-visible {
@@ -36,39 +103,39 @@ const MenuItem = styled.Pressable<{ $active?: boolean; $focused?: boolean; $tv?:
   }
 `;
 
-const ConnectionsMenuItem = styled(MenuItem)`
-  margin-top: ${({ $tv }) => ($tv ? '0px' : theme.spacing[600])};
+const BarIcon = styled.View<{ $active: boolean }>`
+  align-items: center;
+  justify-content: center;
+  width: ${theme.spacing[1200]};
+  height: 30px;
+  overflow: hidden;
+  border-radius: ${theme.radius[400]};
+  background-color: ${({ $active }) => ($active ? theme.colors.primary.default : 'transparent')};
 `;
 
 const ServerItem = styled.View`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[200]};
-  margin: 0 ${theme.spacing[200]} ${theme.spacing[200]};
-  padding: ${theme.spacing[200]};
-  border-radius: ${theme.radius[150]};
+  margin: 0 ${theme.spacing[600]} ${theme.spacing[100]};
 `;
 
 const ServerTarget = styled.Pressable`
   flex: 1;
   min-width: 0;
+  min-height: ${theme.spacing[1200]};
   flex-direction: row;
   align-items: center;
-  gap: ${theme.spacing[300]};
+  gap: ${theme.spacing[200]};
   border-radius: ${theme.radius[150]};
   cursor: pointer;
-
   &:hover {
     opacity: 0.8;
   }
-`;
-
-const ServerLabel = styled.View`
-  flex: 1;
-  min-width: 0;
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[100]};
+  &:focus-visible {
+    outline: 2px solid ${theme.colors.neutral.active};
+    ${outlineOffset('2px')}
+  }
 `;
 
 function SyncBadge() {
@@ -82,117 +149,177 @@ function SyncBadge() {
   return <Badge>{t(`sync.nav.${status}`)}</Badge>;
 }
 
-const NavigationRoute = ({
-  route,
-  pathname,
-  tv,
-  onClose,
-}: {
-  route: AppRoute;
-  pathname: string;
-  tv: boolean;
-  onClose?: () => void;
-}) => {
+function NavigationRoute({ route, active, onClose }: { route: AppRoute; active: boolean; onClose?: () => void }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const [focused, setFocused] = useState(false);
   const RouteIcon = routeIcons[route];
-  const href = routeHref(route);
-  const active = pathname === href || (route === routes.connections && pathname.startsWith(`${href}/`));
-  const Item = route === routes.connections ? ConnectionsMenuItem : MenuItem;
-
+  const Item = Platform.isTV ? TvItem : MenuItem;
+  const Label = Platform.isTV ? Text.L : Text;
+  const color = Platform.isTV && focused ? colors.text.inverted : active ? colors.text.light : colors.text.default;
   return (
     <Item
       onPress={() => {
-        if (route === routes.sync) router.navigate(href as Parameters<typeof router.navigate>[0]);
-        else router.navigate(routeHref(route));
+        router.navigate(routeHref(route));
         onClose?.();
       }}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       $active={active}
       $focused={focused}
-      $tv={tv}
       accessibilityRole="button"
+      accessibilityLabel={t(routeLabels[route])}
       accessibilityState={{ selected: active }}
       aria-selected={active}
       focusable
-      hasTVPreferredFocus={tv && active}
+      hasTVPreferredFocus={Platform.isTV && active}
     >
-      <RouteIcon color={colors.text.secondary} size={tv ? 22 : 18} />
-      <Text>{t(routeLabels[route])}</Text>
-      {route === routes.sync ? <SyncBadge /> : null}
+      <RouteIcon color={color} size={Platform.isTV ? 22 : 20} aria-hidden />
+      <Label weight={active || focused ? 700 : 500} color={color}>
+        {t(routeLabels[route])}
+      </Label>
+      {route === routes.sync && <SyncBadge />}
     </Item>
   );
-};
+}
 
-export const Navigation = ({ onClose, tv = false }: { onClose?: () => void; tv?: boolean }) => {
+export function TvNavigation() {
+  const active = activeRoute(usePathname());
+  const { t } = useTranslation();
+  const { servers } = useServerContext();
+  // Offline TV sessions can only reach the saved connections until one reconnects.
+  if (!servers.length)
+    return (
+      <Text.L weight={700} role="heading">
+        {t('nav.connections')}
+      </Text.L>
+    );
+  return (
+    <TVFocusGuideView autoFocus style={{ flexDirection: 'row', gap: 8 }}>
+      {tvRoutes.map((route) => (
+        <NavigationRoute key={route} route={route} active={route === active} />
+      ))}
+    </TVFocusGuideView>
+  );
+}
+
+export function BottomNavigation({ open, onOpen }: { open: boolean; onOpen: () => void }) {
+  const { t } = useTranslation();
+  const colors = useThemeColors();
+  const active = activeRoute(usePathname());
+  const { landscape, barHeight } = useNavigationSize();
+
+  return (
+    <BottomBar style={{ height: barHeight }} accessibilityLabel={t('nav.title')} role="navigation">
+      {[...primaryRoutes, 'more' as const].map((route) => {
+        const more = route === 'more';
+        const selected = more ? !!active && !primaryRoutes.includes(active) : active === route;
+        const RouteIcon = more ? Icon.Ellipsis : routeIcons[route];
+        const label = t(more ? 'nav.more' : routeLabels[route]);
+        return (
+          <BarItem
+            key={route}
+            $landscape={landscape}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{ selected, expanded: more ? open : undefined }}
+            aria-selected={selected}
+            aria-expanded={more ? open : undefined}
+            onPress={more ? onOpen : () => router.navigate(routeHref(route))}
+          >
+            <BarIcon $active={selected}>
+              <RouteIcon color={selected ? colors.text.light : colors.text.secondary} size={21} aria-hidden />
+            </BarIcon>
+            <Text.Caption
+              weight={selected ? 700 : 500}
+              color={selected ? colors.primary.inverted : colors.text.secondary}
+              numberOfLines={1}
+            >
+              {label}
+            </Text.Caption>
+          </BarItem>
+        );
+      })}
+    </BottomBar>
+  );
+}
+
+export function Navigation({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation();
   const { allServers, defaultServer, setServerVisible } = useServerContext();
   const colors = useThemeColors();
-  const pathname = usePathname();
-  const [closeFocused, setCloseFocused] = useState(false);
+  const active = activeRoute(usePathname());
+  const renderRoute = (route: AppRoute) => (
+    <NavigationRoute key={route} route={route} active={active === route} onClose={onClose} />
+  );
 
   return (
     <>
-      <AppTitle>{t('nav.app')}</AppTitle>
-      {onClose && (
-        <MenuItem
-          onPress={onClose}
-          onFocus={() => setCloseFocused(true)}
-          onBlur={() => setCloseFocused(false)}
-          $focused={closeFocused}
-          $tv={tv}
-          accessibilityRole="button"
-          focusable
-        >
-          <Icon.X color={colors.text.secondary} size={18} aria-hidden />
-          <Text>{t('close')}</Text>
-        </MenuItem>
-      )}
-      <ScrollView>
-        {visibleRoutes(tv, Platform.OS !== 'web').map((route) => (
-          <NavigationRoute key={route} route={route} pathname={pathname} tv={tv} onClose={onClose} />
-        ))}
-        {!tv &&
-          allServers.map((server) => {
-            const loggedIn = server.client.status === ClientStatus.LOGGED_IN;
-            const isDefault = defaultServer?.id === server.id;
-            const status = getConnectionStatus(server.client.status, server.client.serverDisabled);
-
-            return (
-              <ServerItem key={server.id}>
-                <ServerTarget
-                  accessibilityRole="button"
-                  accessibilityLabel={isDefault ? t('nav.defaultServer', { server: server.label }) : server.label}
-                  onPress={() => {
-                    router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } });
-                    onClose?.();
+      <DrawerHead>
+        {onClose ? (
+          <>
+            <Text.L weight={700} role="heading">
+              {t('nav.more')}
+            </Text.L>
+            <Button center isIcon size="large" variant="tertiary" accessibilityLabel={t('close')} onPress={onClose}>
+              <Icon.X size={20} aria-hidden />
+            </Button>
+          </>
+        ) : (
+          <Brand>
+            <Icon.Orbit size={28} color={colors.primary.inverted} aria-hidden />
+            <Text.L weight={700}>{t('nav.app')}</Text.L>
+          </Brand>
+        )}
+      </DrawerHead>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>
+        {!onClose && (
+          <>
+            <SectionLabel>{t('nav.library')}</SectionLabel>
+            {primaryRoutes.map(renderRoute)}
+          </>
+        )}
+        <SectionLabel>{t('nav.manage')}</SectionLabel>
+        {managementRoutes(Platform.OS !== 'web').map(renderRoute)}
+        <SectionLabel>{t('nav.servers')}</SectionLabel>
+        {renderRoute(routes.connections)}
+        {allServers.map((server) => {
+          const loggedIn = server.client.status === ClientStatus.LOGGED_IN;
+          const isDefault = defaultServer?.id === server.id;
+          const status = getConnectionStatus(server.client.status, server.client.serverDisabled);
+          return (
+            <ServerItem key={server.id}>
+              <ServerTarget
+                accessibilityRole="button"
+                accessibilityLabel={isDefault ? t('nav.defaultServer', { server: server.label }) : server.label}
+                onPress={() => {
+                  router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } });
+                  onClose?.();
+                }}
+              >
+                <ServerLogo />
+                <Text style={{ flexShrink: 1 }} numberOfLines={1}>
+                  {server.label}
+                </Text>
+                {isDefault && <Icon.Star size={15} color={colors.primary.inverted} aria-hidden />}
+              </ServerTarget>
+              {loggedIn && status !== ConnectionStatus.DISABLED ? (
+                <Switch
+                  label={t('nav.showServer', { server: server.label })}
+                  hideLabel
+                  hitSlop={8}
+                  checked={!server.hidden}
+                  onValueChange={(visible) => {
+                    void setServerVisible(server.id, visible).catch(() => toast.error(t('nav.saveFailed')));
                   }}
-                >
-                  <ServerLogo />
-                  <ServerLabel>
-                    <Text style={{ flexShrink: 1 }} numberOfLines={1}>
-                      {server.label}
-                    </Text>
-                    {isDefault ? <Icon.Star size={15} color={colors.primary.default} aria-hidden /> : null}
-                  </ServerLabel>
-                </ServerTarget>
-                {loggedIn && status !== ConnectionStatus.DISABLED ? (
-                  <Switch
-                    hideLabel
-                    checked={!server.hidden}
-                    onValueChange={(visible) => {
-                      void setServerVisible(server.id, visible).catch(() => toast.error(t('nav.saveFailed')));
-                    }}
-                  />
-                ) : (
-                  <Badge>{t(`connections.status.${status}`)}</Badge>
-                )}
-              </ServerItem>
-            );
-          })}
+                />
+              ) : (
+                <Badge>{t(`connections.status.${status}`)}</Badge>
+              )}
+            </ServerItem>
+          );
+        })}
       </ScrollView>
     </>
   );
-};
+}

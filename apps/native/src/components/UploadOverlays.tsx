@@ -24,7 +24,7 @@ const Banner = styled.View`
   box-shadow: 0 4px 20px ${theme.colors.shadow.base};
 `;
 
-export const UploadStatusBanner = () => {
+export const UploadStatusBanner = ({ inset }: { inset: number }) => {
   const { t } = useTranslation();
   const { openModal } = useModal();
   const files = useFileUpload();
@@ -36,7 +36,7 @@ export const UploadStatusBanner = () => {
   const summary = getUploadSummary(items);
 
   return (
-    <Banner accessibilityLiveRegion="polite">
+    <Banner style={{ marginBottom: inset }} accessibilityLiveRegion="polite">
       <ItemDetails>
         {summary.inProgress ? (
           <>

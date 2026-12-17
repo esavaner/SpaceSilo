@@ -1,9 +1,9 @@
 import { useFonts } from 'expo-font';
-import { Stack, usePathname, useRouter } from 'expo-router';
+import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform } from 'react-native';
+import { Platform, StatusBar } from 'react-native';
 import 'react-native-reanimated';
 
 import '@/i18n';
@@ -12,10 +12,11 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
 import { StartupProvider, useStartupLoader } from '@/providers/StartupProvider';
-import { Loader, ModalProvider, ThemeModeProvider, useThemeColors, type ThemeMode } from '@repo/shared/native';
+import { Loader, ModalProvider, ThemeModeProvider, useThemeMode, type ThemeMode } from '@repo/shared/native';
 import { toast, Toaster } from '@repo/shared/native/toast';
 import { storage } from '@/utils/storage';
 import { SETUP_COMPLETE_KEY, useBundledHome } from '@/lib/home';
+import { useNavigationSize } from '@/components/navigation';
 import { useStartupPermissions } from '@/hooks/useStartupPermissions';
 import { FileUploadProvider } from '@/providers/FileUploadProvider';
 import { TransferProvider } from '@/providers/TransferProvider';
@@ -67,13 +68,31 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
   return starting ? null : <Loader fullPage accessibilityLabel={t('loading')} />;
 }
 
+function AppOverlays() {
+  const { barHeight } = useNavigationSize();
+  const inset = useSegments()[0] === '(tabs)' ? barHeight : 0;
+  const offset = inset ? inset + 12 : undefined;
+  return (
+    <>
+      <UploadStatusBanner inset={inset} />
+      <UploadCollisionHost />
+      <Toaster
+        position="bottom-center"
+        offset={offset}
+        {...(Platform.OS === 'web' && offset && { mobileOffset: { bottom: offset } })}
+      />
+    </>
+  );
+}
+
 function AppLayout() {
-  const colors = useThemeColors();
+  const { colors, scheme } = useThemeMode();
   const backgroundColor = colors.surface.default;
 
   return (
     <QueryProvider>
       <SafeAreaProvider>
+        <StatusBar barStyle={scheme === 'dark' ? 'light-content' : 'dark-content'} />
         <SafeAreaView style={{ flex: 1, backgroundColor }}>
           <GestureHandlerRootView style={{ flex: 1 }}>
             <ServerProvider>
@@ -97,9 +116,7 @@ function AppLayout() {
                             />
                             <Stack.Screen name="+not-found" options={{ headerShown: false }} />
                           </Stack>
-                          <UploadStatusBanner />
-                          <UploadCollisionHost />
-                          <Toaster />
+                          <AppOverlays />
                         </ModalProvider>
                       </TransferProvider>
                     </DeviceMediaSyncProvider>

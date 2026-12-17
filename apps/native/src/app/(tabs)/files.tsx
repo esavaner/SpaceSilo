@@ -9,34 +9,20 @@ import { useFileSelection } from '@/hooks/useFileSelection';
 import { ArchiveButton } from '@/components/ArchiveButton';
 import { router, useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
-import { BackHandler, Dimensions, FlatList, Platform, View } from 'react-native';
+import { BackHandler, Dimensions, FlatList, Platform, useWindowDimensions, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { BaseLayout, BaseLayoutHeaderActions } from '@/components/base-layout';
+import { BaseLayout } from '@/components/base-layout';
 import { FileMoveCopyModal } from '@/components/modals/FileMoveCopy.modal';
 import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
-import { UploadDetailsModal } from '@/components/modals/UploadDetails.modal';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
-import {
-  Button,
-  Checkbox,
-  DropdownOption,
-  EmptyState,
-  Icon,
-  Input,
-  InputIconButton,
-  LoadingState,
-  Text,
-  theme,
-  useModal,
-  useThemeColors,
-} from '@repo/shared/native';
+import { Button, Checkbox, EmptyState, Icon, LoadingState, Text, theme, useModal } from '@repo/shared/native';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { getFileKey, useFileList, type FileView } from '@/hooks/useFileList';
 import { fileParentPath } from '@/utils/file-pages';
 import { useServerContext } from '@/providers/ServerProvider';
-import { FileAddDropdown } from '@/components/dropdowns/FileAdd.dropdown';
-import { OptionSection, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
+import { UploadDropdown } from '@/components/dropdowns/Upload.dropdown';
+import { MenuAction, OptionSection, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
 import { fileSortFields } from '@repo/shared/common';
 import { ServerErrors } from '@/components/ServerErrors';
 
@@ -58,17 +44,11 @@ const Pane = styled.View<{ $split: boolean; $active: boolean }>`
   border-top-color: ${({ $active }) => ($active ? theme.colors.primary.default : theme.colors.neutral.base)};
 `;
 
-const SearchField = styled.View`
-  flex: 1;
-  min-width: 112px;
-`;
-
 const Controls = styled.View`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[200]};
-  padding-left: ${theme.spacing[400]};
-  margin-top: ${theme.spacing[100]};
+  padding: 0 ${theme.spacing[300]} ${theme.spacing[100]} ${theme.spacing[600]};
   width: 100%;
 `;
 
@@ -93,9 +73,11 @@ export default function FilesPage() {
   const [drag] = useState(createFileDrag);
   const [direction, setDirection] = useState<'row' | 'column'>('column');
   const split = panes.length === 2;
+  // Keep the chosen direction across resizes unless two usable headers no longer fit.
+  const stacked = useWindowDimensions().width < 640;
 
   return (
-    <Panes style={{ flexDirection: direction }}>
+    <Panes style={{ flexDirection: stacked ? 'column' : direction }}>
       {panes.map(({ id, initial, pane }) => {
         const activate = () => setActiveId(id);
         return (
@@ -112,6 +94,7 @@ export default function FilesPage() {
               drag={drag}
               pane={pane}
               initial={initial}
+              first={panes[0].id === id}
               active={!split || activeId === id}
               split={split}
               toggleSplit={(view) => {
@@ -137,6 +120,7 @@ type PaneProps = {
   drag: FileDrag;
   pane: PaneTargets;
   initial?: FileView;
+  first: boolean;
   active: boolean;
   split: boolean;
   toggleSplit: (view: FileView) => void;
@@ -146,11 +130,10 @@ function openFile(fileUri: string, groupId: string, serverId: string) {
   router.push({ pathname: '/view', params: { fileUri, groupId, serverId } });
 }
 
-function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps) {
+function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: PaneProps) {
   const { t } = useTranslation();
   const focused = useIsFocused();
   const { openModal, currentModal } = useModal();
-  const colors = useThemeColors();
   const list = useFileList({ enabled: focused, initial, onFileSelect: openFile });
   const search = useFileSearch(list.groupIdsByServer);
   const searching = Boolean(search.query.trim()) && !list.unavailable;
@@ -207,10 +190,10 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
     return true;
   });
   useEffect(() => {
-    if (web || !focused || !active || currentModal || !currentPath) return;
+    if (web || !focused || !active || currentModal || !currentPath || hasSelectedItems || searching) return;
     const subscription = BackHandler.addEventListener('hardwareBackPress', () => goUp());
     return () => subscription.remove();
-  }, [active, currentModal, currentPath, focused]);
+  }, [active, currentModal, currentPath, focused, hasSelectedItems, searching]);
 
   const handleSearchSelect = (file: FileSearchItem) => {
     if (file.isDirectory) {
@@ -259,6 +242,7 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
       refreshing={listState === 'refreshing'}
       renderList={(refreshControl) => (
         <>
+          <ServerErrors disconnected="visible" serverId={folder?.serverId} errors={serverErrors} />
           <View style={{ flex: 1, display: searching ? 'none' : 'flex' }}>
             <FileList
               list={list}
@@ -287,125 +271,110 @@ function FilePane({ initial, active, split, toggleSplit, drag, pane }: PaneProps
           )}
         </>
       )}
-      header={(refreshButton) => (
-        <>
-          {hasSelectedItems ? (
-            <BaseLayoutHeaderActions>
-              {refreshButton}
-              <Button isIcon variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('clearSelection')}>
-                <Icon.X size={18} aria-hidden />
-              </Button>
-              <Text.S color={theme.colors.text.secondary}>
-                {selectedItems.length} {t('count.items', { count: selectedItems.length })}
-              </Text.S>
-              <ArchiveButton source="files" items={selectedItems} />
-              <Button
-                onPress={() =>
-                  openModal(
-                    <FileMoveCopyModal
-                      path={currentPath}
-                      selectedItems={selectedItems}
-                      onSuccess={handleClearSelection}
-                    />
-                  )
-                }
-                isIcon={split}
-                variant="tertiary"
-                disabled={!canTransferSelection}
-                accessibilityLabel={t('files.moveCopy')}
-              >
-                <Icon.Copy size={18} />
-                {!split && t('files.moveCopy')}
-              </Button>
-              {!canTransferSelection && <Text.S>{t('files.editRequired')}</Text.S>}
-              <Button
-                onPress={() => openModal(<FileRemoveModal files={selectedItems} onSuccess={handleClearSelection} />)}
-                isIcon={split}
-                variant="destructive"
-                disabled={!canEditSelection}
-                accessibilityLabel={t('trashActions.move')}
-              >
-                <Icon.Trash size={18} aria-hidden />
-                {!split && t('trashActions.move')}
-              </Button>
-            </BaseLayoutHeaderActions>
-          ) : (
-            <>
-              <SearchField>
-                <Input
-                  hideLabel
-                  disabled={list.unavailable}
-                  label={t('files.search')}
-                  leftIcon={<Icon.Search size={16} color={colors.text.secondary} aria-hidden />}
-                  value={search.query}
-                  onChangeText={search.setQuery}
-                  iconComponent={
-                    search.query ? (
-                      <InputIconButton accessibilityLabel={t('files.clearSearch')} onPress={search.clearSearch}>
-                        <Icon.X size={16} aria-hidden />
-                      </InputIconButton>
-                    ) : undefined
-                  }
-                  placeholder={t('files.search')}
-                />
-              </SearchField>
-              <PageOptionsDropdown
-                groupFilter={folder ? undefined : { groups, servers, isGroupIncluded, handleToggleIncludedGroup }}
-              >
-                {({ close, closeAndRun }) => (
-                  <>
-                    <DropdownOption onPress={() => closeAndRun(() => openModal(<UploadDetailsModal />))}>
-                      <Text.S>{t('uploads.queue')}</Text.S>
-                    </DropdownOption>
-                    <OptionSection
-                      label={t('files.sort')}
-                      options={fileSortFields.map((value) => ({ value, label: t(value) }))}
-                      value={comparator.sort}
-                      onChange={handleSort}
-                      close={close}
-                      selectedIcon={<Direction size={18} aria-hidden />}
-                    />
-                  </>
-                )}
-              </PageOptionsDropdown>
-              <BaseLayoutHeaderActions>
-                {refreshButton}
-                <FileAddDropdown folder={folder} disabled={!canAdd} compact={split} />
-              </BaseLayoutHeaderActions>
-            </>
+      title={t('nav.files')}
+      split={split ? (first ? 'first' : 'second') : undefined}
+      active={active}
+      search={{
+        label: t('files.search'),
+        value: search.query,
+        onChangeText: search.setQuery,
+        disabled: list.unavailable,
+      }}
+      options={
+        <PageOptionsDropdown
+          label={t(folder ? 'files.sort' : 'files.sortFilter')}
+          compact={split}
+          groupFilter={folder ? undefined : { groups, servers, isGroupIncluded, handleToggleIncludedGroup }}
+        >
+          {({ close }) => (
+            <OptionSection
+              label={t('files.sort')}
+              options={fileSortFields.map((value) => ({ value, label: t(value) }))}
+              value={comparator.sort}
+              onChange={handleSort}
+              close={close}
+              selectedIcon={<Direction size={18} aria-hidden />}
+            />
           )}
-          <Controls>
-            {!searching && toggleAllCheckbox}
-            <TitleDetails>
-              {folderSource && (
-                <Row>
-                  <GroupBadge group={findGroup(folder)} label={folderSource} />
-                </Row>
-              )}
-              <View ref={pane.trail} collapsable={false}>
-                <Breadcrumb
-                  pathItems={currentPath.split('/')}
-                  handlePathClick={navigate}
-                  homeDirName={t('home')}
-                  segmentRef={(path, view) => {
-                    if (view) pane.crumbs.set(path, view);
-                    else pane.crumbs.delete(path);
-                  }}
-                />
-              </View>
-            </TitleDetails>
-            <Button
-              isIcon
-              variant="tertiary"
-              accessibilityLabel={t(split ? 'files.closePane' : 'files.splitPane')}
-              onPress={() => toggleSplit(list.view)}
-            >
-              {split ? <Icon.X size={18} aria-hidden /> : <SplitIcon size={18} aria-hidden />}
-            </Button>
-          </Controls>
-          <ServerErrors disconnected="visible" serverId={folder?.serverId} errors={serverErrors} />
-        </>
-      )}
+        </PageOptionsDropdown>
+      }
+      action={<UploadDropdown kind="files" folder={folder} canAdd={canAdd} compact={split} />}
+      selection={
+        hasSelectedItems
+          ? {
+              label: t('gallery.selected', { itemCount: selectedItems.length }),
+              onClear: handleClearSelection,
+              actions: (
+                <PageOptionsDropdown kind="actions" label={t('actions')}>
+                  {({ closeAndRun }) => (
+                    <>
+                      <ArchiveButton source="files" items={selectedItems} closeAndRun={closeAndRun} />
+                      <MenuAction
+                        icon={Icon.Copy}
+                        label={t('files.moveCopy')}
+                        disabled={!canTransferSelection}
+                        onPress={() =>
+                          closeAndRun(() =>
+                            openModal(
+                              <FileMoveCopyModal
+                                path={currentPath}
+                                selectedItems={selectedItems}
+                                onSuccess={handleClearSelection}
+                              />
+                            )
+                          )
+                        }
+                      />
+                      {!canTransferSelection && <Text.S>{t('files.editRequired')}</Text.S>}
+                      <MenuAction
+                        icon={Icon.Trash}
+                        label={t('trashActions.move')}
+                        destructive
+                        disabled={!canEditSelection}
+                        onPress={() =>
+                          closeAndRun(() =>
+                            openModal(<FileRemoveModal files={selectedItems} onSuccess={handleClearSelection} />)
+                          )
+                        }
+                      />
+                    </>
+                  )}
+                </PageOptionsDropdown>
+              ),
+            }
+          : undefined
+      }
+      subheader={
+        <Controls>
+          {!searching && toggleAllCheckbox}
+          <TitleDetails>
+            {folderSource && (
+              <Row>
+                <GroupBadge group={findGroup(folder)} label={folderSource} />
+              </Row>
+            )}
+            <View ref={pane.trail} collapsable={false}>
+              <Breadcrumb
+                pathItems={currentPath.split('/')}
+                handlePathClick={navigate}
+                homeDirName={t('home')}
+                segmentRef={(path, view) => {
+                  if (view) pane.crumbs.set(path, view);
+                  else pane.crumbs.delete(path);
+                }}
+              />
+            </View>
+          </TitleDetails>
+          <Button
+            isIcon
+            variant="tertiary"
+            accessibilityLabel={t(split ? 'files.closePane' : 'files.splitPane')}
+            onPress={() => toggleSplit(list.view)}
+          >
+            {split ? <Icon.X size={18} aria-hidden /> : <SplitIcon size={18} aria-hidden />}
+          </Button>
+        </Controls>
+      }
     />
   );
   return (

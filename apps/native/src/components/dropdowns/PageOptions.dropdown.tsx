@@ -2,6 +2,7 @@ import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { groupLabel } from '@/utils/group-transfers';
 import { groupOption } from '../GroupBadge';
 import { Fragment, useRef, type ReactNode } from 'react';
+import { Platform, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import {
@@ -13,6 +14,7 @@ import {
   Text,
   theme,
   type DropdownMenuState,
+  type LucideIcon,
   useThemeColors,
 } from '@repo/shared/native';
 
@@ -30,6 +32,9 @@ type Props = {
   disabled?: boolean;
   groupFilter?: PageOptionsGroupFilter;
   label?: string;
+  kind?: 'filter' | 'add' | 'actions' | 'overflow';
+  active?: boolean;
+  compact?: boolean;
 };
 
 export type PageOptionsDropdownState = DropdownMenuState & {
@@ -37,7 +42,7 @@ export type PageOptionsDropdownState = DropdownMenuState & {
 };
 
 export const PageOptionsContent = styled.View`
-  min-width: 260px;
+  min-width: 224px;
   gap: ${theme.spacing[100]};
 `;
 
@@ -146,14 +151,52 @@ const GroupFilterSection = ({
   );
 };
 
-export const PageOptionsDropdown = ({ children, disabled, groupFilter, label }: Props) => {
+export function MenuAction({
+  label,
+  icon: ActionIcon,
+  onPress,
+  disabled,
+  destructive,
+}: {
+  label: string;
+  icon: LucideIcon;
+  onPress: () => void;
+  disabled?: boolean;
+  destructive?: boolean;
+}) {
+  const colors = useThemeColors();
+  const color = disabled ? colors.text.disabled : destructive ? colors.text.error : colors.text.default;
+  return (
+    <DropdownOption disabled={disabled} onPress={onPress} accessibilityLabel={label} style={{ minHeight: 46 }}>
+      <ActionIcon size={20} color={color} aria-hidden />
+      <Text.S style={{ flexShrink: 1 }} color={color}>
+        {label}
+      </Text.S>
+    </DropdownOption>
+  );
+}
+
+export const PageOptionsDropdown = ({
+  children,
+  disabled,
+  groupFilter,
+  label,
+  kind = 'filter',
+  active,
+  compact,
+}: Props) => {
   const { t } = useTranslation();
   const menuLabel = label ?? t('options');
+  const small = useWindowDimensions().width < theme.breakpointNumbers.sm || compact;
+  const showLabel = kind === 'actions' || ((kind === 'add' || kind === 'filter') && !small) || Platform.isTV;
+  const filtered = active || groupFilter?.groups.some((group) => !groupFilter.isGroupIncluded(group));
+  const TriggerIcon = kind === 'add' ? Icon.Plus : kind === 'filter' ? Icon.Filter : Icon.Ellipsis;
   const pendingAction = useRef<(() => void) | null>(null);
 
   return (
     <Dropdown
       label={menuLabel}
+      style={{ alignSelf: 'center' }}
       closeLabel={t('close')}
       disabled={disabled}
       onClose={() => {
@@ -162,8 +205,15 @@ export const PageOptionsDropdown = ({ children, disabled, groupFilter, label }: 
         action?.();
       }}
       trigger={(props) => (
-        <Button {...props} isIcon variant="tertiary">
-          <Icon.Filter size={20} aria-hidden />
+        <Button
+          {...props}
+          isIcon={!showLabel}
+          variant={kind === 'add' || filtered ? 'primary' : 'tertiary'}
+          size="large"
+          title={menuLabel}
+        >
+          <TriggerIcon size={20} aria-hidden />
+          {showLabel && menuLabel}
         </Button>
       )}
     >
@@ -184,7 +234,7 @@ export const PageOptionsDropdown = ({ children, disabled, groupFilter, label }: 
             {content}
             {groupFilter ? (
               <>
-                <PageOptionsSeparator />
+                {content && <PageOptionsSeparator />}
                 <GroupFilterSection {...groupFilter} />
               </>
             ) : null}

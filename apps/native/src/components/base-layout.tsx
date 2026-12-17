@@ -1,9 +1,8 @@
-import { useContext, type ComponentProps, type ReactNode, type RefObject } from 'react';
-import { useTranslation } from 'react-i18next';
+import { type ComponentProps, type ReactNode, type RefObject } from 'react';
 import { ScrollView, type ScrollViewInstance, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { Button, Icon, theme } from '@repo/shared/native';
-import { NavigationToggleContext } from '@/components/navigation';
+import { theme } from '@repo/shared/native';
+import { PageHeader, type PageHeaderProps } from './page-header';
 import { KeyboardPage } from './full-screen-page';
 import { usePageRefresh } from '@/components/page-refresh';
 import type { PageRefresh } from '@/lib/page-refresh';
@@ -30,22 +29,7 @@ const Header = styled.View`
   z-index: ${theme.zIndex.raised};
   border-bottom-width: ${theme.borderWeight[25]};
   border-bottom-color: ${theme.colors.neutral.base};
-  background-color: ${theme.colors.surface.default};
-  flex-direction: row;
-  align-items: center;
-  flex-wrap: wrap;
-  min-width: 0;
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[200]};
-`;
-
-export const BaseLayoutHeaderActions = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-  max-width: 100%;
-  margin-left: auto;
+  background-color: ${theme.colors.surface.weak};
 `;
 
 const Scroller = styled.ScrollView`
@@ -54,19 +38,28 @@ const Scroller = styled.ScrollView`
   background-color: ${BG_COLOR};
 `;
 
-type Props = ComponentProps<typeof ScrollView> & {
-  children?: ReactNode;
-  header?: ReactNode | ((refreshButton: ReactNode) => ReactNode);
-  refresh?: PageRefresh;
-  refreshing?: boolean;
-  renderList?: (refreshControl: ComponentProps<typeof ScrollView>['refreshControl']) => ReactNode;
-  scrollerRef?: RefObject<ScrollViewInstance | null>;
-  noMaxWidth?: boolean;
-};
+type Props = ComponentProps<typeof ScrollView> &
+  PageHeaderProps & {
+    children?: ReactNode;
+    subheader?: ReactNode;
+    refresh?: PageRefresh;
+    refreshing?: boolean;
+    renderList?: (refreshControl: ComponentProps<typeof ScrollView>['refreshControl']) => ReactNode;
+    scrollerRef?: RefObject<ScrollViewInstance | null>;
+    noMaxWidth?: boolean;
+  };
 
 export const BaseLayout = ({
   children,
-  header,
+  title,
+  search,
+  back,
+  options,
+  action,
+  selection,
+  split,
+  active,
+  subheader,
   refresh,
   refreshing,
   renderList,
@@ -74,36 +67,25 @@ export const BaseLayout = ({
   scrollerRef,
   ...props
 }: Props) => {
-  const navigation = useContext(NavigationToggleContext);
-  const { t } = useTranslation();
   const { width } = useWindowDimensions();
   const { refreshButton, refreshControl } = usePageRefresh(refresh, refreshing);
 
   return (
     <Layout>
-      {header || navigation || refreshButton ? (
-        <Header>
-          {navigation ? (
-            <Button
-              isIcon
-              variant="tertiary"
-              accessibilityLabel={t('nav.toggle')}
-              accessibilityState={{ expanded: navigation.open }}
-              onPress={navigation.toggle}
-            >
-              <Icon.Menu aria-hidden />
-            </Button>
-          ) : null}
-          {typeof header === 'function' ? (
-            header(refreshButton)
-          ) : (
-            <>
-              {header}
-              {refreshButton && <BaseLayoutHeaderActions>{refreshButton}</BaseLayoutHeaderActions>}
-            </>
-          )}
-        </Header>
-      ) : null}
+      <Header>
+        <PageHeader
+          title={title}
+          search={search}
+          back={back}
+          options={options}
+          action={action}
+          selection={selection}
+          split={split}
+          active={active}
+          refreshButton={refreshButton}
+        />
+        {subheader}
+      </Header>
 
       {/* RN Modal touches bubble through React ancestors; "never" would eat the first tap while typing in one. */}
       {renderList ? (

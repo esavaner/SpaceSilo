@@ -52,6 +52,9 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
     refreshButton: (
       <Button
         isIcon
+        center
+        size="large"
+        title={t(target.page === 'server' ? 'connections.refresh' : 'refresh')}
         variant="tertiary"
         accessibilityLabel={t(target.page === 'server' ? 'connections.refresh' : 'refresh')}
         accessibilityState={{ busy: refreshing }}
@@ -59,7 +62,7 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
         onPress={onRefresh}
       >
         <Animated.View style={{ transform: [{ rotate }] }}>
-          <Icon.RefreshCw size={18} aria-hidden />
+          <Icon.RefreshCw size={20} aria-hidden />
         </Animated.View>
       </Button>
     ),

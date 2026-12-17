@@ -1,4 +1,5 @@
-import { Button, Text, theme } from '@repo/shared/native';
+import { MenuAction, type PageOptionsDropdownState } from './dropdowns/PageOptions.dropdown';
+import { Text, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import { archiveDownload, useDownload } from '../hooks/useDownload';
@@ -9,7 +10,7 @@ type Props =
   | { source: 'files'; items: (GroupItem & { uri: string })[] }
   | { source: 'gallery'; items: (GroupItem & { id: string })[] };
 
-export function ArchiveButton(props: Props) {
+export function ArchiveButton(props: Props & Pick<PageOptionsDropdownState, 'closeAndRun'>) {
   const { t } = useTranslation();
   const { servers } = useServerContext();
   const download = useDownload();
@@ -21,20 +22,19 @@ export function ArchiveButton(props: Props) {
   const { DownloadIcon } = download;
   return (
     <>
-      <Button
-        variant="tertiary"
-        loading={download.isPending}
+      <MenuAction
+        label={download.zipLabel}
+        icon={DownloadIcon}
         disabled={download.isPending || mixed || !server}
-        onPress={() => {
-          if (!server || mixed) return;
-          const items =
-            props.source === 'files' ? props.items.map((file) => file.uri) : props.items.map((photo) => photo.id);
-          download.mutate(archiveDownload(server.client, { groupId, source: props.source, items }));
-        }}
-      >
-        <DownloadIcon size={18} aria-hidden />
-        {download.zipLabel}
-      </Button>
+        onPress={() =>
+          props.closeAndRun(() => {
+            if (!server || mixed) return;
+            const items =
+              props.source === 'files' ? props.items.map((file) => file.uri) : props.items.map((photo) => photo.id);
+            download.mutate(archiveDownload(server.client, { groupId, source: props.source, items }));
+          })
+        }
+      />
       {mixed && <Text.S color={theme.colors.text.secondary}>{t('downloadOneGroup')}</Text.S>}
     </>
   );

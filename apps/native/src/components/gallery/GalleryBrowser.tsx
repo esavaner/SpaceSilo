@@ -4,7 +4,11 @@ import { BaseLayout } from '@/components/base-layout';
 import { galleryColumnCount, hydrateGalleryItem } from './gallery-items';
 import { ArchiveButton } from '../ArchiveButton';
 import { CaptureDateModal } from './CaptureDateEditor';
-import { GalleryBrowserHeader } from '@/components/gallery/GalleryBrowserHeader';
+import { AlbumTrail, GalleryOptions } from './GalleryBrowserHeader';
+import { MenuAction, PageOptionsDropdown } from '../dropdowns/PageOptions.dropdown';
+import { UploadDropdown } from '../dropdowns/Upload.dropdown';
+import { SearchResults } from '../search';
+import { ServerErrors } from '../ServerErrors';
 import { GalleryTransferModal } from './GalleryTransferModal';
 import {
   GalleryGrid,
@@ -60,10 +64,9 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  BackHandler,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Platform,
@@ -230,16 +233,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       isFocused && !isTv && Platform.OS !== 'web' && !currentAlbum && showDeviceMedia && viewMode !== 'albums-only',
     server: deviceMediaServer,
   });
-
-  useEffect(() => {
-    if (!isTv) return;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
-      if (viewerKey !== null || albumPath.length === 0) return false;
-      setAlbumPath((current) => current.slice(0, -1));
-      return true;
-    });
-    return () => subscription.remove();
-  }, [albumPath.length, isTv, viewerKey]);
 
   const formatGroup = useMemo(() => galleryDateFormatter(groupBy, i18n.language), [groupBy, i18n.language]);
   const formatPhotoCount = (count: number) => t('count.photo', { count });
@@ -1198,122 +1191,77 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     if (viewMode === 'albums-only') setViewMode('photos-only');
   };
 
-  const selectionControls = isSelectionMode ? (
-    <>
-      <Button isIcon variant="tertiary" onPress={handleClearSelection} accessibilityLabel={t('clearSelection')}>
-        <Icon.X size={18} aria-hidden />
-      </Button>
-      <Text.S color={theme.colors.text.secondary}>{t('gallery.selected', { itemCount: selectionCount })}</Text.S>
-
-      {selectedDevicePhotos.length > 0 ? null : (
+  const selectionActions = selectedDevicePhotos.length ? (
+    <Button
+      loading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
+      disabled={!servers.length}
+      onPress={handleUploadButtonPress}
+    >
+      <Icon.CloudUpload size={20} aria-hidden />
+      {t('upload')}
+    </Button>
+  ) : (
+    <PageOptionsDropdown kind="actions" label={t('actions')}>
+      {({ closeAndRun }) => (
         <>
-          {selectedAlbums.length === 0 && <ArchiveButton source="gallery" items={selectedPhotos} />}
+          {!selectedAlbums.length && (
+            <ArchiveButton source="gallery" items={selectedPhotos} closeAndRun={closeAndRun} />
+          )}
           {selectedPhotos.length > 0 && (
-            <Button
-              variant="tertiary"
+            <MenuAction
+              icon={Icon.Copy}
+              label={t('files.moveCopy')}
               onPress={() =>
-                openModal(<GalleryTransferModal photos={selectedPhotos} onQueued={handleClearSelection} />)
+                closeAndRun(() =>
+                  openModal(<GalleryTransferModal photos={selectedPhotos} onQueued={handleClearSelection} />)
+                )
               }
               disabled={Boolean(transferProblem) || actionPending}
-            >
-              <Icon.Copy size={18} aria-hidden />
-              {t('files.moveCopy')}
-            </Button>
+            />
           )}
-          {selectedAlbums.length === 0 && canEditSelection && (
-            <Button variant="tertiary" onPress={editCaptureDates} disabled={actionPending}>
-              <Icon.CalendarDays size={18} aria-hidden />
-              {selectedPhotos.length === 1 ? t('gallery.capture.edit') : t('gallery.capture.offset')}
-            </Button>
+          {!selectedAlbums.length && canEditSelection && (
+            <MenuAction
+              icon={Icon.CalendarDays}
+              label={t(selectedPhotos.length === 1 ? 'gallery.capture.edit' : 'gallery.capture.offset')}
+              onPress={() => closeAndRun(editCaptureDates)}
+              disabled={actionPending}
+            />
           )}
-          <Button
-            variant="tertiary"
-            onPress={handleOpenAddToAlbumModal}
+          <MenuAction
+            icon={Icon.Folder}
+            label={t('albums.add')}
+            onPress={() => closeAndRun(handleOpenAddToAlbumModal)}
             disabled={!selectedGroup || !canEditSelection || actionPending}
-          >
-            <Icon.Folder
-              size={18}
-              color={!selectedGroup || !canEditSelection || actionPending ? colors.text.disabled : undefined}
-              aria-hidden
-            />
-            {t('albums.add')}
-          </Button>
-          {currentAlbum && selectedPhotos.length > 0 ? (
-            <Button
-              variant="tertiary"
-              onPress={() => void handleSelectedPhotoAction('remove-from-album')}
+          />
+          <MenuAction
+            icon={Icon.Plus}
+            label={t('albums.fromSelection')}
+            onPress={() => closeAndRun(handleOpenCreateAlbumModal)}
+            disabled={!canCreateAlbum || !selectedGroup || !canEditSelection || actionPending}
+          />
+          {currentAlbum && selectedPhotos.length > 0 && (
+            <MenuAction
+              icon={Icon.FolderInput}
+              label={t('albums.remove')}
+              onPress={() => closeAndRun(() => void handleSelectedPhotoAction('remove-from-album'))}
               disabled={!canRemoveFromAlbum || actionPending}
-            >
-              <Icon.FolderInput
-                size={18}
-                color={!canRemoveFromAlbum || actionPending ? colors.text.disabled : undefined}
-                aria-hidden
-              />
-              {t('albums.remove')}
-            </Button>
-          ) : null}
-          <Button variant="destructive" onPress={handleTrashSelected} disabled={!canTrashSelection || actionPending}>
-            <Icon.Trash
-              size={18}
-              color={!canTrashSelection || actionPending ? colors.text.disabled : undefined}
-              aria-hidden
             />
-            {t('trash')}
-          </Button>
+          )}
+          <MenuAction
+            icon={Icon.Trash}
+            destructive
+            label={t('trashActions.move')}
+            onPress={() => closeAndRun(handleTrashSelected)}
+            disabled={!canTrashSelection || actionPending}
+          />
+          {selectedPhotos.length && transferProblem ? (
+            <Text.S color={theme.colors.text.secondary}>{t(transferProblem)}</Text.S>
+          ) : !selectedGroup || !canEditSelection ? (
+            <Text.S color={theme.colors.text.secondary}>{t('gallery.oneGroup')}</Text.S>
+          ) : null}
         </>
       )}
-      {selectedPhotos.length && transferProblem ? (
-        <Text.S color={theme.colors.text.secondary}>{t(transferProblem)}</Text.S>
-      ) : selectedDevicePhotos.length === 0 && (!selectedGroup || !canEditSelection) ? (
-        <Text.S color={theme.colors.text.secondary}>{t('gallery.oneGroup')}</Text.S>
-      ) : null}
-    </>
-  ) : null;
-
-  const header = (refreshButton: ReactNode) => (
-    <GalleryBrowserHeader
-      refreshButton={refreshButton}
-      readOnly={isTv}
-      title={currentAlbum ? currentAlbum.name : t('nav.gallery')}
-      breadcrumbItems={albumBreadcrumbItems}
-      showBreadcrumb={!isSelectionMode}
-      albumSearch={{
-        value: albumSearchQuery,
-        options: albumSearchOptions,
-        errors: albumSearchErrors,
-        onChangeText: searchAlbums,
-        placeholder: t('albums.search'),
-      }}
-      viewModeOptions={galleryViewModeOptions}
-      viewMode={viewMode}
-      onViewModeChange={(mode) => {
-        setViewMode(mode);
-        if (mode === 'albums-only') {
-          setShowDeviceMedia(false);
-        }
-      }}
-      groupByOptions={groupByOptions}
-      groupBy={groupBy}
-      onGroupByChange={setGroupBy}
-      groupFilter={{ groups, servers, isGroupIncluded, handleToggleIncludedGroup }}
-      canUpload={!isTv && servers.length > 0}
-      canCreateAlbum={!isTv && canCreateAlbum && (!isSelectionMode || (Boolean(selectedGroup) && canEditSelection))}
-      canDeleteAlbum={!isTv && canEditAlbum}
-      canEditAlbum={!isTv && canEditAlbum}
-      showDeviceMediaToggle={!isTv && Platform.OS !== 'web' && !currentAlbum}
-      showDeviceMedia={showDeviceMedia}
-      onShowDeviceMediaChange={handleShowDeviceMediaChange}
-      selectionControls={selectionControls}
-      serverCount={servers.length}
-      isUploading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
-      uploadLabel={Platform.OS !== 'web' && selectedDevicePhotos.length > 0 ? t('phone.upload.selected') : t('upload')}
-      onCreateAlbum={handleOpenCreateAlbumModal}
-      onDeleteAlbum={handleOpenDeleteAlbumModal}
-      onRenameAlbum={() => handleOpenManageAlbumModal('rename')}
-      onMoveAlbum={() => handleOpenManageAlbumModal('move')}
-      onUpload={handleUploadButtonPress}
-      serverErrors={serverErrors}
-    />
+    </PageOptionsDropdown>
   );
 
   return (
@@ -1327,10 +1275,69 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       removeClippedSubviews={Platform.OS !== 'web'}
       refreshing={listState === 'refreshing'}
       refresh={{ page: 'gallery', refreshDeviceMedia: showDeviceItems ? deviceMedia.refresh : undefined }}
-      header={header}
+      title={t('nav.gallery')}
+      active={viewerKey === null}
+      back={currentAlbum ? { onPress: () => setAlbumPath((path) => path.slice(0, -1)) } : undefined}
+      search={{
+        label: t('albums.search'),
+        value: albumSearchQuery,
+        onChangeText: searchAlbums,
+        results: <SearchResults options={albumSearchOptions} errors={albumSearchErrors} />,
+      }}
+      options={
+        <GalleryOptions
+          viewModeOptions={galleryViewModeOptions}
+          viewMode={viewMode}
+          onViewModeChange={(mode) => {
+            setViewMode(mode);
+            if (mode === 'albums-only') setShowDeviceMedia(false);
+          }}
+          groupByOptions={groupByOptions}
+          groupBy={groupBy}
+          onGroupByChange={setGroupBy}
+          groupFilter={{ groups, servers, isGroupIncluded, handleToggleIncludedGroup }}
+          showDeviceMediaToggle={!isTv && Platform.OS !== 'web' && !currentAlbum}
+          showDeviceMedia={showDeviceMedia}
+          onShowDeviceMediaChange={handleShowDeviceMediaChange}
+        />
+      }
+      action={
+        !isTv && (
+          <UploadDropdown
+            kind="gallery"
+            inAlbum={!!currentAlbum}
+            canUpload={servers.length > 0 && (!currentAlbum || canEditAlbum)}
+            canCreateAlbum={canCreateAlbum}
+            onCreateAlbum={handleOpenCreateAlbumModal}
+            onUpload={handleUploadButtonPress}
+          />
+        )
+      }
+      selection={
+        isSelectionMode
+          ? {
+              label: t('gallery.selected', { itemCount: selectionCount }),
+              onClear: handleClearSelection,
+              actions: selectionActions,
+            }
+          : undefined
+      }
+      subheader={
+        !isSelectionMode &&
+        currentAlbum && (
+          <AlbumTrail
+            items={albumBreadcrumbItems}
+            canEdit={!isTv && canEditAlbum}
+            onDelete={handleOpenDeleteAlbumModal}
+            onRename={() => handleOpenManageAlbumModal('rename')}
+            onMove={() => handleOpenManageAlbumModal('move')}
+          />
+        )
+      }
       scrollerRef={galleryScrollViewRef}
       noMaxWidth
     >
+      <ServerErrors disconnected="visible" errors={serverErrors} />
       {showCameraRoll && !devicePending ? (
         <>
           {deviceMedia.capability === 'expo-go' ? (
@@ -1365,8 +1372,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
                   onValueChange={setDeviceMediaServerId}
                 />
               ) : null}
-              {!deviceMedia.items.length && !deviceMedia.loading && !deviceMedia.error ? (
-                <EmptyState description={t('phone.noAssets')} />
+              {listState !== 'empty' && !deviceMedia.items.length && !deviceMedia.loading && !deviceMedia.error ? (
+                <Text.S center color={theme.colors.text.secondary}>
+                  {t('phone.noAssets')}
+                </Text.S>
               ) : null}
             </>
           ) : null}
@@ -1384,16 +1393,18 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         <EmptyState
           description={currentAlbum ? t('albums.empty') : t('gallery.empty')}
           action={
-            <Button
-              onPress={currentAlbum || Platform.OS !== 'web' ? handleOpenCreateAlbumModal : handleUploadButtonPress}
-              disabled={currentAlbum || Platform.OS !== 'web' ? !canCreateAlbum : !servers.length}
-              style={{ alignSelf: 'flex-start' }}
-            >
-              <Icon.Plus size={18} />
-              <Text.S>
-                {currentAlbum ? t('albums.newSub') : Platform.OS === 'web' ? t('upload') : t('albums.new')}
-              </Text.S>
-            </Button>
+            !isTv && (
+              <Button
+                onPress={currentAlbum || Platform.OS !== 'web' ? handleOpenCreateAlbumModal : handleUploadButtonPress}
+                disabled={currentAlbum || Platform.OS !== 'web' ? !canCreateAlbum : !servers.length}
+                style={{ alignSelf: 'flex-start' }}
+              >
+                <Icon.Plus size={18} />
+                <Text.S>
+                  {currentAlbum ? t('albums.newSub') : Platform.OS === 'web' ? t('upload') : t('albums.new')}
+                </Text.S>
+              </Button>
+            )
           }
         />
       ) : null}

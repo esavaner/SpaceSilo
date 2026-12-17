@@ -105,9 +105,11 @@ export default function SingleGroupPage() {
   const currentServer = getServerById(group?.serverId ?? serverId);
   const refresh = { page: 'group', groupId, serverId: currentServer?.id ?? serverId } as const;
   const currentAccount = currentServer?.client.account;
+  const back = () => router.replace('/groups');
+  const header = { title: t('group'), back: { label: t('groups.back'), onPress: back } };
   if (!group && isFetching) {
     return (
-      <BaseLayout refresh={refresh}>
+      <BaseLayout {...header} refresh={refresh}>
         <LoadingState label={t('groups.loading')} />
       </BaseLayout>
     );
@@ -115,13 +117,9 @@ export default function SingleGroupPage() {
 
   if (!group) {
     return (
-      <BaseLayout refresh={refresh}>
+      <BaseLayout {...header} refresh={refresh}>
         <Content>
           <Text.H2>{t('api.group.notFound')}</Text.H2>
-          <Button variant="secondary" onPress={() => router.replace('/groups')}>
-            <Icon.ArrowLeft size={18} aria-hidden />
-            {t('groups.back')}
-          </Button>
         </Content>
       </BaseLayout>
     );
@@ -133,19 +131,8 @@ export default function SingleGroupPage() {
   const canLeave = members.some((member) => member.userId === currentAccount?.id);
   const canAdmin = !group.personal && hasGroupAccess(access, 'admin');
   const owner = isOwner ? currentAccount : group.members.find((member) => member.userId === group.ownerId)?.user;
-  const back = () => router.replace('/groups');
-
   return (
-    <BaseLayout
-      refresh={refresh}
-      refreshing={isFetching}
-      header={
-        <Button variant="tertiary" onPress={back}>
-          <Icon.ArrowLeft size={18} aria-hidden />
-          {t('groups.back')}
-        </Button>
-      }
-    >
+    <BaseLayout {...header} refresh={refresh} refreshing={isFetching}>
       <Content>
         <SectionHeader style={{ zIndex: theme.zIndex.raised }}>
           <GroupIdentity large group={group} subtitle={t(group.personal ? 'personal' : 'shared')} />

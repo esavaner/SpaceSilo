@@ -1,11 +1,13 @@
 import React from 'react';
-import type { ViewInstance } from 'react-native';
+import type { ScrollViewInstance, ViewInstance } from 'react-native';
 import styled from 'styled-components/native';
 import { useTranslation } from 'react-i18next';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 
 const Trail = styled.ScrollView`
   flex-grow: 0;
+  flex-shrink: 1;
+  min-width: 0;
 `;
 
 const Segment = styled.View`
@@ -55,7 +57,7 @@ const createPathBreadcrumbItems = ({
     return {
       key: index === 0 ? ROOT_KEY : `/${path}:${index}`,
       label: index === 0 ? homeDirName || HOME_LABEL : item,
-      onPress: () => handlePathClick(path),
+      onPress: index === normalizedPathItems.length - 1 ? undefined : () => handlePathClick(path),
       ref: segmentRef && ((view) => segmentRef(path, view)),
     };
   });
@@ -64,6 +66,7 @@ const createPathBreadcrumbItems = ({
 export const Breadcrumb = ({ pathItems, handlePathClick, homeDirName, segmentRef, items }: Props) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
+  const trail = React.useRef<ScrollViewInstance>(null);
   const breadcrumbItems =
     pathItems !== undefined
       ? createPathBreadcrumbItems({
@@ -76,7 +79,9 @@ export const Breadcrumb = ({ pathItems, handlePathClick, homeDirName, segmentRef
 
   return (
     <Trail
+      ref={trail}
       horizontal
+      onContentSizeChange={() => trail.current?.scrollToEnd({ animated: false })}
       contentContainerStyle={{ alignItems: 'center' }}
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
@@ -86,11 +91,13 @@ export const Breadcrumb = ({ pathItems, handlePathClick, homeDirName, segmentRef
           <Segment ref={item.ref} collapsable={!item.ref}>
             {index !== 0 && <Icon.ChevronRight color={colors.text.secondary} size={14} />}
             {item.onPress ? (
-              <Button variant="tertiary" size="small" onPress={item.onPress}>
+              <Button variant="tertiary" hitSlop={4} size="small" onPress={item.onPress}>
                 {item.label === HOME_LABEL ? t(HOME_LABEL) : item.label}
               </Button>
             ) : (
-              <Text color={theme.colors.text.secondary}>{item.label}</Text>
+              <Text.S weight={600} style={{ marginHorizontal: 6 }} numberOfLines={1}>
+                {item.label === HOME_LABEL ? t(HOME_LABEL) : item.label}
+              </Text.S>
             )}
           </Segment>
         </React.Fragment>
