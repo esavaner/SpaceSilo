@@ -72,7 +72,15 @@ export const UploadQueue = (props: UploadQueueProps) => {
               ? syncErrorText(t, item.error)
               : item.error;
           const note = transfer
-            ? `${item.source.label} /${item.uri} → ${item.destination.label} /${item.filePath ?? item.path}`
+            ? item.kind === 'gallery'
+              ? [
+                  `${item.source.label} → ${item.destination.label}`,
+                  item.filePath,
+                  item.status === 'skipped' && t('gallery.transfer.skipped'),
+                ]
+                  .filter(Boolean)
+                  .join(' · ')
+              : `${item.source.label} /${item.uri} → ${item.destination.label} /${item.filePath ?? item.path}`
             : device
               ? item.placement === 'not-in-target-album'
                 ? t('phone.upload.missingAlbum')
@@ -92,7 +100,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
                   <Icon.TriangleExclamationPoint size={18} color={color} aria-hidden />
                 ) : item.status === 'skipped' ? (
                   <Icon.Info size={18} color={color} aria-hidden />
-                ) : device ? (
+                ) : device || (transfer && item.kind === 'gallery') ? (
                   <Icon.Image size={18} color={color} aria-hidden />
                 ) : (
                   <Icon.FileText size={18} color={color} aria-hidden />

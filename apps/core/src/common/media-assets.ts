@@ -91,6 +91,13 @@ export const isSupportedImage = (filePath: string) =>
 
 export const isSupportedMedia = (filePath: string) => isSupportedImage(filePath) || isSupportedVideo(filePath);
 
+export const storedComponentRole = (originalName: string, main: boolean) =>
+  main
+    ? 'main'
+    : isSupportedVideo(originalName)
+      ? 'paired-video'
+      : `sidecar:${path.extname(originalName).slice(1).toLowerCase() || 'unknown'}`;
+
 export const requiresImageDerivative = (filePath: string) =>
   HEIF_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ||
   RAW_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());

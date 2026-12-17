@@ -775,7 +775,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         }
       }
 
-      const prepared = await this.media.prepareDeviceMediaManifest({
+      const prepared = await this.media.prepareMediaManifest({
         groupId: session.personalGroupId,
         capturedAt,
         files: finalFiles.map(({ component, filename, filePath }) => ({

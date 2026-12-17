@@ -1,16 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
-import { GroupTransferConfirmation } from '@/components/GroupTransfer';
 import { UploadCollisionModal } from '@/components/modals/UploadCollision.modal';
 import type { FileUploadCollision } from '@/providers/FileUploadProvider';
 import { tApiErr } from '@/i18n/translate';
-import { fileParentPath } from '@/utils/file-pages';
-import { alreadyHere, moveProblem, transferItems, type MoveTarget } from '@/utils/file-transfers';
-import { crossesGroups, crossesServers, type TransferAction } from '@/utils/group-transfers';
-import { useTransfers } from '@/providers/TransferProvider';
+import { transferItems, type MoveTarget } from '@/utils/file-transfers';
+import type { TransferAction } from '@/utils/group-transfers';
 import { getGroupKey } from './useGroupList';
 import type { FileListItem } from './useFileList';
 import { useServerClient } from './useServerQueries';
@@ -21,6 +17,7 @@ type Transfer = {
   target: MoveTarget;
   items: FileListItem[];
   onSuccess?: () => void;
+  onFailure?: (message: string) => void;
   labels?: Map<string, string>;
 };
 
@@ -44,51 +41,6 @@ function summary(
 }
 
 export function useFileTransfer() {
-  const { t } = useTranslation();
-  const { openModal } = useModal();
-  const { transfer, prompt } = useTransferMutation();
-  const start = (request: Transfer, onSettled?: () => void) => {
-    const { items, target, action } = request;
-    const problem = moveProblem(items, target);
-    if (problem && !(action === 'copy' && problem === 'files.sameDirectory')) return toast.error(t(problem));
-    if (crossesServers(items, target)) openModal(<ServerTransfer {...request} />);
-    else if (crossesGroups(items, target)) openModal(<CrossGroupFileTransfer {...request} />);
-    else transfer.mutate(request, { onSettled });
-  };
-  return { transfer, start, prompt };
-}
-
-function ServerTransfer({ items, action, target, onSuccess }: Transfer) {
-  const { t } = useTranslation();
-  const { closeModal } = useModal();
-  const { enqueue } = useTransfers();
-  const move = action === 'move';
-  return (
-    <GroupTransferConfirmation
-      action={action}
-      items={items}
-      target={target}
-      sourcePath={fileParentPath(items[0].uri)}
-      destinationPath={target.path ? '/' + target.path : t('home')}
-      help={[
-        t('transfers.session'),
-        move && t('transfers.trash'),
-        t('transfers.conflicts'),
-        move && items.some((item) => alreadyHere(item, target)) && t('files.skipExisting'),
-      ]
-        .filter(Boolean)
-        .join(' ')}
-      loading={false}
-      onConfirm={(labels) => {
-        enqueue({ items, action, target, labels });
-        closeModal();
-        onSuccess?.();
-      }}
-    />
-  );
-}
-
-function useTransferMutation() {
   const { t } = useTranslation();
   const getServerClient = useServerClient();
   const queryClient = useQueryClient();
@@ -121,13 +73,17 @@ function useTransferMutation() {
       const failure = outcomes.find((outcome) => 'error' in outcome);
       if (failure) {
         const reason = tApiErr(t, failure.error, action === 'move' ? 'files.moveFailed' : 'files.copyFailed');
-        toast.error([message, reason].join(' · '));
+        if (!succeeded && request.onFailure) request.onFailure(reason);
+        else toast.error([message, reason].join(' · '));
       } else if (succeeded) {
         toast.success(message);
       } else if (skipped) toast.info(t('files.skipped', { count: skipped }));
     },
-    onError: (error, { action }) =>
-      toast.error(tApiErr(t, error, action === 'move' ? 'files.moveFailed' : 'files.copyFailed')),
+    onError: (error, { action, onFailure }) => {
+      const reason = tApiErr(t, error, action === 'move' ? 'files.moveFailed' : 'files.copyFailed');
+      if (onFailure) onFailure(reason);
+      else toast.error(reason);
+    },
   });
   const prompt = collision && (
     <UploadCollisionModal
@@ -137,24 +93,4 @@ function useTransferMutation() {
     />
   );
   return { transfer, prompt };
-}
-
-function CrossGroupFileTransfer(request: Transfer) {
-  const { t } = useTranslation();
-  const { closeModal } = useModal();
-  const { transfer } = useTransferMutation();
-  const { items, target, action } = request;
-  const skip = action === 'move' && items.some((item) => alreadyHere(item, target));
-  return (
-    <GroupTransferConfirmation
-      action={action}
-      items={items}
-      target={target}
-      sourcePath={fileParentPath(items[0].uri)}
-      destinationPath={target.path ? '/' + target.path : t('home')}
-      help={[t('files.keepExisting'), skip && t('files.skipExisting')].filter(Boolean).join(' ')}
-      loading={transfer.isPending}
-      onConfirm={(labels) => transfer.mutate({ ...request, labels }, { onSettled: closeModal })}
-    />
-  );
 }

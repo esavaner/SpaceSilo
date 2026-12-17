@@ -35,6 +35,7 @@ import {
   requiresImageDerivative,
   resolveStoredMediaPath,
   resolveStoredThumbnailPath,
+  storedComponentRole,
   type VideoAssetMetadata,
 } from '@/common/media-assets';
 import type { Response } from 'express';
@@ -50,6 +51,9 @@ import { DeviceMediaDerivativesService } from './device-media-derivatives.servic
 
 export const MEDIA_SUMMARY_SELECT = {
   id: true,
+  path: true,
+  updatedAt: true,
+  files: { where: { available: false }, select: { id: true }, take: 1 },
   createdAt: true,
   capturedAt: true,
   metadata: true,
@@ -78,7 +82,7 @@ type AttachFileInput = {
 
 type AttachFileResult = { media: MediaSummary; promoted: boolean };
 
-type DeviceMediaManifestFileInput = {
+type ManifestFileInput = {
   filePath: string;
   originalName: string;
   hash: string;
@@ -95,13 +99,6 @@ type IndexScannedFileInput = Omit<AttachFileInput, 'capturedAt'> & {
 type BulkAction = MediaBulkActionResponse['action'];
 
 type AssetMetadata = { mediaType: 'image' } | VideoAssetMetadata;
-
-const storedComponentRole = (originalName: string, main: boolean) =>
-  main
-    ? 'main'
-    : isSupportedVideo(originalName)
-      ? 'paired-video'
-      : `sidecar:${path.extname(originalName).slice(1).toLowerCase() || 'unknown'}`;
 
 const asFiniteNumber = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
@@ -192,6 +189,9 @@ export class MediaService {
     return {
       id: media.id,
       type: 'photo',
+      name: path.posix.basename(media.path),
+      version: media.updatedAt.toISOString(),
+      incomplete: media.files.length > 0,
       imagePath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/file`,
       previewPath: this.assets.settings.previewsEnabled
         ? `${API_PREFIX_PATH}/gallery/photo/${media.id}/preview?v=${this.assets.activePreviewRevision}`
@@ -211,7 +211,7 @@ export class MediaService {
   private async getPhotoOrThrow(id: string, user: TokenPayload) {
     const photo = await this.prisma.media.findUnique({
       where: { id },
-      select: { ...MEDIA_SUMMARY_SELECT, path: true, groupId: true, hash: true, deletedAt: true },
+      select: { ...MEDIA_SUMMARY_SELECT, groupId: true, hash: true, deletedAt: true },
     });
     if (!photo) {
       throw Err.NotFound('api.photosErrorNotFound');
@@ -634,14 +634,15 @@ export class MediaService {
     }
   }
 
-  async prepareDeviceMediaManifest(input: {
+  async prepareMediaManifest(input: {
     groupId: string;
     capturedAt: Date;
-    files: DeviceMediaManifestFileInput[];
+    captureDateEdited?: boolean;
+    files: ManifestFileInput[];
   }) {
     const main = input.files.find((component) => component.role === 'main');
     if (!main) {
-      throw new Error('Device media manifest must contain a main file.');
+      throw new Error('Media manifest must contain a main file.');
     }
     const storedPath = getStoredMediaPath(main.filePath);
     const supported = isSupportedMedia(main.originalName);
@@ -652,7 +653,10 @@ export class MediaService {
       stemKey: getStemKeyForStoredPath(storedPath, input.groupId),
       derivativeDueAt: supported ? new Date() : null,
       capturedAt: input.capturedAt,
-      metadata: withAssetMetadata(null, supported ? { mediaType: video ? 'video' : 'image' } : undefined),
+      metadata: withAssetMetadata(
+        input.captureDateEdited ? { captureDateEdited: true } : null,
+        supported ? { mediaType: video ? 'video' : 'image' } : undefined
+      ),
       files: input.files.map((component) => ({
         originalName: component.originalName,
         path: getStoredMediaPath(component.filePath),

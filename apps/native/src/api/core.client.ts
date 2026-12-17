@@ -49,6 +49,12 @@ import type {
   GalleryScanRequest,
   GalleryScanResponse,
   GalleryStatsResponse,
+  CommitGalleryTransferRequest,
+  GallerySnapshotRequest,
+  GalleryTransferReceipt,
+  GalleryTransferSnapshot,
+  ReadGalleryChunkRequest,
+  StartGalleryTransferRequest,
   GroupInviteResponse,
   GroupResponse,
   MoveFileRequest,
@@ -426,6 +432,21 @@ export class CoreApiClient extends ApiClient {
     });
   }
 
+  private readTransferChunk(
+    endpoint: string,
+    dto: ReadTransferChunkRequest | ReadGalleryChunkRequest,
+    signal: AbortSignal
+  ) {
+    return this.authenticatedRequest(async () => {
+      const response = await this.rawRequest<Response>(
+        endpoint,
+        { method: 'POST', body: JSON.stringify(dto), signal },
+        'raw'
+      );
+      return response.blob();
+    });
+  }
+
   public readonly fileTransfer = {
     start: (dto: StartFileTransferRequest, signal: AbortSignal) =>
       this.send<TransferSession>('POST', '/files/transfer/start', dto, signal),
@@ -436,18 +457,7 @@ export class CoreApiClient extends ApiClient {
     prepare: (dto: PrepareTransferEntryRequest, signal: AbortSignal) =>
       this.send<{ offset: number }>('POST', '/files/transfer/prepare', dto, signal),
     read: (dto: ReadTransferChunkRequest, signal: AbortSignal) =>
-      this.authenticatedRequest(async () => {
-        const response = await this.rawRequest<Response>(
-          '/files/transfer/read',
-          {
-            method: 'POST',
-            body: JSON.stringify(dto),
-            signal,
-          },
-          'raw'
-        );
-        return response.blob();
-      }),
+      this.readTransferChunk('/files/transfer/read', dto, signal),
     write: (dto: WriteTransferChunkRequest, body: Blob, signal: AbortSignal) =>
       this.authenticatedRequest(async () => {
         const response = await fetch(this.buildApiUrl(buildQuery('/files/transfer/write', { ...dto })), {
@@ -463,6 +473,21 @@ export class CoreApiClient extends ApiClient {
       this.send<TransferReceipt>('POST', '/files/transfer/commit', dto, signal),
     complete: (dto: CompleteTransferRequest, signal: AbortSignal) =>
       this.send<{ moved: boolean }>('POST', '/files/transfer/complete', dto, signal),
+  };
+
+  public readonly galleryTransfer = {
+    start: (dto: StartGalleryTransferRequest, signal: AbortSignal) =>
+      this.send<TransferSession>('POST', '/gallery/transfer/start', dto, signal),
+    snapshot: (dto: GallerySnapshotRequest, signal: AbortSignal) =>
+      this.send<GalleryTransferSnapshot>('POST', '/gallery/transfer/snapshot', dto, signal),
+    read: (dto: ReadGalleryChunkRequest, signal: AbortSignal) =>
+      this.readTransferChunk('/gallery/transfer/read', dto, signal),
+    prepare: this.fileTransfer.prepare,
+    write: this.fileTransfer.write,
+    commit: (dto: CommitGalleryTransferRequest, signal: AbortSignal) =>
+      this.send<GalleryTransferReceipt>('POST', '/gallery/transfer/commit', dto, signal),
+    complete: (dto: CompleteTransferRequest, signal: AbortSignal) =>
+      this.send<{ moved: boolean }>('POST', '/gallery/transfer/complete', dto, signal),
   };
 
   public readonly files = {

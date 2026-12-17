@@ -310,7 +310,7 @@ it('backs up local originals and repeats unchanged', async () => {
     'hash',
     (_item, requireTimestamp) => requireTimestamp
   );
-  measure(app.get(MediaService), 'prepareDeviceMediaManifest', totals, 'prepareManifest');
+  measure(app.get(MediaService), 'prepareMediaManifest', totals, 'prepareManifest');
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
   const manifests = [];
   async function run(label) {

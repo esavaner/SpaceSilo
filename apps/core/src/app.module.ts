@@ -9,6 +9,8 @@ import { RolesGuard } from './guards/roles.guard';
 import { ServerAvailabilityGuard } from './guards/server-availability.guard';
 import { AlbumController } from './controllers/album.controller';
 import { GalleryController } from './controllers/gallery.controller';
+import { GalleryTransferController } from './controllers/gallery-transfer.controller';
+import { GalleryTransferService } from './services/gallery-transfer.service';
 import { DeviceMediaController } from './controllers/device-media.controller';
 import { GroupsController } from './controllers/groups.controller';
 import { TrashController } from './controllers/trash.controller';
@@ -87,6 +89,7 @@ validateEnvironment(process.env);
     FileStorageService,
     FilesUploadInterceptor,
     GalleryService,
+    GalleryTransferService,
     DeviceMediaService,
     DeviceMediaDerivativesService,
     DeviceMediaUploadService,
@@ -105,6 +108,7 @@ validateEnvironment(process.env);
     FilesController,
     FileTransferController,
     GalleryController,
+    GalleryTransferController,
     DeviceMediaController,
     GroupsController,
     NotesController,

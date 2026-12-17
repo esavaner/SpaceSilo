@@ -62,6 +62,7 @@ export const useServerQueries = <T extends object>({
     return {
       serverId: server.id,
       pages: pages.map((page) => page.data),
+      isFetching: pages.some((page) => page.isFetching),
       isLoadingMore: pages.some((page, index) => index > 0 && page.isLoading),
       firstPageFailed: pages[0]?.isError,
       isError: failed.length > 0,

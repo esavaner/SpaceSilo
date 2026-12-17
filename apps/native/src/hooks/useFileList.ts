@@ -179,6 +179,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     currentPath,
     folder: folder && { ...folder, label: sourceLabel(folder) ?? folder.label },
     openFolder,
+    setFolder,
     findGroup,
     sourceLabel,
     sourceBadge: (source: FileSource) => sourceLabel(source, true),

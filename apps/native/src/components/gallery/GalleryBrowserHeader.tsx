@@ -12,8 +12,9 @@ import {
 import { Search } from '@/components/search';
 import { BaseLayoutHeaderActions } from '@/components/base-layout';
 import { ServerErrors } from '@/components/ServerErrors';
+import { UploadDetailsModal } from '@/components/modals/UploadDetails.modal';
 import { type ServerQueryError } from '@/hooks/useServerQueries';
-import { Button, DropdownOption, Icon, Switch, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, DropdownOption, Icon, Switch, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -122,6 +123,7 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
   const { t } = useTranslation();
   const colors = useThemeColors();
   const noServers = serverCount === 0;
+  const { openModal } = useModal();
 
   return (
     <>
@@ -146,6 +148,11 @@ export function GalleryBrowserHeader<GroupBy extends string, ViewMode extends st
           <PageOptionsDropdown groupFilter={groupFilter}>
             {({ close, closeAndRun }) => (
               <>
+                {!readOnly && (
+                  <DropdownOption onPress={() => closeAndRun(() => openModal(<UploadDetailsModal />))}>
+                    <Text.S>{t('uploads.queue')}</Text.S>
+                  </DropdownOption>
+                )}
                 <OptionSection
                   label={t('gallery.view.title')}
                   options={viewModeOptions}

@@ -93,6 +93,7 @@ async function setupGallery(isTV = false) {
   const grid = vi.fn(() => null);
   vi.doMock('@/components/gallery/GalleryBrowserGrid', () => ({ GalleryGrid: grid }));
   const viewer = vi.fn(() => null);
+  vi.doMock('../src/components/gallery/GalleryTransferModal', () => ({ GalleryTransferModal: () => null }));
   vi.doMock('@/components/media/MediaViewer', () => ({ MediaViewer: viewer }));
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),

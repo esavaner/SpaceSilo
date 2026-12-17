@@ -1,0 +1,244 @@
+import type { GalleryTransferSnapshot } from '@repo/shared/common';
+import { createHash } from 'node:crypto';
+import fs from 'node:fs';
+import { join } from 'node:path';
+import { beforeAll, expect, it } from 'vitest';
+import { coreFixture, expectStatus, httpRequest, setupOwner } from './core-fixture';
+
+const startCore = coreFixture();
+let fixture: Awaited<ReturnType<typeof startCore>>;
+let url: string;
+let token: string;
+let userId: string;
+let storage: string;
+const groupId = 'from';
+const target = 'to';
+const capturedAt = new Date('2024-07-14T15:00:00Z');
+
+beforeAll(async () => {
+  fixture = await startCore({ http: true });
+  storage = join(fixture.tempDir, 'storage');
+  url = (await fixture.app.getUrl()) + '/api';
+  const owner = await setupOwner(url);
+  const credentials = { email: 'member@example.test', password: 'test-password' };
+  const created = await expectStatus(
+    201,
+    httpRequest(url + '/users', {
+      token: owner,
+      method: 'POST',
+      body: { ...credentials, name: 'Member', groupId: 'personal-member' },
+    })
+  );
+  userId = (await created.json()).id;
+  token = (
+    await (await expectStatus(200, httpRequest(url + '/auth/login', { method: 'POST', body: credentials }))).json()
+  ).accessToken;
+  const { id: ownerId } = await fixture.prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
+  for (const id of [groupId, target]) {
+    await fixture.prisma.group.create({
+      data: { id, ownerId, name: id, members: { create: { userId, access: 'edit' } } },
+    });
+    fs.mkdirSync(join(storage, id), { recursive: true });
+  }
+}, 120_000);
+
+const access = (id: string, value: 'read' | 'edit') =>
+  fixture.prisma.groupMember.update({ where: { groupId_userId: { groupId: id, userId } }, data: { access: value } });
+
+async function seed(stem: string, large = false) {
+  const files = ['.jpg', '.jpg.xmp', '.mov'].map((suffix, index) => {
+    const originalName = stem + suffix;
+    const bytes = large && !index ? Buffer.alloc(2 * 1024 * 1024 + 9, 88) : Buffer.from(originalName);
+    fs.writeFileSync(join(storage, groupId, originalName), bytes);
+    return {
+      originalName,
+      path: groupId + '/' + originalName,
+      size: bytes.length,
+      displayable: index !== 1,
+      role: ['main', 'sidecar:xmp', 'paired-video'][index],
+      hash: createHash('sha256').update(bytes).digest('hex'),
+    };
+  });
+  const item = await fixture.prisma.media.create({
+    data: {
+      groupId,
+      ownerId: userId,
+      url: '',
+      stemKey: stem,
+      capturedAt,
+      metadata: { captureDateEdited: true },
+      hash: files[0].hash,
+      path: files[0].path,
+      files: { create: files },
+      albums: { create: { name: stem, groupId, capturedAt, ownerId: userId } },
+    },
+    include: { albums: true, files: true },
+  });
+  return { ...item, origin: { mediaId: item.id, groupId, version: item.updatedAt.toISOString() } };
+}
+
+const post = (step: string, body: object, status = 201, resource = 'gallery') =>
+  expectStatus(status, httpRequest(url + '/' + resource + '/transfer/' + step, { token, method: 'POST', body }));
+
+async function begin(item: Awaited<ReturnType<typeof seed>>, action = 'move', localTransfer = false) {
+  const { id, publicKey } = await (await post('start', { groupId: target, action })).json();
+  const request = { ...item.origin, action, id, publicKey, destinationGroupId: localTransfer ? target : undefined };
+  const { ticket, ...manifest }: GalleryTransferSnapshot = await (await post('snapshot', request)).json();
+  const commit = { id, ...manifest };
+  const local = { ...commit, localGroupId: groupId };
+  const relay = async (count = manifest.entries.length) => {
+    for (const { path, sha256, size } of manifest.entries.slice(0, count)) {
+      let { offset } = await (await post('prepare', { id, path, sha256, size }, 201, 'files')).json();
+      while (offset < size) {
+        const response = await post('read', { groupId, mediaId: item.id, fileId: path, offset });
+        const bytes = await response.arrayBuffer();
+        expect(bytes.byteLength).toBeLessThanOrEqual(2 * 1024 * 1024);
+        const params = new URLSearchParams({ id, path, offset: String(offset) });
+        const written = await expectStatus(
+          201,
+          fetch(url + '/files/transfer/write?' + params, {
+            method: 'POST',
+            body: bytes,
+            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
+          })
+        );
+        offset = (await written.json()).offset;
+      }
+    }
+  };
+  return { id, commit, local, ticket, request, relay };
+}
+
+const get = (id: string) =>
+  fixture.prisma.media.findUniqueOrThrow({ where: { id }, include: { files: true, albums: true } });
+
+it('copies a whole bundle locally, numbers all names together and skips a complete duplicate without authorizing Trash', async () => {
+  const source = await seed('sun');
+  const job = await begin(source, 'copy', true);
+  expect(job.ticket).toBeUndefined();
+  const directory = join(storage, target, '_media', '2024', '07');
+  fs.mkdirSync(directory, { recursive: true });
+  fs.writeFileSync(join(directory, 'sun.txt'), 'existing');
+  const receipt = await (await post('commit', job.local)).json();
+  expect(receipt).toMatchObject({ filePath: 'sun (1).jpg', duplicate: false });
+  expect(await (await post('commit', job.local)).json()).toEqual(receipt);
+  const saved = await get(job.id);
+  expect(saved).toMatchObject({ groupId: target, capturedAt, metadata: { captureDateEdited: true }, albums: [] });
+  expect(saved.files).toHaveLength(3);
+  for (const file of source.files) {
+    const copy = saved.files.find((candidate) => candidate.role === file.role)!;
+    expect(copy.originalName).toBe(file.originalName.replace('sun', 'sun (1)'));
+    expect(fs.readFileSync(join(storage, copy.path))).toEqual(fs.readFileSync(join(storage, file.path)));
+  }
+  expect(fs.readFileSync(join(directory, 'sun.txt'), 'utf8')).toBe('existing');
+  const duplicate = await begin(source);
+  expect(await (await post('commit', duplicate.local)).json()).toEqual({ duplicate: true, filePath: 'sun (1).jpg' });
+  expect(await get(source.id)).toMatchObject({ deletedAt: null, albums: source.albums });
+  expect(await fixture.prisma.media.count({ where: { groupId: target, hash: source.hash } })).toBe(1);
+});
+
+it('relays bounded chunks, refuses incomplete and altered manifests, verifies cleanup retries and updates album, receipt and storage', async () => {
+  const source = await seed('wave', true);
+  const receipt = await fixture.prisma.deviceMediaReceipt.create({
+    data: {
+      userId,
+      installationId: 'phone',
+      sourceId: 'library',
+      assetId: 'one',
+      mediaId: source.id,
+      manifestKey: 'key',
+      manifest: source.files.map(({ role, hash }) => ({ role, sha256: hash })),
+    },
+  });
+  const job = await begin(source);
+  await job.relay(1);
+  await post('commit', job.commit, 409);
+  expect(await fixture.prisma.media.count({ where: { id: job.id } })).toBe(0);
+  await job.relay();
+  await post('commit', { ...job.commit, entries: job.commit.entries.slice(0, 1) }, 409);
+  await post('commit', { id: job.id, digest: job.commit.digest, challenge: job.commit.challenge }, 409, 'files');
+  await access(target, 'read');
+  await post('commit', job.commit, 403);
+  await access(target, 'edit');
+  const published = await (await post('commit', job.commit)).json();
+  const cleanup = { ticket: job.ticket, signature: published.signature };
+  await post('complete', { ...cleanup, signature: 'A'.repeat(86) }, 409);
+  await post('complete', cleanup, 409, 'files');
+  await access(groupId, 'read');
+  await post('complete', cleanup, 403);
+  await access(groupId, 'edit');
+  expect((await get(source.id)).deletedAt).toBeNull();
+  expect(await (await post('commit', job.commit)).json()).toEqual(published);
+  await post('complete', cleanup);
+  await post('complete', cleanup);
+  const moved = await get(source.id);
+  expect(moved.deletedAt).toBeInstanceOf(Date);
+  expect(moved.albums[0].capturedAt).toBeNull();
+  expect((await get(job.id)).albums).toEqual([]);
+  expect(await fixture.prisma.deviceMediaReceipt.findUnique({ where: { id: receipt.id } })).toMatchObject({
+    state: 'trashed',
+    mediaId: source.id,
+  });
+  const stats = await (await expectStatus(200, httpRequest(url + '/gallery/stats', { token }))).json();
+  expect(stats.groups.find((group: { groupId: string }) => group.groupId === groupId).trash.count).toBe(3);
+  expect(stats.groups.find((group: { groupId: string }) => group.groupId === target).storageSize).toBeGreaterThan(
+    2 * 1024 * 1024
+  );
+  await expectStatus(
+    200,
+    httpRequest(url + '/gallery/photo/restore', {
+      token,
+      method: 'PATCH',
+      body: { photoIds: [source.id] },
+    })
+  );
+  await post('complete', cleanup, 409);
+  expect(await get(source.id)).toMatchObject({ deletedAt: null, albums: [{ capturedAt }] });
+  expect(await fixture.prisma.deviceMediaReceipt.findUnique({ where: { id: receipt.id } })).toMatchObject({
+    state: 'active',
+    mediaId: source.id,
+  });
+});
+
+it('rejects stale selections, changed sources, damaged destinations and partial duplicates', async () => {
+  const source = await seed('sky');
+  const job = await begin(source);
+  await post('snapshot', { ...job.request, version: capturedAt.toISOString() }, 409);
+  await access(groupId, 'read');
+  await post('snapshot', { ...job.request, action: 'copy' }, 403);
+  await post('commit', job.local, 403);
+  await access(groupId, 'edit');
+  const result = await (await post('commit', job.local)).json();
+  fs.writeFileSync(join(storage, groupId, 'sky.jpg.xmp'), 'new.jpg.xmp');
+  await post('complete', { ticket: job.ticket, signature: result.signature }, 409);
+  expect((await get(source.id)).deletedAt).toBeNull();
+  fs.writeFileSync(join(storage, target, '_media', '2024', '07', 'sky.jpg'), 'damaged');
+  await post('commit', job.local, 409);
+  await fixture.prisma.mediaFile.deleteMany({ where: { mediaId: job.id, role: 'sidecar:xmp' } });
+  const duplicate = await begin(source);
+  expect(await (await post('commit', duplicate.local, 409)).json()).toMatchObject({
+    message: 'api.photo.transferConflict',
+  });
+  expect((await get(source.id)).deletedAt).toBeNull();
+});
+
+it('rechecks both ends of local moves and never republishes a removed destination on retry', async () => {
+  const source = await seed('lake');
+  const job = await begin(source, 'move', true);
+  const { signature } = await (await post('commit', job.local)).json();
+  const cleanup = { ticket: job.ticket, signature };
+  await access(target, 'read');
+  await post('complete', cleanup, 403);
+  await access(target, 'edit');
+  const saved = await get(job.id);
+  const sidecar = join(storage, saved.files.find((file) => file.role === 'sidecar:xmp')!.path);
+  fs.writeFileSync(sidecar, 'fake.jpg.xmp');
+  await post('complete', cleanup, 409);
+  expect((await get(source.id)).deletedAt).toBeNull();
+  fs.writeFileSync(sidecar, 'lake.jpg.xmp');
+  await post('complete', cleanup);
+  expect((await get(source.id)).deletedAt).toBeInstanceOf(Date);
+  await fixture.prisma.media.delete({ where: { id: job.id } });
+  await post('commit', job.local, 409);
+  expect(await fixture.prisma.media.count({ where: { id: job.id } })).toBe(0);
+});

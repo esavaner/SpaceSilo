@@ -1,4 +1,4 @@
-import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit, StreamableFile } from '@nestjs/common';
+import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type {
   CommitTransferRequest,
@@ -13,7 +13,7 @@ import type {
   TransferSnapshot,
   WriteTransferChunkRequest,
 } from '@repo/shared/server';
-import { createPublicKey, randomUUID, sign, verify } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Request } from 'express';
@@ -23,6 +23,7 @@ import { publish } from '@/common/file-operations';
 import { assertSameEntry, childPath, FileScope, reserveDirectoryForMove } from '@/common/file-scope';
 import { assertValidGroupId, fileUri } from '@/common/group-path';
 import { hashFile } from '@/common/media-assets';
+import { readTransferChunk, signTransfer, transferChunkSize, verifyTransfer } from '@/common/transfer-proof';
 import {
   checkedPath,
   purgeExpiredTransfers,
@@ -36,9 +37,7 @@ import { FileStorageService } from './file-storage.service';
 import { GroupAccess, GroupAccessService } from './group-access.service';
 import { SettingsService } from './settings.service';
 
-const chunkSize = 2 * 1024 * 1024;
 const audience = 'spacesilo-file-transfer';
-const proof = (id: string, digest: string, challenge: string) => Buffer.from(JSON.stringify([id, digest, challenge]));
 const invalid = () => Err.Conflict('api.file.verificationFailed');
 type Ticket = TransferManifestRequest & { sub: string; digest: string; revision: string; challenge: string };
 
@@ -116,10 +115,8 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
     await this.check(user, dto.groupId, dto.action);
     using scope = new FileScope();
     const file = scope.entry(dto.groupId, checkedPath(dto.groupId, dto.fileUri));
-    if (!file.stats.isFile() || dto.offset >= file.stats.size) throw Err.Conflict('api.file.sourceChanged');
-    const handle = await fs.promises.open(file.path, 'r');
-    const end = Math.min(file.stats.size, dto.offset + chunkSize) - 1;
-    return new StreamableFile(handle.createReadStream({ start: dto.offset, end }), { length: end - dto.offset + 1 });
+    if (!file.stats.isFile()) throw Err.Conflict('api.file.sourceChanged');
+    return await readTransferChunk(file.path, file.stats.size, dto.offset);
   }
 
   private receive<T>(id: string, user: TokenPayload, work: (session: TransferStaging) => Promise<T>) {
@@ -170,7 +167,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
       let size = 0;
       for await (const chunk of request) {
         size += chunk.length;
-        if (size > chunkSize) throw Err.BadRequest('api.upload.chunkSize');
+        if (size > transferChunkSize) throw Err.BadRequest('api.upload.chunkSize');
         chunks.push(chunk);
       }
       if (!size) throw Err.BadRequest('api.upload.noChunk');
@@ -182,7 +179,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
 
   commit(dto: CommitTransferRequest, user: TokenPayload, signal: AbortSignal): Promise<TransferReceipt> {
     return this.receive(dto.id, user, async (session) => {
-      const { groupId, name, newPath, privateKey } = session.target;
+      const { groupId, name, newPath, privateKey } = session.fileTarget;
       const operation = JSON.stringify([dto.digest, dto.challenge]);
       let filePath: string;
       using scope = new FileScope();
@@ -227,26 +224,13 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
         this.usage.change(groupId, delta);
         filePath = path.posix.join(newPath, saved);
       }
-      const signature = sign(null, proof(dto.id, dto.digest, dto.challenge), privateKey).toString('base64url');
+      const signature = signTransfer(dto, privateKey);
       return { filePath, digest: dto.digest, signature };
     });
   }
 
   async complete(dto: CompleteTransferRequest, user: TokenPayload, signal: AbortSignal) {
-    let ticket: Ticket;
-    try {
-      ticket = this.jwt.verify<Ticket>(dto.ticket, { audience });
-      const { publicKey, id, digest, challenge } = ticket;
-      const key = createPublicKey({ format: 'jwk', key: { kty: 'OKP', crv: 'Ed25519', x: publicKey } });
-      if (
-        ticket.sub !== user.sub ||
-        ticket.action !== 'move' ||
-        !verify(null, proof(id, digest, challenge), key, Buffer.from(dto.signature, 'base64url'))
-      )
-        throw invalid();
-    } catch {
-      throw invalid();
-    }
+    const ticket = verifyTransfer<Ticket>(this.jwt, audience, dto, user);
     const { groupId, fileUri, revision, digest, challenge: trashId } = ticket;
     await this.files.remove({ groupId, fileUri }, user, { trashId, revision, digest, signal });
     return { moved: true };
@@ -254,7 +238,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
 
   local(dto: LocalTransferRequest, user: TokenPayload, signal: AbortSignal) {
     return this.receive(dto.id, user, async (session) => {
-      const { groupId: destinationGroupId, action, name, newPath } = session.target;
+      const { groupId: destinationGroupId, action, name, newPath } = session.fileTarget;
       const { groupId, fileUri } = dto;
       await this.check(user, groupId);
       using scope = new FileScope();

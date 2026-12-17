@@ -1,4 +1,17 @@
-import { IsIn, IsString, IsUUID, Matches, MaxLength, ValidateIf } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsBoolean,
+  IsDateString,
+  IsIn,
+  IsString,
+  IsUUID,
+  Matches,
+  MaxLength,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
 import { CreateFileRequest, RemoveFileRequest } from './files.dto';
 import { NonEmptyString, NonNegativeInt } from './validation';
 
@@ -103,3 +116,93 @@ export type TransferManifest = {
 };
 
 export type TransferSnapshot = TransferManifest & { challenge: string; ticket?: string };
+
+export class StartGalleryTransferRequest {
+  @NonEmptyString()
+  groupId!: string;
+
+  @IsIn(['move', 'copy'])
+  action!: 'move' | 'copy';
+}
+
+export class GallerySnapshotRequest extends StartGalleryTransferRequest {
+  @ValidateIf((_, value) => value !== undefined)
+  @NonEmptyString()
+  destinationGroupId?: string;
+
+  @IsUUID('4')
+  id!: string;
+
+  @Matches(/^[a-zA-Z0-9_-]{43}$/)
+  publicKey!: string;
+
+  @NonEmptyString()
+  mediaId!: string;
+
+  @IsDateString()
+  version!: string;
+}
+
+export class ReadGalleryChunkRequest {
+  @NonEmptyString()
+  groupId!: string;
+
+  @NonEmptyString()
+  mediaId!: string;
+
+  @NonEmptyString()
+  fileId!: string;
+
+  @NonNegativeInt()
+  offset!: number;
+}
+
+class GalleryTransferEntry {
+  // The relay identifies a component by its opaque file ID, never by a storage path.
+  @Matches(/^[a-zA-Z0-9_-]+$/)
+  path!: string;
+
+  @NonEmptyString()
+  @MaxLength(255)
+  name!: string;
+
+  @NonEmptyString()
+  @MaxLength(255)
+  role!: string;
+
+  @Matches(/^[a-f0-9]{64}$/)
+  sha256!: string;
+
+  @NonNegativeInt()
+  size!: number;
+}
+
+export class CommitGalleryTransferRequest extends TransferSessionRequest {
+  @NonEmptyString()
+  mediaId!: string;
+
+  @Matches(/^[a-f0-9]{64}$/)
+  digest!: string;
+
+  @IsUUID('4')
+  challenge!: string;
+
+  @IsDateString()
+  capturedAt!: string;
+
+  @IsBoolean()
+  captureDateEdited!: boolean;
+
+  @IsArray()
+  @ArrayNotEmpty()
+  @ValidateNested({ each: true })
+  @Type(() => GalleryTransferEntry)
+  entries!: GalleryTransferEntry[];
+
+  @ValidateIf((_, value) => value !== undefined)
+  @NonEmptyString()
+  localGroupId?: string;
+}
+
+export type GalleryTransferSnapshot = Omit<CommitGalleryTransferRequest, 'id' | 'localGroupId'> & { ticket?: string };
+export type GalleryTransferReceipt = (TransferReceipt & { duplicate: false }) | { duplicate: true; filePath: string };

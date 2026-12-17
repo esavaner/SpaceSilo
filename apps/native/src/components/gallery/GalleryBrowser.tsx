@@ -5,6 +5,7 @@ import { galleryColumnCount, hydrateGalleryItem } from './gallery-items';
 import { ArchiveButton } from '../ArchiveButton';
 import { CaptureDateModal } from './CaptureDateEditor';
 import { GalleryBrowserHeader } from '@/components/gallery/GalleryBrowserHeader';
+import { GalleryTransferModal } from './GalleryTransferModal';
 import {
   GalleryGrid,
   type GalleryAlbumItem,
@@ -541,6 +542,13 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const canEditSelection =
     selectedItems.length > 0 && selectedGroups.every((group) => Boolean(group && canEditGroup(group)));
   const canTrashSelection = canEditSelection && (selectedAlbums.length === 0 || Boolean(selectedGroup));
+  const transferProblem = selectedAlbums.length
+    ? 'gallery.transfer.albums'
+    : !canEditSelection
+      ? 'gallery.transfer.edit'
+      : selectedPhotos.some((photo) => photo.incomplete || !photo.version)
+        ? 'api.photo.transferIncomplete'
+        : undefined;
   const selectionCount = formatSelectionCount(
     t,
     selectedPhotos.length + selectedDevicePhotos.length,
@@ -1200,6 +1208,18 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       {selectedDevicePhotos.length > 0 ? null : (
         <>
           {selectedAlbums.length === 0 && <ArchiveButton source="gallery" items={selectedPhotos} />}
+          {selectedPhotos.length > 0 && (
+            <Button
+              variant="tertiary"
+              onPress={() =>
+                openModal(<GalleryTransferModal photos={selectedPhotos} onQueued={handleClearSelection} />)
+              }
+              disabled={Boolean(transferProblem) || actionPending}
+            >
+              <Icon.Copy size={18} aria-hidden />
+              {t('files.moveCopy')}
+            </Button>
+          )}
           {selectedAlbums.length === 0 && canEditSelection && (
             <Button variant="tertiary" onPress={editCaptureDates} disabled={actionPending}>
               <Icon.CalendarDays size={18} aria-hidden />
@@ -1242,7 +1262,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           </Button>
         </>
       )}
-      {selectedDevicePhotos.length === 0 && (!selectedGroup || !canEditSelection) ? (
+      {selectedPhotos.length && transferProblem ? (
+        <Text.S color={theme.colors.text.secondary}>{t(transferProblem)}</Text.S>
+      ) : selectedDevicePhotos.length === 0 && (!selectedGroup || !canEditSelection) ? (
         <Text.S color={theme.colors.text.secondary}>{t('gallery.oneGroup')}</Text.S>
       ) : null}
     </>

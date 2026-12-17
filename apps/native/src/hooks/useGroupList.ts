@@ -64,6 +64,7 @@ export const useGroupList = ({
 
   const {
     data: groupList,
+    sources,
     isLoading: isGroupsLoading,
     isFetching: isGroupsFetching,
     errors: groupErrors,
@@ -117,6 +118,7 @@ export const useGroupList = ({
     includedGroups: groupList.filter(isGroupIncluded),
     isGroupsLoading,
     isGroupsFetching,
+    isFetchingGroupsOn: (id: string) => sources.some((source) => source.serverId === id && source.isFetching),
     isGroupIncluded,
     handleToggleIncludedGroup,
   };

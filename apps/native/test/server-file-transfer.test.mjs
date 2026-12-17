@@ -6,6 +6,7 @@ import { CoreApiClient } from '../src/api/core.client';
 import { ApiError } from '../src/api/_client';
 import { toast } from '@repo/shared/native/toast';
 import { fileTransferTask } from '../src/utils/server-file-transfer';
+import { galleryTransferTask } from '../src/utils/gallery-transfer';
 
 vi.mock('expo-file-system', () => ({ File: class {}, UploadType: { MULTIPART: 'multipart' } }));
 vi.mock('react-native', () => ({ Platform: { OS: 'web' } }));
@@ -43,74 +44,84 @@ function endpoints() {
   return { source, destination };
 }
 
-it('relays binary content using only each server’s own credentials and keeps the cleanup ticket on the source', async () => {
-  const data = Uint8Array.from([0, 0xff, 0x80, 0x1f]);
-  const path = 'folder/100% + ł.txt';
-  const routes = [];
-  vi.stubGlobal('fetch', async (url, options) => {
-    const { hostname, pathname, searchParams } = new URL(url);
-    expect(options.headers.Authorization).toBe('Bearer ' + hostname);
-    if (pathname === '/api/server/state') return Response.json({ disabled: false, serverName: hostname });
-    const part = pathname.split('/').pop();
-    routes.push([hostname, part]);
-    if (part === 'write') {
-      expect(options.headers['Content-Type']).toBe('application/octet-stream');
-      expect(searchParams.get('path')).toBe(path);
-      expect(new Uint8Array(await options.body.arrayBuffer())).toEqual(data);
-      return Response.json({ offset: data.byteLength });
+it.each(['files', 'gallery'])(
+  'relays %s using each server’s credentials and keeps the cleanup ticket on the source',
+  async (kind) => {
+    const data = Uint8Array.from([0, 0xff, 0x80, 0x1f]);
+    const path = kind === 'gallery' ? 'component-id' : 'folder/100% + ł.txt';
+    const routes = [];
+    vi.stubGlobal('fetch', async (url, options) => {
+      const { hostname, pathname, searchParams } = new URL(url);
+      expect(options.headers.Authorization).toBe('Bearer ' + hostname);
+      if (pathname === '/api/server/state') return Response.json({ disabled: false, serverName: hostname });
+      const part = pathname.split('/').pop();
+      expect(pathname).toBe('/api/' + (['prepare', 'write'].includes(part) ? 'files' : kind) + '/transfer/' + part);
+      routes.push([hostname, part]);
+      if (part === 'write') {
+        expect(options.headers['Content-Type']).toBe('application/octet-stream');
+        expect(searchParams.get('path')).toBe(path);
+        expect(new Uint8Array(await options.body.arrayBuffer())).toEqual(data);
+        return Response.json({ offset: data.byteLength });
+      }
+      const body = JSON.parse(options.body);
+      if (hostname === 'to.test') expect(options.body).not.toContain('private-ticket');
+      switch (part) {
+        case 'start':
+          return Response.json({ id: 'one', publicKey: 'key', maxBytes: 10 });
+        case 'snapshot':
+          return Response.json({
+            mediaId: body.mediaId,
+            challenge: 'challenge',
+            ticket: 'private-ticket',
+            digest: 'digest',
+            entries: [{ path, size: data.byteLength, sha256: 'hash' }],
+          });
+        case 'prepare':
+          return Response.json({ offset: 0 });
+        case 'read':
+          if (kind === 'gallery') expect(body).toEqual({ groupId: 'same', mediaId: 'photo', fileId: path, offset: 0 });
+          return new Response(data);
+        case 'commit':
+          return Response.json(receipt);
+        case 'complete':
+          expect(body).toEqual({ ticket: 'private-ticket', signature: 'proof' });
+          return Response.json({ moved: true });
+        default:
+          throw new Error('Unexpected request');
+      }
+    });
+    try {
+      const [source, destination] = await Promise.all(
+        ['from.test', 'to.test'].map(async (host) => {
+          const client = new CoreApiClient({ baseUrl: 'https://' + host, saveRefreshToken: vi.fn() });
+          await client.adoptAuthResponse({
+            accessToken: host,
+            refreshToken: host + '-refresh',
+            user: { id: host, email: 'member@' + host, role: 'user' },
+          });
+          await client.waitForLogin();
+          return kind === 'gallery' ? client.galleryTransfer : client.fileTransfer;
+        })
+      );
+      const task =
+        kind === 'gallery'
+          ? galleryTransferTask({ ...item, mediaId: 'photo', version: '2021-11-11' }, target, 'move')
+          : fileTransferTask(item, target, 'move');
+      await task(source, destination, new AbortController().signal, vi.fn(), available);
+      expect(routes).toEqual([
+        ['to.test', 'start'],
+        ['from.test', 'snapshot'],
+        ['to.test', 'prepare'],
+        ['from.test', 'read'],
+        ['to.test', 'write'],
+        ['to.test', 'commit'],
+        ['from.test', 'complete'],
+      ]);
+    } finally {
+      vi.unstubAllGlobals();
     }
-    const body = JSON.parse(options.body);
-    if (hostname === 'to.test') expect(options.body).not.toContain('private-ticket');
-    switch (part) {
-      case 'start':
-        return Response.json({ id: 'one', publicKey: 'key', maxBytes: 10 });
-      case 'snapshot':
-        return Response.json({
-          challenge: 'challenge',
-          ticket: 'private-ticket',
-          digest: 'digest',
-          entries: [{ path, size: data.byteLength, sha256: 'hash' }],
-        });
-      case 'prepare':
-        return Response.json({ offset: 0 });
-      case 'read':
-        return new Response(data);
-      case 'commit':
-        return Response.json(receipt);
-      case 'complete':
-        expect(body).toEqual({ ticket: 'private-ticket', signature: 'proof' });
-        return Response.json({ moved: true });
-      default:
-        throw new Error('Unexpected request');
-    }
-  });
-  try {
-    const [source, destination] = await Promise.all(
-      ['from.test', 'to.test'].map(async (host) => {
-        const client = new CoreApiClient({ baseUrl: 'https://' + host, saveRefreshToken: vi.fn() });
-        await client.adoptAuthResponse({
-          accessToken: host,
-          refreshToken: host + '-refresh',
-          user: { id: host, email: 'member@' + host, role: 'user' },
-        });
-        await client.waitForLogin();
-        return client.fileTransfer;
-      })
-    );
-    await fileTransferTask(item, target, 'move')(source, destination, new AbortController().signal, vi.fn(), available);
-    expect(routes).toEqual([
-      ['to.test', 'start'],
-      ['from.test', 'snapshot'],
-      ['to.test', 'prepare'],
-      ['from.test', 'read'],
-      ['to.test', 'write'],
-      ['to.test', 'commit'],
-      ['from.test', 'complete'],
-    ]);
-  } finally {
-    vi.unstubAllGlobals();
   }
-});
+);
 
 it('rejects a folder with an oversized file before relaying any of its content', async () => {
   const { source, destination } = endpoints();
@@ -243,6 +254,58 @@ async function setupQueue() {
     },
   };
 }
+
+it('queues Gallery moves across servers and groups, verifies again on cleanup retry and leaves duplicates alone', async () => {
+  const state = await setupQueue();
+  const { source, destination, servers, invalidate } = state;
+  const entries = [
+    { path: 'image', name: 'photo.jpg', size: 2, sha256: 'one', role: 'main' },
+    { path: 'metadata', name: 'photo.jpg.xmp', size: 2, sha256: 'two', role: 'sidecar:xmp' },
+  ];
+  const snapshot = vi.fn(async ({ mediaId }) => ({
+    mediaId,
+    entries,
+    capturedAt: '2021-11-11',
+    captureDateEdited: true,
+    challenge: 'challenge',
+    ticket: 'private-ticket',
+    digest: 'digest',
+  }));
+  servers[0].client.galleryTransfer = { ...source, snapshot };
+  servers[1].client.galleryTransfer = { ...destination, snapshot, complete: vi.fn(async () => ({ moved: true })) };
+  destination.commit.mockImplementation(async ({ mediaId }) =>
+    mediaId === 'duplicate' ? { duplicate: true, filePath: 'photo.jpg' } : { ...receipt, duplicate: false }
+  );
+  source.complete.mockRejectedValueOnce(new Error('offline'));
+  const photo = { serverId: 'from', groupId: 'same', mediaId: 'remote', name: 'photo.jpg', version: '2021-11-11' };
+  const local = { ...photo, serverId: 'to', groupId: 'elsewhere', mediaId: 'local' };
+  const items = [photo, local, { ...local, mediaId: 'duplicate' }, { ...local, groupId: 'same' }];
+  await act(async () => state.queue.enqueue({ kind: 'gallery', action: 'move', target, labels: new Map(), items }));
+  expect(state.queue.jobs.map(({ status }) => status)).toEqual(['failed', 'moved', 'skipped', 'skipped']);
+  const [first] = state.queue.jobs;
+  expect(first.filePath).toBe(receipt.filePath);
+  expect(source.read.mock.calls.map(([request]) => request.fileId)).toEqual(['image', 'metadata']);
+  expect(destination.prepare.mock.calls.map(([request]) => request)).toEqual(
+    entries.map(({ path, size, sha256 }) => ({ id: 'one', path, size, sha256 }))
+  );
+  expect(destination.commit.mock.calls.map(([request]) => request.localGroupId)).toEqual([
+    undefined,
+    'elsewhere',
+    'elsewhere',
+  ]);
+  expect(JSON.stringify(destination.commit.mock.calls)).not.toContain('private-ticket');
+  expect(servers[1].client.galleryTransfer.complete).toHaveBeenCalledOnce();
+  expect(servers[1].client.files.checkUpload).not.toHaveBeenCalled();
+  await act(async () => state.queue.retry(first.id));
+  expect(state.queue.jobs[0].status).toBe('moved');
+  expect(destination.commit).toHaveBeenCalledTimes(4);
+  expect(destination.write).toHaveBeenCalledTimes(2);
+  expect(source.complete).toHaveBeenCalledTimes(2);
+  expect(source.complete.mock.lastCall[0]).toEqual({ ticket: 'private-ticket', signature: 'proof' });
+  for (const id of ['from', 'to'])
+    for (const resource of ['gallery', 'albums', 'album-search', 'trash', 'server-gallery-stats'])
+      expect(invalidate).toHaveBeenCalledWith({ queryKey: [resource, id] });
+});
 
 it('queues mixed sources, cancels individual items, refreshes both panes and never retries completed jobs', async () => {
   const state = await setupQueue();

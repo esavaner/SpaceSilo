@@ -6,12 +6,15 @@ import { useServerContext } from './ServerProvider';
 import type { FileUploadCollision } from './FileUploadProvider';
 import { useUploadCollision } from '../hooks/useUploadCollision';
 import { LocalMessageError, tApiErr } from '../i18n/translate';
+import { publishDeviceMediaStatuses } from '../lib/device-media-refresh';
+import { invalidateDeviceMediaMatches } from '../lib/device-media-store';
 import { groupUploadBatches, isUploadFinished } from '../utils/upload-summary';
 import type { FileListItem } from '../utils/file-pages';
 import type { MoveTarget } from '../utils/file-transfers';
 import { fileTransferTask, type TransferProgress } from '../utils/server-file-transfer';
+import { galleryTransferTask, type GalleryTransferItem } from '../utils/gallery-transfer';
 import { createId } from '../utils/common';
-import type { TransferAction } from '../utils/group-transfers';
+import type { GroupLocation, TransferAction } from '../utils/group-transfers';
 
 type Location = { serverId: string; accountId: string; label: string };
 export type TransferJob = TransferProgress & {
@@ -22,16 +25,17 @@ export type TransferJob = TransferProgress & {
   source: Location;
   destination: Location;
   action: TransferAction;
-  uri: string;
-  path: string;
-  run: ReturnType<typeof fileTransferTask>;
-};
+} & (
+    | { kind: 'files'; uri: string; path: string; run: ReturnType<typeof fileTransferTask> }
+    | { kind: 'gallery'; mediaId: string; run: ReturnType<typeof galleryTransferTask> }
+  );
 type Batch = {
-  items: FileListItem[];
   action: TransferAction;
-  target: MoveTarget;
   labels: Map<string, string>;
-};
+} & (
+  | { kind?: 'files'; items: FileListItem[]; target: MoveTarget }
+  | { kind: 'gallery'; items: GalleryTransferItem[]; target: GroupLocation }
+);
 
 function active(job: TransferJob) {
   return !isUploadFinished(job.status);
@@ -102,45 +106,45 @@ export function TransferProvider({ children }: { children: ReactNode }) {
     const attempt = { id, controller, canceled: false };
     running.current = attempt;
     patch(id, { status: 'checking', error: undefined });
-    void job
-      .run(
-        from.fileTransfer,
-        to.fileTransfer,
-        controller.signal,
-        (value) => patch(id, value),
-        async (request) => {
-          const { signal } = controller;
-          const check = await to.files.checkUpload(request, signal);
-          if (!check.collision || signal.aborted) return;
-          patch(id, { status: 'collision' });
-          const promptId = createId();
-          const abort = () => resolveCollision(promptId, 'cancel');
-          signal.addEventListener('abort', abort);
-          try {
-            const choice = await requestCollision({
-              ...check,
-              id: promptId,
-              jobId: id,
-              name: request.name,
-              kind: 'transfer',
-              canReplace: false,
-              source: source.label + ' /' + job.uri,
-              destination: destination.label + ' /' + job.path,
-            });
-            if (choice === 'replace') throw new LocalMessageError('api.filesUploadCollision');
-            if (choice === 'cancel' && !signal.aborted) {
-              setJobs((list) =>
-                list.map((other) =>
-                  other.batchId === job.batchId && other.status === 'queued' ? { ...other, status: 'canceled' } : other
-                )
-              );
+    const update = (value: Partial<TransferProgress>) => patch(id, value);
+    const task =
+      job.kind === 'gallery'
+        ? job.run(from.galleryTransfer, to.galleryTransfer, controller.signal, update)
+        : job.run(from.fileTransfer, to.fileTransfer, controller.signal, update, async (request) => {
+            const { signal } = controller;
+            const check = await to.files.checkUpload(request, signal);
+            if (!check.collision || signal.aborted) return;
+            patch(id, { status: 'collision' });
+            const promptId = createId();
+            const abort = () => resolveCollision(promptId, 'cancel');
+            signal.addEventListener('abort', abort);
+            try {
+              const choice = await requestCollision({
+                ...check,
+                id: promptId,
+                jobId: id,
+                name: request.name,
+                kind: 'transfer',
+                canReplace: false,
+                source: source.label + ' /' + job.uri,
+                destination: destination.label + ' /' + job.path,
+              });
+              if (choice === 'replace') throw new LocalMessageError('api.filesUploadCollision');
+              if (choice === 'cancel' && !signal.aborted) {
+                setJobs((list) =>
+                  list.map((other) =>
+                    other.batchId === job.batchId && other.status === 'queued'
+                      ? { ...other, status: 'canceled' }
+                      : other
+                  )
+                );
+              }
+              return choice;
+            } finally {
+              signal.removeEventListener('abort', abort);
             }
-            return choice;
-          } finally {
-            signal.removeEventListener('abort', abort);
-          }
-        }
-      )
+          });
+    void task
       .catch((error) => {
         if (attempt.canceled) patch(id, { status: 'canceled' });
         else
@@ -151,40 +155,64 @@ export function TransferProvider({ children }: { children: ReactNode }) {
       })
       .finally(() => {
         running.current = null;
-        // A dropped response can hide a completed rename on either server.
+        // A dropped response can hide a completed change on either server.
+        const resources =
+          job.kind === 'gallery'
+            ? ['gallery', 'albums', 'album-search', 'server-gallery-stats', 'media-info', 'trash']
+            : ['files', 'file-search', 'server-file-storage', 'trash'];
         for (const serverId of new Set([source.serverId, destination.serverId])) {
-          for (const resource of ['files', 'file-search', 'server-file-storage', 'trash'])
-            void query.invalidateQueries({ queryKey: [resource, serverId] });
+          for (const resource of resources) void query.invalidateQueries({ queryKey: [resource, serverId] });
+        }
+        if (job.kind === 'gallery' && job.action === 'move') {
+          void invalidateDeviceMediaMatches(source.serverId, source.accountId, [job.mediaId])
+            .then((ids) => publishDeviceMediaStatuses(source, ids))
+            .catch(() => toast.error(t('phone.checkFailed')));
         }
         // Advance even if this job was removed during an account change.
         setJobs((list) => [...list]);
       });
   });
 
-  const enqueue = ({ items, target, action, labels }: Batch) => {
-    const locate = ({ serverId, groupId }: MoveTarget | FileListItem) => ({
+  const enqueue = (request: Batch) => {
+    const { items, target, action, labels } = request;
+    const locate = ({ serverId, groupId }: GroupLocation) => ({
       serverId,
       accountId: servers.find((server) => server.id === serverId)!.client.account!.id,
       label: labels.get(serverId + ':' + groupId) ?? groupId,
     });
     const destination = locate(target);
     const batchId = createId();
-    const batch = items.map<TransferJob>((item) => ({
+    const base = (item: GroupLocation & { name: string }) => ({
       id: createId(),
       batchId,
       name: item.name,
-      size: item.isDirectory ? undefined : item.size,
       source: locate(item),
       destination,
       action,
-      uri: item.uri,
-      path: target.path,
-      run: fileTransferTask(item, target, action),
-      status: 'queued',
+      status: 'queued' as const,
       progress: 0,
-    }));
+    });
+    const batch =
+      request.kind === 'gallery'
+        ? request.items.map<TransferJob>((item) => ({
+            ...base(item),
+            kind: 'gallery',
+            mediaId: item.mediaId,
+            run: galleryTransferTask(item, request.target, action),
+          }))
+        : request.items.map<TransferJob>((item) => ({
+            ...base(item),
+            kind: 'files',
+            uri: item.uri,
+            path: request.target.path,
+            size: item.isDirectory ? undefined : item.size,
+            run: fileTransferTask(item, request.target, action),
+          }));
     setJobs((list) => [...list, ...batch]);
-    toast.info(t('transfers.started', { count: items.length }), { id: batchId });
+    toast.info(
+      t(request.kind === 'gallery' ? 'gallery.transfer.started' : 'transfers.started', { count: items.length }),
+      { id: batchId }
+    );
   };
   const cancel = (id?: string) => {
     const current = running.current;
@@ -215,7 +243,7 @@ export function TransferProvider({ children }: { children: ReactNode }) {
     for (const [batchId, batch] of groupUploadBatches(jobs)) {
       if (notified.current.has(batchId) || batch.some((job) => active(job) || !displayed.has(job))) continue;
       notified.current.add(batchId);
-      const { action, destination, path } = batch[0];
+      const { action, destination } = batch[0];
       const completed = batch.filter((job) => job.status === 'moved' || job.status === 'copied').length;
       const failed = batch.filter((job) => job.status === 'failed');
       const skipped = batch.filter((job) => job.status === 'skipped').length;
@@ -225,7 +253,7 @@ export function TransferProvider({ children }: { children: ReactNode }) {
         completed &&
           t(action === 'move' ? 'files.moveSummary' : 'files.copySummary', {
             count: completed,
-            path: destination.label + ' /' + path,
+            path: batch[0].kind === 'gallery' ? destination.label : destination.label + ' /' + batch[0].path,
           }),
         skipped && t('files.skipped', { count: skipped }),
         canceled && t('transfers.stopped', { count: canceled }),

@@ -66,6 +66,8 @@ export interface GalleryImageResponse {
   groupId: string;
   groupName: string;
   name?: string;
+  version?: string;
+  incomplete?: boolean;
   imagePath?: string;
   previewPath?: string;
   thumbnailPath?: string;

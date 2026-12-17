@@ -6,8 +6,8 @@ import { Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import type { FileDrag, Preview } from '@/hooks/file-drag';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
-import type { MoveTarget } from '@/utils/file-transfers';
-import { FileDropModal } from './modals/FileMoveCopy.modal';
+import { crossesGroups } from '@/utils/group-transfers';
+import { FileMoveCopyModal } from './modals/FileMoveCopy.modal';
 
 const Outline = styled.View`
   position: absolute;
@@ -24,7 +24,7 @@ const Badge = styled(Outline)`
 export function FileDragOverlay({ drag }: { drag: FileDrag }) {
   const { t } = useTranslation();
   const { openModal } = useModal();
-  const { transfer, start, prompt } = useFileTransfer();
+  const { transfer, prompt } = useFileTransfer();
   const colors = useThemeColors();
   const root = useRef<ViewInstance>(null);
   const [preview, setPreview] = useState<Preview & { rect: ReturnType<ViewInstance['getBoundingClientRect']> }>();
@@ -35,9 +35,12 @@ export function FileDragOverlay({ drag }: { drag: FileDrag }) {
     },
     drop: ({ items, targets, onSuccess }) => {
       if (transfer.isPending) return toast.info(t('files.moving'));
-      const move = (target: MoveTarget) => start({ action: 'move', items, target, onSuccess });
-      if (targets.length === 1) move(targets[0]);
-      else openModal(<FileDropModal items={items} targets={targets} onSelect={move} />);
+      const [target] = targets;
+      if (targets.length === 1 && !crossesGroups(items, target)) {
+        transfer.mutate({ action: 'move', items, target, onSuccess });
+      } else {
+        openModal(<FileMoveCopyModal selectedItems={items} dropTargets={targets} onSuccess={onSuccess} />);
+      }
     },
     reject: (key) => toast.error(t(key)),
   }));

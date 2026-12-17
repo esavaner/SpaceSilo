@@ -95,6 +95,8 @@ export const apiMessageKeys = {
   'api.photosInvalidPath': 'api.photo.path',
   'api.photosPhotosMissing': 'api.photo.missing',
   'api.photosThumbnailErrorNotFound': 'api.photo.noPreview',
+  'api.photo.transferConflict': 'api.photo.transferConflict',
+  'api.photo.transferIncomplete': 'api.photo.transferIncomplete',
   'api.photosUploadCannotReplace': 'api.photo.noReplace',
   'api.photosUploadCollision': 'api.photo.exists',
   'api.serverDisabled': 'api.server.disabled',

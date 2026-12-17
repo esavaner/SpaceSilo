@@ -157,7 +157,7 @@ model Media {
   // Relative paths/hash mirror the current main file; thumbnailPath is relative to APPDATA_PATH.
   path      String
   thumbnailPath String?
-  // Only device uploads enqueue derivatives. Null means no work remains.
+  // Device uploads and Gallery transfers enqueue derivatives. Null means no work remains.
   derivativeDueAt DateTime?
   derivativeAttempts Int @default(0)
   hash      String

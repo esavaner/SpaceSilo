@@ -1,19 +1,30 @@
-import type { ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
-import { Icon, Select, Text, theme, useThemeColors } from '@repo/shared/native';
+import {
+  Button,
+  Icon,
+  Modal,
+  ModalButtons,
+  ModalTitle,
+  Select,
+  Text,
+  theme,
+  useModal,
+  useThemeColors,
+} from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { canEditGroup, compareGroups, getGroupKey, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
+import { canEditGroup, compareGroups, getGroupKey, type useGroupList } from '@/hooks/useGroupList';
 import { useServerContext, type ServerConnection } from '@/providers/ServerProvider';
 import {
+  crossesGroups,
   crossesServers,
   groupLabel,
   needsSourceEdit,
   type GroupLocation,
   type TransferAction,
 } from '@/utils/group-transfers';
-import { groupOption } from './GroupBadge';
-import { ConfirmModal } from './modals/Confirm.modal';
+import { GroupBadge } from './GroupBadge';
 import { ServerErrors } from './ServerErrors';
 
 const Route = styled.View<{ $horizontal: boolean }>`
@@ -46,16 +57,7 @@ const Details = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
-function TransferLocation({ label, detail }: { label: string; detail?: string }) {
-  return (
-    <Details>
-      <Text weight={700}>{label}</Text>
-      {detail && <Text.S color={theme.colors.text.secondary}>{detail}</Text.S>}
-    </Details>
-  );
-}
-
-function TransferCards({ source, children }: { source: ReactNode; children: ReactNode }) {
+function TransferCards({ source, children, count }: { source: ReactNode; children: ReactNode; count: number }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { width, fontScale } = useWindowDimensions();
@@ -66,6 +68,9 @@ function TransferCards({ source, children }: { source: ReactNode; children: Reac
         <Heading>
           <Icon.Folder size={18} color={colors.text.secondary} aria-hidden />
           <Text.Label color={theme.colors.text.secondary}>{t('transfers.sources')}</Text.Label>
+          <Text.Caption color={theme.colors.text.secondary}>
+            {count} {t('count.items', { count })}
+          </Text.Caption>
         </Heading>
         {source}
       </LocationCard>
@@ -90,140 +95,202 @@ function TransferCards({ source, children }: { source: ReactNode; children: Reac
 
 type TransferItem = GroupLocation & { name?: string };
 
-function locationLabel(group: GroupListItem, groups: GroupListItem[], servers: ServerConnection[]) {
-  const label = groupLabel(group, groups);
-  const server = servers.find(({ id }) => id === group.serverId);
-  if (!server || servers.length === 1) return label;
+function serverLabel(server: ServerConnection, servers: ServerConnection[]) {
   const duplicate = servers.some(({ id, label }) => id !== server.id && label === server.label);
-  return [server.label, duplicate && server.baseUrl, label].filter(Boolean).join(' · ');
+  return duplicate ? `${server.label} · ${server.baseUrl}` : server.label;
 }
 
-type RouteProps = {
+type Props = {
   items: TransferItem[];
-  groups: GroupListItem[];
-  sourcePath?: string;
-  children: ReactNode;
+  groupList: ReturnType<typeof useGroupList>;
+  children?: ReactNode;
+  target?: GroupLocation;
+  onSelect: (target?: GroupLocation) => void;
+  onSubmit: (action: TransferAction, target: GroupLocation, labels: Map<string, string>) => void | Promise<void>;
+  files?: {
+    sourcePath: string;
+    dropTargets?: GroupLocation[];
+    breadcrumb: ReactNode;
+    problem: (action: TransferAction) => string | undefined;
+    skipExisting: boolean;
+    pending: boolean;
+  };
 };
 
-export function GroupTransferRoute({ items, groups, sourcePath, children }: RouteProps) {
+export function GroupTransferModal({ items, groupList, target, onSelect, onSubmit, files, children }: Props) {
   const { t } = useTranslation();
-  const { servers } = useServerContext();
-  const sources = new Map<string, { count: number; name?: string }>();
+  const { closeModal, isClosing } = useModal();
+  const submitting = useRef(false);
+  const { servers, filteredServers } = useServerContext();
+  const { groups, groupErrors, isFetchingGroupsOn } = groupList;
+  const [requestedServerId, setServerId] = useState('');
+  const serverId = target?.serverId ?? requestedServerId;
+  const [attempt, setAttempt] = useState<TransferAction>();
+  const sources = new Map<string, { item: TransferItem; count: number }>();
   for (const item of items) {
     const key = getGroupKey(item);
     const source = sources.get(key);
     if (source) source.count++;
-    else sources.set(key, { count: 1, name: item.name });
+    else sources.set(key, { item, count: 1 });
   }
-  const locations = [...sources].map(([id, { count, name }]) => {
-    const group = groups.find((candidate) => getGroupKey(candidate) === id);
-    const detail =
-      count === 1 && name
-        ? [sourcePath, name].filter(Boolean).join('/')
-        : [`${count} ${t('count.items', { count })}`, sourcePath && '/' + sourcePath].filter(Boolean).join(' · ');
-    return <TransferLocation key={id} label={group ? locationLabel(group, groups, servers) : id} detail={detail} />;
-  });
-  return <TransferCards source={locations}>{children}</TransferCards>;
-}
-
-type DestinationProps = {
-  groups: GroupListItem[];
-  target?: GroupLocation;
-  disabled?: boolean;
-  onSelect: (group: GroupListItem) => void;
-};
-
-export function GroupTransferDestination({ groups, target, disabled, onSelect }: DestinationProps) {
-  const { t } = useTranslation();
-  const { servers } = useServerContext();
-  return (
-    <Select
-      hideLabel
-      disabled={disabled}
-      label={t('transfers.destination')}
-      placeholder={t('groups.select')}
-      closeLabel={t('close')}
-      value={target ? getGroupKey(target) : ''}
-      options={groups
-        .filter(canEditGroup)
-        .sort(compareGroups)
-        .map((group) => groupOption(group, getGroupKey(group), locationLabel(group, groups, servers)))}
-      onValueChange={(key) => {
-        const group = groups.find((candidate) => getGroupKey(candidate) === key);
-        if (group && canEditGroup(group)) onSelect(group);
-      }}
-    />
+  const byKey = new Map(groups.map((group) => [getGroupKey(group), group]));
+  const serverNames = new Map(servers.map((server) => [server.id, serverLabel(server, servers)]));
+  const dropTargets = files?.dropTargets;
+  const destinations = filteredServers.filter(
+    (server) => !dropTargets || dropTargets.some((d) => d.serverId === server.id)
   );
-}
-
-type ConfirmationProps = {
-  action: TransferAction;
-  items: TransferItem[];
-  target: GroupLocation;
-  sourcePath?: string;
-  destinationPath?: string;
-  help?: string;
-  loading: boolean;
-  onConfirm: (labels: Map<string, string>) => void;
-};
-
-export function GroupTransferConfirmation({
-  action,
-  items,
-  target,
-  sourcePath,
-  destinationPath,
-  help,
-  loading,
-  onConfirm,
-}: ConfirmationProps) {
-  const { t } = useTranslation();
-  const { servers, filteredServers } = useServerContext();
-  const involved = new Set([...items.map((item) => item.serverId), target.serverId]);
-  const { groups, isGroupsLoading, isGroupsFetching, groupErrors } = useGroupList({
-    serverScope: filteredServers.filter(({ id }) => involved.has(id)),
+  const options = groups
+    .filter((group) => {
+      if (group.serverId !== serverId || !canEditGroup(group)) return false;
+      const key = getGroupKey(group);
+      if (dropTargets) return dropTargets.some((d) => getGroupKey(d) === key);
+      return Boolean(files) || sources.size > 1 || !sources.has(key);
+    })
+    .sort(compareGroups)
+    .map((group) => {
+      const label = groupLabel(group, groups);
+      return { value: getGroupKey(group), label, content: <GroupBadge group={group} label={label} wrap /> };
+    });
+  const selected = target && options.find((option) => option.value === getGroupKey(target));
+  const noGroups = isFetchingGroupsOn(serverId)
+    ? t('loading')
+    : t(files ? 'files.noWritableDestination' : 'gallery.transfer.noDestination');
+  const validate = (action: TransferAction) => {
+    if (!serverId) return { server: t('transfers.selectServer') };
+    if (
+      !destinations.some((server) => server.id === serverId) ||
+      groupErrors.some((error) => error.serverId === serverId)
+    )
+      return { server: t('transfers.unavailable') };
+    if (isFetchingGroupsOn(serverId)) return { group: t('transfers.checkingAccess') };
+    if (!target || !selected)
+      return { group: target ? t('transfers.unavailable') : options.length ? t('groups.select') : noGroups };
+    for (const [key, { item }] of sources) {
+      if (isFetchingGroupsOn(item.serverId)) return { source: t('transfers.checkingAccess') };
+      const group = byKey.get(key);
+      if (!group || groupErrors.some((error) => error.serverId === item.serverId))
+        return { source: t('transfers.unavailable') };
+      if (!canEditGroup(group) && (!files || needsSourceEdit(item, target, action)))
+        return { source: t(files ? 'transfers.readOnly' : 'gallery.transfer.edit') };
+    }
+    const folder = files?.problem(action);
+    if (folder) return { folder };
+  };
+  const error = attempt && validate(attempt);
+  const submit = async (action: TransferAction) => {
+    if (submitting.current || files?.pending || isClosing) return;
+    if (validate(action) || !target) {
+      setAttempt(action);
+      return;
+    }
+    setAttempt(undefined);
+    const labels = new Map(
+      groups.map((group) => {
+        const name = groupLabel(group, groups);
+        const server = serverNames.get(group.serverId);
+        return [getGroupKey(group), servers.length > 1 && server ? `${server} · ${name}` : name];
+      })
+    );
+    submitting.current = true;
+    try {
+      await onSubmit(action, target, labels);
+    } finally {
+      submitting.current = false;
+    }
+  };
+  const path = files?.sourcePath;
+  const locations = [...sources].map(([key, { item, count }]) => {
+    const group = byKey.get(key);
+    const detail =
+      count === 1 && item.name
+        ? [path, item.name].filter(Boolean).join('/')
+        : [`${count} ${t('count.items', { count })}`, path && '/' + path].filter(Boolean).join(' · ');
+    return (
+      <Details key={key} style={{ alignItems: 'flex-start' }}>
+        {servers.length > 1 && <Text weight={700}>{serverNames.get(item.serverId)}</Text>}
+        <GroupBadge group={group} label={group ? groupLabel(group, groups) : item.groupId} wrap />
+        <Text.S color={theme.colors.text.secondary}>{detail}</Text.S>
+      </Details>
+    );
   });
-  const labels = new Map(groups.map((group) => [getGroupKey(group), locationLabel(group, groups, servers)]));
-  const available = [...items, target].every((location) => {
-    const group = groups.find((candidate) => getGroupKey(candidate) === getGroupKey(location));
-    return group && (canEditGroup(group) || !needsSourceEdit(location, target, action));
-  });
-  const remote = crossesServers(items, target);
-  const disabled = !available || isGroupsFetching || groupErrors.length > 0;
+  const remote = target && selected && crossesServers(items, target);
+  const acrossGroups = target && selected && crossesGroups(items, target);
+  const help = [
+    !files && t('gallery.transfer.help'),
+    !files && t('gallery.transfer.trash'),
+    remote && t('transfers.session'),
+    files && remote && t('transfers.trash'),
+    files && acrossGroups && t(remote ? 'transfers.conflicts' : 'files.keepExisting'),
+    files?.skipExisting && t('files.skipExisting'),
+  ]
+    .filter(Boolean)
+    .join(' ');
   return (
-    <ConfirmModal
-      title={t(
-        remote
-          ? action === 'move'
-            ? 'transfers.moveServers'
-            : 'transfers.copyServers'
-          : action === 'move'
-            ? 'transfers.move'
-            : 'transfers.copy',
-        { count: items.length }
-      )}
-      confirmLabel={t(action)}
-      loading={loading}
-      confirmDisabled={disabled}
-      closeOnConfirm={false}
-      onConfirm={() => {
-        if (!disabled && !loading) onConfirm(labels);
-      }}
-    >
+    <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')}>
+      <ModalTitle>{t('files.moveCopy')}</ModalTitle>
       <ServerErrors errors={groupErrors} />
-      {available ? (
-        <>
-          <GroupTransferRoute items={items} groups={groups} sourcePath={sourcePath}>
-            <TransferLocation label={labels.get(getGroupKey(target)) ?? target.groupId} detail={destinationPath} />
-          </GroupTransferRoute>
-          <Details>
-            <Text.S>{t('transfers.access')}</Text.S>
-            {help && <Text.S color={theme.colors.text.secondary}>{help}</Text.S>}
-          </Details>
-        </>
-      ) : (
-        <Text>{t(isGroupsLoading ? 'loading' : 'transfers.unavailable')}</Text>
-      )}
-    </ConfirmModal>
+      <TransferCards
+        count={items.length}
+        source={
+          <>
+            {locations}
+            {error?.source && (
+              <Text.S role="alert" color={theme.colors.error.default}>
+                {error.source}
+              </Text.S>
+            )}
+          </>
+        }
+      >
+        <Select
+          label={t('server')}
+          placeholder={t('transfers.selectServer')}
+          closeLabel={t('close')}
+          options={destinations.map((server) => ({ value: server.id, label: serverNames.get(server.id)! }))}
+          value={serverId}
+          error={error?.server}
+          onValueChange={(id) => {
+            if (id === serverId) return;
+            setAttempt(undefined);
+            setServerId(id);
+            onSelect(undefined);
+          }}
+        />
+        <Select
+          label={t('group')}
+          placeholder={t('groups.select')}
+          noOptionsLabel={serverId ? noGroups : t('transfers.selectServer')}
+          closeLabel={t('close')}
+          options={options}
+          value={selected?.value ?? ''}
+          error={error?.group}
+          onValueChange={(key) => {
+            const group = byKey.get(key);
+            if (!group || key === selected?.value) return;
+            setAttempt(undefined);
+            onSelect({ serverId, groupId: group.id });
+          }}
+        />
+        {selected && files?.breadcrumb}
+        {error?.folder && (
+          <Text.S role="alert" color={theme.colors.error.default}>
+            {error.folder}
+          </Text.S>
+        )}
+      </TransferCards>
+      {selected && children}
+      {acrossGroups && <Text.S>{t('transfers.access')}</Text.S>}
+      {help ? <Text.S color={theme.colors.text.secondary}>{help}</Text.S> : null}
+      {files?.pending && <Text.S role="status">{t('transfers.status.local')}</Text.S>}
+      <ModalButtons>
+        <Button variant="tertiary" onPress={closeModal}>
+          {t(files?.pending ? 'close' : 'cancel')}
+        </Button>
+        <Button variant="secondary" onPress={() => submit('copy')}>
+          {t('files.copyHere')}
+        </Button>
+        <Button onPress={() => submit('move')}>{t('files.moveHere')}</Button>
+      </ModalButtons>
+    </Modal>
   );
 }
