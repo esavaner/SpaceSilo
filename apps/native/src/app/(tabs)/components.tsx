@@ -7,6 +7,7 @@ import {
   Avatar,
   Badge,
   Icon,
+  InfoNote,
   Text,
   Input,
   Textarea,
@@ -345,6 +346,13 @@ export default function ComponentsPage() {
           <Text.M em="underline">Underline</Text.M>
           <Text.M em="circle">Circle</Text.M>
           <Text.M em="divider">Divider</Text.M>
+        </Section>
+        <Section>
+          <SectionHeader>Info note</SectionHeader>
+          <InfoNote>Everyone in this group can see these files.</InfoNote>
+          <InfoNote details={{ label: 'Details', text: 'You can retry a transfer during this session.' }}>
+            Keep the app open until the transfer finishes.
+          </InfoNote>
         </Section>
         <Section>
           <SectionHeader>Input</SectionHeader>

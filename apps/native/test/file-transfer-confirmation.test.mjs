@@ -55,10 +55,16 @@ async function setup() {
       return null;
     });
   const screen = { width: 900, fontScale: 1 };
-  const arrow = vi.fn(empty);
-  vi.doMock('react-native', () => ({ useWindowDimensions: () => screen, StyleSheet: {}, View: container }));
+  const note = vi.fn(empty);
+  const folderRow = vi.fn(empty);
+  vi.doMock('react-native', () => ({
+    Platform: { OS: 'web' },
+    useWindowDimensions: () => screen,
+    StyleSheet: {},
+    View: container,
+  }));
   vi.doMock('styled-components/native', () => ({
-    default: Object.assign(() => () => container, { View: () => container, Pressable: () => container }),
+    default: Object.assign(() => () => container, { View: () => container, ScrollView: () => container }),
   }));
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: i18n.t.bind(i18n) }) }));
   vi.doMock('@/providers/ServerProvider', () => ({
@@ -66,13 +72,21 @@ async function setup() {
   }));
   vi.doMock('@repo/shared/native', () => ({
     useModal: () => modal,
-    theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { surface: {}, text: {}, tertiary: {}, error: {} } },
+    theme: {
+      breakpointNumbers: { sm: 768 },
+      spacing: {},
+      radius: {},
+      borderWeight: {},
+      colors: { surface: {}, text: {}, error: {} },
+    },
     useThemeColors: () => ({ primary: {}, text: {}, error: {} }),
     Select: (props) => {
       fields[props.label] = props;
       return props.options.find((option) => option.value === props.value)?.content ?? null;
     },
-    Icon: { Folder: empty, FolderInput: empty, ArrowRight: arrow, Cloud: empty },
+    Icon: { Folder: empty, FolderInput: empty, ChevronRight: empty, Cloud: empty },
+    InfoNote: note,
+    ListRow: folderRow,
     EmptyState: empty,
     Modal: container,
     ModalTitle: empty,
@@ -87,7 +101,13 @@ async function setup() {
   const enqueue = vi.fn();
   vi.doMock('@/providers/TransferProvider', () => ({ useTransfers: () => ({ enqueue }) }));
   vi.doMock('@repo/shared/native/toast', () => ({ toast }));
-  vi.doMock('../src/components/layout', () => ({ Row: container, SecondaryText: empty }));
+  vi.doMock('../src/components/layout', () => ({
+    CompactStack: container,
+    Row: container,
+    Section: container,
+    WrappingGrid: container,
+    WrappingRow: container,
+  }));
   vi.doMock('../src/components/breadcrumb', () => ({ Breadcrumb: breadcrumb }));
   vi.doMock('../src/components/ServerErrors', () => ({ ServerErrors: empty }));
   vi.doMock('@/components/modals/UploadCollision.modal', () => ({ UploadCollisionModal: empty }));
@@ -136,7 +156,8 @@ async function setup() {
     groups,
     client,
     text,
-    arrow,
+    note,
+    folderRow,
     screen,
     breadcrumb,
     change,
@@ -158,8 +179,10 @@ it('validates Gallery fields on submit, shows group badges and queues the select
   const photos = [{ id: 'media', serverId: 's', groupId: 'one', name: 'image.jpg', version: 'v' }];
   const onQueued = vi.fn();
   await ui.gallery(photos, onQueued);
-  expect(ui.text).toEqual(expect.arrayContaining([en.transfers.sources, 'Local', 'ONE', 'image.jpg', en.transfers.to]));
-  expect(ui.arrow.mock.lastCall[0].style).toBeUndefined();
+  expect(ui.text).toEqual(
+    expect.arrayContaining([en.transfers.sources, 'Local', 'ONE', 'image.jpg', en.transfers.destination])
+  );
+  expect(ui.note.mock.lastCall[0].children).toBe(en.gallery.transfer.help);
   expect(fields.Server.value).toBe('');
   expect(fields.Group.value).toBe('');
   expect(fields.Server.error).toBeUndefined();
@@ -207,6 +230,7 @@ it('preselects the current folder in Files and reports invalid moves and failed 
   expect(fields.Server.value).toBe('s');
   expect(fields.Group.value).toBe('s:one');
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['work']);
+  expect(ui.note).not.toHaveBeenCalled();
   expect(ui.text).not.toContain(en.files.sameDirectory);
   await ui.moveHere();
   expect(ui.text).toContain(en.files.sameDirectory);
@@ -228,6 +252,22 @@ it('preselects the current folder in Files and reports invalid moves and failed 
   expect(ui.modal.current).toBeNull();
 });
 
+it('summarizes a selection once and keeps the breadcrumb in sync with the folder list', async () => {
+  const ui = await setup();
+  const folder = { ...items[0], name: 'work', uri: 'work', isDirectory: true };
+  ui.findAll.mockResolvedValueOnce([folder]);
+  await ui.files([items[0], { ...items[0], name: 'b', uri: 'b' }]);
+  expect(ui.text).toContain('2 items');
+  const row = ui.folderRow.mock.lastCall[0];
+  expect(row.title.props.children).toBe('work');
+  await ui.change(row.onPress);
+  expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['work']);
+  expect(ui.text).toContain(en.files.noFolders);
+  await ui.change(() => ui.breadcrumb.mock.lastCall[0].handlePathClick(''));
+  expect(ui.fields.Group.value).toBe('s:one');
+  expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['']);
+});
+
 it('opens a preselected picker for a drop and rechecks edit access before moving on one server', async () => {
   const ui = await setup();
   const { fields, groups, move, toast } = ui;
@@ -236,7 +276,7 @@ it('opens a preselected picker for a drop and rechecks edit access before moving
   const drop = () => ui.drop(items, [{ ...target, serverId: 's' }], onSuccess);
   await drop();
   expect(ui.text).toEqual(expect.arrayContaining(['ONE', 'TWO', 'DEST']));
-  expect(ui.arrow.mock.lastCall[0].style.transform).toEqual([{ rotate: '90deg' }]);
+  expect(ui.note.mock.lastCall[0].children).toBe([en.transfers.access, en.files.keepExisting].join('\n'));
   expect(fields.Server.value).toBe('s');
   expect(fields.Group.value).toBe('s:dest');
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['dir']);
@@ -269,6 +309,11 @@ it('keeps the dropped path for a remote copy and rejects a move from a read-only
   expect(fields.Server.value).toBe('other');
   expect(fields.Group.value).toBe('other:dest');
   expect(ui.breadcrumb.mock.lastCall[0].pathItems).toEqual(['dir']);
+  const { children, details } = ui.note.mock.lastCall[0];
+  expect(children).toBe([en.transfers.access, en.transfers.keepOpen].join('\n'));
+  expect(details.text).toContain(en.transfers.session);
+  expect(details.text).toContain(en.transfers.trash);
+  expect(details.text).toContain(en.transfers.conflicts);
   expect(enqueue).not.toHaveBeenCalled();
   await ui.change(() => ui.setGroups([{ ...groups[0], access: 'read' }, ...groups.slice(1)]));
   await ui.moveHere();

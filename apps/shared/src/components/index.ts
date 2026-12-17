@@ -6,6 +6,7 @@ export * from './color-picker';
 export * from './dropdown';
 export * from './dropzone';
 export * from './empty-state';
+export * from './info-note';
 export * from './input';
 export * from './list-row';
 export * from './loader';

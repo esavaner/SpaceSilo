@@ -1,9 +1,10 @@
 import { useRef, useState, type ReactNode } from 'react';
-import { useWindowDimensions } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import {
   Button,
   Icon,
+  InfoNote,
   Modal,
   ModalButtons,
   ModalTitle,
@@ -25,73 +26,17 @@ import {
   type TransferAction,
 } from '@/utils/group-transfers';
 import { GroupBadge } from './GroupBadge';
+import { CompactStack, Row, Section, WrappingGrid, WrappingRow } from './layout';
 import { ServerErrors } from './ServerErrors';
 
-const Route = styled.View<{ $horizontal: boolean }>`
-  flex-direction: ${({ $horizontal }) => ($horizontal ? 'row' : 'column')};
+const Sources = styled.View`
   gap: ${theme.spacing[200]};
-  max-width: 100%;
+  padding: ${theme.spacing[300]};
+  border-radius: ${theme.radius[200]};
+  background-color: ${theme.colors.surface.default};
 `;
 
-const LocationCard = styled.View<{ $horizontal: boolean; $destination?: boolean }>`
-  flex: ${({ $horizontal }) => ($horizontal ? '1 1 0px' : '0 0 auto')};
-  min-width: 0;
-  padding: ${theme.spacing[400]};
-  gap: ${theme.spacing[300]};
-  border-radius: ${theme.radius[300]};
-  background-color: ${({ $destination }) => ($destination ? theme.colors.tertiary.hover : theme.colors.surface.default)};
-`;
-
-const Heading = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
-const Direction = styled.View`
-  align-self: center;
-  padding: ${theme.spacing[100]};
-`;
-
-const Details = styled.View`
-  gap: ${theme.spacing[100]};
-`;
-
-function TransferCards({ source, children, count }: { source: ReactNode; children: ReactNode; count: number }) {
-  const { t } = useTranslation();
-  const colors = useThemeColors();
-  const { width, fontScale } = useWindowDimensions();
-  const horizontal = width >= 640 && width / fontScale >= 560;
-  return (
-    <Route $horizontal={horizontal} style={{ width: horizontal ? 640 : '100%' }}>
-      <LocationCard $horizontal={horizontal}>
-        <Heading>
-          <Icon.Folder size={18} color={colors.text.secondary} aria-hidden />
-          <Text.Label color={theme.colors.text.secondary}>{t('transfers.sources')}</Text.Label>
-          <Text.Caption color={theme.colors.text.secondary}>
-            {count} {t('count.items', { count })}
-          </Text.Caption>
-        </Heading>
-        {source}
-      </LocationCard>
-      <Direction>
-        <Icon.ArrowRight
-          size={22}
-          color={colors.primary.inverted}
-          style={horizontal ? undefined : { transform: [{ rotate: '90deg' }] }}
-          aria-hidden
-        />
-      </Direction>
-      <LocationCard $horizontal={horizontal} $destination>
-        <Heading>
-          <Icon.FolderInput size={18} color={colors.primary.inverted} aria-hidden />
-          <Text.Label color={theme.colors.text.secondary}>{t('transfers.to')}</Text.Label>
-        </Heading>
-        {children}
-      </LocationCard>
-    </Route>
-  );
-}
+const fieldStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 210, minWidth: 0 };
 
 type TransferItem = GroupLocation & { name?: string };
 
@@ -110,7 +55,6 @@ type Props = {
   files?: {
     sourcePath: string;
     dropTargets?: GroupLocation[];
-    breadcrumb: ReactNode;
     problem: (action: TransferAction) => string | undefined;
     skipExisting: boolean;
     pending: boolean;
@@ -119,6 +63,9 @@ type Props = {
 
 export function GroupTransferModal({ items, groupList, target, onSelect, onSubmit, files, children }: Props) {
   const { t } = useTranslation();
+  const colors = useThemeColors();
+  const { width } = useWindowDimensions();
+  const desktop = Platform.OS === 'web' && width > theme.breakpointNumbers.sm;
   const { closeModal, isClosing } = useModal();
   const submitting = useRef(false);
   const { servers, filteredServers } = useServerContext();
@@ -201,88 +148,106 @@ export function GroupTransferModal({ items, groupList, target, onSelect, onSubmi
   const path = files?.sourcePath;
   const locations = [...sources].map(([key, { item, count }]) => {
     const group = byKey.get(key);
-    const detail =
-      count === 1 && item.name
-        ? [path, item.name].filter(Boolean).join('/')
-        : [`${count} ${t('count.items', { count })}`, path && '/' + path].filter(Boolean).join(' · ');
     return (
-      <Details key={key} style={{ alignItems: 'flex-start' }}>
-        {servers.length > 1 && <Text weight={700}>{serverNames.get(item.serverId)}</Text>}
-        <GroupBadge group={group} label={group ? groupLabel(group, groups) : item.groupId} wrap />
-        <Text.S color={theme.colors.text.secondary}>{detail}</Text.S>
-      </Details>
+      <CompactStack key={key}>
+        <Row>
+          <Icon.Folder size={18} color={colors.primary.inverted} aria-hidden />
+          <Text weight={700} style={{ flex: 1 }}>
+            {count === 1 && item.name ? item.name : `${count} ${t('count.items', { count })}`}
+          </Text>
+        </Row>
+        <WrappingRow>
+          <Text.Label color={theme.colors.text.secondary}>{t('transfers.sources')}</Text.Label>
+          {servers.length > 1 && <Text.S color={theme.colors.text.secondary}>{serverNames.get(item.serverId)}</Text.S>}
+          <GroupBadge group={group} label={group ? groupLabel(group, groups) : item.groupId} wrap />
+          {path ? <Text.S color={theme.colors.text.secondary}>/{path}</Text.S> : null}
+        </WrappingRow>
+      </CompactStack>
     );
   });
   const remote = target && selected && crossesServers(items, target);
   const acrossGroups = target && selected && crossesGroups(items, target);
-  const help = [
+  const note = [
+    acrossGroups && t('transfers.access'),
+    remote && t('transfers.keepOpen'),
     !files && t('gallery.transfer.help'),
-    !files && t('gallery.transfer.trash'),
-    remote && t('transfers.session'),
-    files && remote && t('transfers.trash'),
-    files && acrossGroups && t(remote ? 'transfers.conflicts' : 'files.keepExisting'),
+    files && acrossGroups && !remote && t('files.keepExisting'),
     files?.skipExisting && t('files.skipExisting'),
   ]
     .filter(Boolean)
-    .join(' ');
+    .join('\n');
+  const details = [
+    remote && t('transfers.session'),
+    !files && t('gallery.transfer.trash'),
+    files && remote && t('transfers.trash'),
+    files && remote && t('transfers.conflicts'),
+  ]
+    .filter(Boolean)
+    .join('\n');
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('files.moveCopy')}>
+    <Modal
+      closeLabel={t('close')}
+      accessibilityLabel={t('files.moveCopy')}
+      style={desktop ? { width: 640, maxWidth: '100%' } : undefined}
+    >
       <ModalTitle>{t('files.moveCopy')}</ModalTitle>
       <ServerErrors errors={groupErrors} />
-      <TransferCards
-        count={items.length}
-        source={
-          <>
-            {locations}
-            {error?.source && (
-              <Text.S role="alert" color={theme.colors.error.default}>
-                {error.source}
-              </Text.S>
-            )}
-          </>
-        }
-      >
-        <Select
-          label={t('server')}
-          placeholder={t('transfers.selectServer')}
-          closeLabel={t('close')}
-          options={destinations.map((server) => ({ value: server.id, label: serverNames.get(server.id)! }))}
-          value={serverId}
-          error={error?.server}
-          onValueChange={(id) => {
-            if (id === serverId) return;
-            setAttempt(undefined);
-            setServerId(id);
-            onSelect(undefined);
-          }}
-        />
-        <Select
-          label={t('group')}
-          placeholder={t('groups.select')}
-          noOptionsLabel={serverId ? noGroups : t('transfers.selectServer')}
-          closeLabel={t('close')}
-          options={options}
-          value={selected?.value ?? ''}
-          error={error?.group}
-          onValueChange={(key) => {
-            const group = byKey.get(key);
-            if (!group || key === selected?.value) return;
-            setAttempt(undefined);
-            onSelect({ serverId, groupId: group.id });
-          }}
-        />
-        {selected && files?.breadcrumb}
+      <Sources>
+        {locations}
+        {error?.source && (
+          <Text.S role="alert" color={theme.colors.error.default}>
+            {error.source}
+          </Text.S>
+        )}
+      </Sources>
+      <Section>
+        <Row>
+          <Icon.FolderInput size={20} color={colors.primary.inverted} aria-hidden />
+          <Text weight={700}>{t('transfers.destination')}</Text>
+        </Row>
+        <WrappingGrid>
+          <Select
+            containerStyle={fieldStyle}
+            label={t('server')}
+            placeholder={t('transfers.selectServer')}
+            closeLabel={t('close')}
+            options={destinations.map((server) => ({ value: server.id, label: serverNames.get(server.id)! }))}
+            value={serverId}
+            error={error?.server}
+            onValueChange={(id) => {
+              if (id === serverId) return;
+              setAttempt(undefined);
+              setServerId(id);
+              onSelect(undefined);
+            }}
+          />
+          <Select
+            containerStyle={fieldStyle}
+            label={t('group')}
+            placeholder={t('groups.select')}
+            noOptionsLabel={serverId ? noGroups : t('transfers.selectServer')}
+            closeLabel={t('close')}
+            options={options}
+            value={selected?.value ?? ''}
+            error={error?.group}
+            onValueChange={(key) => {
+              const group = byKey.get(key);
+              if (!group || key === selected?.value) return;
+              setAttempt(undefined);
+              onSelect({ serverId, groupId: group.id });
+            }}
+          />
+        </WrappingGrid>
+        {selected && children}
         {error?.folder && (
           <Text.S role="alert" color={theme.colors.error.default}>
             {error.folder}
           </Text.S>
         )}
-      </TransferCards>
-      {selected && children}
-      {acrossGroups && <Text.S>{t('transfers.access')}</Text.S>}
-      {help ? <Text.S color={theme.colors.text.secondary}>{help}</Text.S> : null}
+      </Section>
+      {note ? <InfoNote details={details ? { label: t('details'), text: details } : undefined}>{note}</InfoNote> : null}
       {files?.pending && <Text.S role="status">{t('transfers.status.local')}</Text.S>}
-      <ModalButtons>
+      <ModalButtons style={{ gap: 8, marginTop: 0, justifyContent: desktop ? 'flex-end' : 'center' }}>
         <Button variant="tertiary" onPress={closeModal}>
           {t(files?.pending ? 'close' : 'cancel')}
         </Button>

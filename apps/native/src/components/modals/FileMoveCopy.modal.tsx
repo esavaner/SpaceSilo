@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { Button, Icon, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { Button, Icon, ListRow, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { getFileKey, type FileFolder, type FileListItem, useFileList } from '@/hooks/useFileList';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
 import { canEditGroup, compareGroups, getGroupKey, useGroupList, type GroupListItem } from '@/hooks/useGroupList';
@@ -20,22 +20,20 @@ type Props = {
   onSuccess?: () => void;
 };
 
-const Folders = styled.View`
-  width: 100%;
-  gap: ${theme.spacing[100]};
+const FolderPicker = styled.View`
+  border: ${theme.borderWeight[25]} solid ${theme.colors.surface.stronger};
+  border-radius: ${theme.radius[200]};
 `;
 
-const FolderTarget = styled.Pressable`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[300]};
-  border-radius: ${theme.radius[200]};
-  cursor: pointer;
-  &:hover,
-  &:active {
-    background-color: ${theme.colors.surface.medium};
-  }
+const FolderPath = styled.View`
+  padding: ${theme.spacing[200]};
+  border-bottom-width: ${theme.borderWeight[25]};
+  border-bottom-color: ${theme.colors.surface.stronger};
+`;
+
+const Folders = styled.ScrollView`
+  flex-grow: 0;
+  max-height: 232px;
 `;
 
 function initialFolder(
@@ -142,52 +140,58 @@ export const FileMoveCopyModal = ({ path, selectedItems, dropTargets, onSuccess 
           const reason = moveProblem(selectedItems, { ...folder, writable: true });
           if (reason && !(action === 'copy' && reason === 'files.sameDirectory')) return t(reason);
         },
-        breadcrumb: (
-          <>
-            <Breadcrumb
-              pathItems={currentPath.split('/')}
-              handlePathClick={(newPath) => {
-                setFailure(undefined);
-                handlePathClick(newPath);
-              }}
-              homeDirName={t('home')}
-            />
-            {failure && (
-              <Text.S role="alert" color={theme.colors.error.default}>
-                {failure}
-              </Text.S>
-            )}
-          </>
-        ),
       }}
     >
-      <Folders>
-        <ServerErrors errors={serverErrors} />
-        {!isLoading && !serverErrors.length && !folders.length ? (
-          <Text.S center color={theme.colors.text.secondary}>
-            {t('files.noFolders')}
-          </Text.S>
-        ) : null}
-        {folders.map((item) => (
-          <FolderTarget
-            key={getFileKey(item)}
-            onPress={() => {
+      <FolderPicker>
+        <FolderPath>
+          <Breadcrumb
+            pathItems={currentPath.split('/')}
+            handlePathClick={(newPath) => {
               setFailure(undefined);
-              handleItemClick(item);
+              handlePathClick(newPath);
             }}
-          >
-            <Icon.Folder size={20} color={colors.primary.inverted} aria-hidden />
-            <Text style={{ flex: 1 }}>{item.name}</Text>
-            <Icon.ChevronRight size={16} color={colors.text.secondary} aria-hidden />
-          </FolderTarget>
-        ))}
-        {isLoading ? <Text.S>{t('loading')}</Text.S> : null}
-        {hasMore ? (
-          <Button variant="secondary" onPress={loadMore}>
-            {t('files.moreFolders')}
-          </Button>
-        ) : null}
-      </Folders>
+            homeDirName={t('home')}
+          />
+          {failure && (
+            <Text.S role="alert" color={theme.colors.error.default}>
+              {failure}
+            </Text.S>
+          )}
+        </FolderPath>
+        <Folders
+          key={currentPath}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          contentContainerStyle={{ padding: 6 }}
+        >
+          <ServerErrors errors={serverErrors} />
+          {!isLoading && !serverErrors.length && !folders.length ? (
+            <Text.S center color={theme.colors.text.secondary}>
+              {t('files.noFolders')}
+            </Text.S>
+          ) : null}
+          {folders.map((item) => (
+            <ListRow
+              bordered={false}
+              style={{ paddingHorizontal: 8, minHeight: 44 }}
+              leading={<Icon.Folder size={20} color={colors.primary.inverted} aria-hidden />}
+              title={<Text>{item.name}</Text>}
+              trailing={<Icon.ChevronRight size={16} color={colors.text.secondary} aria-hidden />}
+              key={getFileKey(item)}
+              onPress={() => {
+                setFailure(undefined);
+                handleItemClick(item);
+              }}
+            />
+          ))}
+          {isLoading ? <Text.S>{t('loading')}</Text.S> : null}
+          {hasMore ? (
+            <Button variant="secondary" onPress={loadMore}>
+              {t('files.moreFolders')}
+            </Button>
+          ) : null}
+        </Folders>
+      </FolderPicker>
     </GroupTransferModal>
   );
 };
