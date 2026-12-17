@@ -1,5 +1,12 @@
-import { Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
 import {
+  Injectable,
+  Logger,
+  PayloadTooLargeException,
+  type OnApplicationBootstrap,
+  type OnModuleDestroy,
+} from '@nestjs/common';
+import {
+  DEVICE_MEDIA_DIRECT_UPLOAD_MAX,
   DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   DEVICE_MEDIA_UPLOAD_SESSION_HOURS,
   Prisma,
@@ -16,8 +23,10 @@ import {
   uniqueIds,
 } from '@repo/shared/server';
 import * as fs from 'node:fs';
+import type { IncomingMessage } from 'node:http';
 import * as path from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
+import { locks } from 'node:worker_threads';
 import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
 import { getStemKey, getUploadDirectory, hashFile, isSupportedVideo } from '@/common/media-assets';
@@ -44,6 +53,15 @@ type SessionWithComponents = Prisma.DeviceMediaUploadSessionGetPayload<{
 
 const orderedComponents = (session: SessionWithComponents) =>
   session.components.toSorted((left, right) => left.position - right.position);
+
+const stagingKey = (component: SessionWithComponents['components'][number]) =>
+  path.posix.join(UPLOAD_STAGING_DIRECTORY, component.sessionId, `${component.position}-${component.id}`);
+
+const inspectStaging = (location: string) =>
+  fs.promises.lstat(location).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  });
 
 type ExistingMatch = {
   mediaId: string;
@@ -201,7 +219,28 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     };
   }
 
-  private async committedResponse(session: SessionWithComponents) {
+  private async committedResponse(session: SessionWithComponents, user: TokenPayload) {
+    // A client upload ID survives lost replies, Trash, index resets and access changes.
+    // It identifies the original operation, but cannot prove a backup is still available.
+    const checked = await this.deviceMedia.check(
+      {
+        installationId: session.installationId,
+        assets: [{ sourceId: session.sourceId, assetId: session.assetId, components: session.components }],
+      },
+      user,
+      true
+    );
+    const result = checked.results[0];
+    if (result?.status === 'in-server-trash' || result?.status === 'deleted-on-server') {
+      throw Err.Conflict('api.deviceMediaBackupAgainRequired');
+    }
+    if (
+      checked.personalGroupId !== session.personalGroupId ||
+      result?.status !== 'on-server' ||
+      result.mediaId !== session.mediaId
+    ) {
+      throw Err.Conflict('api.deviceMediaBackupUnverifiable');
+    }
     const receipt =
       session.receiptId && session.mediaId
         ? await this.prisma.deviceMediaReceipt.findUnique({
@@ -209,18 +248,22 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
             select: { creationKey: true },
           })
         : null;
+    if (!receipt) throw Err.Conflict('api.deviceMediaBackupUnverifiable');
     return {
       outcome: 'committed' as const,
       mediaId: session.mediaId ?? undefined,
       receiptId: session.receiptId ?? undefined,
-      creationKey: receipt?.creationKey ?? null,
+      creationKey: receipt.creationKey,
       placement: (session.placement as DeviceMediaPlacementStatus) ?? undefined,
     };
   }
 
-  private async terminalResponse(session: SessionWithComponents): Promise<DeviceMediaUploadStartResponse> {
+  private async terminalResponse(
+    session: SessionWithComponents,
+    user: TokenPayload
+  ): Promise<DeviceMediaUploadStartResponse> {
     if (session.status === 'committed') {
-      return this.committedResponse(session);
+      return this.committedResponse(session, user);
     }
     const skipped = session.status === 'canceled' || session.status === 'skipped';
     return { outcome: skipped ? 'skipped' : 'upload', session: this.sessionResponse(session) };
@@ -232,6 +275,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       session.sourceId !== dto.sourceId ||
       session.assetId !== dto.assetId ||
       session.manifestKey !== key ||
+      session.allowDeletionOverride !== (dto.allowDeletionOverride ?? false) ||
       session.albumId !== (dto.albumId ?? null) ||
       session.capturedAt?.getTime() !== (dto.capturedAt ? new Date(dto.capturedAt).getTime() : undefined)
     ) {
@@ -292,7 +336,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         installationId: dto.installationId,
         assets: [{ sourceId: dto.sourceId, assetId: dto.assetId, components: dto.components }],
       },
-      user
+      user,
+      true
     );
     if (check.personalGroupId !== personalGroupId) throw Err.Forbidden('api.groupsAccessDenied');
     const result = check.results[0];
@@ -329,7 +374,9 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   async start(dto: DeviceMediaUploadStartRequest, user: TokenPayload): Promise<DeviceMediaUploadStartResponse> {
     if (
       dto.components.filter((component) => component.role === 'main').length !== 1 ||
-      new Set(dto.components.map((component) => component.filename.toLowerCase())).size !== dto.components.length
+      // Publication gives all components the main file's stem.
+      new Set(dto.components.map((component) => path.extname(component.filename).toLowerCase())).size !==
+        dto.components.length
     ) {
       throw Err.BadRequest('api.deviceMediaInvalidManifest');
     }
@@ -351,6 +398,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
             sourceId: dto.sourceId,
             assetId: dto.assetId,
             manifestKey: key,
+            allowDeletionOverride: dto.allowDeletionOverride ?? false,
             status: { in: RESUMABLE_STATUSES },
           },
         ],
@@ -358,9 +406,10 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       include: { components: true },
     });
     if (session) {
+      if (session.personalGroupId !== personalGroupId) throw Err.Forbidden('api.groupsAccessDenied');
       if (session.expiresAt > new Date() || !RESUMABLE_STATUSES.includes(session.status)) {
         this.assertSameSession(session, dto, key);
-        return this.terminalResponse(session);
+        return this.terminalResponse(session, user);
       }
       const { id } = session;
       const resumed = await this.withSession(id, async () => {
@@ -392,7 +441,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           include: { components: true },
         });
       });
-      if (resumed) return this.terminalResponse(resumed);
+      if (resumed) return this.terminalResponse(resumed, user);
     }
 
     if (dto.albumId) {
@@ -447,6 +496,11 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       include: { components: true },
     });
     if (!session) throw Err.NotFound('api.deviceMediaUploadNotFound');
+    const destination = await this.prisma.group.findUnique({
+      where: { id: session.personalGroupId, ownerId: user.sub, personal: true, deletedAt: null },
+      select: { id: true },
+    });
+    if (!destination) throw Err.Forbidden('api.groupsAccessDenied');
     if (session.replacementStemKey && session.status !== 'committed') {
       throw Err.ServiceUnavailable('api.deviceMediaUploadBusy');
     }
@@ -465,78 +519,119 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     sessionId: string,
     componentId: string,
     offset: number,
-    file: { buffer?: Buffer; originalname?: string } | undefined,
+    file: { buffer?: Buffer; stream?: IncomingMessage } | undefined,
     user: TokenPayload
   ) {
-    if (!file?.buffer || file.buffer.length === 0) {
+    const { buffer, stream } = file ?? {};
+    if (!buffer?.length && stream?.headers['content-type'] !== 'application/octet-stream') {
       throw Err.BadRequest('api.deviceMediaFileRequired');
     }
-    if (file.buffer.length > DEVICE_MEDIA_UPLOAD_CHUNK_MAX) {
+    if (buffer && buffer.length > DEVICE_MEDIA_UPLOAD_CHUNK_MAX) {
       throw Err.BadRequest('api.deviceMediaUploadChunkLimit');
     }
-    const chunk = file.buffer;
     return this.withSession(sessionId, async () => {
       const session = await this.getOpenSession(sessionId, user);
       if (session.status !== 'open') throw Err.Conflict('api.deviceMediaUploadNotOpen');
       const component = session.components.find((candidate) => candidate.id === componentId);
       if (!component) throw Err.NotFound('api.deviceMediaUploadComponentNotFound');
-      const end = offset + chunk.length;
+      const length = buffer?.length ?? Number(component.size);
+      if (stream) {
+        if (length > DEVICE_MEDIA_DIRECT_UPLOAD_MAX)
+          throw new PayloadTooLargeException('api.deviceMediaUploadChunkLimit');
+        const declared = stream.headers['content-length'];
+        if (declared !== undefined && Number(declared) !== length)
+          throw Err.BadRequest('api.deviceMediaUploadChunkRange');
+      }
+      const end = offset + length;
       if (end > Number(component.size)) throw Err.BadRequest('api.deviceMediaUploadChunkRange');
       const received = Number(component.bytesReceived);
       if (offset < received) {
         if (end <= received) {
-          return { componentId, bytesReceived: received, chunkSize: chunk.length };
+          return { componentId, bytesReceived: received, chunkSize: length };
         }
         throw Err.Conflict('api.deviceMediaUploadChunkRange');
       }
       if (offset > received) throw Err.Conflict('api.deviceMediaUploadChunkRange');
 
-      const relativePath = path.posix.join(
-        UPLOAD_STAGING_DIRECTORY,
-        session.id,
-        `${component.position}-${component.id}`
-      );
+      const relativePath = stagingKey(component);
       const stagingPath = path.resolve(environment.appDataPath, ...relativePath.split('/'));
       const stagingRoot = this.sessionRoot(session.id);
       if (!stagingPath.startsWith(`${stagingRoot}${path.sep}`)) {
         throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
       }
       await fs.promises.mkdir(stagingRoot, { recursive: true });
-      const handle = await fs.promises.open(stagingPath, 'r+').catch((error: NodeJS.ErrnoException) => {
-        if (error.code !== 'ENOENT' || offset !== 0) throw error;
-        return fs.promises.open(stagingPath, 'wx');
-      });
+      if (!(await fs.promises.lstat(stagingRoot)).isDirectory())
+        throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
+      const existing = await inspectStaging(stagingPath);
+      if (existing && (!existing.isFile() || existing.nlink !== 1))
+        throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
+      if (offset > (existing?.size ?? 0)) {
+        await this.resetComponent(component);
+        throw Err.Conflict('api.deviceMediaUploadIncomplete');
+      }
+      const handle = await fs.promises.open(stagingPath, existing ? 'r+' : 'wx', 0o600);
+      const checkpoint = (bytesReceived: number) =>
+        this.prisma.deviceMediaUploadComponent.update({
+          where: { id: component.id },
+          data: { bytesReceived: BigInt(bytesReceived), stagingPath: relativePath },
+        });
+      let position = offset;
       try {
-        // A restart between write and acknowledgment must overwrite the unacknowledged bytes, not append.
-        for (let written = 0; written < chunk.length;) {
-          const { bytesWritten } = await handle.write(chunk, written, chunk.length - written, offset + written);
-          if (!bytesWritten) throw new Error('Device media staging write made no progress');
-          written += bytesWritten;
+        // Bound streamed bodies even without Content-Length. Overwrite any unacknowledged
+        // tail left by an interrupted request, never append beyond the expected component.
+        for await (const chunk of stream?.iterator({ destroyOnReturn: false }) ?? [buffer!]) {
+          if (position + chunk.length > end) throw Err.BadRequest('api.deviceMediaUploadChunkRange');
+          for (let written = 0; written < chunk.length;) {
+            const { bytesWritten } = await handle.write(chunk, written, chunk.length - written, position);
+            if (!bytesWritten) throw new Error('Device media staging write made no progress');
+            written += bytesWritten;
+            position += bytesWritten;
+          }
         }
+        if (position !== end) throw Err.BadRequest('api.deviceMediaUploadIncomplete');
+      } catch (error) {
+        // Resume a dropped native stream through the ordinary offset-based chunk path.
+        if (stream?.aborted && position > 0 && position < end) await checkpoint(position);
+        throw error;
       } finally {
         await handle.close();
       }
-      await this.prisma.deviceMediaUploadComponent.update({
-        where: { id: component.id },
-        data: { bytesReceived: BigInt(end), stagingPath: relativePath },
-      });
-      return { componentId, bytesReceived: end, chunkSize: chunk.length };
+      await checkpoint(end);
+      return { componentId, bytesReceived: end, chunkSize: length };
+    });
+  }
+
+  // Retain the other components and require a fresh collision decision after repair.
+  private async resetComponent(component: SessionWithComponents['components'][number]) {
+    await this.prisma.deviceMediaUploadSession.update({
+      where: { id: component.sessionId },
+      data: {
+        status: 'open',
+        collisionMediaId: null,
+        collisionVersion: null,
+        collisionAction: null,
+        components: { update: { where: { id: component.id }, data: { bytesReceived: 0n, stagingPath: null } } },
+      },
     });
   }
 
   private async verifyComponents(session: SessionWithComponents) {
+    const root = await inspectStaging(this.sessionRoot(session.id));
+    if (root && !root.isDirectory()) throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
     for (const component of session.components) {
       const expectedSize = Number(component.size);
       if (Number(component.bytesReceived) !== expectedSize || !component.stagingPath) {
         throw Err.Conflict('api.deviceMediaUploadIncomplete');
       }
-      const filePath = path.resolve(environment.appDataPath, ...component.stagingPath.split('/'));
-      const relative = path.relative(path.resolve(environment.appDataPath), filePath);
-      if (relative.startsWith('..') || path.isAbsolute(relative)) {
+      if (component.stagingPath !== stagingKey(component)) {
         throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
       }
-      const stat = await fs.promises.stat(filePath).catch(() => null);
+      const filePath = path.resolve(environment.appDataPath, ...component.stagingPath.split('/'));
+      const stat = await inspectStaging(filePath);
       if (!stat?.isFile() || stat.size !== expectedSize || (await hashFile(filePath)) !== component.sha256) {
+        // A full offset with bad bytes would make every retry fail until expiry.
+        await fs.promises.rm(filePath, { force: true });
+        await this.resetComponent(component);
         throw Err.Conflict('api.deviceMediaUploadChecksum');
       }
     }
@@ -633,7 +728,13 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     dto: DeviceMediaUploadFinalizeRequest,
     user: TokenPayload
   ): Promise<DeviceMediaUploadFinalizeResponse> {
-    return this.withSession(sessionId, () => this.finalizeSession(sessionId, dto, user));
+    return this.withSession(sessionId, async () => {
+      const session = await this.getOpenSession(sessionId, user);
+      // Separate phones can stage the same original under different names. Only
+      // one matching manifest may check and publish in this group at a time.
+      const key = `device-media:${session.personalGroupId}:${session.manifestKey}`;
+      return locks.request(key, () => this.finalizeSession(session, dto, user));
+    });
   }
 
   private async commitUpload<T>(operation: (tx: Prisma.TransactionClient) => Promise<T>) {
@@ -654,17 +755,15 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   }
 
   private async finalizeSession(
-    sessionId: string,
+    session: SessionWithComponents,
     dto: DeviceMediaUploadFinalizeRequest,
     user: TokenPayload
   ): Promise<DeviceMediaUploadFinalizeResponse> {
-    const session = await this.getOpenSession(sessionId, user);
     if (session.status === 'committed') {
-      return this.committedResponse(session);
+      return this.committedResponse(session, user);
     }
     if (session.status === 'skipped') return { outcome: 'skipped' };
-    const resolvingCollision = session.status === 'collision' && (dto.conflict === 'rename' || dto.conflict === 'skip');
-    if (!resolvingCollision) {
+    if (session.status !== 'collision' || dto.conflict !== 'skip') {
       await this.verifyComponents(session);
       const existingMatch = await this.commitExistingMatch(session, user, session.personalGroupId);
       if (existingMatch && !('blocked' in existingMatch)) {

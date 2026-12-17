@@ -7,11 +7,15 @@ import { CoreApiClient } from '../src/api/core.client';
 import { ServerProvider, useServerContext } from '../src/providers/ServerProvider';
 import { isSameOrigin, readHomeSetupState, requestHomeSetup } from '../src/lib/home';
 import { createTestRoot } from './react-root.mjs';
+import { stubNativeModule } from './native-module.mjs';
 
 const stored = vi.hoisted(() => new Map());
 const storageControl = vi.hoisted(() => ({ failNextWrite: false }));
 
-vi.mock('expo-file-system', () => ({ File: class {}, UploadType: { MULTIPART: 'multipart' } }));
+vi.mock('expo-file-system', () => ({
+  File: class {},
+  UploadType: { MULTIPART: 'multipart', BINARY_CONTENT: 'binary' },
+}));
 vi.mock('react-native', () => ({ Platform: { OS: 'web' } }));
 vi.mock('../src/utils/storage', () => ({
   storage: {
@@ -908,6 +912,26 @@ it('never replays a pending device upload under a different account after reconn
   expect(start).toHaveBeenCalledOnce();
 });
 
+it('streams the authenticated original photo through native fetch', async () => {
+  const { Platform } = await import('react-native');
+  const previous = Platform.OS;
+  Platform.OS = 'android';
+  onTestFinished(() => {
+    Platform.OS = previous;
+  });
+  const response = new Response('original');
+  const fetch = vi.fn(async () => response);
+  onTestFinished(stubNativeModule('expo/fetch', { fetch }));
+  stubServer();
+  const client = loginClient();
+  await client.waitForLogin();
+  expect(await client.photo.download('photo')).toBe(response);
+  expect(response.bodyUsed).toBe(false);
+  expect(fetch).toHaveBeenCalledWith('http://spacesilo.test/api/gallery/photo/photo/file', {
+    headers: { Authorization: 'Bearer access-token' },
+  });
+});
+
 it('ties automatic native chunks to the current process and preserves manual background uploads', async () => {
   stubServer();
   const client = loginClient();
@@ -929,8 +953,18 @@ it('ties automatic native chunks to the current process and preserves manual bac
       sessionType: automatic ? 'foreground' : 'background',
       parameters: { offset: '3' },
     });
+    await client.gallery.uploadDeviceMediaChunk('session', 'main', 0, file, { automatic, signal, direct: true });
+    const [url, options] = file.createUploadTask.mock.calls.at(-1);
+    expect(url).toMatch(/\/api\/gallery\/device-media\/upload\/session\/components\/main$/);
+    expect(options).toMatchObject({
+      signal,
+      sessionType: automatic ? 'foreground' : 'background',
+      uploadType: 'binary',
+      headers: { Authorization: expect.any(String), 'Content-Type': 'application/octet-stream' },
+    });
+    expect(options).not.toHaveProperty('parameters');
   }
-  expect(release).toHaveBeenCalledTimes(2);
+  expect(release).toHaveBeenCalledTimes(4);
 });
 
 it('sends only the multipart fields for the chosen file or gallery destination on web', async () => {

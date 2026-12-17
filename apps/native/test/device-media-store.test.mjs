@@ -83,6 +83,9 @@ vi.mock('expo-file-system', () => ({
     writeSync(bytes) {
       this.bytes = bytes;
     }
+    delete() {
+      this.bytes = undefined;
+    }
     get exists() {
       return Boolean(this.bytes);
     }
@@ -1149,6 +1152,40 @@ it('validates prepared components before transfer and resolves edits, manual upl
   expect(start).toHaveBeenCalledTimes(3);
 });
 
+it('retries a proxy-rejected whole photo in bounded chunks without restarting the session', async () => {
+  const limit = 4 * 1024 * 1024;
+  const item = photo({ size: limit + 9 });
+  const attempts = [];
+  bytesByUri.set(item.uri, new Uint8Array(item.size));
+  readInfo.mockReturnValue(42);
+  const gallery = {
+    startDeviceMediaUpload: vi.fn(async () => ({
+      outcome: 'upload',
+      session: { id: 'existing', components: [{ position: 0, id: 'main', bytesReceived: 0 }] },
+    })),
+    uploadDeviceMediaChunk: vi.fn(async (_id, _part, offset, file, { direct }) => {
+      attempts.push([offset, file.bytes.length, direct]);
+      if (file.bytes.length > limit) throw Object.assign(new Error('too large'), { status: 413 });
+      return { bytesReceived: offset + file.bytes.length };
+    }),
+    finalizeDeviceMediaUpload: vi.fn(async () => ({ outcome: 'committed', mediaId: 'media', receiptId: 'receipt' })),
+  };
+  const result = await transferDeviceMediaItem({
+    client: { gallery },
+    item,
+    clientUploadId: 'proxy',
+    installationId: 'installation',
+  });
+  expect(result.outcome).toBe('committed');
+  expect(gallery.startDeviceMediaUpload).toHaveBeenCalledOnce();
+  expect(gallery.uploadDeviceMediaChunk.mock.calls.map(([, , , file]) => file.exists)).toEqual([true, false, false]);
+  expect(attempts).toEqual([
+    [0, item.size, true],
+    [0, limit, false],
+    [limit, 9, false],
+  ]);
+});
+
 it('resumes at the server offset after a lost response and keeps the collision choice without a prepared hash', async () => {
   const [item] = galleryFixture(1);
   readInfo.mockReturnValue(42);
@@ -1324,6 +1361,28 @@ it('writes the requested byte range before returning a temporary upload chunk', 
 
   expect(chunk.temporary).toBe(true);
   expect(chunk.file.bytes).toEqual(Uint8Array.of(2));
+});
+
+it('streams complete phone photos and keeps resumed or larger transfers bounded', () => {
+  const size = 20 * 1024 * 1024;
+  for (const uri of ['file:///camera.jpg', 'content://camera/1']) {
+    const part = photo({ uri, size }).components[0];
+    bytesByUri.set(uri, new Uint8Array(size + 1));
+    const prepare = (component, offset) =>
+      writeDeviceMediaChunk(
+        component,
+        offset,
+        component.size - offset,
+        'device-upload-chunks',
+        'upload',
+        'unavailable'
+      );
+    expect(prepare(part, 0)).toMatchObject({ temporary: false, direct: true, length: size });
+    const bounded = { temporary: true, direct: false, length: 4 * 1024 * 1024 };
+    expect(prepare(part, 1)).toMatchObject(bounded);
+    expect(prepare({ ...part, size: size + 1 }, 0)).toMatchObject(bounded);
+    expect(prepare({ ...part, type: 'video' }, 0)).toMatchObject(bounded);
+  }
 });
 
 it('uses a single local file directly instead of creating a temporary upload chunk', () => {

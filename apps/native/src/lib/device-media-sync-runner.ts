@@ -1,6 +1,5 @@
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
-  DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   type DeviceMediaPlacementStatus,
   type DeviceMediaResolvedStatus,
   type UploadConflict,
@@ -77,9 +76,9 @@ export type DeviceMediaTransferOptions = {
   }) => Promise<UploadConflict | 'cancel'>;
   onState?: (state: DeviceMediaTransferState) => void;
   onHashed?: (hashed: DeviceMediaItemHashResult) => void;
-  onSession?: (sessionId?: string) => Promise<void> | void;
+  onSession?: (sessionId: string) => Promise<void> | void;
   onProgress?: (progress: number) => void;
-  onCheckpoint?: (checkpoint: { componentId: string; bytesReceived: number } | undefined) => Promise<void> | void;
+  onCheckpoint?: (checkpoint: { componentId: string; bytesReceived: number }) => Promise<void> | void;
 };
 
 export type DeviceMediaTransferResult = {
@@ -199,6 +198,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   options.onState?.('uploading');
   const total = request.components.reduce((sum, component) => sum + component.size, 0);
   let transferred = started.session.components.reduce((sum, component) => sum + component.bytesReceived, 0);
+  let allowDirect = true;
   for (const serverComponent of started.session.components) {
     const localComponent = hashed.item.components[serverComponent.position];
     const expected = request.components[serverComponent.position];
@@ -214,20 +214,22 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
         }
         return { outcome: control === 'cancel' ? 'canceled' : 'suspended', hashed };
       }
-      const length = Math.min(DEVICE_MEDIA_UPLOAD_CHUNK_MAX, expected.size - offset);
       const chunk = writeDeviceMediaChunk(
         localComponent,
         offset,
-        length,
+        expected.size - offset,
         'device-upload-chunks',
         options.clientUploadId,
-        'phone.upload.missing'
+        'phone.upload.missing',
+        allowDirect
       );
+      const { length } = chunk;
       try {
         const chunkDone = options.baseline?.time('chunk');
         const uploaded = await deviceMediaRequest(
           (signal) =>
             gallery.uploadDeviceMediaChunk(sessionId, serverComponent.id, offset, chunk.file, {
+              direct: chunk.direct,
               automatic: options.automatic,
               signal,
               onProgress: ({ loaded, total: uploadTotal }) => {
@@ -252,6 +254,11 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
         options.baseline?.observeOffset(serverComponent.id, offset, expected.size);
         await options.onCheckpoint?.({ componentId: serverComponent.id, bytesReceived: offset });
         options.onProgress?.(Math.round((transferred / total) * 100));
+      } catch (error) {
+        // A reverse proxy may still limit request bodies to the previous chunk size.
+        if (!chunk.direct || !error || typeof error !== 'object' || !('status' in error) || error.status !== 413)
+          throw error;
+        allowDirect = false;
       } finally {
         if (chunk.temporary && chunk.file.exists) chunk.file.delete();
       }
@@ -304,8 +311,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   }
   if (finalized?.outcome !== 'committed' && finalized?.outcome !== 'skipped') throw new DeviceMediaUnavailable();
   if (finalized.outcome === 'committed') options.baseline?.committed(isDeviceMediaVideo(hashed.item));
-  await options.onSession?.();
-  await options.onCheckpoint?.(undefined);
+  // The queue clears both fields in the same durable write as the terminal result.
   return {
     outcome: finalized.outcome === 'committed' ? 'committed' : 'skipped',
     hashed,

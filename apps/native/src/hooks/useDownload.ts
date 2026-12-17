@@ -3,7 +3,7 @@ import { Icon } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Platform } from 'react-native';
+import { Alert, Platform } from 'react-native';
 import type { CoreApiClient } from '../api/core.client';
 import { LocalMessageError, tApiErr } from '../i18n/translate';
 
@@ -76,7 +76,8 @@ async function downloadWeb(target: ViewerFile) {
 
 async function nativeFile(target: ViewerFile) {
   if (target.localUri && Platform.OS === 'ios') return target.localUri;
-  const { Directory, File, Paths } = await import('expo-file-system');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { Directory, File, Paths } = require('expo-file-system') as typeof import('expo-file-system');
   // A share target may still be reading a previous file with the same name.
   const directory = new Directory(Paths.cache, 'downloads', String(Date.now()));
   directory.create({ intermediates: true });
@@ -102,19 +103,28 @@ export function useDownload() {
   const { t } = useTranslation();
   const web = Platform.OS === 'web';
   const mutation = useMutation({
+    // Device photos can be shared offline. Server requests should fail visibly instead of queuing.
+    networkMode: 'always',
     mutationFn: async (target: ViewerFile) => {
       if (web) {
         if (await downloadWeb(target)) toast.success(t('viewer.downloaded', { name: target.name }));
         return;
       }
-      const Sharing = await import('expo-sharing');
+      // Keep native modules lazy without invoking Metro's async development-bundle loader.
+      // eslint-disable-next-line @typescript-eslint/no-require-imports
+      const Sharing = require('expo-sharing') as typeof import('expo-sharing');
       if (!(await Sharing.isAvailableAsync())) throw new LocalMessageError('viewer.noSharing');
       await Sharing.shareAsync(await nativeFile(target), {
         mimeType: target.mimeType,
         dialogTitle: t('saveShare'),
       });
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'viewer.downloadFailed')),
+    onError: (error) => {
+      const message = tApiErr(t, error, 'viewer.downloadFailed');
+      // The Gallery viewer opens in a native Modal above the app's toast host.
+      if (web) toast.error(message);
+      else Alert.alert(t('saveShare'), message);
+    },
   });
   return {
     mutate: mutation.mutate,

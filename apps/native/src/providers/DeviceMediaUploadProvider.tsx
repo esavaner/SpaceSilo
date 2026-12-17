@@ -287,10 +287,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           );
         },
         onSession: async (sessionId) => {
-          if (!sessionId) {
-            updateItem(id, { sessionId: undefined, checkpoint: undefined });
-            return;
-          }
           item = itemsRef.current.find((candidate) => candidate.id === id) ?? item;
           updateItem(id, {
             sessionId,
@@ -301,7 +297,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         },
         onProgress: (progress) => updateItem(id, { progress }, false),
         onCheckpoint: async (checkpoint) => {
-          if (checkpoint) run?.acknowledged();
+          run?.acknowledged();
           updateItem(id, { checkpoint });
           if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
         },

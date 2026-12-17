@@ -1,5 +1,5 @@
 import { JwtService } from '@nestjs/jwt';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { coreFixture, importBuilt } from '../test/core-fixture';
@@ -35,12 +35,12 @@ async function createTarget(app, prisma) {
 
   async function post(route, dto) {
     const headers = { Authorization: 'Bearer ' + token };
-    const multipart = dto instanceof FormData;
-    if (!multipart) headers['Content-Type'] = 'application/json';
+    const json = !(dto instanceof FormData || dto instanceof Blob);
+    if (json) headers['Content-Type'] = 'application/json';
     const response = await fetch(url + route, {
       method: 'POST',
       headers,
-      body: multipart ? dto : JSON.stringify(dto),
+      body: json ? JSON.stringify(dto) : dto,
       redirect: 'error',
     });
     if (!response.ok)
@@ -101,7 +101,13 @@ async function replay({ target, post }, manifests, totals, runId) {
       return request('check', '/check', dto);
     },
     startDeviceMediaUpload: (dto) => request('start', '/upload', dto),
-    uploadDeviceMediaChunk(session, component, offset, file) {
+    async uploadDeviceMediaChunk(session, component, offset, file, { direct }) {
+      if (direct) {
+        const body = await openAsBlob(file.path, { type: 'application/octet-stream' });
+        firstChunkMs ??= Math.round(now() - started);
+        sentBytes += body.size;
+        return request('chunk', '/upload/' + session + '/components/' + component, body);
+      }
       const bytes = readFileSync(file.path);
       const form = new FormData();
       form.append('offset', String(offset));
@@ -195,12 +201,12 @@ async function replay({ target, post }, manifests, totals, runId) {
 }
 
 async function verify({ post }, prisma, tempDir, files, manifests) {
-  const { hashFile, getThumbnailOutputPath, getPreviewOutputPath } = await importBuilt('common/media-assets');
+  const { hashFile, previewForThumbnail, resolveStoredDerivativePath, resolveStoredThumbnailPath } =
+    await importBuilt('common/media-assets');
   const media = await prisma.media.findMany({
     select: {
       id: true,
-      groupId: true,
-      capturedAt: true,
+      thumbnailPath: true,
       hash: true,
       files: { select: { path: true, hash: true, size: true } },
     },
@@ -226,8 +232,9 @@ async function verify({ post }, prisma, tempDir, files, manifests) {
     });
     const storedHash = await hashFile(join(tempDir, 'storage', original.path));
     expect(sourceHash === storedHash && row.hash === sourceHash && original.hash === sourceHash).toBe(true);
-    if (existsSync(getThumbnailOutputPath(row))) thumbnails++;
-    if (existsSync(getPreviewOutputPath(row))) previews++;
+    expect(row.thumbnailPath && existsSync(resolveStoredThumbnailPath(row.thumbnailPath))).toBe(true);
+    thumbnails++;
+    if (existsSync(resolveStoredDerivativePath(previewForThumbnail(row.thumbnailPath), 'previews'))) previews++;
   }
   const start = now();
   const matches = new Set();

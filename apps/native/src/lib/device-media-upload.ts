@@ -1,4 +1,8 @@
-import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX, type DeviceMediaUploadStartRequest } from '@repo/shared/common';
+import {
+  DEVICE_MEDIA_DIRECT_UPLOAD_MAX,
+  DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
+  type DeviceMediaUploadStartRequest,
+} from '@repo/shared/common';
 import { Directory, File, FileMode, Paths } from 'expo-file-system';
 import {
   getDeviceMediaManifestRole,
@@ -40,21 +44,27 @@ export const buildDeviceMediaUploadRequest = (
 export const writeDeviceMediaChunk = (
   component: DeviceMediaItem['components'][number],
   offset: number,
-  length: number,
+  remaining: number,
   directoryName: string,
   uploadId: string,
-  errorMessage: string
+  errorMessage: string,
+  allowDirect = true
 ) => {
   if (!component.uri) throw new Error(errorMessage);
+  const localFile = component.uri.startsWith('file://');
+  const direct =
+    allowDirect &&
+    component.type === 'photo' &&
+    remaining <= DEVICE_MEDIA_DIRECT_UPLOAD_MAX &&
+    (localFile || (component.platform === 'android' && component.uri.startsWith('content://')));
   if (
-    component.uri.startsWith('file://') &&
     offset === 0 &&
-    length === component.size &&
-    component.size !== null &&
-    component.size <= DEVICE_MEDIA_UPLOAD_CHUNK_MAX
+    remaining === component.size &&
+    (direct || (localFile && remaining <= DEVICE_MEDIA_UPLOAD_CHUNK_MAX))
   ) {
-    return { file: new File(component.uri), temporary: false };
+    return { file: new File(component.uri), temporary: false, length: remaining, direct };
   }
+  const length = Math.min(DEVICE_MEDIA_UPLOAD_CHUNK_MAX, remaining);
   const directory = new Directory(Paths.cache, 'SpaceSilo', directoryName);
   const identity = component.identity.replace(/[^a-z0-9_-]/gi, '_');
   const file = new File(directory, `${uploadId}-${identity}.chunk`);
@@ -63,9 +73,9 @@ export const writeDeviceMediaChunk = (
     directory.create({ intermediates: true, idempotent: true });
     handle.offset = offset;
     const bytes = handle.readBytesSync(length);
-    if (!bytes.byteLength) throw new Error(errorMessage);
+    if (bytes.byteLength !== length) throw new Error(errorMessage);
     file.writeSync(bytes);
-    return { file, temporary: true };
+    return { file, temporary: true, length, direct: false };
   } finally {
     handle.close();
   }

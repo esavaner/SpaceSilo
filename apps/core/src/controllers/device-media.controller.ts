@@ -4,13 +4,17 @@ import {
   Controller,
   Delete,
   type ExecutionContext,
+  HttpCode,
+  HttpStatus,
   Param,
   PayloadTooLargeException,
   Post,
+  Req,
   UploadedFile,
   UseInterceptors,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
+import type { Request } from 'express';
 import {
   DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   DeviceMediaHashCheckRequest,
@@ -23,7 +27,9 @@ import { User } from '@/decorators/user.decorator';
 import { DeviceMediaService } from '@/services/device-media.service';
 import { DeviceMediaUploadService } from '@/services/device-media-upload.service';
 
-class ChunkInterceptor extends FileInterceptor('chunk', { limits: { fileSize: DEVICE_MEDIA_UPLOAD_CHUNK_MAX } }) {
+class ChunkInterceptor extends FileInterceptor('chunk', {
+  limits: { fileSize: DEVICE_MEDIA_UPLOAD_CHUNK_MAX, files: 1, fields: 1, fieldSize: 32, fieldNameSize: 32 },
+}) {
   async intercept(context: ExecutionContext, next: CallHandler) {
     try {
       return await super.intercept(context, next);
@@ -65,6 +71,16 @@ export class DeviceMediaController {
     return this.uploads.writeChunk(sessionId, componentId, dto.offset, file, user);
   }
 
+  @Post('upload/:sessionId/components/:componentId')
+  component(
+    @Param('sessionId') sessionId: string,
+    @Param('componentId') componentId: string,
+    @Req() request: Request,
+    @User() user: TokenPayload
+  ) {
+    return this.uploads.writeChunk(sessionId, componentId, 0, { stream: request }, user);
+  }
+
   @Post('upload/:sessionId/finalize')
   finalize(
     @Param('sessionId') sessionId: string,
@@ -75,6 +91,7 @@ export class DeviceMediaController {
   }
 
   @Delete('upload/:sessionId')
+  @HttpCode(HttpStatus.NO_CONTENT)
   cancel(@Param('sessionId') sessionId: string, @User() user: TokenPayload) {
     return this.uploads.cancel(sessionId, user);
   }

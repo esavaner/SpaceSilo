@@ -9,6 +9,7 @@ import {
   type DeviceMediaHashCheckResponse,
   type DeviceMediaHashCheckResult,
   type DeviceMediaManifestComponent,
+  type DeviceMediaReceipt,
   type DeviceMediaResolvedStatus,
   type TokenPayload,
 } from '@repo/shared/server';
@@ -35,7 +36,10 @@ type CandidateVerification = {
 async function verifyStoredFile(groupId: string, file: CandidateMedia['files'][number], strict: boolean) {
   const filePath = resolveStoredMediaPath(groupId, file.path);
   const stat = await fs.promises.stat(filePath, { bigint: true });
-  return stat.isFile() && stat.size === file.size && (!strict || (await hashFile(filePath)) === file.hash);
+  if (!stat.isFile() || stat.size !== file.size) return false;
+  // An external edit can leave the byte count unchanged. Never reuse an older
+  // index hash for a file written since indexing, or when issuing a receipt.
+  return (!strict && stat.mtimeMs <= BigInt(file.createdAt.getTime())) || (await hashFile(filePath)) === file.hash;
 }
 
 type CommitReceiptInput = {
@@ -160,26 +164,35 @@ export class DeviceMediaService {
   }
 
   private async updateReceiptBinding(
-    receiptId: string,
-    media: CandidateMedia,
-    verification: CandidateVerification,
-    verifiedState: 'active' | 'trashed'
+    receipt: Pick<DeviceMediaReceipt, 'id' | 'userId' | 'mediaId' | 'state'>,
+    media: CandidateMedia
   ) {
-    const verifiedAt = verification.complete ? new Date() : undefined;
-    await this.prisma.$transaction(async (tx) => {
-      await tx.deviceMediaReceipt.update({
-        where: { id: receiptId },
+    const trashed = receipt.state === 'trashed' || !!media.deletedAt;
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockUser(receipt.userId, tx);
+      const { count } = await tx.deviceMediaReceipt.updateMany({
+        where: { id: receipt.id, userId: receipt.userId, mediaId: receipt.mediaId, state: receipt.state },
         data: {
           mediaId: media.id,
           creationKey: null,
-          ...(verifiedAt ? { lastVerifiedAt: verifiedAt } : {}),
-          state: verifiedState,
-          lifecycleAt: verifiedState === 'trashed' ? (media.deletedAt ?? new Date()) : null,
+          lastVerifiedAt: new Date(),
+          state: trashed ? 'trashed' : 'active',
+          lifecycleAt: trashed ? (media.deletedAt ?? new Date()) : null,
         },
       });
-      if (verifiedState === 'trashed' && !media.deletedAt) {
-        await tx.media.update({ where: { id: media.id }, data: { deletedAt: new Date() } });
+      if (count && receipt.state === 'trashed' && !media.deletedAt) {
+        // Only reset reconciliation can restore Trash, and only in the receipt owner's personal group.
+        await tx.media.update({
+          where: {
+            id: media.id,
+            ownerId: receipt.userId,
+            groupId: media.groupId,
+            group: { ownerId: receipt.userId, personal: true, deletedAt: null },
+          },
+          data: { deletedAt: new Date() },
+        });
       }
+      return count > 0;
     });
   }
 
@@ -202,7 +215,11 @@ export class DeviceMediaService {
     await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
   }
 
-  async check(dto: DeviceMediaHashCheckRequest, user: TokenPayload): Promise<DeviceMediaHashCheckResponse> {
+  async check(
+    dto: DeviceMediaHashCheckRequest,
+    user: TokenPayload,
+    strict = false
+  ): Promise<DeviceMediaHashCheckResponse> {
     const personalGroupId = await this.groupAccess.resolveGroupId(user, undefined, GroupAccess.read);
     const seenObservations = new Set<string>();
     const assets = dto.assets.map((asset) => {
@@ -260,6 +277,7 @@ export class DeviceMediaService {
 
     const verificationCache = new Map<string, CandidateVerification[]>();
     const fileChecks = new Map<string, Promise<boolean>>();
+    const hashChecks = new Map<string, Promise<boolean>>();
     const verifiedBindings = new Map<string, string>();
     const results: DeviceMediaHashCheckResult[] = [];
     for (const { asset, manifest, key } of assets) {
@@ -277,11 +295,15 @@ export class DeviceMediaService {
 
       let verifications = verificationCache.get(key);
       if (!verifications) {
+        const bound = new Set(matchingReceipts.map((row) => row.mediaId));
         const relevant = [...candidatesByKey.get(key)!].filter(
-          (candidate) => receipt || candidate.groupId === personalGroupId
+          (candidate) => candidate.groupId === personalGroupId || bound.has(candidate.id)
         );
         verifications = await Promise.all(
-          relevant.map((candidate) => this.verifyCandidate(candidate, manifest, false, fileChecks))
+          relevant.map((candidate) => {
+            const rehash = strict || (!!receipt && !bound.has(candidate.id));
+            return this.verifyCandidate(candidate, manifest, rehash, rehash ? hashChecks : fileChecks);
+          })
         );
         verificationCache.set(key, verifications);
       }
@@ -301,9 +323,6 @@ export class DeviceMediaService {
             ...(selected ? { mediaId: selected.media.id } : {}),
           })
         );
-        if (selected && selected.media.id !== receipt.mediaId) {
-          await this.updateReceiptBinding(receipt.id, selected.media, selected, 'trashed');
-        }
         continue;
       }
 
@@ -319,6 +338,14 @@ export class DeviceMediaService {
             row.mediaId === selected.media.id &&
             row.state === 'active'
         );
+        if (receipt && (receipt.mediaId !== selected.media.id || selected.media.deletedAt)) {
+          if (!(await this.updateReceiptBinding(receipt, selected.media))) {
+            results.push(resultFor(asset, 'unknown', manifest.length));
+            continue;
+          }
+        } else if (receipt) {
+          verifiedBindings.set(receipt.id, selected.media.id);
+        }
         results.push(
           resultFor(asset, status, manifest.length, selected.verifiedComponents, {
             creationKey: status === 'on-server' ? (origin?.creationKey ?? undefined) : undefined,
@@ -326,21 +353,6 @@ export class DeviceMediaService {
             mediaId: selected.media.id,
           })
         );
-        if (receipt && receipt.mediaId !== selected.media.id) {
-          await this.updateReceiptBinding(
-            receipt.id,
-            selected.media,
-            selected,
-            selected.media.deletedAt ? 'trashed' : 'active'
-          );
-        } else if (receipt && selected.media.deletedAt) {
-          await this.prisma.deviceMediaReceipt.update({
-            where: { id: receipt.id },
-            data: { lastVerifiedAt: new Date(), state: 'trashed' },
-          });
-        } else if (receipt) {
-          verifiedBindings.set(receipt.id, selected.media.id);
-        }
         continue;
       }
 
@@ -502,7 +514,7 @@ export class DeviceMediaService {
   async reconcileAfterIndexReset() {
     const receipts = await this.prisma.deviceMediaReceipt.findMany({
       where: { state: 'trashed' },
-      select: { id: true, userId: true, manifestKey: true, manifest: true, lifecycleAt: true, mediaId: true },
+      select: { id: true, userId: true, manifest: true, mediaId: true, state: true },
     });
     if (!receipts.length) return;
 
@@ -516,7 +528,7 @@ export class DeviceMediaService {
         group: { personal: true, deletedAt: null },
         files: { some: { hash: { in: hashes } } },
       },
-      include: { files: true },
+      include: { files: true, group: { select: { ownerId: true } } },
     });
 
     for (const receipt of receipts) {
@@ -526,14 +538,14 @@ export class DeviceMediaService {
       }
       const verifications = await Promise.all(
         media
-          .filter((candidate) => candidate.ownerId === receipt.userId)
+          .filter((candidate) => candidate.ownerId === receipt.userId && candidate.group.ownerId === receipt.userId)
           .map((candidate) => this.verifyCandidate(candidate, manifest, true))
       );
       const matches = verifications.filter((verification) => verification.complete);
       if (matches.length !== 1) {
         continue;
       }
-      await this.updateReceiptBinding(receipt.id, matches[0].media, matches[0], 'trashed');
+      await this.updateReceiptBinding(receipt, matches[0].media);
     }
   }
 }

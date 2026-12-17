@@ -249,6 +249,7 @@ export type GalleryDevicePhotoItem = {
   previous?: DeviceMediaStatus;
   displayable: boolean;
   deviceItem: DeviceMediaItem;
+  backupThumbnail?: { serverId: string; accountId: string; uri: string; authorization: string };
 };
 
 export type GalleryAlbumItem = HydratedGalleryBase & {
@@ -344,21 +345,27 @@ function useSupportsHoverSelection() {
 function useGalleryThumbnail(item: GalleryItem) {
   const device = item.type === 'album' ? undefined : item.deviceItem;
   const server = item.type === 'device-photo' ? undefined : item;
-  const [failedLocal, setFailedLocal] = useState<string>();
-  const localKey = device?.uri && JSON.stringify(['device', device.id, device.modificationTime, device.uri]);
-  const local = localKey && localKey !== failedLocal ? device : undefined;
-  const uri = local?.uri ?? (server && galleryThumbnailUri(server));
-  const authorization = local ? undefined : server?.headers?.Authorization;
-  const cacheKey = local ? localKey : JSON.stringify([server?.serverId, server?.accountId, uri]);
-  const source = useMemo(
+  const backup = item.type === 'device-photo' ? item.backupThumbnail : undefined;
+  const uri = server ? galleryThumbnailUri(server) : backup?.uri;
+  const authorization = server?.headers?.Authorization ?? backup?.authorization;
+  const cacheKey =
+    uri && JSON.stringify([server?.serverId ?? backup?.serverId, server?.accountId ?? backup?.accountId, uri]);
+  const remote = useMemo(
     () =>
       uri && cacheKey ? { uri, cacheKey, headers: authorization ? { Authorization: authorization } : undefined } : null,
     [uri, cacheKey, authorization]
   );
-  // An error arriving after a credential or thumbnail change only applies to
-  // the request that failed. A local failure can still use a verified pair.
-  const [failedThumbnail, setFailedThumbnail] = useState<typeof source>();
-  const failed = source ? failedThumbnail === source : localKey && failedLocal === localKey;
+  const localUri = device?.uri;
+  const localKey = localUri && JSON.stringify(['device', device.id, device.modificationTime, localUri]);
+  const local = useMemo(
+    () => (localUri && localKey ? { uri: localUri, cacheKey: localKey } : null),
+    [localUri, localKey]
+  );
+  // A late error only applies to its request. Never pass server headers to the device provider.
+  const [failedThumbnail, setFailedThumbnail] = useState<typeof remote>();
+  const [failedLocal, setFailedLocal] = useState<typeof local>();
+  const source = remote && remote !== failedThumbnail ? remote : local !== failedLocal ? local : null;
+  const failed = !source && (remote || local);
   const retry =
     failed && Platform.OS === 'android' && !Platform.isTV && item.type !== 'album'
       ? () => {
@@ -366,25 +373,24 @@ function useGalleryThumbnail(item: GalleryItem) {
           setFailedThumbnail(undefined);
         }
       : undefined;
-  const image =
-    source && !failed ? (
-      <Image
-        key={source.cacheKey}
-        source={source}
-        onError={() => (local ? setFailedLocal(source.cacheKey) : setFailedThumbnail(source))}
-        cachePolicy={local ? 'memory' : 'memory-disk'}
-        allowDownscaling
-        enforceEarlyResizing={Boolean(local)}
-        recyclingKey={source.cacheKey}
-        contentFit="cover"
-        transition={0}
-        style={{ width: '100%', height: '100%' }}
-      />
-    ) : server?.thumbnailPending ? null : (
-      <EmptyTile style={item.type === 'album' ? { paddingBottom: 52 } : undefined}>
-        {item.type === 'album' ? <Icon.Folder size={36} aria-hidden /> : <Icon.FileText size={36} aria-hidden />}
-      </EmptyTile>
-    );
+  const image = source ? (
+    <Image
+      key={source.cacheKey}
+      source={source}
+      onError={() => (source === remote ? setFailedThumbnail(remote) : setFailedLocal(local))}
+      cachePolicy={source === remote ? 'memory-disk' : 'memory'}
+      allowDownscaling
+      enforceEarlyResizing={source === local}
+      recyclingKey={source.cacheKey}
+      contentFit="cover"
+      transition={0}
+      style={{ width: '100%', height: '100%' }}
+    />
+  ) : server?.thumbnailPending ? null : (
+    <EmptyTile style={item.type === 'album' ? { paddingBottom: 52 } : undefined}>
+      {item.type === 'album' ? <Icon.Folder size={36} aria-hidden /> : <Icon.FileText size={36} aria-hidden />}
+    </EmptyTile>
+  );
   return { image, retry };
 }
 

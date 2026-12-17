@@ -1,5 +1,5 @@
 import type { ApiMessageKey } from '../constants/api';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
@@ -84,7 +84,7 @@ export interface DeviceMediaHashCheckResponse {
 export class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
   @IsString()
   @Length(1, 255)
-  @Matches(/^[^/\\]+$/)
+  @Matches(/^(?!\.{1,2}$)[^/\\:\0]+$/)
   filename!: string;
 
   @IsInt()
@@ -119,6 +119,8 @@ export class DeviceMediaUploadStartRequest extends DeviceMediaAssetId {
   albumId?: string;
 
   @OptionalBoolean()
+  // Implicit Boolean conversion would turn a string such as "false" into consent.
+  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
   allowDeletionOverride?: boolean;
 }
 

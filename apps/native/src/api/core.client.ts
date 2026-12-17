@@ -151,6 +151,13 @@ export function withSessionLock<T>(key: string | undefined, action: () => Promis
 const mediaPath = (id: string, fileId?: string) =>
   `${endpoints.photo}/${encodeURIComponent(id)}${fileId ? `/components/${encodeURIComponent(fileId)}` : ''}`;
 
+function getDownloadFetch() {
+  if (Platform.OS === 'web') return fetch;
+  // Expo streams bytes on native. Avoid Metro's async development-bundle loader.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return (require('expo/fetch') as typeof import('expo/fetch')).fetch;
+}
+
 export class CoreApiClient extends ApiClient {
   private readonly loadRefreshToken?: Options['loadRefreshToken'];
   private readonly getRefreshLockKey?: Options['getRefreshLockKey'];
@@ -370,19 +377,26 @@ export class CoreApiClient extends ApiClient {
     file: ExpoFile,
     parameters: Record<string, string>,
     options: UploadRequestOptions & { automatic?: boolean },
-    fieldName: 'file' | 'chunk'
+    fieldName: 'file' | 'chunk' | 'component'
   ) {
     return this.authenticatedRequest(async () => {
       const task = file.createUploadTask(this.buildApiUrl(path), {
-        uploadType: UploadType.MULTIPART,
-        fieldName,
-        headers: this.getAuthHeaders(),
-        mimeType: (fieldName === 'file' && file.type) || 'application/octet-stream',
-        parameters,
+        ...(fieldName === 'component'
+          ? {
+              uploadType: UploadType.BINARY_CONTENT,
+              headers: { ...this.getAuthHeaders(), 'Content-Type': 'application/octet-stream' },
+            }
+          : {
+              uploadType: UploadType.MULTIPART,
+              fieldName,
+              headers: this.getAuthHeaders(),
+              mimeType: (fieldName === 'file' && file.type) || 'application/octet-stream',
+              parameters,
+            }),
         onProgress: ({ bytesSent, totalBytes }) => options.onProgress?.({ loaded: bytesSent, total: totalBytes }),
         signal: options.signal,
         // A background session can replay automatic chunks after the account changes.
-        sessionType: fieldName === 'chunk' && options.automatic ? 'foreground' : 'background',
+        sessionType: options.automatic ? 'foreground' : 'background',
       });
       try {
         const result = await task.uploadAsync();
@@ -419,8 +433,7 @@ export class CoreApiClient extends ApiClient {
 
   private downloadResponse(path: string, selection?: DownloadArchiveRequest) {
     return this.authenticatedRequest(async () => {
-      // React Native's built-in fetch buffers the full response. Expo exposes a readable byte stream.
-      const fetchStream = Platform.OS === 'web' ? fetch : (await import('expo/fetch')).fetch;
+      const fetchStream = getDownloadFetch();
       const response = await fetchStream(
         this.buildApiUrl(path),
         selection
@@ -615,14 +628,14 @@ export class CoreApiClient extends ApiClient {
       componentId: string,
       offset: number,
       file: ExpoFile,
-      options: UploadRequestOptions & { automatic?: boolean } = {}
+      options: UploadRequestOptions & { automatic?: boolean; direct?: boolean } = {}
     ) =>
       this.uploadNative<DeviceMediaUploadChunkResponse>(
-        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/chunks/${encodeURIComponent(componentId)}`,
+        `${endpoints.gallery}/device-media/upload/${encodeURIComponent(sessionId)}/${options.direct ? 'components' : 'chunks'}/${encodeURIComponent(componentId)}`,
         file,
         { offset: String(offset) },
         options,
-        'chunk'
+        options.direct ? 'component' : 'chunk'
       ),
     finalizeDeviceMediaUpload: (sessionId: string, dto: DeviceMediaUploadFinalizeRequest, signal?: AbortSignal) =>
       this.send<DeviceMediaUploadFinalizeResponse>(
@@ -662,6 +675,7 @@ export class CoreApiClient extends ApiClient {
   };
 
   public readonly photo = {
+    thumbnailUrl: (id: string) => this.buildApiUrl(`${mediaPath(id)}/thumbnail`),
     info: (id: string) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`),
     changeCaptureDate: (dto: ChangeCaptureDateRequest) =>
       this.send<{ count: number }>('PATCH', `${endpoints.photo}/capture-date`, dto),

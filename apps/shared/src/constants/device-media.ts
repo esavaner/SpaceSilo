@@ -9,6 +9,8 @@ export const deviceMediaObservationKey = ({ sourceId, assetId }: { sourceId: str
 export const DEVICE_MEDIA_CHECK_BATCH_MAX = 100;
 export const DEVICE_MEDIA_COMPONENT_MAX = 16;
 export const DEVICE_MEDIA_UPLOAD_CHUNK_MAX = 4 * 1024 * 1024;
+// Full photos stream from the native file to disk. Multipart chunks stay memory-bounded.
+export const DEVICE_MEDIA_DIRECT_UPLOAD_MAX = 20 * 1024 * 1024;
 export const DEVICE_MEDIA_UPLOAD_SESSION_HOURS = 24;
 
 export type DeviceMediaUploadSessionStatus = 'open' | 'collision' | 'committed' | 'skipped' | 'canceled' | 'expired';

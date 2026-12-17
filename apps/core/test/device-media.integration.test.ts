@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
+import { DEVICE_MEDIA_DIRECT_UPLOAD_MAX, DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
 import type {
   DeviceMediaAssetCheckRequest,
   DeviceMediaHashCheckResult,
@@ -10,7 +10,8 @@ import type {
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import { appendFile, mkdir, readdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readdir, readFile, rm, rmdir, stat, utimes, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
 import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -355,6 +356,91 @@ describe('device media backup checks', () => {
     expect(await accepted.json()).toMatchObject({ bytesReceived: content.length });
   });
 
+  it('streams a photo to staging, bounds the request, and only commits the verified bytes', async () => {
+    const content = new Uint8Array(DEVICE_MEDIA_UPLOAD_CHUNK_MAX + 1).fill(17);
+    const input = { id: 'direct', filename: 'direct.jpg', content };
+    const session = await openUpload(input);
+    const send = (target: typeof session, body: BodyInit) =>
+      fetch(baseUrl + '/api/gallery/device-media/upload/' + target.id + '/components/' + target.components[0].id, {
+        method: 'POST',
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
+        body,
+      });
+    await expectStatus(400, send(session, 'too short'));
+    await expectStatus(400, send(session, new Uint8Array(content.length + 1)));
+    const tooBig = await openUpload({
+      ...input,
+      id: 'direct-too-big',
+      content: new Uint8Array(DEVICE_MEDIA_DIRECT_UPLOAD_MAX + 1),
+    });
+    await expectStatus(413, send(tooBig, 'oversize'));
+    await expectStatus(204, galleryRequest('/device-media/upload/' + tooBig.id, 'DELETE'));
+    await expectStatus(409, send(tooBig, 'canceled'));
+    expect((await openUpload(input)).components[0].bytesReceived).toBe(0);
+    for (let retry = 0; retry < 2; retry++) {
+      const sent = await expectStatus(201, send(session, content));
+      expect(await sent.json()).toMatchObject({ bytesReceived: content.length });
+    }
+    const { mediaId } = await (await expectStatus(201, finalizeUpload(session.id))).json();
+    const stored = await prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
+    expect(hash(await readFile(join(tempDir, 'storage', stored.path)))).toBe(hash(content));
+    const changedInput = { ...input, id: 'direct-changed', filename: 'direct-changed.jpg', content: 'expected' };
+    const changed = await openUpload(changedInput);
+    await expectStatus(201, send(changed, 'modified'));
+    await expectStatus(409, finalizeUpload(changed.id));
+    expect(await prisma.deviceMediaReceipt.count({ where: { assetId: 'direct-changed' } })).toBe(0);
+    expect((await openUpload(changedInput)).components[0].bytesReceived).toBe(0);
+    await expectStatus(201, send(changed, changedInput.content));
+    expect(await (await finalizeUpload(changed.id)).json()).toMatchObject({ outcome: 'committed' });
+  });
+
+  it('resumes a disconnected direct upload at the persisted byte offset', async () => {
+    const content = Buffer.alloc(96 * 1024, 37);
+    const input = { id: 'disconnect', filename: 'interrupted.jpg', content };
+    const session = await openUpload(input);
+    const component = session.components[0];
+    const prefix = content.subarray(0, 32 * 1024);
+    const upload = request(baseUrl + '/api/gallery/device-media/upload/' + session.id + '/components/' + component.id, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/octet-stream',
+        'Content-Length': content.length,
+      },
+    });
+    upload.on('error', () => {}); // The client deliberately closes its socket mid-body.
+    try {
+      upload.write(prefix);
+      const file = join(stagingRoot(session.id), '0-' + component.id);
+      await vi.waitFor(async () => expect((await stat(file)).size).toBe(prefix.length));
+    } finally {
+      upload.destroy();
+    }
+    await vi.waitFor(async () => expect((await openUpload(input)).components[0].bytesReceived).toBe(prefix.length));
+    await expectStatus(201, sendUploadChunk(session.id, component.id, prefix.length, content.subarray(prefix.length)));
+    expect(await (await finalizeUpload(session.id)).json()).toMatchObject({ outcome: 'committed' });
+  });
+
+  it('resets only the damaged component if a partially uploaded file disappears', async () => {
+    const input = {
+      id: 'missing-part',
+      filename: 'missing-part.jpg',
+      content: 'main for missing part',
+      companion: { filename: 'missing-part.mov', content: 'companion', role: 'paired-video' },
+    };
+    const {
+      id,
+      components: [main, video],
+    } = await openUpload(input);
+    await expectStatus(201, sendUploadChunk(id, main.id, 0, input.content));
+    await expectStatus(201, sendUploadChunk(id, video.id, 0, 'com'));
+    await rm(join(stagingRoot(id), '1-' + video.id));
+    await expectStatus(409, sendUploadChunk(id, video.id, 3, 'panion'));
+    expect((await openUpload(input)).components.map((part) => part.bytesReceived)).toEqual([input.content.length, 0]);
+    await expectStatus(201, sendUploadChunk(id, video.id, 0, input.companion.content));
+    expect(await (await finalizeUpload(id)).json()).toMatchObject({ outcome: 'committed' });
+  });
+
   it('refreshes only complete active bindings across repeated batch checks', async () => {
     const prepare = (main: string) => backedUpPhoto(main, 'repeat');
     const ready = [await prepare('ready one'), await prepare('ready two')];
@@ -512,6 +598,26 @@ describe('device media backup checks', () => {
     });
   });
 
+  it('never applies a personal Trash receipt to a matching shared photo during a check', async () => {
+    const main = 'private trash and shared copy';
+    const { media, receipt, asset } = await backedUpPhoto(main, 'private-trash');
+    await changePhoto(media.id, 'trash');
+    await prisma.media.delete({ where: { id: media.id } });
+    const owner = await prisma.user.create({
+      data: { email: 'shared-copy@example.test', password: 'unused', role: 'user' },
+    });
+    const group = await prisma.group.create({ data: { name: 'Shared', ownerId: owner.id } });
+    await prisma.groupMember.create({ data: { groupId: group.id, userId, access: 'read' } });
+    const copy = await createMedia({ groupId: group.id, ownerId: owner.id, main });
+    const body = await (await requestCheck([asset])).json();
+    expect(body.results[0].status).toBe('in-server-trash');
+    expect(body.results[0]).not.toHaveProperty('mediaId');
+    expect(await prisma.media.findUnique({ where: { id: copy.id } })).toMatchObject({ deletedAt: null });
+    expect(await prisma.deviceMediaReceipt.findUnique({ where: { id: receipt.id } })).toMatchObject({
+      mediaId: media.id,
+    });
+  });
+
   it('preserves receipt lifecycle through Trash, purge, and recreated index rows', async () => {
     const main = 'trash and purge';
     const { media, receipt, asset } = await backedUpPhoto(main, 'device', 'lifecycle');
@@ -599,7 +705,7 @@ describe('device media backup checks', () => {
     expect(await binding()).toMatchObject({ state: 'trashed', mediaId: recreated.id });
   });
 
-  it('trusts stored hashes for same-size files, but reports truncated and missing files as unknown', async () => {
+  it('rechecks same-size edits since indexing and never issues a receipt from size alone', async () => {
     const main = 'same length old';
     const replacement = 'same length new';
     expect(Buffer.byteLength(main)).toBe(Buffer.byteLength(replacement));
@@ -607,11 +713,14 @@ describe('device media backup checks', () => {
     const storedPath = join(tempDir, 'storage', personalGroupId, `${media.stemKey}.jpg`);
     const check = () => requestCheck([asset], 'changed-device');
     await writeFile(storedPath, replacement);
+    const later = new Date(Date.now() + 60_000);
+    await utimes(storedPath, later, later);
     expect(await (await check()).json()).toMatchObject({
-      results: [{ status: 'on-server', verifiedComponents: 1 }],
+      results: [{ status: 'unknown', verifiedComponents: 0 }],
     });
+    await utimes(storedPath, 1, 1);
     const started = await startUpload({ id: 'existing-stat-match', filename: 'same-size.jpg', content: main });
-    expect(await started.json()).toMatchObject({ outcome: 'committed', mediaId: media.id });
+    expect(await started.json()).toMatchObject({ outcome: 'blocked', errorKey: 'api.deviceMediaBackupUnverifiable' });
 
     await writeFile(storedPath, replacement.slice(1));
     expect(await (await check()).json()).toMatchObject({ results: [{ status: 'unknown', verifiedComponents: 0 }] });
@@ -650,6 +759,22 @@ describe('device media backup checks', () => {
     expect((await (await requestCheck([pair], installation)).json()).results[0]).not.toHaveProperty('creationKey');
     expect(await prisma.media.count({ where: { files: { some: { hash: hash(input.content) } } } })).toBe(1);
     expect(await prisma.deviceMediaReceipt.count({ where: { mediaId: committed.mediaId, state: 'active' } })).toBe(1);
+  });
+
+  it('refuses to replay an old success after an original changes or goes to Trash', async () => {
+    const input = { id: 'stale-reply', filename: 'stale-reply.jpg', content: 'old bytes' };
+    const { mediaId, sessionId } = await commitUpload(input);
+    const row = await prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
+    const file = join(tempDir, 'storage', row.path);
+    await writeFile(file, 'new bytes');
+    await utimes(file, 1, 1);
+    await expectStatus(409, finalizeUpload(sessionId));
+    await writeFile(file, input.content);
+    await changePhoto(mediaId, 'trash');
+    await expectStatus(409, startUpload(input));
+    await expectStatus(409, finalizeUpload(sessionId));
+    await changePhoto(mediaId, 'restore');
+    expect(await (await startUpload(input)).json()).toMatchObject({ outcome: 'committed', mediaId });
   });
 
   it('does not credit a run for content that appeared between start and finalize', async () => {
@@ -748,6 +873,20 @@ describe('device media backup checks', () => {
       capturedAt: '2024-02-03T12:00:00.000Z',
     });
     expect(pairedResult.mediaId).not.toBe(committed.id);
+  });
+
+  it('commits simultaneous copies of a single manifest once with a receipt per source', async () => {
+    const content = 'same content on two devices';
+    const sessions = await Promise.all(
+      ['one', 'two'].map((suffix) =>
+        stageUpload({ id: 'parallel-duplicate-' + suffix, filename: 'duplicate-' + suffix + '.jpg', content })
+      )
+    );
+    const results = await Promise.all(sessions.map(async (id) => (await expectStatus(201, finalizeUpload(id))).json()));
+    expect(results[0].outcome).toBe('committed');
+    expect(results[1]).toMatchObject({ outcome: 'committed', mediaId: results[0].mediaId });
+    expect(results[0].receiptId).not.toBe(results[1].receiptId);
+    expect(await prisma.media.count({ where: { groupId: personalGroupId, hash: hash(content) } })).toBe(1);
   });
 
   it('commits three independent uploads concurrently to one account and album exactly once', async () => {
@@ -1036,7 +1175,7 @@ describe('device media backup checks', () => {
   });
 
   it.each(['rename', 'skip'] as const)(
-    'does not rehash or look up a verified manifest on %s collision retry',
+    'rechecks bytes and current matches only for a publishing collision choice (%s)',
     async (conflict) => {
       const filename = `retry-${conflict}.jpg`;
       const capturedAt = '2024-06-07T12:00:00.000Z';
@@ -1065,10 +1204,20 @@ describe('device media backup checks', () => {
       readStream.mockClear();
       const retried = await finalizeUpload(staged.sessionId, { conflict });
       expect(await retried.json()).toMatchObject({ outcome: conflict === 'rename' ? 'committed' : 'skipped' });
-      expect(stagingReads()).toHaveLength(0);
-      expect(check).not.toHaveBeenCalled();
+      expect(stagingReads()).toHaveLength(conflict === 'rename' ? 1 : 0);
+      expect(check).toHaveBeenCalledTimes(conflict === 'rename' ? 1 : 0);
     }
   );
+
+  it('rejects a same-size staging edit while awaiting a rename decision', async () => {
+    const input = { filename: 'rename-integrity.jpg', capturedAt: '2024-06-07T12:00:00.000Z' };
+    await commitUpload({ ...input, id: 'rename-first', content: 'initial rename-integrity version' });
+    const { sessionId } = await expectCollision({ ...input, id: 'rename-second', content: 'original' });
+    const root = stagingRoot(sessionId);
+    await writeFile(join(root, (await readdir(root))[0]), 'modified');
+    await expectStatus(409, finalizeUpload(sessionId, { conflict: 'rename' }));
+    expect(await prisma.deviceMediaReceipt.count({ where: { assetId: 'rename-second' } })).toBe(0);
+  });
 
   it('cleans up expired sessions and orphaned staging while preserving active uploads', async () => {
     await expect(stat(stagingRoot('startup-orphan'))).rejects.toMatchObject({ code: 'ENOENT' });
@@ -1128,6 +1277,7 @@ describe('device media backup checks', () => {
       errorKey: 'api.deviceMediaBackupAgainRequired',
     });
 
+    await expectStatus(400, startUpload({ ...retry, allowDeletionOverride: 'false' as unknown as boolean }));
     await commitUpload({ ...retry, allowDeletionOverride: true });
 
     const invalidPath = await startUpload({

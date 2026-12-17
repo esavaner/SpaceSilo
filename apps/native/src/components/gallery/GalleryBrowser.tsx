@@ -432,6 +432,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       server.type === 'photo' && local.type === 'device-photo'
         ? {
             ...server,
+            thumbnailPath: deviceMedia.offline ? undefined : server.thumbnailPath,
             capturedAt: local.capturedAt,
             createdAt: local.createdAt,
             deviceId: local.id,
@@ -568,7 +569,33 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   );
   const isSelectionMode = selectedItems.length > 0;
   const actionPending = pendingAction !== null;
-  const galleryGroups = groupGalleryItems(galleryItems, formatGroup);
+  // The Camera Roll day can arrive well before the corresponding server page.
+  // Use the verified ID for the grid only. Keep viewer and selection behavior local.
+  const accountId = deviceMediaServer?.client.account?.id;
+  const authorization = deviceMediaServer?.client.getAuthHeaders().Authorization;
+  const gridItems =
+    showDeviceItems &&
+    !deviceMedia.offline &&
+    accountId &&
+    authorization &&
+    deviceMediaServer?.client.status === ClientStatus.LOGGED_IN &&
+    !excludedGroupIdsByServer.has(deviceMediaServer.id)
+      ? galleryItems.map((item) => {
+          if (item.type !== 'device-photo' || deviceMedia.statuses[item.id] !== 'on-server') return item;
+          const mediaId = deviceMedia.mediaIds[item.id];
+          if (!mediaId) return item;
+          return {
+            ...item,
+            backupThumbnail: {
+              serverId: deviceMediaServer.id,
+              accountId,
+              authorization,
+              uri: deviceMediaServer.client.photo.thumbnailUrl(mediaId),
+            },
+          };
+        })
+      : galleryItems;
+  const galleryGroups = groupGalleryItems(gridItems, formatGroup);
   const viewerItems: MediaViewerSource[] = photos.map((photo) => {
     const item =
       photo.type === 'photo' && photo.deviceId && viewerKey === `device:${photo.deviceId}`

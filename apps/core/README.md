@@ -21,5 +21,6 @@ Open [the bundled site](http://localhost:3100). Expect a redirect to `/setup` un
 
 ## Upload recovery
 
+- Allow request bodies up to 20 MiB at the reverse proxy for direct phone photo uploads. After an HTTP 413 response the phone retries in 4 MiB chunks, which also need room for multipart headers. The server still enforces the configured limit on the complete upload.
 - Core checks for expired uploads and interrupted phone media replacements at startup and hourly. Replacements need hard links within `STORAGE_PATH`. If recovery fails, preserve the `.spacesilo-replace-<session>-*` files and `APPDATA_PATH/device-media-uploads`. Check free space and conflicting paths before retrying.
 - Cross-server transfers stage under `FILES_PATH/_uploads/transfer-<id>`. Core verifies the full manifest before publishing without overwrite. Moves require a signed receipt and an unchanged source before Trash. Cleanup retries verify the published copy again. Staging expires after 24 hours idle. Move authorization lasts 24 hours from the source snapshot.
