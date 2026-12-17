@@ -1,158 +1,45 @@
-import { Row } from '../layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
-import {
-  Button,
-  Icon,
-  ListRow,
-  Modal,
-  ModalButtons,
-  ModalTitle,
-  Select,
-  Text,
-  theme,
-  useModal,
-} from '@repo/shared/native';
-import { type GroupAccessLevel, type UserSearchResponse } from '@repo/shared/common';
-import { groupAccessOptions, type GroupListItem } from '@/hooks/useGroupList';
+import { Button, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
 import { useGroupActions } from '@/hooks/useGroupActions';
-import { useUserSearch } from '@/hooks/useUserSearch';
+import type { GroupDetail } from '@/hooks/useGroupList';
+import { GroupIdentity } from '../GroupIdentity';
+import { GroupInviteFields, inviteMembers, type Invitee } from '../GroupInviteFields';
+import { Row } from '../layout';
 
-type SelectedUser = UserSearchResponse & { access: GroupAccessLevel };
-
-type Props = {
-  group: Pick<GroupListItem, 'id' | 'serverId' | 'ownerId' | 'members' | 'personal'>;
-};
-
-const MemberName = styled(Text.M)`
-  flex: 1;
-`;
-
-const AccessField = styled.View`
-  width: 130px;
-`;
-
-export const GroupAddMembersModal = ({ group }: Props) => {
+export function GroupAddMembersModal({ group }: { group: GroupDetail }) {
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const { addMembers, isPending } = useGroupActions();
-  const { query, results, isSearchLoading, searchError, searchUsers } = useUserSearch(group.serverId);
-  const [selectedMembers, setSelectedMembers] = useState<SelectedUser[]>([]);
-  const [submitted, setSubmitted] = useState(false);
-  const accessOptions = groupAccessOptions(t);
+  const [selected, setSelected] = useState<Invitee[]>([]);
 
-  const handleSelect = (user: UserSearchResponse) => {
-    setSelectedMembers((current) =>
-      current.some((member) => member.id === user.id) ? current : [...current, { ...user, access: 'edit' }]
-    );
-  };
-
-  const handleSubmit = () => {
-    setSubmitted(true);
-    if (selectedMembers.length === 0) return;
-
-    addMembers({
-      id: group.id,
-      serverId: group.serverId,
-      members: selectedMembers.map((member) => ({ userId: member.id, access: member.access })),
-    });
-  };
-
-  const availableUsers = results.filter(
-    (user) =>
-      user.id !== group.ownerId &&
-      !selectedMembers.some((member) => member.id === user.id) &&
-      !group.members.some((member) => member.userId === user.id)
-  );
-  const options = availableUsers.map((user) => ({
-    label: user.name ? `${user.name} (${user.email})` : user.email,
-    value: user.id,
-  }));
-
-  if (group.personal) {
-    return null;
-  }
+  if (group.personal) return null;
 
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('invites.add')}>
       <ModalTitle>{t('invites.add')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>{t('invites.help')}</Text.S>
-      {selectedMembers.length > 0 && <Text.S>{t('invites.count', { count: selectedMembers.length })}</Text.S>}
-      {selectedMembers.map((member) => (
-        <ListRow
-          key={member.id}
-          bordered={false}
-          title={<MemberName>{member.name ?? member.email}</MemberName>}
-          description={member.name ? member.email : undefined}
-          trailing={
-            <Row>
-              <AccessField>
-                <Select
-                  label={t('invites.level')}
-                  hideLabel
-                  closeLabel={t('close')}
-                  value={member.access}
-                  options={accessOptions}
-                  disabled={isPending}
-                  onOptionChange={(option) => {
-                    const access = accessOptions.find((item) => item.value === option.value);
-                    if (access) {
-                      setSelectedMembers((current) =>
-                        current.map((item) => (item.id === member.id ? { ...item, access: access.value } : item))
-                      );
-                    }
-                  }}
-                />
-              </AccessField>
-              <Button
-                isIcon
-                variant="tertiary"
-                size="small"
-                disabled={isPending}
-                accessibilityLabel={t('groups.removeMember', { name: member.name ?? member.email })}
-                onPress={() => setSelectedMembers((current) => current.filter((item) => item.id !== member.id))}
-              >
-                <Icon.X size={18} aria-hidden />
-              </Button>
-            </Row>
-          }
-        />
-      ))}
-      <Select
-        hideLabel
-        label={t('invites.search')}
-        error={submitted && !selectedMembers.length ? t('invites.required') : undefined}
-        placeholder={t('invites.searchHint')}
-        searchable
-        searchPlaceholder={t('invites.searchHint')}
-        noOptionsLabel={
-          searchError
-            ? t('genericError')
-            : isSearchLoading
-              ? t('loading')
-              : query.trim()
-                ? t('invites.empty')
-                : t('invites.searchHint')
-        }
-        closeLabel={t('close')}
-        value=""
-        options={options}
+      <Row>
+        <GroupIdentity group={group} subtitle={`#${group.id}`} />
+      </Row>
+      <GroupInviteFields
+        serverId={group.serverId}
+        excluded={[group.ownerId, ...group.members.map((member) => member.userId)]}
+        selected={selected}
+        onChange={setSelected}
         disabled={isPending}
-        onSearchChange={searchUsers}
-        onOptionChange={(option) => {
-          const user = availableUsers.find((item) => item.id === option.value);
-          if (user) handleSelect(user);
-        }}
       />
       <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('cancel')}
         </Button>
-        <Button onPress={handleSubmit} loading={isPending}>
+        <Button
+          onPress={() => addMembers({ id: group.id, serverId: group.serverId, members: inviteMembers(selected) })}
+          disabled={!selected.length}
+          loading={isPending}
+        >
           {t('invites.send')}
         </Button>
       </ModalButtons>
     </Modal>
   );
-};
+}

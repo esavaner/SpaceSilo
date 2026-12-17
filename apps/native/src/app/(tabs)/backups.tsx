@@ -464,7 +464,7 @@ export default function BackupsPage() {
       refreshing={listState === 'refreshing'}
       header={(refreshButton) => (
         <>
-          <Text.H1>{t('nav.backups')}</Text.H1>
+          <Text.H2>{t('nav.backups')}</Text.H2>
           <MutedText>{t('backups.help')}</MutedText>
           <BaseLayoutHeaderActions>{refreshButton}</BaseLayoutHeaderActions>
           <ServerErrors disconnected="backups" errors={backupErrors} />
@@ -696,9 +696,7 @@ export default function BackupsPage() {
                       }
                     >
                       {backup.lastError && (
-                        <Text.S color={theme.colors.error.default}>
-                          {translateDescriptor(t, backup.lastError)}
-                        </Text.S>
+                        <Text.S color={theme.colors.error.default}>{translateDescriptor(t, backup.lastError)}</Text.S>
                       )}
                       {!displayedStats && !backup.lastError && (
                         <SecondaryText>{t('backups.stats.unavailable')}</SecondaryText>

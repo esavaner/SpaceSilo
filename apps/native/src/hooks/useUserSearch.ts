@@ -3,12 +3,11 @@ import { useState } from 'react';
 import { useServerContext } from '@/providers/ServerProvider';
 import { type UserSearchResponse } from '@repo/shared/common';
 
-export const useUserSearch = (serverId?: string) => {
+export const useUserSearch = (serverId: string) => {
   const [query, setQuery] = useState('');
-  const { allServers, servers } = useServerContext();
+  const { allServers } = useServerContext();
 
-  const server =
-    (serverId ? allServers.find((item) => item.id === serverId) : undefined) ?? servers[0] ?? allServers[0];
+  const server = allServers.find((item) => item.id === serverId);
   const normalizedQuery = query.trim();
 
   const { data, error, isLoading } = useQuery<UserSearchResponse[]>({

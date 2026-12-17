@@ -1,144 +1,115 @@
-import { ActionRow, Row } from './layout';
-import { useWindowDimensions } from 'react-native';
+import { useState } from 'react';
 import { Link } from 'expo-router';
-import styled from 'styled-components/native';
-import { Avatar, Badge, EmptyState, Icon, LoadingState, Text, theme, useThemeColors } from '@repo/shared/native';
-import { GroupOptionsDropdown } from './dropdowns/GroupOptions.dropdown';
-import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
-import { type ReactNode, useState } from 'react';
-import { ServerBadge } from './ServerBadge';
+import styled from 'styled-components/native';
+import { Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
+import { useServerContext } from '@/providers/ServerProvider';
+import { groupLabel } from '@/utils/group-transfers';
+import { GroupOptionsDropdown } from './dropdowns/GroupOptions.dropdown';
+import { GroupIdentity } from './GroupIdentity';
+import { Row, Section, SecondaryText, WrappingGrid } from './layout';
 
-type Props = {
-  groups?: GroupListItem[];
-  loading?: boolean;
-  emptyAction?: ReactNode;
-  emptyText?: string;
-  scrollable?: boolean;
-  viewerIds?: string[];
-};
-
-const Grid = styled.View`
-  width: 100%;
-  flex-direction: row;
-  flex-wrap: wrap;
+const Slot = styled.View<{ $open: boolean }>`
+  flex-grow: 1;
+  flex-basis: 300px;
+  max-width: 100%;
+  z-index: ${({ $open }) => ($open ? theme.zIndex.raised : theme.zIndex.base)};
 `;
 
-const CardSlot = styled.View<{ $columns: number; $menuOpen: boolean }>`
-  width: ${({ $columns }) => `${100 / $columns}%`};
-  padding: ${theme.spacing[150]};
-  z-index: ${({ $menuOpen }) => ($menuOpen ? theme.zIndex.raised : theme.zIndex.base)};
-`;
-
-const Card = styled.Pressable<{ $owned: boolean }>`
-  height: 100%;
-  gap: ${theme.spacing[400]};
+const Card = styled.Pressable`
+  flex: 1;
+  justify-content: space-between;
+  gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
-  padding-right: 56px;
-  border: ${theme.borderWeight[25]} solid
-    ${({ $owned }) => ($owned ? theme.colors.primary.default : theme.colors.neutral.base)};
-  border-radius: ${theme.radius[300]};
-  background-color: ${({ $owned }) => ($owned ? theme.colors.surface.stronger : theme.colors.surface.medium)};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
+  border-radius: ${theme.radius[400]};
+  background-color: ${theme.colors.surface.weak};
   cursor: pointer;
   &:hover,
   &:focus-visible {
-    background-color: ${theme.colors.surface.stronger};
+    border-color: ${theme.colors.primary.default};
+    background-color: ${theme.colors.neutral.default};
   }
 `;
 
-const Options = styled.View`
+const Menu = styled.View`
   position: absolute;
-  top: ${theme.spacing[300]};
+  top: ${theme.spacing[400]};
   right: ${theme.spacing[300]};
   z-index: ${theme.zIndex.raised};
 `;
 
-const CardHeading = styled.View`
-  flex: 1;
+const Membership = styled.View`
   flex-direction: row;
-  flex-wrap: wrap;
   align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
-const CardFooter = styled.View`
-  flex-direction: row;
   justify-content: space-between;
-  align-items: center;
+  gap: ${theme.spacing[200]};
+  flex-wrap: wrap;
+  padding-top: ${theme.spacing[300]};
+  border-top-width: ${theme.borderWeight[25]};
+  border-top-color: ${theme.colors.neutral.base};
 `;
 
-const ColorSwatch = styled.View<{ $color?: string }>`
-  width: 12px;
-  height: 12px;
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius.full};
-  background-color: ${({ $color }) => $color ?? 'transparent'};
-`;
-
-export const GroupList = ({ groups, loading, emptyAction, emptyText, scrollable = true, viewerIds = [] }: Props) => {
+export function GroupList({ groups }: { groups: GroupListItem[] }) {
   const { t } = useTranslation();
-  const { width } = useWindowDimensions();
   const colors = useThemeColors();
+  const { servers } = useServerContext();
   const [openMenu, setOpenMenu] = useState<string | null>(null);
-  const columns = width >= theme.breakpointNumbers.md ? 3 : width >= theme.breakpointNumbers.sm ? 2 : 1;
 
-  const content =
-    groups && groups.length > 0 ? (
-      <Grid>
-        {groups.map((group) => {
-          const isOwnedByViewer = viewerIds.includes(group.ownerId);
-          const key = getGroupKey(group);
-
-          return (
-            <CardSlot key={key} $columns={columns} $menuOpen={openMenu === key}>
-              <Options>
-                <GroupOptionsDropdown
-                  group={group}
-                  canManage={isOwnedByViewer || group.access === 'owner'}
-                  onOpenChange={(open) => setOpenMenu(open ? key : null)}
-                />
-              </Options>
-              <Link
-                href={{ pathname: '/group/[groupId]', params: { groupId: group.id, serverId: group.serverId } }}
-                asChild
-              >
-                <Card $owned={isOwnedByViewer}>
-                  <Row>
-                    <Avatar alt={group.name} color={group.color ?? undefined} />
-                    <CardHeading>
-                      <Text.L style={{ flexShrink: 1 }}>{group.name}</Text.L>
-                      {isOwnedByViewer && <Badge variant="info">{t('groups.owned')}</Badge>}
-                    </CardHeading>
-                  </Row>
-                  <ActionRow>
-                    <ServerBadge serverId={group.serverId} />
-                    <Badge>{`${group.members.length} ${t('count.members')}`}</Badge>
-                    <Badge>{`${group.albumIds?.length ?? 0} ${t('count.albums')}`}</Badge>
-                    <Badge>{`${group.photoIds?.length ?? 0} ${t('count.photos')}`}</Badge>
-                  </ActionRow>
-                  <CardFooter>
-                    <ColorSwatch $color={group.color ?? undefined} />
-                    <Row>
-                      <Text.Caption color={theme.colors.text.secondary}>#{group.id.slice(0, 8)}</Text.Caption>
-                      <Icon.ChevronRight size={16} color={colors.text.secondary} aria-hidden />
+  return [true, false].map((personal) => {
+    const section = groups.filter((group) => Boolean(group.personal) === personal);
+    if (!section.length) return null;
+    return (
+      <Section key={String(personal)}>
+        <Row>
+          <Text.H3>{t(personal ? 'personal' : 'shared')}</Text.H3>
+          <SecondaryText>{section.length}</SecondaryText>
+        </Row>
+        <WrappingGrid>
+          {section.map((group) => {
+            const server = servers.find(({ id }) => id === group.serverId);
+            const owned = group.ownerId === server?.client.account?.id;
+            const key = getGroupKey(group);
+            const role = owned ? t('groups.yours') : t(`files.access.${group.access}`);
+            const count = group.members.filter((member) => member.userId !== group.ownerId).length;
+            const subtitle = [server?.label, personal && role].filter(Boolean).join(' · ');
+            return (
+              <Slot key={key} $open={openMenu === key}>
+                <Link
+                  href={{ pathname: '/group/[groupId]', params: { groupId: group.id, serverId: group.serverId } }}
+                  asChild
+                >
+                  <Card>
+                    <Row style={{ paddingRight: group.access === 'owner' ? 36 : 0 }}>
+                      <GroupIdentity group={{ ...group, name: groupLabel(group, section) }} subtitle={subtitle} />
+                      {group.access !== 'owner' && (
+                        <Icon.ChevronRight size={18} color={colors.text.secondary} aria-hidden />
+                      )}
                     </Row>
-                  </CardFooter>
-                </Card>
-              </Link>
-            </CardSlot>
-          );
-        })}
-      </Grid>
-    ) : loading ? (
-      <LoadingState label={t('loading')} />
-    ) : (
-      <EmptyState action={emptyAction} description={emptyText ?? t('groups.empty')} style={{ width: '100%' }} />
+                    {!personal && (
+                      <Membership>
+                        <Text.S weight={700} color={owned ? theme.colors.primary.default : theme.colors.text.secondary}>
+                          {role}
+                        </Text.S>
+                        <Row>
+                          <Icon.Users size={16} color={colors.text.secondary} aria-hidden />
+                          <SecondaryText>{`${count} ${t(count === 1 ? 'count.member' : 'count.members')}`}</SecondaryText>
+                        </Row>
+                      </Membership>
+                    )}
+                  </Card>
+                </Link>
+                {group.access === 'owner' && (
+                  <Menu>
+                    <GroupOptionsDropdown group={group} onOpenChange={(open) => setOpenMenu(open ? key : null)} />
+                  </Menu>
+                )}
+              </Slot>
+            );
+          })}
+        </WrappingGrid>
+      </Section>
     );
-
-  return scrollable ? <ListScroller>{content}</ListScroller> : content;
-};
-
-const ListScroller = styled.ScrollView`
-  flex: 1;
-  width: 100%;
-`;
+  });
+}

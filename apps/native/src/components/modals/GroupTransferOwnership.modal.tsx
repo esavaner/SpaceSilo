@@ -13,6 +13,8 @@ import {
 } from '@repo/shared/native';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import type { GroupDetail } from '@/hooks/useGroupList';
+import { GroupIdentity } from '../GroupIdentity';
+import { Row } from '../layout';
 
 type Props = { group: GroupDetail };
 
@@ -21,7 +23,7 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
   const { closeModal } = useModal();
   const { transferOwnership, isPending } = useGroupActions();
   const candidates = group.members.filter((member) => member.userId !== group.ownerId);
-  const [selectedUserId, setSelectedUserId] = useState(candidates[0]?.userId ?? '');
+  const [selectedUserId, setSelectedUserId] = useState('');
 
   if (group.personal) {
     return null;
@@ -44,12 +46,16 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
   return (
     <Modal closeLabel={t('close')} accessibilityLabel={t('groups.transfer')}>
       <ModalTitle>{t('groups.transfer')}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>{t('groups.transferHelp', { name: group.name })}</Text.S>
+      <Row>
+        <GroupIdentity group={group} subtitle={`#${group.id}`} />
+      </Row>
+      <Text.S color={theme.colors.text.secondary}>{t('groups.transferHelp')}</Text.S>
       {candidates.length === 0 ? (
         <EmptyState description={t('groups.noCandidates')} />
       ) : (
         <Select
           label={t('groups.newOwner')}
+          placeholder={t('groups.chooseOwner')}
           value={selectedUserId}
           options={options}
           closeLabel={t('close')}

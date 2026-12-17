@@ -203,7 +203,6 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       refreshing={refreshing}
       header={(refreshButton) => (
         <>
-          <Text.H3>{t('trash')}</Text.H3>
           <PageOptionsDropdown
             groupFilter={{ groups, servers: filteredServers, isGroupIncluded, handleToggleIncludedGroup }}
           />

@@ -11,7 +11,7 @@ import { useEffect, useState } from 'react';
 import { useServerQueries } from './useServerQueries';
 
 export const groupAccessOptions = (t: TFunction) =>
-  (['admin', 'edit', 'read'] as const).map((value) => ({ label: t(value), value }));
+  (['admin', 'edit', 'read'] as const).map((value) => ({ label: t(`files.access.${value}`), value }));
 
 export type GroupDetail = GroupResponse & { serverId: string };
 export type GroupListItem = GroupDetail & {
@@ -21,7 +21,7 @@ export type GroupListItem = GroupDetail & {
 export const getGroupKey = (group: { serverId: string } & ({ id: string } | { groupId: string })) =>
   `${group.serverId}:${'groupId' in group ? group.groupId : group.id}`;
 
-const getGroupAccess = (group: GroupResponse, account: UserResponse | undefined): GroupListItem['access'] => {
+export const getGroupAccess = (group: GroupResponse, account: UserResponse | undefined): GroupListItem['access'] => {
   if (hasServerWideAccess(account?.role) || group.ownerId === account?.id) {
     return 'owner';
   }

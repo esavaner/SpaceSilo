@@ -1,5 +1,4 @@
 import { toast } from '@repo/shared/native/toast';
-import { useServerContext } from '@/providers/ServerProvider';
 import { useServerClient } from '@/hooks/useServerQueries';
 import { useModal } from '@repo/shared/native';
 import { useQueryClient, useMutation } from '@tanstack/react-query';
@@ -12,7 +11,7 @@ import {
   type UpdateGroupRequest,
   type UpdateGroupMemberRequest,
 } from '@repo/shared/common';
-import { LocalMessageError, tApiErr } from '@/i18n/translate';
+import { tApiErr } from '@/i18n/translate';
 
 type GroupTarget = { id: string; serverId: string };
 type InviteTarget = GroupTarget & { action: 'accept' | 'decline' };
@@ -21,7 +20,6 @@ export const useGroupActions = () => {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { closeModal } = useModal();
-  const { allServers, servers } = useServerContext();
   const getServerClient = useServerClient();
 
   const success = (message: string) => {
@@ -46,11 +44,8 @@ export const useGroupActions = () => {
   });
 
   const { mutate: createGroup, isPending: isCreatingGroup } = useMutation({
-    mutationFn: async (data: CreateGroupRequest) => {
-      const server = servers[0] ?? allServers[0];
-      if (!server) throw new LocalMessageError('connections.empty');
-      return server.client.groups.create(data);
-    },
+    mutationFn: ({ serverId, ...data }: CreateGroupRequest & { serverId: string }) =>
+      getServerClient(serverId).groups.create(data),
     onSuccess: (_, { name }) => success(t('groups.created', { name })),
     onError: (error, { name }) => {
       const message = tApiErr(t, error);

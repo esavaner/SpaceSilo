@@ -2,9 +2,9 @@ import { Icon, type LucideIcon } from '@repo/shared/native';
 
 export const routes = {
   gallery: 'gallery',
-  trash: 'trash',
   files: 'files',
   notes: 'notes',
+  trash: 'trash',
   groups: 'groups',
   sync: 'sync',
   backups: 'backups',
