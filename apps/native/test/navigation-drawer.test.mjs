@@ -10,8 +10,10 @@ it('maps detail pages to their parent and limits platform-specific destinations'
   expect(activeRoute('/connections/abc')).toBe('connections');
   expect(activeRoute('/groups-extra')).toBeUndefined();
   expect(primaryRoutes).toEqual(['gallery', 'files', 'notes', 'groups']);
-  expect(managementRoutes(false)).toEqual(['trash', 'backups', 'settings']);
+  expect(managementRoutes(false)).toEqual(['notifications', 'trash', 'backups', 'settings']);
   expect(managementRoutes(true)).toContain('sync');
+  expect(managementRoutes(true)).toContain('notifications');
+  expect(isTvRoute('/notifications')).toBe(false);
   expect(isTvRoute('/connections/abc')).toBe(true);
   expect(isTvRoute('/files')).toBe(false);
   vi.resetModules();
@@ -21,6 +23,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   const root = createTestRoot();
 
   const Sync = createContext(null);
+  let unread = 0;
   const navigate = vi.fn();
   const tabs = vi.fn();
   vi.stubGlobal('__DEV__', true);
@@ -75,6 +78,9 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   vi.doMock('@/components/page-refresh', () => ({ usePageRefresh: () => ({}) }));
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ allServers: [] }) }));
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({ useDeviceMediaSync: () => useContext(Sync) }));
+  vi.doMock('@/hooks/useNotifications', () => ({
+    useNotifications: () => ({ unread }),
+  }));
   for (const name of ['@/api/_client', '@/components/general/server-logo', '@repo/shared/native/toast'])
     vi.doMock(name, () => ({}));
   vi.doMock('@/utils/drawer-navigation', () => vi.importActual('../src/utils/drawer-navigation'));
@@ -128,7 +134,10 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   await act(async () => items.get('nav.sync').onPress());
   expect(navigate).toHaveBeenCalledExactlyOnceWith('/sync');
   expect(drawer.open).toBe(false);
+  unread = 2;
   await act(async () => button.onPress());
+  expect(badge).toBe(2);
+  expect(items.has('nav.notifications, 2 notifications.unread')).toBe(true);
   await act(async () => publishPhoto(2));
   expect(Photo.mock.lastCall[0].count).toBe(2);
   expect(drawer.open).toBe(true);

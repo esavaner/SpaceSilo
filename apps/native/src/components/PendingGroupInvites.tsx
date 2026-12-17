@@ -7,12 +7,39 @@ import { GroupIdentity } from './GroupIdentity';
 import { ServerErrors } from './ServerErrors';
 import { Panel, Row, Section, SecondaryText, WrappingRow } from './layout';
 
+type InviteActionsProps = {
+  id: string;
+  serverId: string;
+  description: string;
+  response: ReturnType<typeof useGroupActions>['invite'];
+};
+
+export function InviteActions({ id, serverId, description, response }: InviteActionsProps) {
+  const { t } = useTranslation();
+  const pending = response.isPending ? response.variables : undefined;
+  const isActing = pending?.id === id && pending.serverId === serverId;
+  return (
+    <WrappingRow>
+      {(['decline', 'accept'] as const).map((action) => (
+        <Button
+          key={action}
+          variant={action === 'decline' ? 'tertiary' : 'primary'}
+          disabled={response.isPending}
+          loading={isActing && pending.action === action}
+          onPress={() => response.mutate({ id, serverId, action, description })}
+        >
+          {t(action)}
+        </Button>
+      ))}
+    </WrappingRow>
+  );
+}
+
 export const PendingGroupInvites = () => {
   const { t } = useTranslation();
   const { allServers } = useServerContext();
   const { data: invites, isLoading, errors } = useGroupInvites();
   const { invite: response } = useGroupActions();
-  const actingInvite = response.isPending ? response.variables : undefined;
 
   if (!isLoading && !invites.length && !errors.length) return null;
 
@@ -23,7 +50,6 @@ export const PendingGroupInvites = () => {
       {isLoading && !invites.length ? <SecondaryText>{t('invites.loading')}</SecondaryText> : null}
       {invites.map((invite) => {
         const serverLabel = allServers.find((server) => server.id === invite.serverId)?.label;
-        const isActing = actingInvite?.id === invite.id && actingInvite.serverId === invite.serverId;
         return (
           <Panel key={`${invite.serverId}:${invite.id}`}>
             <Row>
@@ -33,17 +59,12 @@ export const PendingGroupInvites = () => {
             <WrappingRow style={{ justifyContent: 'space-between' }}>
               <SecondaryText>{t('invites.by', { name: invite.inviter.name || invite.inviter.email })}</SecondaryText>
               <Row style={{ marginLeft: 'auto' }}>
-                {(['decline', 'accept'] as const).map((action) => (
-                  <Button
-                    key={action}
-                    variant={action === 'decline' ? 'tertiary' : 'primary'}
-                    disabled={response.isPending}
-                    loading={isActing && actingInvite.action === action}
-                    onPress={() => response.mutate({ id: invite.id, serverId: invite.serverId, action })}
-                  >
-                    {t(action)}
-                  </Button>
-                ))}
+                <InviteActions
+                  id={invite.id}
+                  serverId={invite.serverId}
+                  description={[invite.group.name, serverLabel].filter(Boolean).join(' · ')}
+                  response={response}
+                />
               </Row>
             </WrappingRow>
           </Panel>

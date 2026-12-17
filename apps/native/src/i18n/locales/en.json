@@ -780,6 +780,7 @@
     "manage": "Manage",
     "more": "More",
     "notes": "Notes",
+    "notifications": "Activity",
     "saveFailed": "Could not save server visibility",
     "servers": "Servers",
     "settings": "Settings",
@@ -827,6 +828,27 @@
   "notFound": {
     "help": "This screen doesn't exist.",
     "home": "Go to home screen!"
+  },
+  "notifications": {
+    "backupComplete": "Backup complete",
+    "backupFailed": "Backup failed",
+    "device": "This device",
+    "empty": "No activity yet",
+    "emptyHelp": "Recent messages from this device and results from your servers will appear here.",
+    "index": "Index only",
+    "indexed": "indexed",
+    "invitation": "Group invitation",
+    "markAllRead": "Mark all as read",
+    "markRead": "Mark as read",
+    "markUnread": "Mark as unread",
+    "moved": "moved",
+    "organize": "Index and organize",
+    "processed": "processed",
+    "seconds": "sec",
+    "unread": "unread",
+    "unrecognized_one": "unrecognized location",
+    "unrecognized_other": "unrecognized locations",
+    "updateFailed": "Could not update read status"
   },
   "password": {
     "change": "Change password",
@@ -1211,6 +1233,7 @@
   },
   "uploads": {
     "albumWarning": "Some uploads could not be added to the album.",
+    "batchFailed": "Upload failed",
     "cancel": "Cancel uploading {{name}}",
     "cancelAll": "Cancel remaining uploads",
     "canceled": "Uploads canceled. Files already uploaded were kept.",
@@ -1239,6 +1262,7 @@
     "title": "Uploads",
     "result": {
       "canceled": "canceled",
+      "duplicates": "already uploaded",
       "failed": "failed",
       "skipped": "skipped",
       "suspended": "waiting to resume",
@@ -1248,6 +1272,7 @@
       "canceled": "Canceled",
       "checking": "Checking destination",
       "collision": "Choose what to do",
+      "duplicates": "Already uploaded",
       "failed": "Failed",
       "hashing": "Reading originals",
       "queued": "Queued",

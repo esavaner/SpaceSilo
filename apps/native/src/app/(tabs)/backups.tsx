@@ -419,8 +419,12 @@ export default function BackupsPage() {
         throw new LocalMessageError('backups.sourceOffline');
       }
 
-      await sourceServer.client.backups.trigger(sourceConfigId);
-      toast.success(t('backups.triggered'));
+      try {
+        await sourceServer.client.backups.trigger(sourceConfigId);
+        toast.success(t('backups.triggered'), { description: sourceServer.label });
+      } finally {
+        void queryClient.invalidateQueries({ queryKey: ['notifications', sourceServer.id] });
+      }
       await refreshBackups();
     });
 

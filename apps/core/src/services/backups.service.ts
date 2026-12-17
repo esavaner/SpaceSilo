@@ -17,6 +17,7 @@ import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { NOTE_SNAPSHOT_SELECT } from './notes.service';
+import { NotificationsService } from './notifications.service';
 import { PrismaService } from '@/common/prisma.service';
 import { Err, requireText } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
@@ -78,7 +79,10 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   private scheduleTimer?: NodeJS.Timeout;
   private scheduleTickRunning = false;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly notifications: NotificationsService
+  ) {}
 
   onModuleInit() {
     this.scheduleTimer = setInterval(() => {
@@ -259,7 +263,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       const finishedAt = new Date();
       const stats = this.buildStats(Object.fromEntries(plans.map((plan) => [plan.key, plan.stats])));
 
-      return await this.prisma.backup.update({
+      const updated = await this.prisma.backup.update({
         where: { id },
         data: {
           runCount: { increment: 1 },
@@ -272,6 +276,8 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
         },
         select: BACKUP_SELECT,
       });
+      await this.notifyAdmins(backup, startedAt, finishedAt, { count: stats.totalCount });
+      return updated;
     } catch (error) {
       const message = error instanceof HttpException ? readApiMessage(error.getResponse())?.message : undefined;
       await this.failBackupRun(backup, startedAt, message ?? 'api.backupsRsyncFailed');
@@ -293,6 +299,34 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
         lastError: message,
       },
     });
+    await this.notifyAdmins(backup, startedAt, finishedAt, { error: message });
+  }
+
+  private async notifyAdmins(
+    backup: BackupRecord,
+    startedAt: Date,
+    finishedAt: Date,
+    result: { count: number } | { error: ApiMessageKey }
+  ) {
+    try {
+      const admins = await this.prisma.user.findMany({
+        where: { role: 'admin', disabledAt: null, deletedAt: null },
+        select: { id: true },
+      });
+      const key = `${backup.id}:${startedAt.getTime()}`;
+      await Promise.all(
+        admins.map(({ id }) =>
+          this.notifications.record(id, key, {
+            kind: 'backup',
+            destination: backup.destinationServerLabel.slice(0, 100),
+            durationMs: Math.max(0, finishedAt.getTime() - startedAt.getTime()),
+            ...result,
+          })
+        )
+      );
+    } catch {
+      this.logger.warn('Could not save backup notification');
+    }
   }
 
   private async buildBackupPlans(backup: BackupRecord): Promise<BackupPlan[]> {
@@ -686,7 +720,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private toBackupResponse({ pairSecret: _pairSecret, lastStats, ...backup }: BackupRecord): BackupResponse {
-    const lastError = backup.lastError ? readApiMessage(backup.lastError)?.message ?? 'api.backupsRsyncFailed' : null;
+    const lastError = backup.lastError ? (readApiMessage(backup.lastError)?.message ?? 'api.backupsRsyncFailed') : null;
     return { ...backup, lastError, stats: this.parseStats(lastStats) };
   }
 

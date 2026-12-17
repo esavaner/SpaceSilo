@@ -59,6 +59,9 @@ import type {
   GroupResponse,
   MoveFileRequest,
   NoteResponse,
+  NotificationResponse,
+  SetNotificationReadRequest,
+  UploadNotificationRequest,
   ChangeCaptureDateRequest,
   MediaBulkActionRequest,
   MediaBulkActionResponse,
@@ -119,6 +122,7 @@ export const endpoints = {
   backups: '/backups',
   groups: '/groups',
   notes: '/notes',
+  notifications: '/notifications',
   files: '/files',
   gallery: '/gallery',
   album: '/gallery/album',
@@ -529,6 +533,12 @@ export class CoreApiClient extends ApiClient {
     download: (dto: DownloadFileRequest) =>
       this.downloadResponse(buildQuery(`${endpoints.files}/download`, { ...dto })),
     downloadText: (dto: DownloadFileRequest) => this.getText(buildQuery(`${endpoints.files}/download`, { ...dto })),
+  };
+
+  public readonly notifications = {
+    list: () => this.get<NotificationResponse[]>(endpoints.notifications),
+    setRead: (dto: SetNotificationReadRequest) => this.send<void>('PATCH', endpoints.notifications, dto),
+    upload: (dto: UploadNotificationRequest) => this.send<void>('POST', `${endpoints.notifications}/upload`, dto),
   };
 
   public readonly groups = {

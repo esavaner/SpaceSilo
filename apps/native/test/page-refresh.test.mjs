@@ -72,6 +72,7 @@ it.each([
   [{ page: 'trash' }, ['groups', 'trashedPhotos', 'trashedFiles', 'trashedNotes']],
   [{ page: 'notes' }, ['groups', 'notes']],
   [{ page: 'groups' }, ['groups', 'invites']],
+  [{ page: 'notifications' }, ['notifications']],
   [{ page: 'group', serverId: 'a', groupId: 'x' }, ['detail']],
   [{ page: 'sync', serverId: 'a' }, ['groups']],
   [{ page: 'backups', serverIds: ['a'] }, ['backups']],
@@ -83,6 +84,8 @@ it.each([
   const requests = {
     groups: observe(['groups', 'a']),
     invites: observe(['groupInvites', 'a']),
+    notifications: observe(['notifications', 'a', 'user']),
+    hiddenNotifications: observe(['notifications', 'b', 'user']),
     detail: observe(['groups', 'a', 'detail', 'x']),
     otherDetail: observe(['groups', 'a', 'detail', 'y']),
     photos: observe(['gallery', 'a', 'user', {}, 0]),
@@ -140,7 +143,11 @@ it('only measures Files on Calculate or Overview refresh, without a second cache
   await act(async () => refreshPage(client, [home], { ...target, refreshFileStorage: files.calculate }, vi.fn()));
   expect(refreshStorage).toHaveBeenCalledTimes(2);
   expect(storage).toHaveBeenCalledTimes(2);
-  await act(async () => client.invalidateQueries({ queryKey }));
+  await act(async () => {
+    await client.invalidateQueries({ queryKey });
+    // Let React Query deliver its batched update before the test root removes window.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   expect(storage).toHaveBeenCalledTimes(3);
   expect(refreshStorage).toHaveBeenCalledTimes(2);
 });

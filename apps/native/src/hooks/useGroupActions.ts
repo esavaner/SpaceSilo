@@ -14,7 +14,7 @@ import {
 import { tApiErr } from '@/i18n/translate';
 
 type GroupTarget = { id: string; serverId: string };
-type InviteTarget = GroupTarget & { action: 'accept' | 'decline' };
+type InviteTarget = GroupTarget & { action: 'accept' | 'decline'; description: string };
 
 export const useGroupActions = () => {
   const { t } = useTranslation();
@@ -22,9 +22,9 @@ export const useGroupActions = () => {
   const { closeModal } = useModal();
   const getServerClient = useServerClient();
 
-  const success = (message: string) => {
+  const success = (message: string, description?: string) => {
     closeModal();
-    toast.success(message);
+    toast.success(message, { description });
     for (const resource of ['groupInvites', 'groups', 'files', 'trash', 'notes', 'gallery', 'albums']) {
       queryClient.invalidateQueries({ queryKey: [resource] });
     }
@@ -79,9 +79,16 @@ export const useGroupActions = () => {
   const invite = useMutation({
     mutationFn: ({ id, serverId, action }: InviteTarget) =>
       getServerClient(serverId).groups.respondToInvite(id, action),
-    onSuccess: (_, { action }) => success(t(action === 'accept' ? 'invites.accepted' : 'invites.declined')),
-    onError: (error, { action }) => {
-      toast.error(tApiErr(t, error, action === 'accept' ? 'invites.acceptFailed' : 'invites.declineFailed'));
+    onSuccess: (_, { action, description }) =>
+      success(t(action === 'accept' ? 'invites.accepted' : 'invites.declined'), description),
+    onSettled: (_, error, { serverId }) => {
+      void queryClient.invalidateQueries({ queryKey: ['notifications', serverId] });
+      if (error) void queryClient.invalidateQueries({ queryKey: ['groupInvites', serverId] });
+    },
+    onError: (error, { action, description }) => {
+      toast.error(tApiErr(t, error, action === 'accept' ? 'invites.acceptFailed' : 'invites.declineFailed'), {
+        description,
+      });
     },
   });
 

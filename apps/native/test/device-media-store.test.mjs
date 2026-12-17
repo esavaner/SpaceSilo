@@ -2505,7 +2505,11 @@ async function interruptedRun() {
   const queryClient = { invalidateQueries: vi.fn() };
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t, i18n: { language: 'en' } }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: () => queryClient }));
-  vi.doMock('@repo/shared/native/toast', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: vi.fn() } }));
+  vi.doMock('@repo/shared/native/toast', () => ({
+    serverToast: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() },
+    recordToast: vi.fn(),
+    toast: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() },
+  }));
   vi.doMock('@/i18n/translate', () => ({}));
   vi.doMock('@/lib/device-media-sync-runner', () => runner);
   vi.doMock('@/lib/device-media-request', () => request);
@@ -3043,6 +3047,37 @@ async function mountDisabledSync() {
   await fixture.render();
   return fixture;
 }
+
+it('logs one phone upload summary, excluding automatic batches and settled rows restored on launch', async () => {
+  const { view, server, gallery, item, completed, reopen } = await mountDisabledSync();
+  const upload = vi.fn(async () => {});
+  server.client.notifications = { upload };
+  gallery.startDeviceMediaUpload.mockResolvedValueOnce({
+    outcome: 'committed',
+    mediaId: 'existing',
+    receiptId: 'existing-receipt',
+    placement: 'not-in-target-album',
+  });
+  let batchId;
+  await act(async () => {
+    batchId = view.uploads.startUploads([completed, item], { serverId: target.serverId, albumId: 'private' });
+  });
+  await advance(10);
+  expect(upload).toHaveBeenCalledExactlyOnceWith({
+    batchId,
+    source: 'phone',
+    uploaded: 1,
+    duplicates: 1,
+    skipped: 0,
+    canceled: 0,
+    failed: 0,
+    albumWarning: true,
+  });
+  await reopen();
+  await act(async () => view.state.setEnabled(true));
+  await advance(10);
+  expect(upload).toHaveBeenCalledOnce();
+});
 
 it('starts backup without prompting for photos or notifications again', async () => {
   const { view, media, notifications, page } = await mountDisabledSync();

@@ -1,8 +1,10 @@
+import type { UploadNotificationRequest } from '@repo/shared/common';
 import type { TFunction } from 'i18next';
 
-type UploadSummaryItem = {
+export type UploadSummaryItem = {
   progress: number;
   status: string;
+  result?: string;
   warning?: string;
   placement?: string;
 };
@@ -54,29 +56,37 @@ const hasAlbumWarning = (item: UploadSummaryItem) =>
   item.status === 'uploaded' && (Boolean(item.warning) || item.placement === 'not-in-target-album');
 
 export function getUploadResult(t: TFunction, items: UploadSummaryItem[]) {
-  const counts = { uploaded: 0, failed: 0, skipped: 0, canceled: 0, suspended: 0 };
-  for (const { status } of items) {
-    if (Object.hasOwn(counts, status)) counts[status as keyof typeof counts]++;
+  const counts = { uploaded: 0, duplicates: 0, failed: 0, skipped: 0, canceled: 0, suspended: 0 };
+  for (const { status, result } of items) {
+    const key = status === 'uploaded' && result === 'deduplicated' ? 'duplicates' : status;
+    if (Object.hasOwn(counts, key)) counts[key as keyof typeof counts]++;
   }
-  const albumWarning = items.some(hasAlbumWarning) ? t('uploads.albumWarning') : undefined;
+  const { suspended, ...finished } = counts;
+  const outcome = { ...finished, albumWarning: items.some(hasAlbumWarning) };
+  return { ...getUploadOutcome(t, outcome, suspended), outcome };
+}
+
+export function getUploadOutcome(
+  t: TFunction,
+  outcome: Omit<UploadNotificationRequest, 'batchId' | 'source'>,
+  suspended = 0
+) {
+  const { uploaded, duplicates, failed, skipped, canceled, albumWarning } = outcome;
+  const counts = { uploaded, duplicates, failed, skipped, canceled, suspended };
+  const albumMessage = albumWarning ? t('uploads.albumWarning') : undefined;
   const outcomes = Object.entries(counts).filter(([, count]) => count > 0);
-  const warning = Boolean(counts.failed || counts.skipped || counts.canceled || counts.suspended || albumWarning);
-  const canceled = items.length > 0 && counts.canceled === items.length;
-  const title = t(
-    canceled
-      ? 'uploads.stopped'
-      : counts.suspended
-        ? 'uploads.paused'
-        : warning
-          ? 'uploads.issues'
-          : 'uploads.completed'
-  );
+  const warning = Boolean(failed || skipped || canceled || suspended || albumWarning);
+  const stopped = canceled > 0 && outcomes.length === 1;
+  const allFailed = failed > 0 && outcomes.length === 1;
+  const title = allFailed
+    ? t('uploads.batchFailed')
+    : t(stopped ? 'uploads.stopped' : suspended ? 'uploads.paused' : warning ? 'uploads.issues' : 'uploads.completed');
   const message = outcomes.map(([key, count]) => `${count} ${t(`uploads.result.${key}`)}`).join(' · ');
   return {
     title,
-    tone: warning ? 'warning' : 'success',
+    tone: allFailed ? 'error' : warning ? 'warning' : 'success',
     metrics: outcomes.map(([key, count]): [string, number] => [t(`uploads.status.${key}`), count]),
-    albumWarning,
-    message: canceled ? t('uploads.canceled') : albumWarning ? message + ' · ' + albumWarning : message,
+    albumWarning: albumMessage,
+    message: stopped ? t('uploads.canceled') : albumMessage ? message + ' · ' + albumMessage : message,
   } as const;
 }

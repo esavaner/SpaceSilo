@@ -8,6 +8,7 @@ export * from './dto/files.dto';
 export * from './dto/transfer.dto';
 export * from './dto/auth.dto';
 export * from './dto/notes.dto';
+export * from './dto/notification.dto';
 export * from './dto/trash.dto';
 export * from './dto/backup.dto';
 export * from './dto/device-media.dto';

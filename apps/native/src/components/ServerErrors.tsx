@@ -1,5 +1,6 @@
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
+import type { ReactNode } from 'react';
 import styled from 'styled-components/native';
 import { type ServerQueryError } from '@/hooks/useServerQueries';
 import { useReconnectServer } from '@/hooks/useReconnectServer';
@@ -47,9 +48,10 @@ type Props = {
   errors: ServerQueryError[];
   disconnected?: 'visible' | 'backups';
   serverId?: string;
+  fallback?: ReactNode;
 };
 
-export function ServerErrors({ errors, disconnected, serverId }: Props) {
+export function ServerErrors({ errors, disconnected, serverId, fallback }: Props) {
   const { t } = useTranslation();
   const { allServers } = useServerContext();
   // Offline sessions are absent from filteredServers, so there is no query to refetch.
@@ -62,6 +64,8 @@ export function ServerErrors({ errors, disconnected, serverId }: Props) {
         return client.status === ClientStatus.ERROR || (client.serverDisabled && client.account?.role !== 'owner');
       })
     : [];
+
+  if (!offline.length && !errors.length) return fallback ?? null;
 
   return (
     <>

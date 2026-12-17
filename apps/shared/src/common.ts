@@ -17,6 +17,7 @@ export type * from './dto/files.dto';
 export type * from './dto/transfer.dto';
 export type * from './dto/auth.dto';
 export type * from './dto/notes.dto';
+export type * from './dto/notification.dto';
 export type * from './dto/trash.dto';
 export type * from './dto/backup.dto';
 export type * from './dto/device-media.dto';

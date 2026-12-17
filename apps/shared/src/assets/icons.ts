@@ -1,6 +1,7 @@
 import {
   ArrowLeft,
   ArrowRight,
+  Bell,
   CalendarDays,
   Camera,
   Check,
@@ -87,6 +88,7 @@ const filledIcon = (IconComponent: LucideIcon): LucideIcon => {
 export const Icon = {
   ArrowLeft,
   ArrowRight,
+  Bell,
   CalendarDays,
   Camera,
   Check,

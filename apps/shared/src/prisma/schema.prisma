@@ -80,6 +80,7 @@ model User {
   media     Media[]
   albums    Album[]
   notes     Note[]
+  notifications Notification[]
   backups   Backup[]
   sessions  Session[]
   deviceMediaReceipts        DeviceMediaReceipt[]
@@ -89,6 +90,19 @@ model User {
   memberOf  GroupMember[]
   sentGroupInvites     GroupInvite[] @relation("GroupInviter")
   receivedGroupInvites GroupInvite[] @relation("GroupInvitee")
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  key       String
+  event     Json
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, key])
+  @@index([userId, createdAt])
 }
 
 model Session {
@@ -399,6 +413,7 @@ model GroupInvite {
   inviter   User              @relation("GroupInviter", fields: [inviterId], references: [id])
   access    GroupAccessLevel  @default(read)
   status    GroupInviteStatus @default(pending)
+  read      Boolean           @default(false)
   createdAt DateTime          @default(now())
   updatedAt DateTime          @updatedAt
 

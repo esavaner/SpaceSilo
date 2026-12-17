@@ -6,6 +6,7 @@ export const routes = {
   notes: 'notes',
   trash: 'trash',
   groups: 'groups',
+  notifications: 'notifications',
   sync: 'sync',
   backups: 'backups',
   settings: 'settings',
@@ -20,6 +21,7 @@ export type AppRoute = (typeof routes)[keyof typeof routes];
 export const primaryRoutes: readonly AppRoute[] = [routes.gallery, routes.files, routes.notes, routes.groups];
 
 export const managementRoutes = (native: boolean) => [
+  routes.notifications,
   routes.trash,
   ...(native ? [routes.sync] : []),
   routes.backups,
@@ -47,6 +49,7 @@ export const routeLabels: Record<keyof typeof routes, string> = {
   [routes.files]: 'nav.files',
   [routes.notes]: 'nav.notes',
   [routes.groups]: 'nav.groups',
+  [routes.notifications]: 'nav.notifications',
   [routes.sync]: 'nav.sync',
   [routes.backups]: 'nav.backups',
   [routes.settings]: 'nav.settings',
@@ -60,6 +63,7 @@ export const routeIcons: Record<keyof typeof routes, LucideIcon> = {
   [routes.files]: Icon.Folder,
   [routes.notes]: Icon.FileText,
   [routes.groups]: Icon.Users,
+  [routes.notifications]: Icon.Bell,
   [routes.sync]: Icon.RefreshCw,
   [routes.backups]: Icon.DatabaseBackup,
   [routes.settings]: Icon.Settings,

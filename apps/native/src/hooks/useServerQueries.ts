@@ -18,6 +18,7 @@ type UseServerQueriesOptions<T> = {
   pageCount?: (server: ServerConnectionWithClient) => number;
   queryFn: (server: ServerConnectionWithClient, page: number) => Promise<T[]>;
   enabled?: boolean;
+  refetchInterval?: number;
 };
 
 /**
@@ -31,6 +32,7 @@ export const useServerQueries = <T extends object>({
   pageCount,
   queryFn,
   enabled = true,
+  refetchInterval,
 }: UseServerQueriesOptions<T>) => {
   const counts = servers.map((server) => pageCount?.(server) ?? 1);
   const results = useQueries({
@@ -40,6 +42,7 @@ export const useServerQueries = <T extends object>({
         queryFn: async () => (await queryFn(server, page)).map((item) => ({ ...item, serverId: server.id })),
         // A self-hosted server can still be reachable on a LAN without internet access.
         networkMode: 'always' as const,
+        refetchInterval,
         enabled,
       }))
     ),

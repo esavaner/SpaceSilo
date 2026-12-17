@@ -9,7 +9,7 @@ export type PageRefresh =
   | { page: 'server'; serverId: string; refreshFileStorage?: () => Promise<void> }
   | { page: 'sync'; serverId: string }
   | { page: 'backups'; serverIds: string[] }
-  | { page: 'trash' | 'notes' | 'groups' | 'connections' };
+  | { page: 'trash' | 'notes' | 'groups' | 'connections' | 'notifications' };
 
 const serverResources = new Set([
   'profile',
@@ -35,6 +35,8 @@ function matchesPage(target: PageRefresh, key: QueryKey) {
       return groupList || resource === 'notes';
     case 'groups':
       return groupList || resource === 'groupInvites';
+    case 'notifications':
+      return resource === 'notifications';
     case 'group':
       return resource === 'groups' && param === 'detail' && request === target.groupId;
     case 'sync':

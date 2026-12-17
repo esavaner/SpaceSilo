@@ -1,7 +1,7 @@
 import { useFonts } from 'expo-font';
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect, type ReactNode } from 'react';
+import { Fragment, useEffect, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, StatusBar } from 'react-native';
 import 'react-native-reanimated';
@@ -18,6 +18,7 @@ import { storage } from '@/utils/storage';
 import { SETUP_COMPLETE_KEY, useBundledHome } from '@/lib/home';
 import { useNavigationSize } from '@/components/navigation';
 import { useStartupPermissions } from '@/hooks/useStartupPermissions';
+import { NotificationsProvider } from '@/hooks/useNotifications';
 import { FileUploadProvider } from '@/providers/FileUploadProvider';
 import { TransferProvider } from '@/providers/TransferProvider';
 import { UploadCollisionHost, UploadStatusBanner } from '@/components/UploadOverlays';
@@ -88,6 +89,7 @@ function AppOverlays() {
 function AppLayout() {
   const { colors, scheme } = useThemeMode();
   const backgroundColor = colors.surface.default;
+  const Activity = Platform.isTV ? Fragment : NotificationsProvider;
 
   return (
     <QueryProvider>
@@ -96,33 +98,35 @@ function AppLayout() {
         <SafeAreaView style={{ flex: 1, backgroundColor }}>
           <GestureHandlerRootView style={{ flex: 1 }}>
             <ServerProvider>
-              <BundledHomeGate>
-                <FileUploadProvider>
-                  <DeviceMediaUploadProvider>
-                    <DeviceMediaSyncProvider>
-                      <TransferProvider>
-                        <ModalProvider>
-                          <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
-                            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                            <Stack.Screen name="setup" options={{ headerShown: false }} />
-                            <Stack.Screen name="login" options={{ headerShown: false }} />
-                            <Stack.Screen
-                              name="view/index"
-                              options={{
-                                headerTintColor: colors.text.default,
-                                headerStyle: { backgroundColor },
-                                navigationBarHidden: true,
-                              }}
-                            />
-                            <Stack.Screen name="+not-found" options={{ headerShown: false }} />
-                          </Stack>
-                          <AppOverlays />
-                        </ModalProvider>
-                      </TransferProvider>
-                    </DeviceMediaSyncProvider>
-                  </DeviceMediaUploadProvider>
-                </FileUploadProvider>
-              </BundledHomeGate>
+              <Activity>
+                <BundledHomeGate>
+                  <FileUploadProvider>
+                    <DeviceMediaUploadProvider>
+                      <DeviceMediaSyncProvider>
+                        <TransferProvider>
+                          <ModalProvider>
+                            <Stack screenOptions={{ contentStyle: { backgroundColor } }}>
+                              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                              <Stack.Screen name="setup" options={{ headerShown: false }} />
+                              <Stack.Screen name="login" options={{ headerShown: false }} />
+                              <Stack.Screen
+                                name="view/index"
+                                options={{
+                                  headerTintColor: colors.text.default,
+                                  headerStyle: { backgroundColor },
+                                  navigationBarHidden: true,
+                                }}
+                              />
+                              <Stack.Screen name="+not-found" options={{ headerShown: false }} />
+                            </Stack>
+                            <AppOverlays />
+                          </ModalProvider>
+                        </TransferProvider>
+                      </DeviceMediaSyncProvider>
+                    </DeviceMediaUploadProvider>
+                  </FileUploadProvider>
+                </BundledHomeGate>
+              </Activity>
             </ServerProvider>
           </GestureHandlerRootView>
         </SafeAreaView>

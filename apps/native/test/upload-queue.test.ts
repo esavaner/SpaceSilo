@@ -3,6 +3,7 @@ import en from '../src/i18n/locales/en.json';
 import { describe, expect, it } from 'vitest';
 import { restoreDeviceMediaUploadQueue } from '../src/utils/device-media-upload-state';
 import {
+  getUploadOutcome,
   getUploadResult,
   getUploadSummary,
   groupUploadBatches,
@@ -47,6 +48,23 @@ describe('device media upload queue state', () => {
       expect(getUploadResult(t, [{ ...uploaded, placement: 'not-in-target-album' }])).toMatchObject({
         tone: 'warning',
         albumWarning: t('uploads.albumWarning'),
+      });
+    });
+
+    it('formats the same final counts in the queue and the activity log', async () => {
+      const i18n = createInstance();
+      await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
+      const t = i18n.t.bind(i18n);
+      const duplicate = { status: 'uploaded', result: 'deduplicated', progress: 100 };
+      const canceled = { status: 'canceled', progress: 0 };
+      const result = getUploadResult(t, [duplicate, canceled]);
+      expect(result.message).toBe('1 already uploaded · 1 canceled');
+      expect(getUploadOutcome(t, result.outcome)).toMatchObject({ message: result.message, tone: 'warning' });
+      expect(getUploadResult(t, [canceled]).title).toBe(t('uploads.stopped'));
+      expect(getUploadResult(t, [duplicate]).tone).toBe('success');
+      expect(getUploadResult(t, [{ status: 'failed', progress: 0 }])).toMatchObject({
+        title: 'Upload failed',
+        tone: 'error',
       });
     });
 

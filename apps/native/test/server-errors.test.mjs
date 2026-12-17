@@ -110,7 +110,9 @@ it('reconnects only the visible offline session and keeps disabled recovery dist
     { id: 'e', label: 'Owner', client: { ...disabled, account: { role: 'owner' } } },
   ];
   const render = mount();
-  const banners = () => render(createElement(ServerErrors, { errors: [], disconnected: 'visible' }));
+  const empty = vi.fn(() => null);
+  const banners = () =>
+    render(createElement(ServerErrors, { errors: [], disconnected: 'visible', fallback: createElement(empty) }));
   await banners();
   expect(messages).toEqual(['connections.offline Home', 'connections.unavailable Work']);
   await act(async () => buttons[0]());
@@ -122,4 +124,8 @@ it('reconnects only the visible offline session and keeps disabled recovery dist
   messages.length = 0;
   await banners();
   expect(messages).toEqual(['connections.unavailable Work']);
+  expect(empty).not.toHaveBeenCalled();
+  disabled.serverDisabled = false;
+  await banners();
+  expect(empty).toHaveBeenCalledOnce();
 });

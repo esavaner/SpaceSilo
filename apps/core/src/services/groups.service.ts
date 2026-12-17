@@ -27,6 +27,7 @@ const pendingInvite = (inviterId: string, member: AddGroupMemberRequest) => ({
   inviterId,
   access: member.access ?? GroupAccess.read,
   status: GroupInviteStatus.pending,
+  read: false,
 });
 
 @Injectable()
@@ -247,12 +248,12 @@ export class GroupsService {
     return group;
   }
 
-  findInvites(user: TokenPayload): Promise<GroupInviteResponse[]> {
+  findInvites(user: TokenPayload) {
     return this.prisma.groupInvite.findMany({
       where: {
         inviteeId: user.sub,
         status: GroupInviteStatus.pending,
-        group: { deletedAt: null },
+        group: { deletedAt: null, personal: false },
       },
       orderBy: { createdAt: 'desc' },
       ...this.inviteOptions,

@@ -8,7 +8,8 @@ import type { FileUploadSource } from '@/api/core.client';
 import { LocalMessageError, tApiErr } from '@/i18n/translate';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
-import { getUploadResult, groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
+import { groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
+import { notifyUpload } from '../lib/upload-notification';
 import { createId } from '@/utils/common';
 
 export type FileUploadStatus =
@@ -25,6 +26,7 @@ export type FileUploadTarget = {
 export type FileUploadItem = {
   id: string;
   batchId: string;
+  accountId: string;
   source: FileUploadSource;
   target: FileUploadTarget;
   name: string;
@@ -63,6 +65,8 @@ const isAbortError = (error: unknown) =>
 export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
   const { t } = useTranslation();
   const { servers } = useServerContext();
+  const serversRef = useRef(servers);
+  serversRef.current = servers;
   const queryClient = useQueryClient();
   const [items, setItems] = useState<FileUploadItem[]>([]);
   const { collision, requestCollision, resolveCollision } = useUploadCollision<FileUploadCollision>();
@@ -94,9 +98,9 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
     }
   };
 
-  const getClient = (serverId: string) => {
-    const server = servers.find((candidate) => candidate.id === serverId);
-    if (!server) throw new LocalMessageError('uploads.noTarget');
+  const getClient = (item: FileUploadItem) => {
+    const server = serversRef.current.find((candidate) => candidate.id === item.target.serverId);
+    if (!server || server.client.account?.id !== item.accountId) throw new LocalMessageError('uploads.noTarget');
     return server.client;
   };
 
@@ -115,7 +119,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
     };
 
     try {
-      const client = getClient(item.target.serverId);
+      const client = getClient(item);
       if (item.target.kind === 'gallery') {
         updateItem(id, { status: 'uploading', progress: 0, error: undefined, warning: undefined });
         let conflict: UploadConflict | undefined;
@@ -219,6 +223,11 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
 
   const startUploads = (files: FileUploadSource[], target: FileUploadTarget) => {
     if (files.length === 0) return;
+    const accountId = serversRef.current.find((server) => server.id === target.serverId)?.client.account?.id;
+    if (!accountId) {
+      toast.error(t('uploads.noTarget'));
+      return;
+    }
     const batchId = createId();
     const hasPreviousActive = itemsRef.current.some((item) => !isUploadFinished(item.status));
     const orderedFiles =
@@ -231,6 +240,7 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
     const next = orderedFiles.map<FileUploadItem>((source) => ({
       id: createId(),
       batchId,
+      accountId,
       source,
       target,
       name: source.name,
@@ -291,8 +301,9 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
         void queryClient.invalidateQueries({ queryKey: ['albums'] });
         void queryClient.invalidateQueries({ queryKey: ['album-search'] });
       }
-      const result = getUploadResult(t, batch);
-      toast[result.tone](result.message);
+      const { serverId, kind } = batch[0].target;
+      const server = serversRef.current.find((candidate) => candidate.id === serverId);
+      notifyUpload(t, queryClient, server, kind === 'file' ? 'files' : 'gallery', batch);
     });
   }, [items, queryClient, t]);
 

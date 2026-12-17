@@ -109,6 +109,9 @@ export default function ConnectionDetailsPage() {
   const isScanRunning = scanStatus?.status === 'running';
 
   useEffect(() => {
+    if (checkedScan && (scanStatus?.status === 'completed' || scanStatus?.status === 'failed')) {
+      void queryClient.invalidateQueries({ queryKey: ['notifications', serverId] });
+    }
     if (!checkedScan || scanStatus?.status !== 'completed') {
       return;
     }

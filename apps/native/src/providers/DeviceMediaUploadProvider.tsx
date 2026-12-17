@@ -27,7 +27,8 @@ import {
 } from '@/lib/device-media-store';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { useUploadCollision } from '@/hooks/useUploadCollision';
-import { getUploadResult, groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
+import { groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
+import { notifyUpload } from '../lib/upload-notification';
 import { createId } from '@/utils/common';
 import { LocalMessageError } from '@/i18n/translate';
 import { cacheCommittedUpload, reconcileUnconfirmedUploads } from '@/utils/device-media-status-cache';
@@ -636,6 +637,8 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         );
         durableItems.current = persistedItems.current = new Map(restoredItems.map((item) => [item.id, item]));
         itemsRef.current = restoredItems;
+        // Reconcile finished rows without replaying old notifications on each launch.
+        settleBatches(restoredItems, true);
         setItems(restoredItems);
         setRestored(true);
       })
@@ -678,7 +681,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     if (shouldDrain || itemsRef.current.some((item) => item.status === 'queued')) void drainQueue();
   }, [restored, servers]);
 
-  function settleBatches(items: DeviceMediaUploadItem[]) {
+  function settleBatches(items: DeviceMediaUploadItem[], restoring = false) {
     const batches = groupUploadBatches(items);
     for (const id of settledBatches.current.keys()) {
       if (!batches.has(id)) settledBatches.current.delete(id);
@@ -713,9 +716,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           waiters?.forEach(({ reject }) => reject(error));
         }
       );
-      if (batch.every((item) => item.automatic)) return;
-      const result = getUploadResult(t, batch);
-      toast[result.tone](result.message);
+      if (restoring || batch.some((item) => item.automatic)) return;
+      const server = serversRef.current.find((candidate) => candidate.id === batch[0].serverId);
+      notifyUpload(t, queryClient, server, 'phone', batch);
     });
   }
 

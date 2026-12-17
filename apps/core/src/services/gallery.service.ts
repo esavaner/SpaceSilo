@@ -36,6 +36,7 @@ import { resolveStorageGroupPathAsync } from '@/common/group-path';
 import { Err } from '@/common/api-message';
 import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaService } from './device-media.service';
+import { NotificationsService } from './notifications.service';
 
 const DEFAULT_GALLERY_PAGE_SIZE = 50;
 const MAX_GALLERY_PAGE_SIZE = 200;
@@ -123,7 +124,8 @@ export class GalleryService {
     private readonly albumService: AlbumService,
     private readonly groupAccess: GroupAccessService,
     private readonly assets: MediaDerivativesService,
-    private readonly deviceMedia: DeviceMediaService
+    private readonly deviceMedia: DeviceMediaService,
+    private readonly notifications: NotificationsService
   ) {}
 
   private async accessibleGroups(user: TokenPayload) {
@@ -197,7 +199,7 @@ export class GalleryService {
     return structuredClone(this.scanStatus);
   }
 
-  scan(dto: GalleryScanRequest = {}): GalleryScanResponse {
+  scan(userId: string, dto: GalleryScanRequest = {}): GalleryScanResponse {
     if (this.scanStatus.status === 'running') {
       throw Err.Conflict('api.galleryScanInProgress');
     }
@@ -212,7 +214,7 @@ export class GalleryService {
     };
 
     setImmediate(() => {
-      void this.runScan();
+      void this.runScan(userId);
     });
 
     return this.getScanStatus();
@@ -815,7 +817,7 @@ export class GalleryService {
     }
   }
 
-  private async runScan() {
+  private async runScan(userId: string) {
     try {
       if (this.scanStatus.reset) {
         await this.prisma.$transaction([this.prisma.album.deleteMany(), this.prisma.media.deleteMany()]);
@@ -851,6 +853,28 @@ export class GalleryService {
         errorKey: 'api.galleryScanFailed',
         completedAt: new Date(),
       });
+    }
+
+    const scan = this.scanStatus;
+    try {
+      const recipient = await this.prisma.user.findUnique({
+        where: { id: userId, role: { in: ['owner', 'admin'] }, disabledAt: null, deletedAt: null },
+        select: { id: true },
+      });
+      if (!recipient) return;
+      await this.notifications.record(userId, scan.startedAt!.toISOString(), {
+        kind: 'scan',
+        mode: scan.mode,
+        processed: scan.processedFiles,
+        indexed: scan.indexedFiles,
+        moved: scan.movedFiles + scan.movedItems,
+        skipped: scan.skippedFiles + scan.skippedItems,
+        failed: scan.failures.length,
+        unrecognized: scan.unknownRoots.length,
+        error: scan.status === 'failed',
+      });
+    } catch {
+      this.logger.warn('Could not save Gallery scan notification');
     }
   }
 

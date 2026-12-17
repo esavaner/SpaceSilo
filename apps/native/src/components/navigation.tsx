@@ -20,6 +20,7 @@ import { createContext, useState } from 'react';
 import { ClientStatus, ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { toast } from '@repo/shared/native/toast';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
+import { useNotifications } from '@/hooks/useNotifications';
 
 export const NavigationToggleContext = createContext<{ open: boolean; toggle: () => void } | null>(null);
 
@@ -113,6 +114,16 @@ const BarIcon = styled.View<{ $active: boolean }>`
   background-color: ${({ $active }) => ($active ? theme.colors.primary.default : 'transparent')};
 `;
 
+const UnreadDot = styled.View<{ $active: boolean }>`
+  position: absolute;
+  top: ${theme.spacing[100]};
+  right: ${theme.spacing[150]};
+  width: ${theme.spacing[200]};
+  height: ${theme.spacing[200]};
+  border-radius: ${theme.radius.full};
+  background-color: ${({ $active }) => ($active ? theme.colors.text.light : theme.colors.primary.default)};
+`;
+
 const ServerItem = styled.View`
   flex-direction: row;
   align-items: center;
@@ -149,7 +160,9 @@ function SyncBadge() {
   return <Badge>{t(`sync.nav.${status}`)}</Badge>;
 }
 
-function NavigationRoute({ route, active, onClose }: { route: AppRoute; active: boolean; onClose?: () => void }) {
+type NavigationRouteProps = { route: AppRoute; active: boolean; onClose?: () => void; unread?: number };
+
+function NavigationRoute({ route, active, onClose, unread }: NavigationRouteProps) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const [focused, setFocused] = useState(false);
@@ -157,6 +170,7 @@ function NavigationRoute({ route, active, onClose }: { route: AppRoute; active: 
   const Item = Platform.isTV ? TvItem : MenuItem;
   const Label = Platform.isTV ? Text.L : Text;
   const color = Platform.isTV && focused ? colors.text.inverted : active ? colors.text.light : colors.text.default;
+  const label = t(routeLabels[route]);
   return (
     <Item
       onPress={() => {
@@ -168,7 +182,7 @@ function NavigationRoute({ route, active, onClose }: { route: AppRoute; active: 
       $active={active}
       $focused={focused}
       accessibilityRole="button"
-      accessibilityLabel={t(routeLabels[route])}
+      accessibilityLabel={unread ? `${label}, ${unread} ${t('notifications.unread')}` : label}
       accessibilityState={{ selected: active }}
       aria-selected={active}
       focusable
@@ -176,8 +190,9 @@ function NavigationRoute({ route, active, onClose }: { route: AppRoute; active: 
     >
       <RouteIcon color={color} size={Platform.isTV ? 22 : 20} aria-hidden />
       <Label weight={active || focused ? 700 : 500} color={color}>
-        {t(routeLabels[route])}
+        {label}
       </Label>
+      {unread ? <Badge style={{ marginLeft: 'auto', alignSelf: 'center' }}>{unread}</Badge> : null}
       {route === routes.sync && <SyncBadge />}
     </Item>
   );
@@ -205,6 +220,7 @@ export function TvNavigation() {
 
 export function BottomNavigation({ open, onOpen }: { open: boolean; onOpen: () => void }) {
   const { t } = useTranslation();
+  const { unread } = useNotifications();
   const colors = useThemeColors();
   const active = activeRoute(usePathname());
   const { landscape, barHeight } = useNavigationSize();
@@ -221,7 +237,7 @@ export function BottomNavigation({ open, onOpen }: { open: boolean; onOpen: () =
             key={route}
             $landscape={landscape}
             accessibilityRole="button"
-            accessibilityLabel={label}
+            accessibilityLabel={more && unread ? `${label}, ${unread} ${t('notifications.unread')}` : label}
             accessibilityState={{ selected, expanded: more ? open : undefined }}
             aria-selected={selected}
             aria-expanded={more ? open : undefined}
@@ -229,6 +245,7 @@ export function BottomNavigation({ open, onOpen }: { open: boolean; onOpen: () =
           >
             <BarIcon $active={selected}>
               <RouteIcon color={selected ? colors.text.light : colors.text.secondary} size={21} aria-hidden />
+              {more && unread > 0 && <UnreadDot $active={selected} />}
             </BarIcon>
             <Text.Caption
               weight={selected ? 700 : 500}
@@ -246,11 +263,18 @@ export function BottomNavigation({ open, onOpen }: { open: boolean; onOpen: () =
 
 export function Navigation({ onClose }: { onClose?: () => void }) {
   const { t } = useTranslation();
+  const { unread } = useNotifications();
   const { allServers, defaultServer, setServerVisible } = useServerContext();
   const colors = useThemeColors();
   const active = activeRoute(usePathname());
   const renderRoute = (route: AppRoute) => (
-    <NavigationRoute key={route} route={route} active={active === route} onClose={onClose} />
+    <NavigationRoute
+      key={route}
+      route={route}
+      active={active === route}
+      onClose={onClose}
+      unread={route === routes.notifications ? unread : undefined}
+    />
   );
 
   return (

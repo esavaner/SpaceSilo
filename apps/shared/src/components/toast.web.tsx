@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react';
-import { Toaster as SonnerToaster, toast, type ToasterProps } from 'sonner';
+import { Toaster as SonnerToaster, toast as serverToast, type ToasterProps } from 'sonner';
+import { withToastHistory } from './toast-history';
 import { Icon } from '../assets/icons';
 import { theme, useThemeColors, useThemeMode } from '../config/theme';
 
@@ -76,5 +77,7 @@ export const Toaster = ({
   );
 };
 
-export { toast };
+export { serverToast };
+export const toast = withToastHistory(serverToast);
+export { subscribeToasts, recordToast, type ToastMessage } from './toast-history';
 export type { ToasterProps } from 'sonner';

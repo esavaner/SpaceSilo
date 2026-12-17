@@ -16,6 +16,8 @@ import { GroupsController } from './controllers/groups.controller';
 import { TrashController } from './controllers/trash.controller';
 import { TrashService } from './services/trash.service';
 import { NotesController } from './controllers/notes.controller';
+import { NotificationsController } from './controllers/notifications.controller';
+import { NotificationsService } from './services/notifications.service';
 import { MediaController } from './controllers/media.controller';
 import { AuthController } from './controllers/auth.controller';
 import { SetupController } from './controllers/setup.controller';
@@ -96,6 +98,7 @@ validateEnvironment(process.env);
     GroupAccessService,
     GroupsService,
     NotesService,
+    NotificationsService,
     TrashService,
     SetupService,
     SettingsService,
@@ -112,6 +115,7 @@ validateEnvironment(process.env);
     DeviceMediaController,
     GroupsController,
     NotesController,
+    NotificationsController,
     TrashController,
     MediaController,
     SetupController,
