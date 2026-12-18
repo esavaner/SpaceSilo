@@ -16,6 +16,7 @@ import {
   resolveDeviceMediaItemVersionDetails,
   type DeviceMediaItem,
   type DeviceMediaItemHashResult,
+  type DeviceMediaPage,
 } from './device-media-library';
 import { buildDeviceMediaUploadRequest, writeDeviceMediaChunk } from './device-media-upload';
 import { deviceMediaRequest, DeviceMediaUnavailable } from './device-media-request';
@@ -146,6 +147,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   options.onState?.('hashing');
   const hashed = await resolveTransferHash(options);
   options.onHashed?.(hashed);
+  if (hashed.item.unsupported) throw new LocalMessageError('phone.upload.unsupported');
   if (!hashed.complete) throw new LocalMessageError('phone.upload.missing');
 
   const initialControl = await controlTransfer(options);
@@ -653,9 +655,13 @@ async function processPage(
         items.push(item);
         outcomes.push({ item, status: 'queued' });
       } else {
-        const result = row
+        const result: DeviceMediaSyncUploadResult = row
           ? outcomeFromCheckedStatus(item, row, options.runId, progress)
-          : { ...failedResult(item), status: 'uncertain' };
+          : item.unsupported
+            ? { item, status: 'unsupported', error: 'phone.upload.unsupported' }
+            : !hash.complete
+              ? { item, status: 'unavailable', error: 'phone.upload.missing' }
+              : { ...failedResult(item), status: 'uncertain' };
         records.set(item.id, {
           item,
           status: row?.status ?? 'failed',
@@ -805,11 +811,22 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
       options.baseline?.time('discovery') ?? untimed
     );
     let completeScope = true;
+    // A companion may be listed before or after its owner. Reconcile actual
+    // provider IDs across all pages, even without a native history token.
+    const unmatched = new Map<string, number>();
+    const account = (id: string, delta: number) => {
+      const count = (unmatched.get(id) ?? 0) + delta;
+      if (count) unmatched.set(id, count);
+      else unmatched.delete(id);
+    };
     let cursor: string | undefined;
+    let companions: DeviceMediaPage['companions'];
     const discover = (cursor?: string) =>
       listDeviceMediaPage({
         scope: mapping ? { albumId: mapping.sourceAlbumId } : 'camera-roll',
         cursor,
+        companions,
+        shouldContinue: options.shouldContinue,
         limit: DEVICE_MEDIA_CHECK_BATCH_MAX,
         resolveDetails: false,
       }).finally(options.baseline?.time('discovery') ?? untimed);
@@ -848,6 +865,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
       }
       if (cursor) progress.activity('scanning');
       const page = changes ?? (await (next ?? discover(cursor)));
+      companions = page.companions;
       if (!changes) options.baseline?.page();
       changes = undefined;
       next = undefined;
@@ -923,7 +941,16 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
         });
       }
       const currentRecords = [...pageRecords.values(), ...duplicateRecords];
-      discovery?.collect(page, currentRecords);
+      if (currentRecords.length !== page.items.length) completeScope = false;
+      if (page.assetIds) {
+        for (const id of page.assetIds) account(id, 1);
+        for (const { item } of currentRecords) {
+          for (const part of item.components) {
+            if (part.role !== 'live-photo-video') account(part.platformAssetId, -1);
+          }
+        }
+      }
+      discovery?.collect(currentRecords);
       let pageOutcomes: ScopeOutcome[] = currentRecords.map((record) => record.result);
       if (mapping && currentRecords.length) {
         progress.activity('placing');
@@ -939,7 +966,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
       cursor = page.nextCursor ?? undefined;
     } while (cursor || discovery?.hasCached);
 
-    if (target.available === false) completeScope = false;
+    if (target.available === false || unmatched.size) completeScope = false;
     if (discovery)
       completeScope = await discovery.finish(completeScope).finally(options.baseline?.time('discovery') ?? untimed);
     const result = summarizeDeviceMediaSyncBatch(scopeResults, completeScope);

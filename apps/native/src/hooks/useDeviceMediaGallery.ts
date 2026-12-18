@@ -4,6 +4,7 @@ import { AppState, Platform } from 'react-native';
 import type { DeviceMediaStatus, DeviceMediaResolvedStatus } from '@repo/shared/common';
 import { ClientStatus } from '@/api/_client';
 import { subscribeDeviceMediaStatuses } from '@/lib/device-media-refresh';
+import { invalidateEditedComponents } from '@/lib/device-media-store';
 import {
   createGalleryVerification,
   findGalleryReservations,
@@ -17,6 +18,7 @@ import {
   openLimitedDeviceMediaPicker,
   subscribeDeviceMediaLibrary,
   type DeviceMediaItem,
+  type DeviceMediaPage,
   type DeviceMediaPermissionState,
 } from '@/lib/device-media-library';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -174,6 +176,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const itemsRef = useRef<DeviceMediaItem[]>([]);
   const itemIdsByAsset = useRef(new Map<string, string>());
   const nextCursorRef = useRef<string | null>(null);
+  const companions = useRef<DeviceMediaPage['companions']>(undefined);
   const verifier = useRef<ReturnType<typeof createGalleryVerification> | null>(null);
   const sessionRef = useRef<Promise<ReturnType<typeof createGalleryVerification> | void> | null>(null);
   const force = useRef(new Set<string>());
@@ -188,7 +191,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   }, []);
 
   const loadPage = useCallback(
-    async (reset: boolean) => {
+    async (reset: boolean, updates?: string[]) => {
       if (!enabled || capability !== 'available') return;
       if (!reset) {
         if (loadMoreInFlightRef.current || !nextCursorRef.current) return;
@@ -199,6 +202,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         loadMoreInFlightRef.current = false;
         verifier.current?.update([]);
         nextCursorRef.current = null;
+        companions.current = undefined;
       }
       setInterrupted(false);
       setError(null);
@@ -206,10 +210,31 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       else setLoadingMore(true);
 
       try {
+        if (updates?.length && serverId && accountId) {
+          const updated = new Set(updates);
+          const owners = itemsRef.current.filter((item) =>
+            item.components.some((part) => updated.has(part.platformAssetId))
+          );
+          for (const item of owners) force.current.add(item.id);
+          try {
+            await invalidateEditedComponents(
+              serverId,
+              accountId,
+              updates,
+              owners.map((item) => item.platformAssetId)
+            );
+          } catch {
+            // Keep browsing available if the local ledger fails. Visible owners still require verification.
+            if (operation === operationRef.current) setError('check');
+          }
+          if (operation !== operationRef.current) return;
+        }
         const page = await listDeviceMediaPage({
           scope: 'camera-roll',
           cursor: reset ? undefined : (nextCursorRef.current ?? undefined),
           limit: LIBRARY_PAGE_SIZE,
+          companions: companions.current,
+          shouldContinue: () => operation === operationRef.current,
           resolveDetails: false,
         });
         if (operation !== operationRef.current) return;
@@ -252,6 +277,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         setPermission(page.permission);
         setNextCursor(page.nextCursor);
         nextCursorRef.current = page.nextCursor;
+        companions.current = page.companions;
         if (page.error === 'enumeration-failed') {
           setError('load');
           itemsRef.current = [];
@@ -298,11 +324,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     }
     void loadPage(true);
     const unsubscribe = subscribeDeviceMediaLibrary(({ updatedAssetIds }) => {
-      const updated = new Set(updatedAssetIds);
-      for (const item of itemsRef.current) {
-        if (item.components.some((component) => updated.has(component.platformAssetId))) force.current.add(item.id);
-      }
-      void loadPage(true);
+      void loadPage(true, updatedAssetIds);
     });
     const appState = AppState.addEventListener('change', (state) => {
       setForeground(state === 'active');

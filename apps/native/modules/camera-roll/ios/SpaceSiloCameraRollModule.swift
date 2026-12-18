@@ -12,6 +12,34 @@ public class SpaceSiloCameraRollModule: Module {
       return libraryEntries(ids, in: collection, albumId: nil)
     }
 
+    // PhotoKit cannot predicate on resource names. Inspect only metadata once
+    // per collection and pass potential siblings to the shared grouping code.
+    AsyncFunction("companionCandidates") { (albumId: String?) -> [[String: Any]] in
+      let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+      guard access == .authorized || access == .limited,
+            let collection = sourceCollection(albumId) else {
+        throw NSError(domain: "SpaceSiloCameraRoll", code: 1)
+      }
+      let options = PHFetchOptions()
+      options.includeAssetSourceTypes = .typeUserLibrary
+      let assets = PHAsset.fetchAssets(in: collection, options: options)
+      var first: [String: Int] = [:]
+      var matches = IndexSet()
+      assets.enumerateObjects { asset, index, _ in
+        autoreleasepool {
+          guard let name = PHAssetResource.assetResources(for: asset).first?.originalFilename else { return }
+          let prefix = name.prefix(while: { $0 != "." }).lowercased()
+          if let other = first[prefix] {
+            matches.insert(other)
+            matches.insert(index)
+          } else {
+            first[prefix] = index
+          }
+        }
+      }
+      return matches.compactMap { libraryEntry(assets.object(at: $0), albumId) }
+    }
+
     AsyncFunction("libraryChanges") { (previous: String?, albumId: String?) -> [String: Any]? in
       guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized,
             let collection = sourceCollection(albumId) else { return nil }

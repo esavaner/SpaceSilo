@@ -19,11 +19,17 @@ export const buildDeviceMediaUploadRequest = (
     'clientUploadId' | 'installationId' | 'albumId' | 'allowDeletionOverride'
   >
 ): DeviceMediaUploadStartRequest | null => {
-  if (!hashed.complete) return null;
+  if (
+    !hashed.complete ||
+    item.unsupported ||
+    !item.components.length ||
+    hashed.componentResults.length !== item.components.length
+  )
+    return null;
   const components: DeviceMediaUploadStartRequest['components'] = [];
-  for (const { componentId, result } of hashed.componentResults) {
-    const source = item.components.find((component) => component.identity === componentId);
-    if (!source?.filename || !result.sha256 || !result.size) return null;
+  for (const [index, source] of item.components.entries()) {
+    const { componentId, result } = hashed.componentResults[index];
+    if (componentId !== source.identity || !source.filename || !result.sha256 || !result.size) return null;
     components.push({
       role: getDeviceMediaManifestRole(source),
       sha256: result.sha256,

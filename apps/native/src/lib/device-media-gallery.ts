@@ -227,7 +227,7 @@ export function createGalleryVerification(
         ready.push({ job, hash });
       } else {
         job.done = true;
-        report({ [item.id]: { status: 'unavailable' } });
+        report({ [item.id]: { status: hash.item.unsupported ? 'unsupported' : 'unavailable' } });
       }
     } catch {
       if (!active(job)) return;
@@ -269,7 +269,7 @@ export function createGalleryVerification(
       job.row = row;
       if (item.availability !== 'available') {
         job.done = true;
-        updates[item.id] = { status: 'unavailable' };
+        updates[item.id] = { status: item.unsupported ? 'unsupported' : 'unavailable' };
       } else if (!online) {
         job.done = true;
         updates[item.id] = row ? stale(row) : { status: 'unchecked' };

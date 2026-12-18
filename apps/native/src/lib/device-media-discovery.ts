@@ -3,6 +3,7 @@ import {
   deviceMediaHistory,
   getDeviceMediaFilenameStem,
   getDeviceMediaSourceId,
+  isStandalonePhoto,
   type DeviceMediaItem,
   type DeviceMediaPage,
 } from './device-media-library';
@@ -37,7 +38,14 @@ function stem(item: DeviceMediaItem) {
 
 function member(item: DeviceMediaItem, version: string): DiscoveryMember {
   const entry: DiscoveryMember = [item.platformAssetId, version, getDeviceMediaSourceId(item)];
-  if (item.type !== 'photo' || item.components.length !== 1) entry.push(stem(item));
+  if (!isStandalonePhoto(item)) {
+    entry[3] = stem(item);
+    // A Live Photo's exported video has no separate library row.
+    const ids = item.components
+      .filter((c) => c.role !== 'main' && c.role !== 'live-photo-video')
+      .map((c) => c.platformAssetId);
+    if (ids.length) entry[4] = ids;
+  }
   return entry;
 }
 
@@ -72,14 +80,15 @@ function planDelta(previous: DiscoveryMember[], snapshot: Snapshot) {
   const changed = new Set(items.map((item) => item.platformAssetId));
   const affected = new Set(changedIds);
   const retained = previous.filter(([id]) => !changed.has(id));
-  if (count !== undefined && retained.length + items.length !== count) return;
+  const retainedCount = retained.reduce((n, member) => n + 1 + (member[4]?.length ?? 0), 0);
+  if (count !== undefined && retainedCount + items.length !== count) return;
   // A changed PhotoKit asset that no longer passes the collection filter
   // may have moved out. Never carry it forward as a current member.
-  if (retained.some(([id]) => affected.has(id))) return;
+  if (retained.some(([id, , , , ids]) => affected.has(id) || ids?.some((id) => affected.has(id)))) return;
   if (items.length) {
     const companions = new Set(previous.map((entry) => entry[3]));
     if (
-      items.some((item) => item.type !== 'photo' || item.components.length !== 1 || companions.has(stem(item))) ||
+      items.some((item) => !isStandalonePhoto(item) || companions.has(stem(item))) ||
       previous.some(([id, , , pair]) => pair !== undefined && changed.has(id))
     )
       return;
@@ -123,9 +132,21 @@ export async function beginDiscovery(
     if (previous) await forgetDiscoveryCheckpoint(key);
     return;
   }
-  if (previous && current.items?.length) {
-    const known = new Set(previous.members.map(([id]) => id));
-    const edited = current.items.filter(
+  if (previous && current.changedIds.length) {
+    const changed = new Set(current.changedIds);
+    const known = new Set<string>();
+    const components: string[] = [];
+    const owners = new Set<string>();
+    for (const [id, , source, , companions] of previous.members) {
+      known.add(id);
+      if (!companions || seen.has(JSON.stringify([options.installationId, source, id]))) continue;
+      for (const companion of companions) {
+        if (!changed.has(companion)) continue;
+        components.push(companion);
+        owners.add(id);
+      }
+    }
+    const edited = (current.items ?? []).filter(
       (item) => known.has(item.platformAssetId) && !seen.has(deviceMediaObservation(options.installationId, item))
     );
     if (edited.length) {
@@ -136,21 +157,22 @@ export async function beginDiscovery(
       );
       const ambiguous = edited.filter(
         (item) =>
-          item.components.length === 1 && rows.get(item.platformAssetId)?.modificationTime === item.modificationTime
+          !item.components.some((part) => part.role === 'live-photo-video') &&
+          rows.get(item.platformAssetId)?.modificationTime === item.modificationTime
       );
-      await invalidateEditedComponents(
-        serverId,
-        accountId,
-        ambiguous.map((item) => item.platformAssetId)
-      );
+      for (const item of ambiguous) {
+        components.push(item.platformAssetId);
+        owners.add(item.platformAssetId);
+      }
     }
+    await invalidateEditedComponents(serverId, accountId, components, [...owners]);
   }
   let delta =
     previous && start >= previous.scannedAt && start - previous.scannedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS
       ? planDelta(previous.members, current)
       : undefined;
   const members = delta?.retained ?? [];
-  const ids = new Set(members.map(([id]) => id));
+  const ids = new Set(members.flatMap(([id, , , , companions]) => [id, ...(companions ?? [])]));
   let covered = true;
   let duplicate = false;
   let offset = 0;
@@ -175,19 +197,20 @@ export async function beginDiscovery(
       remaining -= size;
       return rows;
     },
-    collect(page: DeviceMediaPage, records: { item: DeviceMediaItem; version: string; status?: string }[]) {
-      if ((page.assetCount ?? page.items.length) !== page.items.length || records.length !== page.items.length)
-        covered = false;
+    collect(records: { item: DeviceMediaItem; version: string; status?: string }[]) {
       for (const { item, version, status } of records) {
-        if (ids.has(item.platformAssetId)) duplicate = true;
+        const entry = member(item, version);
+        for (const id of [entry[0], ...(entry[4] ?? [])]) {
+          if (ids.has(id)) duplicate = true;
+          ids.add(id);
+        }
         if (
           !status ||
           !settled.has(status) ||
           item.components.some((part) => part.detailsResolved !== false && !Number.isFinite(part.modificationTime))
         )
           covered = false;
-        ids.add(item.platformAssetId);
-        members.push(member(item, version));
+        members.push(entry);
       }
     },
     async finish(complete: boolean) {
@@ -202,11 +225,11 @@ export async function beginDiscovery(
         options.signal?.aborted
       )
         return false;
+      if (current.count !== undefined && current.count !== ids.size) return false;
       if (!covered) {
         if (previous) await forgetDiscoveryCheckpoint(key);
         return true;
       }
-      if (current.count !== undefined && current.count !== members.length) return false;
       if (!delta || current.token !== previous?.token) {
         await writeDiscoveryCheckpoint(
           key,

@@ -26,6 +26,9 @@ function outcomeOf(result: Result): Outcome {
       return 'canceled';
     case 'failed':
       return 'failed';
+    case 'unavailable':
+    case 'unsupported':
+      return result.status;
     case 'suspended':
     case 'queued':
       return 'pending';
@@ -94,7 +97,12 @@ export function createSyncProgress(
         const outcome = outcomeOf(result);
         // Lightweight observations need not have the final component sizes yet.
         const provisional =
-          outcome === 'pending' || outcome === 'uncertain' || outcome === 'failed' || outcome === 'canceled';
+          outcome === 'pending' ||
+          outcome === 'uncertain' ||
+          outcome === 'failed' ||
+          outcome === 'canceled' ||
+          outcome === 'unavailable' ||
+          outcome === 'unsupported';
         changes.push(['attempt:' + id, provisional ? outcome : 'resolved']);
         if (!provisional)
           changes.push([JSON.stringify([id, result.version ?? getDeviceMediaStatusVersion(result.item)]), outcome]);

@@ -18,6 +18,8 @@ export function SyncSummary({ showBaseline = false, inModal = false }: { showBas
       'failed',
       'canceled',
       'uncertain',
+      'unavailable',
+      'unsupported',
       'missingPlacements',
       'incompleteScopes',
       'collisionsSkipped',

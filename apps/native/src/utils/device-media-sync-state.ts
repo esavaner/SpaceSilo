@@ -26,6 +26,8 @@ export type SyncRunSummary = {
   canceled: number;
   pending: number;
   uncertain: number;
+  unavailable: number;
+  unsupported: number;
   incompleteScopes: number;
   missingPlacements: number;
 };
@@ -116,6 +118,8 @@ export const createEmptySyncRunSummary = (): SyncRunSummary => ({
   canceled: 0,
   pending: 0,
   uncertain: 0,
+  unavailable: 0,
+  unsupported: 0,
   incompleteScopes: 0,
   missingPlacements: 0,
 });
@@ -136,6 +140,8 @@ const normalizeSummary = (value: unknown): SyncRunSummary => {
     canceled: normalizeCount(value.canceled),
     pending: normalizeCount(value.pending),
     uncertain: normalizeCount(value.uncertain),
+    unavailable: normalizeCount(value.unavailable),
+    unsupported: normalizeCount(value.unsupported),
     incompleteScopes: normalizeCount(value.incompleteScopes),
     missingPlacements: normalizeCount(value.missingPlacements),
   };
@@ -158,6 +164,8 @@ export const accumulateSyncRunSummary = (
     canceled: base.canceled + increment.canceled,
     pending: base.pending + increment.pending,
     uncertain: base.uncertain + increment.uncertain,
+    unavailable: base.unavailable + increment.unavailable,
+    unsupported: base.unsupported + increment.unsupported,
     incompleteScopes: base.incompleteScopes + increment.incompleteScopes,
     missingPlacements: base.missingPlacements + increment.missingPlacements,
   };

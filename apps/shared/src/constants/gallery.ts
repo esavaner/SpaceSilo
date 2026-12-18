@@ -1,3 +1,34 @@
+import { RAW_IMAGE_EXTENSIONS } from './mime';
+
+export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.bmp',
+  '.tif',
+  '.tiff',
+  '.avif',
+  '.heic',
+  '.heif',
+  ...RAW_IMAGE_EXTENSIONS,
+]);
+export const SUPPORTED_VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.webm', '.mkv']);
+
+// Use the literal basename. A '#' or '?' can be part of a filename here.
+export function getMediaFileStem(filename: string) {
+  const name = filename.split(/[\\/]/).pop() ?? filename;
+  const dot = name.lastIndexOf('.');
+  const stem = dot > 0 ? name.slice(0, dot) : name;
+  const inner = stem.lastIndexOf('.');
+  if (inner <= 0) return stem;
+  const extension = stem.slice(inner).toLowerCase();
+  // IMG.jpg.xmp belongs to IMG.jpg, but IMG.edit.xmp belongs to IMG.edit.jpg.
+  return SUPPORTED_IMAGE_EXTENSIONS.has(extension) || SUPPORTED_VIDEO_EXTENSIONS.has(extension)
+    ? stem.slice(0, inner)
+    : stem;
+}
+
 export const GALLERY_PAGE_SIZE = 60;
 
 export const MAX_DERIVATIVE_SIZE = 8192;

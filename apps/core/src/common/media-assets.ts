@@ -6,7 +6,13 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
-import { getFileMimeType, RAW_IMAGE_EXTENSIONS, type MediaSettings } from '@repo/shared/common';
+import {
+  getFileMimeType,
+  getMediaFileStem,
+  RAW_IMAGE_EXTENSIONS,
+  SUPPORTED_IMAGE_EXTENSIONS,
+  type MediaSettings,
+} from '@repo/shared/common';
 import { environment } from './env.validation';
 import { Err } from './api-message';
 import { assertValidGroupId, resolveStorageGroupPath } from './group-path';
@@ -19,13 +25,8 @@ const PREVIEW_JPEG_QUALITY = 90;
 const DERIVATIVE_HASH_PREFIX_LENGTH = 16;
 const EXIFTOOL_MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
 const EXIF_PREFIX = Buffer.from('Exif\0\0');
-const NATIVE_IMAGE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp', '.tif', '.tiff', '.avif']);
 const HEIF_IMAGE_EXTENSIONS = new Set(['.heic', '.heif']);
-export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
-  ...NATIVE_IMAGE_EXTENSIONS,
-  ...HEIF_IMAGE_EXTENSIONS,
-  ...RAW_IMAGE_EXTENSIONS,
-]);
+export { getMediaFileStem, SUPPORTED_IMAGE_EXTENSIONS };
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
 const RAW_PREVIEW_TAGS = ['PreviewImage', 'JpgFromRaw', 'EmbeddedImage', 'OtherImage', 'ThumbnailImage'];
 const execFileAsync = promisify(execFile);
@@ -106,18 +107,6 @@ export const isIgnoredFile = (filePath: string) => {
   const name = path.basename(filePath).toLowerCase();
   return name.startsWith('.') || IGNORED_FILE_NAMES.has(name);
 };
-
-export function getMediaFileStem(fileName: string) {
-  let stem = path.parse(fileName).name;
-  const innerExtension = path.extname(stem).toLowerCase();
-
-  // Strip the media extension before a sidecar extension, as in IMG_1.jpg.xmp.
-  if (isSupportedMedia(stem)) {
-    stem = stem.slice(0, -innerExtension.length);
-  }
-
-  return stem;
-}
 
 // Files in the same directory with the same stem (any extension) belong to one media item.
 export function getStemKey(relativeDir: string, fileName: string) {

@@ -921,13 +921,14 @@
       "unavailable": "Original or companion unavailable",
       "unchecked": "Unchecked",
       "unknown": "Backup status unknown",
+      "unsupported": "Unsupported file or missing matching original",
       "uploading": "Backing up"
     },
     "upload": {
       "failed": "Could not upload this photo.",
       "help": "Choose a signed-in server and, optionally, an album in your personal group.",
       "loadFailed": "Could not load albums.",
-      "missing": "One of the selected originals is no longer available on this device.",
+      "missing": "An original or companion could not be read on this device.",
       "missingAlbum": "Backed up, but missing from the destination album.",
       "noAlbum": "Store in the personal Gallery without adding album membership.",
       "noGroup": "No writable personal group is available on this server.",
@@ -937,7 +938,8 @@
       "started_other": "Photo upload in progress for {{count}} items.",
       "suspended": "Sign in to the original account and server to resume this upload.",
       "target": "Choose an available signed-in server.",
-      "title": "Choose photo destination"
+      "title": "Choose photo destination",
+      "unsupported": "This file has no matching original or the file set is unsupported."
     }
   },
   "profile": {
@@ -1136,7 +1138,11 @@
       "missingPlacements_one": "{{count}} missing album placement",
       "missingPlacements_other": "{{count}} missing album placements",
       "pending": "{{count}} pending",
+      "unavailable_one": "{{count}} item with unreadable files",
+      "unavailable_other": "{{count}} items with unreadable files",
       "uncertain": "{{count}} unverified",
+      "unsupported_one": "{{count}} unsupported or unpaired item",
+      "unsupported_other": "{{count}} unsupported or unpaired items",
       "uploaded_one": "{{count}} item backed up",
       "uploaded_other": "{{count}} items backed up"
     },
@@ -1155,7 +1161,9 @@
       "incompleteScopes": "Incomplete scans",
       "missingPlacements": "Missing from albums",
       "pending": "Pending",
+      "unavailable": "Unreadable originals or companions",
       "uncertain": "Unverified",
+      "unsupported": "Unsupported or unpaired items",
       "uploaded": "Newly backed up"
     },
     "settings": {

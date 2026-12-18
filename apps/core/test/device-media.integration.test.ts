@@ -1,6 +1,6 @@
 import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { DEVICE_MEDIA_DIRECT_UPLOAD_MAX, DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
+import { DEVICE_MEDIA_DIRECT_UPLOAD_MAX, DEVICE_MEDIA_UPLOAD_CHUNK_MAX, type MediaFile } from '@repo/shared/common';
 import type {
   DeviceMediaAssetCheckRequest,
   DeviceMediaHashCheckResult,
@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { coreFixture, expectStatus, httpRequest, importBuilt } from './core-fixture';
+import { phoneCompanions } from '../../shared/test/phone-companions';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
@@ -334,6 +335,77 @@ async function expectIndependentChecks(
 }
 
 describe('device media backup checks', () => {
+  it('resumes a split phone set and verifies every stored byte, role and receipt on replay', async () => {
+    const components = phoneCompanions.map(({ filename, role, bytes }) => ({
+      role,
+      filename,
+      size: Buffer.byteLength(bytes),
+      sha256: hash(bytes),
+    }));
+    const identity = { sourceId: 'camera-194', assetId: 'asset-194', installationId: 'phone-194' };
+    const start = async (): Promise<DeviceMediaUploadStartResponse> => {
+      const request = galleryRequest('/device-media/upload', 'POST', {
+        ...identity,
+        components,
+        clientUploadId: 'split-194',
+      });
+      return (await expectStatus(201, request)).json();
+    };
+    const { session } = await start();
+    assert.isDefined(session);
+    const send = async (position: number, offset = 0, end?: number) => {
+      const part = session.components[position];
+      const bytes = phoneCompanions[position].bytes.slice(offset, end);
+      await expectStatus(201, sendUploadChunk(session.id, part.id, offset, bytes));
+    };
+    await send(0);
+    await send(1, 0, 3);
+    expect(await prisma.deviceMediaReceipt.count({ where: identity })).toBe(0);
+    const resumed = await start();
+    assert.isDefined(resumed.session);
+    expect(resumed.session.id).toBe(session.id);
+    expect(resumed.session.components.map((c) => c.bytesReceived)).toEqual([components[0].size, 3, 0, 0]);
+    for (const component of resumed.session.components) {
+      if (component.bytesReceived < component.size) await send(component.position, component.bytesReceived);
+    }
+    const committed = await expectStatus(201, finalizeUpload(session.id));
+    const { mediaId, receiptId }: DeviceMediaUploadFinalizeResponse = await committed.json();
+    assert.isDefined(mediaId);
+    assert.isDefined(receiptId);
+    const manifest = components.map(({ role, sha256 }) => ({ role, sha256 }));
+    for (let pass = 0; pass < 2; pass++) {
+      if (pass) expect(await start()).toMatchObject({ outcome: 'committed', mediaId, receiptId });
+      const check = await requestCheck(
+        [{ sourceId: identity.sourceId, assetId: identity.assetId, components: manifest }],
+        identity.installationId
+      );
+      expect(await check.json()).toMatchObject({
+        results: [
+          {
+            status: 'on-server',
+            mediaId,
+            receiptId,
+            requiredComponents: 4,
+            verifiedComponents: 4,
+          },
+        ],
+      });
+      const files: MediaFile[] = await prisma.mediaFile.findMany({ where: { mediaId } });
+      expect(files).toHaveLength(phoneCompanions.length);
+      for (const { role, bytes } of phoneCompanions) {
+        const file = files.find((file) => file.role === role);
+        assert.isDefined(file);
+        expect(file.hash).toBe(hash(bytes));
+        expect(await readFile(join(tempDir, 'storage', ...file.path.split('/')))).toEqual(Buffer.from(bytes));
+      }
+      const receipts = await prisma.deviceMediaReceipt.findMany({ where: identity });
+      expect(receipts).toHaveLength(1);
+      expect(receipts[0]).toMatchObject({ id: receiptId, mediaId, state: 'active' });
+      expect(receipts[0].manifest).toHaveLength(manifest.length);
+      expect(receipts[0].manifest).toEqual(expect.arrayContaining(manifest));
+    }
+  });
+
   it.each([2 ** 31, 10 * 2 ** 30])('stores and returns a numeric media size of %i bytes', async (size) => {
     const media = await createMedia({ main: `large video metadata ${size}` });
     await prisma.mediaFile.update({ where: { id: media.files[0].id }, data: { size } });

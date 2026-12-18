@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { photo } from './device-media';
+import { phoneCompanions } from '../../shared/test/phone-companions';
+import { buildDeviceMediaUploadRequest } from '../src/lib/device-media-upload';
 import { act, createElement } from 'react';
 import { createTestRoot } from './react-root.mjs';
 import { afterAll, beforeEach, expect, it, onTestFinished, vi } from 'vitest';
@@ -362,6 +364,7 @@ it('overlaps a bounded number of pair reads and drops invalidated or interrupted
 });
 
 async function mountDeviceGallery(page) {
+  let onChange;
   const { AppState } = await import('react-native');
   AppState.currentState = 'active';
   const restoreNetwork = stubNativeModule('expo-network', {
@@ -376,10 +379,18 @@ async function mountDeviceGallery(page) {
   vi.doMock('@/lib/device-media-library', () => ({
     ...library,
     listDeviceMediaPage: page,
-    subscribeDeviceMediaLibrary: () => () => {},
+    subscribeDeviceMediaLibrary: (listener) => {
+      onChange = listener;
+      return () => {};
+    },
   }));
   vi.doMock('@/lib/device-media-refresh', () => refresh);
-  for (const name of ['lib/device-media-gallery', 'utils/device-media-status', 'utils/device-media-status-cache']) {
+  for (const name of [
+    'lib/device-media-store',
+    'lib/device-media-gallery',
+    'utils/device-media-status',
+    'utils/device-media-status-cache',
+  ]) {
     vi.doMock('@/' + name, () => vi.importActual('../src/' + name + '.ts'));
   }
   const root = createTestRoot(() => {
@@ -393,8 +404,42 @@ async function mountDeviceGallery(page) {
     id: target.serverId,
     client: { account: { id: target.accountId }, status: 'logged_in', gallery: { checkDeviceMedia: check } },
   };
-  return { root, useDeviceMediaGallery, useGalleryPairReservations, server, check };
+  return {
+    root,
+    useDeviceMediaGallery,
+    useGalleryPairReservations,
+    server,
+    check,
+    changed: (ids) => onChange({ updatedAssetIds: ids }),
+  };
 }
+
+it('drops the old Gallery match and digest when only the separately listed companion is edited', async () => {
+  const [main, raw] = galleryFixture(2);
+  const item = { ...main, components: [main.components[0], { ...raw.components[0], role: 'raw', filename: '0.dng' }] };
+  await hashDeviceMediaItem(item);
+  await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'old' }]);
+  const page = async () => ({ permission: { granted: true }, items: [{ ...item }], nextCursor: null });
+  const { root, useDeviceMediaGallery, server, check, changed } = await mountDeviceGallery(page);
+  let state;
+  function Read() {
+    state = useDeviceMediaGallery({ enabled: true, server });
+    return null;
+  }
+  await act(async () => root.render(createElement(Read)));
+  expect(state.mediaIds[item.id]).toBe('old');
+  await act(async () => state.onVisibleDeviceIds([item.id]));
+  const edited = Uint8Array.of(3, 2, 1);
+  bytesByUri.set(raw.uri, edited);
+  await act(async () => changed([raw.platformAssetId]));
+  expect(state.mediaIds[item.id]).toBeUndefined();
+  await act(async () => vi.advanceTimersByTimeAsync(100));
+  expect(check.mock.lastCall[0].assets[0].components[1]).toEqual({
+    role: 'sidecar:dng',
+    sha256: createHash('sha256').update(edited).digest('hex'),
+  });
+  expect(readBytes).toHaveBeenCalledTimes(3);
+});
 
 it('leaves deleted, inaccessible, changed and out-of-scope originals visible on the server', async () => {
   const items = galleryFixture(8);
@@ -1542,6 +1587,196 @@ function discoveryHistory(read) {
 }
 
 const fullPermission = { granted: true, accessPrivileges: 'all' };
+
+// Use provider rows, not pre-grouped items. Exercise the real check and transfer
+// builders and the same SQLite checkpoint across changes and restarts.
+function phoneLibrary(rows) {
+  const permission = { status: 'granted', accessPrivileges: 'all' };
+  const pages = vi.fn(async ({ first, after = '0' }) => {
+    const end = Number(after) + first;
+    return { assets: rows.slice(Number(after), end), endCursor: String(end), hasNextPage: end < rows.length };
+  });
+  let token = 'first';
+  let assets = [];
+  const libraryChanges = async (previous) => ({
+    token,
+    count: rows.length,
+    assets: !previous ? undefined : previous === token ? [] : assets,
+  });
+  onTestFinished(
+    stubNativeModule('expo', {
+      requireOptionalNativeModule: () => ({ libraryChanges }),
+      requireNativeModule: () => ({ hash: nativeHash }),
+    })
+  );
+  onTestFinished(
+    stubNativeModule('expo-media-library/legacy', {
+      MediaType: { photo: 'photo', video: 'video', unknown: 'unknown' },
+      SortBy: { creationTime: 'creationTime', modificationTime: 'modificationTime' },
+      getPermissionsAsync: async () => permission,
+      getAlbumAsync: async () => ({ id: 'camera' }),
+      getAssetsAsync: pages,
+    })
+  );
+  readInfo.mockReturnValue(42);
+  const checkDeviceMedia = vi.fn(async ({ assets }) => response(assets));
+  const uploadBatch = vi.fn();
+  const onScopeComplete = vi.fn();
+  const run = (options = {}) =>
+    runDeviceMediaSync({
+      client: { gallery: { checkDeviceMedia } },
+      installationId: target.installationId,
+      profile: createDefaultSyncProfile(target),
+      runId: 'phone',
+      shouldContinue: () => true,
+      canContinue: async () => true,
+      uploadBatch,
+      onScopeComplete,
+      ...options,
+    });
+  return {
+    run,
+    permission,
+    pages,
+    uploadBatch,
+    onScopeComplete,
+    checkDeviceMedia,
+    change: (...changes) => {
+      token += 'x';
+      assets = changes;
+    },
+  };
+}
+
+function providerRow(filename, bytes = filename, albumId = 'camera') {
+  const uri = 'file:///storage/emulated/0/DCIM/Camera/' + filename;
+  bytesByUri.set(uri, Buffer.from(bytes));
+  return {
+    id: filename,
+    filename,
+    uri,
+    albumId,
+    creationTime: 42,
+    modificationTime: 42,
+    mediaType: /\.mov$/i.test(filename) ? 'video' : /\.(xmp|abc)$/i.test(filename) ? 'unknown' : 'photo',
+  };
+}
+
+it('verifies a non-adjacent manifest once across Gallery, manual upload, resumed backup and unchanged discovery', async () => {
+  const rows = Array.from({ length: 205 }, (_, i) => providerRow('image' + i + '.jpg'));
+  for (const { position, filename, bytes } of phoneCompanions) rows[position - 1] = providerRow(filename, bytes);
+  const { run, pages, checkDeviceMedia } = phoneLibrary(rows);
+  const manifest = phoneCompanions.map(({ filename, role, bytes }) => ({
+    role,
+    filename,
+    size: Buffer.byteLength(bytes),
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  }));
+  const gallery = [];
+  let page;
+  do {
+    page = await library.listDeviceMediaPage({
+      scope: 'camera-roll',
+      limit: 40,
+      cursor: page?.nextCursor,
+      companions: page?.companions,
+      resolveDetails: false,
+    });
+    gallery.push(...page.items);
+  } while (page.nextCursor);
+  const [main] = manifest;
+  expect(gallery).toHaveLength(202);
+  const item = gallery.find((i) => i.filename === main.filename);
+  const hash = await hashDeviceMediaItem(item);
+  const manual = buildDeviceMediaUploadRequest(item, hash, { clientUploadId: 'manual', installationId: 'phone' });
+  expect(manual.components).toHaveLength(manifest.length);
+  for (const part of manifest) expect(manual.components).toContainEqual(expect.objectContaining(part));
+  let live = true;
+  expect(
+    (
+      await run({
+        shouldContinue: () => live,
+        onStatusesUpdated: () => {
+          live = false;
+        },
+      })
+    ).completed
+  ).toBe(false);
+  expect(db.prepare('SELECT * FROM sync_discovery').get()).toBeUndefined();
+  expect((await run()).summary).toMatchObject({ deduplicated: 202, attention: 0 });
+  const checked = checkDeviceMedia.mock.calls
+    .flatMap(([dto]) => dto.assets)
+    .filter((asset) => asset.assetId === main.filename);
+  expect(checked).toEqual([
+    {
+      assetId: main.filename,
+      sourceId: 'camera',
+      components: manual.components.map(({ role, sha256 }) => ({ role, sha256 })),
+    },
+  ]);
+  expect(db.prepare('SELECT token FROM sync_discovery').get().token).toBe('first');
+  pages.mockClear();
+  checkDeviceMedia.mockClear();
+  expect((await run()).summary).toMatchObject({ deduplicated: 202, attention: 0 });
+  expect(pages).not.toHaveBeenCalled();
+  expect(checkDeviceMedia).not.toHaveBeenCalled();
+});
+
+it('reopens the original for late RAW and compound sidecars, then rehashes a same-size companion edit', async () => {
+  const rows = [providerRow('late.jpg')];
+  const { run, change, checkDeviceMedia } = phoneLibrary(rows);
+  await run();
+  for (const filename of ['late.DNG', 'late.jpg.xmp']) {
+    const row = providerRow(filename);
+    rows.push(row);
+    change(row);
+    expect((await run()).summary).toMatchObject({ deduplicated: 1, attention: 0 });
+    expect(checkDeviceMedia.mock.lastCall[0].assets[0].components).toHaveLength(rows.length);
+  }
+  const edit = rows[2];
+  const bytes = Buffer.from('EDIT.jpg.xmp');
+  bytesByUri.set(edit.uri, bytes);
+  change(edit);
+  expect((await run()).summary).toMatchObject({ deduplicated: 1, attention: 0 });
+  expect(checkDeviceMedia.mock.calls).toHaveLength(4);
+  expect(checkDeviceMedia.mock.lastCall[0].assets[0].components).toContainEqual({
+    role: 'sidecar:xmp',
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+  });
+  expect(readBytes).toHaveBeenCalledTimes(4);
+  bytesByUri.set(rows[0].uri, Buffer.from('EDIT.jpg'));
+  bytesByUri.set(rows[1].uri, Buffer.from('EDIT.DNG'));
+  change(rows[0], rows[1]);
+  expect((await run()).summary).toMatchObject({ deduplicated: 1, attention: 0 });
+  expect(readBytes).toHaveBeenCalledTimes(6);
+  expect(checkDeviceMedia.mock.lastCall[0].assets[0].components).toHaveLength(3);
+});
+
+it('backs up standalone RAW, calls out missing and unsupported files and retries them after limited access', async () => {
+  const rows = [
+    providerRow('solo.dng'),
+    providerRow('orphan.jpg.xmp'),
+    providerRow('bad.abc'),
+    providerRow('img.jpg'),
+    providerRow('img.xmp'),
+  ];
+  bytesByUri.delete(rows[4].uri);
+  const { run, permission, checkDeviceMedia, onScopeComplete, uploadBatch } = phoneLibrary(rows);
+  permission.accessPrivileges = 'limited';
+  expect((await run()).summary).toMatchObject({ deduplicated: 1, unsupported: 2, unavailable: 1, incompleteScopes: 1 });
+  expect(checkDeviceMedia.mock.calls[0][0].assets).toMatchObject([
+    { assetId: 'solo.dng', components: [{ role: 'main' }] },
+  ]);
+  permission.accessPrivileges = 'all';
+  expect((await run()).summary).toMatchObject({ deduplicated: 1, unsupported: 2, unavailable: 1, attention: 3 });
+  expect(onScopeComplete.mock.lastCall[2].health).toBe('attention');
+  expect(db.prepare('SELECT * FROM sync_discovery').get()).toBeUndefined();
+  rows.push(providerRow('orphan.jpg'), providerRow('bad.jpg'));
+  providerRow('img.xmp');
+  expect((await run()).summary).toMatchObject({ deduplicated: 4, attention: 0 });
+  expect(onScopeComplete.mock.lastCall[2].health).toBe('healthy');
+  expect(uploadBatch).not.toHaveBeenCalled();
+});
 
 function libraryPage(items, { cursor = '0', limit }) {
   const start = Number(cursor);

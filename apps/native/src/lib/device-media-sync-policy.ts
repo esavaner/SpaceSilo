@@ -117,7 +117,7 @@ export function syncUploadId(runId: string, revision: number, scope: string, ite
     revision,
     scope,
     item.id,
-    item.components.map((component) => [component.modificationTime ?? null, component.size ?? null]),
+    item.components.map((c) => [c.identity, c.role, c.filename, c.modificationTime, c.size]),
   ]);
   return 'sync-' + bytesToHex(sha256(new TextEncoder().encode(identity)));
 }

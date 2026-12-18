@@ -34,7 +34,7 @@ export const recordDeviceMediaSyncScope = (
           ...mapping,
           status: result?.health ?? 'pending',
           lastError: result?.error ?? null,
-          lastVerifiedAt: result?.completeScope ? Date.now() : mapping.lastVerifiedAt,
+          lastVerifiedAt: result?.health === 'healthy' ? Date.now() : mapping.lastVerifiedAt,
         }
       : mapping
   ),
@@ -49,8 +49,8 @@ export const summarizeDeviceMediaSyncBatch = (
   let incomplete = !completeScope;
 
   for (const item of items) {
-    if (item.status === 'uncertain') {
-      summary = accumulateSyncRunSummary(summary, { uncertain: 1, attention: 1 });
+    if (item.status === 'uncertain' || item.status === 'unsupported' || item.status === 'unavailable') {
+      summary = accumulateSyncRunSummary(summary, { [item.status]: 1, attention: 1 });
       incomplete = true;
     } else if (item.status === 'failed' || item.status === 'suspended') {
       summary = accumulateSyncRunSummary(summary, { failed: 1, attention: 1 });

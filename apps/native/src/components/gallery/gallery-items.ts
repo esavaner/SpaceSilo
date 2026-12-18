@@ -4,7 +4,7 @@ import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import type { GalleryAlbumItem, GalleryPhotoItem } from './GalleryBrowserGrid';
 
 export const galleryColumnCount = (width: number) =>
-  Math.max(3, Math.floor(width / (width > theme.breakpointNumbers.md ? 250 : 190)));
+  Math.max(3, Math.floor(width / (width > theme.breakpointNumbers.sm ? 250 : 190)));
 
 export const hydrateGalleryItem = (
   item: GalleryImageResponse,

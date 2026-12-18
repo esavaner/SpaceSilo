@@ -74,7 +74,13 @@ const getStore = () => {
 
 // Keep one atomic snapshot per scope. Split the JSON into pages so no individual
 // row returned through Android's CursorWindow has to hold the whole library.
-export type DiscoveryMember = [assetId: string, version: string, sourceId: string, companionStem?: number];
+export type DiscoveryMember = [
+  assetId: string,
+  version: string,
+  sourceId: string,
+  companionStem?: number,
+  companionIds?: string[],
+];
 
 export async function readDiscoveryCheckpoint(scope: string) {
   const db = await getStore();
@@ -96,7 +102,8 @@ export async function readDiscoveryCheckpoint(scope: string) {
           Array.isArray(entry) &&
           typeof entry[0] === 'string' &&
           typeof entry[1] === 'string' &&
-          typeof entry[2] === 'string'
+          typeof entry[2] === 'string' &&
+          (entry[4] === undefined || (Array.isArray(entry[4]) && entry[4].every((id) => typeof id === 'string')))
       )
     )
       return;
@@ -133,22 +140,15 @@ export async function forgetDiscoveryCheckpoint(scope: string) {
 
 // A provider edit can preserve both file size and the (second-resolution)
 // modification time. Don't let that old digest validate the new bytes.
-export async function invalidateEditedComponents(serverId: string, accountId: string, ids: string[]) {
+export async function invalidateEditedComponents(serverId: string, accountId: string, ids: string[], owners: string[]) {
   if (!ids.length) return;
   const db = await getStore();
-  await db?.runAsync(
-    `DELETE FROM hashes WHERE assetId IN (SELECT value FROM json_each(?))
-       AND EXISTS (SELECT 1 FROM statuses s WHERE s.serverId = ? AND s.accountId = ?
-          AND s.assetId = hashes.assetId AND s.modificationTime = (hashes.key ->> 2))`,
-    JSON.stringify(ids),
-    serverId,
-    accountId
-  );
+  await db?.runAsync('DELETE FROM hashes WHERE assetId IN (SELECT value FROM json_each(?))', JSON.stringify(ids));
   await db?.runAsync(
     'UPDATE statuses SET observation = NULL WHERE serverId = ? AND accountId = ? AND assetId IN (SELECT value FROM json_each(?))',
     serverId,
     accountId,
-    JSON.stringify(ids)
+    JSON.stringify(owners)
   );
 }
 

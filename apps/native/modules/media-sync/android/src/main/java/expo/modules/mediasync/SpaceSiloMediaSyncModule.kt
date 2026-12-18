@@ -39,6 +39,10 @@ class SpaceSiloMediaSyncModule : Module() {
       cameraRollMembers(checkNotNull(appContext.reactContext), ids)
     }
 
+    AsyncFunction("companionCandidates") { album: String ->
+      companionCandidates(checkNotNull(appContext.reactContext), album)
+    }
+
     AsyncFunction("libraryChanges") { previous: String?, album: String? ->
       if (Build.VERSION.SDK_INT < 30) null
       else libraryChanges(checkNotNull(appContext.reactContext), previous, album)

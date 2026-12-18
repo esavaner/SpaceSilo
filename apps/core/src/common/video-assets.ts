@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 
-const SUPPORTED_VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.webm', '.mkv']);
+import { SUPPORTED_VIDEO_EXTENSIONS } from '@repo/shared/common';
 
 export type VideoAssetMetadata = {
   mediaType: 'video';

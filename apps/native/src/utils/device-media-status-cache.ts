@@ -46,6 +46,7 @@ export const isFreshDeviceMediaStatus = (
   now - row.lastVerifiedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS;
 
 export const hasComponentVersions = (item: DeviceMediaItem) =>
+  !item.unsupported &&
   item.components.length > 0 &&
   item.components.every(
     (component) =>

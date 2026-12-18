@@ -77,6 +77,9 @@ describe('device media upload request', () => {
 
   it('does not upload incomplete or mismatched manifests', () => {
     expect(buildDeviceMediaUploadRequest(item, { complete: false, componentResults }, options)).toBeNull();
+    for (const results of [componentResults.slice(0, 1), [componentResults[0], componentResults[0]]]) {
+      expect(buildDeviceMediaUploadRequest(item, { complete: true, componentResults: results }, options)).toBeNull();
+    }
     expect(
       buildDeviceMediaUploadRequest(
         { ...item, components: item.components.slice(0, 1) },
@@ -96,6 +99,7 @@ describe('device media library access', () => {
     getAlbumAsync.mockResolvedValue(null);
     getAlbumsAsync.mockResolvedValue([]);
     getAssetInfoAsync.mockResolvedValue({});
+    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule: () => ({}) }));
     return stubNativeModule('expo-media-library/legacy', {
       getPermissionsAsync,
       requestPermissionsAsync,
@@ -159,6 +163,102 @@ describe('device media library access', () => {
     uri: os === 'ios' ? 'ph://one' : 'file:///storage/emulated/0/DCIM/Camera/one.jpg',
   });
   const taken = Date.UTC(2023, 5, 1);
+
+  it.each(
+    [40, 100].flatMap((limit) =>
+      ['PXL.DNG', 'PXL.xmp', 'pxl.JPG.XMP', 'PXL.mov'].flatMap((name) =>
+        [false, true].map((first) => [limit, name, first])
+      )
+    )
+  )('groups across page %i with %s first=%s and emits only on the original page', async (limit, name, first) => {
+    const asset = (filename) => ({
+      ...photo('android', taken),
+      id: filename,
+      filename,
+      albumId: 'camera',
+      mediaType: /\.mov$/i.test(filename) ? 'video' : /\.xmp$/i.test(filename) ? 'unknown' : 'photo',
+    });
+    const assets = Array.from({ length: limit + 1 }, (_, n) => asset(n + '.jpg'));
+    const pair = [asset('PXL.jpg'), asset(name)];
+    assets.splice(limit - 1, 2, ...(first ? pair.reverse() : pair));
+    getAssetsAsync.mockImplementation(async ({ first, after = '0' }) => {
+      const end = Number(after) + first;
+      return { assets: assets.slice(Number(after), end), hasNextPage: end < assets.length, endCursor: String(end) };
+    });
+    const options = { limit, scope: { albumId: 'camera' }, resolveDetails: false };
+    const page = await listDeviceMediaPage(options);
+    const next = await listDeviceMediaPage({ ...options, cursor: page.nextCursor, companions: page.companions });
+    const items = [...page.items, ...next.items];
+    expect(items).toHaveLength(limit);
+    expect(
+      (first ? next : page).items.find((item) => item.filename === 'PXL.jpg')?.components.map((c) => c.filename)
+    ).toEqual(['PXL.jpg', name]);
+    expect(getAssetInfoAsync).not.toHaveBeenCalled();
+  });
+
+  it('isolates identical names by album ID and retains unpaired or ambiguous sidecars for attention', async () => {
+    const row = (albumId, filename) => ({
+      ...photo('android', taken),
+      albumId,
+      filename,
+      id: albumId + '/' + filename,
+    });
+    const assets = [
+      row('A', 'one.jpg'),
+      row('B', 'one.jpg'),
+      row('B', 'one.JPG.XMP'),
+      row('a', 'one.dng'),
+      row('C', 'one.jpg.xmp'),
+      row('D', 'one.jpg'),
+      row('D', 'one.jpg.xmp'),
+      row('D', 'one.xmp'),
+      row('E', 'one.edit.jpg'),
+      row('E', 'one.edit.xmp'),
+      row('E', 'one.jpg'),
+    ];
+    getAssetsAsync.mockResolvedValue({ assets, hasNextPage: false });
+    const { items } = await listDeviceMediaPage({ resolveDetails: false });
+    expect(items.map((item) => item.components.map((c) => c.platformAssetId))).toEqual([
+      ['A/one.jpg'],
+      ['B/one.jpg', 'B/one.JPG.XMP'],
+      ['a/one.dng'],
+      ['C/one.jpg.xmp'],
+      ['D/one.jpg', 'D/one.jpg.xmp', 'D/one.xmp'],
+      ['E/one.edit.jpg', 'E/one.edit.xmp'],
+      ['E/one.jpg'],
+    ]);
+    expect(items.filter((item) => item.unsupported).map((item) => item.platformAssetId)).toEqual([
+      'C/one.jpg.xmp',
+      'D/one.jpg',
+    ]);
+  });
+
+  it('keeps the Live Photo pair when a separately listed RAW comes first in a limited PhotoKit collection', async () => {
+    mockedPlatform.OS = 'ios';
+    getPermissionsAsync.mockResolvedValue({ ...grantedPermission, accessPrivileges: 'limited' });
+    const live = { ...photo('ios', taken), mediaSubtypes: ['livePhoto'] };
+    const raw = { ...photo('ios', taken), id: 'raw', filename: 'one.dng', uri: 'ph://raw' };
+    const getAssets = vi
+      .fn()
+      .mockResolvedValueOnce({ assets: [raw], hasNextPage: true, endCursor: 'raw' })
+      .mockResolvedValueOnce({ assets: [live], hasNextPage: false });
+    const companionCandidates = vi.fn(async () => [live, raw]);
+    onTestFinished(
+      stubNativeModule('expo', {
+        requireNativeModule: () => ({ getAssets }),
+        requireOptionalNativeModule: () => ({ companionCandidates }),
+      })
+    );
+    const options = { scope: { albumId: 'favorites' }, resolveDetails: false, limit: 1 };
+    const first = await listDeviceMediaPage(options);
+    const next = await listDeviceMediaPage({ ...options, cursor: first.nextCursor, companions: first.companions });
+    expect(first.items).toHaveLength(0);
+    expect(next.items).toMatchObject([
+      { id: 'live-photo:ios:one', components: [{ role: 'main' }, { role: 'live-photo-video' }, { role: 'raw' }] },
+    ]);
+    expect(companionCandidates).toHaveBeenCalledExactlyOnceWith('favorites');
+    expect(getAssetInfoAsync).not.toHaveBeenCalled();
+  });
 
   it.each([
     ['android', 0, null],
@@ -244,12 +344,16 @@ describe('device media library access', () => {
         hasNextPage: true,
         endCursor: 'next',
       })
-      .mockResolvedValueOnce({ assets: [photo('older', 'DCIM/Camera')], hasNextPage: false });
+      .mockResolvedValue({ assets: [photo('older', 'DCIM/Camera')], hasNextPage: false });
 
     const page = await listDeviceMediaPage({ scope: 'camera-roll', limit: 2 });
     expect(page.items.map((item) => item.platformAssetId)).toEqual(['capture']);
     expect(page.hasMore).toBe(true);
-    const next = await listDeviceMediaPage({ scope: 'camera-roll', cursor: page.nextCursor });
+    const next = await listDeviceMediaPage({
+      scope: 'camera-roll',
+      cursor: page.nextCursor,
+      companions: page.companions,
+    });
     expect(next.items.map((item) => item.platformAssetId)).toEqual(['older']);
     expect(getAssetsAsync).toHaveBeenLastCalledWith(
       expect.objectContaining({

@@ -361,8 +361,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   }
   const deviceGalleryItems = showDeviceItems
     ? deviceMedia.items.map((item) => {
-        const status =
-          deviceMedia.statuses[item.id] ?? (item.availability === 'available' ? 'unchecked' : 'unavailable');
+        const status = item.unsupported
+          ? 'unsupported'
+          : (deviceMedia.statuses[item.id] ?? (item.availability === 'available' ? 'unchecked' : 'unavailable'));
         const upload = uploadsByAssetId.get(item.platformAssetId);
         const source = upload?.deviceItem;
         const sameVersion =

@@ -13,6 +13,8 @@ export function formatSyncProgress(t: TFunction, progress: SyncProgress & { stat
     'collisionsSkipped',
     'failed',
     'uncertain',
+    'unavailable',
+    'unsupported',
     'canceled',
     'missingPlacements',
     'incompleteScopes',

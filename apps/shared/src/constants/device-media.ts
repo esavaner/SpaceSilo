@@ -1,7 +1,8 @@
 export type DeviceMediaResolvedStatus =
   'local-only' | 'partially-backed-up' | 'on-server' | 'in-server-trash' | 'deleted-on-server' | 'unknown';
 
-export type DeviceMediaStatus = 'unchecked' | 'checking' | 'stale' | 'unavailable' | DeviceMediaResolvedStatus;
+export type DeviceMediaStatus =
+  'unchecked' | 'checking' | 'stale' | 'unavailable' | 'unsupported' | DeviceMediaResolvedStatus;
 
 export const deviceMediaObservationKey = ({ sourceId, assetId }: { sourceId: string; assetId: string }) =>
   `${sourceId}\0${assetId}`;

@@ -121,6 +121,21 @@ beforeEach(() => {
 });
 
 describe('device media sync runner', () => {
+  it('requires an outcome for every listed file even without a history token', async () => {
+    const item = photo('original');
+    cacheStatus(item, 'install', 'on-server');
+    mocks.listPage.mockResolvedValueOnce({
+      items: [item],
+      assetIds: ['original', 'missing'],
+      hasMore: false,
+      permission,
+    });
+    const onScopeComplete = vi.fn();
+    const result = await runDeviceMediaSync({ ...syncOptions(), onScopeComplete, uploadBatch: vi.fn() });
+    expect(result.summary).toMatchObject({ deduplicated: 1, incompleteScopes: 1, attention: 1 });
+    expect(onScopeComplete.mock.lastCall![2]).toMatchObject({ health: 'attention', completeScope: false });
+  });
+
   it('discards a late hash batch when the run is canceled during a read', async () => {
     let active = true;
     const item = photo('asset');
