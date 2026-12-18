@@ -83,6 +83,8 @@ CREATE TABLE "MediaDerivative" (
     "path" TEXT NOT NULL,
     "size" BIGINT NOT NULL,
     "mimeType" TEXT NOT NULL,
+    "thumbnailVersion" TEXT,
+    "thumbHash" TEXT,
 
     CONSTRAINT "MediaDerivative_pkey" PRIMARY KEY ("path")
 );

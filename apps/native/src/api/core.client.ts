@@ -614,8 +614,8 @@ export class CoreApiClient extends ApiClient {
   };
 
   public readonly gallery = {
-    findAll: (dto?: FindGalleryImagesRequest) =>
-      this.get<GalleryImagePageResponse>(buildQuery(endpoints.gallery, { ...dto })),
+    findAll: (dto?: FindGalleryImagesRequest, signal?: AbortSignal) =>
+      this.get<GalleryImagePageResponse>(buildQuery(endpoints.gallery, { ...dto }), signal),
     getStats: () => this.get<GalleryStatsResponse>(`${endpoints.gallery}/stats`),
     scan: (dto?: GalleryScanRequest) => this.send<GalleryScanResponse>('POST', `${endpoints.gallery}/scan`, dto),
     getScanStatus: () => this.get<GalleryScanResponse>(`${endpoints.gallery}/scan/status`),
@@ -676,12 +676,12 @@ export class CoreApiClient extends ApiClient {
 
   public readonly photo = {
     thumbnailUrl: (id: string) => this.buildApiUrl(`${mediaPath(id)}/thumbnail`),
-    info: (id: string) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`),
+    info: (id: string, signal?: AbortSignal) => this.get<MediaInfoResponse>(`${endpoints.photo}/${id}/info`, signal),
     changeCaptureDate: (dto: ChangeCaptureDateRequest) =>
       this.send<{ count: number }>('PATCH', `${endpoints.photo}/capture-date`, dto),
     fileUrl: (id: string, viewerToken?: string, fileId?: string) =>
       this.buildApiUrl(buildQuery(`${mediaPath(id, fileId)}/file`, { viewerToken })),
-    previewUrl: (id: string, revision: number, viewerToken?: string) =>
+    previewUrl: (id: string, revision?: number, viewerToken?: string) =>
       this.buildApiUrl(
         buildQuery(`${endpoints.photo}/${encodeURIComponent(id)}/preview`, { v: revision, viewerToken })
       ),

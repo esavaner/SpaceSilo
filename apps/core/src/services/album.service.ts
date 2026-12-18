@@ -63,7 +63,7 @@ export const GALLERY_ALBUM_SELECT = {
     where: { deletedAt: null, OR: [{ thumbnailPath: { not: null } }, { derivativeDueAt: { not: null } }] },
     orderBy: MEDIA_ORDER_BY,
     take: 1,
-    select: { id: true, derivativeDueAt: true },
+    select: { id: true, derivativeDueAt: true, thumbnailPath: true },
   },
 } satisfies Prisma.AlbumSelect;
 
@@ -75,7 +75,7 @@ type GalleryAlbumRecord = Prisma.AlbumGetPayload<{
   select: typeof GALLERY_ALBUM_SELECT;
 }> & {
   // Newest eligible photo in active same-group descendant albums; used when the album has no direct cover.
-  fallbackCover?: { id: string; derivativeDueAt: Date | null };
+  fallbackCover?: { id: string; derivativeDueAt: Date | null; thumbnailPath: string | null };
 };
 
 type AlbumSearchRecord = Prisma.AlbumGetPayload<{
@@ -325,7 +325,9 @@ export class AlbumService {
       return new Map<string, GalleryAlbumRecord['fallbackCover']>();
     }
 
-    const rows = await this.prisma.$queryRaw<Array<{ rootId: string; id: string; derivativeDueAt: Date | null }>>`
+    const rows = await this.prisma.$queryRaw<
+      Array<{ rootId: string } & NonNullable<GalleryAlbumRecord['fallbackCover']>>
+    >`
       WITH RECURSIVE album_tree AS (
         SELECT a."id" AS "rootId", a."id", a."groupId"
         FROM "Album" a
@@ -336,7 +338,7 @@ export class AlbumService {
         JOIN album_tree t ON child."parentId" = t."id"
         WHERE child."deletedAt" IS NULL AND child."groupId" = t."groupId"
       )
-      SELECT DISTINCT ON (t."rootId") t."rootId", m."id", m."derivativeDueAt"
+      SELECT DISTINCT ON (t."rootId") t."rootId", m."id", m."derivativeDueAt", m."thumbnailPath"
       FROM album_tree t
       JOIN "_AlbumToMedia" am ON am."A" = t."id"
       JOIN "Media" m ON m."id" = am."B"

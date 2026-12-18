@@ -1,7 +1,10 @@
 import { Injectable, Logger, StreamableFile } from '@nestjs/common';
 import { API_PREFIX_PATH, type MediaSettings, type Prisma } from '@repo/shared/server';
-import { open, rename, rm, stat } from 'node:fs/promises';
+import { hash } from 'node:crypto';
+import { open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { locks } from 'node:worker_threads';
+import sharp from 'sharp';
+import { rgbaToThumbHash } from 'thumbhash';
 import {
   isSupportedImage,
   prepareMediaDerivatives,
@@ -14,6 +17,20 @@ import { PrismaService } from '@/common/prisma.service';
 import { SettingsService } from './settings.service';
 
 export const MEDIA_SETTINGS_LOCK = 'gallery-media-settings';
+
+// Work from the small, oriented JPEG, including video frames. Never decode an original on a Gallery read.
+async function thumbnailMetadata(path: string) {
+  const jpeg = await readFile(path);
+  const { data, info } = await sharp(jpeg)
+    .resize(32, 32, { fit: 'inside', withoutEnlargement: true })
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  return {
+    thumbnailVersion: hash('sha256', jpeg, 'base64url'),
+    thumbHash: Buffer.from(rgbaToThumbHash(info.width, info.height, data)).toString('base64'),
+  };
+}
 
 type GenerateOptions = {
   mediaPath: string;
@@ -94,6 +111,7 @@ export class MediaDerivativesService {
         thumbnailPath: thumbnail && thumbnail + suffix,
         previewPath: preview && preview + suffix,
       });
+      const metadata = thumbnail ? await thumbnailMetadata(thumbnail + suffix) : undefined;
       await verify?.();
 
       // The old file remains readable until a complete sibling replaces it with one atomic rename.
@@ -102,10 +120,11 @@ export class MediaDerivativesService {
           if (claim && !(await claim(tx))) return false;
           const publish = async (path: string, target: string, mimeType: string) => {
             const { size } = await stat(target + suffix);
+            const fields = { size, mimeType, ...(target === thumbnail && metadata) };
             await tx.mediaDerivative.upsert({
               where: { path },
-              create: { path, size, mimeType },
-              update: { size, mimeType },
+              create: { path, ...fields },
+              update: fields,
             });
             await rename(target + suffix, target);
             temporary.delete(target + suffix);

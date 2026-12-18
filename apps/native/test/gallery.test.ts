@@ -133,7 +133,13 @@ describe('mixed gallery feed merge', () => {
       groupName: 'Group',
       thumbnailPending: true,
     };
-    const ready = { ...pending, thumbnailPending: false, thumbnailPath: '/ready' };
+    const ready = {
+      ...pending,
+      thumbnailPending: false,
+      thumbnailPath: '/ready',
+      thumbnailVersion: 'v2',
+      thumbHash: 'blur',
+    };
     const page = { items: [pending, { ...ready, id: 'existing' }], hasMore: false };
     client.setQueryData(key, page);
     let account = 'one';
@@ -278,7 +284,20 @@ describe('mixed gallery feed merge', () => {
     expect(frames).toEqual([[only], [only, other, first], [only, other, first, ['server', 'b', 200]]]);
   });
 
-  it('waits for both initial pages before inserting a source into an existing grid', () => {
+  it('publishes the phone page while servers load, keeping the cursor available', () => {
+    const roll = [item('local', 100, 'device')];
+    const device = { id: 'device', items: roll, hasMore: true, pending: false, showAllLoaded: true };
+    const server = { id: 'server', items: [], hasMore: true, pending: true };
+    expect(mergeGalleryFeedSources([server, device])).toEqual({ items: roll, hasMore: true, nextSourceId: 'device' });
+    const remote = item('server', 500);
+    expect(mergeGalleryFeedSources([{ ...server, pending: false, items: [remote] }, device])).toEqual({
+      items: [remote, ...roll],
+      hasMore: true,
+      nextSourceId: 'server',
+    });
+  });
+
+  it('holds server photos until the initial Camera Roll page arrives', () => {
     expect(
       mergeGalleryFeedSources([
         { id: 'server', hasMore: true, pending: false, items: [item('server', 500)] },

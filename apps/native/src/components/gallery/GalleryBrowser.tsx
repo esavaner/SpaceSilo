@@ -307,7 +307,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   useEffect(() => {
     setSelectedItemMap({});
-    setViewerKey(null);
+    setViewerKey((key) => (key?.startsWith('device:') ? key : null));
   }, [currentAlbum?.id, viewMode, excludedGroupFilterKey, visibleServerIds]);
 
   const {
@@ -420,7 +420,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             id: 'device',
             items: deviceGalleryItems,
             hasMore: deviceMedia.hasMore,
-            pending: devicePending,
+            pending: deviceMedia.loading,
+            showAllLoaded: true,
           },
         ],
         reservations.pairedServerCount
@@ -445,10 +446,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         : server,
     showDeviceItems ? reservations.reserved : undefined
   );
-  const galleryPending =
-    (isPending && !(showDeviceItems && deviceMedia.offline)) ||
-    (showDeviceItems && deviceMedia.loading && deviceMedia.items.length === 0);
-  const serverAvailable = !showDeviceItems || !deviceMedia.offline;
+  const serverAvailable = !showDeviceItems || (!deviceMedia.offline && !isPending);
+  const galleryPending = (isPending && (!showDeviceItems || !deviceGalleryItems.length)) || devicePending;
   const serverPaused = serverAvailable && feedPaused;
   const galleryLoadingMore =
     (serverAvailable && isLoadingMore) || (showDeviceItems && (deviceMedia.loadingMore || reservations.pending));
@@ -472,6 +471,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       !showDeviceItems ||
       galleryPending ||
       !mixedFeed.hasMore ||
+      !mixedFeed.nextSourceId ||
       galleryLoadingMore ||
       deviceMedia.loading ||
       deviceInterrupted ||
@@ -551,39 +551,41 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const isSelectionMode = selectedItems.length > 0;
   const actionPending = pendingAction !== null;
   // The Camera Roll day can arrive well before the corresponding server page.
-  // Use the verified ID for the grid only. Keep viewer and selection behavior local.
+  // Only offer the verified ID as a fallback while no group filter could hide it.
   const accountId = deviceMediaServer?.client.account?.id;
   const authorization = deviceMediaServer?.client.getAuthHeaders().Authorization;
-  const gridItems =
+  const fallback =
     showDeviceItems &&
     !deviceMedia.offline &&
     accountId &&
     authorization &&
     deviceMediaServer?.client.status === ClientStatus.LOGGED_IN &&
     !excludedGroupIdsByServer.has(deviceMediaServer.id)
-      ? galleryItems.map((item) => {
-          if (item.type !== 'device-photo' || deviceMedia.statuses[item.id] !== 'on-server') return item;
-          const mediaId = deviceMedia.mediaIds[item.id];
-          if (!mediaId) return item;
-          return {
-            ...item,
-            backupThumbnail: {
-              serverId: deviceMediaServer.id,
-              accountId,
-              authorization,
-              uri: deviceMediaServer.client.photo.thumbnailUrl(mediaId),
-            },
-          };
-        })
-      : galleryItems;
+      ? { serverId: deviceMediaServer.id, client: deviceMediaServer.client, accountId, authorization }
+      : undefined;
+  const gridItems = !fallback
+    ? galleryItems
+    : galleryItems.map((item) => {
+        if (item.type !== 'device-photo' || deviceMedia.statuses[item.id] !== 'on-server') return item;
+        const mediaId = deviceMedia.mediaIds[item.id];
+        if (!mediaId) return item;
+        const backupThumbnail = {
+          serverId: fallback.serverId,
+          accountId: fallback.accountId,
+          authorization: fallback.authorization,
+          uri: fallback.client.photo.thumbnailUrl(mediaId),
+        };
+        return { ...item, backupThumbnail };
+      });
   const galleryGroups = groupGalleryItems(gridItems, formatGroup);
-  const viewerItems: MediaViewerSource[] = photos.map((photo) => {
-    const item =
-      photo.type === 'photo' && photo.deviceId && viewerKey === `device:${photo.deviceId}`
-        ? (deviceGalleryItemCacheRef.current.get(photo.deviceId) ?? photo)
-        : photo;
-    return item.type === 'device-photo'
-      ? {
+  const viewerItems: MediaViewerSource[] = !viewerKey
+    ? []
+    : photos.map((item) => {
+        if (item.type === 'photo') {
+          return { kind: 'media', serverId: item.serverId, mediaId: item.id, gallery: item };
+        }
+        const mediaId = deviceMedia.statuses[item.id] === 'on-server' && deviceMedia.mediaIds[item.id];
+        return {
           kind: 'device-media',
           id: item.id,
           name: item.filename,
@@ -593,13 +595,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           createdAt: item.capturedAt ?? item.createdAt,
           modifiedAt: item.modifiedAt,
           deviceItem: item.deviceItem,
-        }
-      : {
-          kind: 'media',
-          serverId: item.serverId,
-          mediaId: item.id,
+          backup:
+            fallback && mediaId ? { serverId: fallback.serverId, accountId: fallback.accountId, mediaId } : undefined,
         };
-  });
+      });
   const photoIndexByKey = indexGalleryPhotos(photos);
   for (const local of selectedDevicePhotos) {
     const index = photoIndexByKey.get(`device:${local.id}`);
@@ -607,11 +606,20 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     if (pair?.type === 'photo') selectedItemKeys.add(`${pair.serverId}:${pair.id}`);
   }
   const selectedPhotoIndex = viewerKey ? (photoIndexByKey.get(viewerKey) ?? null) : null;
+  useEffect(() => {
+    if (viewerKey && selectedPhotoIndex === null && !deviceMedia.loading && !isPending) setViewerKey(null);
+  }, [deviceMedia.loading, isPending, selectedPhotoIndex, viewerKey]);
   const photosRef = useRef(photos);
   photosRef.current = photos;
   const setSelectedPhotoIndex = useCallback((index: number | null) => {
     const photo = index === null ? undefined : photosRef.current[index];
-    setViewerKey(photo ? `${photo.serverId}:${photo.id}` : null);
+    setViewerKey(
+      photo?.type === 'photo' && photo.deviceId
+        ? `device:${photo.deviceId}`
+        : photo
+          ? `${photo.serverId}:${photo.id}`
+          : null
+    );
   }, []);
   const returnPhoto = useRef<GalleryPhotoItem | GalleryDevicePhotoItem | null>(null);
   const closeViewer = () => {
@@ -1464,7 +1472,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
       <GalleryGrid
         ref={galleryGridRef}
-        virtualize={showDeviceItems}
+        virtualize={!isTv && Platform.OS !== 'web'}
         onFillViewport={
           androidGrid && isFocused && mixedFeed.hasMore && !deviceInterrupted && (!paused || galleryLoadingMore)
             ? () => {

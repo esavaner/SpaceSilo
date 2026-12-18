@@ -324,6 +324,38 @@ describe('device media library access', () => {
     expect(getAssetInfoAsync).not.toHaveBeenCalled();
   });
 
+  it('batches Android Camera Roll sizes and leaves missing, changed or moved files unresolved', async () => {
+    const assets = Array.from({ length: 40 }, (_, i) => ({
+      id: String(i),
+      filename: `${i}.jpg`,
+      uri: `file:///storage/emulated/0/DCIM/Camera/${i}.jpg`,
+      albumId: 'camera',
+      mediaType: 'photo',
+      modificationTime: 123000,
+    }));
+    getAlbumAsync.mockResolvedValue({ id: 'camera', title: 'Camera' });
+    getAssetsAsync.mockResolvedValue({ assets, hasNextPage: false });
+    const members = assets.slice(0, -1).map((asset) => ({ ...asset, size: 345 }));
+    members[0].modificationTime++;
+    members[1].albumId = 'moved';
+    members[2].uri = members[3].uri;
+    const cameraRollMembers = vi.fn().mockResolvedValueOnce(members).mockRejectedValueOnce(new Error('offline'));
+    onTestFinished(stubNativeModule('expo', { requireOptionalNativeModule: () => ({ cameraRollMembers }) }));
+    const options = { scope: 'camera-roll', resolveDetails: false };
+    const page = await listDeviceMediaPage(options);
+    expect(cameraRollMembers).toHaveBeenCalledExactlyOnceWith(assets.map((asset) => asset.id));
+    expect(page.items).toHaveLength(40);
+    for (const item of page.items) {
+      const size = ['0', '1', '2', '39'].includes(item.platformAssetId) ? null : 345;
+      expect(item.size).toBe(size);
+      expect(item.components[0].size).toBe(size);
+    }
+    const retry = await listDeviceMediaPage(options);
+    expect(retry.items).toHaveLength(40);
+    expect(retry.items.every((item) => item.size === null)).toBe(true);
+    expect(getAssetInfoAsync).not.toHaveBeenCalled();
+  });
+
   it('uses the DCIM camera bucket, not another album named Camera, and preserves the page cursor', async () => {
     const photo = (id, folder) => ({
       id,

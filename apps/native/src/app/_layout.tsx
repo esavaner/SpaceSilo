@@ -62,7 +62,10 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
     }
   }, [destination, home, isLoading, t]);
 
-  const ready = home !== undefined && !isLoading && (!destination || route === destination);
+  // Saved connections are published before reconnect. Only authenticated clients
+  // enter the server lists, so the phone can enumerate Camera Roll immediately.
+  const phoneSession = Platform.OS !== 'web' && !Platform.isTV && allServers.length > 0;
+  const ready = home !== undefined && (!isLoading || phoneSession) && (!destination || route === destination);
   // The index redirects to Gallery, which signals when its first results are ready.
   const starting = useStartupLoader(ready && route !== '/' && route !== '/gallery');
   if (ready) return children;

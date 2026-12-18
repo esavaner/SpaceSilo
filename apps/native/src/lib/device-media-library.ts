@@ -857,6 +857,25 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
       }
     }
     const candidates = [...assets.values()];
+    // Expo omits _size on Android. One MediaStore lookup lets fresh matches
+    // restore without opening every synced file, including its companions.
+    if (Platform.OS === 'android' && options.scope === 'camera-roll' && options.resolveDetails === false) {
+      const missing = candidates.filter((asset) => asset.size == null && asset.modificationTime != null);
+      const members = await readCameraRollMembers(missing.map((asset) => asset.id)).catch(() => undefined);
+      for (const [index, asset] of candidates.entries()) {
+        const member = members?.get(asset.id);
+        if (
+          member &&
+          member.uri === asset.uri &&
+          member.albumId === asset.albumId &&
+          member.modificationTime === asset.modificationTime &&
+          member.size != null &&
+          member.size > 0 &&
+          Number.isSafeInteger(member.size)
+        )
+          candidates[index] = { ...asset, size: member.size };
+      }
+    }
     const normalizedAssets: DeviceMediaAsset[] = [];
     for (let index = 0; index < candidates.length; index += ASSET_NORMALIZATION_CONCURRENCY) {
       normalizedAssets.push(

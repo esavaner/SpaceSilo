@@ -6,6 +6,7 @@ import { toast } from '@repo/shared/native/toast';
 import { archiveDownload, fileDownload, type ViewerFile } from '../../hooks/useDownload';
 import { ViewerFileActions } from './ViewerFileActions';
 import { useServerContext } from '@/providers/ServerProvider';
+import { resolveDeviceMediaItemVersionDetails } from '@/lib/device-media-library';
 import { fileSize, formatMediaLocation } from '@/utils/common';
 import {
   DEFAULT_MIME_TYPE,
@@ -205,12 +206,25 @@ const formatExposureTime = (seconds: number) => (seconds < 1 ? `1/${Math.round(1
 
 export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponent }: MediaViewerInfoProps) {
   const { t, i18n } = useTranslation();
-  const { allServers } = useServerContext();
+  const { servers } = useServerContext();
   const local = source.kind === 'device-media';
-  const server = local ? undefined : allServers.find((item) => item.id === source.serverId);
+  const server = local
+    ? undefined
+    : servers.find(
+        (item) =>
+          item.id === source.serverId &&
+          (source.kind !== 'media' || !source.gallery || item.client.account?.id === source.gallery.accountId)
+      );
   const [selectedFileId, setSelectedFileId] = useState(source.kind === 'media' ? source.fileId : undefined);
   const [editing, setEditing] = useState(false);
   const queryClient = useQueryClient();
+  const phone = local ? source.deviceItem : undefined;
+  const details = useQuery({
+    queryKey: ['phone-details', phone?.id, phone?.modificationTime, phone?.uri],
+    queryFn: () => resolveDeviceMediaItemVersionDetails(phone!),
+    enabled: Boolean(phone && phone.size === null),
+    networkMode: 'always',
+  });
   const fileQuery = useQuery({
     queryKey: [
       'file-info',
@@ -227,10 +241,15 @@ export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponen
       }),
     enabled: Boolean(server) && source.kind === 'file',
   });
-  const mediaQueryKey = ['media-info', local ? '' : source.serverId, source.kind === 'media' ? source.mediaId : ''];
+  const mediaQueryKey = [
+    'media-info',
+    local ? '' : source.serverId,
+    server?.client.account?.id,
+    source.kind === 'media' ? source.mediaId : '',
+  ];
   const mediaQuery = useQuery({
     queryKey: mediaQueryKey,
-    queryFn: () => server!.client.photo.info(source.kind === 'media' ? source.mediaId : ''),
+    queryFn: ({ signal }) => server!.client.photo.info(source.kind === 'media' ? source.mediaId : '', signal),
     enabled: Boolean(server) && source.kind === 'media',
   });
   const isLoading = local ? false : source.kind === 'file' ? fileQuery.isLoading : mediaQuery.isLoading;
@@ -301,7 +320,7 @@ export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponen
                   name={'originalName' in item ? item.originalName : item.name}
                   mimeType={item.mimeType}
                   extension={selectedFile?.extension.slice(1) ?? file?.type}
-                  size={item.size}
+                  size={phone ? (details.data?.size ?? phone.size ?? undefined) : item.size}
                   isDirectory={file?.isDirectory}
                   displayable={selectedFile?.displayable}
                 />

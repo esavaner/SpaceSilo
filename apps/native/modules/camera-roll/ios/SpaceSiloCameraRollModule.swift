@@ -5,6 +5,13 @@ public class SpaceSiloCameraRollModule: Module {
   public func definition() -> ModuleDefinition {
     Name("SpaceSiloCameraRoll")
 
+    View(CameraRollImageView.self) {
+      Events("onError")
+      Prop("asset") { (view: CameraRollImageView, asset: CameraRollImage?) in
+        view.asset = asset
+      }
+    }
+
     AsyncFunction("cameraRollMembers") { (ids: [String]) -> [[String: Any]] in
       let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
       guard access == .authorized || access == .limited, ids.count <= 100,

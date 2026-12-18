@@ -184,9 +184,13 @@ export abstract class ApiClient {
   ) {
     // A stalled session refresh also blocks the initial restore of other servers.
     const timed = mode === 'auth' || (mode === 'json' && config.method === 'GET');
-    const timeout =
-      timed && !config.signal && typeof AbortController !== 'undefined' ? new AbortController() : undefined;
-    const timer = timeout ? setTimeout(() => timeout.abort(), JSON_TIMEOUT_MS) : undefined;
+    const timeout = timed && typeof AbortController !== 'undefined' ? new AbortController() : undefined;
+    const abort = () => timeout?.abort();
+    const timer = timeout ? setTimeout(abort, JSON_TIMEOUT_MS) : undefined;
+    if (timeout) {
+      if (config.signal?.aborted) abort();
+      else config.signal?.addEventListener('abort', abort);
+    }
     try {
       const response = await fetch(this.buildApiUrl(path), {
         ...config,
@@ -206,6 +210,7 @@ export abstract class ApiClient {
       return (await response.json()) as Res;
     } finally {
       if (timer) clearTimeout(timer);
+      if (timeout) config.signal?.removeEventListener('abort', abort);
     }
   }
 
@@ -285,8 +290,8 @@ export abstract class ApiClient {
     }
   }
 
-  protected get<Res>(path: string) {
-    return this.authenticatedRequest(() => this.rawRequest<Res>(path, { method: 'GET' }));
+  protected get<Res>(path: string, signal?: AbortSignal) {
+    return this.authenticatedRequest(() => this.rawRequest<Res>(path, { method: 'GET', signal }));
   }
 
   protected async getText(path: string) {

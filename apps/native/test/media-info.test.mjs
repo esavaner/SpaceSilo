@@ -52,7 +52,8 @@ const server = {
 };
 const view = {};
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) }));
-vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ allServers: [server] }) }));
+vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [server] }) }));
+vi.mock('@/lib/device-media-library', () => ({ resolveDeviceMediaItemVersionDetails: vi.fn() }));
 vi.mock('@/utils/common', () => vi.importActual('../src/utils/common'));
 vi.mock('@/utils/gallery-actions', () => ({}));
 vi.mock('@/i18n/translate', () => ({}));

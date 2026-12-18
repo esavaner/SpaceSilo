@@ -11,6 +11,7 @@ export type GalleryFeedSource<T extends DatedItem> = {
   id: string;
   items: T[];
   pending: boolean;
+  showAllLoaded?: boolean;
 };
 
 // Server cursors use descending IDs to break ties. Camera Roll cursors do
@@ -105,6 +106,8 @@ export function updateGalleryThumbnails(page: GalleryImagePageResponse, refreshe
       ...item,
       thumbnailPending: false,
       thumbnailPath: next.thumbnailPath,
+      thumbnailVersion: next.thumbnailVersion,
+      thumbHash: next.thumbHash,
       displayable: next.displayable,
       duration: next.duration,
     };
@@ -126,20 +129,24 @@ export const mergeGalleryFeedSources = <T extends DatedItem & { serverId: string
   sources: Array<GalleryFeedSource<T>>,
   pairedServerCount = 0
 ) => {
-  const pending = sources.some((source) => source.pending);
-  if (pending) {
-    return { hasMore: sources.some((source) => source.hasMore), items: [] as T[], nextSourceId: undefined };
+  const device = sources.find((source) => source.id === 'device');
+  if (sources.some((source) => source.pending)) {
+    // The local page is useful before either the network or local pair checks finish.
+    return {
+      hasMore: sources.some((source) => source.hasMore),
+      items: device?.items ?? [],
+      nextSourceId: device?.hasMore ? device.id : undefined,
+    };
   }
 
   const blockers = sources.filter((source) => source.hasMore && source.items.length > 0);
   const emptyBlocker = sources.find((source) => source.hasMore && source.items.length === 0);
   if (emptyBlocker) {
-    return { hasMore: true, items: [] as T[], nextSourceId: emptyBlocker.id };
+    return { hasMore: true, items: device?.items ?? [], nextSourceId: emptyBlocker.id };
   }
   // An entire upload can have today's server date and older local dates.
   // Let each displaced server slot admit one Camera Roll slot. Otherwise a
   // warm library can exhaust the page budget before displaying a single row.
-  const device = sources.find((source) => source.id === 'device');
   const boundaries = blockers.map((source) => {
     let item = source.items[source.items.length - 1];
     if (source.id === 'server' && pairedServerCount && device?.items.length) {
@@ -156,7 +163,10 @@ export const mergeGalleryFeedSources = <T extends DatedItem & { serverId: string
   const items = sources
     .flatMap((source) => source.items)
     .sort(compareMixedItems)
-    .filter((item) => !watermark || compareMixedItems(item, watermark) <= 0)
+    .filter(
+      (item) =>
+        (device?.showAllLoaded && item.serverId === 'device') || !watermark || compareMixedItems(item, watermark) <= 0
+    )
     .filter((item) => {
       const key = `${item.serverId}:${item.id}`;
       if (seen.has(key)) return false;

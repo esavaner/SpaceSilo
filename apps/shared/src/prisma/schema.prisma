@@ -159,9 +159,11 @@ model Backup {
 
 // Content-addressed files can be shared by multiple indexed items.
 model MediaDerivative {
-  path     String @id
-  size     BigInt
-  mimeType String
+  path             String  @id
+  size             BigInt
+  mimeType         String
+  thumbnailVersion String?
+  thumbHash        String?
 }
 
 // One Gallery entry includes a main file and any sidecars that share its name stem.

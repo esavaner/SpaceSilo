@@ -414,6 +414,36 @@ async function mountDeviceGallery(page) {
   };
 }
 
+it('keeps already paged phone items open while reconnect restores a pair with a slow size read', async () => {
+  const [first, second] = galleryFixture(2);
+  const full = { ...second, components: [{ ...second.components[0], uri: 'content://second' }] };
+  await cacheVerifiedDeviceMediaItems([{ ...target, item: full, mediaId: 'remote' }]);
+  const light = { ...full, components: [{ ...full.components[0], size: null }] };
+  const delayed = Promise.withResolvers();
+  contentSize.mockReturnValueOnce(delayed.promise);
+  const page = vi.fn(async ({ cursor }) => ({
+    permission: { granted: true },
+    items: [cursor ? light : first],
+    nextCursor: cursor ? null : 'more',
+  }));
+  const { root, useDeviceMediaGallery, server, check } = await mountDeviceGallery(page);
+  let state;
+  function Read({ connected }) {
+    state = useDeviceMediaGallery({ enabled: true, server: connected ? server : undefined });
+    return null;
+  }
+  await act(async () => root.render(createElement(Read)));
+  await act(async () => state.loadMore());
+  await act(async () => root.render(createElement(Read, { connected: true })));
+  expect(contentSize).toHaveBeenCalledOnce();
+  expect(state.items).toEqual([first, light]);
+  expect(state.mediaIds[second.id]).toBeUndefined();
+  await act(async () => delayed.resolve(3));
+  expect(state.mediaIds[second.id]).toBe('remote');
+  expect(page).toHaveBeenCalledTimes(2);
+  expect(check).not.toHaveBeenCalled();
+});
+
 it('drops the old Gallery match and digest when only the separately listed companion is edited', async () => {
   const [main, raw] = galleryFixture(2);
   const item = { ...main, components: [main.components[0], { ...raw.components[0], role: 'raw', filename: '0.dng' }] };

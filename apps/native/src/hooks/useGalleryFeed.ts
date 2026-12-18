@@ -65,8 +65,8 @@ export const useGalleryFeed = ({
   const client = useQueryClient();
   const queries = entries.map(({ server, request, page }) => ({
     queryKey: ['gallery', server.id, server.client.account?.id, request, page] as const,
-    queryFn: () =>
-      server.client.gallery.findAll({ ...request, skip: page * GALLERY_PAGE_SIZE, take: GALLERY_PAGE_SIZE }),
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      server.client.gallery.findAll({ ...request, skip: page * GALLERY_PAGE_SIZE, take: GALLERY_PAGE_SIZE }, signal),
     networkMode: 'always' as const,
     enabled,
   }));
@@ -79,25 +79,26 @@ export const useGalleryFeed = ({
   const pending = enabled && results.some((result) => result.data?.items.some((item) => item.thumbnailPending));
   useEffect(() => {
     if (!pending) return;
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
     let timer: ReturnType<typeof setTimeout>;
     const refresh = async () => {
       const { entries, queries } = pages.current;
       for (const [index, { server, request }] of entries.entries()) {
-        if (!active) return;
+        if (signal.aborted) return;
         const key = queries[index].queryKey;
         await refreshPendingThumbnails(
           client,
           key,
-          () => active && server.client.account?.id === key[2],
-          (itemIds) => server.client.gallery.findAll({ ...request, itemIds, take: itemIds.length })
+          () => !signal.aborted && server.client.account?.id === key[2],
+          (itemIds) => server.client.gallery.findAll({ ...request, itemIds, take: itemIds.length }, signal)
         );
       }
-      if (active) timer = setTimeout(refresh, 2000);
+      if (!signal.aborted) timer = setTimeout(refresh, 2000);
     };
     timer = setTimeout(refresh, 1500);
     return () => {
-      active = false;
+      controller.abort();
       clearTimeout(timer);
     };
   }, [client, feedKey, pending]);

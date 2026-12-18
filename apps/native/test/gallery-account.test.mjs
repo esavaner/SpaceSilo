@@ -216,6 +216,30 @@ it.each(['populated', 'empty'])('keeps one startup loader until the gallery is %
   expect(loadingState).toHaveBeenCalledOnce();
 });
 
+it('opens Camera Roll during a stalled page and keeps the viewer open through reconnect and pairing', async () => {
+  const { feed, grid, device, server, servers, loader, startup, viewer, startUploads } = await setupGallery();
+  const [copy] = feed.items;
+  feed.items = [];
+  feed.isPending = feed.isLoadingMore = feed.hasMore = true;
+  servers.length = 0;
+  startup(true);
+  expect(loader.mock.lastCall[0]).toBe(false);
+  expect(grid.mock.lastCall[0].galleryGroups[0].items).toMatchObject([{ id: 'one' }]);
+  act(() => grid.mock.lastCall[0].onSelectPhoto('device:one'));
+  const current = () => viewer.mock.lastCall[0];
+  expect(current().items[0].deviceItem).toBe(device.items[0]);
+  servers.push(server);
+  startup(true);
+  expect(current().index).toBe(0);
+  feed.items = [copy];
+  feed.isPending = feed.isLoadingMore = feed.hasMore = false;
+  device.statuses.one = 'on-server';
+  startup(true);
+  expect(current().index).toBe(0);
+  expect(current().items[0].gallery.deviceItem).toBe(device.items[0]);
+  expect(startUploads).not.toHaveBeenCalled();
+});
+
 it('offers upload for selected phone photos and clears selection when the upload starts', async () => {
   const { grid, layout, openModal, show, startUploads } = await setupGallery();
   show();

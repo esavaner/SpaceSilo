@@ -75,6 +75,7 @@ export function useGalleryPairReservations(
     photos.length &&
     device.permission?.granted &&
     device.hasMore &&
+    !device.loading &&
     !device.offline &&
     server?.client.status === ClientStatus.LOGGED_IN &&
     accountId
@@ -174,6 +175,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const operationRef = useRef(0);
   const loadMoreInFlightRef = useRef(false);
   const itemsRef = useRef<DeviceMediaItem[]>([]);
+  const lastPage = useRef<DeviceMediaPage | null>(null);
   const itemIdsByAsset = useRef(new Map<string, string>());
   const nextCursorRef = useRef<string | null>(null);
   const companions = useRef<DeviceMediaPage['companions']>(undefined);
@@ -191,7 +193,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   }, []);
 
   const loadPage = useCallback(
-    async (reset: boolean, updates?: string[]) => {
+    async (reset: boolean, updates?: string[], resume?: DeviceMediaPage | null) => {
       if (!enabled || capability !== 'available') return;
       if (!reset) {
         if (loadMoreInFlightRef.current || !nextCursorRef.current) return;
@@ -199,6 +201,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       }
       const operation = ++operationRef.current;
       if (reset) {
+        lastPage.current = null;
         loadMoreInFlightRef.current = false;
         verifier.current?.update([]);
         nextCursorRef.current = null;
@@ -229,14 +232,16 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           }
           if (operation !== operationRef.current) return;
         }
-        const page = await listDeviceMediaPage({
-          scope: 'camera-roll',
-          cursor: reset ? undefined : (nextCursorRef.current ?? undefined),
-          limit: LIBRARY_PAGE_SIZE,
-          companions: companions.current,
-          shouldContinue: () => operation === operationRef.current,
-          resolveDetails: false,
-        });
+        const page =
+          resume ??
+          (await listDeviceMediaPage({
+            scope: 'camera-roll',
+            cursor: reset ? undefined : (nextCursorRef.current ?? undefined),
+            limit: LIBRARY_PAGE_SIZE,
+            companions: companions.current,
+            shouldContinue: () => operation === operationRef.current,
+            resolveDetails: false,
+          }));
         if (operation !== operationRef.current) return;
 
         // Keep the chronological boundary and retry the same cursor on refresh.
@@ -253,27 +258,8 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         const nextItems =
           reset || !page.permission.granted ? page.items : appendDeviceMediaItems(itemsRef.current, page.items);
         const added = reset ? nextItems : nextItems.slice(itemsRef.current.length);
-        let pairs: Record<string, GalleryEvidence> = {};
-        if (signedIn && serverContextKey && added.length) {
-          const changed = new Set<string>();
-          pageChanges.current = changed;
-          try {
-            const installationId = await getDeviceMediaInstallationId();
-            pairs = await restoreGalleryPairs(
-              { serverId, accountId, installationId },
-              added,
-              (item) =>
-                operation === operationRef.current && !force.current.has(item.id) && !changed.has(item.platformAssetId)
-            );
-            for (const item of added) if (changed.has(item.platformAssetId)) delete pairs[item.id];
-          } catch {
-            // A ledger failure must not block browsing. Visible jobs retry normally.
-          } finally {
-            if (pageChanges.current === changed) pageChanges.current = null;
-          }
-          if (operation !== operationRef.current) return;
-        }
-
+        // Publish phone pixels before any SQLite, file size or PhotoKit detail reads.
+        // While restoring, the mixed feed holds the server rows, never the phone rows.
         setPermission(page.permission);
         setNextCursor(page.nextCursor);
         nextCursorRef.current = page.nextCursor;
@@ -286,10 +272,43 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           setBadges({ target: null, entries: {} });
           return;
         }
-
-        // Publish the page and its validated pairs together, before the grid can mount both copies.
-        if (reset || !page.permission.granted) itemIdsByAsset.current.clear();
+        if (reset || !page.permission.granted) {
+          itemIdsByAsset.current.clear();
+          setBadges({ target: null, entries: {} });
+        }
         for (const item of added) itemIdsByAsset.current.set(item.platformAssetId, item.id);
+        itemsRef.current = nextItems;
+        lastPage.current = { ...page, items: nextItems };
+        setItems(nextItems);
+        const pairs: Record<string, GalleryEvidence> = {};
+        if (signedIn && serverContextKey && added.length) {
+          const changed = new Set<string>();
+          pageChanges.current = changed;
+          try {
+            const installationId = await getDeviceMediaInstallationId();
+            for (let offset = 0; offset < added.length; offset += LIBRARY_PAGE_SIZE) {
+              if (operation !== operationRef.current) return;
+              Object.assign(
+                pairs,
+                await restoreGalleryPairs(
+                  { serverId, accountId, installationId },
+                  added.slice(offset, offset + LIBRARY_PAGE_SIZE),
+                  (item) =>
+                    operation === operationRef.current &&
+                    !force.current.has(item.id) &&
+                    !changed.has(item.platformAssetId)
+                )
+              );
+            }
+            for (const item of added) if (changed.has(item.platformAssetId)) delete pairs[item.id];
+          } catch {
+            // A ledger failure must not block browsing. Visible jobs retry normally.
+          } finally {
+            if (pageChanges.current === changed) pageChanges.current = null;
+          }
+          if (operation !== operationRef.current) return;
+        }
+
         setBadges((current) => ({
           target: serverContextKey,
           entries:
@@ -297,8 +316,6 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
               ? pairs
               : { ...current.entries, ...pairs },
         }));
-        itemsRef.current = nextItems;
-        setItems(nextItems);
       } catch (error) {
         if (operation === operationRef.current) {
           if (!reset) setInterrupted(true);
@@ -318,11 +335,14 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
 
   useEffect(() => {
     if (!enabled || capability !== 'available') {
+      lastPage.current = null;
       setLoading(false);
       setLoadingMore(false);
       return;
     }
-    void loadPage(true);
+    // Connecting must not collapse a phone timeline the user already paged through.
+    // Only resume a complete window. A grant/library change re-enumerates.
+    void loadPage(true, undefined, loadMoreInFlightRef.current ? null : lastPage.current);
     const unsubscribe = subscribeDeviceMediaLibrary(({ updatedAssetIds }) => {
       void loadPage(true, updatedAssetIds);
     });

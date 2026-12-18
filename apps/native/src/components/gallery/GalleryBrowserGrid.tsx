@@ -1,6 +1,6 @@
 import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
 import { Badge, Button, Icon, outlineOffset, Text, theme, useThemeColors } from '@repo/shared/native';
-import { Image } from 'expo-image';
+import { PhoneImage, phoneImageKey, RemoteThumbnail, useThumbnailSource } from './GalleryImage';
 import {
   memo,
   useCallback,
@@ -23,7 +23,7 @@ import { getGroupKey } from '@/hooks/useGroupList';
 import type { GallerySource } from './gallery-sources';
 import { SourceMark } from './SourceMark';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
-import { galleryThumbnailUri, sameGalleryTileProps } from '@/utils/gallery-feed-merge';
+import { sameGalleryTileProps } from '@/utils/gallery-feed-merge';
 import {
   getAnchoredGalleryOffset,
   getGalleryAnchor,
@@ -361,57 +361,41 @@ function useSupportsHoverSelection() {
   return supportsHoverSelection;
 }
 
-// The tile background is the placeholder. A memory hit can paint even while JS
-// is busy, without waiting for an onLoad callback and another React commit.
 export function useGalleryThumbnail(item: GalleryItem, compact = false) {
   const device = item.type === 'album' ? undefined : item.deviceItem;
   const server = item.type === 'device-photo' ? undefined : item;
   const backup = item.type === 'device-photo' ? item.backupThumbnail : undefined;
-  const uri = server ? galleryThumbnailUri(server) : backup?.uri;
-  const authorization = server?.headers?.Authorization ?? backup?.authorization;
-  const cacheKey =
-    uri && JSON.stringify([server?.serverId ?? backup?.serverId, server?.accountId ?? backup?.accountId, uri]);
-  const remote = useMemo(
-    () =>
-      uri && cacheKey ? { uri, cacheKey, headers: authorization ? { Authorization: authorization } : undefined } : null,
-    [uri, cacheKey, authorization]
-  );
-  const localUri = device?.uri;
-  const localKey = localUri && JSON.stringify(['device', device.id, device.modificationTime, localUri]);
-  const local = useMemo(
-    () => (localUri && localKey ? { uri: localUri, cacheKey: localKey } : null),
-    [localUri, localKey]
-  );
+  const remote = useThumbnailSource(server, backup);
+  const local = device?.uri ? phoneImageKey(device) : undefined;
   // A late error only applies to its request. Never pass server headers to the device provider.
   const [failedThumbnail, setFailedThumbnail] = useState<typeof remote>();
   const [failedLocal, setFailedLocal] = useState<typeof local>();
-  const source = remote && remote !== failedThumbnail ? remote : local !== failedLocal ? local : null;
-  const failed = !source && (remote || local);
+  const showLocal = local && local !== failedLocal;
+  const showRemote = remote && remote !== failedThumbnail;
+  const failed = !showLocal && !showRemote && (remote || local);
   const retry =
-    failed && Platform.OS === 'android' && !Platform.isTV && item.type !== 'album'
+    failed && Platform.OS !== 'web' && !Platform.isTV && item.type !== 'album'
       ? () => {
           setFailedLocal(undefined);
           setFailedThumbnail(undefined);
         }
       : undefined;
-  const image = source ? (
-    <Image
-      key={source.cacheKey}
-      source={source}
-      onError={() => (source === remote ? setFailedThumbnail(remote) : setFailedLocal(local))}
-      cachePolicy={source === remote ? 'memory-disk' : 'memory'}
-      allowDownscaling
-      enforceEarlyResizing={source === local}
-      recyclingKey={source.cacheKey}
-      contentFit="cover"
-      transition={0}
-      style={{ width: '100%', height: '100%' }}
-    />
-  ) : server?.thumbnailPending ? null : (
-    <EmptyTile style={item.type === 'album' && !compact ? { paddingBottom: 52 } : undefined}>
-      {item.type === 'album' ? <Icon.Folder size={36} aria-hidden /> : <Icon.FileText size={36} aria-hidden />}
-    </EmptyTile>
-  );
+  const image =
+    showLocal && device ? (
+      <PhoneImage key={local} item={device} onError={() => setFailedLocal(local)} />
+    ) : showRemote ? (
+      <RemoteThumbnail
+        key={remote.cacheKey}
+        source={remote}
+        thumbHash={server?.thumbHash}
+        versioned={Boolean(server?.thumbnailVersion ?? server?.version)}
+        onError={() => setFailedThumbnail(remote)}
+      />
+    ) : server?.thumbnailPending ? null : (
+      <EmptyTile style={item.type === 'album' && !compact ? { paddingBottom: 52 } : undefined}>
+        {item.type === 'album' ? <Icon.Folder size={36} aria-hidden /> : <Icon.FileText size={36} aria-hidden />}
+      </EmptyTile>
+    );
   return { image, retry };
 }
 
@@ -557,7 +541,7 @@ function GalleryTileContent({
       onOpenAlbum(item);
     } else if (!isDevicePhoto || item.localUri) {
       // A verified pair can shift every later index while a press is in flight.
-      onSelectPhoto(itemKey);
+      onSelectPhoto(item.type === 'photo' && item.deviceId ? `device:${item.deviceId}` : itemKey);
     }
   };
 

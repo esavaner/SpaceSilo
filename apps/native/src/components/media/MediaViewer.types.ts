@@ -1,4 +1,5 @@
 import type { DeviceMediaItem } from '@/lib/device-media-library';
+import type { GalleryPhotoItem } from '../gallery/GalleryBrowserGrid';
 
 export type MediaViewerSource =
   | {
@@ -13,6 +14,7 @@ export type MediaViewerSource =
       serverId: string;
       mediaId: string;
       fileId?: string;
+      gallery?: GalleryPhotoItem;
     }
   | {
       kind: 'device-media';
@@ -24,11 +26,14 @@ export type MediaViewerSource =
       createdAt: Date;
       modifiedAt: Date | null;
       deviceItem?: DeviceMediaItem;
+      backup?: { serverId: string; accountId: string; mediaId: string };
     };
 
 export const mediaViewerSourceKey = (source: MediaViewerSource) =>
   source.kind === 'file'
     ? JSON.stringify(['file', source.serverId, source.groupId, source.fileUri, source.trashId])
     : source.kind === 'media'
-      ? `${source.serverId}:${source.mediaId}${source.fileId ? ':' + source.fileId : ''}`
+      ? source.gallery?.deviceId && !source.fileId
+        ? `device:${source.gallery.deviceId}`
+        : `${source.serverId}:${source.mediaId}${source.fileId ? ':' + source.fileId : ''}`
       : `device:${source.id}`;

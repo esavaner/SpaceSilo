@@ -35,6 +35,12 @@ class SpaceSiloMediaSyncModule : Module() {
     Name("SpaceSiloMediaSync")
     Events("stop")
 
+    View(CameraRollImageView::class) {
+      Events("onError")
+      Prop("asset") { view: CameraRollImageView, asset: CameraRollImage? -> view.asset = asset }
+      OnViewDestroys { view: CameraRollImageView -> view.asset = null }
+    }
+
     AsyncFunction("cameraRollMembers") { ids: List<String> ->
       cameraRollMembers(checkNotNull(appContext.reactContext), ids)
     }

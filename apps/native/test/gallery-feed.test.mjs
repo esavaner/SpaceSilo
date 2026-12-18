@@ -6,6 +6,25 @@ import { useGalleryFeed } from '../src/hooks/useGalleryFeed';
 
 vi.mock('@/utils/gallery-feed-merge', () => vi.importActual('../src/utils/gallery-feed-merge'));
 
+it('cancels the obsolete page request when the logged-in account changes', async () => {
+  const client = new QueryClient();
+  const root = createTestRoot(() => client.clear());
+  const findAll = vi.fn(() => new Promise(() => {}));
+  function Read({ account }) {
+    const server = { id: 'server', client: { account: { id: account }, gallery: { findAll } } };
+    useGalleryFeed({ servers: [server], getRequest: () => ({}) });
+    return null;
+  }
+  const render = (account) =>
+    act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read, { account }))));
+  await render('before');
+  const first = findAll.mock.lastCall[1];
+  expect(first.aborted).toBe(false);
+  await render('after');
+  expect(first.aborted).toBe(true);
+  expect(findAll.mock.lastCall[1].aborted).toBe(false);
+});
+
 it('holds settled rows across slow offset pages, bounds overlap and drops late results on account change', async () => {
   vi.useFakeTimers();
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });

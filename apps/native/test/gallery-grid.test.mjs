@@ -3,7 +3,7 @@ import { createTestRoot } from './react-root.mjs';
 import { expect, it, vi } from 'vitest';
 
 const local = (id) => ({
-  deviceItem: { id, uri: 'content://' + id, modificationTime: 1 },
+  deviceItem: { id, platformAssetId: id, uri: 'content://' + id, modificationTime: 1 },
   type: 'device-photo',
   id,
   serverId: 'device',
@@ -15,6 +15,7 @@ const remote = (id) => ({
   id,
   serverId: 'server',
   accountId: 'a',
+  thumbnailVersion: 'v1',
   baseUrl: 'https://test',
   thumbnailPath: '/' + id,
   headers: { Authorization: 'first' },
@@ -100,6 +101,25 @@ async function mountGrid(os = 'android') {
   vi.doMock('@/utils/gallery-feed-merge', () => vi.importActual('../src/utils/gallery-feed-merge'));
   vi.doMock('@/utils/gallery-window', () => vi.importActual('../src/utils/gallery-window'));
   vi.doMock('@/utils/device-media-status', () => vi.importActual('../src/utils/device-media-status'));
+  vi.doMock('expo', () => ({
+    requireNativeView: () =>
+      function Phone({ asset, onError }) {
+        useLayoutEffect(() => {
+          counts.mounts++;
+        }, []);
+        useLayoutEffect(() => {
+          counts.loads++;
+        }, [asset]);
+        useLayoutEffect(() => {
+          const uri = 'content://' + asset.id;
+          images.set(uri, { asset, onError, source: asset });
+          return () => {
+            images.delete(uri);
+          };
+        });
+        return null;
+      },
+  }));
   vi.doMock('expo-image', () => ({
     Image(props) {
       useLayoutEffect(() => {
@@ -175,7 +195,7 @@ it.each([true, false])(
     // Two headings, a gap and 30 rows, centered in a seven-row viewport.
     const target = 64 + 2700;
     expect(props.onScrollToOffset).toHaveBeenCalledExactlyOnceWith(target);
-    expect(images.has('https://test/copy-60')).toBe(true);
+    expect(images.has('content://60')).toBe(true);
     scroll(target);
     reveal(today[0]);
     expect(props.onScrollToOffset).toHaveBeenLastCalledWith(0);
@@ -215,8 +235,8 @@ it('keeps the partially visible server photo in place when a delayed page moves 
   const maxOffset = () => Math.max(4364, grid.minHeight) - 700;
   expect(Math.min(target, maxOffset())).toBe(target);
   expect(props.onVisibleDeviceIds.mock.lastCall[0].slice(0, 3)).toEqual(['16', '15', '14']);
-  expect(images.has('content://16')).toBe(false);
-  expect(images.has('https://test/copy-16')).toBe(true);
+  expect(images.has('content://16')).toBe(true);
+  expect(images.has('https://test/copy-16')).toBe(false);
   // A native echo or badge render must not drop the extra space or keep growing it.
   scroll(target);
   renderGroups([...page]);
@@ -250,8 +270,8 @@ it('covers both Android viewports while a delayed page moves a verified photo ac
   page(93);
   const target = 64 + (12 + 27) * 100 + 15;
   expect(props.onScrollToOffset).toHaveBeenCalledExactlyOnceWith(target);
-  expect(images.has('content://18')).toBe(false);
-  expect(images.has('https://test/copy-18')).toBe(true);
+  expect(images.has('content://18')).toBe(true);
+  expect(images.has('https://test/copy-18')).toBe(false);
   expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(older.slice(81, 93));
   // Until Android applies the scroll, the previous viewport spans both days.
   // Positions are relative to each day. Seven cells in today's last three rows
@@ -269,7 +289,7 @@ it('covers both Android viewports while a delayed page moves a verified photo ac
   page(100);
   expect(props.onScrollToOffset).toHaveBeenLastCalledWith(64 + (9 + 27) * 100 + 15);
   expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(older.slice(81, 99));
-  expect(images.has('https://test/copy-18')).toBe(true);
+  expect(images.has('content://18')).toBe(true);
   expect(cells()).not.toContain(31 * 3);
 });
 
@@ -282,7 +302,7 @@ it('covers the old position until Android scrolls back to a photo that moved up'
   const moved = [...items.slice(105), ...items.slice(0, 98)];
   render(moved);
   expect(props.onScrollToOffset).toHaveBeenCalledExactlyOnceWith(0);
-  expect(images.has('https://test/copy-105')).toBe(true);
+  expect(images.has('content://105')).toBe(true);
   expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(moved.slice(0, 21).map((item) => item.deviceId));
   const previous = () => [...placeholders].filter(([y]) => y >= 3300);
   expect(previous()).toHaveLength(21);
@@ -341,7 +361,7 @@ it('replaces Android placeholders with warm pairs across pages and dates without
     scroll(offset);
     const ids = items.slice(first, first + 21).map((item) => item.deviceId);
     expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(ids);
-    expect(ids.every((id) => images.has('https://test/copy-' + id))).toBe(true);
+    expect(ids.every((id) => images.has('content://' + id))).toBe(true);
     expect(images.size).toBeLessThanOrEqual(45);
     expect(counts.badges).toBe(images.size);
   }
@@ -359,14 +379,14 @@ it('covers a fast Android fling and reversal before JS moves the warm paired ima
     const visible = items.slice(row * 3, (row + 7) * 3).map((item) => item.deviceId);
     const cells = Array.from(placeholders, ([y, x]) => Math.floor(y / 100) * 3 + Math.floor(x / 100));
     expect(cells.every((index) => index < items.length)).toBe(true);
-    expect(cells.every((index) => !images.has('https://test/copy-' + items[index].deviceId))).toBe(true);
+    expect(cells.every((index) => !images.has('content://' + items[index].deviceId))).toBe(true);
     for (let i = 0; i < visible.length; i++) {
       expect(cells).toContain(row * 3 + i);
-      expect(images.has('https://test/copy-' + visible[i])).toBe(false);
+      expect(images.has('content://' + visible[i])).toBe(false);
     }
     scroll(row * 100);
     expect(props.onVisibleDeviceIds.mock.lastCall[0]).toEqual(visible);
-    expect(visible.every((id) => images.has('https://test/copy-' + id))).toBe(true);
+    expect(visible.every((id) => images.has('content://' + id))).toBe(true);
     expect(images.size).toBeLessThanOrEqual(45);
     expect(counts.badges).toBe(images.size);
   }
@@ -401,45 +421,68 @@ it('reveals cached images without a JS load event on rapid reversal and warm reo
   expect(counts.covers).toBe(0);
   expect(images.get('content://0').cachePolicy).toBe('memory');
   expect(images.get('https://test/1').cachePolicy).toBe('memory-disk');
-  expect(images.get('https://test/copy-2').source.headers.Authorization).toBe('first');
-  expect(images.has('content://2')).toBe(false);
+  expect(images.has('https://test/copy-2')).toBe(false);
+  expect(images.has('content://2')).toBe(true);
   expect(props.onScrollToOffset).not.toHaveBeenCalled();
   render(items, 'reopen');
   expect(counts.covers).toBe(0);
   expect(counts.badges).toBe(22);
 });
 
-it.each(['android', 'ios'])('prefers the verified thumbnail on %s and falls back without credentials', async (os) => {
-  const { render, images, retry } = await mountGrid(os);
-  const item = pair('one');
-  render([
-    {
-      ...local('one'),
-      badgeStatus: 'on-server',
-      backupThumbnail: {
-        serverId: 'server',
-        accountId: 'a',
-        uri: 'https://test/copy-one',
-        authorization: 'first',
+it.each(['android', 'ios'])(
+  'keeps phone pixels through verification and only requests fallback on error on %s',
+  async (os) => {
+    const { render, images, counts } = await mountGrid(os);
+    render([local('one')]);
+    const first = images.get('content://one');
+    render([
+      {
+        ...local('one'),
+        badgeStatus: 'on-server',
+        backupThumbnail: { serverId: 'server', accountId: 'a', uri: 'https://test/copy-one', authorization: 'first' },
       },
-    },
-  ]);
-  const initial = images.get('https://test/copy-one');
-  expect(initial.cachePolicy).toBe('memory-disk');
-  expect(images.has('content://one')).toBe(false);
-  render([item]);
-  const remote = images.get('https://test/copy-one');
-  expect(remote.source).toBe(initial.source);
-  act(() => remote.onError());
-  const fallback = images.get('content://one');
-  expect(fallback.cachePolicy).toBe('memory');
-  expect(fallback.source.headers).toBeUndefined();
-  expect(retry).not.toHaveBeenCalled();
-  render([{ ...item, thumbnailPath: '/one?v=2' }]);
-  expect(images.has('https://test/one?v=2')).toBe(true);
-  expect(images.has('content://one')).toBe(false);
-  render([{ ...item, thumbnailPath: undefined }]);
-  expect(images.has('content://one')).toBe(true);
+    ]);
+    render([pair('one')]);
+    expect([...images.keys()]).toEqual(['content://one']);
+    expect(images.get('content://one').source).toBe(first.source);
+    expect(first.source.headers).toBeUndefined();
+    expect(counts.loads).toBe(1);
+    act(() => first.onError());
+    const remote = images.get('https://test/copy-one');
+    expect(remote.source.headers.Authorization).toBe('first');
+    expect(remote.cachePolicy).toBe('memory-disk');
+    render([{ ...pair('one'), thumbnailVersion: 'v2' }]);
+    expect(images.get('https://test/copy-one').source.cacheKey).not.toBe(remote.source.cacheKey);
+  }
+);
+
+it('skips blur for sharp memory and disk hits and removes it when a slow thumbnail displays', async () => {
+  const { render, images } = await mountGrid();
+  const { Image } = await import('expo-image');
+  Image.getCachePathAsync = vi.fn().mockResolvedValueOnce('file:///cached').mockResolvedValue(null);
+  vi.useFakeTimers();
+  try {
+    const show = (id) => render([{ ...remote(id), thumbHash: 'hash' }]);
+    const wait = () =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(80);
+      });
+    show('memory');
+    act(() => images.get('https://test/memory').onDisplay());
+    await wait();
+    expect(images.has(undefined)).toBe(false);
+    expect(Image.getCachePathAsync).not.toHaveBeenCalled();
+    show('disk');
+    await wait();
+    expect(images.has(undefined)).toBe(false);
+    show('slow');
+    await wait();
+    expect(images.get(undefined).source.thumbhash).toBe('hash');
+    act(() => images.get('https://test/slow').onDisplay());
+    expect(images.has(undefined)).toBe(false);
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it('keeps the local photo while pending and isolates fallback errors by source and account', async () => {

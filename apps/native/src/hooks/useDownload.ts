@@ -12,6 +12,7 @@ export type ViewerFile = {
   mimeType: string;
   download: () => Promise<Response>;
   localUri?: string;
+  resolveLocalUri?: () => Promise<string | null>;
   archive?: boolean;
 };
 
@@ -75,7 +76,11 @@ async function downloadWeb(target: ViewerFile) {
 }
 
 async function nativeFile(target: ViewerFile) {
-  if (target.localUri && Platform.OS === 'ios') return target.localUri;
+  if (target.localUri && Platform.OS === 'ios') {
+    const uri = target.resolveLocalUri ? await target.resolveLocalUri() : target.localUri;
+    if (!uri?.startsWith('file://')) throw new LocalMessageError('viewer.downloadFailed');
+    return uri;
+  }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Directory, File, Paths } = require('expo-file-system') as typeof import('expo-file-system');
   // A share target may still be reading a previous file with the same name.

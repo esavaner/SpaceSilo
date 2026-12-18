@@ -328,13 +328,9 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     });
     activeClients.current = new Map(newServers.map((server) => [server.id, server.client]));
     setServers(newServers);
-    await Promise.all(newServers.map(async (server) => await server.client.reconnect()));
-    setServers(
-      newServers.map((server) => ({
-        ...server,
-        label: server.client.serverName || server.label,
-      }))
-    );
+    // Status/name callbacks update each live connection independently. Replaying
+    // the initial list here would resurrect connections removed during startup.
+    await Promise.all(newServers.map((server) => server.client.reconnect()));
   };
 
   const retryRestore = async () => {

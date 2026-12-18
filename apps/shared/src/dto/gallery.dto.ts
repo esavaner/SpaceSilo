@@ -71,6 +71,8 @@ export interface GalleryImageResponse {
   imagePath?: string;
   previewPath?: string;
   thumbnailPath?: string;
+  thumbnailVersion?: string;
+  thumbHash?: string;
   thumbnailPending?: boolean;
 
   // False when no file in the group can be rendered; the tile is an empty box.

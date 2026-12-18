@@ -960,6 +960,15 @@ export class GalleryService {
         : Promise.resolve([]),
     ]);
 
+    // Keep storage paths out of the response. Only look up derivatives for the authorized page.
+    const paths = new Map<string, string>();
+    for (const photo of photos) {
+      if (photo.thumbnailPath && !photo.derivativeDueAt) paths.set(photo.id, photo.thumbnailPath);
+    }
+    for (const album of albums) {
+      const cover = album.media[0] ?? album.fallbackCover;
+      if (cover?.thumbnailPath && !cover.derivativeDueAt) paths.set(album.id, cover.thumbnailPath);
+    }
     const photoItems = photos.map((photo) => ({
       ...this.mediaService.toGalleryImageResponse(photo),
       ...(parentAlbum && parentAlbumPhotoIds.has(photo.id) ? { parentAlbumId: parentAlbum.id } : {}),
@@ -972,6 +981,16 @@ export class GalleryService {
       .slice(skip, skip + take + 1);
     const hasMore = pagedItems.length > take;
     const items = pagedItems.slice(0, take);
+    const thumbnails = await this.prisma.mediaDerivative.findMany({
+      where: { path: { in: items.flatMap((item) => paths.get(item.id) ?? []) } },
+      select: { path: true, thumbnailVersion: true, thumbHash: true },
+    });
+    const byPath = new Map(thumbnails.map((thumbnail) => [thumbnail.path, thumbnail]));
+    for (const item of items) {
+      const thumbnail = byPath.get(paths.get(item.id) ?? '');
+      if (thumbnail?.thumbnailVersion) item.thumbnailVersion = thumbnail.thumbnailVersion;
+      if (thumbnail?.thumbHash) item.thumbHash = thumbnail.thumbHash;
+    }
 
     return {
       items,

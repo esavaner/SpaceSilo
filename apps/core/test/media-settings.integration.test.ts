@@ -62,6 +62,17 @@ it('switches original serving, clears tracked previews and rebuilds each output 
     .png()
     .toBuffer();
   const photo = await upload('portrait.png', original);
+  const galleryItem = async () => {
+    const response = await expectStatus(200, httpRequest(url + '/gallery', { token }));
+    return (await response.json()).items[0];
+  };
+  const tile = await galleryItem();
+  expect(tile).toMatchObject({
+    id: photo.id,
+    thumbnailVersion: expect.stringMatching(/^[\w-]{43}$/),
+    thumbHash: expect.stringMatching(/^[a-zA-Z0-9+/]{12,44}={0,2}$/),
+  });
+  expect(JSON.stringify(tile)).not.toContain('thumbnails/');
   expect(await read(photo.id, 'preview', 'image/png')).toEqual(original);
   const old = await read(photo.id, 'thumbnail');
   expect(await sharp(old).metadata()).toMatchObject({ width: 150, height: 300 });
@@ -101,6 +112,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   await save(updated);
   await expectStatus(201, start('previews'));
   await finish('previews', 1);
+  expect((await galleryItem()).thumbnailVersion).toBe(tile.thumbnailVersion);
   const smaller = await read(photo.id, 'preview');
   expect(await sharp(smaller).metadata()).toMatchObject({ width: 120, height: 240 });
   expect((await storage()).previews.bytes).toBe(smaller.length);
@@ -135,6 +147,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
     spy.mockRestore();
   }
   await finish('thumbnails', 1);
+  expect((await galleryItem()).thumbnailVersion).not.toBe(tile.thumbnailVersion);
   const item = () => httpRequest(url + '/gallery/photo/' + photo.id, { token }).then((response) => response.json());
   expect(await item()).toMatchObject({
     thumbnailPath: expect.stringMatching(/thumbnail\?v=1$/),

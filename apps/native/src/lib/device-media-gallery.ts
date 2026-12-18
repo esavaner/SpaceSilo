@@ -81,7 +81,7 @@ export async function restoreGalleryPairs(
   );
   const pairs: Record<string, GalleryEvidence> = {};
   // Share the page iterator so a slow PhotoKit or content provider read holds
-  // only one slot. Keep publication atomic with the device page.
+  // only one slot. The device page can already be visible during this work.
   const pending = items.values();
   const restore = async () => {
     for (const item of pending) {
