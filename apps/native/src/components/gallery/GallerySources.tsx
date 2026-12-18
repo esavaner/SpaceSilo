@@ -1,0 +1,202 @@
+import { Button, Icon, Modal, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
+import { useTranslation } from 'react-i18next';
+import { FlatList, ScrollView } from 'react-native';
+import styled from 'styled-components/native';
+import { canEditGroup } from '@/hooks/useGroupList';
+import { formatSelectionCount } from '@/utils/gallery-actions';
+import { CompactStack, Row, SecondaryText, TitleDetails, WrappingRow } from '../layout';
+import { useGalleryThumbnail } from '@/components/gallery/GalleryBrowserGrid';
+import type { GallerySource, SelectedSource } from './gallery-sources';
+import { SourceMark } from './SourceMark';
+
+const Bar = styled(Row)`
+  padding: 0 ${theme.spacing[300]} ${theme.spacing[150]};
+  min-height: ${theme.spacing[1000]};
+`;
+
+const Entry = styled(Row)<{ $muted: boolean }>`
+  margin-right: ${theme.spacing[400]};
+  opacity: ${({ $muted }) => ($muted ? 0.6 : 1)};
+`;
+
+const SourceSection = styled(CompactStack)`
+  padding-top: ${theme.spacing[300]};
+  border-top-width: ${theme.borderWeight[25]};
+  border-color: ${theme.colors.neutral.base};
+`;
+
+const Preview = styled.View`
+  width: 58px;
+  height: 58px;
+  margin-right: ${theme.spacing[100]};
+  border-radius: ${theme.radius[100]};
+  background-color: ${theme.colors.surface.medium};
+  overflow: hidden;
+`;
+
+function SelectionThumbnail({ item }: { item: SelectedSource['items'][number] }) {
+  const { image } = useGalleryThumbnail(item, true);
+  return (
+    <Preview accessible accessibilityLabel={item.name} accessibilityRole="image">
+      {image}
+    </Preview>
+  );
+}
+
+// Put the sources that limit actions first, even when they were selected last.
+function reviewOrder(source: SelectedSource) {
+  if (!source.group || !canEditGroup(source.group)) return 0;
+  if (source.incomplete.length) return 1;
+  if (source.albums.length) return 2;
+  return 3;
+}
+
+function Previews({ items }: { items: SelectedSource['items'] }) {
+  return (
+    <FlatList
+      horizontal
+      data={items}
+      initialNumToRender={8}
+      windowSize={3}
+      keyExtractor={(item) => item.id}
+      renderItem={({ item }) => <SelectionThumbnail item={item} />}
+    />
+  );
+}
+
+function SourceName({ source, count }: { source: GallerySource; count?: number }) {
+  const { group, label, mark } = source;
+  return (
+    <Row>
+      {!!mark && <SourceMark mark={mark} color={group?.personal ? undefined : group?.color} />}
+      <Text.S weight={600} style={{ flexShrink: 1 }}>
+        {count && `${count} × `}
+        {label}
+      </Text.S>
+    </Row>
+  );
+}
+
+export function GallerySourceBar({
+  visible,
+  selected,
+  restricted,
+  onReview,
+}: {
+  visible: GallerySource[];
+  selected: SelectedSource[];
+  restricted: boolean;
+  onReview: () => void;
+}) {
+  const { t } = useTranslation();
+  const selecting = selected.length > 0;
+  const counts = new Map(selected.map((source) => [source.key, source.items.length]));
+  const entries = selecting ? [...selected, ...visible.filter((source) => !counts.has(source.key))] : visible;
+  return (
+    <Bar>
+      <ScrollView key={selecting ? 'selection' : 'browse'} horizontal style={{ flex: 1 }}>
+        {entries.map((source) => (
+          <Entry key={source.key} $muted={selecting && !counts.has(source.key)}>
+            <SourceName source={source} count={counts.get(source.key)} />
+            {source.group && !canEditGroup(source.group) && <SecondaryText>{t('files.access.read')}</SecondaryText>}
+          </Entry>
+        ))}
+      </ScrollView>
+      {selecting && (
+        <Button size="small" variant="secondary" onPress={onReview} accessibilityLabel={t('gallery.review.title')}>
+          {restricted ? <Icon.TriangleExclamationPoint size={16} aria-hidden /> : <Icon.Info size={16} aria-hidden />}
+          {t('gallery.review.open')}
+        </Button>
+      )}
+    </Bar>
+  );
+}
+
+export function GallerySelectionReview({
+  selected,
+  onDeselect,
+}: {
+  selected: SelectedSource[];
+  onDeselect: (items: SelectedSource['items']) => void;
+}) {
+  const { t } = useTranslation();
+  const { closeModal } = useModal();
+  const deselect = (items: SelectedSource['items']) => {
+    onDeselect(items);
+    closeModal();
+  };
+  const mixed = selected.length > 1;
+  const hasAlbums = selected.some((source) => source.albums.length);
+  const ordered = [...selected].sort((a, b) => reviewOrder(a) - reviewOrder(b));
+  return (
+    <Modal closeLabel={t('close')} accessibilityLabel={t('gallery.review.title')}>
+      <ModalTitle>{t('gallery.review.title')}</ModalTitle>
+      {mixed && <SecondaryText>{t(hasAlbums ? 'gallery.review.mixedAlbums' : 'gallery.review.mixed')}</SecondaryText>}
+      {ordered.map((source) => {
+        const { key, group, items, photos, albums, incomplete } = source;
+        const access = group ? t(`files.access.${group.access}`) : t('gallery.review.unknown');
+        return (
+          <SourceSection key={key}>
+            <WrappingRow>
+              <TitleDetails style={{ flexBasis: 185 }}>
+                <SourceName source={source} />
+                <SecondaryText>
+                  {formatSelectionCount(t, items.length - albums.length, albums.length)} ·{' '}
+                  <Text.S weight={group && canEditGroup(group) ? 400 : 700} color={theme.colors.text.secondary}>
+                    {access}
+                  </Text.S>
+                </SecondaryText>
+              </TitleDetails>
+              {mixed && (
+                <Row>
+                  <Button
+                    size="small"
+                    variant="secondary"
+                    accessibilityLabel={t('gallery.review.keepSource', { source: source.label })}
+                    onPress={() => deselect(selected.flatMap((other) => (other === source ? [] : other.items)))}
+                  >
+                    {t('gallery.review.keepOnly')}
+                  </Button>
+                  <Button
+                    size="small"
+                    isIcon
+                    variant="tertiary"
+                    hitSlop={4}
+                    title={t('gallery.review.deselectSource', { source: source.label })}
+                    accessibilityLabel={t('gallery.review.deselectSource', { source: source.label })}
+                    onPress={() => deselect(items)}
+                  >
+                    <Icon.X size={18} aria-hidden />
+                  </Button>
+                </Row>
+              )}
+            </WrappingRow>
+            {photos.length > 0 && <Previews items={photos} />}
+            {[
+              { problem: t('gallery.review.albumHelp'), affected: albums },
+              { problem: t('gallery.review.incompleteHelp'), affected: incomplete },
+            ].map(
+              ({ problem, affected }) =>
+                affected.length > 0 && (
+                  <CompactStack key={problem}>
+                    <Row>
+                      <TitleDetails>
+                        <Text.S weight={600}>{problem}</Text.S>
+                        <SecondaryText>{affected.map((item) => item.name ?? item.id).join(', ')}</SecondaryText>
+                      </TitleDetails>
+                      {affected.length < items.length && (
+                        <Button size="small" variant="tertiary" onPress={() => deselect(affected)}>
+                          {t('gallery.review.deselect')}
+                        </Button>
+                      )}
+                    </Row>
+                    <Previews items={affected} />
+                  </CompactStack>
+                )
+            )}
+          </SourceSection>
+        );
+      })}
+    </Modal>
+  );
+}

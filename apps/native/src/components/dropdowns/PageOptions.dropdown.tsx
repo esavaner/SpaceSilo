@@ -153,12 +153,14 @@ const GroupFilterSection = ({
 
 export function MenuAction({
   label,
+  hint,
   icon: ActionIcon,
   onPress,
   disabled,
   destructive,
 }: {
   label: string;
+  hint?: string;
   icon: LucideIcon;
   onPress: () => void;
   disabled?: boolean;
@@ -167,11 +169,17 @@ export function MenuAction({
   const colors = useThemeColors();
   const color = disabled ? colors.text.disabled : destructive ? colors.text.error : colors.text.default;
   return (
-    <DropdownOption disabled={disabled} onPress={onPress} accessibilityLabel={label} style={{ minHeight: 46 }}>
+    <DropdownOption
+      disabled={disabled}
+      onPress={onPress}
+      accessibilityLabel={hint ? `${label}. ${hint}` : label}
+      style={hint ? { minHeight: 46, opacity: 1 } : { minHeight: 46 }}
+    >
       <ActionIcon size={20} color={color} aria-hidden />
-      <Text.S style={{ flexShrink: 1 }} color={color}>
-        {label}
-      </Text.S>
+      <PageOptionsSection style={{ flexShrink: 1 }}>
+        <Text.S color={color}>{label}</Text.S>
+        {hint ? <Text.Caption color={colors.text.secondary}>{hint}</Text.Caption> : null}
+      </PageOptionsSection>
     </DropdownOption>
   );
 }

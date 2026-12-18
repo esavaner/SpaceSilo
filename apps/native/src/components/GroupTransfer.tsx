@@ -16,12 +16,13 @@ import {
 } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { canEditGroup, compareGroups, getGroupKey, type useGroupList } from '@/hooks/useGroupList';
-import { useServerContext, type ServerConnection } from '@/providers/ServerProvider';
+import { useServerContext } from '@/providers/ServerProvider';
 import {
   crossesGroups,
   crossesServers,
   groupLabel,
   needsSourceEdit,
+  serverLabel,
   type GroupLocation,
   type TransferAction,
 } from '@/utils/group-transfers';
@@ -39,11 +40,6 @@ const Sources = styled.View`
 const fieldStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 210, minWidth: 0 };
 
 type TransferItem = GroupLocation & { name?: string };
-
-function serverLabel(server: ServerConnection, servers: ServerConnection[]) {
-  const duplicate = servers.some(({ id, label }) => id !== server.id && label === server.label);
-  return duplicate ? `${server.label} · ${server.baseUrl}` : server.label;
-}
 
 type Props = {
   items: TransferItem[];

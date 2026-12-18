@@ -611,8 +611,25 @@
       "status": "Status",
       "unavailable": "This file is unavailable."
     },
+    "review": {
+      "albumHelp": "Albums can’t move or copy between groups",
+      "deselect": "Deselect",
+      "deselectSource": "Deselect all items from {{source}}",
+      "direct": "Select photos directly in this album",
+      "edit": "Edit access required",
+      "incomplete": "Incomplete media",
+      "incompleteHelp": "Incomplete files can’t be moved or copied",
+      "keepOnly": "Keep only",
+      "keepSource": "Keep only items from {{source}}",
+      "mixed": "ZIP downloads and album actions need one group on one server.",
+      "mixedAlbums": "With albums selected, choose one group for album actions or Trash.",
+      "noAlbums": "Deselect albums",
+      "oneSource": "One group on one server",
+      "open": "Review",
+      "title": "Review selection",
+      "unknown": "Access unavailable"
+    },
     "transfer": {
-      "albums": "Deselect albums to move or copy photos and videos between groups.",
       "edit": "Moving or copying media requires edit access to every selected group.",
       "help": "Sidecars transfer with the originals. Albums stay in their group.",
       "noDestination": "You need edit access to another group to move or copy these items.",

@@ -18,6 +18,12 @@ export function needsSourceEdit(item: GroupLocation, destination: GroupLocation,
 }
 
 type NamedGroup = { serverId: string; id: string; name: string };
+type NamedServer = { id: string; label: string; baseUrl: string };
+
+export function serverLabel(server: NamedServer, servers: NamedServer[]) {
+  const duplicate = servers.some(({ id, label }) => id !== server.id && label === server.label);
+  return duplicate ? `${server.label} · ${server.baseUrl}` : server.label;
+}
 
 export function groupLabel(group: NamedGroup, groups: NamedGroup[]) {
   const ambiguous = groups.some(

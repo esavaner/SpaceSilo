@@ -1,4 +1,4 @@
-import { act, createElement, useEffect } from 'react';
+import { act, Children, createElement, useEffect } from 'react';
 import { createTestRoot } from './react-root.mjs';
 import { expect, it, vi } from 'vitest';
 
@@ -17,6 +17,9 @@ async function setupGallery(isTV = false) {
     id: 'copy',
     serverId: 's',
     type: 'photo',
+    groupId: 'personal',
+    groupName: 'Personal',
+    version: 'v1',
     imagePath: '/image',
     previewPath: '/preview',
     createdAt: new Date(1),
@@ -56,6 +59,7 @@ async function setupGallery(isTV = false) {
     },
     LoadingState: loadingState,
     EmptyState: () => null,
+    Select: () => null,
     Icon: { Plus: () => null },
     theme: {
       spacing: {},
@@ -127,15 +131,23 @@ async function setupGallery(isTV = false) {
     useDeviceMediaGallery: () => device,
     useGalleryPairReservations: () => ({ pending: false }),
   }));
+  const groups = [{ id: 'personal', serverId: 's', name: 'Personal', personal: true, access: 'owner' }];
   vi.doMock('@/hooks/useGroupList', () => ({
-    useGroupList: () => ({ groups: [], groupErrors: [], includedGroups: [] }),
-    getGroupKey: vi.fn(),
-    canEditGroup: vi.fn(),
+    useGroupList: () => ({ groups, groupErrors: [], includedGroups: groups, isGroupIncluded: () => true }),
+    getGroupKey: (group) => group.serverId + ':' + (group.groupId ?? group.id),
+    canEditGroup: (group) => group.access !== 'read',
     canAdminGroup: vi.fn(),
   }));
   vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: vi.fn(), useMutation: () => ({}) }));
-  for (const name of ['dates', 'gallery-actions', 'gallery-feed-merge', 'device-media-status', 'list-state'])
+  for (const name of [
+    'dates',
+    'gallery-actions',
+    'gallery-feed-merge',
+    'device-media-status',
+    'list-state',
+    'group-transfers',
+  ])
     vi.doMock('@/utils/' + name, () => vi.importActual('../src/utils/' + name));
   for (const name of [
     '@/components/modals/GalleryAlbum.modal',
@@ -165,6 +177,7 @@ async function setupGallery(isTV = false) {
     device,
     feed,
     grid,
+    groups,
     labels,
     layout,
     loader,
@@ -173,6 +186,7 @@ async function setupGallery(isTV = false) {
     openSettings,
     screen,
     server,
+    servers,
     show,
     startup,
     startUploads,
@@ -218,6 +232,113 @@ it('offers upload for selected phone photos and clears selection when the upload
   act(() => openModal.mock.lastCall[0].props.onSelect(target));
   expect(startUploads).toHaveBeenCalledWith([tile.deviceItem], target);
   expect(layout.mock.lastCall[0].selection).toBeUndefined();
+});
+
+function galleryAction(layout, label) {
+  const { actions } = layout.mock.lastCall[0].selection;
+  const menu = actions.props.children({ closeAndRun: (action) => action() });
+  return Children.toArray(menu.props.children).find((child) => child.props.label === label)?.props;
+}
+
+it('distinguishes identical group IDs and initials across servers and keeps cross-group photo actions available', async () => {
+  const { feed, grid, groups, layout, openModal, server, servers, show } = await setupGallery();
+  server.baseUrl = 'https://one.test';
+  servers.push({ ...server, id: 's2', baseUrl: 'https://two.test' });
+  groups.push({ ...groups[0], serverId: 's2' });
+  show();
+  expect(grid.mock.lastCall[0].showSourceMarks).toBe(false);
+  feed.items.push({ ...feed.items[0], serverId: 's2' });
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const { visible } = layout.mock.lastCall[0].subheader.props;
+  expect(visible.map((source) => source.label)).toEqual([
+    'Home · https://one.test / Personal',
+    'Home · https://two.test / Personal',
+  ]);
+  expect(visible.map((source) => source.mark)).toEqual(['HP', 'HP2']);
+  const photos = current()
+    .galleryGroups.flatMap((group) => group.items)
+    .filter((item) => item.type === 'photo');
+  act(() => photos.forEach(current().onToggleItemSelection));
+  expect(current().showSourceMarks).toBe(true);
+  expect(galleryAction(layout, 'albums.add')).toMatchObject({ disabled: true, hint: 'gallery.review.oneSource' });
+  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
+  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(false);
+  groups[1].access = 'read';
+  show();
+  expect(galleryAction(layout, 'files.moveCopy')).toMatchObject({ disabled: true, hint: 'gallery.review.edit' });
+  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(true);
+  galleryAction(layout, 'gallery.review.title').onPress();
+  const { selected, onDeselect } = openModal.mock.lastCall[0].props;
+  expect(selected.map((source) => source.items.length)).toEqual([1, 1]);
+  act(() => onDeselect(selected[1].items));
+  expect(current().selectedItemKeys).toEqual(new Set(['s:copy']));
+  expect(galleryAction(layout, 'albums.add').disabled).toBe(false);
+});
+
+it('identifies incomplete files and albums independently and narrows a selection without changing the grid', async () => {
+  const { feed, grid, layout, openModal, show } = await setupGallery();
+  feed.items.push(
+    { ...feed.items[0], id: 'bad', name: 'missing.jpg', incomplete: true },
+    { ...feed.items[0], id: 'partial', name: 'partial.jpg', version: undefined },
+    { ...feed.items[0], id: 'album', type: 'album', name: 'Album' }
+  );
+  show();
+  const tiles = grid.mock.lastCall[0].galleryGroups.flatMap((group) => group.items);
+  act(() => tiles.filter((item) => item.type !== 'device-photo').forEach(grid.mock.lastCall[0].onToggleItemSelection));
+  expect(galleryAction(layout, 'files.moveCopy')).toMatchObject({
+    disabled: true,
+    hint: 'gallery.review.noAlbums · gallery.review.incomplete',
+  });
+  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(false);
+  expect(galleryAction(layout, 'albums.add').disabled).toBe(false);
+  layout.mock.lastCall[0].subheader.props.onReview();
+  const {
+    selected: [source],
+    onDeselect,
+  } = openModal.mock.lastCall[0].props;
+  expect(source.incomplete.map((item) => item.name).sort()).toEqual(['missing.jpg', 'partial.jpg']);
+  expect(source.albums.map((item) => item.name)).toEqual(['Album']);
+  act(() => onDeselect(source.albums));
+  expect(galleryAction(layout, 'files.moveCopy').hint).toBe('gallery.review.incomplete');
+  act(() => onDeselect(source.incomplete));
+  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
+  expect(grid.mock.lastCall[0].galleryGroups.flatMap((group) => group.items)).toEqual(tiles);
+});
+
+it('keeps the source visible while permissions load and restricts Trash for mixed groups with albums', async () => {
+  const { feed, grid, groups, layout, show } = await setupGallery();
+  const family = {
+    ...feed.items[0],
+    id: 'album',
+    type: 'album',
+    name: 'Spring',
+    groupId: 'family',
+    groupName: 'Family',
+  };
+  feed.items.push(family);
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const tiles = current().galleryGroups.flatMap((group) => group.items);
+  expect(current().sources.get('s:family').label).toBe('Home / Family');
+  act(() => tiles.filter((item) => item.type !== 'device-photo').forEach(current().onToggleItemSelection));
+  expect(galleryAction(layout, 'trashActions.move')).toMatchObject({
+    disabled: true,
+    hint: 'gallery.review.oneSource · gallery.review.unknown',
+  });
+  groups.push(
+    { serverId: 's', id: 'family', name: 'Family', access: 'edit' },
+    { serverId: 's', id: 'friends', name: 'Friends', access: 'edit' }
+  );
+  show();
+  expect(current().sources.get('s:family').mark).toBe('HFa');
+  expect(current().sources.get('s:friends').mark).toBe('HFr');
+  expect(galleryAction(layout, 'trashActions.move')).toMatchObject({
+    disabled: true,
+    hint: 'gallery.review.oneSource',
+  });
+  act(() => current().onToggleItemSelection(family));
+  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(false);
 });
 
 it('keeps TV gallery controls read-only, including inside albums', async () => {

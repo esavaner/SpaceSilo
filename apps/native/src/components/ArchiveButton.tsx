@@ -26,6 +26,7 @@ export function ArchiveButton(props: Props & Pick<PageOptionsDropdownState, 'clo
         label={download.zipLabel}
         icon={DownloadIcon}
         disabled={download.isPending || mixed || !server}
+        hint={mixed && props.source === 'gallery' ? t('gallery.review.oneSource') : undefined}
         onPress={() =>
           props.closeAndRun(() => {
             if (!server || mixed) return;
@@ -35,7 +36,9 @@ export function ArchiveButton(props: Props & Pick<PageOptionsDropdownState, 'clo
           })
         }
       />
-      {mixed && <Text.S color={theme.colors.text.secondary}>{t('downloadOneGroup')}</Text.S>}
+      {mixed && props.source === 'files' && (
+        <Text.S color={theme.colors.text.secondary}>{t('downloadOneGroup')}</Text.S>
+      )}
     </>
   );
 }

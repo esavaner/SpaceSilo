@@ -96,6 +96,7 @@ async function mountGrid(os = 'android') {
     Icon: { Cloud: counter('badges'), Smartphone: counter('badges'), FileText: counter('missing') },
   }));
   vi.doMock('@/components/ServerBadge', () => ({ ServerBadge: () => null }));
+  vi.doMock('@/hooks/useGroupList', () => ({ getGroupKey: (item) => item.serverId + ':' + item.groupId }));
   vi.doMock('@/utils/gallery-feed-merge', () => vi.importActual('../src/utils/gallery-feed-merge'));
   vi.doMock('@/utils/gallery-window', () => vi.importActual('../src/utils/gallery-window'));
   vi.doMock('@/utils/device-media-status', () => vi.importActual('../src/utils/device-media-status'));

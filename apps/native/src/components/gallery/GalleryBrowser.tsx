@@ -5,6 +5,8 @@ import { galleryColumnCount, hydrateGalleryItem } from './gallery-items';
 import { ArchiveButton } from '../ArchiveButton';
 import { CaptureDateModal } from './CaptureDateEditor';
 import { AlbumTrail, GalleryOptions } from './GalleryBrowserHeader';
+import { gallerySelection, gallerySources } from './gallery-sources';
+import { GallerySelectionReview, GallerySourceBar } from './GallerySources';
 import { MenuAction, PageOptionsDropdown } from '../dropdowns/PageOptions.dropdown';
 import { UploadDropdown } from '../dropdowns/Upload.dropdown';
 import { SearchResults } from '../search';
@@ -516,41 +518,19 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       return photoIds ? [{ server, photoIds }] : [];
     });
   };
-  const selectedGroupKeys = new Set(
-    selectedItems
-      .filter((item): item is GalleryPhotoItem | GalleryAlbumItem => item.type !== 'device-photo')
-      .map(getGroupKey)
-  );
-  const selectedGroup =
-    selectedGroupKeys.size === 1
-      ? (groups.find((group) => getGroupKey(group) === [...selectedGroupKeys][0]) ?? null)
-      : null;
+  const { sources, visible } = gallerySources(galleryServers, groups, galleryItems);
+  const showSources = visible.length > 0 && (sources.size > 1 || galleryServers.length > 1);
+  const selection = gallerySelection(selectedItems, sources);
+  const { group: selectedGroup, editable: canEditSelection, canTrash: canTrashSelection } = selection;
   const selectedServer = selectedGroup
     ? (servers.find((server) => server.id === selectedGroup.serverId) ?? null)
     : null;
-  const selectedGroups = selectedItems.flatMap((item) =>
-    item.type === 'device-photo'
-      ? []
-      : [groups.find((group) => group.serverId === item.serverId && group.id === item.groupId)]
-  );
-  const canEditSelection =
-    selectedItems.length > 0 && selectedGroups.every((group) => Boolean(group && canEditGroup(group)));
-  const canTrashSelection = canEditSelection && (selectedAlbums.length === 0 || Boolean(selectedGroup));
-  const transferProblem = selectedAlbums.length
-    ? 'gallery.transfer.albums'
-    : !canEditSelection
-      ? 'gallery.transfer.edit'
-      : selectedPhotos.some((photo) => photo.incomplete || !photo.version)
-        ? 'api.photo.transferIncomplete'
-        : undefined;
-  const selectionCount = formatSelectionCount(
-    t,
-    selectedPhotos.length + selectedDevicePhotos.length,
-    selectedAlbums.length
-  );
-  const currentAlbumGroup = currentAlbum
-    ? groups.find((group) => group.serverId === currentAlbum.serverId && group.id === currentAlbum.groupId)
-    : null;
+  const selectionCount =
+    width < 360 || (width < theme.breakpointNumbers.sm && selectedAlbums.length && selectedPhotos.length)
+      ? String(selectedItems.length)
+      : formatSelectionCount(t, selectedPhotos.length + selectedDevicePhotos.length, selectedAlbums.length);
+  const albumSource = currentAlbum && sources.get(getGroupKey(currentAlbum));
+  const currentAlbumGroup = albumSource?.group;
   const selectedCurrentAlbumPhotos = currentAlbum
     ? selectedPhotos.filter((photo) => photo.parentAlbumId === currentAlbum.id)
     : [];
@@ -682,6 +662,21 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   const handleClearSelection = () => {
     setSelectedItemMap({});
+  };
+
+  const reviewSelection = () => {
+    openModal(
+      <GallerySelectionReview
+        selected={selection.selected}
+        onDeselect={(items) => {
+          setSelectedItemMap((current) => {
+            const next = { ...current };
+            for (const item of items) delete next[`${item.serverId}:${item.id}`];
+            return next;
+          });
+        }}
+      />
+    );
   };
 
   const handleUploadDeviceSelection = () => {
@@ -834,7 +829,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           <TitleDetails>
             <Text numberOfLines={1}>{album.name}</Text>
             <Text.Caption color={theme.colors.text.secondary} numberOfLines={1}>
-              {album.path.map((pathItem) => pathItem.name).join(' / ')}
+              {[
+                sources.get(getGroupKey(album))?.label ?? album.label,
+                ...album.path.map((pathItem) => pathItem.name),
+              ].join(' / ')}
             </Text.Caption>
           </TitleDetails>
         </AlbumSearchResult>
@@ -1003,7 +1001,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     ? [
         {
           key: 'gallery-root',
-          label: t('nav.gallery'),
+          label: albumSource?.label ?? t('nav.gallery'),
           onPress: handleNavigateToRoot,
         },
         ...albumPath.map((album, index) => ({
@@ -1218,6 +1216,19 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     if (viewMode === 'albums-only') setViewMode('photos-only');
   };
 
+  const editHint = canEditSelection
+    ? undefined
+    : t(selection.selected.some((source) => !source.group) ? 'gallery.review.unknown' : 'gallery.review.edit');
+  const oneSourceHint = selection.mixed ? t('gallery.review.oneSource') : undefined;
+  const albumHint = [oneSourceHint, editHint].filter(Boolean).join(' · ');
+  const transferHint = [
+    selection.hasAlbums && t('gallery.review.noAlbums'),
+    selection.incomplete && t('gallery.review.incomplete'),
+    editHint,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const restricted = !canEditSelection || (selectedPhotos.length > 0 && !selection.canTransfer);
   const selectionActions = selectedDevicePhotos.length ? (
     <Button
       loading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
@@ -1243,15 +1254,17 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
                   openModal(<GalleryTransferModal photos={selectedPhotos} onQueued={handleClearSelection} />)
                 )
               }
-              disabled={Boolean(transferProblem) || actionPending}
+              disabled={!selection.canTransfer || actionPending}
+              hint={transferHint}
             />
           )}
-          {!selectedAlbums.length && canEditSelection && (
+          {!selectedAlbums.length && (
             <MenuAction
               icon={Icon.CalendarDays}
               label={t(selectedPhotos.length === 1 ? 'gallery.capture.edit' : 'gallery.capture.offset')}
               onPress={() => closeAndRun(editCaptureDates)}
-              disabled={actionPending}
+              disabled={!canEditSelection || actionPending}
+              hint={editHint}
             />
           )}
           <MenuAction
@@ -1259,12 +1272,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             label={t('albums.add')}
             onPress={() => closeAndRun(handleOpenAddToAlbumModal)}
             disabled={!selectedGroup || !canEditSelection || actionPending}
+            hint={albumHint}
           />
           <MenuAction
             icon={Icon.Plus}
             label={t('albums.fromSelection')}
             onPress={() => closeAndRun(handleOpenCreateAlbumModal)}
             disabled={!canCreateAlbum || !selectedGroup || !canEditSelection || actionPending}
+            hint={albumHint}
           />
           {currentAlbum && selectedPhotos.length > 0 && (
             <MenuAction
@@ -1272,6 +1287,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
               label={t('albums.remove')}
               onPress={() => closeAndRun(() => void handleSelectedPhotoAction('remove-from-album'))}
               disabled={!canRemoveFromAlbum || actionPending}
+              hint={canRemoveFromAlbum ? undefined : (editHint ?? t('gallery.review.direct'))}
             />
           )}
           <MenuAction
@@ -1280,12 +1296,15 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             label={t('trashActions.move')}
             onPress={() => closeAndRun(handleTrashSelected)}
             disabled={!canTrashSelection || actionPending}
+            hint={selection.hasAlbums ? albumHint : editHint}
           />
-          {selectedPhotos.length && transferProblem ? (
-            <Text.S color={theme.colors.text.secondary}>{t(transferProblem)}</Text.S>
-          ) : !selectedGroup || !canEditSelection ? (
-            <Text.S color={theme.colors.text.secondary}>{t('gallery.oneGroup')}</Text.S>
-          ) : null}
+          {(selection.mixed || restricted) && (
+            <MenuAction
+              icon={Icon.Info}
+              label={t('gallery.review.title')}
+              onPress={() => closeAndRun(reviewSelection)}
+            />
+          )}
         </>
       )}
     </PageOptionsDropdown>
@@ -1350,8 +1369,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           : undefined
       }
       subheader={
-        !isSelectionMode &&
-        currentAlbum && (
+        !isSelectionMode && currentAlbum ? (
           <AlbumTrail
             items={albumBreadcrumbItems}
             canEdit={!isTv && canEditAlbum}
@@ -1359,7 +1377,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             onRename={() => handleOpenManageAlbumModal('rename')}
             onMove={() => handleOpenManageAlbumModal('move')}
           />
-        )
+        ) : selection.selected.length > 0 || showSources ? (
+          <GallerySourceBar
+            visible={visible}
+            selected={selection.selected}
+            restricted={restricted}
+            onReview={reviewSelection}
+          />
+        ) : null
       }
       scrollerRef={galleryScrollViewRef}
       noMaxWidth
@@ -1448,6 +1473,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         }
         onVisibleDeviceIds={deviceMedia.onVisibleDeviceIds}
         galleryGroups={galleryGroups}
+        sources={sources}
+        showSourceMarks={visible.length > 1}
         columnCount={columnCount}
         isSelectionMode={isSelectionMode}
         selectedItemKeys={selectedItemKeys}

@@ -19,6 +19,9 @@ import { AppState, Platform, View, type ViewInstance, type ScrollViewInstance } 
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
+import { getGroupKey } from '@/hooks/useGroupList';
+import type { GallerySource } from './gallery-sources';
+import { SourceMark } from './SourceMark';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
 import { galleryThumbnailUri, sameGalleryTileProps } from '@/utils/gallery-feed-merge';
 import {
@@ -41,6 +44,24 @@ const ServerBadgeOverlay = styled.View`
   left: ${theme.spacing[100]};
   z-index: ${theme.zIndex.base};
   align-items: center;
+`;
+
+const PhotoFooter = styled.View`
+  position: absolute;
+  bottom: ${theme.spacing[100]};
+  right: ${theme.spacing[100]};
+  left: ${theme.spacing[100]};
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: ${theme.spacing[50]};
+`;
+
+const CaptionLine = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[100]};
 `;
 
 const TileFrame = styled.View`
@@ -342,7 +363,7 @@ function useSupportsHoverSelection() {
 
 // The tile background is the placeholder. A memory hit can paint even while JS
 // is busy, without waiting for an onLoad callback and another React commit.
-function useGalleryThumbnail(item: GalleryItem) {
+export function useGalleryThumbnail(item: GalleryItem, compact = false) {
   const device = item.type === 'album' ? undefined : item.deviceItem;
   const server = item.type === 'device-photo' ? undefined : item;
   const backup = item.type === 'device-photo' ? item.backupThumbnail : undefined;
@@ -387,7 +408,7 @@ function useGalleryThumbnail(item: GalleryItem) {
       style={{ width: '100%', height: '100%' }}
     />
   ) : server?.thumbnailPending ? null : (
-    <EmptyTile style={item.type === 'album' ? { paddingBottom: 52 } : undefined}>
+    <EmptyTile style={item.type === 'album' && !compact ? { paddingBottom: 52 } : undefined}>
       {item.type === 'album' ? <Icon.Folder size={36} aria-hidden /> : <Icon.FileText size={36} aria-hidden />}
     </EmptyTile>
   );
@@ -397,6 +418,9 @@ function useGalleryThumbnail(item: GalleryItem) {
 function GalleryTileContent({
   item,
   itemKey,
+  sourceLabel,
+  sourceMark,
+  sourceColor,
   columnCount,
   isSelected,
   isSelectionMode,
@@ -414,6 +438,9 @@ function GalleryTileContent({
 }: {
   item: GalleryItem;
   itemKey: string;
+  sourceLabel?: string;
+  sourceMark?: string;
+  sourceColor?: string | null;
   columnCount: number;
   isSelected: boolean;
   isSelectionMode: boolean;
@@ -441,7 +468,10 @@ function GalleryTileContent({
 
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const photoLabel = isDevicePhoto ? item.filename : item.label;
+  const photoLabel = isDevicePhoto ? item.filename : item.name;
+  const origin = isDevicePhoto ? item.label : (sourceLabel ?? [item.label, item.groupName].join(' / '));
+  const showOrigin = sourceMark && (hovered || (focused && (Platform.isTV || supportsHoverSelection)));
+  const mark = sourceMark && <SourceMark mark={sourceMark} color={sourceColor} />;
   const badgeLabel =
     backupStatus === 'stale' && isDevicePhoto && item.previous
       ? t('phone.staleStatus', { status: t(`phone.status.${item.previous}`) })
@@ -554,7 +584,7 @@ function GalleryTileContent({
           $focused={focused}
           $selected={isSelected}
           accessibilityRole="button"
-          accessibilityLabel={badgeLabel ? [photoLabel, badgeLabel].join(', ') : isDevicePhoto ? photoLabel : undefined}
+          accessibilityLabel={[photoLabel, origin, badgeLabel].filter(Boolean).join(', ')}
           accessibilityState={{ selected: isSelected }}
           focusable
           hasTVPreferredFocus={Platform.isTV && preferred}
@@ -583,7 +613,7 @@ function GalleryTileContent({
         >
           {!retryThumbnail && image}
 
-          {!isDevicePhoto ? (
+          {!isDevicePhoto && !sourceLabel ? (
             <ServerBadgeOverlay pointerEvents="none">
               <ServerBadge serverId={item.serverId} />
             </ServerBadgeOverlay>
@@ -614,20 +644,30 @@ function GalleryTileContent({
             </SyncBadge>
           ) : null}
 
-          {item.type === 'photo' && item.duration !== undefined ? (
-            <Badge
-              size="sm"
-              textColor={theme.colors.text.default}
-              backgroundColor={theme.colors.surface.darker}
-              style={{
-                position: 'absolute',
-                bottom: parseFloat(theme.spacing[200]),
-                left: parseFloat(theme.spacing[200]),
-                borderColor: 'transparent',
-              }}
-            >
-              {formatDuration(item.duration)}
-            </Badge>
+          {item.type === 'photo' && (mark || item.duration !== undefined) ? (
+            <PhotoFooter pointerEvents="none">
+              {item.duration !== undefined && (
+                <Badge
+                  size="sm"
+                  textColor={theme.colors.text.default}
+                  backgroundColor={theme.colors.surface.darker}
+                  style={{ marginRight: 'auto', borderColor: 'transparent' }}
+                >
+                  {formatDuration(item.duration)}
+                </Badge>
+              )}
+              {showOrigin ? (
+                <Text.Caption
+                  color={theme.colors.text.light}
+                  numberOfLines={2}
+                  style={{ backgroundColor: colors.overlay, paddingHorizontal: 6 }}
+                >
+                  {origin}
+                </Text.Caption>
+              ) : (
+                mark
+              )}
+            </PhotoFooter>
           ) : null}
 
           {item.type === 'album' ? (
@@ -635,14 +675,19 @@ function GalleryTileContent({
               <Text.S color={theme.colors.text.light} weight={600} numberOfLines={1}>
                 {item.name}
               </Text.S>
-              <Text.Caption color={theme.colors.text.light} numberOfLines={1}>
-                {[
-                  item.subalbumCount ? t('count.album', { count: item.subalbumCount }) : '',
-                  item.photoCount ? t('count.photo', { count: item.photoCount }) : '',
-                ]
-                  .filter(Boolean)
-                  .join(' / ') || t('albums.emptyLabel')}
-              </Text.Caption>
+              <CaptionLine>
+                <Text.Caption color={theme.colors.text.light} numberOfLines={showOrigin ? 2 : 1} style={{ flex: 1 }}>
+                  {showOrigin
+                    ? origin
+                    : [
+                        item.subalbumCount ? t('count.album', { count: item.subalbumCount }) : '',
+                        item.photoCount ? t('count.photo', { count: item.photoCount }) : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' / ') || t('albums.emptyLabel')}
+                </Text.Caption>
+                {!showOrigin && mark}
+              </CaptionLine>
             </AlbumCaption>
           ) : null}
         </Tile>
@@ -661,7 +706,9 @@ function GalleryTileContent({
             $visible={isSelected || isSelectionMode || !supportsHoverSelection || hovered}
             accessibilityRole="button"
             accessibilityState={{ selected: isSelected }}
-            accessibilityLabel={selectionAccessibilityLabel}
+            accessibilityLabel={[selectionAccessibilityLabel, item.type !== 'album' && photoLabel, origin]
+              .filter(Boolean)
+              .join(', ')}
             focusable={false}
             tabIndex={-1}
             onPressIn={() => {
@@ -695,6 +742,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   onFillViewport,
   onVisibleDeviceIds,
   galleryGroups,
+  sources,
+  showSourceMarks,
   columnCount,
   isSelectionMode,
   selectedItemKeys,
@@ -713,6 +762,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   onFillViewport?: () => void;
   onVisibleDeviceIds?: (ids: string[]) => void;
   galleryGroups: GalleryGroup[];
+  sources?: Map<string, GallerySource>;
+  showSourceMarks?: boolean;
   columnCount: number;
   isSelectionMode: boolean;
   selectedItemKeys: Set<string>;
@@ -1202,11 +1253,15 @@ export const GalleryGrid = memo(function GalleryGrid({
               {window && window.start > 0 ? <View style={{ width: '100%', height: window.start * rowHeight }} /> : null}
               {visibleItems.map((item) => {
                 const itemKey = getItemKey(item);
+                const source = item.type !== 'device-photo' ? sources?.get(getGroupKey(item)) : undefined;
                 return (
                   <GalleryTile
                     key={item.type === 'photo' && item.deviceId ? `device:${item.deviceId}` : itemKey}
                     item={item}
                     itemKey={itemKey}
+                    sourceLabel={source?.label}
+                    sourceMark={showSourceMarks ? source?.mark : undefined}
+                    sourceColor={source?.group?.personal ? undefined : source?.group?.color}
                     columnCount={columnCount}
                     isSelected={selectedItemKeys.has(itemKey)}
                     isSelectionMode={isSelectionMode}
