@@ -562,6 +562,11 @@
     "trashed": "Moved {{photoCount}} to trash",
     "trashFailed": "Failed to move photos to trash on {{serverCount}}",
     "trashGroupFailed": "Failed to move {{itemCount}} to trash in {{group}} on {{server}}: {{reason}}",
+    "archive": {
+      "browserLimit": "This browser can only save ZIPs up to 128 MiB here. Use HTTPS or the mobile app for larger downloads.",
+      "failed": "The ZIP failed while exporting originals from {{source}}. No ZIP was saved.",
+      "preparing": "Preparing ZIP…"
+    },
     "capture": {
       "days": "Days",
       "earlier": "Earlier",
@@ -621,7 +626,7 @@
       "incompleteHelp": "Incomplete files can’t be moved or copied",
       "keepOnly": "Keep only",
       "keepSource": "Keep only items from {{source}}",
-      "mixed": "ZIP downloads and album actions need one group on one server.",
+      "mixed": "You can download all selected originals in one ZIP. Album actions need one group on one server.",
       "mixedAlbums": "With albums selected, choose one group for album actions or Trash.",
       "noAlbums": "Deselect albums",
       "oneSource": "One group on one server",

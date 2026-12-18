@@ -2,7 +2,8 @@ import { WrappingRow, CompactStack, TitleDetails } from '../layout';
 import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
 import { galleryColumnCount, hydrateGalleryItem } from './gallery-items';
-import { ArchiveButton } from '../ArchiveButton';
+import { useDownload } from '@/hooks/useDownload';
+import { galleryArchive } from '@/utils/gallery-archive';
 import { CaptureDateModal } from './CaptureDateEditor';
 import { AlbumTrail, GalleryOptions } from './GalleryBrowserHeader';
 import { gallerySelection, gallerySources } from './gallery-sources';
@@ -183,6 +184,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   if (isFocused) focusedServersRef.current = filteredServers;
   const galleryServers = focusedServersRef.current;
   const { openModal } = useModal();
+  const download = useDownload();
+  useEffect(() => download.cancel, [download.cancel]);
   const {
     startUploads: startDeviceMediaUploads,
     hasActiveUploads: hasActiveDeviceMediaUploads,
@@ -746,10 +749,20 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     setSelectedItemMap({});
   };
 
+  const archiveAction =
+    !isTv && !selectedAlbums.length && selectedPhotos.length && !download.isPending
+      ? {
+          icon: download.DownloadIcon,
+          label: download.zipLabel,
+          onPress: () => download.mutate(galleryArchive(selection.selected, servers)),
+        }
+      : undefined;
+
   const reviewSelection = () => {
     openModal(
       <GallerySelectionReview
         selected={selection.selected}
+        archiveAction={archiveAction}
         onDeselect={(items) => {
           setSelectedItemMap((current) => {
             const next = { ...current };
@@ -1332,9 +1345,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     <PageOptionsDropdown kind="actions" label={t('actions')}>
       {({ closeAndRun }) => (
         <>
-          {!selectedAlbums.length && (
-            <ArchiveButton source="gallery" items={selectedPhotos} closeAndRun={closeAndRun} />
-          )}
+          {archiveAction && <MenuAction {...archiveAction} onPress={() => closeAndRun(archiveAction.onPress)} />}
           {selectedPhotos.length > 0 && (
             <MenuAction
               icon={Icon.Copy}
@@ -1475,7 +1486,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           : undefined
       }
       subheader={
-        currentAlbum ? (
+        download.isPending ? (
+          <WrappingRow style={{ justifyContent: 'center' }}>
+            <Text.S>{t('gallery.archive.preparing')}</Text.S>
+            <Button size="small" variant="secondary" onPress={download.cancel}>
+              {t('cancel')}
+            </Button>
+          </WrappingRow>
+        ) : currentAlbum ? (
           <AlbumHeader>
             {isSelectionMode ? (
               sourceBar

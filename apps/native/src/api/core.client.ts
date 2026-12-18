@@ -14,6 +14,7 @@ import type {
   TrashPageRequest,
   TrashPageResponse,
   AddGroupMembersRequest,
+  ArchiveSelectionRequest,
   AlbumPhotosRequest,
   AlbumResponse,
   AlbumSearchResponse,
@@ -44,6 +45,7 @@ import type {
   FindAllFilesRequest,
   FindFileRequest,
   FindGalleryImagesRequest,
+  GalleryArchiveEntry,
   GalleryImageResponse,
   GalleryImagePageResponse,
   GalleryScanRequest,
@@ -417,7 +419,11 @@ export class CoreApiClient extends ApiClient {
     );
   }
 
-  private downloadResponse(path: string, selection?: DownloadArchiveRequest) {
+  private downloadResponse(
+    path: string,
+    selection?: DownloadArchiveRequest | ReadGalleryChunkRequest,
+    signal?: AbortSignal
+  ) {
     return this.authenticatedRequest(async () => {
       const fetchStream = getDownloadFetch();
       const response = await fetchStream(
@@ -425,6 +431,7 @@ export class CoreApiClient extends ApiClient {
         selection
           ? {
               method: 'POST',
+              signal,
               headers: { ...this.getAuthHeaders(), 'Content-Type': 'application/json' },
               body: JSON.stringify(selection),
             }
@@ -524,7 +531,12 @@ export class CoreApiClient extends ApiClient {
     move: (dto: MoveFileRequest) => this.send<FileTransferResponse>('PATCH', endpoints.files, dto),
     copy: (dto: CopyFileRequest) => this.send<FileTransferResponse>('POST', `${endpoints.files}/copy`, dto),
     remove: (dto: RemoveFileRequest) => this.send<FileActionResponse>('DELETE', endpoints.files, dto),
-    archive: (dto: DownloadArchiveRequest) => this.downloadResponse(`${endpoints.files}/archive`, dto),
+    archive: (dto: DownloadArchiveRequest, signal?: AbortSignal) =>
+      this.downloadResponse(`${endpoints.files}/archive`, dto, signal),
+    archiveOriginals: (dto: ArchiveSelectionRequest, signal: AbortSignal) =>
+      this.send<GalleryArchiveEntry[]>('POST', `${endpoints.files}/archive/originals`, dto, signal),
+    readArchiveChunk: (dto: ReadGalleryChunkRequest, signal: AbortSignal) =>
+      this.downloadResponse(`${endpoints.files}/archive/read`, dto, signal),
     downloadUrl: (dto: DownloadFileRequest, viewerToken?: string) =>
       this.buildApiUrl(buildQuery(`${endpoints.files}/download`, { ...dto, viewerToken })),
     viewerToken: (dto: DownloadFileRequest) =>

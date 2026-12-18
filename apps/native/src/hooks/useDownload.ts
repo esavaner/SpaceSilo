@@ -2,6 +2,7 @@ import { getFileMimeType, type DownloadArchiveRequest, type DownloadFileRequest 
 import { Icon } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation } from '@tanstack/react-query';
+import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Alert, Platform } from 'react-native';
 import type { CoreApiClient } from '../api/core.client';
@@ -10,11 +11,21 @@ import { LocalMessageError, tApiErr } from '../i18n/translate';
 export type ViewerFile = {
   name: string;
   mimeType: string;
-  download: () => Promise<Response>;
+  download: (signal: AbortSignal) => Promise<Response>;
   localUri?: string;
   resolveLocalUri?: () => Promise<string | null>;
   archive?: boolean;
 };
+
+type StreamArchive = {
+  name: string;
+  mimeType: 'application/zip';
+  archive: true;
+  write: (output: WritableStream<Uint8Array>, signal: AbortSignal) => Promise<void>;
+  localUri?: never;
+};
+
+export type DownloadTarget = ViewerFile | StreamArchive;
 
 export function fileDownload(
   client: CoreApiClient,
@@ -46,7 +57,73 @@ const safeFileName = (name: string) => {
 
 type SavePicker = (options: { suggestedName: string }) => Promise<FileSystemFileHandle>;
 
-async function downloadWeb(target: ViewerFile) {
+async function writeDownload(target: DownloadTarget, output: WritableStream<Uint8Array>, signal: AbortSignal) {
+  try {
+    if ('write' in target) return await target.write(output, signal);
+    const { body } = await target.download(signal);
+    if (!body) throw new LocalMessageError('viewer.downloadFailed');
+    await body.pipeTo(output, { signal });
+  } catch (error) {
+    await output.abort(error).catch(() => {});
+    throw error;
+  }
+}
+
+function saveBlob(blob: Blob, name: string) {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = safeFileName(name);
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+async function saveWebArchive(target: StreamArchive, signal: AbortSignal) {
+  // Browsers without a picker can still stage the entire ZIP on disk before offering it.
+  const root = await navigator.storage?.getDirectory?.().catch(() => undefined);
+  if (root) {
+    const name = crypto.randomUUID() + '.zip';
+    const file = await root.getFileHandle(name, { create: true });
+    const cleanup = () => root.removeEntry(name).catch(() => {});
+    try {
+      if (file.createWritable) {
+        await writeDownload(target, await file.createWritable(), signal);
+        const blob = await file.getFile();
+        if (signal.aborted) return cleanup();
+        saveBlob(blob, target.name);
+        // Give the browser time to open the file behind the object URL.
+        const remove = () => {
+          window.removeEventListener('pagehide', remove);
+          void cleanup();
+        };
+        window.addEventListener('pagehide', remove, { once: true });
+        setTimeout(remove, 60_000);
+        return;
+      }
+    } catch (error) {
+      await cleanup();
+      throw error;
+    }
+    await cleanup();
+  }
+  // Plain HTTP on a LAN may have neither disk API. Bound the in-memory fallback.
+  let bytes = 0;
+  const parts: BlobPart[] = [];
+  const output = new WritableStream<Uint8Array>({
+    write(chunk) {
+      bytes += chunk.length;
+      if (bytes > 128 * 1024 * 1024) throw new LocalMessageError('gallery.archive.browserLimit');
+      parts.push(new Uint8Array(chunk));
+    },
+  });
+  await writeDownload(target, output, signal);
+  if (!signal.aborted) saveBlob(new Blob(parts, { type: target.mimeType }), target.name);
+}
+
+async function downloadWeb(target: DownloadTarget, signal: AbortSignal) {
   // Stream ZIPs directly to disk where the browser supports the File System Access API.
   const browser = window as Window & { showSaveFilePicker?: SavePicker };
   if (target.archive && browser.showSaveFilePicker) {
@@ -57,29 +134,22 @@ async function downloadWeb(target: ViewerFile) {
       if (error instanceof Error && error.name === 'AbortError') return false;
       throw error;
     }
-    const response = await target.download();
-    if (!response.body) throw new LocalMessageError('viewer.downloadFailed');
-    await response.body.pipeTo(await handle.createWritable());
+    await writeDownload(target, await handle.createWritable(), signal);
     return true;
   }
-  const blob = await (await target.download()).blob();
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = safeFileName(target.name);
-  anchor.style.display = 'none';
-  document.body.appendChild(anchor);
-  anchor.click();
-  anchor.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 0);
+  if ('write' in target) await saveWebArchive(target, signal);
+  else {
+    const blob = await (await target.download(signal)).blob();
+    if (!signal.aborted) saveBlob(blob, target.name);
+  }
   return true;
 }
 
-async function nativeFile(target: ViewerFile) {
+async function nativeFile(target: DownloadTarget, signal: AbortSignal) {
   if (target.localUri && Platform.OS === 'ios') {
     const uri = target.resolveLocalUri ? await target.resolveLocalUri() : target.localUri;
     if (!uri?.startsWith('file://')) throw new LocalMessageError('viewer.downloadFailed');
-    return uri;
+    return { uri };
   }
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { Directory, File, Paths } = require('expo-file-system') as typeof import('expo-file-system');
@@ -92,12 +162,10 @@ async function nativeFile(target: ViewerFile) {
       // Android media-library content URIs must be copied into the sharing provider's cache.
       await new File(target.localUri).copy(file);
     } else {
-      const response = await target.download();
-      if (!response.body) throw new LocalMessageError('viewer.downloadFailed');
       file.create();
-      await response.body.pipeTo(file.writableStream());
+      await writeDownload(target, file.writableStream(), signal);
     }
-    return file.uri;
+    return { uri: file.uri, cleanup: () => directory.delete() };
   } catch (error) {
     directory.delete();
     throw error;
@@ -107,22 +175,40 @@ async function nativeFile(target: ViewerFile) {
 export function useDownload() {
   const { t } = useTranslation();
   const web = Platform.OS === 'web';
+  const active = useRef<AbortController | null>(null);
+  const cancel = useCallback(() => active.current?.abort(), []);
   const mutation = useMutation({
     // Device photos can be shared offline. Server requests should fail visibly instead of queuing.
     networkMode: 'always',
-    mutationFn: async (target: ViewerFile) => {
-      if (web) {
-        if (await downloadWeb(target)) toast.success(t('viewer.downloaded', { name: target.name }));
-        return;
+    mutationFn: async (target: DownloadTarget) => {
+      const controller = new AbortController();
+      const { signal } = controller;
+      active.current = controller;
+      try {
+        if (web) {
+          if ((await downloadWeb(target, signal)) && !signal.aborted)
+            toast.success(t('viewer.downloaded', { name: target.name }));
+          return;
+        }
+        // Keep native modules lazy without invoking Metro's async development-bundle loader.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        const Sharing = require('expo-sharing') as typeof import('expo-sharing');
+        if (!(await Sharing.isAvailableAsync())) throw new LocalMessageError('viewer.noSharing');
+        const file = await nativeFile(target, signal);
+        if (signal.aborted) return file.cleanup?.();
+        try {
+          await Sharing.shareAsync(file.uri, { mimeType: target.mimeType, dialogTitle: t('saveShare') });
+        } catch (error) {
+          file.cleanup?.();
+          throw error;
+        }
+      } catch (error) {
+        if (!signal.aborted) throw error;
+      } finally {
+        // Stop any outstanding input when the destination fails.
+        controller.abort();
+        if (active.current === controller) active.current = null;
       }
-      // Keep native modules lazy without invoking Metro's async development-bundle loader.
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const Sharing = require('expo-sharing') as typeof import('expo-sharing');
-      if (!(await Sharing.isAvailableAsync())) throw new LocalMessageError('viewer.noSharing');
-      await Sharing.shareAsync(await nativeFile(target), {
-        mimeType: target.mimeType,
-        dialogTitle: t('saveShare'),
-      });
     },
     onError: (error) => {
       const message = tApiErr(t, error, 'viewer.downloadFailed');
@@ -132,6 +218,7 @@ export function useDownload() {
     },
   });
   return {
+    cancel,
     mutate: mutation.mutate,
     isPending: mutation.isPending,
     DownloadIcon: web ? Icon.Download : Icon.Share,

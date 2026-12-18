@@ -15,6 +15,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import {
+  ArchiveSelectionRequest,
   CopyFileRequest,
   CheckFileRequest,
   CreateFolderRequest,
@@ -30,6 +31,7 @@ import {
   FindAllFilesRequest,
   FindFileRequest,
   MoveFileRequest,
+  ReadGalleryChunkRequest,
   RemoveFileRequest,
   type FileSearchResponse,
   SearchFilesRequest,
@@ -102,6 +104,20 @@ export class FilesController {
   @Header('Cache-Control', 'private, no-store')
   archive(@Body() dto: DownloadArchiveRequest, @User() user: TokenPayload, @Req() request: Request) {
     return this.filesService.archive(dto, user, request.signal);
+  }
+
+  @Post('/archive/originals')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  archiveOriginals(@Body() dto: ArchiveSelectionRequest, @User() user: TokenPayload) {
+    return this.filesService.archiveOriginals(dto, user);
+  }
+
+  @Post('/archive/read')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  readArchiveChunk(@Body() dto: ReadGalleryChunkRequest, @User() user: TokenPayload) {
+    return this.filesService.readArchiveChunk(dto, user);
   }
 
   @Get('/download')

@@ -92,18 +92,29 @@ export class ViewerDownloadFileRequest extends DownloadFileRequest {
   viewerToken?: string;
 }
 
-export class DownloadArchiveRequest {
+export class ArchiveSelectionRequest {
   @NonEmptyString()
   groupId!: string;
-
-  @IsIn(['files', 'gallery'])
-  source!: 'files' | 'gallery';
 
   // Group-relative paths in Files or media IDs in Gallery.
   @ArrayNotEmpty()
   @IsString({ each: true })
   items!: string[];
 }
+
+export class DownloadArchiveRequest extends ArchiveSelectionRequest {
+  @IsIn(['files', 'gallery'])
+  source!: 'files' | 'gallery';
+}
+
+export type GalleryArchiveEntry = {
+  mediaId: string;
+  fileId: string;
+  name: string;
+  size: number;
+  sha256: string;
+  modifiedAt: Date | null;
+};
 
 export class RemoveFileRequest extends FilePathRequest {}
 

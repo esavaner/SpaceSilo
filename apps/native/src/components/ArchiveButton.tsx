@@ -5,10 +5,7 @@ import { Platform } from 'react-native';
 import { archiveDownload, useDownload } from '../hooks/useDownload';
 import { useServerContext } from '@/providers/ServerProvider';
 
-type GroupItem = { serverId: string; groupId: string };
-type Props =
-  | { source: 'files'; items: (GroupItem & { uri: string })[] }
-  | { source: 'gallery'; items: (GroupItem & { id: string })[] };
+type Props = { items: { serverId: string; groupId: string; uri: string }[] };
 
 export function ArchiveButton(props: Props & Pick<PageOptionsDropdownState, 'closeAndRun'>) {
   const { t } = useTranslation();
@@ -26,19 +23,15 @@ export function ArchiveButton(props: Props & Pick<PageOptionsDropdownState, 'clo
         label={download.zipLabel}
         icon={DownloadIcon}
         disabled={download.isPending || mixed || !server}
-        hint={mixed && props.source === 'gallery' ? t('gallery.review.oneSource') : undefined}
         onPress={() =>
           props.closeAndRun(() => {
             if (!server || mixed) return;
-            const items =
-              props.source === 'files' ? props.items.map((file) => file.uri) : props.items.map((photo) => photo.id);
-            download.mutate(archiveDownload(server.client, { groupId, source: props.source, items }));
+            const items = props.items.map((file) => file.uri);
+            download.mutate(archiveDownload(server.client, { groupId, source: 'files', items }));
           })
         }
       />
-      {mixed && props.source === 'files' && (
-        <Text.S color={theme.colors.text.secondary}>{t('downloadOneGroup')}</Text.S>
-      )}
+      {mixed && <Text.S color={theme.colors.text.secondary}>{t('downloadOneGroup')}</Text.S>}
     </>
   );
 }

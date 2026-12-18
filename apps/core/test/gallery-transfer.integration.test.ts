@@ -90,6 +90,55 @@ async function begin(item: Awaited<ReturnType<typeof seed>>, action = 'move', lo
 const get = (id: string) =>
   fixture.prisma.media.findUniqueOrThrow({ where: { id }, include: { files: true, albums: true } });
 
+it('allows archive reads without edit access and rechecks the group and main file between chunks', async () => {
+  const source = await seed('archive', true);
+  const main = source.files.find((file) => file.path === source.path)!;
+  const sidecar = source.files.find((file) => file.role === 'sidecar:xmp')!;
+  const request = (route: string, body: object, status = 200) =>
+    expectStatus(status, httpRequest(url + '/files/archive/' + route, { token, method: 'POST', body }));
+  const selection = { groupId, items: [source.id, source.id] };
+  const chunk = { groupId, mediaId: source.id, fileId: main.id, offset: 0 };
+  const membership = { groupId, userId };
+  await access(groupId, 'read');
+  try {
+    await fixture.prisma.mediaFile.update({ where: { id: sidecar.id }, data: { available: false } });
+    const manifest = await request('originals', selection);
+    expect(await manifest.json()).toEqual([
+      {
+        mediaId: source.id,
+        fileId: main.id,
+        name: main.originalName,
+        size: Number(main.size),
+        sha256: main.hash,
+        modifiedAt: null,
+      },
+    ]);
+    await fixture.prisma.mediaFile.update({ where: { id: sidecar.id }, data: { available: true } });
+    await request('read', { ...chunk, fileId: sidecar.id }, 409);
+    await request('read', { ...chunk, groupId: target }, 400);
+    await request('read', { ...chunk, offset: -1 }, 400);
+    const first = await request('read', chunk);
+    expect(first.headers.get('cache-control')).toContain('no-store');
+    expect((await first.arrayBuffer()).byteLength).toBe(2 * 1024 * 1024);
+    const next = { ...chunk, offset: 2 * 1024 * 1024 };
+    await fixture.prisma.groupMember.delete({ where: { groupId_userId: membership } });
+    await request('read', next, 401);
+    await request('originals', selection, 401);
+    await fixture.prisma.groupMember.create({ data: { ...membership, access: 'read' } });
+    expect(await (await request('read', next)).text()).toBe('XXXXXXXXX');
+    await fixture.prisma.media.update({ where: { id: source.id }, data: { deletedAt: new Date() } });
+    await request('read', next, 400);
+    await request('originals', selection, 400);
+  } finally {
+    await fixture.prisma.groupMember.upsert({
+      where: { groupId_userId: membership },
+      create: { ...membership, access: 'edit' },
+      update: { access: 'edit' },
+    });
+    await fixture.prisma.media.delete({ where: { id: source.id } });
+  }
+});
+
 it('copies a whole bundle locally, numbers all names together and skips a complete duplicate without authorizing Trash', async () => {
   const source = await seed('sun');
   const job = await begin(source, 'copy', true);

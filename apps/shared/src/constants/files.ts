@@ -1,5 +1,7 @@
 import { compareText } from './common';
 
+export const transferChunkSize = 2 * 1024 * 1024;
+
 // The input is a single filename. Keep the final extension, including its original case.
 export function numberedFilename(filename: string, index: number, directory = false) {
   if (!index) return filename;

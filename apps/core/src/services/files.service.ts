@@ -1,5 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
 import {
+  type ArchiveSelectionRequest,
   CopyFileRequest,
   CheckFileRequest,
   CreateFolderRequest,
@@ -15,10 +16,12 @@ import {
   type FileResponse,
   FindAllFilesRequest,
   FindFileRequest,
+  type GalleryArchiveEntry,
   getFileExtension,
   getFileMimeType,
   MoveFileRequest,
   numberedFilename,
+  type ReadGalleryChunkRequest,
   RemoveFileRequest,
   type FileSearchResponse,
   SearchFilesRequest,
@@ -48,7 +51,8 @@ import {
 } from '@/common/file-operations';
 import * as path from 'path';
 import { createArchive } from '@/common/archive';
-import { hashFile } from '@/common/media-assets';
+import { hashFile, resolveStoredMediaPath } from '@/common/media-assets';
+import { readTransferChunk } from '@/common/transfer-proof';
 import { FileStorageService } from './file-storage.service';
 import { GroupsService } from './groups.service';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
@@ -97,19 +101,56 @@ export class FilesService {
   async archive({ groupId, source, items }: DownloadArchiveRequest, user: TokenPayload, signal: AbortSignal) {
     await this.assertGroupAccess(groupId, user);
     if (source === 'files') return createArchive(groupId, { paths: items }, signal);
+    const originals = await this.galleryOriginals(groupId, items);
+    return createArchive(groupId, { originals }, signal);
+  }
 
+  private async galleryOriginals(groupId: string, items: string[]) {
     const ids = [...new Set(items)];
     const media = await this.prisma.media.findMany({
       where: { groupId, deletedAt: null, id: { in: ids } },
-      select: { path: true, files: { where: { available: true }, select: { path: true, originalName: true } } },
+      select: {
+        path: true,
+        files: {
+          where: { available: true },
+          select: { id: true, mediaId: true, path: true, originalName: true, size: true, hash: true, modifiedAt: true },
+        },
+      },
     });
     if (media.length !== ids.length) throw Err.BadRequest('api.photosPhotosMissing');
-    const originals = media.map((photo) => {
+    return media.map((photo) => {
       const original = photo.files.find((file) => file.path === photo.path);
       if (!original) throw Err.BadRequest('api.photosPhotosMissing');
       return original;
     });
-    return createArchive(groupId, { originals }, signal);
+  }
+
+  async archiveOriginals(
+    { groupId, items }: ArchiveSelectionRequest,
+    user: TokenPayload
+  ): Promise<GalleryArchiveEntry[]> {
+    await this.assertGroupAccess(groupId, user);
+    const originals = await this.galleryOriginals(groupId, items);
+    return originals.map(({ mediaId, id, originalName, size, hash, modifiedAt }) => ({
+      mediaId,
+      fileId: id,
+      name: originalName,
+      size: Number(size),
+      sha256: hash,
+      modifiedAt,
+    }));
+  }
+
+  // Recheck membership, Trash and the current main file on every read.
+  async readArchiveChunk({ groupId, mediaId, fileId, offset }: ReadGalleryChunkRequest, user: TokenPayload) {
+    await this.assertGroupAccess(groupId, user);
+    const [file] = await this.galleryOriginals(groupId, [mediaId]);
+    if (!file || file.id !== fileId) throw Err.Conflict('api.file.sourceChanged');
+    const location = resolveStoredMediaPath(groupId, file.path);
+    const stats = fs.lstatSync(location, { throwIfNoEntry: false });
+    if (!stats?.isFile() || BigInt(stats.size) !== file.size) throw Err.Conflict('api.file.sourceChanged');
+    if (!stats.size && !offset) return new StreamableFile(Buffer.alloc(0));
+    return readTransferChunk(location, stats.size, offset);
   }
 
   private async readTarget(scope: FileScope, { groupId, fileUri: requested, trashId }: DownloadFileRequest) {

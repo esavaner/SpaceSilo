@@ -1,4 +1,5 @@
 import { StreamableFile } from '@nestjs/common';
+import { transferChunkSize } from '@repo/shared/common';
 import type { JwtService } from '@nestjs/jwt';
 import type {
   CompleteTransferRequest,
@@ -10,7 +11,6 @@ import { createPublicKey, randomUUID, sign, verify } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { Err } from './api-message';
 
-export const transferChunkSize = 2 * 1024 * 1024;
 export async function readTransferChunk(location: string, size: number, offset: number) {
   if (offset >= size) throw Err.Conflict('api.file.sourceChanged');
   const handle = await fs.open(location, 'r');

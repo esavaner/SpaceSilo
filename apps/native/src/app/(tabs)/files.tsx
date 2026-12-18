@@ -308,7 +308,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
                 <PageOptionsDropdown kind="actions" label={t('actions')}>
                   {({ closeAndRun }) => (
                     <>
-                      <ArchiveButton source="files" items={selectedItems} closeAndRun={closeAndRun} />
+                      <ArchiveButton items={selectedItems} closeAndRun={closeAndRun} />
                       <MenuAction
                         icon={Icon.Copy}
                         label={t('files.moveCopy')}

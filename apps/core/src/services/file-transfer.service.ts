@@ -1,5 +1,6 @@
 import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { transferChunkSize } from '@repo/shared/common';
 import type {
   CommitTransferRequest,
   CompleteTransferRequest,
@@ -23,13 +24,7 @@ import { publish } from '@/common/file-operations';
 import { assertSameEntry, childPath, FileScope, reserveDirectoryForMove } from '@/common/file-scope';
 import { assertValidGroupId, fileUri } from '@/common/group-path';
 import { hashFile } from '@/common/media-assets';
-import {
-  readTransferChunk,
-  signTransfer,
-  transferChallenge,
-  transferChunkSize,
-  verifyTransfer,
-} from '@/common/transfer-proof';
+import { readTransferChunk, signTransfer, transferChallenge, verifyTransfer } from '@/common/transfer-proof';
 import {
   checkedPath,
   purgeExpiredTransfers,

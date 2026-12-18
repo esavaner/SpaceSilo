@@ -1,4 +1,4 @@
-import { Button, Icon, Modal, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
+import { Button, Icon, Modal, ModalTitle, Text, theme, useModal, type LucideIcon } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { FlatList, ScrollView } from 'react-native';
 import styled from 'styled-components/native';
@@ -114,9 +114,11 @@ export function GallerySourceBar({
 
 export function GallerySelectionReview({
   selected,
+  archiveAction,
   onDeselect,
 }: {
   selected: SelectedSource[];
+  archiveAction?: { label: string; icon: LucideIcon; onPress: () => void };
   onDeselect: (items: SelectedSource['items']) => void;
 }) {
   const { t } = useTranslation();
@@ -132,6 +134,17 @@ export function GallerySelectionReview({
     <Modal closeLabel={t('close')} accessibilityLabel={t('gallery.review.title')}>
       <ModalTitle>{t('gallery.review.title')}</ModalTitle>
       {mixed && <SecondaryText>{t(hasAlbums ? 'gallery.review.mixedAlbums' : 'gallery.review.mixed')}</SecondaryText>}
+      {archiveAction && (
+        <Button
+          onPress={() => {
+            closeModal();
+            archiveAction.onPress();
+          }}
+        >
+          <archiveAction.icon size={18} aria-hidden />
+          {archiveAction.label}
+        </Button>
+      )}
       {ordered.map((source) => {
         const { key, group, items, photos, albums, incomplete } = source;
         const access = group ? t(`files.access.${group.access}`) : t('gallery.review.unknown');
