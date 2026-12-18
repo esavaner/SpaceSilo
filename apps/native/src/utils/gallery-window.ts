@@ -77,7 +77,8 @@ export function getGalleryTilePosition(layout: GalleryLayout, tile: AnchorTile) 
   for (const next of layout.groups) {
     const index = next.items.findIndex(
       (item) =>
-        (tile.serverId === item.serverId && tile.id === item.id) || (local !== undefined && local === deviceId(item))
+        (tile.type === item.type && tile.serverId === item.serverId && tile.id === item.id) ||
+        (local !== undefined && local === deviceId(item))
     );
     if (index < 0) continue;
     const measured = layout.layouts[next.key];

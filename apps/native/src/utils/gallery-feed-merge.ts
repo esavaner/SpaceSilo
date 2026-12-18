@@ -1,10 +1,10 @@
 import {
-  compareNewest,
+  compareGalleryItems,
   type DatedItem,
   type GalleryImagePageResponse,
   type GalleryImageResponse,
 } from '@repo/shared/common';
-import type { QueryClient, QueryKey } from '@tanstack/react-query';
+import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query';
 
 export type GalleryFeedSource<T extends DatedItem> = {
   hasMore: boolean;
@@ -21,7 +21,7 @@ export type GalleryFeedSource<T extends DatedItem> = {
 export const compareMixedItems = (a: DatedItem & { serverId: string }, b: DatedItem & { serverId: string }) => {
   const localA = a.serverId === 'device';
   const localB = b.serverId === 'device';
-  if (!localA && !localB) return compareNewest(a, b) || a.serverId.localeCompare(b.serverId);
+  if (!localA && !localB) return compareGalleryItems(a, b);
   return (
     +new Date(b.capturedAt ?? b.createdAt) - +new Date(a.capturedAt ?? a.createdAt) || Number(localA) - Number(localB)
   );
@@ -35,7 +35,7 @@ export function newestGalleryBoundary<T extends { id: string; item: GalleryFeedS
   return candidates.sort((a, b) =>
     a.item && b.item
       ? compareMixedItems(a.item, b.item)
-      : Number(!!a.item) - Number(!!b.item) || a.id.localeCompare(b.id)
+      : Number(!!a.item) - Number(!!b.item) || (a.id < b.id ? -1 : Number(a.id > b.id))
   )[0];
 }
 
@@ -98,22 +98,32 @@ export async function refreshPendingThumbnails(
   isCurrent: () => boolean,
   load: (itemIds: string[]) => Promise<GalleryImagePageResponse>
 ) {
-  const page = client.getQueryData<GalleryImagePageResponse>(key);
-  const itemIds = page?.items.filter((item) => item.thumbnailPending).map((item) => item.id);
-  if (!page || !itemIds?.length || !isCurrent()) return;
-  const result = await load(itemIds).catch(() => null);
-  if (!result || !isCurrent() || client.getQueryData(key) !== page) return;
-  const updated = updateGalleryThumbnails(page, result.items);
-  if (updated !== page) client.setQueryData(key, updated);
+  type Feed = InfiniteData<GalleryImagePageResponse>;
+  const pages = client.getQueryData<Feed>(key)?.pages;
+  if (!pages) return;
+  for (const [index, page] of pages.entries()) {
+    const itemIds = page.items.filter((item) => item.thumbnailPending).map((item) => item.id);
+    if (!itemIds.length) continue;
+    if (!isCurrent() || client.getQueryData<Feed>(key)?.pages[index] !== page) return;
+    const result = await load(itemIds).catch(() => null);
+    if (!result || !isCurrent()) return;
+    const updated = updateGalleryThumbnails(page, result.items);
+    if (updated === page) continue;
+    client.setQueryData<Feed>(key, (feed) =>
+      feed?.pages[index] === page
+        ? { ...feed, pages: feed.pages.map((old, i) => (i === index ? updated : old)) }
+        : undefined
+    );
+  }
 }
 
 // The poll requests every pending ID in this exact view. Drop rows no
 // longer visible here without inferring a deletion from a filtered result.
 export function updateGalleryThumbnails(page: GalleryImagePageResponse, refreshed: GalleryImageResponse[]) {
-  const byId = new Map(refreshed.map((item) => [item.id, item]));
+  const byId = new Map(refreshed.map((item) => [`${item.type}:${item.id}`, item]));
   const items = page.items.flatMap<GalleryImageResponse>((item) => {
     if (!item.thumbnailPending) return item;
-    const next = byId.get(item.id);
+    const next = byId.get(`${item.type}:${item.id}`);
     if (!next || next.type !== item.type || next.groupId !== item.groupId) return [];
     if (item.contentVersion !== next.contentVersion) return next;
     if (next.thumbnailPending) return item;
@@ -132,8 +142,12 @@ export function updateGalleryThumbnails(page: GalleryImagePageResponse, refreshe
     : page;
 }
 
-export function galleryTileKey(item: { id: string; serverId: string; deviceId?: string }) {
-  return item.deviceId ? `device:${item.deviceId}` : `${item.serverId}:${item.id}`;
+export function galleryItemKey(item: { id: string; serverId: string; type?: string }) {
+  return item.type === 'album' ? `${item.serverId}:album:${item.id}` : `${item.serverId}:${item.id}`;
+}
+
+export function galleryTileKey(item: { id: string; serverId: string; type?: string; deviceId?: string }) {
+  return item.deviceId ? `device:${item.deviceId}` : galleryItemKey(item);
 }
 
 // A selection or open viewer can predate the match. Both keys must reach the same photo.
@@ -174,7 +188,7 @@ export const mergeGalleryFeedSources = <T extends DatedItem & { serverId: string
         (watermark && compareMixedItems(item, watermark) <= 0)
     )
     .filter((item) => {
-      const key = `${item.serverId}:${item.id}`;
+      const key = galleryItemKey(item);
       if (seen.has(key)) return false;
       seen.add(key);
       return true;

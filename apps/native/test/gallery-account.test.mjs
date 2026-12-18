@@ -160,7 +160,6 @@ async function setupGallery(isTV = false) {
   ])
     vi.doMock('@/utils/' + name, () => vi.importActual('../src/utils/' + name));
   for (const name of [
-    '@/components/modals/GalleryAlbum.modal',
     '@/components/modals/Confirm.modal',
     '@/components/modals/UploadPicker.modal',
     '@/lib/device-media-refresh',
@@ -171,6 +170,7 @@ async function setupGallery(isTV = false) {
     '@repo/shared/native/toast',
   ])
     vi.doMock(name, () => ({}));
+  vi.doMock('@/components/modals/GalleryAlbum.modal', () => ({ GalleryAddToAlbumModal: Container }));
   vi.doMock('@/utils/gallery-upload', () => vi.importActual('../src/utils/gallery-upload'));
   vi.doMock('@/components/modals/DeviceMediaUploadDestination.modal', () => ({
     DeviceMediaUploadDestinationModal: Container,
@@ -356,6 +356,19 @@ it('distinguishes identical group IDs and initials across servers and keeps cros
   act(() => onDeselect(selected[1].items));
   expect(current().selectedItemKeys).toEqual(new Set(['s:copy']));
   expect(galleryAction(layout, 'albums.add').disabled).toBe(false);
+});
+
+it('clears only the completed album when a photo has the same ID', async () => {
+  const { feed, grid, layout, openModal, show } = await setupGallery();
+  feed.items.push({ ...feed.items[0], type: 'album', name: 'Album' });
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const tiles = current().galleryGroups.flatMap((group) => group.items);
+  act(() => tiles.filter((item) => item.type !== 'device-photo').forEach(current().onToggleItemSelection));
+  expect(current().selectedItemKeys.size).toBe(2);
+  galleryAction(layout, 'albums.add').onPress();
+  act(() => openModal.mock.lastCall[0].props.onAdded({ completedAlbumIds: ['copy'], completedPhotoIds: [] }));
+  expect(current().selectedItemKeys).toEqual(new Set(['s:copy']));
 });
 
 it('identifies incomplete files and albums independently and narrows a selection without changing the grid', async () => {

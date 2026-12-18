@@ -8,7 +8,6 @@ import { coreFixture, importBuilt } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
-let albumService: import('../src/services/album.service').AlbumService;
 let mediaService: import('../src/services/media.service').MediaService;
 let gallery: import('../src/services/gallery.service').GalleryService;
 let tempDir: string;
@@ -70,13 +69,8 @@ async function createAlbum({ name, parentId, deletedAt }: { name: string; parent
 }
 
 async function findCovers(parentId: string | null) {
-  const albums = await albumService.findGalleryAlbums({ user, parentId, take: 50 });
-  return new Map(
-    albums.map((album) => {
-      const item = albumService.toGalleryItemResponse(album);
-      return [item.id, item.thumbnailPath];
-    })
-  );
+  const { items } = await gallery.findAll({ parentAlbumId: parentId, viewMode: 'albums-only', take: 50 }, user);
+  return new Map(items.map((item) => [item.id, item.thumbnailPath]));
 }
 
 async function indexFile(originalName: string, content: Buffer) {
@@ -118,9 +112,7 @@ beforeAll(async () => {
   const fixture = await startCore();
   ({ prisma, tempDir } = fixture);
   const { app } = fixture;
-  const { AlbumService } = await importBuilt<typeof import('../src/services/album.service')>('services/album.service');
   const { MediaService } = await importBuilt<typeof import('../src/services/media.service')>('services/media.service');
-  albumService = app.get(AlbumService);
   mediaService = app.get(MediaService);
   const { GalleryService } =
     await importBuilt<typeof import('../src/services/gallery.service')>('services/gallery.service');

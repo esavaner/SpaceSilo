@@ -417,6 +417,14 @@ CREATE INDEX "Backup_createdById_direction_idx" ON "Backup"("createdById", "dire
 -- CreateIndex
 CREATE INDEX "Media_groupId_deletedAt_id_idx" ON "Media"("groupId", "deletedAt", "id");
 CREATE INDEX "Album_groupId_deletedAt_id_idx" ON "Album"("groupId", "deletedAt", "id");
+
+-- Gallery seeks within each permitted group. Empty albums fall back to their creation date.
+CREATE INDEX "Media_gallery_idx" ON "Media" ("groupId", "capturedAt", "id" COLLATE "C")
+    WHERE "deletedAt" IS NULL;
+CREATE INDEX "Media_gallery_trash_idx" ON "Media" ("groupId", "capturedAt", "id" COLLATE "C")
+    WHERE "deletedAt" IS NOT NULL;
+CREATE INDEX "Album_gallery_idx" ON "Album" ("groupId", "parentId", COALESCE("capturedAt", "createdAt"), "id" COLLATE "C")
+    WHERE "deletedAt" IS NULL;
 CREATE INDEX "Note_groupId_deletedAt_id_idx" ON "Note"("groupId", "deletedAt", "id");
 CREATE INDEX "TrashedFile_groupId_deletedAt_id_idx" ON "TrashedFile"("groupId", "deletedAt", "id");
 

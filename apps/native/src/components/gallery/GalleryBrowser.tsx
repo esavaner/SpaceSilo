@@ -82,6 +82,7 @@ import { MediaViewer } from '@/components/media/MediaViewer';
 import { useFileUpload } from '@/providers/FileUploadProvider';
 import { getGalleryUploadEntry } from '@/utils/gallery-upload';
 import {
+  galleryItemKey,
   galleryTileKey,
   groupGalleryItems,
   indexGalleryPhotos,
@@ -682,7 +683,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       return;
     // Keep an upload selection on the phone until all selected items pair.
     if (next.some((item) => item.type === 'device-photo') && next.some((item) => item.type !== 'device-photo')) return;
-    setSelectedItemMap(Object.fromEntries(next.map((item) => [`${item.serverId}:${item.id}`, item])));
+    setSelectedItemMap(Object.fromEntries(next.map((item) => [galleryItemKey(item), item])));
   }, [galleryItems, photoIndexByKey, photos, selectedItems, showDeviceItems]);
   const selectedPhotoIndex = viewerKey ? (photoIndexByKey.get(viewerKey) ?? null) : null;
   useEffect(() => {
@@ -712,7 +713,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const handleToggleItemSelection = useCallback(
     (item: GalleryItem) => {
       if (isTv) return;
-      const key = `${item.serverId}:${item.id}`;
+      const key = galleryItemKey(item);
       setSelectedItemMap((current) => {
         if (item.type === 'photo' && item.deviceId && current[`device:${item.deviceId}`]) {
           const next = { ...current };
@@ -753,7 +754,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         onDeselect={(items) => {
           setSelectedItemMap((current) => {
             const next = { ...current };
-            for (const item of items) delete next[`${item.serverId}:${item.id}`];
+            for (const item of items) delete next[galleryItemKey(item)];
             return next;
           });
         }}
@@ -775,8 +776,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   const handleSelectionActionCompleted = (serverId: string, result: GallerySelectionActionResult) => {
     const completedKeys = new Set([
-      ...result.completedPhotoIds.map((photoId) => `${serverId}:${photoId}`),
-      ...result.completedAlbumIds.map((albumId) => `${serverId}:${albumId}`),
+      ...result.completedPhotoIds.map((id) => galleryItemKey({ serverId, id, type: 'photo' })),
+      ...result.completedAlbumIds.map((id) => galleryItemKey({ serverId, id, type: 'album' })),
     ]);
 
     setSelectedItemMap((current) =>

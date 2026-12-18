@@ -5,7 +5,7 @@ import { MEDIA_SUMMARY_SELECT, MediaService } from '@/services/media.service';
 import * as fs from 'fs';
 import * as path from 'path';
 import {
-  compareNewest,
+  compareGalleryItems,
   uniqueIds,
   type FindGalleryImagesRequest,
   type GalleryImagePageResponse,
@@ -34,6 +34,7 @@ import {
 import { formatErrorCode } from '@/common/utils';
 import { GroupAccess, GroupAccessService } from './group-access.service';
 import { resolveStorageGroupPathAsync } from '@/common/group-path';
+import { galleryCursor, galleryPageQuery, type GalleryRow } from '@/common/gallery-page';
 import { Err } from '@/common/api-message';
 import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaService } from './device-media.service';
@@ -879,123 +880,85 @@ export class GalleryService {
   }
 
   async findAll(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryImagePageResponse> {
-    const skip = Math.max(query.skip ?? 0, 0);
     const take = this.resolvePageSize(query.take);
-    const fetchLimit = skip + take + 1;
-    const isTrashView = query.trash === true;
-    const viewMode = isTrashView ? 'photos-only' : (query.viewMode ?? 'photos-only');
-    const excludedGroupIds = uniqueIds(query.excludedGroupIds);
-    const groupIds = uniqueIds(query.groupIds);
+    const parent =
+      query.parentAlbumId && !query.trash
+        ? await this.albumService.findAccessibleAlbumOrThrow(query.parentAlbumId, user, GroupAccess.read)
+        : null;
+    const included = uniqueIds(query.groupIds);
+    const excluded = uniqueIds(query.excludedGroupIds);
 
-    const parentAlbum =
-      query.parentAlbumId && !isTrashView ? await this.albumService.findOne(query.parentAlbumId, user) : null;
-    const parentAlbumPhotoIds = new Set(parentAlbum?.photoIds ?? []);
-
-    const descendantAlbumIds =
-      query.parentAlbumId && !isTrashView ? await this.albumService.findDescendantIds(query.parentAlbumId, user) : [];
-    const currentAlbumTreeIds = query.parentAlbumId && !isTrashView ? [query.parentAlbumId, ...descendantAlbumIds] : [];
-
-    const deletedFilter: Prisma.MediaWhereInput = isTrashView
-      ? { deletedAt: { not: null } }
-      : { deletedAt: null, files: { some: { available: true } } };
-    const groupFilter: Prisma.MediaWhereInput =
-      groupIds.length || excludedGroupIds.length
-        ? {
-            groupId: {
-              ...(groupIds.length ? { in: groupIds } : {}),
-              ...(excludedGroupIds.length ? { notIn: excludedGroupIds } : {}),
+    // Keep the selected keys and the hydrated dates, memberships and permissions
+    // on one snapshot. The next request always resolves access again.
+    return this.prisma.$transaction(
+      async (db) => {
+        const groups = await db.group.findMany({
+          where: {
+            ...this.groupAccess.accessibleGroupFilter(user),
+            id: {
+              equals: parent?.groupId,
+              in: included.length ? included : undefined,
+              notIn: excluded,
             },
-          }
-        : {};
-    const shouldFetchAlbums = !isTrashView && (viewMode === 'photos-and-albums' || viewMode === 'albums-only');
+          },
+          select: { id: true },
+        });
+        if (!groups.length) return { items: [], hasMore: false };
+        const rows = await db.$queryRaw<GalleryRow[]>(
+          galleryPageQuery(
+            query,
+            groups.map((group) => group.id),
+            take + 1
+          )
+        );
+        const hasMore = rows.length > take;
+        const page = rows.slice(0, take);
+        const photoIds = page.filter((row) => row.type === 'photo').map((row) => row.id);
+        const albumIds = page.filter((row) => row.type === 'album').map((row) => row.id);
+        const directIds = new Set(page.filter((row) => row.direct).map((row) => row.id));
+        const photos = photoIds.length
+          ? await db.media.findMany({
+              where: { id: { in: photoIds } },
+              select: { ...MEDIA_SUMMARY_SELECT, deletedAt: true },
+            })
+          : [];
+        const albums = await this.albumService.findGalleryAlbums(db, albumIds);
 
-    let albumScope: Prisma.MediaWhereInput | null;
-
-    switch (viewMode) {
-      case 'photos-only':
-        albumScope = query.parentAlbumId ? { albums: { some: { id: { in: currentAlbumTreeIds } } } } : {};
-        break;
-      case 'photos-and-albums':
-        albumScope = query.parentAlbumId
-          ? {
-              AND: [
-                { albums: { some: { id: query.parentAlbumId } } },
-                ...(descendantAlbumIds.length > 0 ? [{ albums: { none: { id: { in: descendantAlbumIds } } } }] : []),
-              ],
-            }
-          : { albums: { none: {} } };
-        break;
-      case 'photos-not-in-albums-only':
-        albumScope = query.parentAlbumId ? { id: { in: [] } } : { albums: { none: {} } };
-        break;
-      case 'albums-only':
-        albumScope = null;
-        break;
-    }
-
-    const accessScope = await this.groupAccess.scope(user, GroupAccess.read);
-    const photoWhere = albumScope && {
-      AND: [accessScope, deletedFilter, groupFilter, albumScope],
-      ...(query.itemIds && { id: { in: query.itemIds } }),
-    };
-
-    const [photos, albums] = await Promise.all([
-      photoWhere
-        ? this.prisma.media.findMany({
-            where: photoWhere,
-            orderBy: [{ capturedAt: 'desc' }, { createdAt: 'desc' }, { id: 'desc' }],
-            take: fetchLimit,
-            select: { ...MEDIA_SUMMARY_SELECT, deletedAt: true },
+        // Storage paths remain private and IDs may overlap across the two tables.
+        const photoItems = photos.map((photo) => ({
+          item: {
+            ...this.mediaService.toGalleryImageResponse(photo),
+            ...(parent && directIds.has(photo.id) ? { parentAlbumId: parent.id } : {}),
+          },
+          source: photo,
+        }));
+        const albumItems = albums.map((album) => ({
+          item: this.albumService.toGalleryItemResponse(album),
+          source: album.media[0],
+        }));
+        const tiles = [...photoItems, ...albumItems];
+        const paths = tiles.flatMap(({ source }) =>
+          source?.thumbnailPath && !source.derivativeDueAt ? [source.thumbnailPath] : []
+        );
+        const thumbnails = paths.length
+          ? await db.mediaDerivative.findMany({
+              where: { path: { in: paths } },
+              select: { path: true, thumbnailVersion: true, thumbHash: true },
+            })
+          : [];
+        const byPath = new Map(thumbnails.map((thumbnail) => [thumbnail.path, thumbnail]));
+        const items = tiles
+          .map(({ item, source }) => {
+            const thumbnail =
+              !source?.derivativeDueAt && source?.thumbnailPath ? byPath.get(source.thumbnailPath) : undefined;
+            if (thumbnail?.thumbnailVersion) item.thumbnailVersion = thumbnail.thumbnailVersion;
+            if (thumbnail?.thumbHash) item.thumbHash = thumbnail.thumbHash;
+            return item;
           })
-        : Promise.resolve([]),
-      shouldFetchAlbums
-        ? this.albumService.findGalleryAlbums({
-            user,
-            parentId: query.parentAlbumId ?? null,
-            take: fetchLimit,
-            itemIds: query.itemIds,
-            groupIds,
-            excludedGroupIds,
-          })
-        : Promise.resolve([]),
-    ]);
-
-    // Keep storage paths out of the response. Only look up derivatives for the authorized page.
-    const paths = new Map<string, string>();
-    for (const photo of photos) {
-      if (photo.thumbnailPath && !photo.derivativeDueAt) paths.set(photo.id, photo.thumbnailPath);
-    }
-    for (const album of albums) {
-      const cover = album.media[0] ?? album.fallbackCover;
-      if (cover?.thumbnailPath && !cover.derivativeDueAt) paths.set(album.id, cover.thumbnailPath);
-    }
-    const photoItems = photos.map((photo) => ({
-      ...this.mediaService.toGalleryImageResponse(photo),
-      ...(parentAlbum && parentAlbumPhotoIds.has(photo.id) ? { parentAlbumId: parentAlbum.id } : {}),
-    }));
-
-    const albumItems = albums.map((album) => this.albumService.toGalleryItemResponse(album));
-    const pagedItems = photoItems
-      .concat(albumItems)
-      .sort(compareNewest)
-      .slice(skip, skip + take + 1);
-    const hasMore = pagedItems.length > take;
-    const items = pagedItems.slice(0, take);
-    const thumbnails = await this.prisma.mediaDerivative.findMany({
-      where: { path: { in: items.flatMap((item) => paths.get(item.id) ?? []) } },
-      select: { path: true, thumbnailVersion: true, thumbHash: true },
-    });
-    const byPath = new Map(thumbnails.map((thumbnail) => [thumbnail.path, thumbnail]));
-    for (const item of items) {
-      const thumbnail = byPath.get(paths.get(item.id) ?? '');
-      if (thumbnail?.thumbnailVersion) item.thumbnailVersion = thumbnail.thumbnailVersion;
-      if (thumbnail?.thumbHash) item.thumbHash = thumbnail.thumbHash;
-    }
-
-    return {
-      items,
-      hasMore,
-      nextSkip: hasMore ? skip + items.length : undefined,
-    };
+          .sort(compareGalleryItems);
+        return { items, hasMore, nextCursor: hasMore ? galleryCursor(page[take - 1]) : undefined };
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
   }
 }

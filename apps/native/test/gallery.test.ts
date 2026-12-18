@@ -7,6 +7,7 @@ import {
 } from '../src/lib/device-media-refresh';
 import {
   galleryThumbnailUri,
+  galleryTileKey,
   groupGalleryItems,
   indexGalleryPhotos,
   mergeGalleryFeedSources,
@@ -125,7 +126,7 @@ describe('mixed gallery feed merge', () => {
 
   it('only refreshes pending IDs and drops late results after an account switch or page replacement', async () => {
     const client = new QueryClient();
-    const key = ['gallery', 'server', 'one', {}, 0];
+    const key = ['gallery', 'server', 'one', {}];
     const pending = {
       ...item('p', 1),
       type: 'photo' as const,
@@ -141,25 +142,29 @@ describe('mixed gallery feed merge', () => {
       thumbHash: 'blur',
     };
     const page = { items: [pending, { ...ready, id: 'existing' }], hasMore: false };
-    client.setQueryData(key, page);
+    const feed = { pages: [page], pageParams: [undefined] };
+    client.setQueryData(key, feed);
     let account = 'one';
     const load = vi.fn(async () => ({ items: [ready], hasMore: false }));
     const refresh = () => refreshPendingThumbnails(client, key, () => account === key[2], load);
     const old = refresh();
     account = 'two';
     await old;
-    expect(client.getQueryData(key)).toEqual(page);
+    expect(client.getQueryData(key)).toEqual(feed);
     await refresh();
     expect(load).toHaveBeenCalledExactlyOnceWith(['p']);
     account = 'one';
     const stale = refresh();
-    client.setQueryData(key, { ...page, hasMore: true });
+    const replaced = { ...feed, pages: [{ ...page, hasMore: true, nextCursor: 'more' }] };
+    client.setQueryData(key, replaced);
     await stale;
-    expect(client.getQueryData(key)).toEqual({ ...page, hasMore: true });
+    expect(client.getQueryData(key)).toEqual(replaced);
     load.mockRejectedValueOnce(new Error('offline'));
     await refresh();
     await refresh();
-    expect(client.getQueryData(key)).toMatchObject({ items: [ready, page.items[1]], hasMore: true });
+    expect(client.getQueryData(key)).toMatchObject({
+      pages: [{ items: [ready, page.items[1]], hasMore: true, nextCursor: 'more' }],
+    });
     await refresh();
     expect(load).toHaveBeenCalledTimes(4);
     client.clear();
@@ -171,7 +176,7 @@ describe('mixed gallery feed merge', () => {
     const album = { ...base, ...item('a', 200), type: 'album' as const, photoCount: 2 };
     const failed = { ...photo, id: 'failed' };
     const video = { ...photo, id: 'video', displayable: true };
-    const page = { items: [photo, album, failed, video], hasMore: true, nextSkip: 4 };
+    const page = { items: [photo, album, failed, video], hasMore: true, nextCursor: 'next' };
     expect(page.items.map(galleryThumbnailUri)).toEqual([null, null, null, null]);
     expect(updateGalleryThumbnails(page, page.items)).toBe(page);
     const ready = { ...photo, thumbnailPending: false, displayable: true, thumbnailPath: '/p/thumbnail' };
@@ -183,7 +188,7 @@ describe('mixed gallery feed merge', () => {
     ]);
     expect(updated).toMatchObject({
       hasMore: true,
-      nextSkip: 4,
+      nextCursor: 'next',
       items: [
         { id: 'p', createdAt: photo.createdAt, displayable: true },
         { id: 'a', photoCount: 2 },
@@ -376,6 +381,18 @@ describe('mixed gallery feed merge', () => {
       ]);
       expect(items).toEqual(roll.slice(0, count));
     }
+  });
+
+  it('orders tied IDs by type and connection without collapsing a photo into its album', () => {
+    const photo = { ...item('same', 20, 'a'), type: 'photo' };
+    const album = { ...photo, type: 'album' };
+    const other = { ...photo, serverId: 'B' };
+    const { items } = mergeGalleryFeedSources([
+      { id: 'a', pending: false, hasMore: false, items: [album, photo] },
+      { id: 'B', pending: false, hasMore: false, items: [other] },
+    ]);
+    expect(items).toEqual([other, photo, album]);
+    expect(new Set(items.map(galleryTileKey)).size).toBe(3);
   });
 
   it('keeps mixed feed keys unique across repeated pages', () => {

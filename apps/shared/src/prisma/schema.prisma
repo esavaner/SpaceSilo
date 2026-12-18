@@ -195,6 +195,7 @@ model Media {
   @@unique([groupId, stemKey])
   @@index([groupId, deletedAt, id])
   @@index([derivativeDueAt])
+  // The initial migration also indexes active and trashed Gallery cursor keys with C collation.
   @@index([groupId, capturedAt, createdAt])
   @@index([ownerId, createdAt])
 }
@@ -331,6 +332,7 @@ model Album {
   subalbums Album[]  @relation("Subalbums")
   media     Media[]
 
+  // The Gallery cursor index on COALESCE(capturedAt, createdAt) lives in the initial migration.
   @@index([groupId, deletedAt, id])
   @@index([groupId, capturedAt, createdAt])
   @@index([ownerId, createdAt])

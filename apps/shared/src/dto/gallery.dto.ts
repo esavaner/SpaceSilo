@@ -1,8 +1,8 @@
 import type { ApiMessageKey } from '../constants/api';
 import type { StorageUsage } from './files.dto';
 import { Transform } from 'class-transformer';
-import { ArrayMaxSize, ArrayNotEmpty, IsBoolean, IsIn, IsOptional } from 'class-validator';
-import { OptionalBoolean, OptionalCount, OptionalString, PageSize, QueryStrings } from './validation';
+import { ArrayMaxSize, ArrayNotEmpty, IsBoolean, IsIn, IsOptional, MaxLength } from 'class-validator';
+import { OptionalBoolean, OptionalString, PageSize, QueryStrings } from './validation';
 import {
   GALLERY_PAGE_SIZE,
   galleryScanModes,
@@ -24,8 +24,9 @@ export class FindGalleryImagesRequest {
   @ArrayMaxSize(GALLERY_PAGE_SIZE)
   itemIds?: string[];
 
-  @OptionalCount()
-  skip?: number;
+  @OptionalString()
+  @MaxLength(256)
+  cursor?: string;
 
   @PageSize()
   take?: number;
@@ -96,7 +97,7 @@ export interface GalleryImageResponse {
 export interface GalleryImagePageResponse {
   items: GalleryImageResponse[];
   hasMore: boolean;
-  nextSkip?: number;
+  nextCursor?: string;
 }
 
 interface GalleryTotals {
