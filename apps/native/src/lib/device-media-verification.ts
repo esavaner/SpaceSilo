@@ -70,8 +70,8 @@ async function checkBatch(target: VerificationTarget, batch: Check[]) {
       (result.status === 'on-server' && (result.verifiedComponents !== result.requiredComponents || !result.mediaId))
     )
       return [];
-    const { status, mediaId, receiptId, creationKey } = result;
-    return [{ item, installationId, status, mediaId, receiptId, creationKey }];
+    const { status, mediaId, groupId, contentVersion, receiptId, creationKey } = result;
+    return [{ item, installationId, status, mediaId, groupId, contentVersion, receiptId, creationKey }];
   });
   if (!records.length) return new Map<string, DeviceMediaStatusRow>();
   await saveDeviceMediaStatusCache(serverId, accountId, records, checkedAt);

@@ -388,7 +388,7 @@ export function useGalleryThumbnail(item: GalleryItem, compact = false) {
         key={remote.cacheKey}
         source={remote}
         thumbHash={server?.thumbHash}
-        versioned={Boolean(server?.thumbnailVersion ?? server?.version)}
+        versioned={Boolean(server?.thumbnailVersion ?? server?.contentVersion)}
         onError={() => setFailedThumbnail(remote)}
       />
     ) : server?.thumbnailPending ? null : (

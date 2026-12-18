@@ -197,7 +197,9 @@ describe('mixed gallery feed merge', () => {
       null,
       null,
     ]);
-    expect(updateGalleryThumbnails(page, [{ ...ready, groupId: 'other' }]).items[0].thumbnailPath).toBeUndefined();
+    expect(updateGalleryThumbnails(page, [{ ...ready, groupId: 'other' }]).items).toEqual([]);
+    const changed = { ...photo, contentVersion: 'replaced', version: 'v3' };
+    expect(updateGalleryThumbnails(page, [changed]).items).toEqual([changed]);
   });
 
   it('detaches an old account and filters unrelated server and account changes', () => {

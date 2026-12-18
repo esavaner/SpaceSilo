@@ -135,8 +135,15 @@ async function setupGallery(isTV = false) {
     useGalleryPairReservations: () => ({ pending: false }),
   }));
   const groups = [{ id: 'personal', serverId: 's', name: 'Personal', personal: true, access: 'owner' }];
+  const loadedGroupServers = new Set();
   vi.doMock('@/hooks/useGroupList', () => ({
-    useGroupList: () => ({ groups, groupErrors: [], includedGroups: groups, isGroupIncluded: () => true }),
+    useGroupList: () => ({
+      groups,
+      loadedGroupServers,
+      groupErrors: [],
+      includedGroups: groups,
+      isGroupIncluded: () => true,
+    }),
     getGroupKey: (group) => group.serverId + ':' + (group.groupId ?? group.id),
     canEditGroup: (group) => group.access !== 'read',
     canAdminGroup: vi.fn(),
@@ -181,6 +188,7 @@ async function setupGallery(isTV = false) {
     feed,
     grid,
     groups,
+    loadedGroupServers,
     labels,
     layout,
     loader,
@@ -378,6 +386,19 @@ it('identifies incomplete files and albums independently and narrows a selection
   act(() => onDeselect(source.incomplete));
   expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
   expect(grid.mock.lastCall[0].galleryGroups.flatMap((group) => group.items)).toEqual(tiles);
+});
+
+it('drops cached server photos even during a touch when the group list confirms revoked access', async () => {
+  const { grid, groups, loadedGroupServers, show } = await setupGallery();
+  loadedGroupServers.add('s');
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const tiles = () => current().galleryGroups.flatMap((group) => group.items.map((item) => item.id));
+  expect(tiles()).toContain('copy');
+  act(() => current().onTouchStart());
+  groups.length = 0;
+  show();
+  expect(tiles()).toEqual(['one']);
 });
 
 it('keeps the source visible while permissions load and restricts Trash for mixed groups with albums', async () => {

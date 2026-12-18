@@ -29,6 +29,7 @@ public class SpaceSiloCameraRollModule: Module {
       }
       let options = PHFetchOptions()
       options.includeAssetSourceTypes = .typeUserLibrary
+      let versions = PhotoVersions.snapshot()
       let assets = PHAsset.fetchAssets(in: collection, options: options)
       var first: [String: Int] = [:]
       var matches = IndexSet()
@@ -44,7 +45,7 @@ public class SpaceSiloCameraRollModule: Module {
           }
         }
       }
-      return matches.compactMap { libraryEntry(assets.object(at: $0), albumId) }
+      return matches.compactMap { libraryEntry(assets.object(at: $0), albumId, versions) }
     }
 
     AsyncFunction("libraryChanges") { (previous: String?, albumId: String?) -> [String: Any]? in
@@ -98,6 +99,7 @@ public class SpaceSiloCameraRollModule: Module {
       let options = PHFetchOptions()
       options.includeAssetSourceTypes = .typeUserLibrary
       options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+      let versions = PhotoVersions.snapshot()
       let assets = PHAsset.fetchAssets(in: collection, options: options)
       var index = 0
       if let cursor {
@@ -113,11 +115,64 @@ public class SpaceSiloCameraRollModule: Module {
       while index < assets.count && page.count < limit {
         let asset = assets.object(at: index)
         index += 1
-        if let entry = libraryEntry(asset, albumId) { page.append(entry) }
+        if let entry = libraryEntry(asset, albumId, versions) { page.append(entry) }
       }
       var result: [String: Any] = ["assets": page, "hasNextPage": index < assets.count]
       result["endCursor"] = page.last?["id"]
       return result
+    }
+  }
+}
+
+// A global PhotoKit token is not an asset version. Remember only the exceptions
+// since a common baseline, separately from every backup scope's checkpoint.
+private struct PhotoVersions: Codable {
+  private static let key = "SpaceSilo.photoVersions"
+  private static let lock = NSLock()
+  private var token: Data
+  private var baseline = UUID().uuidString
+  private var edits: [String: String] = [:]
+
+  func version(_ id: String) -> String { edits[id] ?? baseline }
+
+  static func snapshot() -> PhotoVersions? {
+    lock.withLock {
+      let defaults = UserDefaults.standard
+      let library = PHPhotoLibrary.shared()
+      guard PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized else {
+        defaults.removeObject(forKey: key)
+        return nil
+      }
+      let current = library.currentChangeToken
+      guard let data = try? NSKeyedArchiver.archivedData(withRootObject: current, requiringSecureCoding: true)
+      else {
+        defaults.removeObject(forKey: key)
+        return nil
+      }
+      var next = PhotoVersions(token: data)
+      if let saved = defaults.data(forKey: key),
+         var previous = try? PropertyListDecoder().decode(PhotoVersions.self, from: saved),
+         let since = try? NSKeyedUnarchiver.unarchivedObject(ofClass: PHPersistentChangeToken.self, from: previous.token) {
+        if since == current { return previous }
+        do {
+          let revision = UUID().uuidString
+          for change in try library.fetchPersistentChanges(since: since) {
+            let assets = try change.changeDetails(for: .asset)
+            for id in assets.updatedLocalIdentifiers.union(assets.insertedLocalIdentifiers).union(assets.deletedLocalIdentifiers) {
+              previous.edits[id] = revision
+            }
+            if previous.edits.count > 4096 { break }
+          }
+          if previous.edits.count <= 4096 {
+            previous.token = data
+            next = previous
+          }
+        } catch {
+          // A history gap invalidates every old version, even at identical sizes and dates.
+        }
+      }
+      defaults.set(try? PropertyListEncoder().encode(next), forKey: key)
+      return next
     }
   }
 }
@@ -139,15 +194,16 @@ private func libraryEntries(_ ids: [String], in collection: PHAssetCollection, a
   let options = PHFetchOptions()
   options.includeAssetSourceTypes = .typeUserLibrary
   options.predicate = NSPredicate(format: "localIdentifier IN %@", ids)
+  let versions = PhotoVersions.snapshot()
   let assets = PHAsset.fetchAssets(in: collection, options: options)
   var entries: [[String: Any]] = []
   assets.enumerateObjects { asset, _, _ in
-    if let entry = libraryEntry(asset, albumId) { entries.append(entry) }
+    if let entry = libraryEntry(asset, albumId, versions) { entries.append(entry) }
   }
   return entries
 }
 
-private func libraryEntry(_ asset: PHAsset, _ albumId: String?) -> [String: Any]? {
+private func libraryEntry(_ asset: PHAsset, _ albumId: String?, _ versions: PhotoVersions?) -> [String: Any]? {
   if albumId == nil && asset.mediaSubtypes.contains(.photoScreenshot) { return nil }
   let mediaType: String
   switch asset.mediaType {
@@ -169,6 +225,11 @@ private func libraryEntry(_ asset: PHAsset, _ albumId: String?) -> [String: Any]
   ]
   if let size = resources.first?.value(forKey: "fileSize") as? NSNumber {
     entry["size"] = size.doubleValue
+  }
+  entry["changeVersion"] = versions?.version(asset.localIdentifier)
+  if let video = resources.first(where: { $0.type == .pairedVideo }),
+     let size = video.value(forKey: "fileSize") as? NSNumber {
+    entry["pairedSize"] = size.doubleValue
   }
   entry["creationTime"] = asset.creationDate.map { $0.timeIntervalSince1970 * 1000 }
   entry["modificationTime"] = asset.modificationDate.map { $0.timeIntervalSince1970 * 1000 }

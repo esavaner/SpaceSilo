@@ -79,6 +79,7 @@ export function useGalleryPairReservations(
     !!accountId &&
     server?.client.status === ClientStatus.LOGGED_IN &&
     permission?.granted !== false &&
+    permission?.status !== 'limited' &&
     !!(items.length || device.loading || device.hasMore);
   const first = items[0];
   const scope = useMemo(() => ({ serverId, accountId, first, enabled }), [serverId, accountId, first, enabled]);

@@ -87,6 +87,8 @@ export type DeviceMediaTransferResult = {
   hashed: DeviceMediaItemHashResult;
   errorKey?: string;
   mediaId?: string;
+  groupId?: string;
+  contentVersion?: string;
   receiptId?: string;
   placement?: DeviceMediaPlacementStatus;
   collisionAction?: 'rename' | 'skip';
@@ -136,6 +138,7 @@ async function resolveTransferHash(options: DeviceMediaTransferOptions) {
       return { ...prepared, item: current };
   }
   const hashed = await hashDeviceMediaItem(source, {
+    forceRead: true,
     shouldContinue: () => !options.signal?.aborted && options.shouldContinueHash?.() !== false,
     baseline: options.baseline,
   });
@@ -183,6 +186,8 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
       outcome: started.outcome,
       hashed,
       mediaId: started.mediaId,
+      groupId: started.groupId,
+      contentVersion: started.contentVersion,
       receiptId: started.receiptId,
       placement: started.placement,
       collisionAction: started.outcome === 'skipped' && options.collisionPolicy === 'skip' ? 'skip' : undefined,
@@ -318,6 +323,8 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     outcome: finalized.outcome === 'committed' ? 'committed' : 'skipped',
     hashed,
     mediaId: finalized.mediaId,
+    groupId: finalized.groupId,
+    contentVersion: finalized.contentVersion,
     receiptId: finalized.receiptId,
     creationKey: finalized.creationKey,
     // Older servers omit this field. Preserve their original finalize behavior.
@@ -566,24 +573,22 @@ async function ensureScopePlacements(
 // more batch of metadata while the server is busy. Only the transfer workers
 // open chunks (three at most, one per worker).
 const READY_LIMIT = 24;
-type ReadyItem = { item: DeviceMediaItem; hash?: DeviceMediaItemHashResult };
 
 async function processPage(
   options: DeviceMediaSyncRunnerOptions,
   scope: DeviceMediaSyncScope,
   progress: SyncProgressTracker,
-  needsHash: DeviceMediaItem[],
-  cachedUploads: DeviceMediaItem[],
+  pendingItems: DeviceMediaItem[],
   statuses: Map<string, DeviceMediaStatusRow>,
   records: Map<string, SeenDeviceMedia>,
   readAhead: () => void
 ) {
-  let ready: ReadyItem[] = [];
+  let ready: DeviceMediaItemHashResult[] = [];
   let checking: Promise<void> | undefined;
   let uploading: Promise<void> | undefined;
   let video: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let limit = needsHash.length ? 3 : READY_LIMIT;
+  let limit = pendingItems.every((item) => statuses.has(item.id)) ? READY_LIMIT : 3;
   let failure: unknown;
   const active = () => !failure && !options.signal?.aborted && options.shouldContinue();
   const fail = (error: unknown) => {
@@ -629,9 +634,9 @@ async function processPage(
     if (results.some((result) => result.status === 'suspended')) throw new DeviceMediaUnavailable();
   }
 
-  async function check(batch: ReadyItem[]) {
+  async function check(batch: DeviceMediaItemHashResult[]) {
     if (!(await eligible())) return;
-    const hashes = batch.flatMap(({ hash }) => (hash?.complete ? [hash] : []));
+    const hashes = batch.filter((hash) => hash.complete);
     if (hashes.length && !uploading && !video) progress.activity('checking');
     const checked = await verifyDeviceMedia(
       {
@@ -648,10 +653,11 @@ async function processPage(
     if (checked.size) options.onStatusesUpdated?.([...checked.values()].map((row) => row.assetId));
     const items: DeviceMediaItem[] = [];
     const outcomes: DeviceMediaSyncUploadResult[] = [];
-    for (const { item, hash } of batch) {
+    for (const hash of batch) {
+      const { item } = hash;
       const row = checked.get(item.id);
       if (row) statuses.set(item.id, row);
-      if (!hash || row?.status === 'local-only' || row?.status === 'partially-backed-up') {
+      if (row?.status === 'local-only' || row?.status === 'partially-backed-up') {
         items.push(item);
         outcomes.push({ item, status: 'queued' });
       } else {
@@ -714,7 +720,7 @@ async function processPage(
       });
   }
 
-  async function offer(entry: ReadyItem) {
+  async function offer(entry: DeviceMediaItemHashResult) {
     while (active() && ready.length >= limit) await checking;
     if (!active()) return;
     ready.push(entry);
@@ -731,12 +737,13 @@ async function processPage(
     let lastYield = performance.now();
     let remaining = items.length;
     await hashDeviceMediaItems(items, {
+      fromListing: true,
       baseline: options.baseline,
       shouldContinue: () =>
         !failure && !options.signal?.aborted && (options.shouldContinueHash ?? options.shouldContinue)(),
       onResult: async (hash) => {
         options.baseline?.hashed(hash);
-        await offer({ item: hash.item, hash });
+        await offer(hash);
         // Let pending network callbacks and policy changes run on fast cache reads too.
         if (--remaining && performance.now() - lastYield >= 100) {
           await new Promise((resolve) => setTimeout(resolve, 0));
@@ -746,15 +753,14 @@ async function processPage(
     });
   }
 
-  if (needsHash.length) progress.activity('hashing');
+  if (pendingItems.length) progress.activity('hashing');
+  // Even a fresh local-only check needs its digest handed to the upload
+  // worker. Reuse Gallery's hashes and verify only missing components.
   // Each reader owns a batched SQLite lookup. Video cannot hold the first
   // photo check hostage, and neither reader can outrun the ready queue.
   await Promise.all([
-    hash(needsHash.filter((item) => !isDeviceMediaVideo(item))).catch(fail),
-    hash(needsHash.filter(isDeviceMediaVideo)).catch(fail),
-    (async () => {
-      for (const item of cachedUploads) await offer({ item });
-    })().catch(fail),
+    hash(pendingItems.filter((item) => !isDeviceMediaVideo(item))).catch(fail),
+    hash(pendingItems.filter(isDeviceMediaVideo)).catch(fail),
   ]);
   clearTimeout(timer);
   while (checking || (active() && ready.length)) {
@@ -807,9 +813,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
     }
 
     const scopeResults: ScopeOutcome[] = [];
-    const discovery = await beginDiscovery(options, scope, seen).finally(
-      options.baseline?.time('discovery') ?? untimed
-    );
+    const discovery = await beginDiscovery(options, scope).finally(options.baseline?.time('discovery') ?? untimed);
     let completeScope = true;
     // A companion may be listed before or after its owner. Reconcile actual
     // provider IDs across all pages, even without a native history token.
@@ -895,27 +899,13 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
       }
 
       const { statuses: routineStatuses, records: pageRecords } = await loadCachedPage(options, progress, uniqueItems);
-      const needsHash: DeviceMediaItem[] = [];
-      const readyToUpload: DeviceMediaItem[] = [];
-      for (const item of uniqueItems) {
-        if (pageRecords.has(item.id)) continue;
-        const cached = routineStatuses.get(item.id);
-        if (
-          cached &&
-          hasComponentVersions(item) &&
-          (cached.status === 'local-only' || cached.status === 'partially-backed-up')
-        ) {
-          readyToUpload.push(item);
-        } else {
-          needsHash.push(item);
-        }
-      }
+      const pendingItems = uniqueItems.filter((item) => !pageRecords.has(item.id));
 
       if (mapping && target.available === undefined && (page.items.length || !discovery?.hasCached)) {
         await checkMembership(options, target, mapping.targetAlbumId, [...pageRecords.values(), ...duplicateRecords]);
       }
       if (target.available === false) break;
-      await processPage(options, scope, progress, needsHash, readyToUpload, routineStatuses, pageRecords, () => {
+      await processPage(options, scope, progress, pendingItems, routineStatuses, pageRecords, () => {
         if (page.nextCursor && !next) {
           next = discover(page.nextCursor);
           // Surface a read failure when consuming this page, even if upload pauses first.

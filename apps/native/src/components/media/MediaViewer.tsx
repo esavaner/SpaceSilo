@@ -466,7 +466,8 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
   const thumbnail = useThumbnailSource(gallery);
   const uri = device ? backup?.uri : media.previewUri;
   const authorization = device ? backup?.authorization : media.getHeaders().Authorization;
-  const cacheKey = gallery && JSON.stringify(['preview', gallery.serverId, gallery.accountId, uri, gallery.version]);
+  const cacheKey =
+    gallery && JSON.stringify(['preview', gallery.serverId, gallery.accountId, uri, gallery.contentVersion]);
   const source = useMemo(
     () => (uri && authorization ? { uri, cacheKey, headers: { Authorization: authorization } } : null),
     [uri, authorization, cacheKey]
@@ -481,7 +482,7 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
           <RemoteThumbnail
             key={thumbnail.cacheKey}
             source={thumbnail}
-            versioned={Boolean(gallery?.thumbnailVersion ?? gallery?.version)}
+            versioned={Boolean(gallery?.thumbnailVersion ?? gallery?.contentVersion)}
             thumbHash={gallery?.thumbHash}
             fit="contain"
           />
@@ -491,7 +492,7 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
         <Image
           key={cacheKey ?? uri}
           source={source}
-          cachePolicy={gallery?.version ? 'memory-disk' : 'none'}
+          cachePolicy={gallery?.contentVersion ? 'memory-disk' : 'none'}
           contentFit="contain"
           allowDownscaling
           enforceEarlyResizing
@@ -719,7 +720,10 @@ function ViewerContent({
   switch (media.kind) {
     case 'image':
       return media.device || media.gallery ? (
-        <GalleryImageRenderer key={media.device ? phoneImageKey(media.device) : media.gallery?.version} media={media} />
+        <GalleryImageRenderer
+          key={media.device ? phoneImageKey(media.device) : media.gallery?.contentVersion}
+          media={media}
+        />
       ) : (
         <ImageRenderer media={media} />
       );

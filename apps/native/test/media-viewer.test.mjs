@@ -161,7 +161,8 @@ const gallery = {
   thumbnailPath: '/thumbnail',
   displayable: true,
   headers: { Authorization: 'Bearer session' },
-  version: 'version-1',
+  version: 'transfer-1',
+  contentVersion: 'version-1',
   thumbnailVersion: 'tile-1',
 };
 
@@ -193,6 +194,7 @@ it.each(['android', 'web'])(
     expect(tile.source).toMatchObject({ uri: 'https://example.test/thumbnail', headers: gallery.headers });
     expect(preview.source).toMatchObject({ uri: 'https://example.test/preview?v=4', headers: gallery.headers });
     expect(preview.source.cacheKey).toContain('version-1');
+    expect(preview.source.cacheKey).not.toContain('transfer-1');
     expect(enabledQueries).not.toHaveBeenCalled();
     image.mockClear();
     act(() => preview.onDisplay());

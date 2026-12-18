@@ -9,7 +9,6 @@ import {
 } from './device-media-library';
 import {
   forgetDiscoveryCheckpoint,
-  invalidateEditedComponents,
   readDeviceMediaStatuses,
   readDiscoveryCheckpoint,
   writeDiscoveryCheckpoint,
@@ -18,7 +17,7 @@ import {
 } from './device-media-store';
 import {
   DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS,
-  deviceMediaObservation,
+  hasComponentVersions,
   isFreshDeviceMediaStatus,
 } from '../utils/device-media-status-cache';
 import type { DeviceMediaSyncRunnerOptions } from './device-media-sync-runner';
@@ -106,16 +105,13 @@ function planDelta(previous: DiscoveryMember[], snapshot: Snapshot) {
 
 // Only the eligible backup runner opens this scope. Never checkpoint an
 // enumeration cursor: interrupted work replays against the prior snapshot.
-export async function beginDiscovery(
-  options: DeviceMediaSyncRunnerOptions,
-  scope: DeviceMediaSyncScope,
-  seen: ReadonlyMap<string, unknown>
-) {
+export async function beginDiscovery(options: DeviceMediaSyncRunnerOptions, scope: DeviceMediaSyncScope) {
   const history = deviceMediaHistory();
   if (!history) return;
   const { serverId, accountId, personalGroupId } = options.profile;
   const album = scope.mapping?.sourceAlbumId ?? null;
   const key = JSON.stringify([
+    'provider-versions',
     options.installationId,
     serverId,
     accountId,
@@ -132,41 +128,8 @@ export async function beginDiscovery(
     if (previous) await forgetDiscoveryCheckpoint(key);
     return;
   }
-  if (previous && current.changedIds.length) {
-    const changed = new Set(current.changedIds);
-    const known = new Set<string>();
-    const components: string[] = [];
-    const owners = new Set<string>();
-    for (const [id, , source, , companions] of previous.members) {
-      known.add(id);
-      if (!companions || seen.has(JSON.stringify([options.installationId, source, id]))) continue;
-      for (const companion of companions) {
-        if (!changed.has(companion)) continue;
-        components.push(companion);
-        owners.add(id);
-      }
-    }
-    const edited = (current.items ?? []).filter(
-      (item) => known.has(item.platformAssetId) && !seen.has(deviceMediaObservation(options.installationId, item))
-    );
-    if (edited.length) {
-      const rows = await readDeviceMediaStatuses(
-        serverId,
-        accountId,
-        edited.map((item) => item.platformAssetId)
-      );
-      const ambiguous = edited.filter(
-        (item) =>
-          !item.components.some((part) => part.role === 'live-photo-video') &&
-          rows.get(item.platformAssetId)?.modificationTime === item.modificationTime
-      );
-      for (const item of ambiguous) {
-        components.push(item.platformAssetId);
-        owners.add(item.platformAssetId);
-      }
-    }
-    await invalidateEditedComponents(serverId, accountId, components, [...owners]);
-  }
+  // Changed rows carry the same provider revision as full pages. Gallery may
+  // already have verified that revision since the last backup checkpoint.
   let delta =
     previous && start >= previous.scannedAt && start - previous.scannedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS
       ? planDelta(previous.members, current)
@@ -204,12 +167,7 @@ export async function beginDiscovery(
           if (ids.has(id)) duplicate = true;
           ids.add(id);
         }
-        if (
-          !status ||
-          !settled.has(status) ||
-          item.components.some((part) => part.detailsResolved !== false && !Number.isFinite(part.modificationTime))
-        )
-          covered = false;
+        if (!status || !settled.has(status) || !hasComponentVersions(item)) covered = false;
         members.push(entry);
       }
     },

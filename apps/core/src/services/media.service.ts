@@ -26,6 +26,8 @@ import {
   getStoredThumbnailPathForMedia,
   getUploadDirectory,
   hashFile,
+  mediaContentVersion,
+  mediaFileVersion,
   type DerivativeAssetPath,
   isSupportedMedia,
   isSupportedVideo,
@@ -53,14 +55,13 @@ export const MEDIA_SUMMARY_SELECT = {
   id: true,
   path: true,
   updatedAt: true,
-  files: { where: { available: false }, select: { id: true }, take: 1 },
+  files: { select: { role: true, hash: true, available: true } },
   createdAt: true,
   capturedAt: true,
   metadata: true,
   thumbnailPath: true,
   derivativeDueAt: true,
   group: { select: { id: true, name: true } },
-  _count: { select: { files: true } },
 } satisfies Prisma.MediaSelect;
 
 export type UploadedImageFile = Pick<Express.Multer.File, 'path' | 'originalname' | 'size'>;
@@ -76,6 +77,7 @@ type AttachFileInput = {
   hash: string;
   size: number;
   modifiedAt: Date;
+  fileVersion?: string;
   capturedAt?: Date | null;
   role?: string;
 };
@@ -191,7 +193,8 @@ export class MediaService {
       type: 'photo',
       name: path.posix.basename(media.path),
       version: media.updatedAt.toISOString(),
-      incomplete: media.files.length > 0,
+      contentVersion: mediaContentVersion(media.files),
+      incomplete: media.files.some((file) => !file.available),
       imagePath: `${API_PREFIX_PATH}/gallery/photo/${media.id}/file`,
       previewPath: this.assets.settings.previewsEnabled
         ? `${API_PREFIX_PATH}/gallery/photo/${media.id}/preview?v=${this.assets.activePreviewRevision}`
@@ -202,7 +205,7 @@ export class MediaService {
       groupName: media.group.name,
       displayable: Boolean(media.thumbnailPath) || asStoredMetadata(media.metadata).mediaType === 'video',
       ...getStoredVideoDetails(media.metadata),
-      sidecarCount: Math.max(media._count.files - 1, 0),
+      sidecarCount: Math.max(media.files.length - 1, 0),
       capturedAt: media.capturedAt,
       createdAt: media.createdAt,
     };
@@ -453,7 +456,7 @@ export class MediaService {
     let result: AttachFileResult;
     try {
       signal.throwIfAborted();
-      const fileStats = await fs.promises.stat(filePath);
+      const fileStats = await fs.promises.stat(filePath, { bigint: true });
       result = await this.attachFile(
         {
           ...input,
@@ -462,6 +465,7 @@ export class MediaService {
           stemKey: target.stemKey,
           capturedAt: target.capturedAt,
           modifiedAt: fileStats.mtime,
+          fileVersion: mediaFileVersion(fileStats),
         },
         signal
       );
@@ -544,6 +548,7 @@ export class MediaService {
       hash,
       size,
       modifiedAt,
+      fileVersion: input.fileVersion ?? null,
       available: true,
       displayable: assets !== null,
     };
@@ -657,16 +662,19 @@ export class MediaService {
         input.captureDateEdited ? { captureDateEdited: true } : null,
         supported ? { mediaType: video ? 'video' : 'image' } : undefined
       ),
-      files: input.files.map((component) => ({
-        originalName: component.originalName,
-        path: getStoredMediaPath(component.filePath),
-        hash: component.hash,
-        size: component.size,
-        modifiedAt: component.modifiedAt,
-        available: true,
-        displayable: component === main ? video : isSupportedMedia(component.originalName),
-        role: component.role,
-      })),
+      files: await Promise.all(
+        input.files.map(async (component) => ({
+          originalName: component.originalName,
+          path: getStoredMediaPath(component.filePath),
+          hash: component.hash,
+          size: component.size,
+          modifiedAt: component.modifiedAt,
+          fileVersion: mediaFileVersion(await fs.promises.lstat(component.filePath, { bigint: true })),
+          available: true,
+          displayable: component === main ? video : isSupportedMedia(component.originalName),
+          role: component.role,
+        }))
+      ),
     };
   }
 

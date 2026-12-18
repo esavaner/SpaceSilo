@@ -592,7 +592,8 @@ describe('device media library access', () => {
     await expect(resolveDeviceMediaItemDetails(item)).resolves.toMatchObject({
       components: [
         { platformAssetId: 'photo', detailsResolved: true },
-        { platformAssetId: 'photo:live-photo-video', modificationTime: 3, detailsResolved: true },
+        // The native reader validates both resources against the PhotoKit parent.
+        { platformAssetId: 'photo:live-photo-video', modificationTime: 2, detailsResolved: true },
       ],
     });
   });

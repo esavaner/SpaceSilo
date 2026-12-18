@@ -14,7 +14,8 @@ type CameraRollProps = ViewProps & {
 let NativeImage: ComponentType<CameraRollProps> | undefined;
 const fill = { width: '100%', height: '100%' } as const;
 
-export const phoneImageKey = (item: DeviceMediaItem) => JSON.stringify([item.id, item.modificationTime, item.uri]);
+export const phoneImageKey = (item: DeviceMediaItem) =>
+  JSON.stringify([item.id, item.modificationTime, item.changeVersion, item.uri]);
 
 export function PhoneImage({
   item,
@@ -68,7 +69,7 @@ export function useThumbnailSource(
 ) {
   const uri = item ? galleryThumbnailUri(item) : backup?.uri;
   const authorization = item?.headers?.Authorization ?? backup?.authorization;
-  const version = item?.thumbnailVersion ?? item?.version;
+  const version = item?.thumbnailVersion ?? item?.contentVersion;
   const cacheKey =
     uri &&
     JSON.stringify([

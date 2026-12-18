@@ -9,6 +9,7 @@ import {
 } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useServerQueries } from './useServerQueries';
+import { observeServerMedia } from '../lib/device-media-refresh';
 
 export const groupAccessOptions = (t: TFunction) =>
   (['admin', 'edit', 'read'] as const).map((value) => ({ label: t(`files.access.${value}`), value }));
@@ -75,9 +76,15 @@ export const useGroupList = ({
     enabled,
     queryFn: async (server) => {
       const account = server.client.account;
+      const observedAt = Date.now();
       const groups = hasServerWideAccess(account?.role)
         ? await server.client.groups.findAll()
         : await server.client.groups.findUserGroups();
+      if (account && server.client.account?.id === account.id) {
+        void observeServerMedia({ serverId: server.id, accountId: account.id }, observedAt, {
+          groups: groups.map((group) => group.id),
+        });
+      }
       return groups.map((group) => ({
         ...group,
         access: getGroupAccess(group, account),
@@ -112,6 +119,10 @@ export const useGroupList = ({
 
   return {
     groups: groupList,
+    // Missing groups are meaningful only once this account has a complete list.
+    loadedGroupServers: new Set(
+      sources.filter((source) => source.pages[0] !== undefined).map((source) => source.serverId)
+    ),
     excludedGroupKeys,
     refetchGroups,
     groupErrors,

@@ -12,6 +12,7 @@ export function photo({
     uri,
     size,
     modificationTime,
+    changeVersion: 'primary:volume:1:1',
     filename: `${id}.jpg`,
     type: 'photo',
     creationTime: 1,

@@ -2,34 +2,62 @@ package expo.modules.mediasync
 
 import android.content.Context
 import android.database.Cursor
+import android.os.Build
 import android.provider.MediaStore
 import android.provider.MediaStore.Files.FileColumns
 import androidx.annotation.RequiresApi
 
-// Probe just the IDs on a Gallery page. MediaStore applies the current photo
-// grant, including a limited selection. Do not fetch EXIF or open originals.
+// The external collection can span several independent MediaStore databases.
+// Query each volume's version once per batch. Never round a generation through JS.
+private val versionColumns = if (Build.VERSION.SDK_INT >= 30)
+  arrayOf("volume_name", "generation_added", "generation_modified") else emptyArray()
+
+internal fun mediaStoreRevision(
+  volume: String, version: String?, added: Long, modified: Long, seconds: Long, nowSeconds: Long
+): String? {
+  // MediaStore can skip a same-size rewrite within DATE_MODIFIED's one-second
+  // window. A digest taken during that second cannot seed an unchanged run.
+  if (seconds <= 0 || seconds >= nowSeconds) return null
+  if (volume.isEmpty() || version.isNullOrEmpty() || added <= 0 || modified < added) return null
+  return "$volume:$version:$added:$modified"
+}
+
+private fun Cursor.changeVersion(context: Context, versions: MutableMap<String, String?>): String? {
+  if (Build.VERSION.SDK_INT < 30) return null
+  val volume = getString(getColumnIndexOrThrow("volume_name")) ?: return null
+  val seconds = getLong(getColumnIndexOrThrow("date_modified"))
+  val added = getLong(getColumnIndexOrThrow("generation_added"))
+  val modified = getLong(getColumnIndexOrThrow("generation_modified"))
+  val version = versions.getOrPut(volume) { MediaStore.getVersion(context, volume) }
+  return mediaStoreRevision(volume, version, added, modified, seconds, System.currentTimeMillis() / 1000)
+}
+
+// MediaStore applies the current photo grant. No EXIF or original reads.
 internal fun cameraRollMembers(context: Context, ids: List<String>): List<Map<String, Any>> {
   require(ids.size in 1..100)
-  val columns = arrayOf("_id", "_data", "bucket_id", "date_modified", "_size")
+  val columns = arrayOf("_id", "_data", "bucket_id", "date_modified", "_size") + versionColumns
   val selection = "media_type IN (1, 3, 0) AND _id IN (${ids.joinToString(",") { "?" }})"
   val assets = mutableListOf<Map<String, Any>>()
+  val versions = mutableMapOf<String, String?>()
   context.contentResolver.query(
     MediaStore.Files.getContentUri("external"), columns, selection, ids.toTypedArray(), null
   )?.use {
     while (it.moveToNext()) {
-      assets.add(mapOf(
+      val asset = mutableMapOf<String, Any>(
         "id" to it.getString(0),
         "uri" to "file://${it.getString(1)}",
         "albumId" to it.getString(2),
         "modificationTime" to it.getLong(3) * 1000.0,
         "size" to it.getLong(4).toDouble()
-      ))
+      )
+      it.changeVersion(context, versions)?.let { version -> asset["changeVersion"] = version }
+      assets.add(asset)
     }
   }
   return assets
 }
 
-private val assetColumns = arrayOf("_id", "_data", "_display_name", "bucket_id", "media_type", "datetaken", "date_modified")
+private val assetColumns = arrayOf("_id", "_data", "_display_name", "bucket_id", "media_type", "datetaken", "date_modified", "_size")
 
 private fun Cursor.asset() = mapOf(
   "id" to getString(0),
@@ -42,7 +70,8 @@ private fun Cursor.asset() = mapOf(
     else -> "unknown"
   },
   "creationTime" to getLong(5).toDouble(),
-  "modificationTime" to getLong(6) * 1000.0
+  "modificationTime" to getLong(6) * 1000.0,
+  "size" to getLong(7).toDouble()
 )
 
 // One metadata scan per paged album. Only repeated prefixes can have siblings,
@@ -94,10 +123,14 @@ internal fun libraryChanges(context: Context, previous: String?, album: String?)
   val assets = mutableListOf<Map<String, Any>>()
   if (since != generation) {
     val changed = "$selection AND (generation_added > ? OR generation_modified > ?)"
-    val changes = resolver.query(uri, assetColumns, changed, args + arrayOf("$since", "$since"), null) ?: return null
+    val changes = resolver.query(uri, assetColumns + versionColumns, changed, args + arrayOf("$since", "$since"), null) ?: return null
+    val versions = mutableMapOf<String, String?>(volume to version)
     changes.use {
       if (it.count > 100) return result
-      while (it.moveToNext()) assets.add(it.asset())
+      while (it.moveToNext()) {
+        val evidence = it.changeVersion(context, versions) ?: return result
+        assets.add(it.asset() + ("changeVersion" to evidence))
+      }
     }
   }
   result["assets"] = assets

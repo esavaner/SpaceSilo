@@ -118,6 +118,7 @@ CREATE TABLE "MediaFile" (
     "hash" TEXT NOT NULL,
     "size" BIGINT NOT NULL,
     "modifiedAt" TIMESTAMP(3),
+    "fileVersion" TEXT,
     "available" BOOLEAN NOT NULL DEFAULT true,
     "displayable" BOOLEAN NOT NULL,
     "role" TEXT NOT NULL DEFAULT 'main',

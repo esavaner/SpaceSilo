@@ -32,7 +32,11 @@ let nextHashId = 0;
 
 const ASSET_NORMALIZATION_CONCURRENCY = 12;
 type DeviceMediaLibrary = typeof import('expo-media-library/legacy');
-type DeviceMediaLibraryAsset = LibraryAsset & { size?: number | null };
+type DeviceMediaLibraryAsset = LibraryAsset & {
+  size?: number | null;
+  pairedSize?: number;
+  changeVersion?: string;
+};
 
 const loadDeviceMediaLibrary = async (): Promise<DeviceMediaLibrary> => {
   // Stay lazy for TV/web without invoking Metro's async development-bundle loader.
@@ -76,6 +80,8 @@ type DeviceMediaBase = {
   size: number | null;
   creationTime: number | null;
   modificationTime: number | null;
+  // Only provider evidence can distinguish two revisions with identical sizes and dates.
+  changeVersion?: string;
   sourceAlbums: DeviceMediaSourceAlbum[];
   availability: DeviceMediaAvailability;
 };
@@ -121,7 +127,9 @@ export const getDeviceMediaSourceId = (item: DeviceMediaItem) =>
   item.sourceAlbums.find((album) => album.id.trim())?.id.trim() || `${item.platform}:library`;
 
 export const getDeviceMediaItemSourceIdentity = (item: DeviceMediaItem) =>
-  JSON.stringify(item.components.map((c) => [c.identity, c.role, c.filename, c.modificationTime, c.size]));
+  JSON.stringify(
+    item.components.map((c) => [c.identity, c.role, c.filename, c.modificationTime, c.size, c.changeVersion])
+  );
 
 export type ListDeviceMediaOptions = {
   cursor?: string;
@@ -425,6 +433,7 @@ function createDeviceMediaItem(
     size: main.size,
     creationTime: main.creationTime,
     modificationTime: main.modificationTime,
+    changeVersion: main.changeVersion,
     sourceAlbums: main.sourceAlbums,
     availability: unsupported ? 'unresolvable' : worstAvailability(components),
     unsupported,
@@ -475,9 +484,9 @@ export function appendDeviceMediaItems(current: DeviceMediaItem[], next: DeviceM
 }
 
 export function buildDeviceMediaHashCacheKey(
-  asset: Pick<DeviceMediaAsset, 'platformAssetId' | 'size' | 'modificationTime'>
+  asset: Pick<DeviceMediaAsset, 'platformAssetId' | 'size' | 'modificationTime' | 'changeVersion'>
 ): string {
-  return JSON.stringify([asset.platformAssetId, asset.size, asset.modificationTime]);
+  return JSON.stringify([asset.platformAssetId, asset.size, asset.modificationTime, asset.changeVersion]);
 }
 
 function isLocalUri(uri: string): boolean {
@@ -587,6 +596,7 @@ async function normalizeDeviceMediaAsset(
     size: localInfo.size,
     creationTime,
     modificationTime,
+    changeVersion: asset.changeVersion,
     sourceAlbums,
     availability: localInfo.availability,
     inCloud,
@@ -626,9 +636,10 @@ async function normalizeDeviceMediaAsset(
       ? pairedInfo?.filename || pairedVideoAsset?.filename || getFilenameFromUri(pairedUri) || fallbackPairedFilename
       : fallbackPairedFilename,
     type: 'video',
-    size: pairedLocalInfo.size,
+    size: info ? pairedLocalInfo.size : (asset.pairedSize ?? null),
     creationTime: pairedInfo?.creationTime ?? pairedVideoAsset?.creationTime ?? creationTime,
-    modificationTime: pairedInfo?.modificationTime ?? pairedVideoAsset?.modificationTime ?? null,
+    modificationTime,
+    changeVersion: asset.changeVersion,
     sourceAlbums: [...sourceAlbums],
     availability: pairedLocalInfo.availability,
     inCloud: pairedInCloud,
@@ -643,20 +654,23 @@ async function normalizeDeviceMediaAsset(
 const isAndroidCameraAsset = (asset: Pick<LibraryAsset, 'uri'>) =>
   /^file:\/\/\/(?:storage\/(?:emulated\/\d+|[^/]+)|sdcard)\/DCIM\/Camera\/[^/]+$/i.test(asset.uri);
 
-type CameraRollMember = Pick<DeviceMediaLibraryAsset, 'id' | 'uri' | 'albumId' | 'modificationTime' | 'size'>;
+type CameraRollMember = Pick<
+  DeviceMediaLibraryAsset,
+  'id' | 'uri' | 'albumId' | 'modificationTime' | 'size' | 'pairedSize' | 'changeVersion'
+>;
 
-export async function readCameraRollMembers(ids: string[]) {
+export async function readCameraRollMembers(ids: string[], cameraOnly = true) {
   const members = new Map<string, CameraRollMember & { sourceId: string }>();
   if (!ids.length || !isSupportedDevicePlatform()) return members;
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
-  const native = requireOptionalNativeModule<{
+  const native = requireOptionalNativeModule?.<{
     cameraRollMembers(ids: string[]): Promise<CameraRollMember[]>;
   }>(Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
   if (!native?.cameraRollMembers) return members;
   for (let i = 0; i < ids.length; i += 100) {
     for (const asset of await native.cameraRollMembers(ids.slice(i, i + 100))) {
-      if (Platform.OS === 'ios' || isAndroidCameraAsset(asset)) {
+      if (Platform.OS === 'ios' || !cameraOnly || isAndroidCameraAsset(asset)) {
         members.set(asset.id, { ...asset, sourceId: asset.albumId ?? `${Platform.OS}:library` });
       }
     }
@@ -857,11 +871,13 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
       }
     }
     const candidates = [...assets.values()];
-    // Expo omits _size on Android. One MediaStore lookup lets fresh matches
-    // restore without opening every synced file, including its companions.
-    if (Platform.OS === 'android' && options.scope === 'camera-roll' && options.resolveDetails === false) {
-      const missing = candidates.filter((asset) => asset.size == null && asset.modificationTime != null);
-      const members = await readCameraRollMembers(missing.map((asset) => asset.id)).catch(() => undefined);
+    // Expo omits size and generation. Include mapped albums and off-page
+    // companions, and only join observations of the same provider row.
+    if (Platform.OS === 'android') {
+      const members = await readCameraRollMembers(
+        candidates.map((asset) => asset.id),
+        options.scope === 'camera-roll'
+      ).catch(() => undefined);
       for (const [index, asset] of candidates.entries()) {
         const member = members?.get(asset.id);
         if (
@@ -873,8 +889,11 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
           member.size > 0 &&
           Number.isSafeInteger(member.size)
         )
-          candidates[index] = { ...asset, size: member.size };
+          candidates[index] = { ...asset, size: member.size, changeVersion: member.changeVersion };
       }
+    }
+    if (permission.accessPrivileges !== 'all') {
+      for (const [index, asset] of candidates.entries()) candidates[index] = { ...asset, changeVersion: undefined };
     }
     const normalizedAssets: DeviceMediaAsset[] = [];
     for (let index = 0; index < candidates.length; index += ASSET_NORMALIZATION_CONCURRENCY) {
@@ -930,7 +949,16 @@ export async function resolveDeviceMediaItemDetails(item: DeviceMediaItem): Prom
       assetIds.map(async (assetId) => {
         try {
           const info = await getAssetInfoAsync(assetId, { shouldDownloadFromNetwork: false });
-          return normalizeDeviceMediaAsset(info, true, info);
+          const listed = item.components.find((part) => part.platformAssetId === assetId)!;
+          return normalizeDeviceMediaAsset(
+            {
+              ...info,
+              albumId: listed.sourceAlbums[0]?.id,
+              changeVersion: listed.modificationTime === info.modificationTime ? listed.changeVersion : undefined,
+            },
+            true,
+            info
+          );
         } catch (error) {
           console.warn('Failed to resolve device media details', error);
           return null;
@@ -968,10 +996,19 @@ async function inspectHashSource(asset: DeviceMediaAsset, requireTimestamp = fal
   return inspectLocalFile(asset.uri, asset.inCloud, asset.modificationTime, requireTimestamp);
 }
 
-export async function resolveDeviceMediaItemVersionDetails(
-  item: DeviceMediaItem,
-  requireTimestamp = false
-): Promise<DeviceMediaItem> {
+// Restoration and a visible check can both need details for the same
+// lightweight row. Only share the in-flight lookup for that page object.
+const versionLookups = new WeakMap<DeviceMediaItem, Promise<DeviceMediaItem>>();
+export function resolveDeviceMediaItemVersionDetails(item: DeviceMediaItem, requireTimestamp = false) {
+  if (requireTimestamp) return readVersionDetails(item, true);
+  const pending = versionLookups.get(item);
+  if (pending) return pending;
+  const lookup = readVersionDetails(item, false).finally(() => versionLookups.delete(item));
+  versionLookups.set(item, lookup);
+  return lookup;
+}
+
+async function readVersionDetails(item: DeviceMediaItem, requireTimestamp: boolean): Promise<DeviceMediaItem> {
   const resolved = await resolveDeviceMediaItemDetails(item);
   if (resolved !== item) return resolved;
   const components = await Promise.all(
@@ -991,6 +1028,9 @@ const hashOutcome = (
 ): DeviceMediaHashResult => ({ status, cacheKey: buildDeviceMediaHashCacheKey(asset), ...extra });
 
 type HashOptions = {
+  // Gallery and the discovery runner have a current provider page. Durable queue entries do not.
+  fromListing?: boolean;
+  forceRead?: boolean;
   shouldContinue?: () => boolean;
   onProgress?: (completed: number) => void;
   onResult?: (result: DeviceMediaItemHashResult) => Promise<void>;
@@ -1005,6 +1045,19 @@ type HashRead = {
 };
 const hashReads = new Map<string, HashRead>();
 let hashWrites = 0;
+
+function cachedDigest(asset: DeviceMediaAsset, cache: Map<string, string>) {
+  if (
+    !asset.changeVersion ||
+    !Number.isFinite(asset.modificationTime) ||
+    asset.size === null ||
+    asset.inCloud ||
+    asset.availability !== 'available'
+  )
+    return;
+  const sha256 = cache.get(buildDeviceMediaHashCacheKey(asset));
+  if (sha256 && /^[a-f0-9]{64}$/.test(sha256)) return hashOutcome(asset, 'cached', { sha256, size: asset.size });
+}
 
 async function hashAssetWithCache(
   asset: DeviceMediaAsset,
@@ -1021,21 +1074,22 @@ async function hashAssetWithCache(
   }
   if (!uri || !isLocalUri(uri)) return hashOutcome(asset, 'unresolvable', { reason: 'no-uri' });
 
-  const { size, availability } = await inspectHashSource(asset);
+  const versioned = Boolean(asset.changeVersion) && Number.isFinite(asset.modificationTime);
+  const { size, availability } =
+    options.fromListing && versioned && asset.size !== null ? asset : await inspectHashSource(asset);
   if (availability === 'unavailable') return hashOutcome(asset, 'unavailable', { reason: 'missing-local-file' });
   if (size === null || !Number.isSafeInteger(size)) return hashOutcome(asset, 'unresolvable', { reason: 'file-info' });
 
   const resolved = { ...asset, size };
   const key = buildDeviceMediaHashCacheKey(resolved);
-  const versioned = Number.isFinite(asset.modificationTime);
-  if (versioned && snapshot !== hashWrites && !cache.has(key)) {
+  if (!versioned || options.forceRead) return readDigest(resolved, uri, size, options);
+  if (snapshot !== hashWrites && !cache.has(key)) {
     const saved = await readDeviceMediaHashes([asset.platformAssetId]);
     if (saved.has(key)) cache.set(key, saved.get(key)!);
   }
-  const cached = versioned && cache.get(key);
-  if (cached && /^[a-f0-9]{64}$/.test(cached)) return hashOutcome(resolved, 'cached', { sha256: cached, size });
+  const cached = cachedDigest(resolved, cache);
+  if (cached) return cached;
 
-  if (!versioned) return readDigest(resolved, uri, size, options);
   const pending = hashReads.get(key);
   if (pending) {
     pending.readers.add(options);
@@ -1101,28 +1155,40 @@ export async function hashDeviceMediaItems(
 ): Promise<DeviceMediaItemHashResult[]> {
   const { shouldContinue, onProgress } = options;
   const results: DeviceMediaItemHashResult[] = [];
-  const resolvedItems: DeviceMediaItem[] = [];
-  for (const item of items) {
-    if (shouldContinue && !shouldContinue()) return [];
-    resolvedItems.push(isSupportedDevicePlatform() ? await resolveDeviceMediaItemDetails(item) : item);
-  }
   const snapshot = hashWrites;
-  const cache = await readDeviceMediaHashes(
-    resolvedItems.flatMap((item) => item.components.map((component) => component.platformAssetId))
-  );
+  const cache = options.forceRead
+    ? new Map<string, string>()
+    : await readDeviceMediaHashes(
+        items.flatMap((item) => item.components.map((component) => component.platformAssetId))
+      );
   const changed: Parameters<typeof writeDeviceMediaHashes>[0] = [];
   const owned = new Map<string, HashRead>();
   try {
-    for (const resolvedItem of resolvedItems) {
+    for (const item of items) {
+      if (shouldContinue && !shouldContinue()) return [];
+      // PhotoKit exports may be expensive or unavailable. A routine recheck
+      // can send a fully versioned manifest without exporting any files.
+      const listed =
+        options.fromListing && !options.forceRead && !item.unsupported
+          ? item.components.map((part) => cachedDigest(part, cache))
+          : undefined;
+      const resolvedItem =
+        listed?.every(Boolean) || !isSupportedDevicePlatform() ? item : await resolveDeviceMediaItemDetails(item);
       const componentResults: DeviceMediaComponentHashResult[] = [];
       const components: DeviceMediaComponent[] = [];
-      for (const component of resolvedItem.components) {
+      for (const [index, component] of resolvedItem.components.entries()) {
         if (shouldContinue && !shouldContinue()) return [];
+        const cached = resolvedItem === item ? listed?.[index] : undefined;
         const result = resolvedItem.unsupported
           ? hashOutcome(component, 'unresolvable')
-          : await hashAssetWithCache(component, cache, options, owned, snapshot);
+          : (cached ?? (await hashAssetWithCache(component, cache, options, owned, snapshot)));
         if (shouldContinue && !shouldContinue()) return [];
-        if (result.status === 'hashed' && result.sha256 && Number.isFinite(component.modificationTime)) {
+        if (
+          result.status === 'hashed' &&
+          result.sha256 &&
+          component.changeVersion &&
+          Number.isFinite(component.modificationTime)
+        ) {
           cache.set(result.cacheKey, result.sha256);
           changed.push({ key: result.cacheKey, assetId: component.platformAssetId, sha256: result.sha256 });
         }

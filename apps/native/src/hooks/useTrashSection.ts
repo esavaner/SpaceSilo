@@ -4,6 +4,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import type { GroupListItem } from './useGroupList';
 import { sortedGroupIds } from '../utils/list-state';
 import { useServerQueries } from './useServerQueries';
+import { observeServerMedia } from '../lib/device-media-refresh';
 
 export function useTrashSection(section: TrashSection, groups: GroupListItem[], enabled: boolean, pageSize = 10) {
   const { filteredServers } = useServerContext();
@@ -25,14 +26,23 @@ export function useTrashSection(section: TrashSection, groups: GroupListItem[], 
     enabled,
     servers: filteredServers.filter((server) => groupIds.has(server.id)),
     params: (server) => [section, server.client.account?.id, groupIds.get(server.id)!, page, perPage],
-    queryFn: async (server) => [
-      await server.client.trash.page({
+    queryFn: async (server) => {
+      const accountId = server.client.account?.id;
+      const observedAt = Date.now();
+      const result = await server.client.trash.page({
         section,
         groupIds: groupIds.get(server.id)!,
         skip: page * perPage,
         take: perPage,
-      }),
-    ],
+      });
+      if (section === 'photos' && accountId && server.client.account?.id === accountId) {
+        void observeServerMedia({ serverId: server.id, accountId }, observedAt, {
+          items: result.items.flatMap((item) => item.gallery ?? []),
+          trash: true,
+        });
+      }
+      return [result];
+    },
   });
 
   // Keep the section in place while the first response for a new page is pending.

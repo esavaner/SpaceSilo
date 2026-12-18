@@ -79,6 +79,17 @@ export async function listFilesRecursive(dirPath: string): Promise<string[]> {
   return files;
 }
 
+// A writer can restore mtime. Bind the indexed digest to the file identity and
+// high-resolution change time as well. This evidence stays on the server.
+export function mediaFileVersion(stat: fs.BigIntStats) {
+  return [stat.dev, stat.ino, stat.size, stat.mtimeNs, stat.ctimeNs].join(':');
+}
+
+export function mediaContentVersion(files: { role: string; hash: string; available: boolean }[]) {
+  const parts = files.map(({ role, hash, available }) => JSON.stringify([role, hash, available])).sort();
+  return createHash('sha256').update(JSON.stringify(parts)).digest('base64url');
+}
+
 export async function hashFile(filePath: string, algorithm: 'sha256' | 'md5' = 'sha256', signal?: AbortSignal) {
   const hash = createHash(algorithm);
   for await (const chunk of fs.createReadStream(filePath, { signal })) {

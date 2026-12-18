@@ -4,10 +4,24 @@ import { GALLERY_PAGE_SIZE, type FindGalleryImagesRequest, type GalleryImageResp
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type ServerQueryError } from './useServerQueries';
 import { compareMixedItems, newestGalleryBoundary, refreshPendingThumbnails } from '@/utils/gallery-feed-merge';
+import { observeServerMedia } from '../lib/device-media-refresh';
 
 export type GalleryFeedItem = GalleryImageResponse & { serverId: string };
 
 type GalleryFeedRequest = Omit<FindGalleryImagesRequest, 'skip' | 'take'>;
+
+async function fetchPage(server: ServerConnectionWithClient, request: FindGalleryImagesRequest, signal: AbortSignal) {
+  const accountId = server.client.account?.id;
+  const observedAt = Date.now();
+  const page = await server.client.gallery.findAll(request, signal);
+  if (accountId && !signal.aborted && server.client.account?.id === accountId) {
+    void observeServerMedia({ serverId: server.id, accountId }, observedAt, {
+      items: page.items,
+      trash: request.trash,
+    });
+  }
+  return page;
+}
 
 type FeedState = {
   feedKey: string;
@@ -61,7 +75,7 @@ export const useGalleryFeed = ({
   const queries = entries.map(({ server, request, page }) => ({
     queryKey: ['gallery', server.id, server.client.account?.id, request, page] as const,
     queryFn: ({ signal }: { signal: AbortSignal }) =>
-      server.client.gallery.findAll({ ...request, skip: page * GALLERY_PAGE_SIZE, take: GALLERY_PAGE_SIZE }, signal),
+      fetchPage(server, { ...request, skip: page * GALLERY_PAGE_SIZE, take: GALLERY_PAGE_SIZE }, signal),
     networkMode: 'always' as const,
     enabled,
   }));
@@ -86,7 +100,7 @@ export const useGalleryFeed = ({
           client,
           key,
           () => !signal.aborted && server.client.account?.id === key[2],
-          (itemIds) => server.client.gallery.findAll({ ...request, itemIds, take: itemIds.length }, signal)
+          (itemIds) => fetchPage(server, { ...request, itemIds, take: itemIds.length }, signal)
         );
       }
       if (!signal.aborted) timer = setTimeout(refresh, 2000);

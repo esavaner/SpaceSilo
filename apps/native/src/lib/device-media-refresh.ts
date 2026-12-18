@@ -1,4 +1,5 @@
 import type { QueryClient } from '@tanstack/react-query';
+import type { reconcileServerMedia } from './device-media-store';
 
 type Target = { serverId: string; accountId: string };
 type Listener = (target: Target, assetIds: string[]) => void;
@@ -19,6 +20,20 @@ export const publishDeviceMediaStatuses: Listener = (target, assetIds) => {
   if (!assetIds.length) return;
   for (const listener of listeners) listener(target, assetIds);
 };
+
+export async function observeServerMedia(
+  target: Target,
+  observedAt: number,
+  evidence: Parameters<typeof reconcileServerMedia>[3]
+) {
+  try {
+    const { reconcileServerMedia } = await import('./device-media-store');
+    const ids = await reconcileServerMedia(target.serverId, target.accountId, observedAt, evidence);
+    publishDeviceMediaStatuses(target, ids);
+  } catch {
+    console.warn('Failed to reconcile device media matches');
+  }
+}
 
 // A fixed window bounds refetches during a long run without starving the final update.
 export function createDeviceMediaRefresh(

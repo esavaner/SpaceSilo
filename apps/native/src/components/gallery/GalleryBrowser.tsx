@@ -217,10 +217,11 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !Platform.isTV);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState<string>();
   const isTv = Platform.isTV;
-  const { groups, groupErrors, isGroupsFetching, isGroupIncluded, handleToggleIncludedGroup } = useGroupList({
-    enabled: isFocused,
-    serverScope: galleryServers,
-  });
+  const { groups, loadedGroupServers, groupErrors, isGroupsFetching, isGroupIncluded, handleToggleIncludedGroup } =
+    useGroupList({
+      enabled: isFocused,
+      serverScope: galleryServers,
+    });
 
   const currentAlbum = albumPath.length === 0 ? null : albumPath[albumPath.length - 1];
   const deviceTargets = [
@@ -342,8 +343,12 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     }),
   });
 
+  const accessibleGroups = new Set(groups.map(getGroupKey));
+  const hasAccess = (item: { serverId: string; groupId: string }) =>
+    !loadedGroupServers.has(item.serverId) || accessibleGroups.has(getGroupKey(item));
   // Auth headers are attached at render time so thumbnails keep working after a token rotation.
   const serverGalleryItems = feedItems.flatMap((item) => {
+    if (!hasAccess(item)) return [];
     const server = serversById.get(item.serverId);
     const hydrated = server ? hydrateGalleryItem(item, server) : [];
     if (item.type !== 'album' || item.serverId !== syncProfile.serverId) {
@@ -383,6 +388,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             return (
               queued.identity === part.identity &&
               queued.role === part.role &&
+              queued.changeVersion === part.changeVersion &&
               queued.modificationTime === part.modificationTime &&
               (queued.size === null || part.size === null || queued.size === part.size)
             );
@@ -472,7 +478,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     touch.items.every(
       (item) =>
         item.type === 'device-photo' ||
-        scopedServers.some((server) => server.id === item.serverId && server.client.account?.id === item.accountId)
+        (hasAccess(item) &&
+          scopedServers.some((server) => server.id === item.serverId && server.client.account?.id === item.accountId))
     );
   const galleryItems = hold ? touch.items : mergedItems;
   const startTouch = showDeviceItems
@@ -553,7 +560,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     (item): item is GalleryPhotoItem | GalleryDevicePhotoItem =>
       item.type === 'photo' || (item.type === 'device-photo' && Boolean(item.localUri))
   );
-  const selectedItems = Object.values(selectedItemMap);
+  const selectedItems = Object.values(selectedItemMap).filter(
+    (item) => item.type === 'device-photo' || hasAccess(item)
+  );
   const selectedPhotos = selectedItems.filter((item): item is GalleryPhotoItem => item.type === 'photo');
   const selectedDevicePhotos = selectedItems.filter(
     (item): item is GalleryDevicePhotoItem => item.type === 'device-photo'

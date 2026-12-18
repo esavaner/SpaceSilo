@@ -107,15 +107,16 @@ export async function refreshPendingThumbnails(
   if (updated !== page) client.setQueryData(key, updated);
 }
 
-// Keep pagination, ordering and non-thumbnail fields from the current page.
+// The poll requests every pending ID in this exact view. Drop rows no
+// longer visible here without inferring a deletion from a filtered result.
 export function updateGalleryThumbnails(page: GalleryImagePageResponse, refreshed: GalleryImageResponse[]) {
   const byId = new Map(refreshed.map((item) => [item.id, item]));
-  const items = page.items.map((item) => {
+  const items = page.items.flatMap<GalleryImageResponse>((item) => {
+    if (!item.thumbnailPending) return item;
     const next = byId.get(item.id);
-    if (!item.thumbnailPending || next?.thumbnailPending) {
-      return item;
-    }
-    if (!next || next.type !== item.type || next.groupId !== item.groupId) return { ...item, thumbnailPending: false };
+    if (!next || next.type !== item.type || next.groupId !== item.groupId) return [];
+    if (item.contentVersion !== next.contentVersion) return next;
+    if (next.thumbnailPending) return item;
     return {
       ...item,
       thumbnailPending: false,
@@ -126,7 +127,9 @@ export function updateGalleryThumbnails(page: GalleryImagePageResponse, refreshe
       duration: next.duration,
     };
   });
-  return items.some((item, index) => item !== page.items[index]) ? { ...page, items } : page;
+  return items.length !== page.items.length || items.some((item, index) => item !== page.items[index])
+    ? { ...page, items }
+    : page;
 }
 
 export function galleryTileKey(item: { id: string; serverId: string; deviceId?: string }) {

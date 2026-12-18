@@ -24,9 +24,6 @@ export type GalleryEvidence = {
   previous?: DeviceMediaResolvedStatus;
 };
 
-const completeVersion = (item: DeviceMediaItem) =>
-  hasComponentVersions(item) && item.components.every((part) => part.detailsResolved !== false && !part.inCloud);
-
 const evidence = (row: DeviceMediaStatusRow): GalleryEvidence => ({
   status: row.status,
   mediaId: row.status === 'on-server' ? (row.mediaId ?? undefined) : undefined,
@@ -55,18 +52,41 @@ export async function findGalleryReservations(
   // Release unrelated IDs as soon as SQLite answers, even if the native
   // membership query stalls. Loaded assets use their full page observation.
   onCandidates?.(new Map(fresh.map((row) => [row.mediaId, row.assetId])));
-  const candidates = fresh.filter((row) => !loaded.has(row.assetId));
-  const members = await readCameraRollMembers(candidates.map((row) => row.assetId));
+  const ids = new Set<string>();
+  const candidates = fresh
+    .filter((row) => !loaded.has(row.assetId))
+    .map((row) => {
+      const saved: string[] | { keys: string[] } = JSON.parse(row.version);
+      const parts = (Array.isArray(saved) ? saved : saved.keys).map((key) => {
+        const [id]: [string] = JSON.parse(key);
+        const live = id === row.assetId + ':live-photo-video';
+        const parent = live ? row.assetId : id;
+        ids.add(parent);
+        return { key, id, parent, live };
+      });
+      return { row, parts };
+    });
+  const members = await readCameraRollMembers([...ids]);
   const reservations = new Map<string, GalleryReservation>();
-  for (const { assetId, sourceId, modificationTime, version, mediaId, lastVerifiedAt } of candidates) {
-    const member = members.get(assetId);
-    if (!member || member.modificationTime !== modificationTime || member.sourceId !== sourceId) continue;
-    if (member.size != null) {
-      const key = buildDeviceMediaHashCacheKey({ platformAssetId: assetId, modificationTime, size: member.size });
-      const saved: string[] | { keys: string[] } = JSON.parse(version);
-      if (!(Array.isArray(saved) ? saved : saved.keys).includes(key)) continue;
-    }
-    reservations.set(mediaId, { assetId, lastVerifiedAt });
+  for (const { row, parts } of candidates) {
+    const { assetId, sourceId, mediaId, lastVerifiedAt } = row;
+    if (!parts.some((part) => part.id === assetId)) continue;
+    const unchanged = parts.every(({ key, id, parent, live }) => {
+      const member = members.get(parent);
+      if (!member?.changeVersion || member.sourceId !== sourceId) return false;
+      const size = live ? member.pairedSize : member.size;
+      return (
+        size != null &&
+        key ===
+          buildDeviceMediaHashCacheKey({
+            platformAssetId: id,
+            modificationTime: member.modificationTime,
+            size,
+            changeVersion: member.changeVersion,
+          })
+      );
+    });
+    if (unchanged) reservations.set(mediaId, { assetId, lastVerifiedAt });
   }
   return reservations;
 }
@@ -97,7 +117,8 @@ export async function restoreGalleryPairs(
       !isPairCandidate(row, item, installationId)
     )
       continue;
-    if (!completeVersion(item)) unresolved.push(item);
+    if (item.components.some((part) => !part.changeVersion)) continue;
+    if (!hasComponentVersions(item)) unresolved.push(item);
     else if (matchesObservation(row, item, installationId)) pairs[item.id] = evidence(row);
   }
   if (!unresolved.length) return pairs;
@@ -109,7 +130,12 @@ export async function restoreGalleryPairs(
       if (!active(item)) continue;
       const row = stored.get(item.platformAssetId)!;
       const resolved = await resolveDeviceMediaItemVersionDetails(item).catch(() => undefined);
-      if (resolved && completeVersion(resolved) && matchesObservation(row, resolved, installationId) && active(item)) {
+      if (
+        resolved &&
+        hasComponentVersions(resolved) &&
+        matchesObservation(row, resolved, installationId) &&
+        active(item)
+      ) {
         pairs[item.id] = evidence(row);
       }
     }
@@ -127,7 +153,7 @@ type Job = {
 
 const hasVideo = ({ item }: Job) => item.components.some((component) => component.type === 'video');
 const stale = (row?: DeviceMediaStatusRow): GalleryEvidence =>
-  row ? { status: 'stale', previous: row.status } : { status: 'unknown' };
+  row?.observation ? { status: 'stale', previous: row.status } : { status: 'unknown' };
 
 // Scope every callback to one live demand, even if a later page reuses the same asset ID.
 export function createGalleryVerification(
@@ -223,17 +249,23 @@ export function createGalleryVerification(
     const { item, row } = job;
     try {
       let resolved = item;
-      if (row && !job.force && isFreshDeviceMediaStatus(row)) {
+      if (
+        row &&
+        !job.force &&
+        isFreshDeviceMediaStatus(row) &&
+        !hasComponentVersions(item) &&
+        item.components.every((part) => part.changeVersion)
+      ) {
         resolved = await resolveDeviceMediaItemVersionDetails(item);
         if (!active(job)) return;
-        if (completeVersion(resolved) && matchesObservation(row, resolved, target.installationId)) {
+        if (hasComponentVersions(resolved) && matchesObservation(row, resolved, target.installationId)) {
           report({ [item.id]: accept(job, row) });
           return;
         }
         recent.delete(item.id);
         report({ [item.id]: { status: 'checking', previous: row.status } });
       }
-      const hash = await hashDeviceMediaItem(resolved, { shouldContinue: () => active(job) });
+      const hash = await hashDeviceMediaItem(resolved, { fromListing: true, shouldContinue: () => active(job) });
       if (!active(job)) return;
       if (hash.complete) {
         ready.push({ job, hash });
@@ -289,7 +321,7 @@ export function createGalleryVerification(
         !job.force &&
         row &&
         isFreshDeviceMediaStatus(row) &&
-        completeVersion(item) &&
+        hasComponentVersions(item) &&
         matchesObservation(row, item, target.installationId)
       ) {
         updates[item.id] = accept(job, row);
@@ -305,7 +337,7 @@ export function createGalleryVerification(
               last.row.mediaId === row.mediaId &&
               last.row.status === row.status
             : isPairCandidate(row, item, target.installationId) &&
-              (!completeVersion(item) || matchesObservation(row, item, target.installationId)));
+              (!hasComponentVersions(item) || matchesObservation(row, item, target.installationId)));
         // Splitting a fresh pair during pull-to-refresh can push the device
         // tile offscreen and cancel the very check that would restore it.
         const refreshPair = refreshing && row?.status === 'on-server' && row.mediaId;

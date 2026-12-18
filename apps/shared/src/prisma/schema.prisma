@@ -206,6 +206,8 @@ model MediaFile {
   hash         String
   size         BigInt
   modifiedAt   DateTime?
+  // Filesystem identity and change times observed when the digest was verified.
+  fileVersion  String?
   available    Boolean  @default(true)
   displayable  Boolean
   role         String   @default("main")

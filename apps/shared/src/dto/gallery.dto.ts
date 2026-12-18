@@ -66,7 +66,10 @@ export interface GalleryImageResponse {
   groupId: string;
   groupName: string;
   name?: string;
+  // Optimistic concurrency token for transfers, including metadata edits.
   version?: string;
+  // Fingerprint of the indexed components, independent of dates, albums and derivatives.
+  contentVersion?: string;
   incomplete?: boolean;
   imagePath?: string;
   previewPath?: string;

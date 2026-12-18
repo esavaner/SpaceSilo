@@ -67,13 +67,18 @@ export class DeviceMediaHashCheckRequest {
   assets!: DeviceMediaAssetCheckRequest[];
 }
 
-export interface DeviceMediaHashCheckResult extends DeviceMediaAssetId {
+interface DeviceMediaMatch {
+  mediaId?: string;
+  groupId?: string;
+  contentVersion?: string;
+}
+
+export interface DeviceMediaHashCheckResult extends DeviceMediaAssetId, DeviceMediaMatch {
   creationKey?: string;
   status: DeviceMediaResolvedStatus;
   verifiedComponents: number;
   requiredComponents: number;
   receiptId?: string;
-  mediaId?: string;
 }
 
 export interface DeviceMediaHashCheckResponse {
@@ -167,10 +172,9 @@ export interface DeviceMediaUploadSessionResponse {
   expiresAt: Date;
 }
 
-interface DeviceMediaUploadResult {
+interface DeviceMediaUploadResult extends DeviceMediaMatch {
   // A committed response with null reused content or has no automatic run.
   creationKey?: string | null;
-  mediaId?: string;
   receiptId?: string;
   placement?: DeviceMediaPlacementStatus;
 }

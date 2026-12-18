@@ -14,7 +14,7 @@ import {
   type TokenPayload,
 } from '@repo/shared/server';
 import { Err } from '@/common/api-message';
-import { hashFile, resolveStoredMediaPath } from '@/common/media-assets';
+import { hashFile, mediaContentVersion, mediaFileVersion, resolveStoredMediaPath } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { GroupAccess, GroupAccessService } from './group-access.service';
 
@@ -35,12 +35,19 @@ type CandidateVerification = {
 
 async function verifyStoredFile(groupId: string, file: CandidateMedia['files'][number], strict: boolean) {
   const filePath = resolveStoredMediaPath(groupId, file.path);
-  const stat = await fs.promises.stat(filePath, { bigint: true });
+  const stat = await fs.promises.lstat(filePath, { bigint: true });
   if (!stat.isFile() || stat.size !== file.size) return false;
-  // An external edit can leave the byte count unchanged. Never reuse an older
-  // index hash for a file written since indexing, or when issuing a receipt.
-  return (!strict && stat.mtimeMs <= BigInt(file.createdAt.getTime())) || (await hashFile(filePath)) === file.hash;
+  const version = mediaFileVersion(stat);
+  if (!strict && file.fileVersion === version) return true;
+  if ((await hashFile(filePath)) !== file.hash) return false;
+  return mediaFileVersion(await fs.promises.lstat(filePath, { bigint: true })) === version;
 }
+
+const match = (media: CandidateMedia) => ({
+  mediaId: media.id,
+  groupId: media.groupId,
+  contentVersion: mediaContentVersion(media.files),
+});
 
 type CommitReceiptInput = {
   userId: string;
@@ -101,7 +108,7 @@ const resultFor = (
   status: DeviceMediaResolvedStatus,
   requiredComponents: number,
   verifiedComponents = 0,
-  ids: Pick<DeviceMediaHashCheckResult, 'receiptId' | 'mediaId' | 'creationKey'> = {}
+  ids: Pick<DeviceMediaHashCheckResult, 'receiptId' | 'mediaId' | 'creationKey' | 'groupId' | 'contentVersion'> = {}
 ): DeviceMediaHashCheckResult => ({
   sourceId: asset.sourceId,
   assetId: asset.assetId,
@@ -320,7 +327,7 @@ export class DeviceMediaService {
         results.push(
           resultFor(asset, 'in-server-trash', manifest.length, selected?.verifiedComponents ?? 0, {
             receiptId: receipt.id,
-            ...(selected ? { mediaId: selected.media.id } : {}),
+            ...(selected && match(selected.media)),
           })
         );
         continue;
@@ -350,7 +357,7 @@ export class DeviceMediaService {
           resultFor(asset, status, manifest.length, selected.verifiedComponents, {
             creationKey: status === 'on-server' ? (origin?.creationKey ?? undefined) : undefined,
             ...(receipt ? { receiptId: receipt.id } : {}),
-            mediaId: selected.media.id,
+            ...match(selected.media),
           })
         );
         continue;
@@ -371,7 +378,7 @@ export class DeviceMediaService {
         results.push(
           resultFor(asset, 'partially-backed-up', manifest.length, partial.verifiedComponents, {
             ...(receipt ? { receiptId: receipt.id } : {}),
-            mediaId: partial.media.id,
+            ...match(partial.media),
           })
         );
         continue;

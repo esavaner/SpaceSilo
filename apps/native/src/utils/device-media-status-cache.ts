@@ -51,14 +51,15 @@ export const hasComponentVersions = (item: DeviceMediaItem) =>
   item.components.every(
     (component) =>
       component.availability === 'available' &&
+      !component.inCloud &&
+      !!component.changeVersion &&
       Number.isFinite(component.size) &&
       Number.isFinite(component.modificationTime)
   );
 
 export async function isDeviceMediaStatusVersionCurrent(version: string, item: DeviceMediaItem) {
-  const lightweight = item.components.some((component) => component.detailsResolved === false);
-  const singleOriginal = item.components.length === 1 && item.components[0].role === 'main';
-  if ((!lightweight || singleOriginal) && hasComponentVersions(item)) {
+  if (item.components.some((component) => !component.changeVersion)) return false;
+  if (hasComponentVersions(item)) {
     return version === getDeviceMediaStatusVersion(item);
   }
   const resolved = await resolveDeviceMediaItemVersionDetails(item);
@@ -115,7 +116,10 @@ export const placementKey = (mappingId: string, albumId: string) => JSON.stringi
 export const acknowledgedPlacement = (keys: string[], mapping: { id: string; targetAlbumId: string }) =>
   keys.includes(placementKey(mapping.id, mapping.targetAlbumId)) || keys.includes(mapping.id);
 
-type StatusRecord = Pick<DeviceMediaStatusRow, 'status' | 'mediaId' | 'receiptId' | 'creationKey'> & {
+type StatusRecord = Pick<
+  DeviceMediaStatusRow,
+  'status' | 'mediaId' | 'groupId' | 'contentVersion' | 'receiptId' | 'creationKey'
+> & {
   installationId?: string;
   item: DeviceMediaItem;
   placedAlbumIds?: string[];
@@ -162,6 +166,8 @@ export async function cacheCommittedUpload(
       serverId: target.serverId,
       item: transfer.hashed.item,
       mediaId: transfer.mediaId,
+      groupId: transfer.groupId,
+      contentVersion: transfer.contentVersion,
       receiptId: transfer.receiptId,
       creationKey: transfer.creationKey,
       placedAlbumIds: placed ? [placed] : [],
@@ -176,6 +182,8 @@ export function cacheVerifiedDeviceMediaItems(
     accountId: string;
     item: DeviceMediaItem;
     mediaId: string;
+    groupId?: string;
+    contentVersion?: string;
     receiptId?: string;
     creationKey?: string | null;
     placedAlbumIds?: string[];

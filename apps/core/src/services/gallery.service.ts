@@ -25,6 +25,7 @@ import {
   getStoragePaths,
   getUploadDirectory,
   hashFile,
+  mediaFileVersion,
   isIgnoredFile,
   isSupportedMedia,
   listFilesRecursive,
@@ -50,6 +51,7 @@ type ScannedFile = {
   stemKey: string;
   size: number;
   modifiedAt: Date;
+  fileVersion: string;
   image: boolean;
 };
 
@@ -281,7 +283,7 @@ export class GalleryService {
         }
 
         try {
-          const stats = await fs.promises.lstat(filePath);
+          const stats = await fs.promises.lstat(filePath, { bigint: true });
           if (!stats.isFile()) {
             continue;
           }
@@ -293,8 +295,9 @@ export class GalleryService {
             storedPath: getStoredMediaPath(filePath),
             originalName: path.basename(filePath),
             stemKey: getStemKeyForStoredFile(filePath, groupPath),
-            size: stats.size,
+            size: Number(stats.size),
             modifiedAt: stats.mtime,
+            fileVersion: mediaFileVersion(stats),
             image: isSupportedMedia(filePath),
           });
         } catch (error) {
@@ -334,6 +337,7 @@ export class GalleryService {
         hash: true,
         size: true,
         modifiedAt: true,
+        fileVersion: true,
         available: true,
         displayable: true,
         mediaId: true,
@@ -361,13 +365,7 @@ export class GalleryService {
         (!existingAtPath.displayable || (existingMain?.path === existingAtPath.path && !existingMain.thumbnailPath))
       );
       try {
-        if (
-          existingAtPath?.available &&
-          existingAtPath.modifiedAt &&
-          existingAtPath.size === BigInt(file.size) &&
-          existingAtPath.modifiedAt.getTime() === file.modifiedAt.getTime() &&
-          !needsDerivativeIndexing
-        ) {
+        if (existingAtPath?.available && existingAtPath.fileVersion === file.fileVersion && !needsDerivativeIndexing) {
           activeFileIds.add(existingAtPath.id);
           affectedMediaIds.add(existingAtPath.mediaId);
           this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
@@ -375,8 +373,8 @@ export class GalleryService {
         }
 
         const hash = await hashFile(file.filePath);
-        const currentStat = await fs.promises.lstat(file.filePath);
-        if (currentStat.size !== file.size || currentStat.mtime.getTime() !== file.modifiedAt.getTime()) {
+        const currentStat = await fs.promises.lstat(file.filePath, { bigint: true });
+        if (!currentStat.isFile() || mediaFileVersion(currentStat) !== file.fileVersion) {
           throw new Error('File changed while it was being scanned.');
         }
 
@@ -390,6 +388,7 @@ export class GalleryService {
             data: {
               size: file.size,
               modifiedAt: file.modifiedAt,
+              fileVersion: file.fileVersion,
               available: true,
             },
           });
@@ -435,6 +434,7 @@ export class GalleryService {
           hash,
           size: BigInt(file.size),
           modifiedAt: file.modifiedAt,
+          fileVersion: file.fileVersion,
           available: true,
           displayable: file.image,
           mediaId,

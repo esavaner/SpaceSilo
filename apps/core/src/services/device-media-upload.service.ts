@@ -29,7 +29,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { locks } from 'node:worker_threads';
 import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
-import { getStemKey, getUploadDirectory, hashFile, isSupportedVideo } from '@/common/media-assets';
+import { getStemKey, getUploadDirectory, hashFile, isSupportedVideo, mediaContentVersion } from '@/common/media-assets';
 import { extractCapturedAt } from '@/common/captured-at';
 import { resolveStorageGroupPath } from '@/common/group-path';
 import { PrismaService } from '@/common/prisma.service';
@@ -65,6 +65,8 @@ const inspectStaging = (location: string) =>
 
 type ExistingMatch = {
   mediaId: string;
+  groupId: string;
+  contentVersion?: string;
   receiptId: string;
   creationKey: string | null;
   placement: DeviceMediaPlacementStatus;
@@ -252,6 +254,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     return {
       outcome: 'committed' as const,
       mediaId: session.mediaId ?? undefined,
+      groupId: result.groupId,
+      contentVersion: result.contentVersion,
       receiptId: session.receiptId ?? undefined,
       creationKey: receipt.creationKey,
       placement: (session.placement as DeviceMediaPlacementStatus) ?? undefined,
@@ -368,7 +372,14 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       allowDeletionOverride: dto.allowDeletionOverride,
     });
     const placement = await this.placeMedia(candidate.id, personalGroupId, candidate.groupId, dto.albumId);
-    return { mediaId: candidate.id, receiptId: receipt.id, creationKey: receipt.creationKey, placement };
+    return {
+      mediaId: candidate.id,
+      groupId: candidate.groupId,
+      contentVersion: result.contentVersion,
+      receiptId: receipt.id,
+      creationKey: receipt.creationKey,
+      placement,
+    };
   }
 
   async start(dto: DeviceMediaUploadStartRequest, user: TokenPayload): Promise<DeviceMediaUploadStartResponse> {
@@ -999,6 +1010,8 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         return {
           outcome: 'committed' as const,
           mediaId: created.id,
+          groupId: session.personalGroupId,
+          contentVersion: mediaContentVersion(prepared.files),
           receiptId: receipt.id,
           creationKey: receipt.creationKey,
           placement,

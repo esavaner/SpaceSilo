@@ -1,15 +1,16 @@
 import type { TokenPayload } from '@repo/shared/server';
 import { createHash } from 'node:crypto';
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, rename, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join, parse } from 'node:path';
 import sharp from 'sharp';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { coreFixture, importBuilt } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
 let albumService: import('../src/services/album.service').AlbumService;
 let mediaService: import('../src/services/media.service').MediaService;
+let gallery: import('../src/services/gallery.service').GalleryService;
 let tempDir: string;
 let user: TokenPayload;
 let groupId: string;
@@ -121,6 +122,9 @@ beforeAll(async () => {
   const { MediaService } = await importBuilt<typeof import('../src/services/media.service')>('services/media.service');
   albumService = app.get(AlbumService);
   mediaService = app.get(MediaService);
+  const { GalleryService } =
+    await importBuilt<typeof import('../src/services/gallery.service')>('services/gallery.service');
+  gallery = app.get(GalleryService);
 
   const owner = await prisma.user.create({
     data: { email: 'cover-owner@example.test', name: 'Cover Owner', password: 'irrelevant-hash', role: 'owner' },
@@ -134,6 +138,54 @@ beforeAll(async () => {
   });
   groupId = group.id;
 }, 180_000);
+
+it('keeps content versions through metadata edits and refreshes the right derivatives on a same-size rescan', async () => {
+  const directory = join(tempDir, 'storage', groupId);
+  await mkdir(directory, { recursive: true });
+  const write = async (name: string, data: Buffer | string) => {
+    const path = join(directory, name);
+    await writeFile(path, data);
+    await utimes(path, 1234567890, 1234567890);
+  };
+  const original = async (background: string) => {
+    const jpeg = await sharp({ create: { width: 40, height: 40, channels: 3, background } })
+      .jpeg()
+      .toBuffer();
+    await write('next.jpg', Buffer.concat([jpeg], 1024));
+    await rename(join(directory, 'next.jpg'), join(directory, 'version.jpg'));
+  };
+  const scan = async () => {
+    gallery.scan(user.sub);
+    await vi.waitFor(() => expect(gallery.getScanStatus()).toMatchObject({ status: 'completed', failedFiles: 0 }), {
+      timeout: 10000,
+    });
+    const { items } = await gallery.findAll({}, user);
+    return items.find((item) => item.name === 'version.jpg')!;
+  };
+  await original('red');
+  await write('version.xmp', 'first');
+  const initial = await scan();
+  expect(initial.contentVersion).toBeTruthy();
+  expect(initial.thumbnailVersion).toBeTruthy();
+  const album = await createAlbum({ name: 'Versions' });
+  await prisma.media.update({ where: { id: initial.id }, data: { albums: { connect: { id: album.id } } } });
+  await mediaService.changeCaptureDate({ photoIds: [initial.id], capturedAt: '2021-10-10T00:00:00Z' }, user);
+  const moved = await scan();
+  expect(moved.version).not.toBe(initial.version);
+  expect(moved.contentVersion).toBe(initial.contentVersion);
+  expect(moved.thumbnailVersion).toBe(initial.thumbnailVersion);
+  await write('version.xmp', 'other');
+  const companion = await scan();
+  expect(companion.contentVersion).not.toBe(initial.contentVersion);
+  expect(companion.thumbnailVersion).toBe(initial.thumbnailVersion);
+  await original('blue');
+  const changed = await scan();
+  expect(changed.id).toBe(initial.id);
+  expect(changed.contentVersion).not.toBe(companion.contentVersion);
+  expect(changed.thumbnailVersion).not.toBe(initial.thumbnailVersion);
+  expect(changed.thumbHash).not.toBe(initial.thumbHash);
+  expect((await scan()).contentVersion).toBe(changed.contentVersion);
+}, 30000);
 
 it('retains a manual date across incremental EXIF reads and checks component access on each request', async () => {
   const bytes = await sharp({ create: { width: 12, height: 10, channels: 3, background: 'orange' } })

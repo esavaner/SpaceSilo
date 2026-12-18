@@ -318,6 +318,7 @@ async function expectIndependentChecks(
     sourceId,
     assetId,
     requiredComponents: components.length,
+    ...(expected[index].mediaId && { groupId: personalGroupId, contentVersion: expect.stringMatching(/^[\w-]{43}$/) }),
     ...expected[index],
   }));
   const check = async (batch: typeof assets) => {
@@ -791,6 +792,9 @@ describe('device media backup checks', () => {
       results: [{ status: 'unknown', verifiedComponents: 0 }],
     });
     await utimes(storedPath, 1, 1);
+    expect(await (await check()).json()).toMatchObject({
+      results: [{ status: 'unknown', verifiedComponents: 0 }],
+    });
     const started = await startUpload({ id: 'existing-stat-match', filename: 'same-size.jpg', content: main });
     expect(await started.json()).toMatchObject({ outcome: 'blocked', errorKey: 'api.deviceMediaBackupUnverifiable' });
 
