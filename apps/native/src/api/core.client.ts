@@ -332,44 +332,30 @@ export class CoreApiClient extends ApiClient {
   };
 
   private async applyServerState(state: ServerStateResponse) {
-    if (
-      !state ||
-      typeof state.disabled !== 'boolean' ||
-      typeof state.serverName !== 'string' ||
-      !state.serverName.trim()
-    ) {
-      throw new Error('Invalid server state response');
-    }
-    const serverName = await this.applyServerName(state.serverName);
+    if (typeof state?.disabled !== 'boolean') throw new Error('Invalid server state response');
+    const result = await this.applyServerName(state, 'Invalid server state response');
     this.setServerDisabled(state.disabled);
-    return { ...state, serverName };
+    return result;
   }
 
   public readonly settings = {
-    get: async () => this.applySettings(await this.get<SettingsResponse>(endpoints.settings)),
+    get: async () => this.applyServerName(await this.get<SettingsResponse>(endpoints.settings)),
     update: async (dto: UpdateSettingsRequest) =>
-      this.applySettings(await this.send<SettingsResponse>('PATCH', endpoints.settings, dto)),
+      this.applyServerName(await this.send<SettingsResponse>('PATCH', endpoints.settings, dto)),
     mediaJob: () => this.get<MediaJobResponse>(`${endpoints.settings}/media/jobs`),
     hasPreviews: () => this.get<boolean>(`${endpoints.settings}/media/has-previews`),
     startMediaJob: (dto: StartMediaJobRequest) =>
       this.send<MediaJobResponse>('POST', `${endpoints.settings}/media/jobs`, dto),
   };
 
-  private async applySettings(settings: SettingsResponse) {
-    if (!settings || typeof settings.serverName !== 'string' || !settings.serverName.trim()) {
-      throw new Error('Invalid settings response');
+  private async applyServerName<T extends { serverName: string }>(response: T, error = 'Invalid settings response') {
+    const serverName = typeof response?.serverName === 'string' && response.serverName.trim();
+    if (!serverName) throw new Error(error);
+    if (this.serverName !== serverName) {
+      await this.onServerNameChange?.(serverName);
+      this.serverName = serverName;
     }
-    const serverName = await this.applyServerName(settings.serverName);
-    return { ...settings, serverName };
-  }
-
-  private async applyServerName(serverName: string) {
-    const normalized = serverName.trim();
-    if (!normalized) throw new Error('Invalid server name response');
-    if (this.serverName === normalized) return normalized;
-    await this.onServerNameChange?.(normalized);
-    this.serverName = normalized;
-    return normalized;
+    return { ...response, serverName };
   }
 
   private uploadNative<T>(
