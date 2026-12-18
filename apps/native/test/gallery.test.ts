@@ -9,9 +9,9 @@ import {
   galleryThumbnailUri,
   groupGalleryItems,
   indexGalleryPhotos,
-  matchDeviceMediaToServerGallery,
   mergeGalleryFeedSources,
   mergeGalleryPairs,
+  nextGalleryPage,
   refreshPendingThumbnails,
   sameGalleryTileProps,
   updateGalleryThumbnails,
@@ -221,7 +221,7 @@ describe('mixed gallery feed merge', () => {
     const other = { ...item('other', 200), type: 'photo' };
     const remote = { ...item('match', 100), type: 'photo' };
     const merge = (rows: (typeof local)[]) =>
-      mergeGalleryPairs(rows, 'server', { local: 'on-server' }, { local: 'match' }, (server, device) => ({
+      mergeGalleryPairs(rows, 'server', { local: 'match' }, (server, device) => ({
         ...server,
         capturedAt: device.capturedAt,
       }));
@@ -272,7 +272,6 @@ describe('mixed gallery feed merge', () => {
       return mergeGalleryPairs(
         items,
         'server',
-        { first: 'on-server', second: 'on-server' },
         deviceCount === 1 ? { first: 'a' } : { first: 'a', second: 'b' },
         (photo, device) => ({ ...photo, capturedAt: device.capturedAt }),
         new Set(['a', 'b'])
@@ -297,13 +296,13 @@ describe('mixed gallery feed merge', () => {
     });
   });
 
-  it('holds server photos until the initial Camera Roll page arrives', () => {
+  it('allows unrelated server photos while Camera Roll is still pending', () => {
     expect(
       mergeGalleryFeedSources([
         { id: 'server', hasMore: true, pending: false, items: [item('server', 500)] },
         { id: 'device', hasMore: false, pending: true, items: [] },
       ]).items
-    ).toEqual([]);
+    ).toEqual([item('server', 500)]);
   });
 
   it('fills each 60-photo window without scanning ahead through thousands of displaced copies', () => {
@@ -317,43 +316,44 @@ describe('mixed gallery feed merge', () => {
       type: 'device-photo',
     }));
     const mediaIds = Object.fromEntries(devices.map(({ id }, i) => [id, 'server-' + (i + 1)]));
-    const statuses = Object.fromEntries(devices.map(({ id }) => [id, 'on-server']));
     let remote = 60;
     let local = 40;
     let target = 60;
     let loads = 0;
+    let serverPages = 0;
     for (;;) {
       const loaded = photos.slice(0, remote);
-      const feed = mergeGalleryFeedSources(
-        [
-          { id: 'server', items: loaded, hasMore: remote < count, pending: false },
-          { id: 'device', items: devices.slice(0, local), hasMore: local < count, pending: false },
-        ],
-        loaded.length
-      );
+      const feed = mergeGalleryFeedSources([
+        { id: 'server', items: loaded, hasMore: remote < count, pending: false },
+        { id: 'device', items: devices.slice(0, local), hasMore: local < count, pending: false, showAllLoaded: true },
+      ]);
       const tiles = mergeGalleryPairs(
         feed.items,
         'server',
-        statuses,
         mediaIds,
         (_, device) => device,
         new Set(loaded.map(({ id }) => id))
       );
-      expect(tiles).toEqual(devices.slice(0, Math.min(remote, local)));
+      expect(tiles).toEqual(devices.slice(0, local));
+      if (remote < count) expect(feed.nextSourceId).toBe('server');
       expect(loads).toBeLessThanOrEqual(3);
       if (!feed.hasMore) {
         expect(tiles).toHaveLength(count);
         break;
       }
       if (tiles.length >= target) {
-        expect(remote).toBeLessThanOrEqual(target);
+        expect(remote).toBeLessThanOrEqual(target + 60);
         expect(local).toBeLessThan(target + 40);
         target += 60;
         loads = 0;
+        serverPages = 0;
       }
       loads++;
-      if (feed.nextSourceId === 'device') local += 40;
-      else remote += 60;
+      if (nextGalleryPage(feed.nextSourceId!, local < count, false, serverPages) === 'device') local += 40;
+      else {
+        remote += 60;
+        serverPages++;
+      }
     }
   });
 
@@ -385,17 +385,15 @@ describe('mixed gallery feed merge', () => {
     expect(result.items.map((entry) => `${entry.serverId}:${entry.id}`)).toEqual(['server:same']);
   });
 
-  it('matches verified local media to one visible server tile', () => {
-    const match = matchDeviceMediaToServerGallery(
-      [item('media-1', 100)],
-      [{ id: 'local-1' }, { id: 'local-2' }],
-      'server',
-      { 'local-1': 'on-server', 'local-2': 'stale' },
-      { 'local-1': 'media-1', 'local-2': 'media-1' }
-    );
-
-    expect([...match.duplicateDeviceIds]).toEqual(['local-1']);
-    expect(match.deviceByServerKey.get('server:media-1')).toBe('local-1');
+  it('keeps both local assets when one server ID matches both, including below the date boundary', () => {
+    const photo = { ...item('media', 100), type: 'photo' };
+    const roll = ['a', 'b'].map((id) => ({ ...item(id, 500, 'device'), type: 'device-photo' }));
+    const ids = { a: 'media', b: 'media' };
+    const merge = (loaded: (typeof photo)[]) =>
+      mergeGalleryPairs(roll, 'server', ids, (server, local) => ({ ...server, deviceId: local.id }), undefined, loaded);
+    expect(merge([photo])).toEqual([{ ...photo, deviceId: 'a' }, roll[1]]);
+    expect(merge([{ ...photo, serverId: 'other' }])).toEqual(roll);
+    expect(merge([])).toEqual(roll);
   });
 });
 
@@ -429,7 +427,6 @@ describe('native gallery row window', () => {
     const merged = mergeGalleryPairs(
       [...today.items, ...yesterday.items],
       's',
-      { a: 'on-server', b: 'on-server', e: 'on-server' },
       { a: 'A', b: 'B', e: 'E' },
       (photo, device) => ({ ...photo, deviceId: device.id, capturedAt: device.capturedAt })
     );

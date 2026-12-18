@@ -82,10 +82,12 @@ import { MediaViewer } from '@/components/media/MediaViewer';
 import { useFileUpload } from '@/providers/FileUploadProvider';
 import { getGalleryUploadEntry } from '@/utils/gallery-upload';
 import {
+  galleryTileKey,
   groupGalleryItems,
   indexGalleryPhotos,
   mergeGalleryPairs,
   mergeGalleryFeedSources,
+  nextGalleryPage,
 } from '@/utils/gallery-feed-merge';
 
 const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
@@ -131,7 +133,7 @@ type LabelledOption<T extends string> = {
 const LOAD_MORE_THRESHOLD_PX = 720;
 const VIEWER_PREFETCH_DISTANCE = 5;
 // A 60-tile window can need two Camera Roll pages and one server page.
-const nextWindow = (start = 0) => ({ start, target: start + GALLERY_PAGE_SIZE, remaining: 3 });
+const nextWindow = (start = 0) => ({ start, target: start + GALLERY_PAGE_SIZE, remaining: 3, serverPages: 0 });
 
 const hydrateDeviceGalleryItem = (
   item: DeviceMediaItem,
@@ -203,6 +205,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   });
   const [groupBy, setGroupBy] = useState<GroupBy>('day');
   const [mixedWindow, setMixedWindow] = useState(() => nextWindow());
+  const [touch, setTouch] = useState<{ scope: string; items: GalleryItem[]; first?: DeviceMediaItem }>();
+  const scrolling = useRef(false);
   const [viewMode, setViewMode] = useState<GalleryViewMode>('photos-and-albums');
   const [albumPath, setAlbumPath] = useState<AlbumPathEntry[]>([]);
   const [viewerKey, setViewerKey] = useState<string | null>(null);
@@ -293,6 +297,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const serversById = new Map(servers.map((server) => [server.id, server]));
   const excludedGroupIdsByServer = idsByServer(groups.filter((group) => !isGroupIncluded(group)));
   const excludedGroupFilterKey = JSON.stringify([...excludedGroupIdsByServer.entries()]);
+  const showCameraRoll =
+    !isTv && showDeviceMedia && !currentAlbum && viewMode !== 'albums-only' && Platform.OS !== 'web';
+  const showDeviceItems = showCameraRoll && deviceMedia.permission?.granted !== false;
   useEffect(() => {
     if (currentAlbum) {
       setShowDeviceMedia(false);
@@ -306,12 +313,16 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   }, [currentAlbum, scopedServers.length]);
 
   useEffect(() => {
-    setSelectedItemMap({});
+    // Connecting another server must not drop a selection made before login finished.
+    setSelectedItemMap((current) =>
+      Object.fromEntries(Object.entries(current).filter(([, item]) => showDeviceItems && item.type === 'device-photo'))
+    );
     setViewerKey((key) => (key?.startsWith('device:') ? key : null));
-  }, [currentAlbum?.id, viewMode, excludedGroupFilterKey, visibleServerIds]);
+  }, [currentAlbum?.id, viewMode, excludedGroupFilterKey, visibleServerIds, showDeviceItems]);
 
   const {
     feedKey,
+    boundary,
     paused: feedPaused,
     items: feedItems,
     errors: feedErrors,
@@ -322,7 +333,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     loadMore,
   } = useGalleryFeed({
     enabled: isFocused,
-    preserveWindow: showDeviceMedia && !currentAlbum,
+    mixed: showDeviceItems,
     servers: scopedServers,
     getRequest: (server) => ({
       viewMode,
@@ -344,9 +355,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         : galleryItem
     );
   });
-  const showCameraRoll =
-    !isTv && showDeviceMedia && !currentAlbum && viewMode !== 'albums-only' && Platform.OS !== 'web';
-  const showDeviceItems = showCameraRoll && deviceMedia.permission?.granted !== false;
   const deviceGalleryItemCacheRef = useRef(new Map<string, GalleryDevicePhotoItem>());
   const deviceOrigin = t('phone.origin');
   const uploadsByAssetId = new Map<string, (typeof deviceUploads)[number]>();
@@ -396,7 +404,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         return hydrated;
       })
     : [];
-  // A grant can arrive before its first page. Wait for that page's pairs.
   const devicePending =
     showDeviceItems &&
     deviceMedia.loading &&
@@ -405,32 +412,36 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const reservations = useGalleryPairReservations(
     deviceMedia,
     deviceMediaServer,
-    showDeviceItems && isFocused ? serverGalleryItems : []
+    showDeviceItems && isFocused ? serverGalleryItems : [],
+    groups.find(
+      (group) =>
+        group.serverId === deviceMediaServer?.id &&
+        group.personal &&
+        group.ownerId === deviceMediaServer?.client.account?.id
+    )?.id
   );
+  const deviceInterrupted = showDeviceItems && deviceMedia.error === 'load' && deviceMedia.hasMore;
   const mixedFeed: { hasMore: boolean; items: GalleryItem[]; nextSourceId?: string } = showDeviceItems
-    ? mergeGalleryFeedSources<GalleryItem>(
-        [
-          {
-            id: 'server',
-            items: serverGalleryItems,
-            hasMore: !deviceMedia.offline && hasMorePhotos,
-            pending: !deviceMedia.offline && isPending && serverGalleryItems.length === 0,
-          },
-          {
-            id: 'device',
-            items: deviceGalleryItems,
-            hasMore: deviceMedia.hasMore,
-            pending: deviceMedia.loading,
-            showAllLoaded: true,
-          },
-        ],
-        reservations.pairedServerCount
-      )
+    ? mergeGalleryFeedSources<GalleryItem>([
+        {
+          id: 'server',
+          items: serverGalleryItems,
+          boundary,
+          hasMore: !deviceMedia.offline && hasMorePhotos,
+          pending: isPending && serverGalleryItems.length === 0,
+        },
+        {
+          id: 'device',
+          items: deviceGalleryItems,
+          hasMore: deviceMedia.hasMore && !deviceInterrupted,
+          pending: deviceMedia.loading,
+          showAllLoaded: true,
+        },
+      ])
     : { items: serverGalleryItems, hasMore: hasMorePhotos, nextSourceId: hasMorePhotos ? 'server' : undefined };
-  const galleryItems = mergeGalleryPairs(
+  const mergedItems = mergeGalleryPairs(
     mixedFeed.items,
     deviceMediaServer?.id ?? '',
-    deviceMedia.statuses,
     deviceMedia.mediaIds,
     (server, local) =>
       server.type === 'photo' && local.type === 'device-photo'
@@ -444,13 +455,44 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             badgeStatus: local.badgeStatus,
           }
         : server,
-    showDeviceItems ? reservations.reserved : undefined
+    showDeviceItems ? reservations.reserved : undefined,
+    serverGalleryItems
   );
+  // A vertical anchor cannot compensate for a change of column during a
+  // press or drag. Commit the new order together once the finger lifts.
+  const touchScope = JSON.stringify([groupBy, viewMode, excludedGroupFilterKey, deviceMedia.permission?.status]);
+  // A new connection can join a local-only grid during a long press. Drop
+  // the snapshot immediately if access to its original rows changes.
+  const hold =
+    touch &&
+    isFocused &&
+    showDeviceItems &&
+    touch.scope === touchScope &&
+    touch.first === deviceMedia.items[0] &&
+    touch.items.every(
+      (item) =>
+        item.type === 'device-photo' ||
+        scopedServers.some((server) => server.id === item.serverId && server.client.account?.id === item.accountId)
+    );
+  const galleryItems = hold ? touch.items : mergedItems;
+  const startTouch = showDeviceItems
+    ? () => setTouch((current) => current ?? { scope: touchScope, items: galleryItems, first: deviceMedia.items[0] })
+    : undefined;
+  const endTouch = () => {
+    if (!scrolling.current) setTouch(undefined);
+  };
+  useEffect(() => {
+    if (touch && !hold) {
+      scrolling.current = false;
+      setTouch(undefined);
+    }
+  }, [touch, hold]);
   const serverAvailable = !showDeviceItems || (!deviceMedia.offline && !isPending);
-  const galleryPending = (isPending && (!showDeviceItems || !deviceGalleryItems.length)) || devicePending;
+  const galleryPending = !galleryItems.length && (isPending || devicePending || reservations.pending);
   const serverPaused = serverAvailable && feedPaused;
+  const canPagePhone = showDeviceItems && deviceMedia.hasMore && !deviceInterrupted;
   const galleryLoadingMore =
-    (serverAvailable && isLoadingMore) || (showDeviceItems && (deviceMedia.loadingMore || reservations.pending));
+    (serverAvailable && isLoadingMore && !canPagePhone) || (showDeviceItems && deviceMedia.loadingMore);
   const listState = getListState(
     galleryItems.length,
     galleryPending || isFetching || isGroupsFetching || (showDeviceItems && deviceMedia.loading),
@@ -458,8 +500,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   );
   const starting = useStartupLoader(isFocused && listState !== 'loading');
 
-  const deviceInterrupted = showDeviceItems && deviceMedia.error === 'load' && deviceMedia.hasMore;
-  const windowFull = galleryItems.length >= mixedWindow.target;
+  const windowFull = mergedItems.length >= mixedWindow.target;
   const paused = serverPaused || (showDeviceItems && mixedWindow.remaining <= 0 && !windowFull);
   useEffect(() => {
     setMixedWindow(nextWindow());
@@ -474,21 +515,27 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       !mixedFeed.nextSourceId ||
       galleryLoadingMore ||
       deviceMedia.loading ||
-      deviceInterrupted ||
       paused ||
       windowFull
     ) {
       return;
     }
-    if (mixedFeed.nextSourceId === 'device') {
+    const local =
+      nextGalleryPage(mixedFeed.nextSourceId, canPagePhone, isLoadingMore, mixedWindow.serverPages) === 'device';
+    if (local) {
       void deviceMedia.loadMore();
-    } else if (mixedFeed.nextSourceId === 'server') {
+    } else {
       loadMore();
     }
-    setMixedWindow((current) => ({ ...current, remaining: current.remaining - 1 }));
+    setMixedWindow((current) => ({
+      ...current,
+      remaining: current.remaining - 1,
+      serverPages: current.serverPages + Number(!local),
+    }));
   }, [
     isFocused,
-    deviceInterrupted,
+    canPagePhone,
+    isLoadingMore,
     deviceMedia.loading,
     deviceMedia.loadMore,
     galleryLoadingMore,
@@ -496,6 +543,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     loadMore,
     mixedFeed.hasMore,
     mixedFeed.nextSourceId,
+    mixedWindow.serverPages,
     paused,
     windowFull,
     showDeviceItems,
@@ -511,7 +559,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     (item): item is GalleryDevicePhotoItem => item.type === 'device-photo'
   );
   const selectedAlbums = selectedItems.filter((item): item is GalleryAlbumItem => item.type === 'album');
-  const selectedItemKeys = new Set(Object.keys(selectedItemMap));
+  const selectedItemKeys = new Set(selectedItems.map(galleryTileKey));
   const photoGroups = (photos: GalleryPhotoItem[]) => {
     const byServer = idsByServer(photos);
     return galleryServers.flatMap((server) => {
@@ -600,11 +648,33 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         };
       });
   const photoIndexByKey = indexGalleryPhotos(photos);
-  for (const local of selectedDevicePhotos) {
-    const index = photoIndexByKey.get(`device:${local.id}`);
-    const pair = index === undefined ? undefined : photos[index];
-    if (pair?.type === 'photo') selectedItemKeys.add(`${pair.serverId}:${pair.id}`);
-  }
+  // Resolve a selection from the same authorized rows as the grid. A late
+  // match also changes which actions are available for the selected photo.
+  useEffect(() => {
+    if (!showDeviceItems || !selectedItems.length) return;
+    const current = new Map(galleryItems.map((item) => [galleryTileKey(item), item]));
+    const next = selectedItems.flatMap((item) => {
+      const key = galleryTileKey(item);
+      const index = photoIndexByKey.get(key);
+      return current.get(key) ?? (index === undefined ? [] : photos[index]);
+    });
+    if (
+      next.length === selectedItems.length &&
+      next.every((item, index) => {
+        const old = selectedItems[index];
+        return (
+          item.type === old.type &&
+          item.id === old.id &&
+          item.serverId === old.serverId &&
+          (item.type !== 'photo' || old.type !== 'photo' || item.deviceId === old.deviceId)
+        );
+      })
+    )
+      return;
+    // Keep an upload selection on the phone until all selected items pair.
+    if (next.some((item) => item.type === 'device-photo') && next.some((item) => item.type !== 'device-photo')) return;
+    setSelectedItemMap(Object.fromEntries(next.map((item) => [`${item.serverId}:${item.id}`, item])));
+  }, [galleryItems, photoIndexByKey, photos, selectedItems, showDeviceItems]);
   const selectedPhotoIndex = viewerKey ? (photoIndexByKey.get(viewerKey) ?? null) : null;
   useEffect(() => {
     if (viewerKey && selectedPhotoIndex === null && !deviceMedia.loading && !isPending) setViewerKey(null);
@@ -613,13 +683,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   photosRef.current = photos;
   const setSelectedPhotoIndex = useCallback((index: number | null) => {
     const photo = index === null ? undefined : photosRef.current[index];
-    setViewerKey(
-      photo?.type === 'photo' && photo.deviceId
-        ? `device:${photo.deviceId}`
-        : photo
-          ? `${photo.serverId}:${photo.id}`
-          : null
-    );
+    setViewerKey(photo ? galleryTileKey(photo) : null);
   }, []);
   const returnPhoto = useRef<GalleryPhotoItem | GalleryDevicePhotoItem | null>(null);
   const closeViewer = () => {
@@ -1108,7 +1172,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     );
   };
 
-  const canLoadMore = mixedFeed.hasMore && !galleryPending && !galleryLoadingMore && !deviceInterrupted;
+  const canLoadMore = mixedFeed.hasMore && !galleryPending && !galleryLoadingMore;
   const requestMore = () => {
     if (!canLoadMore) return;
     if (showDeviceItems) setMixedWindow(nextWindow(galleryItems.length));
@@ -1322,7 +1386,23 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   return (
     <BaseLayout
       onScroll={handleScroll}
-      onScrollEndDrag={androidGrid ? handleScroll : undefined}
+      onScrollBeginDrag={
+        startTouch
+          ? () => {
+              scrolling.current = true;
+              startTouch();
+            }
+          : undefined
+      }
+      onScrollEndDrag={
+        showDeviceItems
+          ? (event) => {
+              scrolling.current = false;
+              endTouch();
+              handleScroll(event);
+            }
+          : undefined
+      }
       onMomentumScrollEnd={androidGrid ? handleScroll : undefined}
       onLayout={handleScrollLayout}
       onContentSizeChange={handleScrollContentSizeChange}
@@ -1472,6 +1552,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
       <GalleryGrid
         ref={galleryGridRef}
+        onTouchStart={startTouch}
+        onTouchEnd={showDeviceItems ? endTouch : undefined}
         virtualize={!isTv && Platform.OS !== 'web'}
         onFillViewport={
           androidGrid && isFocused && mixedFeed.hasMore && !deviceInterrupted && (!paused || galleryLoadingMore)
@@ -1497,7 +1579,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         preferredItemKey={selectedPhotoIndex === null ? lastFocusedItemKey : null}
       />
 
-      {!galleryPending && mixedFeed.hasMore && !galleryLoadingMore ? (
+      {!galleryPending && (mixedFeed.hasMore || deviceInterrupted) && !galleryLoadingMore ? (
         deviceInterrupted || paused ? (
           <Button variant="secondary" onPress={deviceInterrupted ? deviceMedia.refresh : requestMore}>
             {t(deviceInterrupted ? 'retry' : 'gallery.loadMore')}

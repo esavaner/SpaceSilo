@@ -45,7 +45,7 @@ it('holds settled rows across slow offset pages, bounds overlap and drops late r
   const server = { id: 's', client: { account: { id: 'first' }, gallery: { findAll } } };
   let feed;
   function Read() {
-    feed = useGalleryFeed({ servers: [server], getRequest: () => ({}), preserveWindow: true });
+    feed = useGalleryFeed({ servers: [server], getRequest: () => ({}) });
     return null;
   }
   const render = () =>
@@ -75,4 +75,50 @@ it('holds settled rows across slow offset pages, bounds overlap and drops late r
   await flush();
   expect(feed.items.map((item) => item.id)).toEqual(['new']);
   expect(findAll.mock.calls.map(([request]) => request.skip)).toEqual([0, 60, 120, 180, 0]);
+});
+
+it('pages raw server boundaries independently of connection order, failures and delayed first pages', async () => {
+  vi.useFakeTimers();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const root = createTestRoot(() => {
+    client.clear();
+    vi.useRealTimers();
+  });
+  const page = (date, hasMore = true, id = 'same') => ({ items: [{ id, createdAt: new Date(date) }], hasMore });
+  const slow = Promise.withResolvers();
+  const server = (id, findAll) => ({ id, client: { account: { id: 'a' }, gallery: { findAll } } });
+  const a = vi
+    .fn()
+    .mockResolvedValueOnce(page(100))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(page(1, false, 'retry'));
+  const b = vi
+    .fn()
+    .mockResolvedValueOnce(page(100))
+    .mockResolvedValueOnce(page(30, false, 'last'));
+  const servers = [server('c', () => slow.promise), server('b', b), server('a', a)];
+  let feed;
+  function Read() {
+    feed = useGalleryFeed({ servers, mixed: true, getRequest: () => ({}) });
+    return null;
+  }
+  const flush = () => act(async () => vi.advanceTimersByTimeAsync(20));
+  await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read))));
+  await flush();
+  expect(feed.items.map((row) => row.serverId)).toEqual(['a', 'b']);
+  expect(feed.boundary.serverId).toBe('a');
+  await act(async () => feed.loadMore());
+  await flush();
+  expect(feed.errors.map(({ serverId }) => serverId)).toEqual(['a']);
+  expect(feed.boundary.serverId).toBe('b');
+  await act(async () => feed.loadMore());
+  await flush();
+  expect(feed.hasMore).toBe(false);
+  expect(b.mock.calls.map(([request]) => request.skip)).toEqual([0, 60]);
+  await act(async () => feed.errors[0].refetch());
+  slow.resolve(page(150, false));
+  await flush();
+  expect(feed.errors).toEqual([]);
+  expect(a.mock.calls.map(([request]) => request.skip)).toEqual([0, 60, 60]);
+  expect(feed.items.map((row) => row.serverId + row.id)).toEqual(['csame', 'asame', 'bsame', 'blast', 'aretry']);
 });

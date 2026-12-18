@@ -1,14 +1,9 @@
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import {
-  compareNewest,
-  GALLERY_PAGE_SIZE,
-  type FindGalleryImagesRequest,
-  type GalleryImageResponse,
-} from '@repo/shared/common';
+import { GALLERY_PAGE_SIZE, type FindGalleryImagesRequest, type GalleryImageResponse } from '@repo/shared/common';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { type ServerQueryError } from './useServerQueries';
-import { refreshPendingThumbnails } from '@/utils/gallery-feed-merge';
+import { compareMixedItems, newestGalleryBoundary, refreshPendingThumbnails } from '@/utils/gallery-feed-merge';
 
 export type GalleryFeedItem = GalleryImageResponse & { serverId: string };
 
@@ -35,26 +30,26 @@ const initialFeed = (feedKey: string): FeedState => ({
  * Merges per-server gallery pages into one chronological feed.
  *
  * Every server is paged independently with fixed-size pages keyed `['gallery', serverId, accountId, request, page]`.
- * Items are only shown up to the "watermark": the oldest loaded item of each server that still has more
- * pages. Anything older could still be preceded by an unloaded item from that server, so it waits.
- * A failed server is dropped from the watermark so it never blocks the others.
+ * The mixed grid needs all loaded IDs for pairing and controls its own page budget.
+ * A server without a first page or with a failed request never gates another source.
  */
 export const useGalleryFeed = ({
   enabled = true,
-  preserveWindow = false,
+  mixed = false,
   servers,
   getRequest,
 }: {
   enabled?: boolean;
-  preserveWindow?: boolean;
+  mixed?: boolean;
   servers: ServerConnectionWithClient[];
   getRequest: (server: ServerConnectionWithClient) => GalleryFeedRequest;
 }) => {
   const requests = servers.map((server) => ({ server, request: getRequest(server) }));
-  const feedKey = JSON.stringify(
-    requests.map(({ server, request }) => [server.id, server.client.account?.id, request])
-  );
-  const settled = useRef<{ feedKey: string; items: GalleryFeedItem[] } | null>(null);
+  const feedKey = JSON.stringify([
+    mixed,
+    ...requests.map(({ server, request }) => [server.id, server.client.account?.id, request]),
+  ]);
+  const settled = useRef(new Map<string, GalleryFeedItem[]>());
   const [storedState, setState] = useState(() => initialFeed(feedKey));
   const state = storedState.feedKey === feedKey ? storedState : initialFeed(feedKey);
   const getPageCount = (serverId: string) => state.pageCounts[serverId] ?? 1;
@@ -103,7 +98,7 @@ export const useGalleryFeed = ({
     };
   }, [client, feedKey, pending]);
 
-  const feeds = servers.map((server) => {
+  const feeds = requests.map(({ server, request }) => {
     const serverResults = results.filter((_, index) => entries[index]?.server.id === server.id);
     const items: GalleryFeedItem[] = [];
     let isComplete = false;
@@ -118,10 +113,18 @@ export const useGalleryFeed = ({
     }
 
     const failed = serverResults.filter((result) => result.isError);
+    // Keep each server's offset pages together during a background refetch.
+    // A slow second connection must not freeze the first one's new pages.
+    const key = JSON.stringify([server.id, server.client.account?.id, request]);
+    const previous =
+      mixed && !failed.length && serverResults.some((result) => result.isRefetching)
+        ? settled.current.get(key)
+        : undefined;
 
     return {
       server,
-      items,
+      key,
+      items: previous ?? items,
       isComplete,
       isError: failed.length > 0,
       error: failed[0]?.error ?? null,
@@ -131,52 +134,36 @@ export const useGalleryFeed = ({
     };
   });
 
+  useEffect(() => {
+    settled.current = new Map(feeds.map((feed) => [feed.key, feed.items]));
+  }, [feeds]);
   // Servers that can still contribute older items limit how far the merged feed may be shown.
-  const blockers = feeds.filter((feed) => !feed.isComplete && !feed.isError);
-  const isBlockedByPending = blockers.some((feed) => feed.isPending);
-  const empty = blockers.find((feed) => !feed.items.length);
-  const watermark = blockers
-    .map((feed) => feed.items[feed.items.length - 1])
-    .filter((item): item is GalleryFeedItem => Boolean(item))
-    .sort(compareNewest)[0];
+  const blockers = feeds.filter((feed) => !feed.isComplete && !feed.isError && !feed.isPending);
+  const boundary = newestGalleryBoundary(
+    blockers.map((feed) => ({ id: feed.server.id, item: feed.items.at(-1), feed }))
+  );
+  const next = boundary?.feed;
+  const watermark = boundary?.item;
 
   const seen = new Set<string>();
-  const items = empty
-    ? []
-    : feeds
-        .flatMap((feed) => feed.items)
-        .filter((item) => {
-          const key = `${item.serverId}:${item.id}`;
-          if (seen.has(key)) return false;
-          seen.add(key);
-          return true;
-        })
-        .sort(compareNewest)
-        .filter((item) => !watermark || compareNewest(item, watermark) <= 0);
+  const items = feeds
+    .flatMap((feed) => feed.items)
+    .filter((item) => {
+      const key = `${item.serverId}:${item.id}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .sort(compareMixedItems)
+    .filter((item) => mixed || !watermark || compareMixedItems(item, watermark) <= 0);
 
-  const hasMore = blockers.length > 0;
+  const hasMore = !!next;
   const isFetching = feeds.some((feed) => feed.isFetching);
-  // Offset pages can finish out of order. Publish a coherent replacement after inserts
-  // have pushed the previous window's last requested row into the next page.
-  const previous =
-    preserveWindow && settled.current?.feedKey === feedKey && !feeds.some((feed) => feed.isError)
-      ? settled.current.items
-      : undefined;
-  const boundary = previous?.[Math.min(state.targetCount, previous.length) - 1];
-  const shifted = Boolean(boundary && watermark && compareNewest(watermark, boundary) < 0);
-  const needsMore = hasMore && (items.length < state.targetCount || shifted);
-  const paused = needsMore && !isFetching && state.remaining === 0;
-  const holding = enabled && previous?.length && (isFetching || shifted);
-  useEffect(() => {
-    if (!holding) settled.current = preserveWindow ? { feedKey, items } : null;
-  }, [feedKey, holding, items, preserveWindow]);
-  const nextServerId =
-    enabled && needsMore && !paused && !isFetching && !isBlockedByPending
-      ? (empty ?? blockers.find((feed) => feed.items[feed.items.length - 1] === watermark))?.server.id
-      : undefined;
+  const needsMore = !mixed && hasMore && items.length < state.targetCount;
+  const paused = needsMore && !next.isFetching && state.remaining === 0;
+  const nextServerId = enabled && needsMore && !paused && !next.isFetching ? next.server.id : undefined;
 
   useEffect(() => {
-    // A later upload refresh may shift the settled boundary again.
     if (!needsMore && !isFetching && state.remaining !== PAGE_LIMIT) {
       setState({ ...state, remaining: PAGE_LIMIT });
       return;
@@ -191,6 +178,12 @@ export const useGalleryFeed = ({
 
   const loadMore = () => {
     if (!hasMore || (needsMore && !paused)) return;
+    if (mixed) {
+      if (next.isFetching) return;
+      const id = next.server.id;
+      setState({ ...state, pageCounts: { ...state.pageCounts, [id]: getPageCount(id) + 1 } });
+      return;
+    }
     setState({ ...state, targetCount: items.length + GALLERY_PAGE_SIZE, remaining: PAGE_LIMIT });
   };
 
@@ -211,12 +204,13 @@ export const useGalleryFeed = ({
   return {
     feedKey,
     paused,
-    items: holding ? previous : items,
+    items,
+    boundary: watermark ?? null,
     errors,
     hasMore,
     isFetching,
     isPending: items.length === 0 && feeds.some((feed) => feed.isPending),
-    isLoadingMore: needsMore && !paused,
+    isLoadingMore: mixed ? Boolean(next?.isFetching) : needsMore && !paused,
     loadMore,
   };
 };

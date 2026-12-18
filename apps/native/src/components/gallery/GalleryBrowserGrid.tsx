@@ -23,7 +23,7 @@ import { getGroupKey } from '@/hooks/useGroupList';
 import type { GallerySource } from './gallery-sources';
 import { SourceMark } from './SourceMark';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
-import { sameGalleryTileProps } from '@/utils/gallery-feed-merge';
+import { galleryTileKey, sameGalleryTileProps } from '@/utils/gallery-feed-merge';
 import {
   getAnchoredGalleryOffset,
   getGalleryAnchor,
@@ -308,7 +308,7 @@ type TileBounds = {
 
 type TileRegistration = {
   bounds: TileBounds;
-  item: GalleryItem;
+  itemRef: RefObject<GalleryItem>;
   tile: ViewInstance;
 };
 
@@ -406,6 +406,7 @@ function GalleryTileContent({
   sourceMark,
   sourceColor,
   columnCount,
+  pinned,
   isSelected,
   isSelectionMode,
   rootRef,
@@ -426,6 +427,7 @@ function GalleryTileContent({
   sourceMark?: string;
   sourceColor?: string | null;
   columnCount: number;
+  pinned?: { top: number; start: number };
   isSelected: boolean;
   isSelectionMode: boolean;
   rootRef: RefObject<ViewInstance | null>;
@@ -496,8 +498,7 @@ function GalleryTileContent({
 
     tile.measureLayout(
       root,
-      (x, y, width, height) =>
-        onRegisterTile(itemKey, { tile, item: itemRef.current, bounds: { x, y, width, height } }),
+      (x, y, width, height) => onRegisterTile(itemKey, { tile, itemRef, bounds: { x, y, width, height } }),
       () => onUnregisterTile(itemKey)
     );
   }, [itemKey, onRegisterTile, onUnregisterTile, rootRef]);
@@ -541,7 +542,7 @@ function GalleryTileContent({
       onOpenAlbum(item);
     } else if (!isDevicePhoto || item.localUri) {
       // A verified pair can shift every later index while a press is in flight.
-      onSelectPhoto(item.type === 'photo' && item.deviceId ? `device:${item.deviceId}` : itemKey);
+      onSelectPhoto(itemKey);
     }
   };
 
@@ -556,7 +557,10 @@ function GalleryTileContent({
   return (
     <GestureDetector gesture={selectionGesture} touchAction="pan-y" userSelect="auto">
       <TileFrame
-        style={{ width: `${100 / columnCount}%` as `${number}%` }}
+        style={{
+          width: `${100 / columnCount}%` as `${number}%`,
+          ...(pinned && { position: 'absolute' as const, ...pinned }),
+        }}
         onPointerEnter={supportsHoverSelection ? () => setHovered(true) : undefined}
         onPointerLeave={supportsHoverSelection ? () => setHovered(false) : undefined}
       >
@@ -717,10 +721,10 @@ function GalleryTileContent({
 
 const GalleryTile = memo(GalleryTileContent, sameGalleryTileProps);
 
-const galleryItemKey = (item: GalleryItem) => `${item.serverId}:${item.id}`;
-
 export const GalleryGrid = memo(function GalleryGrid({
-  getItemKey = galleryItemKey,
+  getItemKey = galleryTileKey,
+  onTouchStart,
+  onTouchEnd,
   ref,
   virtualize = false,
   onFillViewport,
@@ -741,6 +745,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   preferredItemKey,
 }: {
   getItemKey?: (item: GalleryItem) => string;
+  onTouchStart?: () => void;
+  onTouchEnd?: () => void;
   ref?: Ref<GalleryGridHandle>;
   virtualize?: boolean;
   onFillViewport?: () => void;
@@ -771,7 +777,7 @@ export const GalleryGrid = memo(function GalleryGrid({
     [galleryGroups, width, columnCount, headings]
   );
   const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
-  const windowed = virtualize && !isSelectionMode && Platform.OS !== 'web' && !Platform.isTV;
+  const windowed = virtualize && Platform.OS !== 'web' && !Platform.isTV;
   const placeholders = useAndroidPlaceholders(windowed, columnCount, width / columnCount);
   const viewportStep = width / columnCount || 1;
   const previousLayout = useRef<{
@@ -876,6 +882,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   );
 
   const selectedItemKeysRef = useRef(selectedItemKeys);
+  const touchCallbacks = useRef({ onTouchStart, onTouchEnd });
+  touchCallbacks.current = { onTouchStart, onTouchEnd };
   const toggleItemSelectionRef = useRef(onToggleItemSelection);
   const scrollToOffsetRef = useRef(onScrollToOffset);
   const savedBodyUserSelectRef = useRef<string | null>(null);
@@ -929,6 +937,7 @@ export const GalleryGrid = memo(function GalleryGrid({
       }
 
       state.active = false;
+      touchCallbacks.current.onTouchEnd?.();
       state.sourceKey = null;
       state.lastPoint = null;
       state.previousFrameAt = null;
@@ -965,7 +974,7 @@ export const GalleryGrid = memo(function GalleryGrid({
     const y = point.y - rootY;
 
     for (const [key, registration] of tileRegistryRef.current) {
-      const { bounds, item } = registration;
+      const { bounds, itemRef } = registration;
       if (
         x < bounds.x ||
         x > bounds.x + bounds.width ||
@@ -978,7 +987,7 @@ export const GalleryGrid = memo(function GalleryGrid({
 
       state.visitedKeys.add(key);
       if (selectedItemKeysRef.current.has(key) !== state.selectionIntent) {
-        toggleItemSelectionRef.current(item);
+        toggleItemSelectionRef.current(itemRef.current);
       }
       return;
     }
@@ -1022,6 +1031,9 @@ export const GalleryGrid = memo(function GalleryGrid({
       }
 
       const metrics = scrollMetricsRef.current;
+      // Android cancels the original React Native touch when the gesture
+      // handler takes over. Keep the same grid until the pan finalizes.
+      touchCallbacks.current.onTouchStart?.();
       state.active = true;
       state.frameId = null;
       state.hasRootMeasurement = false;
@@ -1174,11 +1186,17 @@ export const GalleryGrid = memo(function GalleryGrid({
   const itemKeys = Platform.isTV ? galleryGroups.flatMap((group) => group.items.map(getItemKey)) : [];
   const effectivePreferredItemKey =
     preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
+  const endTouch = () => {
+    if (!dragStateRef.current.active) onTouchEnd?.();
+  };
 
   const content = (
     <Groups
       ref={groupsRef}
       collapsable={false}
+      onTouchStart={onTouchStart}
+      onTouchEnd={endTouch}
+      onTouchCancel={endTouch}
       style={minHeight ? { minHeight } : undefined}
       onLayout={
         measureGrid
@@ -1207,6 +1225,12 @@ export const GalleryGrid = memo(function GalleryGrid({
         const visibleItems = window
           ? group.items.slice(window.start * columnCount, window.end * columnCount)
           : group.items;
+        // Auto-scroll may take the pan's original tile outside overscan.
+        // Keep only that gesture owner mounted alongside the current window.
+        const dragKey = dragStateRef.current.sourceKey;
+        const pin = window && dragKey ? group.items.findIndex((item) => getItemKey(item) === dragKey) : -1;
+        const pinned = window && pin >= 0 && (pin < window.start * columnCount || pin >= window.end * columnCount);
+        if (pinned) visibleItems.push(group.items[pin]);
         return (
           <View key={group.key}>
             {group.label ? (
@@ -1240,13 +1264,21 @@ export const GalleryGrid = memo(function GalleryGrid({
                 const source = item.type !== 'device-photo' ? sources?.get(getGroupKey(item)) : undefined;
                 return (
                   <GalleryTile
-                    key={item.type === 'photo' && item.deviceId ? `device:${item.deviceId}` : itemKey}
+                    key={itemKey}
                     item={item}
                     itemKey={itemKey}
                     sourceLabel={source?.label}
                     sourceMark={showSourceMarks ? source?.mark : undefined}
                     sourceColor={source?.group?.personal ? undefined : source?.group?.color}
                     columnCount={columnCount}
+                    pinned={
+                      pinned && itemKey === dragKey
+                        ? {
+                            top: Math.floor(pin / columnCount) * rowHeight,
+                            start: (pin % columnCount) * rowHeight,
+                          }
+                        : undefined
+                    }
                     isSelected={selectedItemKeys.has(itemKey)}
                     isSelectionMode={isSelectionMode}
                     rootRef={groupsRef}

@@ -73,7 +73,16 @@ async function mountGrid(os = 'android') {
     };
   const Pressable = ({ children }) => children;
   const styled = Object.assign(() => () => Container, { View: () => Container, Pressable: () => Pressable });
-  const gesture = new Proxy({}, { get: () => () => gesture });
+  const pan = {};
+  const gesture = new Proxy(
+    {},
+    {
+      get: (_, method) => (callback) => {
+        if (method === 'onStart' || method === 'onFinalize') pan[method] ??= callback;
+        return gesture;
+      },
+    }
+  );
   vi.doMock('styled-components/native', () => ({ default: styled, css: () => '' }));
   vi.doMock('react-native', () => ({
     AppState: { addEventListener: () => ({ remove() {} }) },
@@ -161,6 +170,7 @@ async function mountGrid(os = 'android') {
       return minHeight;
     },
     images,
+    pan,
     retry,
     placeholders,
     counts,
@@ -222,7 +232,6 @@ it('keeps the partially visible server photo in place when a delayed page moves 
   const merged = mergeGalleryPairs(
     [...recent, ...server, ...devices],
     'server',
-    Object.fromEntries(ids.map((id) => [id, 'on-server'])),
     Object.fromEntries(ids.map((id) => [id, 'copy-' + id])),
     (photo, device) => ({ ...photo, ...pair(device.id), createdAt: device.createdAt })
   );
@@ -401,6 +410,29 @@ it.each(['android', 'ios'])('bounds decorative rows independently of loaded phot
   expect(placeholders.size).toBe(os === 'android' ? 2 * 20 * 3 : 0);
   expect(images.size).toBe(45);
   expect(props.onVisibleDeviceIds.mock.lastCall[0]).toHaveLength(21);
+});
+
+it('retains the active long press while auto-scrolling beyond overscan, then releases it', async () => {
+  const { render, scroll, images, props, pan } = await mountGrid();
+  props.isSelectionMode = true;
+  props.scrollViewRef = { current: null };
+  props.onToggleItemSelection = vi.fn();
+  props.onTouchEnd = vi.fn();
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  render(Array.from({ length: 120 }, (_, i) => local(String(i))));
+  const first = images.get('content://0').source;
+  act(() => pan.onStart({ absoluteX: 50, absoluteY: 50 }));
+  scroll(1800);
+  expect(images.size).toBe(46);
+  expect(images.get('content://0').source).toBe(first);
+  expect(props.onTouchEnd).not.toHaveBeenCalled();
+  expect(props.onToggleItemSelection).toHaveBeenCalledExactlyOnceWith(local('0'));
+  act(() => pan.onFinalize());
+  scroll(1900);
+  expect(props.onTouchEnd).toHaveBeenCalledOnce();
+  expect(images.size).toBe(45);
+  expect(images.has('content://0')).toBe(false);
 });
 
 it('reveals cached images without a JS load event on rapid reversal and warm reopen', async () => {

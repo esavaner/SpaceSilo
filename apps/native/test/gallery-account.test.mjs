@@ -29,7 +29,7 @@ async function setupGallery(isTV = false) {
     permission: { granted: true },
     items: [{ id: 'one', filename: 'one.jpg', uri: 'content://one', creationTime: 1, modificationTime: 1 }],
     statuses: {},
-    mediaIds: { one: 'copy' },
+    mediaIds: {},
   };
   const screen = { focused: true };
   const openModal = vi.fn();
@@ -128,7 +128,10 @@ async function setupGallery(isTV = false) {
     useGalleryFeed: () => ({ feedKey: server.client.account.id, ...feed }),
   }));
   vi.doMock('@/hooks/useDeviceMediaGallery', () => ({
-    useDeviceMediaGallery: () => device,
+    useDeviceMediaGallery: () => ({
+      ...device,
+      mediaIds: device.statuses.one === 'on-server' ? { one: 'copy' } : device.mediaIds,
+    }),
     useGalleryPairReservations: () => ({ pending: false }),
   }));
   const groups = [{ id: 'personal', serverId: 's', name: 'Personal', personal: true, access: 'owner' }];
@@ -238,6 +241,53 @@ it('opens Camera Roll during a stalled page and keeps the viewer open through re
   expect(current().index).toBe(0);
   expect(current().items[0].gallery.deviceItem).toBe(device.items[0]);
   expect(startUploads).not.toHaveBeenCalled();
+});
+
+it('holds the touched column and updates a selected phone tile to the current filtered server actions', async () => {
+  const { grid, layout, device, feed, show, startUploads } = await setupGallery();
+  const [copy] = feed.items;
+  feed.items = [];
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const tiles = () => current().galleryGroups.flatMap((group) => group.items);
+  const [local] = tiles();
+  act(() => current().onTouchStart());
+  act(() => current().onToggleItemSelection(local));
+  device.statuses.one = 'on-server';
+  feed.items = [
+    { ...copy, id: 'unrelated', createdAt: new Date(500) },
+    { ...copy, createdAt: new Date(900) },
+  ];
+  show();
+  expect(tiles()).toEqual([local]);
+  expect(current().selectedItemKeys).toEqual(new Set(['device:one']));
+  act(() => current().onTouchEnd());
+  expect(tiles()).toMatchObject([{ id: 'unrelated' }, { id: 'copy', deviceId: 'one', createdAt: new Date(1) }]);
+  expect(current().selectedItemKeys).toEqual(new Set(['device:one']));
+  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
+  feed.items.pop();
+  show();
+  expect(tiles()).toMatchObject([{ id: 'unrelated' }, { type: 'device-photo', id: 'one', badgeStatus: 'on-server' }]);
+  expect(current().selectedItemKeys).toEqual(new Set(['device:one']));
+  expect(layout.mock.lastCall[0].selection.actions.props.disabled).toBe(false);
+  expect(startUploads).not.toHaveBeenCalled();
+});
+
+it('waits for scroll end when the native scroller cancels a grid touch', async () => {
+  const { grid, layout, feed, show } = await setupGallery();
+  const [copy] = feed.items;
+  feed.items = [];
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const tiles = () => current().galleryGroups.flatMap((group) => group.items);
+  act(() => current().onTouchStart());
+  act(() => layout.mock.lastCall[0].onScrollBeginDrag());
+  act(() => current().onTouchEnd());
+  feed.items.push(copy);
+  show();
+  expect(tiles().map(({ id }) => id)).toEqual(['one']);
+  act(() => layout.mock.lastCall[0].onScrollEndDrag(scrollEvent(100, 1800)));
+  expect(tiles().map(({ id }) => id)).toEqual(['copy', 'one']);
 });
 
 it('offers upload for selected phone photos and clears selection when the upload starts', async () => {

@@ -46,11 +46,16 @@ export type GalleryReservation = { assetId: string; lastVerifiedAt: number };
 export async function findGalleryReservations(
   target: Pick<VerificationTarget, 'serverId' | 'accountId' | 'installationId'>,
   mediaIds: string[],
-  loaded: ReadonlySet<string>
+  loaded: ReadonlySet<string>,
+  onCandidates?: (candidates: Map<string, string>) => void
 ) {
   const { serverId, accountId, installationId } = target;
   const rows = await readGalleryCandidates(serverId, accountId, installationId, mediaIds);
-  const candidates = rows.filter((row) => !loaded.has(row.assetId) && isFreshDeviceMediaStatus(row));
+  const fresh = rows.filter((row) => isFreshDeviceMediaStatus(row));
+  // Release unrelated IDs as soon as SQLite answers, even if the native
+  // membership query stalls. Loaded assets use their full page observation.
+  onCandidates?.(new Map(fresh.map((row) => [row.mediaId, row.assetId])));
+  const candidates = fresh.filter((row) => !loaded.has(row.assetId));
   const members = await readCameraRollMembers(candidates.map((row) => row.assetId));
   const reservations = new Map<string, GalleryReservation>();
   for (const { assetId, sourceId, modificationTime, version, mediaId, lastVerifiedAt } of candidates) {
@@ -71,7 +76,8 @@ export async function findGalleryReservations(
 export async function restoreGalleryPairs(
   target: Pick<VerificationTarget, 'serverId' | 'accountId' | 'installationId'>,
   items: DeviceMediaItem[],
-  active: (item: DeviceMediaItem) => boolean
+  active: (item: DeviceMediaItem) => boolean,
+  onReady?: (pairs: Record<string, GalleryEvidence>) => void
 ) {
   const { serverId, accountId, installationId } = target;
   const stored = await readDeviceMediaStatuses(
@@ -80,29 +86,35 @@ export async function restoreGalleryPairs(
     items.map((item) => item.platformAssetId)
   );
   const pairs: Record<string, GalleryEvidence> = {};
-  // Share the page iterator so a slow PhotoKit or content provider read holds
-  // only one slot. The device page can already be visible during this work.
-  const pending = items.values();
+  const unresolved: DeviceMediaItem[] = [];
+  for (const item of items) {
+    const row = stored.get(item.platformAssetId);
+    if (
+      !active(item) ||
+      item.availability !== 'available' ||
+      !row ||
+      !isFreshDeviceMediaStatus(row) ||
+      !isPairCandidate(row, item, installationId)
+    )
+      continue;
+    if (!completeVersion(item)) unresolved.push(item);
+    else if (matchesObservation(row, item, installationId)) pairs[item.id] = evidence(row);
+  }
+  if (!unresolved.length) return pairs;
+  // Never queue a known pair behind another asset's slow provider read.
+  if (Object.keys(pairs).length) onReady?.({ ...pairs });
+  const pending = unresolved.values();
   const restore = async () => {
     for (const item of pending) {
-      const row = stored.get(item.platformAssetId);
-      if (
-        !active(item) ||
-        item.availability !== 'available' ||
-        !row ||
-        !isFreshDeviceMediaStatus(row) ||
-        !isPairCandidate(row, item, installationId)
-      )
-        continue;
-      const resolved = completeVersion(item)
-        ? item
-        : await resolveDeviceMediaItemVersionDetails(item).catch(() => undefined);
+      if (!active(item)) continue;
+      const row = stored.get(item.platformAssetId)!;
+      const resolved = await resolveDeviceMediaItemVersionDetails(item).catch(() => undefined);
       if (resolved && completeVersion(resolved) && matchesObservation(row, resolved, installationId) && active(item)) {
         pairs[item.id] = evidence(row);
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(4, items.length) }, restore));
+  await Promise.all(Array.from({ length: Math.min(4, unresolved.length) }, restore));
   return pairs;
 }
 

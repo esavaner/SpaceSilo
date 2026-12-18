@@ -1,5 +1,5 @@
 import Constants from 'expo-constants';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import type { DeviceMediaStatus, DeviceMediaResolvedStatus } from '@repo/shared/common';
 import { ClientStatus } from '@/api/_client';
@@ -37,6 +37,8 @@ export type DeviceMediaGalleryState = {
   capability: DeviceMediaCapability;
   permission: DeviceMediaPermissionState | null;
   items: DeviceMediaItem[];
+  restoring: ReadonlySet<string>;
+  revision: number;
   statuses: Record<string, DeviceMediaStatus>;
   mediaIds: Record<string, string | undefined>;
   previous: Record<string, DeviceMediaResolvedStatus | undefined>;
@@ -51,104 +53,167 @@ export type DeviceMediaGalleryState = {
   loadMore: () => Promise<void>;
 };
 
-// Keep answers for the current feed only. A replacement first page (including
-// a permission change) starts a new lookup, while appending a page keeps them.
+// A stalled provider must not hide a whole server page. For a plausible
+// name, also allow a short check after the local lookup finishes.
+const LOOKUP_MS = 300;
+const CHECK_MS = 450;
+
+type Lookup = {
+  batch: { deadline: number };
+  checkUntil?: number;
+  pending: boolean;
+  assetId?: string;
+  match?: GalleryReservation;
+};
+
 export function useGalleryPairReservations(
   device: DeviceMediaGalleryState,
   server: ServerConnectionWithClient | undefined,
-  photos: { id: string; type: string; serverId: string }[]
+  photos: { id: string; type: string; serverId: string; name?: string; groupId?: string }[],
+  personalGroupId?: string
 ) {
-  const { items, mediaIds, statuses } = device;
+  const { items, mediaIds, statuses, permission, revision } = device;
   const serverId = server?.id ?? '';
   const accountId = server?.client.account?.id ?? '';
-  const first = items[0];
-  const [cache, setCache] = useState<{
-    serverId: string;
-    accountId: string;
-    first: DeviceMediaItem;
-    entries: Map<string, GalleryReservation | null>;
-  }>();
-  const entries =
-    cache?.serverId === serverId && cache.accountId === accountId && cache.first === first ? cache.entries : undefined;
-  const canLookUp = Boolean(
-    first &&
-    photos.length &&
-    device.permission?.granted &&
-    device.hasMore &&
-    !device.loading &&
-    !device.offline &&
+  const enabled =
+    !!accountId &&
     server?.client.status === ClientStatus.LOGGED_IN &&
-    accountId
-  );
+    permission?.granted !== false &&
+    !!(items.length || device.loading || device.hasMore);
+  const first = items[0];
+  const scope = useMemo(() => ({ serverId, accountId, first, enabled }), [serverId, accountId, first, enabled]);
+  const [cache, setCache] = useState<{ scope: typeof scope; entries: Map<string, Lookup> }>();
+  const entries = cache?.scope === scope ? cache.entries : undefined;
+  const loaded = useMemo(() => new Set(items.map((item) => item.platformAssetId)), [items]);
+  const names = new Set<string>();
   const verified = new Set<string>();
-  for (const [id, mediaId] of Object.entries(mediaIds)) {
-    if (mediaId && statuses[id] === 'on-server') verified.add(mediaId);
+  for (const item of items) {
+    const status = statuses[item.id];
+    const mediaId = mediaIds[item.id];
+    if (mediaId) verified.add(mediaId);
+    else if ((!status || status === 'unchecked' || status === 'checking') && item.availability === 'available')
+      names.add(item.filename.toLowerCase());
   }
+  const now = Date.now();
   const reserved = new Set<string>();
   const pending: string[] = [];
-  const loaded = canLookUp ? new Set(items.map((item) => item.platformAssetId)) : undefined;
-  const now = Date.now();
-  for (const { id, type, serverId: source } of photos) {
-    if (type !== 'photo' || source !== serverId) continue;
+  let wakeAt = Infinity;
+  let waiting = false;
+  for (const { id, type, serverId: source, name, groupId } of photos) {
+    if (!enabled || type !== 'photo' || source !== serverId) continue;
     if (verified.has(id)) {
       reserved.add(id);
       continue;
     }
-    if (!loaded) continue;
-    const match = entries?.get(id);
-    if (match === undefined) {
+    const lookup = entries?.get(id);
+    const plausible = (!personalGroupId || groupId === personalGroupId) && name && names.has(name.toLowerCase());
+    if (!lookup) {
+      // With the full roll restored there cannot be an off-page match.
+      if (!plausible && !device.hasMore && !device.loading && !device.restoring?.size) continue;
       pending.push(id);
-    } else if (
+      reserved.add(id);
+      continue;
+    }
+    const { match, batch, assetId } = lookup;
+    if (
       match &&
       !loaded.has(match.assetId) &&
+      device.hasMore &&
       match.lastVerifiedAt <= now &&
       now - match.lastVerifiedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS
     ) {
       reserved.add(id);
+      wakeAt = Math.min(wakeAt, match.lastVerifiedAt + DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
+      continue;
+    }
+    // A confirmed off-page reservation hands off directly to the real page.
+    // Do not expose a server-only tile between enumeration and restoration.
+    const restoring = assetId && device.restoring?.has(assetId);
+    if (restoring && match) {
+      reserved.add(id);
+      continue;
+    }
+    const deadline = plausible ? (lookup.checkUntil ?? batch.deadline) : batch.deadline;
+    if (now < deadline && (lookup.pending || restoring || plausible)) {
+      waiting = true;
+      reserved.add(id);
+      wakeAt = Math.min(wakeAt, deadline);
     }
   }
-  // Hold unseen server IDs for one local lookup without letting them advance
-  // the date boundary until we know they have a Camera Roll counterpart.
-  const pairedServerCount = reserved.size;
-  for (const id of pending) reserved.add(id);
-  const pendingKey = pending.length ? JSON.stringify(pending) : '';
+
+  const [, wake] = useReducer((value: number) => value + 1, 0);
   useEffect(() => {
-    if (!canLookUp) return;
-    let active = true;
-    const changed = new Set<string>();
-    const unsubscribe = subscribeDeviceMediaStatuses({ serverId, accountId }, (ids) => {
-      if (pendingKey) for (const id of ids) changed.add(id);
-      const invalidated = new Set(ids);
+    if (!Number.isFinite(wakeAt)) return;
+    const timer = setTimeout(wake, Math.max(0, wakeAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [wakeAt]);
+
+  // Appending either timeline must not cancel an in-flight batch or extend
+  // its deadline. Ignore results from obsolete accounts and library snapshots.
+  const active = useRef<typeof scope | undefined>(scope);
+  useEffect(() => {
+    // Recheck off-page membership on refresh without hiding settled remote rows.
+    setCache((current) => {
+      if (!current) return current;
+      const entries = new Map([...current.entries].filter(([, entry]) => !entry.match && !entry.pending));
+      return entries.size === current.entries.size ? current : { ...current, entries };
+    });
+  }, [revision]);
+  useEffect(() => {
+    active.current = scope;
+    if (!enabled) return;
+    const unsubscribe = subscribeDeviceMediaStatuses(scope, (ids) => {
+      const changed = new Set(ids);
       setCache((current) => {
-        if (!current || current.serverId !== serverId || current.accountId !== accountId) return current;
-        const expired = [...current.entries].filter(([, match]) => match && invalidated.has(match.assetId));
-        if (!expired.length) return current;
+        if (current?.scope !== scope) return current;
         const next = new Map(current.entries);
-        for (const [id] of expired) next.delete(id);
-        return { ...current, entries: next };
+        for (const [id, entry] of next) {
+          if (entry.assetId ? changed.has(entry.assetId) : entry.pending) next.delete(id);
+        }
+        return next.size === current.entries.size ? current : { scope, entries: next };
       });
     });
-    if (!pendingKey) return unsubscribe;
-    const ids: string[] = JSON.parse(pendingKey);
-    const loaded = new Set(items.map((item) => item.platformAssetId));
-    void getDeviceMediaInstallationId()
-      .then((installationId) => findGalleryReservations({ serverId, accountId, installationId }, ids, loaded))
-      .catch(() => undefined)
-      .then((matches) => {
-        if (!active) return;
-        const next = new Map(entries);
-        for (const id of ids) {
-          const match = matches?.get(id);
-          if (!match || !changed.has(match.assetId)) next.set(id, match ?? null);
-        }
-        setCache({ serverId, accountId, first, entries: next });
-      });
     return () => {
-      active = false;
       unsubscribe();
+      active.current = undefined;
     };
-  }, [accountId, canLookUp, entries, first, items, pendingKey, serverId]);
-  return { reserved, pairedServerCount, pending: pending.length > 0 };
+  }, [scope, enabled]);
+
+  useEffect(() => {
+    if (!pending.length) return;
+    const batch = { deadline: Date.now() + LOOKUP_MS };
+    const publish = (update?: (id: string, entry: Lookup) => Lookup) => {
+      if (active.current !== scope) return;
+      setCache((current) => {
+        const next = new Map(current?.scope === scope ? current.entries : undefined);
+        for (const id of pending) {
+          const previous = next.get(id);
+          if (!update) next.set(id, { batch, pending: true });
+          else if (previous?.batch === batch) next.set(id, update(id, previous));
+        }
+        return { scope, entries: next };
+      });
+    };
+    publish();
+    if (!permission?.granted) return;
+    void getDeviceMediaInstallationId()
+      .then((installationId) =>
+        findGalleryReservations({ serverId, accountId, installationId }, pending, loaded, (candidates) => {
+          const now = Date.now();
+          // A late answer may confirm a pair, but never hide a released guess again.
+          const checkUntil = now < batch.deadline ? now + CHECK_MS : batch.deadline;
+          publish((id, entry) => ({
+            ...entry,
+            assetId: candidates.get(id),
+            pending: candidates.has(id),
+            checkUntil,
+          }));
+        })
+      )
+      .catch(() => undefined)
+      .then((matches) => publish((id, entry) => ({ ...entry, pending: false, match: matches?.get(id) })));
+  });
+  return { reserved, pending: pending.length > 0 || waiting };
 }
 
 export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
@@ -159,6 +224,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const signedIn = client?.status === ClientStatus.LOGGED_IN;
   const serverContextKey = serverId && accountId ? `${serverId}\0${accountId}` : null;
   const [permission, setPermission] = useState<DeviceMediaPermissionState | null>(null);
+  const [revision, refreshMembership] = useReducer((current: number) => current + 1, 0);
   const [items, setItems] = useState<DeviceMediaItem[]>([]);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   const [badges, setBadges] = useState<{ target: string | null; entries: Record<string, GalleryEvidence> }>({
@@ -182,7 +248,8 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const verifier = useRef<ReturnType<typeof createGalleryVerification> | null>(null);
   const sessionRef = useRef<Promise<ReturnType<typeof createGalleryVerification> | void> | null>(null);
   const force = useRef(new Set<string>());
-  const pageChanges = useRef<Set<string> | null>(null);
+  const [restoring, setRestoring] = useState(new Set<string>());
+  const pendingRestores = useRef(new Set<string>());
   useEffect(() => {
     force.current.clear();
   }, [serverContextKey]);
@@ -199,8 +266,10 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         if (loadMoreInFlightRef.current || !nextCursorRef.current) return;
         loadMoreInFlightRef.current = true;
       }
-      const operation = ++operationRef.current;
+      const operation = reset ? ++operationRef.current : operationRef.current;
       if (reset) {
+        pendingRestores.current.clear();
+        setRestoring(new Set());
         lastPage.current = null;
         loadMoreInFlightRef.current = false;
         verifier.current?.update([]);
@@ -259,7 +328,6 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           reset || !page.permission.granted ? page.items : appendDeviceMediaItems(itemsRef.current, page.items);
         const added = reset ? nextItems : nextItems.slice(itemsRef.current.length);
         // Publish phone pixels before any SQLite, file size or PhotoKit detail reads.
-        // While restoring, the mixed feed holds the server rows, never the phone rows.
         setPermission(page.permission);
         setNextCursor(page.nextCursor);
         nextCursorRef.current = page.nextCursor;
@@ -273,6 +341,8 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           return;
         }
         if (reset || !page.permission.granted) {
+          pendingRestores.current.clear();
+          setRestoring(new Set());
           itemIdsByAsset.current.clear();
           setBadges({ target: null, entries: {} });
         }
@@ -280,42 +350,42 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
         itemsRef.current = nextItems;
         lastPage.current = { ...page, items: nextItems };
         setItems(nextItems);
-        const pairs: Record<string, GalleryEvidence> = {};
         if (signedIn && serverContextKey && added.length) {
-          const changed = new Set<string>();
-          pageChanges.current = changed;
-          try {
-            const installationId = await getDeviceMediaInstallationId();
+          // Neither a slow provider nor a verification job owns the next page cursor.
+          const pending = pendingRestores.current;
+          for (const item of added) pending.add(item.platformAssetId);
+          setRestoring(new Set(pending));
+          const active = (item: DeviceMediaItem) =>
+            operation === operationRef.current && pending.has(item.platformAssetId) && !force.current.has(item.id);
+          const publish = (pairs: Record<string, GalleryEvidence>) => {
+            if (!Object.keys(pairs).length) return;
+            setBadges((current) => ({
+              target: serverContextKey,
+              entries: current.target === serverContextKey ? { ...pairs, ...current.entries } : pairs,
+            }));
+          };
+          const restore = async () => {
             for (let offset = 0; offset < added.length; offset += LIBRARY_PAGE_SIZE) {
+              const batch = added.slice(offset, offset + LIBRARY_PAGE_SIZE);
+              let pairs: Record<string, GalleryEvidence> = {};
+              try {
+                const installationId = await getDeviceMediaInstallationId();
+                if (operation !== operationRef.current) return;
+                pairs = await restoreGalleryPairs({ serverId, accountId, installationId }, batch, active, publish);
+              } catch {
+                // Visible jobs retry independently of the page lookup.
+              }
               if (operation !== operationRef.current) return;
-              Object.assign(
-                pairs,
-                await restoreGalleryPairs(
-                  { serverId, accountId, installationId },
-                  added.slice(offset, offset + LIBRARY_PAGE_SIZE),
-                  (item) =>
-                    operation === operationRef.current &&
-                    !force.current.has(item.id) &&
-                    !changed.has(item.platformAssetId)
-                )
-              );
+              for (const item of batch) {
+                if (!active(item)) delete pairs[item.id];
+                pending.delete(item.platformAssetId);
+              }
+              setRestoring(new Set(pending));
+              publish(pairs);
             }
-            for (const item of added) if (changed.has(item.platformAssetId)) delete pairs[item.id];
-          } catch {
-            // A ledger failure must not block browsing. Visible jobs retry normally.
-          } finally {
-            if (pageChanges.current === changed) pageChanges.current = null;
-          }
-          if (operation !== operationRef.current) return;
+          };
+          void restore();
         }
-
-        setBadges((current) => ({
-          target: serverContextKey,
-          entries:
-            reset || !page.permission.granted || current.target !== serverContextKey
-              ? pairs
-              : { ...current.entries, ...pairs },
-        }));
       } catch (error) {
         if (operation === operationRef.current) {
           if (!reset) setInterrupted(true);
@@ -385,7 +455,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       const session = verifier.current;
       const detached: string[] = [];
       for (const assetId of ids) {
-        pageChanges.current?.add(assetId);
+        pendingRestores.current.delete(assetId);
         const id = itemIdsByAsset.current.get(assetId);
         if (id && !session?.has(id)) detached.push(id);
       }
@@ -438,7 +508,15 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
                 })
               )
                 return current;
-              return { target: serverContextKey, entries: { ...entries, ...updates } };
+              const next = { ...entries, ...updates };
+              for (const [id, update] of Object.entries(updates)) {
+                const old = entries[id];
+                // A failed refresh changes the badge, not a still-fresh local identity.
+                if (update.status === 'stale' && update.previous === 'on-server' && old?.mediaId) {
+                  next[id] = { ...update, mediaId: old.mediaId, verifiedAt: old.verifiedAt };
+                }
+              }
+              return { target: serverContextKey, entries: next };
             });
           },
           (ids) => {
@@ -490,6 +568,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const refresh = useCallback(async () => {
     if (interrupted) return loadPage(false);
     if (!items.length || !permission?.granted) return loadPage(true);
+    refreshMembership();
     setError(null);
     const ids = new Set(visibleIds);
     verifier.current?.update(
@@ -508,14 +587,12 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     for (const [id, evidence] of Object.entries(badges.entries)) {
       if (
         evidence.verifiedAt !== undefined &&
-        (!canReachTarget ||
-          evidence.verifiedAt > now ||
-          now - evidence.verifiedAt >= DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS)
+        (evidence.verifiedAt > now || now - evidence.verifiedAt >= DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS)
       ) {
         statuses[id] = canReachTarget ? 'unchecked' : 'stale';
         continue;
       }
-      statuses[id] = evidence.status;
+      statuses[id] = !canReachTarget && evidence.verifiedAt !== undefined ? 'stale' : evidence.status;
       mediaIds[id] = evidence.mediaId;
       previous[id] = evidence.previous;
     }
@@ -526,6 +603,8 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     previous,
     capability,
     permission,
+    restoring,
+    revision,
     items: permission?.granted ? items : [],
     statuses,
     mediaIds,
