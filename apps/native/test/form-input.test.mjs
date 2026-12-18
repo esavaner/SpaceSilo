@@ -16,9 +16,6 @@ const scrollView = vi.hoisted(() => vi.fn(() => null));
 vi.mock('react-native', () => ({ Platform: platform, KeyboardAvoidingView: keyboardView, ScrollView: scrollView }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24 }) }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
-vi.mock('@/components/FormInput', () => vi.importActual('../src/components/FormInput'));
-vi.mock('@/hooks/useValidators', () => vi.importActual('../src/hooks/useValidators'));
-vi.mock('@/lib/server-url', () => vi.importActual('../src/lib/server-url'));
 vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('@repo/shared/native', () => ({
   Input: input,

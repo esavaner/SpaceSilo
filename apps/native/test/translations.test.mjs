@@ -5,19 +5,13 @@ import {
   galleryScanStatuses,
   SERVER_DISABLED_MESSAGE,
 } from '@repo/shared/common';
-import { createInstance } from 'i18next';
+import { i18n, t } from './i18n';
 import { expect, it } from 'vitest';
 import { ApiError, ConnectionStatus } from '../src/api/_client';
-import en from '../src/i18n/locales/en.json';
 import { LocalMessageError, tApiErr, translateDescriptor } from '../src/i18n/translate';
-
-const i18n = createInstance();
-await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
-const t = i18n.t.bind(i18n);
 
 it('translates existing server responses and accepts new keys directly', () => {
   const error = new ApiError(403, JSON.stringify({ statusCode: 403, message: 'api.usersSelfCredentialsFlowRequired' }));
-  expect(tApiErr(t, error)).toBe('Email and password must be changed through account settings');
   expect(tApiErr(t, error)).toBe(t('api.user.credentials'));
   expect(translateDescriptor(t, SERVER_DISABLED_MESSAGE)).toBe('This server is temporarily disabled');
   expect(translateDescriptor(t, 'api.filesCopySuccess')).toBe('File copied');

@@ -154,7 +154,6 @@ export default function ConnectionDetailsPage() {
   const { mutate: login, isPending: isLoggingIn } = useMutation({
     mutationFn: (values: LoginForm) =>
       loginAndSaveServer({
-        type: server!.type,
         baseUrl: server!.baseUrl,
         email: values.email,
         password: values.password,

@@ -18,10 +18,6 @@ const servers = vi.hoisted(() => [
 
 const connections = { servers, filteredServers: servers };
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
-vi.mock('@/api/_client', () => import('../src/api/_client'));
-vi.mock('@/hooks/useGroupList', () => import('../src/hooks/useGroupList'));
-vi.mock('@/utils/file-pages', () => import('../src/utils/file-pages'));
-vi.mock('@/utils/list-state', () => import('../src/utils/list-state'));
 
 it('shows the first error per server with its original retry action', () => {
   const group = { serverId: 'a', refetch: vi.fn() };

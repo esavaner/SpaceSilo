@@ -41,7 +41,6 @@ async function mount(os = 'web', initial) {
   vi.doMock('react-native', () => ({ Platform: { OS: os } }));
   vi.doMock('@repo/shared/native/toast', () => ({ subscribeToasts }));
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => context }));
-  vi.doMock('@/utils/common', () => import('../src/utils/common'));
   vi.doMock('@/constants/routes', () => ({
     activeRoute: (path) => path.slice(1),
     routeLabels: { files: 'nav.files', notes: 'nav.notes' },

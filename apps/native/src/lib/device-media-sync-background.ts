@@ -9,7 +9,9 @@ import {
   updateDeviceMediaSyncProgressNotification,
 } from '@/lib/device-media-sync-notifications';
 import { createId } from '@/utils/common';
+import { isRecord } from '@repo/shared/common';
 import { storage } from '@/utils/storage';
+import { parseServerList, readRefreshToken, SERVER_LIST_KEY, writeRefreshToken } from './server-storage';
 import type { DeviceMediaSyncProfile } from '@/utils/device-media-sync-state';
 import { cacheCommittedUpload, reconcileUnconfirmedUploads } from '@/utils/device-media-status-cache';
 import {
@@ -74,36 +76,23 @@ export const createSyncConstraintMonitor = (changed: (allowed: boolean) => void)
 };
 
 async function reconnect(profile: DeviceMediaSyncProfile, signal: AbortSignal) {
-  const storedServers = await storage.get('servers');
-  let connection: { id: string; baseUrl: string } | null = null;
+  const raw = await storage.get(SERVER_LIST_KEY);
+  let connection;
   try {
-    const connections: unknown = storedServers ? JSON.parse(storedServers) : [];
-    if (Array.isArray(connections)) {
-      const candidate = connections.find(
-        (value): value is { id: string; baseUrl: string } =>
-          typeof value === 'object' &&
-          value !== null &&
-          'id' in value &&
-          value.id === profile.serverId &&
-          'baseUrl' in value &&
-          typeof value.baseUrl === 'string'
-      );
-      connection = candidate ?? null;
-    }
+    connection = parseServerList(raw).find(
+      (value): value is { id: string; baseUrl: string } =>
+        isRecord(value) && value.id === profile.serverId && typeof value.baseUrl === 'string'
+    );
   } catch (error) {
     console.error('Failed to read the device sync server connection', error);
   }
   if (!connection) return;
-  const connectionId = connection.id;
-  const refreshKey = `spacesilo-server-${connectionId}-refresh-token`;
+  const { id, baseUrl } = connection;
   const client = new CoreApiClient({
-    baseUrl: connection.baseUrl,
-    loadRefreshToken: async () => (await storage.get(refreshKey)) ?? undefined,
-    saveRefreshToken: async (token) => {
-      if (token) await storage.set(refreshKey, token);
-      else await storage.delete(refreshKey);
-    },
-    getRefreshLockKey: () => connectionId,
+    baseUrl,
+    loadRefreshToken: () => readRefreshToken(id),
+    saveRefreshToken: (token) => writeRefreshToken(id, token),
+    getRefreshLockKey: () => id,
   });
 
   if (await deviceMediaRequest(() => client.reconnect(), signal).catch(() => false)) return client;

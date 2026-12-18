@@ -1,4 +1,6 @@
-export type SyncCollisionPolicy = 'rename' | 'skip';
+import { isRecord } from '@repo/shared/common';
+
+type SyncCollisionPolicy = 'rename' | 'skip';
 export type DeviceMediaSyncMappingHealth = 'healthy' | 'attention' | 'disabled' | 'pending';
 export type DeviceMediaSyncRunStatus =
   'idle' | 'delayed' | 'waiting' | 'retrying' | 'interrupted' | 'running' | 'complete' | 'failed' | 'canceled';
@@ -15,22 +17,7 @@ export type SyncMapping = {
   lastVerifiedAt: number | null;
 };
 
-export type SyncRunSummary = {
-  uploaded: number;
-  deduplicated: number;
-  collisionsKept: number;
-  collisionsSkipped: number;
-  failed: number;
-  attention: number;
-  excluded: number;
-  canceled: number;
-  pending: number;
-  uncertain: number;
-  unavailable: number;
-  unsupported: number;
-  incompleteScopes: number;
-  missingPlacements: number;
-};
+export type SyncRunSummary = ReturnType<typeof createEmptySyncRunSummary>;
 
 export type DeviceMediaSyncProfile = {
   version: 1;
@@ -56,40 +43,8 @@ export type DeviceMediaSyncScope = {
   mapping: SyncMapping | null;
 };
 
-export type SyncVerification = {
-  completeScope: boolean;
-  requiredComponentsVerified: boolean;
-  placementResolved: boolean;
-  unavailable?: boolean;
-  unavailableSource?: boolean;
-  unavailableTarget?: boolean;
-  unavailablePermission?: boolean;
-  unavailableSession?: boolean;
-  excluded?: boolean;
-  missing?: boolean;
-  skipped?: boolean;
-  trash?: boolean;
-  trashed?: boolean;
-  purged?: boolean;
-  unknown?: boolean;
-  crossGroupPlacement?: boolean;
-  incomplete?: boolean;
-  incompleteScope?: boolean;
-  unresolvedPlacement?: boolean;
-  narrowedPermission?: boolean;
-  running?: boolean;
-  waiting?: boolean;
-  interrupted?: boolean;
-  delayed?: boolean;
-  disabled?: boolean;
-  firstVerification?: boolean;
-};
-
 export const DEFAULT_SYNC_INTERVAL_MINUTES = 1440;
 export const DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID = 'library';
-
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const stableString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
 
@@ -107,7 +62,7 @@ const normalizeTimestamp = (value: unknown): number | null => {
   return null;
 };
 
-export const createEmptySyncRunSummary = (): SyncRunSummary => ({
+export const createEmptySyncRunSummary = () => ({
   uploaded: 0,
   deduplicated: 0,
   collisionsKept: 0,
@@ -127,48 +82,10 @@ export const createEmptySyncRunSummary = (): SyncRunSummary => ({
 const normalizeCount = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
 
-const normalizeSummary = (value: unknown): SyncRunSummary => {
-  if (!isRecord(value)) return createEmptySyncRunSummary();
-  return {
-    uploaded: normalizeCount(value.uploaded),
-    deduplicated: normalizeCount(value.deduplicated),
-    collisionsKept: normalizeCount(value.collisionsKept),
-    collisionsSkipped: normalizeCount(value.collisionsSkipped),
-    failed: normalizeCount(value.failed),
-    attention: normalizeCount(value.attention),
-    excluded: normalizeCount(value.excluded),
-    canceled: normalizeCount(value.canceled),
-    pending: normalizeCount(value.pending),
-    uncertain: normalizeCount(value.uncertain),
-    unavailable: normalizeCount(value.unavailable),
-    unsupported: normalizeCount(value.unsupported),
-    incompleteScopes: normalizeCount(value.incompleteScopes),
-    missingPlacements: normalizeCount(value.missingPlacements),
-  };
-};
-
-export const accumulateSyncRunSummary = (
-  current: SyncRunSummary | null | undefined,
-  update: Partial<SyncRunSummary> | null | undefined
-): SyncRunSummary => {
-  const base = normalizeSummary(current);
-  const increment = normalizeSummary(update);
-  return {
-    uploaded: base.uploaded + increment.uploaded,
-    deduplicated: base.deduplicated + increment.deduplicated,
-    collisionsKept: base.collisionsKept + increment.collisionsKept,
-    collisionsSkipped: base.collisionsSkipped + increment.collisionsSkipped,
-    failed: base.failed + increment.failed,
-    attention: base.attention + increment.attention,
-    excluded: base.excluded + increment.excluded,
-    canceled: base.canceled + increment.canceled,
-    pending: base.pending + increment.pending,
-    uncertain: base.uncertain + increment.uncertain,
-    unavailable: base.unavailable + increment.unavailable,
-    unsupported: base.unsupported + increment.unsupported,
-    incompleteScopes: base.incompleteScopes + increment.incompleteScopes,
-    missingPlacements: base.missingPlacements + increment.missingPlacements,
-  };
+const normalizeSummary = (value: Record<string, unknown>): SyncRunSummary => {
+  const summary = createEmptySyncRunSummary();
+  for (const key of Object.keys(summary) as (keyof SyncRunSummary)[]) summary[key] = normalizeCount(value[key]);
+  return summary;
 };
 
 export const createSyncMapping = (
@@ -225,9 +142,6 @@ export const getDeviceMediaSyncScopes = (mappings: SyncMapping[]): DeviceMediaSy
 
 export const canEnableDeviceMediaSync = (profile: DeviceMediaSyncProfile) =>
   Boolean(profile.serverId && profile.accountId && profile.personalGroupId);
-
-export const canRemoveDeviceMediaSyncMapping = (enabled: boolean, status: DeviceMediaSyncMappingHealth) =>
-  !enabled || status === 'attention';
 
 export const getNextSyncDeadline = (
   savedAt: number | Date | string,
@@ -372,55 +286,10 @@ export const parsePersistedSyncProfile = (value: unknown): DeviceMediaSyncProfil
   };
 };
 
-export const serialize = (profile: DeviceMediaSyncProfile) => {
+export const serializeSyncProfile = (profile: DeviceMediaSyncProfile) => {
   const normalized = parsePersistedSyncProfile(profile);
   if (!normalized) throw new TypeError('Cannot serialize an invalid sync profile');
   return JSON.stringify(normalized);
-};
-
-export const serializeSyncProfile = serialize;
-
-export const resolveSyncMappingHealth = (
-  verification: SyncVerification | null | undefined,
-  runStatus?: DeviceMediaSyncRunStatus
-): DeviceMediaSyncMappingHealth => {
-  if (verification?.disabled || verification?.delayed || runStatus === 'delayed') return 'disabled';
-  if (runStatus === 'failed' || runStatus === 'canceled') return 'attention';
-  if (
-    runStatus === 'running' ||
-    runStatus === 'retrying' ||
-    runStatus === 'waiting' ||
-    runStatus === 'interrupted' ||
-    verification?.running ||
-    verification?.waiting ||
-    verification?.interrupted ||
-    verification?.firstVerification
-  ) {
-    return 'pending';
-  }
-  if (!verification) return 'attention';
-  const attention =
-    verification.unavailable ||
-    verification.unavailableSource ||
-    verification.unavailableTarget ||
-    verification.unavailablePermission ||
-    verification.unavailableSession ||
-    verification.excluded ||
-    verification.missing ||
-    verification.skipped ||
-    verification.trash ||
-    verification.trashed ||
-    verification.purged ||
-    verification.unknown ||
-    verification.crossGroupPlacement ||
-    verification.incomplete ||
-    verification.incompleteScope ||
-    verification.unresolvedPlacement ||
-    verification.narrowedPermission ||
-    !verification.completeScope ||
-    !verification.requiredComponentsVerified ||
-    !verification.placementResolved;
-  return attention ? 'attention' : 'healthy';
 };
 
 export const interruptRestoredRun = <T extends { status?: DeviceMediaSyncRunStatus; activeRunId?: string | null }>(

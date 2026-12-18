@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest';
-import { fileComparator } from '@repo/shared/common';
+import { fileComparator, numberedFilename } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '../src/utils/file-pages';
 
 const byName = { sort: 'name', order: 1 } as const;
@@ -14,6 +14,12 @@ const file = (serverId: string, name: string): FileListItem => ({
 
 const rows = (serverId: string, offset = 0) =>
   Array.from({ length: FILE_PAGE_SIZE + 1 }, (_, index) => file(serverId, String(2 * index + offset).padStart(3, '0')));
+
+it('keeps literal names and extension case when numbering upload collisions', () => {
+  expect(numberedFilename('a#b.edit.JPG', 2)).toBe('a#b.edit (2).JPG');
+  expect(numberedFilename('.env', 1)).toBe('.env (1)');
+  expect(numberedFilename('folder.v2', 1, true)).toBe('folder.v2 (1)');
+});
 
 it('advances the earliest unfinished server without exposing later rows ahead of unseen files', () => {
   const even = rows('a');

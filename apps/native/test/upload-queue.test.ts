@@ -1,5 +1,4 @@
-import { createInstance } from 'i18next';
-import en from '../src/i18n/locales/en.json';
+import { t } from './i18n';
 import { describe, expect, it } from 'vitest';
 import { restoreDeviceMediaUploadQueue } from '../src/utils/device-media-upload-state';
 import {
@@ -24,10 +23,7 @@ describe('device media upload queue state', () => {
   });
 
   describe('combined upload summary', () => {
-    it('reports only actual outcomes and flags paused uploads and album problems', async () => {
-      const i18n = createInstance();
-      await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
-      const t = i18n.t.bind(i18n);
+    it('reports only actual outcomes and flags paused uploads and album problems', () => {
       const uploaded = { status: 'uploaded', progress: 100, batchId: 'a' };
       const batches = groupUploadBatches([uploaded, { ...uploaded, batchId: 'b' }, { ...uploaded, status: 'failed' }]);
       expect(getUploadResult(t, batches.get('b')!)).toMatchObject({
@@ -51,10 +47,7 @@ describe('device media upload queue state', () => {
       });
     });
 
-    it('formats the same final counts in the queue and the activity log', async () => {
-      const i18n = createInstance();
-      await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
-      const t = i18n.t.bind(i18n);
+    it('formats the same final counts in the queue and the activity log', () => {
       const duplicate = { status: 'uploaded', result: 'deduplicated', progress: 100 };
       const canceled = { status: 'canceled', progress: 0 };
       const result = getUploadResult(t, [duplicate, canceled]);

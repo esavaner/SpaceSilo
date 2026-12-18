@@ -51,6 +51,35 @@ export async function setupOwner(apiUrl: string): Promise<string> {
   return (await response.json()).accessToken;
 }
 
+export async function setupTransferGroups(
+  { app, prisma }: { app: INestApplication; prisma: PrismaService },
+  groupIds: string[]
+) {
+  const url = (await app.getUrl()) + '/api';
+  const owner = await setupOwner(url);
+  const credentials = { email: 'member@example.test', password: 'test-password' };
+  const created = await expectStatus(
+    201,
+    httpRequest(url + '/users', {
+      token: owner,
+      method: 'POST',
+      body: { ...credentials, name: 'Member', groupId: 'personal-member' },
+    })
+  );
+  const userId: string = (await created.json()).id;
+  const login = await expectStatus(200, httpRequest(url + '/auth/login', { method: 'POST', body: credentials }));
+  const token: string = (await login.json()).accessToken;
+  const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
+  for (const id of groupIds) {
+    await prisma.group.create({
+      data: { id, ownerId, name: id, members: { create: { userId, access: 'edit' } } },
+    });
+  }
+  const access = (groupId: string, value: 'read' | 'edit') =>
+    prisma.groupMember.update({ where: { groupId_userId: { groupId, userId } }, data: { access: value } });
+  return { url, owner, userId, token, access };
+}
+
 export function coreFixture() {
   let tempDir: string | undefined;
   let container: StartedPostgreSqlContainer | undefined;

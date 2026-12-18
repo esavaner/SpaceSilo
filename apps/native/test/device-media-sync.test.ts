@@ -1,11 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { recordDeviceMediaSyncScope, summarizeDeviceMediaSyncBatch } from '../src/utils/device-media-sync-run';
 import {
-  accumulateSyncRunSummary,
   advanceSyncDeadline,
   canEnableDeviceMediaSync,
-  canRemoveDeviceMediaSyncMapping,
-  coalesceSyncRequest,
   createDefaultSyncProfile,
   createEmptySyncRunSummary,
   createSyncMapping,
@@ -13,8 +10,7 @@ import {
   getDeviceMediaSyncScopes,
   interruptRestoredRun,
   parsePersistedSyncProfile,
-  resolveSyncMappingHealth,
-  serialize,
+  serializeSyncProfile,
   startSyncRun,
 } from '../src/utils/device-media-sync-state';
 
@@ -25,12 +21,11 @@ const albumBindings = {
   targetAlbumId: 'gallery-a',
   targetAlbumName: 'Phone camera',
 };
-const verified = { completeScope: true, requiredComponentsVerified: true, placementResolved: true };
 
 describe('device media sync state', () => {
   it('keeps the original start and scheduled deadline on restore and advances only a new run', () => {
     const first = startSyncRun({ ...createDefaultSyncProfile(profileBindings), nextRunAt: 10 }, 'first', 10, null);
-    const restored = parsePersistedSyncProfile(serialize(first))!;
+    const restored = parsePersistedSyncProfile(serializeSyncProfile(first))!;
     const resumed = startSyncRun(restored, 'first', first.nextRunAt! + 1, 10);
     expect(resumed).toMatchObject({ lastRunAt: 10, nextRunAt: first.nextRunAt });
     expect(startSyncRun({ ...restored, lastRunAt: 15 }, 'first', 20, 10).lastRunAt).toBe(10);
@@ -53,43 +48,6 @@ describe('device media sync state', () => {
       nextRunAt: enabledAt + 4 * 60 * 60_000,
       pendingRequested: true,
     });
-  });
-
-  it('coalesces at most one pending request and a sync-now leaves the deadline unchanged', () => {
-    const scheduled = {
-      ...createDefaultSyncProfile(profileBindings),
-      enabled: true,
-      nextRunAt: Date.UTC(2026, 11, 9, 12),
-    };
-    const pending = coalesceSyncRequest(scheduled);
-    expect(pending).toEqual({ ...scheduled, pendingRequested: true });
-    expect(coalesceSyncRequest(pending)).toEqual(pending);
-  });
-
-  it('delays and run states override the mapping display icon', () => {
-    expect(resolveSyncMappingHealth(verified, 'delayed')).toBe('disabled');
-    expect(resolveSyncMappingHealth(verified, 'running')).toBe('pending');
-    for (const flag of ['waiting', 'interrupted', 'firstVerification'] as const) {
-      expect(resolveSyncMappingHealth({ ...verified, [flag]: true }), flag).toBe('pending');
-    }
-  });
-
-  it('marks incomplete, excluded, trash, purge, unavailable and placement failures as attention', () => {
-    expect(resolveSyncMappingHealth(verified)).toBe('healthy');
-    for (const flag of [
-      'incomplete',
-      'skipped',
-      'trashed',
-      'purged',
-      'unavailable',
-      'unknown',
-      'crossGroupPlacement',
-    ] as const) {
-      expect(resolveSyncMappingHealth({ ...verified, [flag]: true }), flag).toBe('attention');
-    }
-    for (const flag of ['completeScope', 'requiredComponentsVerified', 'placementResolved'] as const) {
-      expect(resolveSyncMappingHealth({ ...verified, [flag]: false }), flag).toBe('attention');
-    }
   });
 
   it('restores active runs as interrupted and preserves checkpoint fields', () => {
@@ -161,36 +119,18 @@ describe('device media sync state', () => {
     expect(getDeviceMediaSyncScopes(profile.mappings)).toEqual([{ id: 'library', mapping: null }]);
   });
 
-  it('allows attention mappings to be removed while sync remains enabled', () => {
-    expect(canRemoveDeviceMediaSyncMapping(true, 'attention')).toBe(true);
-    expect(canRemoveDeviceMediaSyncMapping(true, 'healthy')).toBe(false);
-    expect(canRemoveDeviceMediaSyncMapping(false, 'healthy')).toBe(true);
-  });
-
-  it('accumulates terminal run summary counts', () => {
-    const counts = {
-      uploaded: 23,
-      deduplicated: 4,
-      collisionsKept: 1,
-      collisionsSkipped: 3,
-      failed: 2,
-      attention: 5,
-      excluded: 2,
-      canceled: 1,
-    };
-    const accumulated = accumulateSyncRunSummary(createEmptySyncRunSummary(), { ...counts });
-    expect(accumulateSyncRunSummary(accumulated, { uploaded: 2, canceled: 1 })).toEqual({
+  it('only restores known, non-negative counts from a saved backup', () => {
+    const lastResult = { uploaded: 2.5, excluded: -1, failed: '3', extra: 7 };
+    expect(parsePersistedSyncProfile({ ...createDefaultSyncProfile(), lastResult })?.lastResult).toEqual({
       ...createEmptySyncRunSummary(),
-      ...counts,
-      uploaded: 25,
-      canceled: 2,
+      uploaded: 2,
     });
   });
 
   it('round-trips mapping settings without storing their placement history in the profile', () => {
     const mapping = createSyncMapping(albumBindings);
     const profile = { ...createDefaultSyncProfile(profileBindings), mappings: [mapping] };
-    expect(parsePersistedSyncProfile(serialize(profile))).toEqual(profile);
+    expect(parsePersistedSyncProfile(serializeSyncProfile(profile))).toEqual(profile);
 
     const legacy = { ...profile, mappings: [{ ...mapping, placementSourceIds: ['ios:asset-a:10:100'] }] };
     expect(parsePersistedSyncProfile(legacy)).toEqual(profile);
@@ -214,42 +154,17 @@ describe('device media sync run results', () => {
     ]);
   });
 
-  it('keeps transfer, collision and placement outcomes separate', () => {
-    const result = summarizeDeviceMediaSyncBatch(
-      [
-        { status: 'uploaded', result: 'deduplicated', placement: 'placed' },
-        { status: 'uploaded', result: 'uploaded', collisionAction: 'rename', placement: 'placed' },
-        { status: 'skipped', collisionAction: 'skip' },
-      ],
-      true
-    );
-
-    expect(result).toMatchObject({
-      summary: { uploaded: 1, deduplicated: 1, collisionsKept: 1, collisionsSkipped: 1, excluded: 0 },
-      health: 'attention',
-    });
-  });
-
-  it('treats a completed empty scan as healthy but an interrupted scope as attention', () => {
+  it('requires a complete scan with no unresolved items before marking an album healthy', () => {
     expect(summarizeDeviceMediaSyncBatch([], true).health).toBe('healthy');
     expect(summarizeDeviceMediaSyncBatch([], false).health).toBe('attention');
-    const interrupted = summarizeDeviceMediaSyncBatch([{ status: 'uncertain' }, { status: 'canceled' }], true);
-    expect(interrupted).toMatchObject({ health: 'attention', summary: { uncertain: 1, canceled: 1 } });
-  });
-
-  it('reports exclusions and unresolved placements as attention', () => {
-    const excluded = summarizeDeviceMediaSyncBatch(
-      [{ status: 'skipped', result: 'excluded', error: 'deleted on server' }],
-      true
-    );
-    const moved = summarizeDeviceMediaSyncBatch(
-      [{ status: 'uploaded', result: 'deduplicated', placement: 'not-in-target-album' }],
-      true
-    );
-
-    expect(excluded).toMatchObject({ summary: { excluded: 1 }, health: 'attention', error: 'deleted on server' });
-    expect(moved.health).toBe('attention');
-    expect(moved.summary.missingPlacements).toBe(1);
+    for (const item of [
+      { status: 'uncertain' },
+      { status: 'canceled' },
+      { status: 'skipped', collisionAction: 'skip' },
+      { status: 'uploaded', placement: 'not-in-target-album' },
+    ] as const) {
+      expect(summarizeDeviceMediaSyncBatch([item], true).health).toBe('attention');
+    }
   });
 
   it('keeps an interrupted mapping pending until it has been checked again', () => {

@@ -1,6 +1,12 @@
 import type { GroupAccessLevel, Role } from '../prisma/generated/enums';
 
+export const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
 export const uniqueIds = (ids?: readonly string[]) => [...new Set((ids ?? []).filter(Boolean))];
+
+// Match the database's C collation for IDs and keep page order independent of the device locale.
+export const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export type DatedItem = {
   id: string;

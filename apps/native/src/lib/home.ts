@@ -3,11 +3,8 @@ import { createApiError } from '../api/_client';
 import { useEffect, useState } from 'react';
 
 export const SETUP_COMPLETE_KEY = 'spacesilo-setup-complete';
-export const HOME_SETUP_STATES = ['unconfigured', 'configured'] as const;
-export type HomeSetupState = (typeof HOME_SETUP_STATES)[number];
-
-export type BundledHome = {
-  state: HomeSetupState;
+type BundledHome = {
+  state: 'unconfigured' | 'configured';
   baseUrl: string;
 };
 
@@ -15,10 +12,10 @@ export function readHomeSetupState(
   root: ParentNode | undefined = typeof document === 'undefined' ? undefined : document
 ) {
   const state = root?.querySelector<HTMLMetaElement>('meta[name="spacesilo-home"]')?.content;
-  return HOME_SETUP_STATES.includes(state as HomeSetupState) ? (state as HomeSetupState) : undefined;
+  return state === 'unconfigured' || state === 'configured' ? state : undefined;
 }
 
-export function readBundledHome(): BundledHome | undefined {
+function readBundledHome(): BundledHome | undefined {
   const state = readHomeSetupState();
   if (!state || typeof window === 'undefined') return undefined;
   return { state, baseUrl: window.location.origin };

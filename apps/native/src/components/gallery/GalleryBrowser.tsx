@@ -80,7 +80,6 @@ import { type MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { useIsFocused } from 'expo-router';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { useFileUpload } from '@/providers/FileUploadProvider';
-import { getGalleryUploadEntry } from '@/utils/gallery-upload';
 import {
   galleryItemKey,
   galleryTileKey,
@@ -1270,7 +1269,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   };
 
   const handleUploadButtonPress = () => {
-    if (getGalleryUploadEntry(Platform.OS, selectedDevicePhotos.length) === 'device-selection') {
+    if (Platform.OS !== 'web' && selectedDevicePhotos.length > 0) {
       handleUploadDeviceSelection();
       return;
     }

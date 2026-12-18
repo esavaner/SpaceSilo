@@ -4,6 +4,7 @@ import { AlbumService } from '@/services/album.service';
 import {
   API_PREFIX_PATH,
   getFileMimeType,
+  numberedFilename,
   Prisma,
   uniqueIds,
   type ChangeCaptureDateRequest,
@@ -18,6 +19,7 @@ import { locks } from 'node:worker_threads';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Err } from '@/common/api-message';
+import { getStoredVideoDetails } from '@/common/video-assets';
 import { asStoredMetadata, extractCapturedAt } from '@/common/captured-at';
 import {
   getStoredMediaPath,
@@ -41,7 +43,7 @@ import {
   type VideoAssetMetadata,
 } from '@/common/media-assets';
 import type { Response } from 'express';
-import { formatErrorCode, numberedFilename } from '@/common/utils';
+import { formatErrorCode } from '@/common/utils';
 import { createStreamableFile } from '@/common/stream-file';
 import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { resolveStorageGroupPath } from '@/common/group-path';
@@ -101,30 +103,6 @@ type IndexScannedFileInput = Omit<AttachFileInput, 'capturedAt'> & {
 type BulkAction = MediaBulkActionResponse['action'];
 
 type AssetMetadata = { mediaType: 'image' } | VideoAssetMetadata;
-
-const asFiniteNumber = (value: unknown) =>
-  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
-
-const asPositiveInteger = (value: unknown) => {
-  const parsed = asFiniteNumber(value);
-  return parsed && Number.isInteger(parsed) ? parsed : undefined;
-};
-
-const getStoredVideoDetails = (metadata: unknown) => {
-  const stored = asStoredMetadata(metadata);
-  if (stored.mediaType !== 'video') {
-    return {};
-  }
-
-  const duration = asFiniteNumber(stored.duration);
-  const width = asPositiveInteger(stored.width);
-  const height = asPositiveInteger(stored.height);
-  return {
-    ...(duration !== undefined ? { duration } : {}),
-    ...(width !== undefined ? { width } : {}),
-    ...(height !== undefined ? { height } : {}),
-  };
-};
 
 const withAssetMetadata = (metadata: unknown, assetMetadata?: AssetMetadata): Prisma.InputJsonObject | undefined => {
   const next = { ...asStoredMetadata(metadata) } as Record<string, unknown>;

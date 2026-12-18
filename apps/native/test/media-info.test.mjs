@@ -1,12 +1,9 @@
 import { act, createElement } from 'react';
-import { createInstance } from 'i18next';
+import { en, i18n, t } from './i18n';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
-import en from '../src/i18n/locales/en.json';
 import { MediaViewerInfo } from '../src/components/media/MediaViewerInfo';
 
-const i18n = createInstance();
-await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
 const file = {
   name: 'photo.jpg',
   size: 1024,
@@ -51,10 +48,9 @@ const server = {
   client: { files: { download: vi.fn() }, photo: { download: vi.fn() } },
 };
 const view = {};
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [server] }) }));
 vi.mock('@/lib/device-media-library', () => ({ resolveDeviceMediaItemVersionDetails: vi.fn() }));
-vi.mock('@/utils/common', () => vi.importActual('../src/utils/common'));
 vi.mock('@/utils/gallery-actions', () => ({}));
 vi.mock('@/i18n/translate', () => ({}));
 vi.mock('@repo/shared/native/toast', () => ({}));

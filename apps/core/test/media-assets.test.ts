@@ -10,7 +10,7 @@ import {
   prepareMediaDerivatives,
   requiresImageDerivative,
 } from '../src/common/media-assets';
-import { parseVideoMetadata } from '../src/common/video-assets';
+import { getStoredVideoDetails, parseVideoMetadata } from '../src/common/video-assets';
 
 async function createMediaFiles(name: string, content: Buffer) {
   const dir = await mkdtemp(join(tmpdir(), 'spacesilo-media-assets-'));
@@ -102,6 +102,16 @@ describe('video assets', () => {
     for (const fileName of ['clip.mp4', 'clip.MOV', 'clip.webm', 'clip.mkv']) {
       expect(isSupportedMedia(fileName), fileName).toBe(true);
     }
+  });
+
+  it('coerces numeric probe strings only and omits invalid dimensions and durations', () => {
+    const video = { mediaType: 'video', width: '640', height: -1, duration: '0' };
+    expect(getStoredVideoDetails(video)).toEqual({});
+    expect(parseVideoMetadata(JSON.stringify({ streams: [null, video] }))).toEqual({
+      mediaType: 'video',
+      width: 640,
+      duration: 0,
+    });
   });
 
   it.each([

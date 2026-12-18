@@ -3,11 +3,12 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { join } from 'node:path';
 import { beforeAll, expect, it } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupOwner } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
 
 const startCore = coreFixture();
 let fixture: Awaited<ReturnType<typeof startCore>>;
 let url: string;
+let access: Awaited<ReturnType<typeof setupTransferGroups>>['access'];
 let token: string;
 let userId: string;
 let storage: string;
@@ -18,32 +19,9 @@ const capturedAt = new Date('2024-07-14T15:00:00Z');
 beforeAll(async () => {
   fixture = await startCore({ http: true });
   storage = join(fixture.tempDir, 'storage');
-  url = (await fixture.app.getUrl()) + '/api';
-  const owner = await setupOwner(url);
-  const credentials = { email: 'member@example.test', password: 'test-password' };
-  const created = await expectStatus(
-    201,
-    httpRequest(url + '/users', {
-      token: owner,
-      method: 'POST',
-      body: { ...credentials, name: 'Member', groupId: 'personal-member' },
-    })
-  );
-  userId = (await created.json()).id;
-  token = (
-    await (await expectStatus(200, httpRequest(url + '/auth/login', { method: 'POST', body: credentials }))).json()
-  ).accessToken;
-  const { id: ownerId } = await fixture.prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
-  for (const id of [groupId, target]) {
-    await fixture.prisma.group.create({
-      data: { id, ownerId, name: id, members: { create: { userId, access: 'edit' } } },
-    });
-    fs.mkdirSync(join(storage, id), { recursive: true });
-  }
+  ({ url, userId, token, access } = await setupTransferGroups(fixture, [groupId, target]));
+  for (const id of [groupId, target]) fs.mkdirSync(join(storage, id), { recursive: true });
 }, 120_000);
-
-const access = (id: string, value: 'read' | 'edit') =>
-  fixture.prisma.groupMember.update({ where: { groupId_userId: { groupId: id, userId } }, data: { access: value } });
 
 async function seed(stem: string, large = false) {
   const files = ['.jpg', '.jpg.xmp', '.mov'].map((suffix, index) => {

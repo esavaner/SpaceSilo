@@ -2,11 +2,12 @@ import type { TransferEntry, TransferSnapshot } from '@repo/shared/common';
 import fs from 'node:fs';
 import { basename, join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, importBuilt, setupTransferGroups } from './core-fixture';
 
 const startCore = coreFixture();
 let fixture: Awaited<ReturnType<typeof startCore>>;
 let url: string;
+let access: Awaited<ReturnType<typeof setupTransferGroups>>['access'];
 let owner: string;
 let member: string;
 let memberId: string;
@@ -17,51 +18,12 @@ const target = 'to';
 
 beforeAll(async () => {
   fixture = await startCore({ http: true });
-  url = (await fixture.app.getUrl()) + '/api';
-  owner = await setupOwner(url);
-  const credentials = { email: 'member@example.test', password: 'test-password' };
-  const created = await expectStatus(
-    201,
-    httpRequest(url + '/users', {
-      method: 'POST',
-      token: owner,
-      body: { ...credentials, name: 'Member', groupId: 'personal-member' },
-    })
-  );
-  memberId = (await created.json()).id;
-  member = (
-    await (
-      await expectStatus(
-        200,
-        httpRequest(url + '/auth/login', {
-          method: 'POST',
-          body: credentials,
-        })
-      )
-    ).json()
-  ).accessToken;
-  const { id: ownerId } = await fixture.prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
-  for (const id of [groupId, target]) {
-    await fixture.prisma.group.create({
-      data: {
-        id,
-        name: id,
-        ownerId,
-        members: { create: { userId: memberId, access: 'edit' } },
-      },
-    });
-    fs.mkdirSync(join(fixture.tempDir, 'files', id), { recursive: true });
-  }
+  ({ url, owner, userId: memberId, token: member, access } = await setupTransferGroups(fixture, [groupId, target]));
   source = join(fixture.tempDir, 'files', groupId);
   dest = join(fixture.tempDir, 'files', target);
+  fs.mkdirSync(source, { recursive: true });
+  fs.mkdirSync(dest, { recursive: true });
 }, 120_000);
-
-function access(id: string, value: 'edit' | 'read') {
-  return fixture.prisma.groupMember.update({
-    where: { groupId_userId: { groupId: id, userId: memberId } },
-    data: { access: value },
-  });
-}
 
 const post = (step: string, body: object, status = 201, token = member) =>
   expectStatus(status, httpRequest(url + '/files/transfer/' + step, { token, method: 'POST', body }));

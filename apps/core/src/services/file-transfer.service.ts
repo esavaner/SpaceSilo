@@ -8,12 +8,12 @@ import type {
   ReadTransferChunkRequest,
   StartFileTransferRequest,
   TokenPayload,
+  TransferAction,
   TransferManifestRequest,
   TransferReceipt,
   TransferSnapshot,
   WriteTransferChunkRequest,
 } from '@repo/shared/server';
-import { randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Request } from 'express';
@@ -23,7 +23,13 @@ import { publish } from '@/common/file-operations';
 import { assertSameEntry, childPath, FileScope, reserveDirectoryForMove } from '@/common/file-scope';
 import { assertValidGroupId, fileUri } from '@/common/group-path';
 import { hashFile } from '@/common/media-assets';
-import { readTransferChunk, signTransfer, transferChunkSize, verifyTransfer } from '@/common/transfer-proof';
+import {
+  readTransferChunk,
+  signTransfer,
+  transferChallenge,
+  transferChunkSize,
+  verifyTransfer,
+} from '@/common/transfer-proof';
 import {
   checkedPath,
   purgeExpiredTransfers,
@@ -39,7 +45,6 @@ import { SettingsService } from './settings.service';
 
 const audience = 'spacesilo-file-transfer';
 const invalid = () => Err.Conflict('api.file.verificationFailed');
-type Ticket = TransferManifestRequest & { sub: string; digest: string; revision: string; challenge: string };
 
 @Injectable()
 export class FileTransferService implements OnModuleInit, OnModuleDestroy {
@@ -63,7 +68,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
     clearInterval(this.timer);
   }
 
-  private check(user: TokenPayload, groupId: string, action: 'move' | 'copy' = 'move') {
+  private check(user: TokenPayload, groupId: string, action: TransferAction = 'move') {
     assertValidGroupId(groupId);
     return this.access.assert(user, groupId, action === 'copy' ? GroupAccess.read : GroupAccess.edit);
   }
@@ -92,23 +97,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
     if (dto.version && listingVersion(entry.stats) !== dto.version) throw Err.Conflict('api.file.sourceChanged');
     const manifest = await fileManifest(entry, signal);
     await this.check(user, groupId, action);
-    const challenge = randomUUID();
-    // Only the source can authorize cleanup. Pin the destination's per-session
-    // verification key here. The ticket stays between this server and its client.
-    const ticket =
-      action === 'move'
-        ? this.jwt.sign(
-            {
-              ...dto,
-              sub: user.sub,
-              challenge,
-              digest: manifest.digest,
-              revision: manifest.revision,
-            } satisfies Ticket,
-            { audience, expiresIn: '24h' }
-          )
-        : undefined;
-    return { ...manifest, challenge, ticket };
+    return { ...manifest, ...transferChallenge(this.jwt, audience, dto, user, manifest) };
   }
 
   async read(dto: ReadTransferChunkRequest, user: TokenPayload) {
@@ -230,7 +219,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
   }
 
   async complete(dto: CompleteTransferRequest, user: TokenPayload, signal: AbortSignal) {
-    const ticket = verifyTransfer<Ticket>(this.jwt, audience, dto, user);
+    const ticket = verifyTransfer<TransferManifestRequest>(this.jwt, audience, dto, user);
     const { groupId, fileUri, revision, digest, challenge: trashId } = ticket;
     await this.files.remove({ groupId, fileUri }, user, { trashId, revision, digest, signal });
     return { moved: true };

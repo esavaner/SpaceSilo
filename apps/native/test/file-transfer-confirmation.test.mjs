@@ -1,8 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createInstance } from 'i18next';
+import { en, t } from './i18n';
 import { act, Children, createElement, createRef, Fragment, isValidElement, useState } from 'react';
 import { expect, it, vi } from 'vitest';
-import en from '../src/i18n/locales/en.json';
 import { createTestRoot } from './react-root.mjs';
 
 const items = ['one', 'two'].map((groupId) => ({ serverId: 's', groupId, uri: 'a', name: 'a' }));
@@ -10,8 +9,6 @@ const target = { serverId: 'other', groupId: 'dest', path: 'dir', writable: true
 
 async function setup() {
   vi.resetModules();
-  const i18n = createInstance();
-  await i18n.init({ lng: 'en', resources: { en: { translation: en } }, interpolation: { escapeValue: false } });
   vi.useFakeTimers();
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
   const root = createTestRoot(() => {
@@ -66,7 +63,7 @@ async function setup() {
   vi.doMock('styled-components/native', () => ({
     default: Object.assign(() => () => container, { View: () => container, ScrollView: () => container }),
   }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: i18n.t.bind(i18n) }) }));
+  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t }) }));
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
   }));
@@ -111,17 +108,6 @@ async function setup() {
   vi.doMock('../src/components/breadcrumb', () => ({ Breadcrumb: breadcrumb }));
   vi.doMock('../src/components/ServerErrors', () => ({ ServerErrors: empty }));
   vi.doMock('@/components/modals/UploadCollision.modal', () => ({ UploadCollisionModal: empty }));
-  for (const name of [
-    'hooks/useFileList',
-    'hooks/useFileTransfer',
-    'hooks/useGroupList',
-    'i18n/translate',
-    'utils/file-transfers',
-    'utils/file-pages',
-    'utils/list-state',
-    'utils/group-transfers',
-  ])
-    vi.doMock('@/' + name, () => vi.importActual('../src/' + name));
   const { FileDragOverlay } = await import('../src/components/FileDragOverlay');
   const { FileMoveCopyModal } = await import('../src/components/modals/FileMoveCopy.modal');
   const { GalleryTransferModal } = await import('../src/components/gallery/GalleryTransferModal');

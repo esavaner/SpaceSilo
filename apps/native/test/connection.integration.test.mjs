@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { ClientStatus, ConnectionStatus, getConnectionStatus, ServerType } from '../src/api/_client';
+import { ClientStatus, ConnectionStatus, getConnectionStatus } from '../src/api/_client';
 import { CoreApiClient } from '../src/api/core.client';
 import { ServerProvider, useServerContext } from '../src/providers/ServerProvider';
 import { isSameOrigin, readHomeSetupState, requestHomeSetup } from '../src/lib/home';
@@ -63,7 +63,6 @@ function serverContext() {
 }
 
 const input = {
-  type: ServerType.CORE,
   baseUrl: 'http://spacesilo.test',
   email: 'member@example.test',
   password: 'test-password',
@@ -494,7 +493,7 @@ describe('server connections', () => {
   it('updates the existing home-origin connection without appending a duplicate', async () => {
     const existing = {
       id: 'home-id',
-      type: input.type,
+      type: 'core',
       baseUrl: 'http://spacesilo.test/old-path',
       label: 'Old label',
       disabled: false,
@@ -519,7 +518,7 @@ describe('server connections', () => {
   it('migrates legacy stored disabled to local hidden without setting backend availability', async () => {
     const existing = {
       id: 'legacy-id',
-      type: input.type,
+      type: 'core',
       baseUrl: input.baseUrl,
       label: 'Home',
       disabled: true,
@@ -598,7 +597,7 @@ describe('server connections', () => {
   it('preserves an existing connection if verification fails', async () => {
     const existing = {
       id: 'existing-id',
-      type: input.type,
+      type: 'core',
       baseUrl: input.baseUrl,
       label: 'Home',
       disabled: false,

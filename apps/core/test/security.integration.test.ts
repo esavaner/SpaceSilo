@@ -917,6 +917,13 @@ describe('backend permissions', () => {
     const mediaIds = [moveTargetMedia.id, moveChildMedia.id, recursiveRootMedia.id, recursiveDescendantMedia.id];
 
     try {
+      const details = await expectRequest(200, '/gallery/album/' + moveTarget.id, reader);
+      expect(await details.json()).toMatchObject({
+        photoIds: [moveTargetMedia.id],
+        photoCount: 1,
+        subalbumIds: [moveChild.id],
+        subalbumCount: 1,
+      });
       await expectRequest(403, `/gallery/album/${moveTarget.id}`, reader, 'DELETE', {
         childAction: 'move-to-parent',
       });

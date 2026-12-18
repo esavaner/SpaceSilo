@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 
-import { SUPPORTED_VIDEO_EXTENSIONS } from '@repo/shared/common';
+import { isRecord, SUPPORTED_VIDEO_EXTENSIONS } from '@repo/shared/common';
 
 export type VideoAssetMetadata = {
   mediaType: 'video';
@@ -12,32 +12,37 @@ export type VideoAssetMetadata = {
 export const isSupportedVideo = (filePath: string) =>
   SUPPORTED_VIDEO_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+const duration = (value: unknown) =>
+  typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
 
-const asFiniteNumber = (value: unknown) => {
-  const parsed = typeof value === 'number' || (typeof value === 'string' && value.trim()) ? Number(value) : NaN;
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
-};
+const dimension = (value: unknown): value is number =>
+  typeof value === 'number' && value > 0 && Number.isInteger(value);
 
-const asPositiveInteger = (value: unknown) => {
-  const parsed = asFiniteNumber(value);
-  return parsed && Number.isInteger(parsed) ? parsed : undefined;
-};
+function videoDetails(seconds: number | undefined, width: unknown, height: unknown) {
+  return {
+    ...(seconds !== undefined && { duration: seconds }),
+    ...(dimension(width) && { width }),
+    ...(dimension(height) && { height }),
+  };
+}
+
+export function getStoredVideoDetails(metadata: unknown) {
+  return isRecord(metadata) && metadata.mediaType === 'video'
+    ? videoDetails(duration(metadata.duration), metadata.width, metadata.height)
+    : {};
+}
+
+// ffprobe also returns numbers as strings. Stored metadata must already be numeric.
+const probeNumber = (value: unknown) => (typeof value === 'string' && value.trim() ? Number(value) : value);
 
 export function parseVideoMetadata(stdout: string): VideoAssetMetadata {
-  const probe = asRecord(JSON.parse(stdout));
-  const streams = Array.isArray(probe?.streams) ? probe.streams.map(asRecord) : [];
-  const stream = streams.find((candidate) => candidate?.width || candidate?.height) ?? null;
-  const format = asRecord(probe?.format);
-  const duration = asFiniteNumber(stream?.duration) ?? asFiniteNumber(format?.duration);
-  const width = asPositiveInteger(stream?.width);
-  const height = asPositiveInteger(stream?.height);
-
+  const probe: unknown = JSON.parse(stdout);
+  const streams: unknown[] = isRecord(probe) && Array.isArray(probe.streams) ? probe.streams : [];
+  const stream = streams.filter(isRecord).find((candidate) => candidate.width || candidate.height);
+  const format = isRecord(probe) && isRecord(probe.format) ? probe.format : undefined;
+  const seconds = duration(probeNumber(stream?.duration)) ?? duration(probeNumber(format?.duration));
   return {
     mediaType: 'video',
-    ...(duration !== undefined ? { duration } : {}),
-    ...(width !== undefined ? { width } : {}),
-    ...(height !== undefined ? { height } : {}),
+    ...videoDetails(seconds, probeNumber(stream?.width), probeNumber(stream?.height)),
   };
 }

@@ -8,34 +8,25 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { OnboardingAuthForm, type OnboardingFormValues } from '@/components/onboarding/auth-form';
 import { FullScreenPage, FullScreenPageContent } from '@/components/full-screen-page';
 import { Button, Text } from '@repo/shared/native';
-import { ClientStatus, isServerDisabledError, ServerType } from '@/api/_client';
+import { ClientStatus, isServerDisabledError } from '@/api/_client';
 import { useState } from 'react';
 
 export default function LoginScreen() {
   const { t } = useTranslation();
   const router = useRouter();
   const home = useBundledHome();
-  const { loginAndSaveHomeServer, loginAndSaveServer, allServers, restoreError, retryRestore } = useServerContext();
+  const { loginAndSaveServer, allServers, restoreError, retryRestore } = useServerContext();
   const [isRetrying, setIsRetrying] = useState(false);
   const homeServer =
-    home && allServers.find((server) => server.type === ServerType.CORE && isSameOrigin(server.baseUrl, home.baseUrl));
+    home && allServers.find((server) => server.type === 'core' && isSameOrigin(server.baseUrl, home.baseUrl));
   const isServerDisabled = Boolean(homeServer?.client.serverDisabled);
   const { mutate, isPending } = useMutation({
     mutationFn: async (values: OnboardingFormValues) => {
-      if (home === null) {
-        if (!values.serverUrl) throw new LocalMessageError('form.urlRequired');
-        await loginAndSaveServer({
-          type: ServerType.CORE,
-          baseUrl: values.serverUrl,
-          email: values.email,
-          password: values.password,
-        });
-        router.replace('/gallery');
-      } else {
-        if (!home) throw new LocalMessageError('auth.hostedOnly');
-        await loginAndSaveHomeServer(values.email, values.password, home.baseUrl);
-        router.replace('/');
-      }
+      if (home === undefined) throw new LocalMessageError('auth.hostedOnly');
+      const baseUrl = home?.baseUrl ?? values.serverUrl;
+      if (!baseUrl) throw new LocalMessageError('form.urlRequired');
+      await loginAndSaveServer({ baseUrl, email: values.email, password: values.password });
+      router.replace(home ? '/' : '/gallery');
     },
     onSuccess: () => toast.success(t('auth.signedIn')),
     onError: (error) => {

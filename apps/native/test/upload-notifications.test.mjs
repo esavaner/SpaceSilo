@@ -21,14 +21,6 @@ it('logs File upload outcomes per batch, retaining the original account and ID a
   const recordToast = vi.fn();
   vi.doMock('@repo/shared/native/toast', () => ({ toast, serverToast: toast, recordToast }));
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
-  for (const name of [
-    'api/_client',
-    'hooks/useUploadCollision',
-    'utils/common',
-    'utils/upload-summary',
-    'i18n/translate',
-  ])
-    vi.doMock('@/' + name, () => vi.importActual('../src/' + name));
   const { FileUploadProvider, useFileUpload } = await import('../src/providers/FileUploadProvider');
   const root = createTestRoot();
   let queue;

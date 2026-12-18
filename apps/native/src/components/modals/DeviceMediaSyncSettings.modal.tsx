@@ -1,5 +1,6 @@
 import { SecondaryText, Section } from '../layout';
 import { useState } from 'react';
+import { syncIntervals } from '@/utils/device-media-sync-text';
 import { Button, InputInfo, Modal, ModalButtons, ModalTitle, Select, Switch, useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useTranslation } from 'react-i18next';
@@ -74,12 +75,7 @@ export const DeviceMediaSyncSettingsModal = () => {
           closeLabel={t('close')}
           value={draftInterval}
           onValueChange={setDraftInterval}
-          options={[
-            { value: '360', label: t('sync.sixHours') },
-            { value: '720', label: t('sync.twelveHours') },
-            { value: '1440', label: t('sync.daily') },
-            { value: '10080', label: t('sync.weekly') },
-          ]}
+          options={Object.entries(syncIntervals).map(([value, key]) => ({ value, label: t(key) }))}
         />
         <Select
           label={t('sync.settings.collisions')}

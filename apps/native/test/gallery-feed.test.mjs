@@ -5,8 +5,6 @@ import { expect, it, vi } from 'vitest';
 import { mergeGalleryPairs } from '../src/utils/gallery-feed-merge';
 import { useGalleryFeed } from '../src/hooks/useGalleryFeed';
 
-vi.mock('@/utils/gallery-feed-merge', () => vi.importActual('../src/utils/gallery-feed-merge'));
-
 it('cancels the obsolete page request when the logged-in account changes', async () => {
   const client = new QueryClient();
   const root = createTestRoot(() => client.clear());

@@ -7,8 +7,6 @@ import {
 } from '@repo/shared/common';
 import { normalizeServerUrl } from '../lib/server-url';
 
-export const ServerType = { CORE: 'core' } as const;
-
 const JSON_TIMEOUT_MS = 15_000;
 
 export const ClientStatus = {
@@ -18,7 +16,6 @@ export const ClientStatus = {
   ERROR: 'error',
 } as const;
 
-export type ServerType = (typeof ServerType)[keyof typeof ServerType];
 export type ClientStatus = (typeof ClientStatus)[keyof typeof ClientStatus];
 export type UploadProgress = { loaded: number; total: number };
 export type UploadRequestOptions = {
@@ -107,7 +104,7 @@ export abstract class ApiClient {
   private initializationPromise?: Promise<boolean>;
 
   constructor({ baseUrl, saveRefreshToken, refreshToken, onStatusChange, onServerDisabledChange }: ApiClientOptions) {
-    this.baseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
+    this.baseUrl = normalizeServerUrl(baseUrl);
     this.apiBaseUrl = `${this.baseUrl}${API_PREFIX_PATH}`;
     this.saveRefreshToken = saveRefreshToken;
     this.refreshToken = refreshToken;

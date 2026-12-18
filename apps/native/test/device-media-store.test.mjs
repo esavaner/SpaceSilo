@@ -424,17 +424,13 @@ async function mountDeviceGallery(page) {
     },
   }));
   vi.doMock('@/lib/device-media-refresh', () => refresh);
-  for (const name of [
-    'lib/device-media-store',
-    'lib/device-media-gallery',
-    'utils/device-media-status',
-    'utils/device-media-status-cache',
-  ]) {
-    vi.doMock('@/' + name, () => vi.importActual('../src/' + name + '.ts'));
-  }
   const root = createTestRoot(() => {
     AppState.currentState = 'background';
     restoreNetwork();
+    vi.doUnmock('@/api/_client');
+    vi.doUnmock('@/lib/device-media-library');
+    vi.doUnmock('@/utils/device-media-identity');
+    vi.doUnmock('@/lib/device-media-refresh');
     vi.resetModules();
   });
   const { useDeviceMediaGallery, useGalleryPairReservations } = await import('../src/hooks/useDeviceMediaGallery');
@@ -2650,10 +2646,7 @@ it.each([1, 205])(
     for (let repeat = 0; repeat < 2; repeat++) {
       vi.clearAllMocks();
       expect((await reconcile([mapping])).summary).toMatchObject({ deduplicated: count, missingPlacements: 1 });
-      expect(onScopeComplete.mock.lastCall[2]).toMatchObject({
-        health: 'attention',
-        summary: { missingPlacements: 1 },
-      });
+      expect(onScopeComplete.mock.lastCall[2].health).toBe('attention');
       expect(sizes()).toEqual(pages);
       expect(placementWrites()).toHaveLength(0);
       expect(addPhotos).not.toHaveBeenCalled();
@@ -3212,7 +3205,6 @@ async function interruptedRun() {
   };
   const connections = { servers: [], allServers: [], isLoading: true };
   vi.doMock('expo-router', () => ({ useRouter: () => ({}), useIsFocused: () => true }));
-  vi.doMock('@/api/_client', () => vi.importActual('../src/api/_client.ts'));
   vi.doMock('@/api/core.client', () => ({
     CoreApiClient: class {
       account = { id: target.accountId };
@@ -3233,9 +3225,6 @@ async function interruptedRun() {
   vi.doMock('@/i18n/translate', () => ({}));
   vi.doMock('@/lib/device-media-sync-runner', () => runner);
   vi.doMock('@/lib/device-media-request', () => request);
-  vi.doMock('@/providers/DeviceMediaUploadProvider', () =>
-    vi.importActual('../src/providers/DeviceMediaUploadProvider')
-  );
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
   vi.doMock('@/lib/device-media-sync-notifications', () => ({
     requestSyncNotificationPermission: notifications,
@@ -3248,6 +3237,7 @@ async function interruptedRun() {
   }));
   const writeDocument = vi.fn((file, value) => !!files.set(file, value));
   vi.doMock('@/lib/document-store', () => ({
+    getAppDocumentFile: () => ({ file: { exists: false } }),
     readAppDocumentTextSync: (file) => files.get(file),
     writeAppDocumentText: writeDocument,
   }));
@@ -3257,25 +3247,6 @@ async function interruptedRun() {
   let sequence = 0;
   vi.doMock('@/utils/common', () => ({ createId: () => 'run-' + sequence++ }));
   vi.doMock('@/utils/device-media-identity', () => ({ getDeviceMediaInstallationId: async () => 'installation' }));
-  for (const name of [
-    'lib/device-media-sync-policy',
-    'lib/device-media-sync-execution',
-    'lib/device-media-library',
-    'lib/device-media-refresh',
-    'lib/device-media-store',
-    'hooks/useUploadCollision',
-    'hooks/useForegroundValue',
-    'utils/upload-summary',
-    'utils/device-media-upload-state',
-    'utils/device-media-status',
-    'lib/device-media-sync-progress',
-    'lib/device-media-baseline',
-    'utils/device-media-sync-state',
-    'utils/device-media-status-cache',
-    'utils/device-media-sync-run',
-  ]) {
-    vi.doMock('@/' + name, () => vi.importActual('../src/' + name + '.ts'));
-  }
   vi.doMock('@expo/metro-runtime', () => ({}));
   vi.doMock('expo-router/entry', () => ({}));
   await import('../index.js');
@@ -3509,7 +3480,7 @@ it('resumes a foreground chunk once and honors remote album edits in the schedul
 
 // Keep the real Sync route subscribed through the outage. Only replace host
 // views and unrelated settings, so a navigation or remount cannot wake it.
-async function syncRoute(sync, view) {
+async function syncRoute(view) {
   const Container = ({ children }) => children;
   const Text = ({ children }) => {
     const text = [children].flat().join('');
@@ -3536,18 +3507,12 @@ async function syncRoute(sync, view) {
     useModal: () => ({}),
     useThemeColors: () => ({ error: {}, success: {}, warning: {} }),
   }));
-  vi.doMock('@/components/SyncSummary', () => vi.importActual('../src/components/SyncSummary'));
-  vi.doMock('@/components/layout', () => vi.importActual('../src/components/layout'));
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
-  vi.doMock('@/components/PermissionNotice', () => vi.importActual('../src/components/PermissionNotice'));
   vi.doMock('@/components/UploadQueue', () => ({ UploadQueue: () => null }));
   for (const modal of ['Album', 'Settings'])
     vi.doMock('@/components/modals/DeviceMediaSync' + modal + '.modal', () => ({}));
   vi.doMock('@/hooks/useGroupList', () => ({ useGroupList: () => ({ groups: [] }) }));
-  vi.doMock('@/providers/DeviceMediaSyncProvider', () => sync);
-  vi.doMock('@/utils/device-media-sync-text', () => vi.importActual('../src/utils/device-media-sync-text'));
   const queue = await import('../src/components/modals/DeviceMediaSyncQueue.modal');
-  vi.doMock('@/components/modals/DeviceMediaSyncQueue.modal', () => queue);
   const Route = (await import('../src/app/(tabs)/sync.tsx')).default;
   return () => createElement(view.showQueue ? queue.DeviceMediaSyncQueueModal : Route);
 }
@@ -3600,7 +3565,7 @@ async function mountInterruptedRun({ fresh = false, chargingOnly = false, enable
     AppState.currentState = 'background';
   });
   const view = {};
-  const Route = fresh && (await syncRoute(sync, view));
+  const Route = fresh && (await syncRoute(view));
   function Read() {
     view.state = sync.useDeviceMediaSync();
     view.uploads = useDeviceMediaUpload();

@@ -19,9 +19,6 @@ beforeEach(() => {
 });
 vi.mock('expo-router', () => ({ useIsFocused: () => true }));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => context }));
-vi.mock('@/api/_client', () => vi.importActual('../src/api/_client'));
-vi.mock('@/hooks/useReconnectServer', () => vi.importActual('../src/hooks/useReconnectServer'));
-vi.mock('@/i18n/translate', () => vi.importActual('../src/i18n/translate'));
 vi.mock('@repo/shared/native/toast', () => ({ toast }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key, params) => (params?.server ? key + ' ' + params.server : key) }),

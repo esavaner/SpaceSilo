@@ -1,3 +1,4 @@
+import { buildAlbumPath } from '@repo/shared/common';
 import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { assert, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
@@ -17,7 +18,6 @@ import {
   sameGalleryTileProps,
   updateGalleryThumbnails,
 } from '../src/utils/gallery-feed-merge';
-import { getGalleryUploadEntry } from '../src/utils/gallery-upload';
 import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '../src/utils/capture-date';
 import { galleryDateFormatter, shortDateFormatter } from '../src/utils/dates';
 import {
@@ -33,6 +33,19 @@ const item = (id: string, date: number, serverId = 'server') => ({
   serverId,
   capturedAt: new Date(date),
   createdAt: new Date(date),
+});
+
+it('stops album paths at missing ancestors and cycles without returning private fields', () => {
+  const parent = { id: 'a', name: 'Trips', parentId: 'missing' };
+  const child = { id: 'b', name: 'Lake', parentId: 'a' };
+  const albums = new Map([parent, child].map((album) => [album.id, album]));
+  const path = [
+    { id: 'a', name: 'Trips' },
+    { id: 'b', name: 'Lake' },
+  ];
+  expect(buildAlbumPath(albums, child.id)).toEqual(path);
+  parent.parentId = child.id;
+  expect(buildAlbumPath(albums, child.id)).toEqual(path);
 });
 
 describe('Gallery date corrections', () => {
@@ -598,15 +611,4 @@ it('coalesces 100 commits, settlement and simultaneous uploads, isolating switch
   account = 'two';
   await vi.advanceTimersByTimeAsync(1500);
   expect(invalidate).toHaveBeenCalledTimes(6);
-});
-
-it('uses the Gallery upload shortcut only for selected phone photos', () => {
-  for (const [platform, count] of [
-    ['android', 2],
-    ['ios', 1],
-  ] as const) {
-    expect(getGalleryUploadEntry(platform, count), platform).toBe('device-selection');
-    expect(getGalleryUploadEntry(platform, 0), platform).toBe('picker');
-  }
-  expect(getGalleryUploadEntry('web', 2)).toBe('picker');
 });

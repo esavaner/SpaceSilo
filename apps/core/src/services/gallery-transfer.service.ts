@@ -11,7 +11,6 @@ import type {
   StartGalleryTransferRequest,
   TokenPayload,
 } from '@repo/shared/server';
-import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { locks } from 'node:worker_threads';
 import { Err } from '@/common/api-message';
@@ -27,7 +26,7 @@ import {
 } from '@/common/gallery-transfer';
 import { resolveStoredMediaPath } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
-import { readTransferChunk, signTransfer, verifyTransfer } from '@/common/transfer-proof';
+import { readTransferChunk, signTransfer, transferChallenge, verifyTransfer } from '@/common/transfer-proof';
 import { startStaging, withStaging, type TransferStaging } from '@/common/transfer-staging';
 import { AlbumService } from './album.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
@@ -37,7 +36,6 @@ import { MediaService } from './media.service';
 import { SettingsService } from './settings.service';
 
 const audience = 'spacesilo-gallery-transfer';
-type Ticket = GallerySnapshotRequest & { sub: string; digest: string; revision: string; challenge: string };
 const include = { files: { orderBy: { id: 'asc' } } } as const;
 
 @Injectable()
@@ -72,15 +70,7 @@ export class GalleryTransferService {
     const item = await this.activeMedia(dto.groupId, dto.mediaId);
     if (item.updatedAt.toISOString() !== dto.version) throw changed();
     const { manifest, digest, revision } = describeMedia(item);
-    const challenge = randomUUID();
-    const ticket =
-      dto.action === 'move'
-        ? this.jwt.sign({ ...dto, sub: user.sub, challenge, digest, revision } satisfies Ticket, {
-            audience,
-            expiresIn: '24h',
-          })
-        : undefined;
-    return { ...manifest, digest, challenge, ticket };
+    return { ...manifest, digest, ...transferChallenge(this.jwt, audience, dto, user, { digest, revision }) };
   }
 
   async read(dto: ReadGalleryChunkRequest, user: TokenPayload) {
@@ -193,7 +183,7 @@ export class GalleryTransferService {
   }
 
   async complete(dto: CompleteTransferRequest, user: TokenPayload, signal: AbortSignal) {
-    const ticket = verifyTransfer<Ticket>(this.jwt, audience, dto, user);
+    const ticket = verifyTransfer<GallerySnapshotRequest>(this.jwt, audience, dto, user);
     const { mediaId: id, groupId, revision, destinationGroupId } = ticket;
     await this.access.assert(user, groupId, GroupAccess.edit);
     const item = await this.prisma.media.findFirst({ where: { groupId, id }, include });

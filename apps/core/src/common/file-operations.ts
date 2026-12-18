@@ -1,5 +1,5 @@
 import { NotFoundException } from '@nestjs/common';
-import type { StorageUsage } from '@repo/shared/common';
+import { numberedFilename, type StorageUsage } from '@repo/shared/common';
 import fs from 'node:fs';
 import path from 'node:path';
 import { Err } from './api-message';
@@ -12,7 +12,6 @@ import {
   visibleStats,
   type FileEntry,
 } from './file-scope';
-import { numberedFilename } from './utils';
 
 export function inspect(parent: FileEntry, name: string) {
   using scope = new FileScope();

@@ -15,14 +15,17 @@ import {
 import { CreateFileRequest, RemoveFileRequest } from './files.dto';
 import { NonEmptyString, NonNegativeInt } from './validation';
 
-export class TransferSessionRequest {
+const transferActions = ['move', 'copy'] as const;
+export type TransferAction = (typeof transferActions)[number];
+
+class TransferSessionRequest {
   @IsUUID('4')
   id!: string;
 }
 
 export class StartFileTransferRequest extends CreateFileRequest {
-  @IsIn(['move', 'copy'])
-  action!: 'move' | 'copy';
+  @IsIn(transferActions)
+  action!: TransferAction;
 }
 
 export type TransferSession = { id: string; publicKey: string; maxBytes: number };
@@ -46,16 +49,16 @@ export class LocalTransferRequest extends TransferSourceRequest {
 }
 
 export class TransferManifestRequest extends TransferSourceRequest {
-  @IsIn(['move', 'copy'])
-  action!: 'move' | 'copy';
+  @IsIn(transferActions)
+  action!: TransferAction;
 
   @Matches(/^[a-zA-Z0-9_-]{43}$/)
   publicKey!: string;
 }
 
 export class ReadTransferChunkRequest extends RemoveFileRequest {
-  @IsIn(['move', 'copy'])
-  action!: 'move' | 'copy';
+  @IsIn(transferActions)
+  action!: TransferAction;
 
   @NonNegativeInt()
   offset!: number;
@@ -121,8 +124,8 @@ export class StartGalleryTransferRequest {
   @NonEmptyString()
   groupId!: string;
 
-  @IsIn(['move', 'copy'])
-  action!: 'move' | 'copy';
+  @IsIn(transferActions)
+  action!: TransferAction;
 }
 
 export class GallerySnapshotRequest extends StartGalleryTransferRequest {

@@ -20,7 +20,6 @@ vi.mock('@/utils/storage', () => ({
     set: async (key, value) => saved.set(key, value),
   },
 }));
-vi.mock('@/utils/device-media-status', () => vi.importActual('../src/utils/device-media-status'));
 vi.mock('@/lib/device-media-library', () => ({
   readDeviceMediaPermission: read,
   requestDeviceMediaPermission: photos,

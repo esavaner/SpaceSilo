@@ -12,8 +12,6 @@ const servers = vi.hoisted(() =>
   }))
 );
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers, allServers: servers }) }));
-vi.mock('@/hooks/useServerQueries', () => import('../src/hooks/useServerQueries'));
-vi.mock('@/i18n/translate', () => import('../src/i18n/translate'));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
 vi.mock('@repo/shared/native', () => ({ useModal: () => ({ closeModal: vi.fn() }) }));
 vi.mock('@repo/shared/native/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

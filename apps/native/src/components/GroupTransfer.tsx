@@ -1,3 +1,4 @@
+import type { TransferAction } from '@repo/shared/common';
 import { useRef, useState, type ReactNode } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
@@ -24,7 +25,6 @@ import {
   needsSourceEdit,
   serverLabel,
   type GroupLocation,
-  type TransferAction,
 } from '@/utils/group-transfers';
 import { GroupBadge } from './GroupBadge';
 import { CompactStack, Row, Section, WrappingGrid, WrappingRow } from './layout';

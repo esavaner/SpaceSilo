@@ -18,6 +18,9 @@ import { NonNegativeInt, OptionalBoolean, OptionalDate, OptionalString, uploadCo
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   DEVICE_MEDIA_COMPONENT_MAX,
+  DEVICE_MEDIA_FILENAME,
+  DEVICE_MEDIA_FILENAME_MAX,
+  DEVICE_MEDIA_ROLE,
   type DeviceMediaPlacementStatus,
   type DeviceMediaResolvedStatus,
   type DeviceMediaUploadSessionStatus,
@@ -26,8 +29,7 @@ import type { UploadConflict } from './files.dto';
 
 export class DeviceMediaManifestComponent {
   @IsString()
-  @Length(1, 64)
-  @Matches(/^[a-z0-9][a-z0-9_.:-]*$/)
+  @Matches(DEVICE_MEDIA_ROLE)
   role!: string;
 
   @IsString()
@@ -88,8 +90,8 @@ export interface DeviceMediaHashCheckResponse {
 
 export class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
   @IsString()
-  @Length(1, 255)
-  @Matches(/^(?!\.{1,2}$)[^/\\:\0]+$/)
+  @Length(1, DEVICE_MEDIA_FILENAME_MAX)
+  @Matches(DEVICE_MEDIA_FILENAME)
   filename!: string;
 
   @IsInt()

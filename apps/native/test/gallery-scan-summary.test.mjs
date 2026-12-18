@@ -1,15 +1,12 @@
 import { act, createElement } from 'react';
-import { createInstance } from 'i18next';
+import { en, i18n, t } from './i18n';
 import { expect, it, vi } from 'vitest';
 import { baseColors } from '../../shared/src/config/colors';
 import { createTestRoot } from './react-root.mjs';
-import en from '../src/i18n/locales/en.json';
 import { SummaryCard } from '../src/components/SummaryCard';
 import { ServerStorage } from '../src/components/server-storage';
 import { GalleryScanSummary } from '../src/components/gallery/GalleryScanSummary';
 
-const i18n = createInstance();
-await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
 const view = { text: [] };
 vi.mock('@tanstack/react-query', () => ({
   useQuery: ({ queryKey }) => ({ data: view[queryKey[0]], isError: view[queryKey[0]] === null }),
@@ -22,9 +19,7 @@ vi.mock('react-native-svg', () => ({
     return null;
   },
 }));
-vi.mock('@/utils/common', () => vi.importActual('../src/utils/common'));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: i18n.t.bind(i18n), i18n }) }));
-vi.mock('@/i18n/translate', () => vi.importActual('../src/i18n/translate'));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
 vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('@repo/shared/native', async () => {
   const { baseColors } = await import('../../shared/src/config/colors');
@@ -137,7 +132,7 @@ it('groups slices by path with separate trash entries and only one overall total
     baseColors.yellow[300],
   ]);
   expect(view.button).toBeUndefined();
-  expect(view.text).toContain(i18n.t('connections.fileStatsHelp', { date: new Date(123456789).toLocaleString('en') }));
+  expect(view.text).toContain(t('connections.fileStatsHelp', { date: new Date(123456789).toLocaleString('en') }));
   expect(view.text.slice(view.text.indexOf('8.0 KB'), view.text.indexOf('Storage by path'))).toEqual([
     '8.0 KB',
     'Originals',

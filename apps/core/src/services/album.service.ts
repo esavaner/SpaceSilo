@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { buildAlbumPath } from '@repo/shared/common';
 import { PrismaService } from '@/common/prisma.service';
 import {
   type AlbumBulkActionResponse,
@@ -38,13 +39,7 @@ const ALBUM_SUMMARY_SELECT = {
   ...ALBUM_SEARCH_SELECT,
   capturedAt: true,
   createdAt: true,
-  group: { select: { id: true, name: true } },
-  _count: {
-    select: {
-      media: { where: { deletedAt: null } },
-      subalbums: { where: { deletedAt: null } },
-    },
-  },
+  group: { select: { name: true } },
 } satisfies Prisma.AlbumSelect;
 
 const ALBUM_RESPONSE_SELECT = {
@@ -58,6 +53,12 @@ const ALBUM_RESPONSE_SELECT = {
 
 export const GALLERY_ALBUM_SELECT = {
   ...ALBUM_SUMMARY_SELECT,
+  _count: {
+    select: {
+      media: { where: { deletedAt: null } },
+      subalbums: { where: { deletedAt: null } },
+    },
+  },
   media: {
     where: { deletedAt: null, OR: [{ thumbnailPath: { not: null } }, { derivativeDueAt: { not: null } }] },
     orderBy: MEDIA_ORDER_BY,
@@ -74,10 +75,6 @@ type GalleryAlbumRecord = Prisma.AlbumGetPayload<{
   select: typeof GALLERY_ALBUM_SELECT;
 }>;
 
-type AlbumSearchRecord = Prisma.AlbumGetPayload<{
-  select: typeof ALBUM_SEARCH_SELECT;
-}>;
-
 @Injectable()
 export class AlbumService {
   constructor(
@@ -86,22 +83,14 @@ export class AlbumService {
     private readonly groupAccess: GroupAccessService
   ) {}
 
-  private mapAlbumResponse(album: AlbumResponseRecord): AlbumResponse {
+  private mapAlbumResponse({ group, subalbums, media, ...album }: AlbumResponseRecord): AlbumResponse {
     return {
-      id: album.id,
-      name: album.name,
-      capturedAt: album.capturedAt,
-      createdAt: album.createdAt,
-      updatedAt: album.updatedAt,
-      deletedAt: album.deletedAt,
-      ownerId: album.ownerId,
-      groupId: album.groupId,
-      groupName: album.group.name,
-      parentId: album.parentId,
-      subalbumIds: album.subalbums.map((subalbum) => subalbum.id),
-      photoIds: album.media.map((media) => media.id),
-      photoCount: album._count.media,
-      subalbumCount: album._count.subalbums,
+      ...album,
+      groupName: group.name,
+      subalbumIds: subalbums.map(({ id }) => id),
+      photoIds: media.map(({ id }) => id),
+      photoCount: media.length,
+      subalbumCount: subalbums.length,
     };
   }
 
@@ -364,7 +353,7 @@ export class AlbumService {
     `;
     return rows.map(({ groupName, photoCount, subalbumCount, coverId, derivativeDueAt, thumbnailPath, ...album }) => ({
       ...album,
-      group: { id: album.groupId, name: groupName },
+      group: { name: groupName },
       _count: { media: photoCount, subalbums: subalbumCount },
       media: coverId ? [{ id: coverId, derivativeDueAt, thumbnailPath }] : [],
     }));
@@ -488,8 +477,8 @@ export class AlbumService {
       select: ALBUM_SEARCH_SELECT,
     });
 
-    const albumsById = new Map<string, AlbumSearchRecord>(matchingAlbums.map((album) => [album.id, album]));
-    const unseenParentIds = (albums: AlbumSearchRecord[]) =>
+    const albumsById = new Map(matchingAlbums.map((album) => [album.id, album]));
+    const unseenParentIds = (albums: typeof matchingAlbums) =>
       albums.flatMap((album) => (album.parentId && !albumsById.has(album.parentId) ? [album.parentId] : []));
     let parentIds = unseenParentIds(matchingAlbums);
 
@@ -511,25 +500,7 @@ export class AlbumService {
       parentIds = unseenParentIds(parentAlbums);
     }
 
-    return matchingAlbums.map((album) => {
-      const path = [];
-      const visitedIds = new Set<string>();
-      let currentAlbum: AlbumSearchRecord | undefined = album;
-
-      while (currentAlbum && !visitedIds.has(currentAlbum.id)) {
-        path.push({ id: currentAlbum.id, name: currentAlbum.name });
-        visitedIds.add(currentAlbum.id);
-        currentAlbum = currentAlbum.parentId ? albumsById.get(currentAlbum.parentId) : undefined;
-      }
-
-      return {
-        id: album.id,
-        name: album.name,
-        groupId: album.groupId,
-        parentId: album.parentId,
-        path: path.reverse(),
-      };
-    });
+    return matchingAlbums.map((album) => ({ ...album, path: buildAlbumPath(albumsById, album.id) }));
   }
 
   async findOne(id: string, user: TokenPayload) {

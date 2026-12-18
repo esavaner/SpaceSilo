@@ -6,7 +6,6 @@ import { BaseLayout } from '@/components/base-layout';
 import { ConnectionList } from '@/components/ConnectionList';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { EmailPasswordFields } from '@/components/onboarding/auth-form';
-import { ServerType } from '@/api/_client';
 import { useValidators } from '@/hooks/useValidators';
 import { useServerContext } from '@/providers/ServerProvider';
 import { toast } from '@repo/shared/native/toast';
@@ -53,7 +52,6 @@ export default function ConnectionsPage() {
     setIsSavingCoreNas(true);
     try {
       const savedServer = await loginAndSaveServer({
-        type: ServerType.CORE,
         baseUrl: values.serverUrl,
         email: values.email,
         password: values.password,

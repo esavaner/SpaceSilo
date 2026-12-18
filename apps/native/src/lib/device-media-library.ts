@@ -6,7 +6,11 @@ import type {
 } from 'expo-media-library/legacy';
 import { File } from 'expo-file-system';
 import {
+  compareText,
   DEVICE_MEDIA_COMPONENT_MAX,
+  DEVICE_MEDIA_FILENAME,
+  DEVICE_MEDIA_FILENAME_MAX,
+  DEVICE_MEDIA_ROLE,
   getMediaFileStem,
   RAW_IMAGE_EXTENSIONS,
   SUPPORTED_IMAGE_EXTENSIONS,
@@ -418,9 +422,9 @@ function createDeviceMediaItem(
     extensions.has('') ||
     components.some(
       (part) =>
-        !/^[a-z0-9][a-z0-9_.:-]{0,63}$/.test(getDeviceMediaManifestRole(part)) ||
-        part.filename.length > 255 ||
-        /[\\/:\0]/.test(part.filename)
+        !DEVICE_MEDIA_ROLE.test(getDeviceMediaManifestRole(part)) ||
+        part.filename.length > DEVICE_MEDIA_FILENAME_MAX ||
+        !DEVICE_MEDIA_FILENAME.test(part.filename)
     );
 
   return {
@@ -453,7 +457,7 @@ export function groupDeviceMediaAssets(assets: DeviceMediaAsset[]): DeviceMediaI
   const items = new Map<string, DeviceMediaItem>();
   for (const group of groups.values()) {
     // Pick the same owner and upload positions regardless of which page we read first.
-    group.sort((a, b) => (a.identity < b.identity ? -1 : a.identity > b.identity ? 1 : 0));
+    group.sort((a, b) => compareText(a.identity, b.identity));
     const images = group.filter((asset) => SUPPORTED_IMAGE_EXTENSIONS.has('.' + getFileExtension(asset.filename)));
     const photos = images.filter((asset) => companionRole(asset) !== 'raw');
     const originals = photos.length

@@ -33,7 +33,7 @@ import {
 } from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
 import styled from 'styled-components/native';
-import { ApiError, ServerType } from '@/api/_client';
+import { ApiError } from '@/api/_client';
 import { LocalMessageError, tApiErr, translateDescriptor } from '@/i18n/translate';
 import { BaseLayout } from '@/components/base-layout';
 import { ServerErrors } from '@/components/ServerErrors';
@@ -147,7 +147,7 @@ export default function BackupsPage() {
   const queryClient = useQueryClient();
   const { filteredServers } = useServerContext();
   const adminServers = filteredServers.filter(
-    (server) => server.type === ServerType.CORE && server.client.account?.role === 'admin'
+    (server) => server.type === 'core' && server.client.account?.role === 'admin'
   );
 
   const [editingBackupId, setEditingBackupId] = useState<string | null>(null);

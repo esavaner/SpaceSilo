@@ -1,5 +1,6 @@
 import {
   compareGalleryItems,
+  compareText,
   type DatedItem,
   type GalleryImagePageResponse,
   type GalleryImageResponse,
@@ -35,15 +36,14 @@ export function newestGalleryBoundary<T extends { id: string; item: GalleryFeedS
   return candidates.sort((a, b) =>
     a.item && b.item
       ? compareMixedItems(a.item, b.item)
-      : Number(!!a.item) - Number(!!b.item) || (a.id < b.id ? -1 : Number(a.id > b.id))
+      : Number(!!a.item) - Number(!!b.item) || compareText(a.id, b.id)
   )[0];
 }
 
 const sameFields = (a: Record<string, unknown>, b: Record<string, unknown>) => {
   const keys = Object.keys(a);
   return (
-    keys.length === Object.keys(b).length &&
-    keys.every((key) => Object.prototype.hasOwnProperty.call(b, key) && Object.is(a[key], b[key]))
+    keys.length === Object.keys(b).length && keys.every((key) => Object.hasOwn(b, key) && Object.is(a[key], b[key]))
   );
 };
 

@@ -1,7 +1,7 @@
-import type { FileTransferResponse, MoveFileRequest, UploadConflict } from '@repo/shared/common';
+import type { MoveFileRequest, TransferAction, UploadConflict } from '@repo/shared/common';
 import { ApiError } from '../api/_client';
 import { fileParentPath, type FileListItem } from './file-pages';
-import { crossesGroups, sameGroup, type GroupLocation, type TransferAction } from './group-transfers';
+import { crossesGroups, sameGroup, type GroupLocation } from './group-transfers';
 
 type Item = Pick<FileListItem, 'name' | 'uri' | 'isDirectory' | 'serverId' | 'groupId'>;
 
@@ -32,24 +32,27 @@ export function moveProblem(items: Item[], target: MoveTarget) {
   if (items.every((item) => alreadyHere(item, target))) return 'files.sameDirectory';
 }
 
-type TransferOutcome =
-  FileTransferResponse | (Pick<FileTransferResponse, 'groupId' | 'fileUri'> & ({ error: unknown } | { skipped: true }));
+export function isFileCollision(error: unknown) {
+  return (
+    error instanceof ApiError && error.status === 409 && error.responseBody?.message === 'api.filesUploadCollision'
+  );
+}
 
 export async function transferItems(
   items: Item[],
   target: Destination,
   action: TransferAction,
-  send: (request: MoveFileRequest) => Promise<FileTransferResponse>,
+  send: (request: MoveFileRequest) => Promise<unknown>,
   resolve: (item: Item) => Promise<UploadConflict | 'cancel' | undefined>
 ) {
-  const outcomes: TransferOutcome[] = [];
   const acrossGroups = crossesGroups(items, target);
   let succeeded = 0;
   let skipped = 0;
+  let failed = 0;
+  let firstError: unknown;
   for (const item of items) {
     const { uri: fileUri, name, groupId } = item;
     if (action === 'move' && alreadyHere(item, target)) {
-      outcomes.push({ groupId, fileUri, skipped: true });
       skipped++;
       continue;
     }
@@ -63,28 +66,22 @@ export async function transferItems(
     };
     try {
       try {
-        outcomes.push(await send(request));
+        await send(request);
       } catch (error) {
-        if (
-          acrossGroups ||
-          !(error instanceof ApiError) ||
-          error.status !== 409 ||
-          error.responseBody?.message !== 'api.filesUploadCollision'
-        )
-          throw error;
+        if (acrossGroups || !isFileCollision(error)) throw error;
         const conflict = await resolve(item);
         if (conflict === 'cancel') break;
         if (conflict === 'skip') {
-          outcomes.push({ groupId, fileUri, skipped: true });
           skipped++;
           continue;
         }
-        outcomes.push(await send({ ...request, conflict }));
+        await send({ ...request, conflict });
       }
       succeeded++;
     } catch (error) {
-      outcomes.push({ groupId, fileUri, error });
+      if (!failed) firstError = error;
+      failed++;
     }
   }
-  return { outcomes, succeeded, skipped, failed: outcomes.length - succeeded - skipped };
+  return { succeeded, skipped, failed, firstError };
 }

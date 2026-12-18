@@ -1,3 +1,4 @@
+import type { TransferAction } from '@repo/shared/common';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -6,7 +7,6 @@ import { UploadCollisionModal } from '@/components/modals/UploadCollision.modal'
 import type { FileUploadCollision } from '@/providers/FileUploadProvider';
 import { tApiErr } from '@/i18n/translate';
 import { transferItems, type MoveTarget } from '@/utils/file-transfers';
-import type { TransferAction } from '@/utils/group-transfers';
 import { getGroupKey } from './useGroupList';
 import type { FileListItem } from './useFileList';
 import { useServerClient } from './useServerQueries';
@@ -63,16 +63,15 @@ export function useFileTransfer() {
     },
     onSuccess: (result, request) => {
       const { action, target, onSuccess } = request;
-      const { succeeded, skipped, outcomes } = result;
+      const { succeeded, skipped, failed, firstError } = result;
       if (succeeded) {
         onSuccess?.();
         for (const resource of ['files', 'file-search', 'server-file-storage'])
           void queryClient.invalidateQueries({ queryKey: [resource, target.serverId] });
       }
       const message = summary(t, request, result);
-      const failure = outcomes.find((outcome) => 'error' in outcome);
-      if (failure) {
-        const reason = tApiErr(t, failure.error, action === 'move' ? 'files.moveFailed' : 'files.copyFailed');
+      if (failed) {
+        const reason = tApiErr(t, firstError, action === 'move' ? 'files.moveFailed' : 'files.copyFailed');
         if (!succeeded && request.onFailure) request.onFailure(reason);
         else toast.error([message, reason].join(' · '));
       } else if (succeeded) {

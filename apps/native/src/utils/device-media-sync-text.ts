@@ -4,6 +4,13 @@ import type { TFunction } from 'i18next';
 import type { SyncProgress } from '../lib/device-media-sync-progress';
 import type { DeviceMediaSyncRunStatus } from './device-media-sync-state';
 
+export const syncIntervals: Record<number, string> = {
+  360: 'sync.sixHours',
+  720: 'sync.twelveHours',
+  1440: 'sync.daily',
+  10080: 'sync.weekly',
+};
+
 export function formatSyncProgress(t: TFunction, progress: SyncProgress & { status?: DeviceMediaSyncRunStatus }) {
   const { summary, activity, status = 'running' } = progress;
   const parts = [t('sync.progress.uploaded', { count: summary.uploaded })];

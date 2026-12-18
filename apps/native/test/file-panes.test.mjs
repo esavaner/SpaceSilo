@@ -163,7 +163,6 @@ async function setup(os = 'android') {
     },
   }));
   vi.doMock('@/components/layout', () => ({ Row: Container, TitleDetails: Container }));
-  vi.doMock('../src/components/layout', () => ({ Row: Container }));
   const overlay = { show: vi.fn(), drop: vi.fn(), reject: vi.fn() };
   vi.doMock('@/components/FileDragOverlay', () => ({
     FileDragOverlay: ({ drag }) => {
@@ -183,9 +182,6 @@ async function setup(os = 'android') {
   vi.doMock('@/components/breadcrumb', () => ({ Breadcrumb: empty }));
   vi.doMock('@/components/ArchiveButton', () => ({ ArchiveButton: empty }));
   vi.doMock('@/components/ServerErrors', () => ({ ServerErrors: empty }));
-  vi.doMock('@/components/dropdowns/Upload.dropdown', () =>
-    vi.importActual('../src/components/dropdowns/Upload.dropdown')
-  );
   const menu = () => ({
     PageOptionsDropdown: ({ children }) => children({ closeAndRun: (action) => action() }),
     MenuAction: ({ label, onPress }) => {
@@ -196,7 +192,6 @@ async function setup(os = 'android') {
     OptionSection: empty,
   });
   vi.doMock('@/components/dropdowns/PageOptions.dropdown', menu);
-  vi.doMock('../src/components/dropdowns/PageOptions.dropdown', menu);
   vi.doMock('../src/components/modals/FileCreateFolder.modal', () => ({ FileCreateFolderModal: empty }));
   vi.doMock('../src/components/modals/UploadDetails.modal', () => ({ UploadDetailsModal: empty }));
   vi.doMock('@/components/modals/FileRemove.modal', () => ({ FileRemoveModal: empty }));
@@ -206,18 +201,6 @@ async function setup(os = 'android') {
   vi.doMock('@repo/shared/native/toast', () => ({ toast: { error: vi.fn() } }));
   vi.doMock('@/components/modals/FileMoveCopy.modal', () => ({ FileMoveCopyModal: empty }));
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
-  for (const name of [
-    'components/FilePaneUpload',
-    'components/GroupBadge',
-    'hooks/useFileList',
-    'hooks/useFileSelection',
-    'hooks/file-drag',
-    'hooks/useGroupList',
-    'hooks/useFileSearch',
-    'utils/file-pages',
-    'utils/list-state',
-  ])
-    vi.doMock('@/' + name, () => vi.importActual('../src/' + name));
 
   const { default: Files } = await import('../src/app/(tabs)/files');
   async function change(action) {

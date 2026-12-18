@@ -114,7 +114,6 @@ async function setupGallery(isTV = false) {
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
   }));
-  vi.doMock('@/providers/StartupProvider', () => vi.importActual('../src/providers/StartupProvider'));
   vi.doMock('@/providers/DeviceMediaSyncProvider', () => ({
     useDeviceMediaSync: () => ({ profile: { enabled: false } }),
   }));
@@ -151,15 +150,6 @@ async function setupGallery(isTV = false) {
   vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: vi.fn(), useMutation: () => ({}) }));
   for (const name of [
-    'dates',
-    'gallery-actions',
-    'gallery-feed-merge',
-    'device-media-status',
-    'list-state',
-    'group-transfers',
-  ])
-    vi.doMock('@/utils/' + name, () => vi.importActual('../src/utils/' + name));
-  for (const name of [
     '@/components/modals/Confirm.modal',
     '@/components/modals/UploadPicker.modal',
     '@/lib/device-media-refresh',
@@ -171,11 +161,9 @@ async function setupGallery(isTV = false) {
   ])
     vi.doMock(name, () => ({}));
   vi.doMock('@/components/modals/GalleryAlbum.modal', () => ({ GalleryAddToAlbumModal: Container }));
-  vi.doMock('@/utils/gallery-upload', () => vi.importActual('../src/utils/gallery-upload'));
   vi.doMock('@/components/modals/DeviceMediaUploadDestination.modal', () => ({
     DeviceMediaUploadDestinationModal: Container,
   }));
-  vi.doMock('@/components/PermissionNotice', () => vi.importActual('../src/components/PermissionNotice'));
   vi.doMock('@/api/_client', () => ({ ClientStatus: { ERROR: 'error' } }));
   const { GalleryBrowser } = await import('../src/components/gallery/GalleryBrowser');
   const { StartupProvider } = await import('../src/providers/StartupProvider');

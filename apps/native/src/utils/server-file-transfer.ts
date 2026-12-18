@@ -1,33 +1,11 @@
-import type { CheckFileRequest, TransferSession, TransferSnapshot } from '@repo/shared/common';
+import type { TransferAction, CheckFileRequest, TransferSession, TransferSnapshot } from '@repo/shared/common';
 import type { CoreApiClient } from '../api/core.client';
 import { ApiError } from '../api/_client';
 import { LocalMessageError } from '../i18n/translate';
 import { fileSize } from './common';
 import type { FileListItem } from './file-pages';
-import { alreadyHere, type MoveTarget } from './file-transfers';
-import type { TransferAction } from './group-transfers';
-import { relayEntries } from './transfer-relay';
-
-export type TransferStatus =
-  | 'queued'
-  | 'checking'
-  | 'collision'
-  | 'relaying'
-  | 'verifying'
-  | 'cleaning'
-  | 'local'
-  | 'copied'
-  | 'moved'
-  | 'skipped'
-  | 'failed'
-  | 'canceled';
-
-export type TransferProgress = {
-  status: TransferStatus;
-  progress: number;
-  filePath?: string;
-  error?: unknown;
-};
+import { alreadyHere, isFileCollision, type MoveTarget } from './file-transfers';
+import { checkTransfer, finishTransfer, relayEntries, type UpdateTransfer } from './transfer-relay';
 
 type Endpoint = CoreApiClient['fileTransfer'];
 type Source = Pick<FileListItem, 'name' | 'serverId' | 'groupId' | 'uri' | 'version' | 'isDirectory'>;
@@ -45,18 +23,15 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
     source: Endpoint,
     destination: Endpoint,
     signal: AbortSignal,
-    update: (patch: Partial<TransferProgress>) => void,
+    update: UpdateTransfer,
     checkCollision: CheckCollision
   ) => {
-    const check = () => {
-      if (signal.aborted) throw new LocalMessageError('transfers.status.canceled');
-    };
     if (action === 'move' && alreadyHere(item, target)) return update({ status: 'skipped', progress: 100 });
-    check();
+    checkTransfer(signal);
     const location = { groupId: target.groupId, name: item.name, newPath: target.path };
     const resolveName = async () => {
       const choice = await checkCollision({ ...location, isDirectory: item.isDirectory });
-      check();
+      checkTransfer(signal);
       if (choice === 'skip' || choice === 'cancel') {
         update(choice === 'skip' ? { status: 'skipped', progress: 100 } : { status: 'canceled' });
         return false;
@@ -77,13 +52,8 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
       try {
         result = await send();
       } catch (error) {
-        if (
-          !(error instanceof ApiError) ||
-          error.status !== 409 ||
-          error.responseBody?.message !== 'api.filesUploadCollision'
-        )
-          throw error;
-        check();
+        if (!isFileCollision(error)) throw error;
+        checkTransfer(signal);
         if (!(await resolveName())) return;
         update({ status });
         result = await send();
@@ -93,7 +63,7 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
     };
     const { id, publicKey, maxBytes } = session;
     const origin = { groupId: item.groupId, fileUri: item.uri, version: item.version };
-    check();
+    checkTransfer(signal);
     if (item.serverId === target.serverId) {
       const result = await publish('local', () => destination.local({ id, ...origin, conflict }, signal));
       if (result) update({ status: action === 'move' ? 'moved' : 'copied', filePath: result.filePath, progress: 100 });
@@ -112,11 +82,12 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
     const { entries, challenge, digest, ticket } = snapshot;
     if (action === 'move' && !ticket) throw new LocalMessageError('api.file.verificationFailed');
     if (!staged) {
-      update({ status: 'relaying' });
       await relayEntries(entries, {
+        id,
+        destination,
         signal,
-        prepare: (entry) => destination.prepare({ id, ...entry }, signal),
-        read: ({ path }, offset) =>
+        update,
+        read: (path, offset) =>
           source.read(
             {
               groupId: item.groupId,
@@ -126,12 +97,10 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
             },
             signal
           ),
-        write: ({ path }, offset, bytes) => destination.write({ id, path, offset }, bytes, signal),
-        progress: (progress) => update({ progress }),
       });
       staged = true;
     }
-    check();
+    checkTransfer(signal);
     const receipt = await publish('verifying', () =>
       destination.commit({ id, digest, challenge, conflict }, signal)
     ).catch((error) => {
@@ -143,13 +112,7 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
     if (receipt.digest !== digest) throw new LocalMessageError('api.file.verificationFailed');
     copied = true;
     snapshot.entries = [];
-    update({ filePath: receipt.filePath, progress: 100, status: action === 'copy' ? 'copied' : 'cleaning' });
-    if (action === 'move' && ticket) {
-      check();
-      const result = await source.complete({ ticket, signature: receipt.signature }, signal);
-      if (!result.moved) throw new LocalMessageError('api.file.verificationFailed');
-      update({ status: 'moved' });
-    }
+    await finishTransfer(source, receipt, action === 'move' ? ticket : undefined, signal, update);
     snapshot = undefined;
   };
 }

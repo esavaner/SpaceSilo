@@ -5,8 +5,6 @@ import { ClientStatus } from '../src/api/_client';
 import { ConnectionList } from '../src/components/ConnectionList';
 
 const context = { allServers: [] };
-vi.mock('@/api/_client', () => vi.importActual('../src/api/_client'));
-vi.mock('@/components/layout', () => vi.importActual('../src/components/layout'));
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => context }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
 vi.mock('expo-router', () => ({

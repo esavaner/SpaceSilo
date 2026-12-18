@@ -100,9 +100,7 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
     photo: { info: vi.fn() },
   };
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [{ id: 's', client }] }) }));
-  vi.doMock('@/utils/gallery-feed-merge', () => vi.importActual('../src/utils/gallery-feed-merge'));
   vi.doMock('expo-image', () => ({ Image: image }));
-  vi.doMock('@/utils/viewer-slideshow', () => vi.importActual('../src/utils/viewer-slideshow'));
   vi.doMock('@/utils/viewer-slideshow-settings', () => ({ getSlideshowDurationSeconds: () => 5 }));
   vi.doMock('expo-keep-awake', () => ({ activateKeepAwakeAsync: async () => {}, deactivateKeepAwake: async () => {} }));
   for (const name of [

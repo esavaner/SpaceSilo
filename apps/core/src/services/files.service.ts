@@ -18,6 +18,7 @@ import {
   getFileExtension,
   getFileMimeType,
   MoveFileRequest,
+  numberedFilename,
   RemoveFileRequest,
   type FileSearchResponse,
   SearchFilesRequest,
@@ -57,7 +58,6 @@ import { assertValidGroupId, fileUri } from '@/common/group-path';
 import type { Response } from 'express';
 import { createStreamableFile } from '@/common/stream-file';
 import { signViewerToken } from '@/common/viewer-token';
-import { numberedFilename } from '@/common/utils';
 import { SettingsService } from './settings.service';
 
 const extensionOf = (name: string) => getFileExtension(name).slice(1);

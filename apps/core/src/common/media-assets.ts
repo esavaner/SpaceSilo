@@ -8,6 +8,7 @@ import { promisify } from 'node:util';
 import { Worker } from 'node:worker_threads';
 import {
   getFileMimeType,
+  isRecord,
   getMediaFileStem,
   RAW_IMAGE_EXTENSIONS,
   SUPPORTED_IMAGE_EXTENSIONS,
@@ -216,9 +217,6 @@ export function getNormalizedDimensions(metadata: Metadata) {
 
 type ExifrOptions = { pick?: Array<string | number> };
 
-const asRecord = (value: unknown): Record<string, unknown> | null =>
-  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
-
 async function parseExifWithExifTool(filePath: string, options?: ExifrOptions) {
   const picked = options?.pick?.filter((tag): tag is string => typeof tag === 'string') ?? [];
   const includesGps = options?.pick?.some((tag) => typeof tag === 'number' && tag >= 0x0001 && tag <= 0x0004);
@@ -230,7 +228,7 @@ async function parseExifWithExifTool(filePath: string, options?: ExifrOptions) {
     { encoding: 'utf8', maxBuffer: 1024 * 1024 }
   );
   const parsed: unknown = JSON.parse(stdout);
-  const result = Array.isArray(parsed) ? asRecord(parsed[0]) : null;
+  const result = Array.isArray(parsed) && isRecord(parsed[0]) ? parsed[0] : null;
   if (!result) {
     return undefined;
   }

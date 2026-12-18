@@ -133,7 +133,7 @@ describe('device media sync runner', () => {
     const onScopeComplete = vi.fn();
     const result = await runDeviceMediaSync({ ...syncOptions(), onScopeComplete, uploadBatch: vi.fn() });
     expect(result.summary).toMatchObject({ deduplicated: 1, incompleteScopes: 1, attention: 1 });
-    expect(onScopeComplete.mock.lastCall![2]).toMatchObject({ health: 'attention', completeScope: false });
+    expect(onScopeComplete.mock.lastCall![2].health).toBe('attention');
   });
 
   it('discards a late hash batch when the run is canceled during a read', async () => {

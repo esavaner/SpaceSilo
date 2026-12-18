@@ -1,3 +1,4 @@
+import type { TransferAction } from '@repo/shared/common';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -11,10 +12,11 @@ import { invalidateDeviceMediaMatches } from '../lib/device-media-store';
 import { groupUploadBatches, isUploadFinished } from '../utils/upload-summary';
 import type { FileListItem } from '../utils/file-pages';
 import type { MoveTarget } from '../utils/file-transfers';
-import { fileTransferTask, type TransferProgress } from '../utils/server-file-transfer';
+import { fileTransferTask } from '../utils/server-file-transfer';
+import type { TransferProgress } from '../utils/transfer-relay';
 import { galleryTransferTask, type GalleryTransferItem } from '../utils/gallery-transfer';
 import { createId } from '../utils/common';
-import type { GroupLocation, TransferAction } from '../utils/group-transfers';
+import type { GroupLocation } from '../utils/group-transfers';
 
 type Location = { serverId: string; accountId: string; label: string };
 export type TransferJob = TransferProgress & {

@@ -77,9 +77,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
       return createElement(Fragment, null, props.children, props.open && props.panel);
     },
   }));
-  vi.doMock('@/constants/routes', () => vi.importActual('../src/constants/routes'));
   vi.doMock('@/components/page-refresh', () => ({ usePageRefresh: () => ({}) }));
-  vi.doMock('@/api/_client', () => vi.importActual('../src/api/_client'));
   const { ClientStatus } = await import('../src/api/_client');
   const allServers = [
     { id: 'a', label: 'Home', client: { status: ClientStatus.ERROR } },
@@ -94,8 +92,6 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   }));
   vi.doMock('@/components/general/server-logo', () => ({ ServerLogo: () => null }));
   vi.doMock('@repo/shared/native/toast', () => ({}));
-  vi.doMock('@/utils/drawer-navigation', () => vi.importActual('../src/utils/drawer-navigation'));
-  vi.doMock('@/components/navigation', () => vi.importActual('../src/components/navigation'));
   vi.doMock('expo-router', () => ({
     router: { navigate },
     usePathname: () => '/gallery',

@@ -25,16 +25,12 @@ import { useForegroundValue } from '@/hooks/useForegroundValue';
 import { readSyncNotificationPermission } from '@/lib/device-media-sync-notifications';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useServerContext } from '@/providers/ServerProvider';
-import { formatSyncProgress, syncErrorText } from '@/utils/device-media-sync-text';
-import { type DeviceMediaSyncMappingHealth, type DeviceMediaSyncRunStatus } from '@/utils/device-media-sync-state';
-import { canEnableDeviceMediaSync, canRemoveDeviceMediaSyncMapping } from '@/utils/device-media-sync-state';
-
-const intervalLabelKeyByMinutes: Record<number, 'sync.sixHours' | 'sync.twelveHours' | 'sync.daily' | 'sync.weekly'> = {
-  360: 'sync.sixHours',
-  720: 'sync.twelveHours',
-  1440: 'sync.daily',
-  10080: 'sync.weekly',
-};
+import { formatSyncProgress, syncErrorText, syncIntervals } from '@/utils/device-media-sync-text';
+import {
+  canEnableDeviceMediaSync,
+  type DeviceMediaSyncMappingHealth,
+  type DeviceMediaSyncRunStatus,
+} from '@/utils/device-media-sync-state';
 
 const Page = styled.View`
   gap: ${theme.spacing[400]};
@@ -194,7 +190,7 @@ const SyncPage = () => {
               </StatusCell>
               <StatusCell>
                 <SecondaryText>{t('schedule')}</SecondaryText>
-                <Text.M>{t(intervalLabelKeyByMinutes[profile.intervalMinutes] ?? 'schedule')}</Text.M>
+                <Text.M>{t(syncIntervals[profile.intervalMinutes] ?? 'schedule')}</Text.M>
               </StatusCell>
               <StatusCell>
                 <SecondaryText>{t('sync.state')}</SecondaryText>
@@ -282,7 +278,7 @@ const SyncPage = () => {
                     <Button
                       isIcon
                       variant="tertiary"
-                      disabled={!canRemoveDeviceMediaSyncMapping(profile.enabled, mapping.status)}
+                      disabled={profile.enabled && mapping.status !== 'attention'}
                       accessibilityLabel={t('sync.album.remove', {
                         album: mapping.sourceAlbumTitle,
                       })}

@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from '@repo/shared/native/toast';
-import type { FileUploadCheckResponse, UploadConflict } from '@repo/shared/common';
+import { numberedFilename, type FileUploadCheckResponse, type UploadConflict } from '@repo/shared/common';
 import { ApiError, type UploadRequestOptions } from '@/api/_client';
 import type { FileUploadSource } from '@/api/core.client';
 import { LocalMessageError, tApiErr } from '@/i18n/translate';
@@ -130,13 +130,10 @@ export const FileUploadProvider = ({ children }: { children: ReactNode }) => {
             break;
           } catch (error) {
             if (!(error instanceof ApiError) || error.status !== 409) throw error;
-            const extensionIndex = item.name.lastIndexOf('.');
-            const stem = extensionIndex > 0 ? item.name.slice(0, extensionIndex) : item.name;
-            const extension = extensionIndex > 0 ? item.name.slice(extensionIndex) : '';
             conflict = await chooseConflict(item, {
               collision: true,
               canReplace: false,
-              suggestedName: `${stem} (1)${extension}`,
+              suggestedName: numberedFilename(item.name, 1),
             });
             if (!conflict) return;
           }

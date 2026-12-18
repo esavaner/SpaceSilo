@@ -39,72 +39,34 @@ it('keeps identical Home paths distinct, skipping only moves already at the dest
   const home = { ...target, path: '' };
   const resolve = vi.fn();
   const error = new Error('unavailable');
-  const send = vi.fn(async ({ groupId, fileUri, destinationGroupId, conflict }) => {
-    expect(destinationGroupId).toBe('family');
-    expect(conflict).toBe('rename');
+  const send = vi.fn(async ({ groupId }) => {
     if (groupId === 'other') throw error;
-    return { fileUri, groupId, destinationGroupId, filePath: 'file (1).txt', message: 'api.filesMoveSuccess' as const };
   });
   const result = await transferItems(items, home, 'move', send, resolve);
-  expect(result).toMatchObject({
-    succeeded: 1,
-    failed: 1,
-    skipped: 1,
-    outcomes: [
-      { groupId: 'family', fileUri: file.uri, skipped: true },
-      { groupId: 'other', fileUri: file.uri, error },
-      { groupId: 'third', fileUri: file.uri, filePath: 'file (1).txt' },
-    ],
-  });
-  expect(send).toHaveBeenCalledTimes(2);
+  expect(result).toEqual({ succeeded: 1, failed: 1, skipped: 1, firstError: error });
+  expect(send.mock.calls.map(([request]) => request)).toMatchObject([
+    { groupId: 'other', fileUri: file.uri, destinationGroupId: 'family', conflict: 'rename' },
+    { groupId: 'third', fileUri: file.uri, destinationGroupId: 'family', conflict: 'rename' },
+  ]);
   const copied = await transferItems(items, home, 'copy', send, resolve);
   expect(copied).toMatchObject({ succeeded: 2, failed: 1, skipped: 0 });
   expect(send).toHaveBeenCalledTimes(5);
   expect(resolve).not.toHaveBeenCalled();
 });
 
-it('keeps the failed item and the actual numbered destination in a single report', async () => {
-  const error = new Error('offline');
-  const result = await transferItems(
-    [folder, file],
-    { ...target, path: 'target' },
-    'copy',
-    async (request) => {
-      expect(request.groupId).toBe('family');
-      if (request.fileUri === 'work') throw error;
-      return {
-        groupId: request.groupId,
-        destinationGroupId: 'family',
-        fileUri: request.fileUri,
-        filePath: request.newPath + '/file (2).txt',
-        message: 'api.filesCopySuccess',
-      };
-    },
-    vi.fn()
-  );
-  expect(result).toMatchObject({
-    succeeded: 1,
-    failed: 1,
-    outcomes: [
-      { fileUri: 'work', error },
-      { fileUri: 'file.txt', filePath: 'target/file (2).txt' },
-    ],
-  });
+it('reports the first failure even when subsequent requests also fail', async () => {
+  const offline = new Error('offline');
+  const send = vi.fn().mockRejectedValueOnce(offline).mockRejectedValue(new Error('timeout'));
+  const result = await transferItems([folder, file], target, 'copy', send, vi.fn());
+  expect(result).toMatchObject({ failed: 2, firstError: offline });
 });
 
 it('waits for each collision choice, skips without retrying and stops the batch on cancel', async () => {
   const collision = new ApiError(409, '{"statusCode":409,"message":"api.filesUploadCollision"}');
   const choices = ['rename', 'replace', 'skip', 'cancel'] as const;
   const items = ['first', 'second', 'third', 'fourth', 'last'].map((name) => ({ ...file, name, uri: name }));
-  const send = vi.fn(async ({ fileUri, conflict }: { fileUri: string; conflict?: string }) => {
+  const send = vi.fn(async ({ conflict }: { fileUri: string; conflict?: string }) => {
     if (!conflict) throw collision;
-    return {
-      groupId: 'family',
-      destinationGroupId: 'family',
-      fileUri,
-      filePath: 'dest/' + fileUri,
-      message: 'api.filesMoveSuccess' as const,
-    };
   });
   let index = 0;
   const result = await transferItems(items, { ...target, path: 'dest' }, 'move', send, async () => choices[index++]);

@@ -73,14 +73,6 @@ it('shows transfer controls in the upload queue and keeps simultaneous collision
   }));
   vi.doMock('../src/components/layout', () => ({ CompactStack: container, ItemDetails: container, Row: container }));
   vi.doMock('../src/components/SummaryCard', () => ({ SummaryCard: empty }));
-  for (const name of [
-    'components/UploadQueue',
-    'utils/upload-summary',
-    'i18n/translate',
-    'utils/common',
-    'utils/device-media-sync-text',
-  ])
-    vi.doMock('@/' + name, () => vi.importActual('../src/' + name));
   const { UploadDetailsModal } = await import('../src/components/modals/UploadDetails.modal');
   const render = async () => {
     buttons.clear();

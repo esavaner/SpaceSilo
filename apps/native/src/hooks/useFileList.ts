@@ -22,14 +22,13 @@ type Props = {
   initial?: FileView;
   onFileSelect?: (fileUri: string, groupId: string, serverId: string) => void;
   directoriesOnly?: boolean;
-  serverId?: string;
 };
 
-export const useFileList = ({ enabled = true, initial, onFileSelect, directoriesOnly = false, serverId }: Props) => {
+export const useFileList = ({ enabled = true, initial, onFileSelect, directoriesOnly = false }: Props) => {
   const { servers, filteredServers } = useServerContext();
   const [folder, setFolder] = useState(initial?.folder);
   const currentPath = folder?.path ?? '';
-  const scope = folder?.serverId ?? serverId;
+  const scope = folder?.serverId;
   const queryServers = scope ? filteredServers.filter((server) => server.id === scope) : filteredServers;
   const {
     groups,

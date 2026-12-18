@@ -1,8 +1,9 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ClientStatus, ServerType } from '../api/_client';
+import { ClientStatus } from '../api/_client';
 import { CoreApiClient, withSessionLock } from '../api/core.client';
 import { storage } from '../utils/storage';
+import { parseServerList, readRefreshToken, SERVER_LIST_KEY, writeRefreshToken } from '../lib/server-storage';
 import { createId } from '../utils/common';
 import { isSameOrigin } from '../lib/home';
 import { normalizeServerUrl } from '../lib/server-url';
@@ -10,7 +11,7 @@ import { type AuthResponse } from '@repo/shared/common';
 
 export type ServerConnection = {
   id: string;
-  type: ServerType;
+  type: 'core';
   baseUrl: string;
   label: string;
   hidden: boolean;
@@ -27,8 +28,7 @@ export type ServerConnectionWithClient = ServerConnection & {
   dismissedError?: { resource?: string };
 };
 
-export type LoginAndSaveServerInput = {
-  type: ServerType;
+type LoginAndSaveServerInput = {
   baseUrl: string;
   email: string;
   password: string;
@@ -43,7 +43,6 @@ type ServerContextType = {
   defaultServer?: ServerConnectionWithClient;
   defaultDestination?: ServerConnectionWithClient;
   loginAndSaveServer: (input: LoginAndSaveServerInput) => Promise<ServerConnectionWithClient>;
-  loginAndSaveHomeServer: (email: string, password: string, baseUrl: string) => Promise<ServerConnectionWithClient>;
   adoptHomeAuthResponse: (response: AuthResponse, baseUrl: string) => Promise<ServerConnectionWithClient>;
   retryRestore: () => Promise<void>;
   removeServer: (serverId: string) => Promise<boolean>;
@@ -52,11 +51,9 @@ type ServerContextType = {
   dismissServerError: (serverId: string, resource?: string) => void;
 };
 
-const SERVER_LIST_KEY = 'servers';
 const DEFAULT_SERVER_ID_KEY = 'defaultServerId';
-const refreshTokenStorageKey = (serverId: string) => `spacesilo-server-${serverId}-refresh-token`;
 
-export const ServerContext = createContext<ServerContextType | undefined>(undefined);
+const ServerContext = createContext<ServerContextType | undefined>(undefined);
 
 export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
   const [isLoading, setIsLoading] = useState(true);
@@ -71,10 +68,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
   const restoreStarted = useRef(false);
 
   const readServersFromStorage = async () => {
-    const raw = await storage.get(SERVER_LIST_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) throw new Error('Stored server connections are invalid');
+    const parsed = parseServerList(await storage.get(SERVER_LIST_KEY));
     let changed = false;
     const tokenWrites: Promise<void>[] = [];
     const servers = parsed.map((item) => {
@@ -85,7 +79,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
         hidden: connection.hidden ?? Boolean(disabled),
       };
       if ('refreshToken' in stored) {
-        if (refreshToken) tokenWrites.push(storage.set(refreshTokenStorageKey(server.id), refreshToken));
+        if (refreshToken) tokenWrites.push(writeRefreshToken(server.id, refreshToken));
         changed = true;
       }
       if ('disabled' in stored || stored.hidden === undefined) changed = true;
@@ -156,8 +150,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
 
   const updateRefreshTokenInStorage = async (serverId: string, client: CoreApiClient, token: string | undefined) => {
     if (activeClients.current.get(serverId) !== client) return;
-    if (token) await storage.set(refreshTokenStorageKey(serverId), token);
-    else await storage.delete(refreshTokenStorageKey(serverId));
+    await writeRefreshToken(serverId, token);
   };
 
   const onClientServerNameChange = async (serverId: string, client: CoreApiClient, serverName: string) => {
@@ -173,31 +166,19 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
 
   const loadRefreshTokenFromStorage = async (serverId: string, client: CoreApiClient) => {
     if (activeClients.current.get(serverId) !== client) return undefined;
-    const token = await storage.get(refreshTokenStorageKey(serverId));
+    const token = await readRefreshToken(serverId);
     return activeClients.current.get(serverId) === client ? token || undefined : undefined;
   };
 
-  const persistAuthenticatedClient = async ({
-    type,
-    baseUrl,
-    client,
-    refreshToken,
-    matchByOrigin = false,
-  }: {
-    type: ServerType;
-    baseUrl: string;
-    client: CoreApiClient;
-    refreshToken: string;
-    matchByOrigin?: boolean;
-  }) => {
+  const persistAuthenticatedClient = async (client: CoreApiClient, refreshToken: string, matchByOrigin = false) => {
     const canonicalLabel = client.serverName.trim();
     if (!canonicalLabel) throw new Error('Server response did not include a server name');
-    const canonicalBaseUrl = normalizeServerUrl(baseUrl) || baseUrl.trim();
+    const canonicalBaseUrl = client.baseUrl;
     const matchesConnection = (server: ServerConnection) =>
-      server.type === type &&
+      server.type === 'core' &&
       (matchByOrigin
         ? isSameOrigin(server.baseUrl, canonicalBaseUrl)
-        : (normalizeServerUrl(server.baseUrl) || server.baseUrl.trim()) === canonicalBaseUrl);
+        : normalizeServerUrl(server.baseUrl) === canonicalBaseUrl);
     const existing = (await readServersFromStorage()).find(matchesConnection);
     let saved: ServerConnection | undefined;
     let replacedClient: CoreApiClient | undefined;
@@ -216,7 +197,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
           } else {
             saved = {
               id: createId(),
-              type,
+              type: 'core',
               label: canonicalLabel,
               baseUrl: canonicalBaseUrl,
               hidden: false,
@@ -254,8 +235,11 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     return newServer;
   };
 
-  const createPendingClient = (baseUrl: string, credentials?: Pick<LoginAndSaveServerInput, 'email' | 'password'>) => {
-    let serverId: string | undefined;
+  const createClient = (
+    baseUrl: string,
+    serverId?: string,
+    credentials?: Pick<LoginAndSaveServerInput, 'email' | 'password'>
+  ) => {
     let refreshToken: string | undefined;
     const client: CoreApiClient = new CoreApiClient({
       baseUrl,
@@ -281,63 +265,49 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       get refreshToken() {
         return refreshToken;
       },
-      async persist(type: ServerType, missingTokenMessage: string, matchByOrigin?: boolean) {
+      async persist(missingTokenMessage: string, matchByOrigin?: boolean) {
         if (typeof refreshToken !== 'string' || !refreshToken) throw new Error(missingTokenMessage);
-        const connection = await persistAuthenticatedClient({ type, baseUrl, client, refreshToken, matchByOrigin });
+        const connection = await persistAuthenticatedClient(client, refreshToken, matchByOrigin);
         serverId = connection.id;
         return connection;
       },
     };
   };
 
-  const loginAndSaveServer = async ({ type, baseUrl, email, password }: LoginAndSaveServerInput) => {
-    const pending = createPendingClient(normalizeServerUrl(baseUrl) || baseUrl.trim(), { email, password });
+  const loginAndSaveServer = async ({ baseUrl, email, password }: LoginAndSaveServerInput) => {
+    const pending = createClient(baseUrl, undefined, { email, password });
     const { client } = pending;
     await client.waitForLogin();
     const { refreshToken } = pending;
     const invalidLogin = 'Login response did not include a user and refresh token';
     if (!client.account?.id || typeof refreshToken !== 'string' || !refreshToken) throw new Error(invalidLogin);
     await client.users.findOne(client.account.id);
-    return pending.persist(type, invalidLogin);
+    return pending.persist(invalidLogin);
   };
-
-  const loginAndSaveHomeServer = (email: string, password: string, baseUrl: string) =>
-    loginAndSaveServer({ type: ServerType.CORE, baseUrl, email, password });
 
   const adoptHomeAuthResponse = async (response: AuthResponse, baseUrl: string) => {
-    const pending = createPendingClient(normalizeServerUrl(baseUrl) || baseUrl.trim());
+    const pending = createClient(baseUrl);
     await pending.client.adoptAuthResponse(response);
     await pending.client.waitForLogin();
-    return pending.persist(ServerType.CORE, 'Setup response did not include a refresh token', true);
-  };
-
-  const rebuildServers = async () => {
-    setRestoreError(undefined);
-    const savedServers = await readServersFromStorage();
-    const newServers = savedServers.map((server) => {
-      const client: CoreApiClient = new CoreApiClient({
-        ...server,
-        saveRefreshToken: (token) => updateRefreshTokenInStorage(server.id, client, token),
-        loadRefreshToken: () => loadRefreshTokenFromStorage(server.id, client),
-        getRefreshLockKey: () => server.id,
-        onStatusChange: (status) => onClientStatusChange(server.id, client, status),
-        onServerDisabledChange: (disabled) => onClientServerDisabledChange(server.id, client, disabled),
-        onServerNameChange: (serverName) => onClientServerNameChange(server.id, client, serverName),
-      });
-      return { ...server, client };
-    });
-    activeClients.current = new Map(newServers.map((server) => [server.id, server.client]));
-    setServers(newServers);
-    // Status/name callbacks update each live connection independently. Replaying
-    // the initial list here would resurrect connections removed during startup.
-    await Promise.all(newServers.map((server) => server.client.reconnect()));
+    return pending.persist('Setup response did not include a refresh token', true);
   };
 
   const retryRestore = async () => {
     setIsLoading(true);
+    setRestoreError(undefined);
     try {
-      await rebuildServers();
+      const savedServers = await readServersFromStorage();
+      const newServers = savedServers.map((server) => ({
+        ...server,
+        client: createClient(server.baseUrl, server.id).client,
+      }));
+      activeClients.current = new Map(newServers.map((server) => [server.id, server.client]));
+      setServers(newServers);
+      // Status/name callbacks update each live connection independently. Replaying
+      // the initial list here would resurrect connections removed during startup.
+      await Promise.all(newServers.map((server) => server.client.reconnect()));
     } catch (error) {
+      console.error('Failed to restore server connections', error);
       setRestoreError(error instanceof Error ? error : new Error('Failed to restore server connections'));
     } finally {
       setIsLoading(false);
@@ -347,12 +317,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
   useEffect(() => {
     if (restoreStarted.current) return;
     restoreStarted.current = true;
-    rebuildServers()
-      .catch((error) => {
-        setRestoreError(error instanceof Error ? error : new Error('Failed to restore server connections'));
-        console.error('Failed to restore server connections', error);
-      })
-      .finally(() => setIsLoading(false));
+    void retryRestore();
   }, []);
 
   const removeServer = async (serverId: string) => {
@@ -361,7 +326,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       const removedClient = activeClients.current.get(serverId);
       activeClients.current.delete(serverId);
       try {
-        await storage.delete(refreshTokenStorageKey(serverId));
+        await writeRefreshToken(serverId);
         await updateServersInStorage((currentServers) => {
           removed = currentServers.some((s) => s.id === serverId);
           return currentServers.filter((s) => s.id !== serverId);
@@ -437,7 +402,6 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
         defaultServer,
         defaultDestination,
         loginAndSaveServer,
-        loginAndSaveHomeServer,
         adoptHomeAuthResponse,
         retryRestore,
         removeServer,

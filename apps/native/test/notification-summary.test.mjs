@@ -1,11 +1,6 @@
-import { createInstance } from 'i18next';
+import { t } from './i18n';
 import { expect, it } from 'vitest';
-import en from '../src/i18n/locales/en.json';
 import { groupNotifications, notificationSummary } from '../src/utils/notifications';
-
-const i18n = createInstance();
-await i18n.init({ lng: 'en', resources: { en: { translation: en } } });
-const t = i18n.t.bind(i18n);
 
 it('preserves server ordering, separates identical IDs and labels and leaves hidden connections out', () => {
   const servers = ['a', 'b'].map((id) => ({

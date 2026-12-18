@@ -1,5 +1,6 @@
+import type { TransferAction } from '@repo/shared/common';
+
 export type GroupLocation = { serverId: string; groupId: string };
-export type TransferAction = 'move' | 'copy';
 
 export function sameGroup(a: GroupLocation, b: GroupLocation) {
   return a.serverId === b.serverId && a.groupId === b.groupId;

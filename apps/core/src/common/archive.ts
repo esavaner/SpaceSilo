@@ -7,7 +7,7 @@ import { ZipFile } from 'yazl';
 import { Err } from './api-message';
 import { FileScope } from './file-scope';
 import { resolveStorageGroupPathAsync } from './group-path';
-import { numberedFilename } from './utils';
+import { numberedFilename } from '@repo/shared/common';
 
 type Entry = { path: string; name: string; stats: Stats };
 

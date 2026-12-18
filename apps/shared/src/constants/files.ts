@@ -1,3 +1,13 @@
+import { compareText } from './common';
+
+// The input is a single filename. Keep the final extension, including its original case.
+export function numberedFilename(filename: string, index: number, directory = false) {
+  if (!index) return filename;
+  const dot = directory ? -1 : filename.lastIndexOf('.');
+  const split = dot > 0 ? dot : filename.length;
+  return filename.slice(0, split) + ' (' + index + ')' + filename.slice(split);
+}
+
 export const fileSortFields = ['name', 'size', 'date', 'type'] as const;
 export type FileSort = { sort: (typeof fileSortFields)[number]; order: 1 | -1 };
 
@@ -11,9 +21,6 @@ type SortableFile = {
   modificationTime?: Date | string;
   type?: string;
 };
-
-// Locale defaults can differ between a server and the device merging its pages.
-const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 export const fileComparator =
   ({ sort, order }: FileSort) =>

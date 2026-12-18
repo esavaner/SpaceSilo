@@ -7,7 +7,13 @@ import { useGroupDestination } from '@/hooks/useGroupDestination';
 import { GroupDestinationFields } from '../GroupDestinationFields';
 import { ServerErrors } from '../ServerErrors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { uniqueIds, type AlbumChildDeletionAction, type AlbumResponse } from '@repo/shared/common';
+import {
+  buildAlbumPath,
+  uniqueIds,
+  type AlbumChildDeletionAction,
+  type AlbumResponse,
+  type AlbumSearchPathItem,
+} from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type TFunction } from 'i18next';
@@ -49,8 +55,6 @@ type GallerySelectionTask = {
   albumIds?: string[];
   run: () => Promise<unknown>;
 };
-
-type AlbumPathItem = Pick<AlbumResponse, 'id' | 'name'>;
 
 function useGroupAlbums(server: ServerConnectionWithClient | null, groupId?: string, enabled = true) {
   const canLoad = enabled && !!server && groupId !== undefined;
@@ -142,23 +146,6 @@ const reportSelectionFailure = (
   if (!itemCount) return;
   const reason = [...new Set(result.errors.map((error) => tApiErr(t, error)))].join('; ');
   toast.error(t(key, { itemCount, group, server, reason }));
-};
-
-const buildAlbumPath = (albums: AlbumResponse[], albumId: string | null) => {
-  const albumsById = new Map(albums.map((album) => [album.id, album]));
-  const visited = new Set<string>();
-  const path: AlbumPathItem[] = [];
-  let currentId = albumId;
-
-  while (currentId && !visited.has(currentId)) {
-    visited.add(currentId);
-    const album = albumsById.get(currentId);
-    if (!album) break;
-    path.push({ id: album.id, name: album.name });
-    currentId = album.parentId ?? null;
-  }
-
-  return path.reverse();
 };
 
 type GalleryCreateAlbumModalProps = {
@@ -375,7 +362,7 @@ type GalleryManageAlbumModalProps = {
     parentId?: string | null;
   };
   onRenamed?: (album: AlbumResponse) => void;
-  onMoved?: (album: AlbumResponse, parentPath: AlbumPathItem[]) => void;
+  onMoved?: (album: AlbumResponse, parentPath: AlbumSearchPathItem[]) => void;
 };
 
 export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMoved }: GalleryManageAlbumModalProps) => {
@@ -394,7 +381,10 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
         album.id,
         isRename ? { name: trimmedName } : { parentId: selectedParentId }
       );
-      return { updated, parentPath: isRename ? [] : buildAlbumPath(albums, updated.parentId ?? null) };
+      return {
+        updated,
+        parentPath: isRename ? [] : buildAlbumPath(new Map(albums.map((item) => [item.id, item])), updated.parentId),
+      };
     },
     onSuccess: ({ updated, parentPath }) => {
       if (isRename) onRenamed?.(updated);
