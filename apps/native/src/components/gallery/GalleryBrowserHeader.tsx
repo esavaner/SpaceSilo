@@ -83,7 +83,7 @@ const Trail = styled.View`
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: 0 ${theme.spacing[300]} ${theme.spacing[100]};
+  padding: 0 ${theme.spacing[300]} ${theme.spacing[50]};
   gap: ${theme.spacing[200]};
 `;
 

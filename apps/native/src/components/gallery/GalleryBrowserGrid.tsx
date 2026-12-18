@@ -1,13 +1,16 @@
 import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
-import { Badge, Button, Icon, outlineOffset, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Badge, Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { PhoneImage, phoneImageKey, RemoteThumbnail, useThumbnailSource } from './GalleryImage';
 import {
+  createContext,
   memo,
+  startTransition,
   useCallback,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
+  useOptimistic,
   useRef,
   useState,
   type KeyboardEvent,
@@ -15,7 +18,7 @@ import {
   type RefObject,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Platform, View, type ViewInstance, type ScrollViewInstance } from 'react-native';
+import { AppState, I18nManager, Platform, View, type ViewInstance, type ScrollViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import styled, { css } from 'styled-components/native';
 import { ServerBadge } from '@/components/ServerBadge';
@@ -37,6 +40,7 @@ import { getDeviceMediaGalleryStatusTone, type DeviceMediaGalleryBadgeStatus } f
 
 const IMAGE_RADIUS = theme.radius[100];
 const SPACING = '1px';
+const SelectionMode = createContext(false);
 
 const ServerBadgeOverlay = styled.View`
   position: absolute;
@@ -70,28 +74,45 @@ const TileFrame = styled.View`
 
 const Tile = styled.Pressable<{
   $album: boolean;
-  $focused: boolean;
-  $selected: boolean;
   onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }>`
   overflow: hidden;
   aspect-ratio: 1;
   border-radius: ${IMAGE_RADIUS};
   background-color: ${theme.colors.surface.medium};
-  border-width: ${({ $album, $focused, $selected }) => ($selected || $album || $focused ? '3px' : '0px')};
+  border-width: ${({ $album }) => ($album ? '3px' : '0px')};
+  border-color: ${theme.colors.neutral.base};
   margin: ${SPACING};
-  padding: ${({ $selected }) => ($selected ? theme.spacing[400] : '0px')};
-  border-color: ${({ $album, $focused, $selected }) =>
-    $selected || $focused
-      ? theme.colors.primary.default
-      : $album
-        ? theme.colors.neutral.base
-        : theme.colors.surface.weak};
 
   &:focus-visible {
-    outline: 2px solid ${theme.colors.primary.default};
-    ${outlineOffset('-2px')}
+    outline: none;
   }
+`;
+
+// Draw outside the Pressable's content box so neither state affects the crop.
+const TileOutline = styled.View`
+  position: absolute;
+  inset: ${SPACING};
+  border-radius: ${IMAGE_RADIUS};
+  border-width: 3px;
+  border-color: ${theme.colors.primary.default};
+`;
+
+const FocusRing = styled(TileOutline)`
+  border-width: ${theme.borderWeight[50]};
+  border-color: ${theme.colors.overlay};
+`;
+
+const FocusBand = styled.View`
+  flex: 1;
+  border-width: 3px;
+  border-color: ${theme.colors.text.light};
+`;
+
+const FocusInner = styled.View`
+  flex: 1;
+  border-width: ${theme.borderWeight[50]};
+  border-color: ${theme.colors.overlay};
 `;
 
 const TileCenter = styled.View`
@@ -115,7 +136,7 @@ const SyncBadge = styled.View`
   z-index: ${theme.zIndex.raised};
 `;
 
-const SelectionButton = styled.Pressable<{ $selected: boolean; $visible: boolean }>`
+const circle = css`
   position: absolute;
   top: ${theme.spacing[200]};
   left: ${theme.spacing[200]};
@@ -126,15 +147,22 @@ const SelectionButton = styled.Pressable<{ $selected: boolean; $visible: boolean
   justify-content: center;
   border-radius: ${theme.radius.full};
   border-width: 2px;
-  opacity: ${({ $visible }) => ($visible ? 1 : 0)};
-  background-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : 'rgba(0, 0, 0, 0.40)')};
-  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.default : theme.colors.text.light)};
-  ${
-    Platform.OS === 'web' &&
+  background-color: rgba(0, 0, 0, 0.4);
+  border-color: ${theme.colors.text.light};
+`;
+
+const EmptyCircle = styled.View`
+  ${circle}
+`;
+
+const SelectionButton = styled.Pressable<{ $selected: boolean }>`
+  ${circle}
+  ${({ $selected }) =>
+    $selected &&
     css`
-      transition: opacity 150ms;
-    `
-  }
+      background-color: ${theme.colors.primary.default};
+      border-color: ${theme.colors.primary.default};
+    `}
 `;
 
 const AlbumCaption = styled.View`
@@ -299,19 +327,6 @@ export type GalleryGridHandle = {
   revealPhoto: (photo: GalleryPhotoItem | GalleryDevicePhotoItem) => void;
 };
 
-type TileBounds = {
-  height: number;
-  width: number;
-  x: number;
-  y: number;
-};
-
-type TileRegistration = {
-  bounds: TileBounds;
-  itemRef: RefObject<GalleryItem>;
-  tile: ViewInstance;
-};
-
 type DragPoint = {
   x: number;
   y: number;
@@ -407,14 +422,12 @@ function GalleryTileContent({
   sourceColor,
   columnCount,
   pinned,
-  isSelected,
-  isSelectionMode,
-  rootRef,
+  isSelected: selected,
+  selectionModeRef,
   onOpenAlbum,
   onSelectPhoto,
   onToggleItemSelection,
   onRegisterTile,
-  onUnregisterTile,
   onSelectionDragStart,
   onSelectionDragMove,
   onSelectionDragEnd,
@@ -429,13 +442,11 @@ function GalleryTileContent({
   columnCount: number;
   pinned?: { top: number; start: number };
   isSelected: boolean;
-  isSelectionMode: boolean;
-  rootRef: RefObject<ViewInstance | null>;
+  selectionModeRef: RefObject<boolean>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;
   onSelectPhoto: (key: string) => void;
   onToggleItemSelection: (item: GalleryItem) => void;
-  onRegisterTile: (itemKey: string, registration: TileRegistration) => void;
-  onUnregisterTile: (itemKey: string) => void;
+  onRegisterTile: (itemKey: string, tile: ViewInstance | null) => void;
   onSelectionDragStart: (item: GalleryItem, itemKey: string, point: DragPoint) => void;
   onSelectionDragMove: (itemKey: string, point: DragPoint) => void;
   onSelectionDragEnd: (itemKey: string) => void;
@@ -443,8 +454,8 @@ function GalleryTileContent({
   preferred: boolean;
 }) {
   const isDevicePhoto = item.type === 'device-photo';
+  const [isSelected, showSelection] = useOptimistic(selected);
   const { image, retry } = useGalleryThumbnail(item);
-  const retryThumbnail = !isSelectionMode && retry;
   const isSelectable = !Platform.isTV && (isDevicePhoto || item.selectable !== false);
   const supportsHoverSelection = useSupportsHoverSelection();
   const [focused, setFocused] = useState(false);
@@ -475,40 +486,12 @@ function GalleryTileContent({
       } as const
     )[backupStatusTone];
   const BadgeIcon = badge?.[0];
-  const tileRef = useRef<ViewInstance>(null);
   const itemRef = useRef(item);
   const suppressPressRef = useRef(false);
   itemRef.current = item;
 
-  useEffect(
-    () => () => {
-      onSelectionDragEnd(itemKey);
-      onUnregisterTile(itemKey);
-    },
-    [itemKey, onSelectionDragEnd, onUnregisterTile]
-  );
-
-  const measureTile = useCallback(() => {
-    const tile = tileRef.current;
-    const root = rootRef.current;
-
-    if (!tile || !root) {
-      return;
-    }
-
-    tile.measureLayout(
-      root,
-      (x, y, width, height) => onRegisterTile(itemKey, { tile, itemRef, bounds: { x, y, width, height } }),
-      () => onUnregisterTile(itemKey)
-    );
-  }, [itemKey, onRegisterTile, onUnregisterTile, rootRef]);
-
-  // A pair keeps its mounted image and may change selection identity without a layout event.
-  const previousKey = useRef(itemKey);
-  useEffect(() => {
-    if (previousKey.current !== itemKey) measureTile();
-    previousKey.current = itemKey;
-  }, [itemKey, measureTile]);
+  useEffect(() => () => onSelectionDragEnd(itemKey), [itemKey, onSelectionDragEnd]);
+  const register = useCallback((tile: ViewInstance | null) => onRegisterTile(itemKey, tile), [itemKey, onRegisterTile]);
 
   const selectionGesture = useMemo(
     () =>
@@ -519,7 +502,17 @@ function GalleryTileContent({
         .activateAfterLongPress(LONG_PRESS_DELAY_MS)
         .onStart((event) => {
           suppressPressRef.current = true;
-          onSelectionDragStart(itemRef.current, itemKey, { x: event.absoluteX, y: event.absoluteY });
+          const point = { x: event.absoluteX, y: event.absoluteY };
+          if (Platform.OS === 'web' || selectionModeRef.current) {
+            onSelectionDragStart(itemRef.current, itemKey, point);
+            return;
+          }
+          // Give the pressed tile its own urgent paint while the screen
+          // prepares the selection toolbar and the other tiles' controls.
+          startTransition(() => {
+            showSelection(true);
+            onSelectionDragStart(itemRef.current, itemKey, point);
+          });
         })
         .onUpdate((event) => {
           onSelectionDragMove(itemKey, { x: event.absoluteX, y: event.absoluteY });
@@ -527,7 +520,15 @@ function GalleryTileContent({
         .onFinalize(() => {
           onSelectionDragEnd(itemKey);
         }),
-    [isSelectable, itemKey, onSelectionDragEnd, onSelectionDragMove, onSelectionDragStart]
+    [
+      isSelectable,
+      itemKey,
+      onSelectionDragEnd,
+      onSelectionDragMove,
+      onSelectionDragStart,
+      selectionModeRef,
+      showSelection,
+    ]
   );
 
   const handlePress = () => {
@@ -536,7 +537,7 @@ function GalleryTileContent({
       return;
     }
 
-    if (isSelectionMode && isSelectable) {
+    if ((selectionModeRef.current || isSelected) && isSelectable) {
       onToggleItemSelection(item);
     } else if (item.type === 'album') {
       onOpenAlbum(item);
@@ -563,22 +564,29 @@ function GalleryTileContent({
         }}
         onPointerEnter={supportsHoverSelection ? () => setHovered(true) : undefined}
         onPointerLeave={supportsHoverSelection ? () => setHovered(false) : undefined}
+        // The web pan handler reports the first sample outside the tile as
+        // a leave, so a single move to a neighbour can miss onUpdate entirely.
+        onPointerMove={
+          Platform.OS === 'web' && isSelectable
+            ? ({ nativeEvent }) => {
+                if (nativeEvent.isPrimary && (nativeEvent.buttons & 1) !== 0) {
+                  onSelectionDragMove(itemKey, { x: nativeEvent.clientX, y: nativeEvent.clientY });
+                }
+              }
+            : undefined
+        }
       >
         <Tile
-          ref={tileRef}
-          collapsable={false}
-          onLayout={isSelectable ? measureTile : undefined}
+          ref={Platform.OS === 'web' ? register : undefined}
           $album={item.type === 'album'}
-          $focused={focused}
-          $selected={isSelected}
           accessibilityRole="button"
           accessibilityLabel={[photoLabel, origin, badgeLabel].filter(Boolean).join(', ')}
           accessibilityState={{ selected: isSelected }}
           focusable
           hasTVPreferredFocus={Platform.isTV && preferred}
           onFocus={() => {
-            setFocused(true);
-            onItemFocus(itemKey);
+            setFocused(Platform.OS !== 'web' || !!document.activeElement?.matches(':focus-visible'));
+            if (Platform.isTV) onItemFocus(itemKey);
           }}
           onBlur={() => setFocused(false)}
           onKeyDown={
@@ -599,7 +607,7 @@ function GalleryTileContent({
           }}
           onPress={handlePress}
         >
-          {!retryThumbnail && image}
+          {retry ? <SelectionMode.Consumer>{(selecting) => selecting && image}</SelectionMode.Consumer> : image}
 
           {!isDevicePhoto && !sourceLabel ? (
             <ServerBadgeOverlay pointerEvents="none">
@@ -680,40 +688,60 @@ function GalleryTileContent({
           ) : null}
         </Tile>
 
-        {retryThumbnail && (
-          <TileCenter pointerEvents="box-none">
-            <Button size="small" variant="secondary" onPress={retryThumbnail}>
-              {t('retry')}
-            </Button>
-          </TileCenter>
+        {isSelected && <TileOutline pointerEvents="none" />}
+        {focused && (
+          <FocusRing pointerEvents="none">
+            <FocusBand>
+              <FocusInner />
+            </FocusBand>
+          </FocusRing>
         )}
 
-        {isSelectable && (isSelected || isSelectionMode || supportsHoverSelection) ? (
-          <SelectionButton
-            $selected={isSelected}
-            $visible={isSelected || isSelectionMode || !supportsHoverSelection || hovered}
-            accessibilityRole="button"
-            accessibilityState={{ selected: isSelected }}
-            accessibilityLabel={[selectionAccessibilityLabel, item.type !== 'album' && photoLabel, origin]
-              .filter(Boolean)
-              .join(', ')}
-            focusable={false}
-            tabIndex={-1}
-            onPressIn={() => {
-              suppressPressRef.current = false;
-            }}
-            onPress={(event) => {
-              event.stopPropagation();
-              if (suppressPressRef.current) {
+        {retry && (
+          <SelectionMode.Consumer>
+            {(selecting) =>
+              !selecting && (
+                <TileCenter pointerEvents="box-none">
+                  <Button size="small" variant="secondary" onPress={retry}>
+                    {t('retry')}
+                  </Button>
+                </TileCenter>
+              )
+            }
+          </SelectionMode.Consumer>
+        )}
+
+        {isSelectable &&
+          (isSelected || hovered ? (
+            <SelectionButton
+              $selected={isSelected}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              accessibilityLabel={[selectionAccessibilityLabel, item.type !== 'album' && photoLabel, origin]
+                .filter(Boolean)
+                .join(', ')}
+              focusable={false}
+              tabIndex={-1}
+              onPressIn={() => {
                 suppressPressRef.current = false;
-                return;
-              }
-              onToggleItemSelection(item);
-            }}
-          >
-            {isSelected ? <Icon.Check color={colors.text.light} size={24} aria-hidden /> : null}
-          </SelectionButton>
-        ) : null}
+              }}
+              onPress={(event) => {
+                event.stopPropagation();
+                if (suppressPressRef.current) {
+                  suppressPressRef.current = false;
+                  return;
+                }
+                onToggleItemSelection(item);
+              }}
+            >
+              {isSelected ? <Icon.Check color={colors.text.light} size={24} aria-hidden /> : null}
+            </SelectionButton>
+          ) : (
+            // In selection mode the entire tile already toggles. Empty circles need no responder.
+            <SelectionMode.Consumer>
+              {(selecting) => selecting && <EmptyCircle pointerEvents="none" />}
+            </SelectionMode.Consumer>
+          ))}
       </TileFrame>
     </GestureDetector>
   );
@@ -761,14 +789,14 @@ export const GalleryGrid = memo(function GalleryGrid({
   scrollMetricsRef: RefObject<GalleryScrollMetrics>;
   onOpenAlbum: (item: GalleryAlbumItem) => void;
   onSelectPhoto: (key: string) => void;
-  onToggleItemSelection: (item: GalleryItem) => void;
+  onToggleItemSelection: (item: GalleryItem, intent?: 'add') => void;
   onScrollToOffset: (offsetY: number) => void;
   onItemFocus: (itemKey: string) => void;
   preferredItemKey: string | null;
 }) {
   const groupsRef = useRef<ViewInstance>(null);
-  const tileRegistryRef = useRef(new Map<string, TileRegistration>());
-  const measureGrid = virtualize || !!ref;
+  const webTiles = useRef(new Map<string, ViewInstance>());
+  const pendingFocus = useRef<string | null>(null);
   const [originY, setOriginY] = useState<number | null>(null);
   const [width, setWidth] = useState(0);
   const [headings, setHeadings] = useState<Record<string, number>>({});
@@ -777,7 +805,7 @@ export const GalleryGrid = memo(function GalleryGrid({
     [galleryGroups, width, columnCount, headings]
   );
   const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
-  const windowed = virtualize && Platform.OS !== 'web' && !Platform.isTV;
+  const windowed = virtualize && !Platform.isTV;
   const placeholders = useAndroidPlaceholders(windowed, columnCount, width / columnCount);
   const viewportStep = width / columnCount || 1;
   const previousLayout = useRef<{
@@ -789,6 +817,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   } | null>(null);
   const before = virtualize ? previousLayout.current : null;
   const after = { groups: galleryGroups, layouts: groupLayouts, columns: columnCount, origin: originY };
+  const dragLayout = useRef(after);
   const offset = scrollMetricsRef.current.offsetY;
   // Keep the original photo across successive batches, even when it changes columns.
   const anchor =
@@ -811,6 +840,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   const nativeOffset = Math.min(scrollMetricsRef.current.beforeScrollY ?? offset, lastOffset);
 
   useLayoutEffect(() => {
+    dragLayout.current = after;
     previousLayout.current = virtualize
       ? {
           layout: after,
@@ -851,8 +881,13 @@ export const GalleryGrid = memo(function GalleryGrid({
     ref,
     () => ({
       revealPhoto(photo) {
-        if (Platform.OS === 'web') tileRegistryRef.current.get(getItemKey(photo))?.tile.focus();
         const row = getGalleryTilePosition(after, photo);
+        if (Platform.OS === 'web' && row) {
+          const key = getItemKey(photo);
+          const tile = webTiles.current.get(key);
+          pendingFocus.current = tile ? null : key;
+          tile?.focus();
+        }
         const metrics = scrollMetricsRef.current;
         const { offsetY, viewportHeight, contentHeight } = metrics;
         if (!row || !viewportHeight || (row.top >= offsetY && row.top + row.height <= offsetY + viewportHeight)) return;
@@ -882,6 +917,10 @@ export const GalleryGrid = memo(function GalleryGrid({
   );
 
   const selectedItemKeysRef = useRef(selectedItemKeys);
+  // Press handlers need the latest mode. Only the controls, not every thumbnail,
+  // subscribe to mode changes when the first or last item is toggled.
+  const selectionModeRef = useRef(isSelectionMode);
+  selectionModeRef.current = isSelectionMode;
   const touchCallbacks = useRef({ onTouchStart, onTouchEnd });
   touchCallbacks.current = { onTouchStart, onTouchEnd };
   const toggleItemSelectionRef = useRef(onToggleItemSelection);
@@ -892,11 +931,11 @@ export const GalleryGrid = memo(function GalleryGrid({
     frameId: null as number | null,
     hasRootMeasurement: false,
     hasViewportMeasurement: false,
+    startPoint: { x: 0, y: 0 },
     lastPoint: null as DragPoint | null,
     previousFrameAt: null as number | null,
     rootX: 0,
     rootY: 0,
-    selectionIntent: true,
     sourceKey: null as string | null,
     startScrollY: 0,
     targetScrollY: 0,
@@ -939,6 +978,8 @@ export const GalleryGrid = memo(function GalleryGrid({
       state.active = false;
       touchCallbacks.current.onTouchEnd?.();
       state.sourceKey = null;
+      // Drop the pinned gesture owner even when no more scroll events arrive.
+      if (windowed && state.lastPoint) setViewport({ ...scrollMetricsRef.current });
       state.lastPoint = null;
       state.previousFrameAt = null;
       state.hasRootMeasurement = false;
@@ -952,7 +993,7 @@ export const GalleryGrid = memo(function GalleryGrid({
 
       setWebSelectionProtection(false);
     },
-    [setWebSelectionProtection]
+    [scrollMetricsRef, setWebSelectionProtection, windowed]
   );
 
   const processSelectionPoint = useCallback(() => {
@@ -973,25 +1014,30 @@ export const GalleryGrid = memo(function GalleryGrid({
     const x = point.x - state.rootX;
     const y = point.y - rootY;
 
-    for (const [key, registration] of tileRegistryRef.current) {
-      const { bounds, itemRef } = registration;
-      if (
-        x < bounds.x ||
-        x > bounds.x + bounds.width ||
-        y < bounds.y ||
-        y > bounds.y + bounds.height ||
-        state.visitedKeys.has(key)
-      ) {
-        continue;
-      }
-
+    // A date above the finger can disappear without a layout event on any
+    // of its siblings' tiles. Use the same coordinates as the row window.
+    const { groups, layouts, columns } = dragLayout.current;
+    for (const group of groups) {
+      const { width, gridY, y: top = 0 } = layouts[group.key];
+      const size = width / columns;
+      const dy = y - top - gridY;
+      if (dy < 0 || !size || x < 0 || x >= width) return;
+      const row = Math.floor(dy / size);
+      if (row * columns >= group.items.length) continue;
+      const column = Math.floor((I18nManager.isRTL ? width - x : x) / size);
+      const gap = parseFloat(SPACING);
+      if (x % size < gap || x % size > size - gap || dy % size < gap || dy % size > size - gap) return;
+      const item = group.items[row * columns + column];
+      if (!item || (item.type !== 'device-photo' && item.selectable === false)) return;
+      const key = getItemKey(item);
+      if (state.visitedKeys.has(key)) return;
       state.visitedKeys.add(key);
-      if (selectedItemKeysRef.current.has(key) !== state.selectionIntent) {
-        toggleItemSelectionRef.current(itemRef.current);
+      if (!selectedItemKeysRef.current.has(key)) {
+        toggleItemSelectionRef.current(item, 'add');
       }
       return;
     }
-  }, [scrollMetricsRef]);
+  }, [getItemKey, scrollMetricsRef]);
 
   const measureSelectionDrag = useCallback(
     (itemKey: string) => {
@@ -1038,11 +1084,12 @@ export const GalleryGrid = memo(function GalleryGrid({
       state.frameId = null;
       state.hasRootMeasurement = false;
       state.hasViewportMeasurement = false;
-      state.lastPoint = point;
+      // A stationary hold near an edge should only select the pressed tile.
+      state.startPoint = point;
+      state.lastPoint = null;
       state.previousFrameAt = null;
       state.rootX = 0;
       state.rootY = 0;
-      state.selectionIntent = !selectedItemKeysRef.current.has(itemKey);
       state.sourceKey = itemKey;
       state.startScrollY = metrics.offsetY;
       state.targetScrollY = metrics.offsetY;
@@ -1050,8 +1097,8 @@ export const GalleryGrid = memo(function GalleryGrid({
       state.viewportTop = 0;
       state.visitedKeys = new Set([itemKey]);
 
-      if (selectedItemKeysRef.current.has(itemKey) !== state.selectionIntent) {
-        toggleItemSelectionRef.current(item);
+      if (!selectedItemKeysRef.current.has(itemKey)) {
+        toggleItemSelectionRef.current(item, 'add');
       }
       setWebSelectionProtection(true);
 
@@ -1109,18 +1156,23 @@ export const GalleryGrid = memo(function GalleryGrid({
       if (!state.active || state.sourceKey !== itemKey) {
         return;
       }
+      if (!state.lastPoint && state.startPoint.x === point.x && state.startPoint.y === point.y) return;
       state.lastPoint = point;
       processSelectionPoint();
     },
     [processSelectionPoint]
   );
 
-  const registerTile = useCallback((itemKey: string, registration: TileRegistration) => {
-    tileRegistryRef.current.set(itemKey, registration);
-  }, []);
-
-  const unregisterTile = useCallback((itemKey: string) => {
-    tileRegistryRef.current.delete(itemKey);
+  const registerTile = useCallback((key: string, tile: ViewInstance | null) => {
+    if (!tile) {
+      webTiles.current.delete(key);
+      return;
+    }
+    webTiles.current.set(key, tile);
+    if (pendingFocus.current === key) {
+      pendingFocus.current = null;
+      tile.focus();
+    }
   }, []);
 
   useEffect(() => {
@@ -1197,15 +1249,11 @@ export const GalleryGrid = memo(function GalleryGrid({
       onTouchStart={onTouchStart}
       onTouchEnd={endTouch}
       onTouchCancel={endTouch}
-      style={minHeight ? { minHeight } : undefined}
-      onLayout={
-        measureGrid
-          ? ({ nativeEvent: { layout } }) => {
-              setWidth(layout.width);
-              setOriginY(layout.y);
-            }
-          : undefined
-      }
+      style={windowed && width ? { height, minHeight } : undefined}
+      onLayout={({ nativeEvent: { layout } }) => {
+        setWidth(layout.width);
+        setOriginY(layout.y);
+      }}
     >
       {galleryGroups.map((group, index) => {
         const layout = groupLayouts[group.key];
@@ -1231,8 +1279,24 @@ export const GalleryGrid = memo(function GalleryGrid({
         const pin = window && dragKey ? group.items.findIndex((item) => getItemKey(item) === dragKey) : -1;
         const pinned = window && pin >= 0 && (pin < window.start * columnCount || pin >= window.end * columnCount);
         if (pinned) visibleItems.push(group.items[pin]);
+        // A sparse library can have one heading per photo. Mount only the dates
+        // needed for visible rows, Android's fling buffer or the active gesture.
+        const bounds = window && placeholders ? rowWindow(ANDROID_PLACEHOLDER_ROWS) : null;
+        const previous = bounds && nativeOffset !== anchoredOffset ? rowWindow(0, nativeOffset) : null;
+        if (
+          window &&
+          !visibleItems.length &&
+          !extraHeight &&
+          (!bounds || bounds.start === bounds.end) &&
+          (!previous || previous.start === previous.end) &&
+          (width || index !== 0)
+        )
+          return null;
         return (
-          <View key={group.key}>
+          <View
+            key={group.key}
+            style={window && width ? { position: 'absolute', top: layout.y, width: '100%' } : undefined}
+          >
             {group.label ? (
               <GroupHeading>
                 <Text weight={700}>{group.label}</Text>
@@ -1241,7 +1305,7 @@ export const GalleryGrid = memo(function GalleryGrid({
             ) : null}
             <Grid
               onLayout={
-                measureGrid && group.label
+                group.label
                   ? ({ nativeEvent: { layout } }) =>
                       setHeadings((current) =>
                         current[group.key] === layout.y ? current : { ...current, [group.key]: layout.y }
@@ -1250,14 +1314,7 @@ export const GalleryGrid = memo(function GalleryGrid({
               }
               style={window ? { height: window.height + extraHeight, alignContent: 'flex-start' } : undefined}
             >
-              {window &&
-                placeholders?.(
-                  window,
-                  rowWindow(ANDROID_PLACEHOLDER_ROWS),
-                  group.items.length,
-                  nativeOffset === anchoredOffset ? null : rowWindow(0, nativeOffset),
-                  extraHeight
-                )}
+              {window && bounds && placeholders?.(window, bounds, group.items.length, previous, extraHeight)}
               {window && window.start > 0 ? <View style={{ width: '100%', height: window.start * rowHeight }} /> : null}
               {visibleItems.map((item) => {
                 const itemKey = getItemKey(item);
@@ -1280,13 +1337,11 @@ export const GalleryGrid = memo(function GalleryGrid({
                         : undefined
                     }
                     isSelected={selectedItemKeys.has(itemKey)}
-                    isSelectionMode={isSelectionMode}
-                    rootRef={groupsRef}
+                    selectionModeRef={selectionModeRef}
                     onOpenAlbum={onOpenAlbum}
                     onSelectPhoto={onSelectPhoto}
                     onToggleItemSelection={onToggleItemSelection}
                     onRegisterTile={registerTile}
-                    onUnregisterTile={unregisterTile}
                     onSelectionDragStart={startSelectionDrag}
                     onSelectionDragMove={moveSelectionDrag}
                     onSelectionDragEnd={endSelectionDrag}
@@ -1302,5 +1357,5 @@ export const GalleryGrid = memo(function GalleryGrid({
     </Groups>
   );
 
-  return content;
+  return <SelectionMode value={isSelectionMode}>{content}</SelectionMode>;
 });

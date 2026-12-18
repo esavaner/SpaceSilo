@@ -251,6 +251,47 @@ it('opens Camera Roll during a stalled page and keeps the viewer open through re
   expect(startUploads).not.toHaveBeenCalled();
 });
 
+it('keeps a single-source grid in place and offers review in Actions without adding a subheader', async () => {
+  const { grid, layout, openModal, show } = await setupGallery();
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const header = () => layout.mock.lastCall[0];
+  expect(current().virtualize).toBe(true);
+  act(() => header().options.props.onShowDeviceMediaChange(false));
+  expect(current().virtualize).toBe(true);
+  const [photo] = current().galleryGroups[0].items;
+  expect(header().subheader).toBeNull();
+  act(() => current().onToggleItemSelection(photo));
+  expect(header().subheader).toBeNull();
+  galleryAction(layout, 'gallery.review.title').onPress();
+  expect(openModal).toHaveBeenCalledOnce();
+  act(() => current().onToggleItemSelection(photo));
+  expect(header().selection).toBeUndefined();
+  expect(header().subheader).toBeNull();
+});
+
+it('keeps a drag additive across repeated hits and incompatible upload and server actions', async () => {
+  const { grid, show } = await setupGallery();
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const tiles = current().galleryGroups.flatMap((group) => group.items);
+  const local = tiles.find((item) => item.type === 'device-photo');
+  const server = tiles.find((item) => item.type === 'photo');
+  for (const [first, other, key] of [
+    [local, server, 'device:one'],
+    [server, local, 's:copy'],
+  ]) {
+    act(() => current().onToggleItemSelection(first));
+    act(() => {
+      current().onToggleItemSelection(first, 'add');
+      current().onToggleItemSelection(other, 'add');
+    });
+    expect(current().selectedItemKeys).toEqual(new Set([key]));
+    act(() => current().onToggleItemSelection(first));
+    expect(current().selectedItemKeys.size).toBe(0);
+  }
+});
+
 it('holds the touched column and updates a selected phone tile to the current filtered server actions', async () => {
   const { grid, layout, device, feed, show, startUploads } = await setupGallery();
   const [copy] = feed.items;
@@ -387,7 +428,7 @@ it('identifies incomplete files and albums independently and narrows a selection
   });
   expect(galleryAction(layout, 'trashActions.move').disabled).toBe(false);
   expect(galleryAction(layout, 'albums.add').disabled).toBe(false);
-  layout.mock.lastCall[0].subheader.props.onReview();
+  galleryAction(layout, 'gallery.review.title').onPress();
   const {
     selected: [source],
     onDeselect,
@@ -454,7 +495,7 @@ it('keeps TV gallery controls read-only, including inside albums', async () => {
   show();
   expect(layout.mock.lastCall[0].action).toBe(false);
   act(() => grid.mock.lastCall[0].onOpenAlbum({ id: 'album', type: 'album', serverId: 's', name: 'Album' }));
-  expect(layout.mock.lastCall[0].subheader.props.canEdit).toBe(false);
+  expect(layout.mock.lastCall[0].subheader.props.children.props.canEdit).toBe(false);
   act(() => layout.mock.lastCall[0].back.onPress());
   expect(layout.mock.lastCall[0].back).toBeUndefined();
 });

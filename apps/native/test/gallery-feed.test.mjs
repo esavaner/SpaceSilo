@@ -44,9 +44,10 @@ it('holds settled rows across slow cursor pages, bounds overlap and drops late r
     .mockReturnValueOnce(late.promise)
     .mockResolvedValueOnce({ items: [{ id: 'new', createdAt: new Date(1) }], hasMore: false });
   const server = { id: 's', client: { account: { id: 'first' }, gallery: { findAll } } };
+  const servers = [server];
   let feed;
   function Read() {
-    feed = useGalleryFeed({ servers: [server], getRequest: () => ({}) });
+    feed = useGalleryFeed({ servers, getRequest: () => ({}) });
     return null;
   }
   const render = () =>
@@ -55,6 +56,9 @@ it('holds settled rows across slow cursor pages, bounds overlap and drops late r
   await render();
   await flush();
   expect(feed.items).toHaveLength(60);
+  const settled = feed.items;
+  await render();
+  expect(feed.items).toBe(settled);
   await act(async () => {
     feed.loadMore();
     feed.loadMore();

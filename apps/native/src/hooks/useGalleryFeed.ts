@@ -149,42 +149,47 @@ export const useGalleryFeed = ({
     };
   }, [client, feedKey, pending]);
 
-  const feeds = requests.map(({ server }, index) => {
-    const result = results[index];
-    const pages = result.data?.pages ?? [];
-    const last = pages.at(-1)?.boundary;
-    const load = () => void result.fetchNextPage({ cancelRefetch: false });
-    return {
-      server,
-      items: pages.flatMap((page) => page.items.map((item) => ({ ...item, serverId: server.id }))),
-      boundary: last && { ...last, serverId: server.id },
-      isComplete: !result.hasNextPage,
-      isError: result.isError,
-      error: result.error,
-      isPending: result.isPending,
-      isFetching: result.isFetching,
-      load,
-      retry: result.isFetchNextPageError ? load : () => void result.refetch(),
-    };
-  });
+  // Changing the selection leaves the query snapshot intact. Avoid rebuilding
+  // and sorting every loaded page on each tile crossed by the pointer.
+  const { feeds, items, next, watermark } = useMemo(() => {
+    const feeds = servers.map((server, index) => {
+      const result = results[index];
+      const pages = result.data?.pages ?? [];
+      const last = pages.at(-1)?.boundary;
+      const load = () => void result.fetchNextPage({ cancelRefetch: false });
+      return {
+        server,
+        items: pages.flatMap((page) => page.items.map((item) => ({ ...item, serverId: server.id }))),
+        boundary: last && { ...last, serverId: server.id },
+        isComplete: !result.hasNextPage,
+        isError: result.isError,
+        error: result.error,
+        isPending: result.isPending,
+        isFetching: result.isFetching,
+        load,
+        retry: result.isFetchNextPageError ? load : () => void result.refetch(),
+      };
+    });
 
-  // Servers that can still contribute older items limit how far the merged feed may be shown.
-  const blockers = feeds.filter((feed) => !feed.isComplete && !feed.isError && !feed.isPending);
-  const boundary = newestGalleryBoundary(blockers.map((feed) => ({ id: feed.server.id, item: feed.boundary, feed })));
-  const next = boundary?.feed;
-  const watermark = boundary?.item;
+    // Servers that can still contribute older items limit how far the merged feed may be shown.
+    const blockers = feeds.filter((feed) => !feed.isComplete && !feed.isError && !feed.isPending);
+    const boundary = newestGalleryBoundary(blockers.map((feed) => ({ id: feed.server.id, item: feed.boundary, feed })));
+    const next = boundary?.feed;
+    const watermark = boundary?.item;
 
-  const seen = new Set<string>();
-  const items = feeds
-    .flatMap((feed) => feed.items)
-    .filter((item) => {
-      const key = galleryItemKey(item);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    })
-    .sort(compareMixedItems)
-    .filter((item) => mixed || !watermark || compareMixedItems(item, watermark) <= 0);
+    const seen = new Set<string>();
+    const items = feeds
+      .flatMap((feed) => feed.items)
+      .filter((item) => {
+        const key = galleryItemKey(item);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      })
+      .sort(compareMixedItems)
+      .filter((item) => mixed || !watermark || compareMixedItems(item, watermark) <= 0);
+    return { feeds, items, next, watermark };
+  }, [mixed, results, servers]);
 
   const hasMore = !!next;
   const isFetching = feeds.some((feed) => feed.isFetching);

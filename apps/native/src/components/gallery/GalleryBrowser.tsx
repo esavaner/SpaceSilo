@@ -91,6 +91,11 @@ import {
   nextGalleryPage,
 } from '@/utils/gallery-feed-merge';
 
+const AlbumHeader = styled.View`
+  min-height: ${theme.spacing[1200]};
+  justify-content: center;
+`;
+
 const AlbumSearchResult = styled.Pressable<{ $focused: boolean }>`
   flex-direction: row;
   align-items: center;
@@ -291,9 +296,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       }),
     },
   };
-  const scopedServers = currentAlbum
-    ? galleryServers.filter((server) => server.id === currentAlbum.serverId)
-    : galleryServers;
+  const scopedServers = useMemo(
+    () => (currentAlbum ? galleryServers.filter((server) => server.id === currentAlbum.serverId) : galleryServers),
+    [currentAlbum, galleryServers]
+  );
   const visibleServerIds = JSON.stringify(galleryServers.map((server) => [server.id, server.client.account?.id]));
   const columnCount = galleryColumnCount(width);
   const serversById = new Map(servers.map((server) => [server.id, server]));
@@ -711,27 +717,21 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   }, [viewerKey]);
 
   const handleToggleItemSelection = useCallback(
-    (item: GalleryItem) => {
+    (item: GalleryItem, intent?: 'add') => {
       if (isTv) return;
       const key = galleryItemKey(item);
       setSelectedItemMap((current) => {
-        if (item.type === 'photo' && item.deviceId && current[`device:${item.deviceId}`]) {
+        const selectedKey = current[key] ? key : galleryTileKey(item);
+        if (current[selectedKey]) {
+          if (intent === 'add') return current;
           const next = { ...current };
-          delete next[`device:${item.deviceId}`];
+          delete next[selectedKey];
           return next;
         }
-        const currentHasDeviceItems = Object.values(current).some((selected) => selected.type === 'device-photo');
-        const currentHasServerItems = Object.values(current).some((selected) => selected.type !== 'device-photo');
-        if (
-          (item.type === 'device-photo' && currentHasServerItems) ||
-          (item.type !== 'device-photo' && currentHasDeviceItems)
-        ) {
-          return { [key]: item };
-        }
-        if (current[key]) {
-          const next = { ...current };
-          delete next[key];
-          return next;
+        // Uploads and server actions cannot share a selection. Only a tap can switch between them.
+        const first = Object.values(current)[0];
+        if (first && (item.type === 'device-photo') !== (first.type === 'device-photo')) {
+          return intent === 'add' ? current : { [key]: item };
         }
 
         return {
@@ -1312,6 +1312,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     .filter(Boolean)
     .join(' · ');
   const restricted = !canEditSelection || (selectedPhotos.length > 0 && !selection.canTransfer);
+  const sourceBar = (
+    <GallerySourceBar
+      visible={visible}
+      selected={selection.selected}
+      restricted={restricted}
+      onReview={reviewSelection}
+    />
+  );
   const selectionActions = selectedDevicePhotos.length ? (
     <Button
       loading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
@@ -1381,7 +1389,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             disabled={!canTrashSelection || actionPending}
             hint={selection.hasAlbums ? albumHint : editHint}
           />
-          {(selection.mixed || restricted) && (
+          {(!showSources || selection.mixed || restricted) && (
             <MenuAction
               icon={Icon.Info}
               label={t('gallery.review.title')}
@@ -1468,21 +1476,22 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           : undefined
       }
       subheader={
-        !isSelectionMode && currentAlbum ? (
-          <AlbumTrail
-            items={albumBreadcrumbItems}
-            canEdit={!isTv && canEditAlbum}
-            onDelete={handleOpenDeleteAlbumModal}
-            onRename={() => handleOpenManageAlbumModal('rename')}
-            onMove={() => handleOpenManageAlbumModal('move')}
-          />
-        ) : selection.selected.length > 0 || showSources ? (
-          <GallerySourceBar
-            visible={visible}
-            selected={selection.selected}
-            restricted={restricted}
-            onReview={reviewSelection}
-          />
+        currentAlbum ? (
+          <AlbumHeader>
+            {isSelectionMode ? (
+              sourceBar
+            ) : (
+              <AlbumTrail
+                items={albumBreadcrumbItems}
+                canEdit={!isTv && canEditAlbum}
+                onDelete={handleOpenDeleteAlbumModal}
+                onRename={() => handleOpenManageAlbumModal('rename')}
+                onMove={() => handleOpenManageAlbumModal('move')}
+              />
+            )}
+          </AlbumHeader>
+        ) : showSources ? (
+          sourceBar
         ) : null
       }
       scrollerRef={galleryScrollViewRef}
@@ -1564,7 +1573,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         ref={galleryGridRef}
         onTouchStart={startTouch}
         onTouchEnd={showDeviceItems ? endTouch : undefined}
-        virtualize={!isTv && Platform.OS !== 'web'}
+        virtualize={!isTv}
         onFillViewport={
           androidGrid && isFocused && mixedFeed.hasMore && !deviceInterrupted && (!paused || galleryLoadingMore)
             ? () => {

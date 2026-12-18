@@ -30,16 +30,22 @@ const pair = (id) => ({
 async function mountGrid(os = 'android') {
   vi.resetModules();
   const root = createTestRoot();
+  if (os === 'web') {
+    const events = { addEventListener() {}, removeEventListener() {} };
+    vi.stubGlobal('document', events);
+    Object.assign(window, events, { matchMedia: () => ({ ...events, matches: false }) });
+  }
 
   const images = new Map();
   const retry = vi.fn(() => null);
   const placeholders = new Set();
-  const counts = { mounts: 0, loads: 0, covers: 0, badges: 0, missing: 0 };
+  const counts = { mounts: 0, loads: 0, covers: 0, badges: 0, missing: 0, headings: 0 };
   let measure;
   const headings = [];
   let minHeight;
-  const Container = ({ children, onLayout, pointerEvents, style, collapsable }) => {
+  const Container = ({ children, onLayout, pointerEvents, style, collapsable, ref }) => {
     if (collapsable === false && onLayout) {
+      ref.current = { measureInWindow: (callback) => callback(0, 0) };
       measure = onLayout;
       minHeight = style?.minHeight ?? 0;
     } else if (onLayout) headings.push(onLayout);
@@ -71,14 +77,23 @@ async function mountGrid(os = 'android') {
       }, []);
       return null;
     };
-  const Pressable = ({ children }) => children;
+  const tiles = new Map();
+  const Pressable = ({ children, ...props }) => {
+    const label = props.accessibilityLabel?.split(',')[0];
+    useLayoutEffect(() => {
+      if (!label || props.tabIndex === -1) return;
+      tiles.set(label, props);
+      return () => tiles.delete(label);
+    });
+    return children;
+  };
   const styled = Object.assign(() => () => Container, { View: () => Container, Pressable: () => Pressable });
   const pan = {};
   const gesture = new Proxy(
     {},
     {
       get: (_, method) => (callback) => {
-        if (method === 'onStart' || method === 'onFinalize') pan[method] ??= callback;
+        if (method === 'onStart' || method === 'onFinalize' || method === 'onUpdate') pan[method] ??= callback;
         return gesture;
       },
     }
@@ -86,6 +101,7 @@ async function mountGrid(os = 'android') {
   vi.doMock('styled-components/native', () => ({ default: styled, css: () => '' }));
   vi.doMock('react-native', () => ({
     AppState: { addEventListener: () => ({ remove() {} }) },
+    I18nManager: { isRTL: false },
     Platform: { OS: os },
     View: Container,
   }));
@@ -101,9 +117,9 @@ async function mountGrid(os = 'android') {
     },
     useThemeColors: () => ({ success: {}, text: {}, warning: {}, error: {}, surface: { medium: '#ccc' } }),
     outlineOffset: () => '',
-    Text: () => null,
+    Text: counter('headings'),
     Button: retry,
-    Icon: { Cloud: counter('badges'), Smartphone: counter('badges'), FileText: counter('missing') },
+    Icon: { Check: () => null, Cloud: counter('badges'), Smartphone: counter('badges'), FileText: counter('missing') },
   }));
   vi.doMock('@/components/ServerBadge', () => ({ ServerBadge: () => null }));
   vi.doMock('@/hooks/useGroupList', () => ({ getGroupKey: (item) => item.serverId + ':' + item.groupId }));
@@ -170,6 +186,7 @@ async function mountGrid(os = 'android') {
       return minHeight;
     },
     images,
+    tiles,
     pan,
     retry,
     placeholders,
@@ -412,6 +429,112 @@ it.each(['android', 'ios'])('bounds decorative rows independently of loaded phot
   expect(props.onVisibleDeviceIds.mock.lastCall[0]).toHaveLength(21);
 });
 
+it.each(['android', 'ios', 'web'])(
+  'bounds date headings and tiles through the first and last toggle on %s',
+  async (os) => {
+    const { renderGroups, scroll, images, props, counts } = await mountGrid(os);
+    const groups = Array.from({ length: 300 }, (_, i) => ({
+      key: String(i),
+      label: 'Date',
+      items: [remote(String(i))],
+    }));
+    props.scrollMetricsRef.current.contentHeight = 42000;
+    renderGroups(groups);
+    scroll(21000);
+    const mounted = [...images.keys()];
+    expect(mounted).toContain('https://test/150');
+    expect(mounted.length).toBeLessThan(14);
+    expect(counts.headings).toBeLessThan(45);
+    for (const selecting of [true, false]) {
+      props.isSelectionMode = selecting;
+      props.selectedItemKeys = new Set(selecting ? ['server:150'] : []);
+      const mounts = counts.mounts;
+      renderGroups([...groups]);
+      expect(counts.mounts).toBe(mounts);
+      expect([...images.keys()].sort()).toEqual([...mounted].sort());
+      expect(props.onScrollToOffset).not.toHaveBeenCalled();
+    }
+  }
+);
+
+it('keeps the first hold selected when release also reports a press', async () => {
+  const { render, props, pan, tiles } = await mountGrid();
+  const item = { ...remote('0'), name: '0' };
+  props.isSelectionMode = false;
+  props.scrollViewRef = { current: null };
+  props.onToggleItemSelection = vi.fn();
+  props.onSelectPhoto = vi.fn();
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  render([item]);
+  act(() => {
+    pan.onStart({ absoluteX: 50, absoluteY: 50 });
+    pan.onFinalize();
+    tiles.get('0').onPress();
+  });
+  expect(props.onToggleItemSelection).toHaveBeenCalledExactlyOnceWith(item, 'add');
+  expect(props.onSelectPhoto).not.toHaveBeenCalled();
+});
+
+it('adds on reversal from a selected tile, consumes release, and still toggles on the next tap', async () => {
+  const { render, props, pan, tiles } = await mountGrid();
+  const items = Array.from({ length: 60 }, (_, i) => ({ ...remote(String(i)), name: String(i) }));
+  props.isSelectionMode = true;
+  props.selectedItemKeys = new Set(['server:0', 'server:2']);
+  props.scrollViewRef = { current: { getNativeScrollRef: () => ({ measureInWindow: (cb) => cb(0, 0, 300, 700) }) } };
+  props.onToggleItemSelection = vi.fn();
+  props.onSelectPhoto = vi.fn();
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  render(items);
+  act(() => {
+    pan.onStart({ absoluteX: 50, absoluteY: 50 });
+    for (const x of [150, 250, 150, 50]) pan.onUpdate({ absoluteX: x, absoluteY: 50 });
+    pan.onFinalize();
+    tiles.get('0').onPress();
+  });
+  expect(props.onToggleItemSelection.mock.calls.map(([item]) => item.id)).toEqual(['1']);
+  expect(props.onSelectPhoto).not.toHaveBeenCalled();
+  act(() => {
+    tiles.get('0').onPressIn?.();
+    tiles.get('0').onPress();
+  });
+  expect(props.onToggleItemSelection.mock.calls.map(([item]) => item.id)).toEqual(['1', '0']);
+});
+
+it('uses current rows after Camera Roll disappears above a held server photo', async () => {
+  const { renderGroups, props, pan, scroll } = await mountGrid();
+  props.scrollViewRef = { current: { getNativeScrollRef: () => ({ measureInWindow: (cb) => cb(0, 0, 300, 700) }) } };
+  props.onToggleItemSelection = vi.fn();
+  let frame;
+  vi.stubGlobal('requestAnimationFrame', (callback) => {
+    frame = callback;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  const photos = Array.from({ length: 60 }, (_, i) => remote(String(i)));
+  const day = { key: 'server', label: 'Yesterday', items: photos };
+  renderGroups([day, { key: 'local', label: 'Older', items: [local('a')] }]);
+  // The day keeps the same children and moves up by a heading, gap and one row.
+  renderGroups([{ key: 'local', label: 'Today', items: [local('a')] }, day]);
+  renderGroups([day]);
+  act(() => {
+    pan.onStart({ absoluteX: 50, absoluteY: 74 });
+    pan.onUpdate({ absoluteX: 150, absoluteY: 224 });
+    pan.onUpdate({ absoluteX: 150, absoluteY: 274 });
+    pan.onUpdate({ absoluteX: 150, absoluteY: 695 });
+    frame(16);
+  });
+  expect(props.onScrollToOffset).toHaveBeenCalledOnce();
+  scroll(1000);
+  act(() => {
+    frame(32);
+    pan.onFinalize();
+  });
+  expect(props.onToggleItemSelection.mock.calls.map(([item]) => item.id)).toEqual(['0', '7', '19', '49']);
+  expect(cancelAnimationFrame).toHaveBeenCalled();
+});
+
 it('retains the active long press while auto-scrolling beyond overscan, then releases it', async () => {
   const { render, scroll, images, props, pan } = await mountGrid();
   props.isSelectionMode = true;
@@ -423,13 +546,13 @@ it('retains the active long press while auto-scrolling beyond overscan, then rel
   render(Array.from({ length: 120 }, (_, i) => local(String(i))));
   const first = images.get('content://0').source;
   act(() => pan.onStart({ absoluteX: 50, absoluteY: 50 }));
+  act(() => pan.onUpdate({ absoluteX: 50, absoluteY: 690 }));
   scroll(1800);
   expect(images.size).toBe(46);
   expect(images.get('content://0').source).toBe(first);
   expect(props.onTouchEnd).not.toHaveBeenCalled();
-  expect(props.onToggleItemSelection).toHaveBeenCalledExactlyOnceWith(local('0'));
+  expect(props.onToggleItemSelection).toHaveBeenCalledExactlyOnceWith(local('0'), 'add');
   act(() => pan.onFinalize());
-  scroll(1900);
   expect(props.onTouchEnd).toHaveBeenCalledOnce();
   expect(images.size).toBe(45);
   expect(images.has('content://0')).toBe(false);
