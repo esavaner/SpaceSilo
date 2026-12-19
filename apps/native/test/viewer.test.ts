@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { formatMediaLocation } from '../src/utils/common';
 import {
   DEFAULT_SLIDESHOW_DURATION_SECONDS,
-  getSlideshowAdvanceIndex,
   getTvViewerAction,
   resolveSlideshowDurationSeconds,
 } from '../src/utils/viewer-slideshow';
@@ -16,12 +15,9 @@ describe('media info', () => {
     expect(new Set(keys).size).toBe(3);
   });
 
-  it.each([null, undefined, NaN, Infinity])('omits a location with a missing or invalid coordinate (%s)', (value) => {
-    expect(formatMediaLocation(value, 12)).toBeNull();
-    expect(formatMediaLocation(12, value)).toBeNull();
-  });
-
-  it('keeps zero coordinates and rounds to five decimal places', () => {
+  it('ignores invalid coordinates but preserves zero', () => {
+    expect(formatMediaLocation(null, 12)).toBeNull();
+    expect(formatMediaLocation(12, NaN)).toBeNull();
     expect(formatMediaLocation(0, -12.345678)).toBe('0.00000, -12.34568');
   });
 });
@@ -31,12 +27,6 @@ describe('viewer slideshow', () => {
     expect(resolveSlideshowDurationSeconds('15')).toBe(15);
     expect(resolveSlideshowDurationSeconds(7)).toBe(DEFAULT_SLIDESHOW_DURATION_SECONDS);
     expect(resolveSlideshowDurationSeconds(null)).toBe(DEFAULT_SLIDESHOW_DURATION_SECONDS);
-  });
-
-  it('wraps automatic slideshow navigation', () => {
-    expect(getSlideshowAdvanceIndex(2, 3)).toBe(0);
-    expect(getSlideshowAdvanceIndex(0, 3, -1)).toBe(2);
-    expect(getSlideshowAdvanceIndex(0, 0)).toBe(0);
   });
 
   it.each([

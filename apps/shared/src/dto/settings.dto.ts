@@ -1,23 +1,17 @@
 import type { StorageUsage } from './files.dto';
-import { IsBoolean, IsIn, IsInt, Matches, Max, Min } from 'class-validator';
+import { IsBoolean, IsIn, Matches } from 'class-validator';
 import { MAX_DERIVATIVE_SIZE, mediaJobActions, type MediaJobAction } from '../constants/gallery';
-import { NonEmptyString, OriginalValue } from './validation';
+import { NonEmptyString, OriginalValue, StrictPositiveInt } from './validation';
 
 export class MediaSettings {
   @OriginalValue()
   @IsBoolean()
   previewsEnabled!: boolean;
 
-  @OriginalValue()
-  @IsInt()
-  @Min(1)
-  @Max(MAX_DERIVATIVE_SIZE)
+  @StrictPositiveInt(MAX_DERIVATIVE_SIZE)
   thumbnailMaxSize!: number;
 
-  @OriginalValue()
-  @IsInt()
-  @Min(1)
-  @Max(MAX_DERIVATIVE_SIZE)
+  @StrictPositiveInt(MAX_DERIVATIVE_SIZE)
   previewMaxSize!: number;
 }
 
@@ -40,10 +34,7 @@ export type MediaJobResponse = { job: MediaJob | null };
 export type MediaStorageStats = Record<'originals' | 'thumbnails' | 'previews', StorageUsage>;
 
 export class UpdateSettingsRequest extends MediaSettings {
-  @OriginalValue()
-  @IsInt()
-  @Min(1)
-  @Max(Number.MAX_SAFE_INTEGER)
+  @StrictPositiveInt(Number.MAX_SAFE_INTEGER)
   maxUploadSize!: number;
 
   @NonEmptyString()

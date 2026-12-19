@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { Injectable } from '@nestjs/common';
-import { deviceMediaObservationKey, type DeviceMediaResolvedStatus } from '@repo/shared/common';
+import { deviceMediaObservationKey, isRecord, type DeviceMediaResolvedStatus } from '@repo/shared/common';
 import {
   Prisma,
   type DeviceMediaAssetCheckRequest,
@@ -50,15 +50,14 @@ const match = (media: CandidateMedia) => ({
 
 const clearMove = { movedToId: null, movedToGroupId: null, movedToVersion: null };
 
-type CommitReceiptInput = {
-  userId: string;
-  installationId: string;
-  sourceId: string;
-  assetId: string;
+type ReceiptSource = Pick<DeviceMediaReceipt, 'userId' | 'installationId' | 'sourceId' | 'assetId'> & {
+  allowDeletionOverride?: boolean;
+};
+
+type CommitReceiptInput = ReceiptSource & {
   manifest: Manifest;
   mediaId: string;
   creationKey?: string;
-  allowDeletionOverride?: boolean;
 };
 
 export const normalizeManifest = (manifest: DeviceMediaManifestComponent[]): Manifest => {
@@ -89,19 +88,12 @@ const asManifest = (value: unknown): Manifest | null => {
   if (!Array.isArray(value)) {
     return null;
   }
-  const manifest = value
-    .filter((component): component is DeviceMediaManifestComponent =>
-      Boolean(
-        component &&
-        typeof component === 'object' &&
-        'role' in component &&
-        'sha256' in component &&
-        typeof component.role === 'string' &&
-        typeof component.sha256 === 'string'
-      )
-    )
-    .map((component) => ({ role: component.role, sha256: component.sha256.toLowerCase() }));
-  return manifest.length === value.length ? manifest : null;
+  const manifest: Manifest = [];
+  for (const component of value) {
+    if (!isRecord(component) || typeof component.role !== 'string' || typeof component.sha256 !== 'string') return null;
+    manifest.push({ role: component.role, sha256: component.sha256.toLowerCase() });
+  }
+  return manifest;
 };
 
 const resultFor = (
@@ -210,16 +202,12 @@ export class DeviceMediaService {
   async lockReceiptOwners(mediaIds: string[], tx: Prisma.TransactionClient) {
     const ids = [...new Set(mediaIds)];
     if (!ids.length) return;
-    const [receiptRows, mediaRows] = await Promise.all([
-      tx.deviceMediaReceipt.findMany({
-        where: { mediaId: { in: ids } },
-        select: { userId: true },
-      }),
-      tx.media.findMany({ where: { id: { in: ids } }, select: { ownerId: true } }),
-    ]);
-    const userIds = [...new Set([...receiptRows.map((row) => row.userId), ...mediaRows.map((row) => row.ownerId)])];
-    if (!userIds.length) return;
-    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" IN (${Prisma.join(userIds)}) ORDER BY "id" FOR UPDATE`;
+    // Lock both sets of owners in a stable order before changing media or receipts.
+    await tx.$queryRaw`
+      SELECT id FROM "User" WHERE id IN (
+        SELECT "userId" FROM "DeviceMediaReceipt" WHERE "mediaId" = ANY(${ids}::text[])
+        UNION SELECT "ownerId" FROM "Media" WHERE id = ANY(${ids}::text[])
+      ) ORDER BY id FOR UPDATE`;
   }
 
   private async lockUser(userId: string, tx: Prisma.TransactionClient) {
@@ -308,10 +296,7 @@ export class DeviceMediaService {
       }),
     ]);
     const markerKeys = new Set(markers.map((marker) => marker.manifestKey));
-    const receiptsByKey = new Map<string, typeof receipts>();
-    for (const receipt of receipts) {
-      receiptsByKey.set(receipt.manifestKey, [...(receiptsByKey.get(receipt.manifestKey) ?? []), receipt]);
-    }
+    const receiptsByKey = Map.groupBy(receipts, (receipt) => receipt.manifestKey);
     // Reproduce each single check's ordered candidates, including unavailable files.
     const candidatesByKey = new Map(keys.map((key) => [key, new Set<CandidateMedia>()]));
     const destinations = new Map<string, CandidateMedia>();
@@ -407,17 +392,11 @@ export class DeviceMediaService {
         continue;
       }
 
-      const partial = verifications
-        .filter((verification) => !verification.complete)
-        .reduce<CandidateVerification | undefined>((best, verification) => {
-          if (
-            verification.verifiedComponents > 0 &&
-            (!best || verification.verifiedComponents > best.verifiedComponents)
-          ) {
-            return verification;
-          }
-          return best;
-        }, undefined);
+      let partial: CandidateVerification | undefined;
+      for (const candidate of verifications) {
+        if (!candidate.complete && candidate.verifiedComponents > (partial?.verifiedComponents ?? 0))
+          partial = candidate;
+      }
       if (partial) {
         results.push(
           resultFor(asset, 'partially-backed-up', manifest.length, partial.verifiedComponents, {
@@ -429,14 +408,7 @@ export class DeviceMediaService {
       }
 
       const uncertain = verifications.some((verification) => verification.uncertain);
-      results.push(
-        resultFor(
-          asset,
-          receipt || uncertain || matchingReceipts.length > 0 ? 'unknown' : 'local-only',
-          manifest.length,
-          0
-        )
-      );
+      results.push(resultFor(asset, receipt || uncertain ? 'unknown' : 'local-only', manifest.length));
     }
 
     // A concurrent rebind, Trash or purge must win over a timestamp refresh.
@@ -472,14 +444,29 @@ export class DeviceMediaService {
     }
   }
 
-  async activateBackup(tx: Prisma.TransactionClient, userId: string, key: string, mediaId: string) {
-    const where = { userId, manifestKey: key };
-    await tx.deviceMediaDeletionMarker.deleteMany({ where });
-    // Suppression is account-wide. An explicit new backup supersedes the old
-    // bindings without giving another phone credit for creating this copy.
-    await tx.deviceMediaReceipt.updateMany({
-      where: { ...where, state: { in: ['trashed', 'purged'] } },
-      data: { mediaId, state: 'active', lifecycleAt: null, creationKey: null, ...clearMove },
+  async saveReceipt(
+    tx: Prisma.TransactionClient,
+    source: ReceiptSource & { manifestKey: string; manifest: Prisma.InputJsonValue },
+    mediaId: string,
+    creation: { newCopy: boolean; creationKey?: string }
+  ) {
+    const { userId, installationId, sourceId, assetId, manifestKey, manifest } = source;
+    const where = { userId, manifestKey };
+    if (source.allowDeletionOverride) {
+      // An explicit new backup supersedes old bindings without crediting other phones.
+      await tx.deviceMediaDeletionMarker.deleteMany({ where });
+      await tx.deviceMediaReceipt.updateMany({
+        where: { ...where, state: { in: ['trashed', 'purged'] } },
+        data: { mediaId, state: 'active', lifecycleAt: null, creationKey: null, ...clearMove },
+      });
+    }
+    const identity = { ...where, installationId, sourceId, assetId };
+    const data = { manifest, mediaId, state: 'active' as const, lastVerifiedAt: new Date() };
+    const creationKey = creation.creationKey ?? null;
+    return tx.deviceMediaReceipt.upsert({
+      where: { userId_installationId_sourceId_assetId_manifestKey: identity },
+      create: { ...identity, ...data, creationKey: creation.newCopy ? creationKey : null },
+      update: { ...data, creationKey, lifecycleAt: null },
     });
   }
 
@@ -489,19 +476,9 @@ export class DeviceMediaService {
     return this.prisma.$transaction(async (tx) => {
       await this.lockUser(input.userId, tx);
       await this.assertBackupAllowed(tx, input.userId, key, input.allowDeletionOverride);
-      if (input.allowDeletionOverride) await this.activateBackup(tx, input.userId, key, input.mediaId);
-      const identity = {
-        userId: input.userId,
-        installationId: input.installationId,
-        sourceId: input.sourceId,
-        assetId: input.assetId,
-        manifestKey: key,
-      };
-      const data = { manifest, mediaId: input.mediaId, state: 'active' as const, lastVerifiedAt: new Date() };
-      return tx.deviceMediaReceipt.upsert({
-        where: { userId_installationId_sourceId_assetId_manifestKey: identity },
-        create: { ...identity, ...data },
-        update: { ...data, creationKey: input.creationKey ?? null, lifecycleAt: null },
+      return this.saveReceipt(tx, { ...input, manifest, manifestKey: key }, input.mediaId, {
+        newCopy: false,
+        creationKey: input.creationKey,
       });
     });
   }
@@ -609,9 +586,7 @@ export class DeviceMediaService {
 
     for (const receipt of receipts) {
       const manifest = asManifest(receipt.manifest);
-      if (!manifest || media.every((candidate) => candidate.ownerId !== receipt.userId)) {
-        continue;
-      }
+      if (!manifest) continue;
       const verifications = await Promise.all(
         media
           .filter((candidate) => candidate.ownerId === receipt.userId && candidate.group.ownerId === receipt.userId)

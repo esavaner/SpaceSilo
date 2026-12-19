@@ -1,20 +1,18 @@
 import { Injectable } from '@nestjs/common';
 import { hasServerWideAccess } from '@repo/shared/common';
 import {
-  AddGroupMemberRequest,
+  GroupMemberRequest,
   AddGroupMembersRequest,
   CreateGroupRequest,
   type GroupInviteResponse,
   GroupInviteStatus,
   type GroupResponse,
-  RemoveGroupMemberRequest,
-  TransferGroupOwnershipRequest,
+  GroupUserRequest,
   UpdateGroupRequest,
-  UpdateGroupMemberRequest,
   type Prisma,
   type TokenPayload,
 } from '@repo/shared/server';
-import { PrismaService } from '@/common/prisma.service';
+import { PrismaService, USER_PROFILE_SELECT } from '@/common/prisma.service';
 import * as fs from 'fs';
 import { Err } from '@/common/api-message';
 import { checkFileGroup, createFileGroup } from '@/common/file-operations';
@@ -23,7 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { FileStorageService } from './file-storage.service';
 import { GroupAccess, GroupAccessService } from './group-access.service';
 
-const pendingInvite = (inviterId: string, member: AddGroupMemberRequest) => ({
+const pendingInvite = (inviterId: string, member: GroupMemberRequest) => ({
   inviterId,
   access: member.access ?? GroupAccess.read,
   status: GroupInviteStatus.pending,
@@ -33,24 +31,7 @@ const pendingInvite = (inviterId: string, member: AddGroupMemberRequest) => ({
 @Injectable()
 export class GroupsService {
   private readonly options = {
-    include: {
-      members: {
-        include: {
-          user: {
-            select: {
-              id: true,
-              email: true,
-              name: true,
-              color: true,
-              role: true,
-              createdAt: true,
-              updatedAt: true,
-              settings: true,
-            },
-          },
-        },
-      },
-    },
+    include: { members: { include: { user: { select: USER_PROFILE_SELECT } } } },
   };
 
   private readonly inviteOptions = {
@@ -88,7 +69,7 @@ export class GroupsService {
   }
 
   private async validateInvitees(
-    members: AddGroupMemberRequest[],
+    members: GroupMemberRequest[],
     ownerId: string,
     { personal, groupId }: { personal?: boolean; groupId?: string }
   ) {
@@ -181,7 +162,7 @@ export class GroupsService {
     return group.ownerId;
   }
 
-  addMember(id: string, dto: AddGroupMemberRequest, user: TokenPayload) {
+  addMember(id: string, dto: GroupMemberRequest, user: TokenPayload) {
     return this.addMembers(id, { members: [dto] }, user);
   }
 
@@ -204,7 +185,7 @@ export class GroupsService {
     return this.prisma.group.findUniqueOrThrow({ where: { id }, ...this.options });
   }
 
-  removeMember(id: string, dto: RemoveGroupMemberRequest, user: TokenPayload) {
+  removeMember(id: string, dto: GroupUserRequest, user: TokenPayload) {
     return this.updateAsAdmin(id, user, {
       members: { delete: { groupId_userId: { groupId: id, userId: dto.userId } } },
     });
@@ -226,7 +207,7 @@ export class GroupsService {
     return this.prisma.group.update({ where: { id }, data: dto, ...this.options });
   }
 
-  updateMember(id: string, dto: UpdateGroupMemberRequest, user: TokenPayload) {
+  updateMember(id: string, dto: GroupMemberRequest, user: TokenPayload) {
     return this.updateAsAdmin(id, user, {
       members: {
         update: {
@@ -334,7 +315,7 @@ export class GroupsService {
     });
   }
 
-  async transferOwnership(id: string, dto: TransferGroupOwnershipRequest, user: TokenPayload): Promise<GroupResponse> {
+  async transferOwnership(id: string, dto: GroupUserRequest, user: TokenPayload): Promise<GroupResponse> {
     await this.groupAccess.assert(user, id, GroupAccess.owner);
 
     return this.prisma.$transaction(async (tx) => {

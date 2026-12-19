@@ -1,3 +1,3 @@
-# `@repo/docs`
+# Documentation
 
-This Next.js documentation site is parked and excluded from pnpm, TypeScript and ESLint until explicitly re-enabled. See the [root README](../../README.md) for current documentation.
+The documentation site is parked. See the [setup guide](../../README.md), [Core API](../core/README.md) and [Expo app](../native/README.md). The [Components screen](<../native/src/app/(tabs)/components.tsx>) demonstrates the shared controls.

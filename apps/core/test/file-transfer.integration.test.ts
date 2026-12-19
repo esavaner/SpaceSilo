@@ -2,10 +2,17 @@ import type { TransferEntry, TransferSnapshot } from '@repo/shared/common';
 import fs from 'node:fs';
 import { basename, join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, setupTransferGroups } from './core-fixture';
+import {
+  type CoreFixture,
+  coreFixture,
+  expectStatus,
+  httpRequest,
+  importBuilt,
+  setupTransferGroups,
+} from './core-fixture';
 
 const startCore = coreFixture();
-let fixture: Awaited<ReturnType<typeof startCore>>;
+let fixture: CoreFixture;
 let url: string;
 let access: Awaited<ReturnType<typeof setupTransferGroups>>['access'];
 let write: Awaited<ReturnType<typeof setupTransferGroups>>['write'];
@@ -18,7 +25,7 @@ const groupId = 'from';
 const target = 'to';
 
 beforeAll(async () => {
-  fixture = await startCore({ http: true });
+  fixture = await startCore();
   ({
     url,
     owner,

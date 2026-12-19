@@ -1,17 +1,6 @@
 import { SHA256_HEX } from '../constants/common';
 import type { ApiMessageKey } from '../constants/api';
-import {
-  ArrayMaxSize,
-  ArrayMinSize,
-  IsIn,
-  IsInt,
-  IsOptional,
-  IsString,
-  Length,
-  Max,
-  Matches,
-  Min,
-} from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsInt, IsOptional, IsString, Length, Max, Matches, Min } from 'class-validator';
 import {
   NestedArray,
   NonNegativeInt,
@@ -19,7 +8,7 @@ import {
   OptionalDate,
   OptionalString,
   OriginalValue,
-  uploadConflicts,
+  OptionalConflict,
 } from './validation';
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
@@ -143,8 +132,7 @@ export class DeviceMediaUploadFinalizeRequest {
   @Matches(SHA256_HEX)
   creationKey?: string;
 
-  @IsOptional()
-  @IsIn(uploadConflicts)
+  @OptionalConflict()
   conflict?: UploadConflict;
 
   @OptionalString()

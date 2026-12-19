@@ -17,7 +17,7 @@ import { GalleryUploadInterceptor } from '@/common/gallery-upload.interceptor';
 import { MediaService, type UploadedImageFile } from '@/services/media.service';
 import {
   ChangeCaptureDateRequest,
-  MediaBulkActionRequest,
+  PhotoSelectionRequest,
   MediaBulkScopeRequest,
   UploadMediaRequest,
   type TokenPayload,
@@ -49,12 +49,12 @@ export class MediaController {
   }
 
   @Patch('trash')
-  trashMany(@Body() dto: MediaBulkActionRequest, @User() user: TokenPayload) {
+  trashMany(@Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
     return this.mediaService.trashMany(dto.photoIds, user);
   }
 
   @Patch('restore')
-  restoreMany(@Body() dto: MediaBulkActionRequest, @User() user: TokenPayload) {
+  restoreMany(@Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
     return this.mediaService.restoreMany(dto.photoIds, user);
   }
 
@@ -64,7 +64,7 @@ export class MediaController {
   }
 
   @Delete('permanent')
-  removeManyPermanently(@Body() dto: MediaBulkActionRequest, @User() user: TokenPayload) {
+  removeManyPermanently(@Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
     return this.mediaService.removeManyPermanently(dto.photoIds, user);
   }
 

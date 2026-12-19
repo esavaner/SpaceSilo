@@ -28,7 +28,7 @@ $env:JWT_SECRET = node -p "require('node:crypto').randomBytes(48).toString('base
 $env:CORS_ORIGINS = 'http://localhost:8081'
 ```
 
-**Fresh database only** — Once PostgreSQL is ready, migrate and seed. Skip the seed to [test first-owner setup](apps/core/README.md#test-first-owner-setup).
+**Fresh database only** — `db:up` waits for PostgreSQL. Migrate and seed once. Skip the seed to [test first-owner setup](apps/core/README.md#test-first-owner-setup).
 
 ```powershell
 pnpm.cmd --filter @repo/shared exec prisma migrate deploy
@@ -47,6 +47,7 @@ Run **`pnpm.cmd dev`** in the same shell to start Core and Expo Web. Open [local
 | --------------------------------------------------------- | ------------------------------------------------------------------------ |
 | Lint and type-check one package                           | `pnpm.cmd --filter @repo/native check` (or `@repo/core`, `@repo/shared`) |
 | Lint and type-check all packages                          | `pnpm.cmd check`                                                         |
+| Run all tests, including the migration check              | `pnpm.cmd test`                                                          |
 | [Core tests](apps/core/README.md) with Docker and OpenSSL | `pnpm.cmd --filter @repo/core test`                                      |
 | Client tests                                              | `pnpm.cmd --filter @repo/native test`                                    |
 | [Device backup benchmark](apps/core/benchmark/README.md)  | `pnpm.cmd benchmark:device-media`                                        |

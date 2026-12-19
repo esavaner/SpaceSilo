@@ -1,20 +1,14 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { en, t } from './i18n';
 import { act, Children, createElement, createRef, Fragment, isValidElement, useState } from 'react';
 import { expect, it, vi } from 'vitest';
-import { createTestRoot } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 
 const items = ['one', 'two'].map((groupId) => ({ serverId: 's', groupId, uri: 'a', name: 'a' }));
 const target = { serverId: 'other', groupId: 'dest', path: 'dir', writable: true };
 
 async function setup() {
   vi.resetModules();
-  vi.useFakeTimers();
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const root = createTestRoot(() => {
-    client.clear();
-    vi.useRealTimers();
-  });
+  const { client, render: mountView } = createQueryRoot({ fakeTimers: true });
   const groups = ['one', 'two', 'dest'].map((id) => ({ id, name: id.toUpperCase(), serverId: 's', access: 'edit' }));
   const setGroups = (value) => client.setQueryData(['groups', 's'], value);
   setGroups(groups);
@@ -79,7 +73,6 @@ async function setup() {
     ListRow: folderRow,
     EmptyState: empty,
     Modal: container,
-    ModalTitle: empty,
     ModalButtons: container,
     Text: Object.assign(capture, { S: capture, Label: capture, Caption: capture }),
     Button: (props) => {
@@ -115,7 +108,7 @@ async function setup() {
     });
     await act(async () => vi.advanceTimersByTimeAsync(10));
   }
-  await change(() => root.render(createElement(QueryClientProvider, { client }, createElement(Probe))));
+  await change(() => mountView(createElement(Probe)));
   const press = (label) => {
     const button = buttons.get(label);
     expect(button.disabled).toBeFalsy();

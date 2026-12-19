@@ -495,8 +495,7 @@ describe('server connections', () => {
       type: 'core',
       baseUrl: 'http://spacesilo.test/old-path',
       label: 'Old label',
-      disabled: false,
-      refreshToken: 'old-token',
+      hidden: false,
     };
     stored.set('servers', JSON.stringify([existing]));
     stubServer();
@@ -514,28 +513,18 @@ describe('server connections', () => {
     expect(savedRefreshToken(existing.id)).toBe(setupAuth.refreshToken);
   });
 
-  it('migrates legacy stored disabled to local hidden without setting backend availability', async () => {
-    const existing = {
-      id: 'legacy-id',
-      type: 'core',
-      baseUrl: input.baseUrl,
-      label: 'Home',
-      disabled: true,
-      refreshToken: 'legacy-refresh',
-    };
-    stored.set('servers', JSON.stringify([existing]));
-    stubServer();
-    const connection = await serverContext().adoptHomeAuthResponse(setupAuth, input.baseUrl);
-
-    expect(savedServers()).toEqual([
-      expect.objectContaining({
-        id: existing.id,
-        hidden: true,
-        label: 'Home',
-      }),
-    ]);
-    expect(savedServers()[0]).not.toHaveProperty('disabled');
-    expect(connection.client.serverDisabled).toBe(false);
+  it('rejects duplicate stored identities before restoring a token to the wrong server', async () => {
+    const server = { id: 'shared', type: 'core', label: 'Home', baseUrl: input.baseUrl, hidden: false };
+    const saved = [server, { ...server, baseUrl: 'https://other.test' }];
+    stored.set('servers', JSON.stringify(saved));
+    stored.set(refreshTokenStorageKey(server.id), 'private');
+    const fetch = stubServer();
+    using log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await serverContext().retryRestore();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledOnce();
+    expect(savedServers()).toEqual(saved);
+    expect(savedRefreshToken(server.id)).toBe('private');
   });
 
   it.each(['user', 'admin', 'owner'])('connects a %s without listing all users', async (role) => {
@@ -599,10 +588,10 @@ describe('server connections', () => {
       type: 'core',
       baseUrl: input.baseUrl,
       label: 'Home',
-      disabled: false,
-      refreshToken: 'previous-token',
+      hidden: false,
     };
     stored.set('servers', JSON.stringify([existing]));
+    stored.set(refreshTokenStorageKey(existing.id), 'previous-token');
     stubServer({
       '/api/auth/login': () => loginResponse(member, 'access-token', 'replacement-token'),
       [`/api/users/${member.id}`]: () => apiError(503, 'Unavailable'),
@@ -610,6 +599,7 @@ describe('server connections', () => {
 
     await expect(serverContext().loginAndSaveServer(input)).rejects.toMatchObject({ status: 503 });
     expect(savedServers()).toEqual([existing]);
+    expect(savedRefreshToken(existing.id)).toBe('previous-token');
   });
 
   it('shares one rotation across concurrent requests and restores the account', async () => {

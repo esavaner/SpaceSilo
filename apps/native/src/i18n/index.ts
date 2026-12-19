@@ -4,9 +4,8 @@ import { getLocales } from 'expo-localization';
 import { storage } from '@/utils/storage';
 import translationEn from './locales/en.json';
 
-type AppLanguage = 'en' | 'pl';
-// Polish stays hidden until OUTDATED_pl.json is brought up to date.
 const resources = { en: { translation: translationEn } };
+type AppLanguage = keyof typeof resources;
 export const AVAILABLE_LANGUAGES = Object.keys(resources) as AppLanguage[];
 
 export const resolveAppLanguage = (language?: string | null): AppLanguage => {

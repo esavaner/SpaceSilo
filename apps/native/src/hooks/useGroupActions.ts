@@ -6,10 +6,10 @@ import { useTranslation } from 'react-i18next';
 import {
   type AddGroupMembersRequest,
   type CreateGroupRequest,
-  type RemoveGroupMemberRequest,
-  type TransferGroupOwnershipRequest,
+  type GroupResponse,
+  type GroupUserRequest,
   type UpdateGroupRequest,
-  type UpdateGroupMemberRequest,
+  type GroupMemberRequest,
 } from '@repo/shared/common';
 import { tApiErr } from '@/i18n/translate';
 
@@ -30,19 +30,6 @@ export const useGroupActions = () => {
     }
   };
 
-  const feedback = (successKey: string, errorKey: string) => ({
-    onSuccess: () => success(t(successKey)),
-    onError: (error: Error) => {
-      toast.error(tApiErr(t, error, errorKey));
-    },
-  });
-
-  const { mutate: addMembers, isPending: isAddingMembers } = useMutation({
-    mutationFn: ({ id, serverId, ...dto }: GroupTarget & AddGroupMembersRequest) =>
-      getServerClient(serverId).groups.addMembers(id, dto),
-    ...feedback('invites.sent', 'invites.sendFailed'),
-  });
-
   const { mutate: createGroup, isPending: isCreatingGroup } = useMutation({
     mutationFn: ({ serverId, ...data }: CreateGroupRequest & { serverId: string }) =>
       getServerClient(serverId).groups.create(data),
@@ -51,29 +38,6 @@ export const useGroupActions = () => {
       const message = tApiErr(t, error);
       toast.error(message === t('genericError') ? t('groups.createFailed', { name }) : message);
     },
-  });
-
-  const { mutate: removeGroup, isPending: isRemovingGroup } = useMutation({
-    mutationFn: ({ id, serverId }: GroupTarget) => getServerClient(serverId).groups.remove(id),
-    ...feedback('groups.removed', 'groups.removeFailed'),
-  });
-
-  const { mutate: updateGroup, isPending: isUpdatingGroup } = useMutation({
-    mutationFn: ({ id, serverId, ...dto }: GroupTarget & UpdateGroupRequest) =>
-      getServerClient(serverId).groups.update(id, dto),
-    ...feedback('groups.updated', 'groups.updateFailed'),
-  });
-
-  const { mutate: removeMember, isPending: isRemovingMember } = useMutation({
-    mutationFn: ({ id, serverId, ...dto }: GroupTarget & RemoveGroupMemberRequest) =>
-      getServerClient(serverId).groups.removeMember(id, dto),
-    ...feedback('groups.memberRemoved', 'groups.memberRemoveFailed'),
-  });
-
-  const { mutate: updateMember, isPending: isUpdatingMember } = useMutation({
-    mutationFn: ({ id, serverId, ...dto }: GroupTarget & UpdateGroupMemberRequest) =>
-      getServerClient(serverId).groups.updateMember(id, dto),
-    ...feedback('groups.memberUpdated', 'groups.memberUpdateFailed'),
   });
 
   const invite = useMutation({
@@ -92,36 +56,35 @@ export const useGroupActions = () => {
     },
   });
 
-  const { mutate: leaveGroup, isPending: isLeavingGroup } = useMutation({
-    mutationFn: ({ id, serverId }: GroupTarget) => getServerClient(serverId).groups.leave(id),
-    ...feedback('groups.left', 'groups.leaveFailed'),
+  type Change = { run: () => Promise<GroupResponse>; successKey: string; errorKey: string };
+  const change = useMutation({
+    mutationFn: ({ run }: Change) => run(),
+    onSuccess: (_, { successKey }) => success(t(successKey)),
+    onError: (error, { errorKey }) => {
+      toast.error(tApiErr(t, error, errorKey));
+    },
   });
-
-  const { mutate: transferOwnership, isPending: isTransferringOwnership } = useMutation({
-    mutationFn: ({ id, serverId, ...dto }: GroupTarget & TransferGroupOwnershipRequest) =>
-      getServerClient(serverId).groups.transferOwnership(id, dto),
-    ...feedback('groups.transferred', 'groups.transferFailed'),
-  });
+  const submit = (run: Change['run'], successKey: string, errorKey: string, options?: { onSuccess?: () => void }) =>
+    change.mutate({ run, successKey, errorKey }, options);
+  const groups = (serverId: string) => getServerClient(serverId).groups;
 
   return {
-    addMembers,
     createGroup,
-    removeGroup,
-    removeMember,
-    updateGroup,
-    updateMember,
     invite,
-    leaveGroup,
-    transferOwnership,
-    isPending:
-      isAddingMembers ||
-      isCreatingGroup ||
-      isRemovingGroup ||
-      isRemovingMember ||
-      isUpdatingGroup ||
-      isUpdatingMember ||
-      invite.isPending ||
-      isLeavingGroup ||
-      isTransferringOwnership,
+    isPending: isCreatingGroup || change.isPending || invite.isPending,
+    addMembers: ({ id, serverId, ...dto }: GroupTarget & AddGroupMembersRequest) =>
+      submit(() => groups(serverId).addMembers(id, dto), 'invites.sent', 'invites.sendFailed'),
+    updateGroup: ({ id, serverId, ...dto }: GroupTarget & UpdateGroupRequest) =>
+      submit(() => groups(serverId).update(id, dto), 'groups.updated', 'groups.updateFailed'),
+    removeMember: ({ id, serverId, ...dto }: GroupTarget & GroupUserRequest) =>
+      submit(() => groups(serverId).removeMember(id, dto), 'groups.memberRemoved', 'groups.memberRemoveFailed'),
+    updateMember: ({ id, serverId, ...dto }: GroupTarget & GroupMemberRequest) =>
+      submit(() => groups(serverId).updateMember(id, dto), 'groups.memberUpdated', 'groups.memberUpdateFailed'),
+    transferOwnership: ({ id, serverId, ...dto }: GroupTarget & GroupUserRequest) =>
+      submit(() => groups(serverId).transferOwnership(id, dto), 'groups.transferred', 'groups.transferFailed'),
+    leaveGroup: ({ id, serverId }: GroupTarget, options?: { onSuccess?: () => void }) =>
+      submit(() => groups(serverId).leave(id), 'groups.left', 'groups.leaveFailed', options),
+    removeGroup: ({ id, serverId }: GroupTarget, options?: { onSuccess?: () => void }) =>
+      submit(() => groups(serverId).remove(id), 'groups.removed', 'groups.removeFailed', options),
   };
 };

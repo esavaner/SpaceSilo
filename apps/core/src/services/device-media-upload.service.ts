@@ -9,6 +9,7 @@ import {
   DEVICE_MEDIA_DIRECT_UPLOAD_MAX,
   DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   DEVICE_MEDIA_UPLOAD_SESSION_HOURS,
+  componentExtensions,
   type DeviceMediaPlacementStatus,
   type ApiMessageKey,
   uniqueIds,
@@ -369,9 +370,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   async start(dto: DeviceMediaUploadStartRequest, user: TokenPayload): Promise<DeviceMediaUploadStartResponse> {
     if (
       dto.components.filter((component) => component.role === 'main').length !== 1 ||
-      // Publication gives all components the main file's stem.
-      new Set(dto.components.map((component) => path.extname(component.filename).toLowerCase())).size !==
-        dto.components.length
+      componentExtensions(dto.components).size !== dto.components.length
     ) {
       throw Err.BadRequest('api.deviceMediaInvalidManifest');
     }
@@ -952,27 +951,12 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           select: { id: true },
         });
 
-        if (session.allowDeletionOverride) await this.deviceMedia.activateBackup(tx, user.sub, key, created.id);
-        const identity = {
-          userId: user.sub,
-          installationId: session.installationId,
-          sourceId: session.sourceId,
-          assetId: session.assetId,
-          manifestKey: key,
-        };
-        const data = {
-          manifest: session.manifest as Prisma.InputJsonValue,
-          mediaId: created.id,
-          creationKey: dto.creationKey ?? null,
-          state: 'active' as const,
-          lastVerifiedAt: new Date(),
-        };
-        const receipt = await tx.deviceMediaReceipt.upsert({
-          where: { userId_installationId_sourceId_assetId_manifestKey: identity },
-          create: { ...identity, ...data },
-          update: { ...data, lifecycleAt: null },
-        });
-
+        const receipt = await this.deviceMedia.saveReceipt(
+          tx,
+          { ...session, manifest: session.manifest as Prisma.InputJsonValue },
+          created.id,
+          { newCopy: true, creationKey: dto.creationKey }
+        );
         const placement: DeviceMediaPlacementStatus = session.albumId
           ? activeAlbum
             ? 'placed'

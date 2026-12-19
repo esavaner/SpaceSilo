@@ -16,7 +16,6 @@ import {
   Modal,
   ModalButtons,
   ModalError,
-  ModalTitle,
   theme,
   useModal,
 } from '@repo/shared/native';
@@ -115,8 +114,7 @@ export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = f
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title}>
-      <ModalTitle>{title}</ModalTitle>
+    <Modal closeLabel={t('close')} title={title}>
       <WrappingRow accessible accessibilityLabel={t('notes.sharedVia', { group: groupName, server: serverLabel })}>
         <GroupBadge group={group} label={groupName} />
         <Badge>{serverLabel}</Badge>

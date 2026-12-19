@@ -16,11 +16,11 @@ import {
 } from '@nestjs/common';
 import {
   ArchiveSelectionRequest,
-  CopyFileRequest,
+  MoveOrCopyFileRequest,
   CheckFileRequest,
-  CreateFolderRequest,
+  CreateEntryRequest,
   DownloadArchiveRequest,
-  DownloadFileRequest,
+  FileLookupRequest,
   type FileActionResponse,
   type FileTransferResponse,
   type FileEntryResponse,
@@ -29,10 +29,8 @@ import {
   type FileUploadResponse,
   type FileResponse,
   FindAllFilesRequest,
-  FindFileRequest,
-  MoveFileRequest,
   ReadGalleryChunkRequest,
-  RemoveFileRequest,
+  FilePathRequest,
   type FileSearchResponse,
   SearchFilesRequest,
   type TokenPayload,
@@ -65,7 +63,7 @@ export class FilesController {
   }
 
   @Post('/folder')
-  createFolder(@Body() dto: CreateFolderRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
+  createFolder(@Body() dto: CreateEntryRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
     return this.filesService.createFolder(dto, user);
   }
 
@@ -90,12 +88,12 @@ export class FilesController {
   }
 
   @Get()
-  find(@Query() dto: FindFileRequest, @User() user: TokenPayload): Promise<FileResponse> {
+  find(@Query() dto: FileLookupRequest, @User() user: TokenPayload): Promise<FileResponse> {
     return this.filesService.findFile(dto, user);
   }
 
   @Get('/info')
-  findInfo(@Query() dto: FindFileRequest, @User() user: TokenPayload): Promise<FileInfoResponse> {
+  findInfo(@Query() dto: FileLookupRequest, @User() user: TokenPayload): Promise<FileInfoResponse> {
     return this.filesService.findInfo(dto, user);
   }
 
@@ -133,22 +131,22 @@ export class FilesController {
   }
 
   @Post('/viewer-token')
-  createViewerToken(@Body() dto: DownloadFileRequest, @User() user: TokenPayload) {
+  createViewerToken(@Body() dto: FileLookupRequest, @User() user: TokenPayload) {
     return this.filesService.createViewerToken(dto, user);
   }
 
   @Patch()
-  move(@Body() dto: MoveFileRequest, @User() user: TokenPayload): Promise<FileTransferResponse> {
+  move(@Body() dto: MoveOrCopyFileRequest, @User() user: TokenPayload): Promise<FileTransferResponse> {
     return this.filesService.move(dto, user);
   }
 
   @Post('/copy')
-  copy(@Body() dto: CopyFileRequest, @User() user: TokenPayload): Promise<FileTransferResponse> {
+  copy(@Body() dto: MoveOrCopyFileRequest, @User() user: TokenPayload): Promise<FileTransferResponse> {
     return this.filesService.copy(dto, user);
   }
 
   @Delete()
-  remove(@Body() dto: RemoveFileRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
+  remove(@Body() dto: FilePathRequest, @User() user: TokenPayload): Promise<FileActionResponse> {
     return this.filesService.remove(dto, user);
   }
 }

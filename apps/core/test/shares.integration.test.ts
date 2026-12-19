@@ -2,17 +2,17 @@ import fs from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
+import { type CoreFixture, coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
 
 const startCore = coreFixture();
 const groupId = 'shared';
-let db: Awaited<ReturnType<typeof startCore>>['prisma'];
+let db: CoreFixture['prisma'];
 let team: Awaited<ReturnType<typeof setupTransferGroups>>;
 let files: string;
 let storage: string;
 
 beforeAll(async () => {
-  const fixture = await startCore({ http: true });
+  const fixture = await startCore();
   db = fixture.prisma;
   team = await setupTransferGroups(fixture, [groupId]);
   files = join(fixture.tempDir, 'files', groupId);

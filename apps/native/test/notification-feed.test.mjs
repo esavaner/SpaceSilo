@@ -1,7 +1,6 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
 import { expect, it, vi } from 'vitest';
-import { createTestRoot } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 
 it('keeps unread counts and toast delivery scoped to each visible account and retries only the failing server', async () => {
   const invite = { id: 'invite:1', createdAt: 1, read: false, event: { kind: 'invite' } };
@@ -27,19 +26,13 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
     notificationSummary: () => ({ title: 'Group invitation', tone: 'info' }),
   }));
   const { NotificationsProvider, useNotifications } = await import('../src/hooks/useNotifications');
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const root = createTestRoot(() => client.clear());
+  const { client, render: mountView } = createQueryRoot();
   let feed;
   function Read() {
     feed = useNotifications();
     return null;
   }
-  const render = () =>
-    act(async () =>
-      root.render(
-        createElement(QueryClientProvider, { client }, createElement(NotificationsProvider, null, createElement(Read)))
-      )
-    );
+  const render = () => act(async () => mountView(createElement(NotificationsProvider, null, createElement(Read))));
   const flush = () => act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
   await render();
   await flush();

@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { router, usePathname } from 'expo-router';
@@ -8,6 +8,7 @@ import { serverToast, toast } from '@repo/shared/native/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { notificationSummary } from '@/utils/notifications';
 import { useServerQueries } from './useServerQueries';
+import { useRequiredContext } from './useRequiredContext';
 import { useToastHistory } from './useToastHistory';
 
 const NotificationsContext = createContext<ReturnType<typeof useActivity> | null>(null);
@@ -79,13 +80,9 @@ function useActivity() {
   return { data, local, isLoading, errors, unread, setRead };
 }
 
-export function NotificationsProvider({ children }: { children: ReactNode }) {
+export function NotificationsProvider({ children }: PropsWithChildren) {
   const activity = useActivity();
-  return <NotificationsContext.Provider value={activity}>{children}</NotificationsContext.Provider>;
+  return <NotificationsContext value={activity}>{children}</NotificationsContext>;
 }
 
-export function useNotifications() {
-  const value = useContext(NotificationsContext);
-  if (!value) throw new Error('useNotifications requires NotificationsProvider');
-  return value;
-}
+export const useNotifications = () => useRequiredContext(NotificationsContext, 'NotificationsProvider');

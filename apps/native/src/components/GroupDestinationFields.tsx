@@ -1,4 +1,5 @@
-import { Select } from '@repo/shared/native';
+import { SecondaryText } from './layout';
+import { EmptyState, InputInfo, Select } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { getGroupKey } from '@/hooks/useGroupList';
 import type { useGroupDestination } from '@/hooks/useGroupDestination';
@@ -43,3 +44,14 @@ export const GroupDestinationFields = ({ destination, showGroupSelect = true }: 
     </>
   );
 };
+
+export function GroupDestinationStatus({
+  destination,
+  submitted,
+  groupRequired,
+}: Pick<Props, 'destination'> & { submitted: boolean; groupRequired: string }) {
+  const { t } = useTranslation();
+  if (destination.targetGroup) return null;
+  if (destination.isGroupsLoading) return <SecondaryText>{t('loading')}</SecondaryText>;
+  return submitted ? <InputInfo error>{groupRequired}</InputInfo> : <EmptyState description={groupRequired} />;
+}

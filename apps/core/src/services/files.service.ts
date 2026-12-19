@@ -2,11 +2,11 @@ import { Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
 import { fileComparator, getFileExtension, getFileMimeType, numberedFilename } from '@repo/shared/common';
 import {
   type ArchiveSelectionRequest,
-  CopyFileRequest,
+  MoveOrCopyFileRequest,
   CheckFileRequest,
-  CreateFolderRequest,
+  CreateEntryRequest,
   DownloadArchiveRequest,
-  DownloadFileRequest,
+  FileLookupRequest,
   type FileActionResponse,
   type FileEntryResponse,
   type FileTransferResponse,
@@ -15,11 +15,9 @@ import {
   type FileUploadResponse,
   type FileResponse,
   FindAllFilesRequest,
-  FindFileRequest,
   type GalleryArchiveEntry,
-  MoveFileRequest,
   type ReadGalleryChunkRequest,
-  RemoveFileRequest,
+  FilePathRequest,
   type FileSearchResponse,
   SearchFilesRequest,
   type TokenPayload,
@@ -150,7 +148,7 @@ export class FilesService {
     return readTransferChunk(location, stats.size, offset);
   }
 
-  private async readTarget(scope: FileScope, { groupId, fileUri: requested, trashId }: DownloadFileRequest) {
+  private async readTarget(scope: FileScope, { groupId, fileUri: requested, trashId }: FileLookupRequest) {
     const uri = fileUri(groupId, requested);
     if (trashId === undefined) return { entry: scope.entry(groupId, uri), uri };
     const record = await this.prisma.trashedFile.findUnique({
@@ -258,7 +256,7 @@ export class FilesService {
     }
   }
 
-  async createFolder(dto: CreateFolderRequest, user: TokenPayload): Promise<FileActionResponse> {
+  async createFolder(dto: CreateEntryRequest, user: TokenPayload): Promise<FileActionResponse> {
     await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
     this.assertValidName(dto.name);
     const folderDir = fileUri(dto.groupId, dto.newPath, dto.name);
@@ -307,9 +305,7 @@ export class FilesService {
     }
 
     const limit = dto.limit ?? 50;
-    const accessible = await this.groupAccess.findAccessibleGroupIds(user);
-    const requested = dto.groupIds && new Set(dto.groupIds);
-    const groupIds = requested ? accessible.filter((id) => requested.has(id)) : accessible;
+    const groupIds = await this.groupAccess.findAccessibleGroupIds(user, GroupAccess.read, dto.groupIds);
     const results: FileSearchResponse[] = [];
 
     for (const groupId of groupIds) {
@@ -341,14 +337,14 @@ export class FilesService {
     return results;
   }
 
-  async findFile(dto: FindFileRequest, user: TokenPayload): Promise<FileResponse> {
+  async findFile(dto: FileLookupRequest, user: TokenPayload): Promise<FileResponse> {
     await this.assertGroupAccess(dto.groupId, user);
     using scope = new FileScope();
     const { entry, uri } = await this.readTarget(scope, dto);
     return await this.toFileResponse(entry, dto.groupId, uri);
   }
 
-  async findInfo(dto: FindFileRequest, user: TokenPayload): Promise<FileInfoResponse> {
+  async findInfo(dto: FileLookupRequest, user: TokenPayload): Promise<FileInfoResponse> {
     assertValidGroupId(dto.groupId);
     const group = await this.groupService.findFileInfoGroup(dto.groupId, user);
     using scope = new FileScope();
@@ -360,7 +356,7 @@ export class FilesService {
     };
   }
 
-  async download(dto: DownloadFileRequest, user: TokenPayload, response: Response, range?: string) {
+  async download(dto: FileLookupRequest, user: TokenPayload, response: Response, range?: string) {
     await this.assertGroupAccess(dto.groupId, user);
     using scope = new FileScope();
     const { entry, uri } = await this.readTarget(scope, dto);
@@ -375,7 +371,7 @@ export class FilesService {
     }
   }
 
-  async createViewerToken(dto: DownloadFileRequest, user: TokenPayload): Promise<ViewerTokenResponse> {
+  async createViewerToken(dto: FileLookupRequest, user: TokenPayload): Promise<ViewerTokenResponse> {
     await this.assertGroupAccess(dto.groupId, user);
     using scope = new FileScope();
     const { entry } = await this.readTarget(scope, dto);
@@ -390,16 +386,16 @@ export class FilesService {
     };
   }
 
-  move(dto: MoveFileRequest, user: TokenPayload) {
+  move(dto: MoveOrCopyFileRequest, user: TokenPayload) {
     return this.transfer(dto, user, false);
   }
 
-  copy(dto: CopyFileRequest, user: TokenPayload) {
+  copy(dto: MoveOrCopyFileRequest, user: TokenPayload) {
     return this.transfer(dto, user, true);
   }
 
   async transfer(
-    dto: MoveFileRequest,
+    dto: MoveOrCopyFileRequest,
     user: TokenPayload,
     copy: boolean,
     record?: RecordPublication,
@@ -487,7 +483,7 @@ export class FilesService {
   }
 
   async remove(
-    dto: RemoveFileRequest,
+    dto: FilePathRequest,
     user: TokenPayload,
     verifiedMove?: { trashId: string; revision: string; digest: string; signal: AbortSignal }
   ): Promise<FileActionResponse> {

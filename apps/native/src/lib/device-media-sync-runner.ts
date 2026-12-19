@@ -72,7 +72,6 @@ export type DeviceMediaTransferOptions = {
   resolveCollision?: (collision: {
     kind: 'filename';
     suggestedName: string;
-    version: string;
     canReplace: boolean;
   }) => Promise<UploadConflict | 'cancel'>;
   onState?: (state: DeviceMediaTransferState) => void;
@@ -284,8 +283,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     if (options.collisionPolicy && ++collisions > 3) throw new Error('phone.upload.failed');
     const { suggestedName, version, canReplace } = finalized.collision;
     const action =
-      options.collisionPolicy ??
-      (await options.resolveCollision?.({ kind: 'filename', suggestedName, version, canReplace }));
+      options.collisionPolicy ?? (await options.resolveCollision?.({ kind: 'filename', suggestedName, canReplace }));
     if (!action) throw new Error('phone.upload.failed');
     if (action === 'cancel') return stopSession(action);
     const control = await controlTransfer(options);

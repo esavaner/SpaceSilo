@@ -1,58 +1,14 @@
 import { isRecord } from '@repo/shared/common';
+import { z } from 'zod';
 import { createId } from './common';
 
-type SyncCollisionPolicy = 'rename' | 'skip';
-export type DeviceMediaSyncMappingHealth = 'healthy' | 'attention' | 'disabled' | 'pending';
 export type DeviceMediaSyncRunStatus =
   'idle' | 'delayed' | 'waiting' | 'retrying' | 'interrupted' | 'running' | 'complete' | 'failed' | 'canceled';
 
-export type SyncMapping = {
-  id: string;
-  sourceAlbumId: string;
-  sourceAlbumTitle: string;
-  targetAlbumId: string;
-  targetAlbumName: string;
-  revision: number;
-  status: DeviceMediaSyncMappingHealth;
-  lastError: string | null;
-  lastVerifiedAt: number | null;
-};
-
 export type SyncRunSummary = ReturnType<typeof createEmptySyncRunSummary>;
-
-export type DeviceMediaSyncProfile = {
-  version: 1;
-  serverId: string;
-  accountId: string;
-  personalGroupId?: string | null;
-  enabled: boolean;
-  intervalMinutes: number;
-  wifiOnly: boolean;
-  chargingOnly: boolean;
-  collisionPolicy: SyncCollisionPolicy;
-  mappings: SyncMapping[];
-  revision: number;
-  nextRunAt: number | null;
-  lastRunAt: number | null;
-  pendingRequested: boolean;
-  activeRunId: string | null;
-  lastResult: SyncRunSummary | null;
-};
-
-export type DeviceMediaSyncScope = {
-  id: string;
-  mapping: SyncMapping | null;
-};
-
-const DEFAULT_SYNC_INTERVAL_MINUTES = 1440;
+export type DeviceMediaSyncScope = { id: string; mapping: SyncMapping | null };
 export const DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID = 'library';
-
-const stableString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
-
-const positiveInteger = (value: unknown, fallback: number) =>
-  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback;
-
-const normalizeTimestamp = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
+const DEFAULT_SYNC_INTERVAL_MINUTES = 1440;
 
 export const createEmptySyncRunSummary = () => ({
   uploaded: 0,
@@ -80,17 +36,73 @@ const normalizeSummary = (value: Record<string, unknown>): SyncRunSummary => {
   return summary;
 };
 
+const positiveInteger = (value: unknown, fallback: number) =>
+  typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback;
+const timestamp = z.number().nullable().catch(null);
+const id = z.string().refine((value) => value.trim().length > 0);
+const mapping = z.object({
+  id,
+  sourceAlbumId: id,
+  sourceAlbumTitle: z.string(),
+  targetAlbumId: id,
+  targetAlbumName: z.string(),
+  revision: z.number().positive().refine(Number.isInteger).optional().catch(undefined),
+  status: z.enum(['healthy', 'attention', 'disabled', 'pending']).catch('pending'),
+  lastError: z.string().nullable().catch(null),
+  lastVerifiedAt: timestamp,
+});
+
+const profile = z
+  .object({
+    version: z.literal(1),
+    serverId: z.string(),
+    accountId: z.string(),
+    personalGroupId: z
+      .string()
+      .nullish()
+      .transform((value) => value ?? undefined),
+    enabled: z.boolean(),
+    intervalMinutes: z.transform((value) => positiveInteger(value, DEFAULT_SYNC_INTERVAL_MINUTES)),
+    wifiOnly: z
+      .boolean()
+      .nullish()
+      .transform((value) => value ?? true),
+    chargingOnly: z
+      .boolean()
+      .nullish()
+      .transform((value) => value ?? false),
+    collisionPolicy: z
+      .enum(['rename', 'skip'])
+      .nullish()
+      .transform((value) => value ?? 'rename'),
+    mappings: z.array(mapping),
+    revision: z.transform((value) => positiveInteger(value, 1)),
+    nextRunAt: timestamp,
+    lastRunAt: timestamp,
+    pendingRequested: z.transform((value) => value === true),
+    activeRunId: id.nullable().catch(null),
+    lastResult: z.transform((value) => (isRecord(value) ? normalizeSummary(value) : null)),
+  })
+  .refine(({ enabled, serverId, accountId }) => !enabled || !!(serverId.trim() && accountId.trim()))
+  .transform((value) => ({
+    ...value,
+    mappings: value.mappings.map((entry) => ({ ...entry, revision: entry.revision ?? value.revision })),
+  }));
+
+export type DeviceMediaSyncProfile = z.infer<typeof profile>;
+export type SyncMapping = DeviceMediaSyncProfile['mappings'][number];
+export type DeviceMediaSyncMappingHealth = SyncMapping['status'];
+export type SyncMappingInput = Pick<
+  SyncMapping,
+  'sourceAlbumId' | 'sourceAlbumTitle' | 'targetAlbumId' | 'targetAlbumName'
+>;
+
 export const createSyncMapping = (
-  input: Pick<SyncMapping, 'sourceAlbumId' | 'sourceAlbumTitle' | 'targetAlbumId' | 'targetAlbumName'> & {
-    status?: DeviceMediaSyncMappingHealth;
-  },
+  input: SyncMappingInput & { status?: DeviceMediaSyncMappingHealth },
   revision = 1
 ): SyncMapping => ({
+  ...input,
   id: createId(),
-  sourceAlbumId: input.sourceAlbumId,
-  sourceAlbumTitle: input.sourceAlbumTitle,
-  targetAlbumId: input.targetAlbumId,
-  targetAlbumName: input.targetAlbumName,
   revision,
   status: input.status ?? 'pending',
   lastError: null,
@@ -101,24 +113,25 @@ export const createDefaultSyncProfile = (bindings?: {
   serverId: string;
   accountId: string;
   personalGroupId?: string | null;
-}): DeviceMediaSyncProfile => ({
-  version: 1,
-  serverId: bindings?.serverId ?? '',
-  accountId: bindings?.accountId ?? '',
-  ...(bindings?.personalGroupId != null ? { personalGroupId: bindings.personalGroupId } : {}),
-  enabled: false,
-  intervalMinutes: DEFAULT_SYNC_INTERVAL_MINUTES,
-  wifiOnly: true,
-  chargingOnly: false,
-  collisionPolicy: 'rename',
-  mappings: [],
-  revision: 1,
-  nextRunAt: null,
-  lastRunAt: null,
-  pendingRequested: false,
-  activeRunId: null,
-  lastResult: null,
-});
+}): DeviceMediaSyncProfile =>
+  profile.parse({
+    version: 1,
+    serverId: bindings?.serverId ?? '',
+    accountId: bindings?.accountId ?? '',
+    personalGroupId: bindings?.personalGroupId,
+    enabled: false,
+    mappings: [],
+  });
+
+export function parsePersistedSyncProfile(value: unknown): DeviceMediaSyncProfile | null {
+  try {
+    return profile.parse(typeof value === 'string' ? JSON.parse(value) : value);
+  } catch {
+    return null;
+  }
+}
+
+export const serializeSyncProfile = (value: DeviceMediaSyncProfile) => JSON.stringify(profile.parse(value));
 
 export const getDeviceMediaSyncScopes = (mappings: SyncMapping[]): DeviceMediaSyncScope[] => [
   { id: DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID, mapping: null },
@@ -135,10 +148,6 @@ export const getNextSyncDeadline = (now: number, intervalMinutes: number, due: n
   return due + (Math.floor((now - due) / intervalMs) + 1) * intervalMs;
 };
 
-export const coalesceSyncRequest = <T extends { pendingRequested?: boolean }>(
-  profile: T
-): T & { pendingRequested: true } => ({ ...profile, pendingRequested: true });
-
 export const startSyncRun = (profile: DeviceMediaSyncProfile, runId: string, now: number, startedAt: number | null) => {
   const resumed = profile.activeRunId === runId;
   return {
@@ -153,7 +162,7 @@ export const startSyncRun = (profile: DeviceMediaSyncProfile, runId: string, now
   };
 };
 
-export const bumpSyncProfileRevision = <T extends DeviceMediaSyncProfile>(profile: T): T => {
+export const bumpSyncProfileRevision = (profile: DeviceMediaSyncProfile): DeviceMediaSyncProfile => {
   const revision = profile.revision + 1;
   return {
     ...profile,
@@ -161,103 +170,3 @@ export const bumpSyncProfileRevision = <T extends DeviceMediaSyncProfile>(profil
     mappings: profile.mappings.map((mapping) => ({ ...mapping, revision })),
   };
 };
-
-const mappingStatus = (value: unknown): DeviceMediaSyncMappingHealth =>
-  value === 'healthy' || value === 'attention' || value === 'disabled' || value === 'pending' ? value : 'pending';
-
-const parseMapping = (value: unknown, profileRevision: number): SyncMapping | null => {
-  if (!isRecord(value)) return null;
-  if (
-    !stableString(value.id) ||
-    !stableString(value.sourceAlbumId) ||
-    typeof value.sourceAlbumTitle !== 'string' ||
-    !stableString(value.targetAlbumId) ||
-    typeof value.targetAlbumName !== 'string'
-  ) {
-    return null;
-  }
-  return {
-    id: value.id,
-    sourceAlbumId: value.sourceAlbumId,
-    sourceAlbumTitle: value.sourceAlbumTitle,
-    targetAlbumId: value.targetAlbumId,
-    targetAlbumName: value.targetAlbumName,
-    revision: positiveInteger(value.revision, profileRevision),
-    status: mappingStatus(value.status),
-    lastError: typeof value.lastError === 'string' ? value.lastError : null,
-    lastVerifiedAt: normalizeTimestamp(value.lastVerifiedAt),
-  };
-};
-
-export const parsePersistedSyncProfile = (value: unknown): DeviceMediaSyncProfile | null => {
-  let parsed = value;
-  if (typeof parsed === 'string') {
-    try {
-      parsed = JSON.parse(parsed);
-    } catch {
-      return null;
-    }
-  }
-  if (
-    !isRecord(parsed) ||
-    parsed.version !== 1 ||
-    typeof parsed.serverId !== 'string' ||
-    typeof parsed.accountId !== 'string' ||
-    typeof parsed.enabled !== 'boolean' ||
-    !Array.isArray(parsed.mappings)
-  ) {
-    return null;
-  }
-  if (parsed.enabled && (!stableString(parsed.serverId) || !stableString(parsed.accountId))) {
-    return null;
-  }
-  if (parsed.personalGroupId != null && typeof parsed.personalGroupId !== 'string') {
-    return null;
-  }
-  if (parsed.wifiOnly != null && typeof parsed.wifiOnly !== 'boolean') {
-    return null;
-  }
-  if (parsed.chargingOnly != null && typeof parsed.chargingOnly !== 'boolean') {
-    return null;
-  }
-
-  const intervalMinutes = positiveInteger(parsed.intervalMinutes, DEFAULT_SYNC_INTERVAL_MINUTES);
-  if (parsed.collisionPolicy != null && parsed.collisionPolicy !== 'rename' && parsed.collisionPolicy !== 'skip') {
-    return null;
-  }
-  const revision = positiveInteger(parsed.revision, 1);
-  const mappings = parsed.mappings.map((mapping) => parseMapping(mapping, revision));
-  if (mappings.some((mapping) => mapping === null)) return null;
-
-  return {
-    version: 1,
-    serverId: parsed.serverId,
-    accountId: parsed.accountId,
-    ...(typeof parsed.personalGroupId === 'string' ? { personalGroupId: parsed.personalGroupId } : {}),
-    enabled: parsed.enabled,
-    intervalMinutes,
-    wifiOnly: typeof parsed.wifiOnly === 'boolean' ? parsed.wifiOnly : true,
-    chargingOnly: parsed.chargingOnly === true,
-    collisionPolicy: parsed.collisionPolicy === 'skip' ? 'skip' : 'rename',
-    mappings: mappings as SyncMapping[],
-    revision,
-    nextRunAt: normalizeTimestamp(parsed.nextRunAt),
-    lastRunAt: normalizeTimestamp(parsed.lastRunAt),
-    pendingRequested: parsed.pendingRequested === true,
-    activeRunId: stableString(parsed.activeRunId) ? parsed.activeRunId : null,
-    lastResult: isRecord(parsed.lastResult) ? normalizeSummary(parsed.lastResult) : null,
-  };
-};
-
-export const serializeSyncProfile = (profile: DeviceMediaSyncProfile) => {
-  const normalized = parsePersistedSyncProfile(profile);
-  if (!normalized) throw new TypeError('Cannot serialize an invalid sync profile');
-  return JSON.stringify(normalized);
-};
-
-export const interruptRestoredRun = <T extends { status?: DeviceMediaSyncRunStatus; activeRunId?: string | null }>(
-  run: T
-): T & { status: DeviceMediaSyncRunStatus } =>
-  run.activeRunId || run.status === 'running' || run.status === 'retrying' || run.status === 'waiting'
-    ? { ...run, status: 'interrupted' }
-    : { ...run, status: run.status ?? 'idle' };

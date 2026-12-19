@@ -1,3 +1,5 @@
+export const CORE_PORT = 3100;
+export const PREVIEW_TRUNCATED_HEADER = 'X-Preview-Truncated';
 export const API_PREFIX = 'api';
 export const API_PREFIX_PATH = `/${API_PREFIX}`;
 export const SERVER_DISABLED_MESSAGE = 'api.serverDisabled';

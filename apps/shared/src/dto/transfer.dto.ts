@@ -10,8 +10,8 @@ import {
   MaxLength,
   ValidateIf,
 } from 'class-validator';
-import { CreateFileRequest, RemoveFileRequest } from './files.dto';
-import { NestedArray, NonEmptyString, NonNegativeInt } from './validation';
+import { CreateEntryRequest, FilePathRequest } from './files.dto';
+import { IfProvided, NestedArray, NonEmptyString, NonNegativeInt } from './validation';
 
 const transferActions = ['move', 'copy'] as const;
 export type TransferAction = (typeof transferActions)[number];
@@ -21,7 +21,7 @@ class TransferSessionRequest {
   id!: string;
 }
 
-export class StartFileTransferRequest extends CreateFileRequest {
+export class StartFileTransferRequest extends CreateEntryRequest {
   @IsIn(transferActions)
   action!: TransferAction;
 }
@@ -35,13 +35,13 @@ class TransferSourceRequest extends TransferSessionRequest {
   @NonEmptyString()
   fileUri!: string;
 
-  @ValidateIf((_, value) => value !== undefined)
+  @IfProvided()
   @Matches(SHA256_HEX)
   version?: string;
 }
 
 export class LocalTransferRequest extends TransferSourceRequest {
-  @ValidateIf((_, value) => value !== undefined)
+  @IfProvided()
   @IsIn(['rename'])
   conflict?: 'rename';
 }
@@ -54,7 +54,7 @@ export class TransferManifestRequest extends TransferSourceRequest {
   publicKey!: string;
 }
 
-export class ReadTransferChunkRequest extends RemoveFileRequest {
+export class ReadTransferChunkRequest extends FilePathRequest {
   @IsIn(transferActions)
   action!: TransferAction;
 
@@ -82,16 +82,18 @@ export class PrepareTransferEntryRequest extends TransferSessionRequest {
   sha256!: string | null;
 }
 
-export class CommitTransferRequest extends TransferSessionRequest {
-  @ValidateIf((_, value) => value !== undefined)
-  @IsIn(['rename'])
-  conflict?: 'rename';
-
+class TransferCommit extends TransferSessionRequest {
   @Matches(SHA256_HEX)
   digest!: string;
 
   @IsUUID('4')
   challenge!: string;
+}
+
+export class CommitTransferRequest extends TransferCommit {
+  @IfProvided()
+  @IsIn(['rename'])
+  conflict?: 'rename';
 }
 
 export type TransferReceipt = { filePath: string; digest: string; signature: string };
@@ -127,7 +129,7 @@ export class StartGalleryTransferRequest {
 }
 
 export class GallerySnapshotRequest extends StartGalleryTransferRequest {
-  @ValidateIf((_, value) => value !== undefined)
+  @IfProvided()
   @NonEmptyString()
   destinationGroupId?: string;
 
@@ -178,15 +180,9 @@ class GalleryTransferEntry {
   size!: number;
 }
 
-export class CommitGalleryTransferRequest extends TransferSessionRequest {
+export class CommitGalleryTransferRequest extends TransferCommit {
   @NonEmptyString()
   mediaId!: string;
-
-  @Matches(SHA256_HEX)
-  digest!: string;
-
-  @IsUUID('4')
-  challenge!: string;
 
   @IsDateString()
   capturedAt!: string;
@@ -198,7 +194,7 @@ export class CommitGalleryTransferRequest extends TransferSessionRequest {
   @ArrayNotEmpty()
   entries!: GalleryTransferEntry[];
 
-  @ValidateIf((_, value) => value !== undefined)
+  @IfProvided()
   @NonEmptyString()
   localGroupId?: string;
 }

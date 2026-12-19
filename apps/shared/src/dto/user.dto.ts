@@ -1,15 +1,10 @@
 import { IsEmail, IsEnum, IsHexColor, IsIn, IsOptional, IsStrongPassword } from 'class-validator';
+import { LoginRequest } from './auth.dto';
 import { NonEmptyString, OptionalBoolean, OptionalNonEmptyString, OptionalString } from './validation';
 
 import { Prisma, Role } from '../prisma/generated/client';
 
-export class CreateUserRequest {
-  @IsEmail()
-  email!: string;
-
-  @NonEmptyString()
-  password!: string;
-
+export class CreateUserRequest extends LoginRequest {
   @OptionalString()
   name?: string;
 

@@ -62,7 +62,7 @@ vi.mock('../src/components/dropdowns/PageOptions.dropdown', () => ({
   },
 }));
 vi.mock('styled-components/native', () => import('./styled.mjs'));
-vi.mock('../src/components/modals/FileRename.modal', () => ({}));
+vi.mock('../src/components/modals/FileName.modal', () => ({}));
 vi.mock('../src/components/modals/FileRemove.modal', () => ({}));
 vi.mock('../src/components/modals/FileMoveCopy.modal', () => ({}));
 vi.mock('../src/components/drawers/FileInfo.drawer', () => ({ FileInfoDrawer: () => null }));

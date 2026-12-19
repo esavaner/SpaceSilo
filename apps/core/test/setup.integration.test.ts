@@ -3,7 +3,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, type RequestOptions } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, prismaCli, type RequestOptions } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
@@ -41,15 +41,18 @@ async function prepareWeb(dir: string) {
 }
 
 beforeAll(async () => {
-  const fixture = await startCore({ http: true, prepare: prepareWeb });
-  ({ prisma, tempDir } = fixture);
-  baseUrl = await fixture.app.getUrl();
+  ({ prisma, tempDir, baseUrl } = await startCore(prepareWeb));
 }, 120_000);
 
 async function login(email: string) {
   const response = await expectStatus(200, request('/api/auth/login', { method: 'POST', body: credentials(email) }));
   return ((await response.json()) as { accessToken: string }).accessToken;
 }
+
+it('keeps the deployed migration in sync with the Prisma schema', () => {
+  prismaCli('validate');
+  prismaCli('migrate', 'diff', '--from-config-datasource', '--to-schema', 'src/prisma/schema.prisma', '--exit-code');
+}, 60_000);
 
 describe('first-run setup', () => {
   it('redirects page requests and injects the unconfigured marker without a status endpoint', async () => {

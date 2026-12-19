@@ -1,10 +1,16 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
-import { MEDIA_SUMMARY_SELECT, MediaService } from '@/services/media.service';
+import { MediaService } from '@/services/media.service';
 import * as fs from 'fs';
 import * as path from 'path';
-import { compareGalleryItems, getMediaFileStem, uniqueIds, type ApiMessageKey } from '@repo/shared/common';
+import {
+  appendToGroup,
+  compareGalleryItems,
+  getMediaFileStem,
+  uniqueIds,
+  type ApiMessageKey,
+} from '@repo/shared/common';
 import {
   type FindGalleryImagesRequest,
   type GalleryImagePageResponse,
@@ -412,7 +418,7 @@ export class GalleryService {
           mediaId,
         };
         filesByPath.set(file.storedPath, indexedFile);
-        filesByHash.set(hash, [...(filesByHash.get(hash) ?? []), indexedFile]);
+        appendToGroup(filesByHash, hash, indexedFile);
       } catch (error) {
         if (existingAtPath) {
           failedExistingIds.add(existingAtPath.id);
@@ -818,33 +824,26 @@ export class GalleryService {
         const photoIds = page.filter((row) => row.type === 'photo').map((row) => row.id);
         const albumIds = page.filter((row) => row.type === 'album').map((row) => row.id);
         const directIds = new Set(page.filter((row) => row.direct).map((row) => row.id));
-        const photos = photoIds.length
-          ? await db.media.findMany({
-              where: { id: { in: photoIds } },
-              select: { ...MEDIA_SUMMARY_SELECT, deletedAt: true },
-            })
-          : [];
+        const photos = await this.mediaService.findGalleryPhotos(db, photoIds);
         const albums = await this.albumService.findGalleryAlbums(db, albumIds);
 
         // Storage paths remain private and IDs may overlap across the two tables.
-        const photoItems = photos.map((photo) => ({
-          item: {
-            ...this.mediaService.toGalleryImageResponse(photo),
-            mainSize: query.includeMainSizes
-              ? Number(photo.files.find((file) => file.role === 'main' && file.available)?.size) || undefined
-              : undefined,
-            ...(parent && directIds.has(photo.id) ? { parentAlbumId: parent.id } : {}),
-          },
-          source: photo,
-        }));
-        const albumItems = albums.map((album) => ({
-          item: this.albumService.toGalleryItemResponse(album),
-          source: album.media[0],
-        }));
-        const tiles = [...photoItems, ...albumItems];
-        const paths = tiles.flatMap(({ source }) =>
-          source?.thumbnailPath && !source.derivativeDueAt ? [source.thumbnailPath] : []
-        );
+        const tiles = [
+          ...photos.map((photo) => {
+            const item = this.mediaService.toGalleryImageResponse(photo);
+            if (query.includeMainSizes) {
+              item.mainSize =
+                Number(photo.files.find((file) => file.role === 'main' && file.available)?.size) || undefined;
+            }
+            if (parent && directIds.has(photo.id)) item.parentAlbumId = parent.id;
+            return { item, path: photo.derivativeDueAt ? null : photo.thumbnailPath };
+          }),
+          ...albums.map((album) => ({
+            item: this.albumService.toGalleryItemResponse(album),
+            path: album.derivativeDueAt ? null : album.thumbnailPath,
+          })),
+        ];
+        const paths = tiles.flatMap(({ path }) => (path ? [path] : []));
         const thumbnails = paths.length
           ? await db.mediaDerivative.findMany({
               where: { path: { in: paths } },
@@ -853,9 +852,8 @@ export class GalleryService {
           : [];
         const byPath = new Map(thumbnails.map((thumbnail) => [thumbnail.path, thumbnail]));
         const items = tiles
-          .map(({ item, source }) => {
-            const thumbnail =
-              !source?.derivativeDueAt && source?.thumbnailPath ? byPath.get(source.thumbnailPath) : undefined;
+          .map(({ item, path }) => {
+            const thumbnail = path ? byPath.get(path) : undefined;
             if (thumbnail?.thumbnailVersion) item.thumbnailVersion = thumbnail.thumbnailVersion;
             if (thumbnail?.thumbHash) item.thumbHash = thumbnail.thumbHash;
             return item;

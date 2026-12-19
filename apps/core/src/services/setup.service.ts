@@ -1,4 +1,4 @@
-import { Injectable, OnModuleInit } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { Prisma, type SetupRequest, type AuthResponse, type InstanceSetupState } from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import { mkdir, rm } from 'node:fs/promises';
@@ -11,9 +11,7 @@ import { SettingsService } from './settings.service';
 import { UsersService } from './users.service';
 
 @Injectable()
-export class SetupService implements OnModuleInit {
-  private state?: InstanceSetupState;
-
+export class SetupService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly usersService: UsersService,
@@ -21,19 +19,11 @@ export class SetupService implements OnModuleInit {
     private readonly settingsService: SettingsService
   ) {}
 
-  async onModuleInit() {
-    const settings = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
-    if (!settings) {
-      throw new Error('Instance settings are missing; refusing to expose first-run setup');
-    }
-    this.state = settings.state;
-  }
-
   get currentState(): InstanceSetupState {
-    if (!this.state) {
+    if (!this.settingsService.setupState) {
       throw new Error('Instance setup state has not been initialized');
     }
-    return this.state;
+    return this.settingsService.setupState;
   }
 
   assertAuthenticationAllowed() {
@@ -85,13 +75,12 @@ export class SetupService implements OnModuleInit {
         });
         return this.authService.createSession(user, deviceLabel, tx);
       });
-      this.state = 'configured';
-      this.settingsService.setServerName(serverName);
+      this.settingsService.completeSetup(serverName);
       return result;
     } catch (error) {
       await Promise.all([purgeFileGroup(groupId), rm(storageGroupPath, { recursive: true, force: true })]);
       const persisted = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
-      if (persisted) this.state = persisted.state;
+      if (persisted) this.settingsService.setupState = persisted.state;
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw Err.Conflict('api.authUserAlreadyExists');
       }

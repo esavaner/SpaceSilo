@@ -51,6 +51,13 @@ export const Panel = styled.View`
   border-radius: ${theme.radius[200]};
 `;
 
+export const InsetPanel = styled.View`
+  gap: ${theme.spacing[100]};
+  padding: ${theme.spacing[300]};
+  border-radius: ${theme.radius[200]};
+  background-color: ${theme.colors.surface.medium};
+`;
+
 export const ItemDetails = styled.View`
   flex: 1;
   min-width: 0;

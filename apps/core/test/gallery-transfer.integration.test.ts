@@ -4,10 +4,17 @@ import fs from 'node:fs';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, setupTransferGroups } from './core-fixture';
+import {
+  type CoreFixture,
+  coreFixture,
+  expectStatus,
+  httpRequest,
+  importBuilt,
+  setupTransferGroups,
+} from './core-fixture';
 
 const startCore = coreFixture();
-let fixture: Awaited<ReturnType<typeof startCore>>;
+let fixture: CoreFixture;
 let url: string;
 let access: Awaited<ReturnType<typeof setupTransferGroups>>['access'];
 let write: Awaited<ReturnType<typeof setupTransferGroups>>['write'];
@@ -20,7 +27,7 @@ const target = 'to';
 const capturedAt = new Date('2024-07-14T15:00:00Z');
 
 beforeAll(async () => {
-  fixture = await startCore({ http: true });
+  fixture = await startCore();
   storage = join(fixture.tempDir, 'storage');
   ({ url, userId, token, owner, access, write } = await setupTransferGroups(fixture, [groupId, target]));
   for (const id of [groupId, target]) fs.mkdirSync(join(storage, id), { recursive: true });

@@ -3,7 +3,6 @@ import {
   createDefaultSyncProfile,
   createEmptySyncRunSummary,
   getNextSyncDeadline,
-  interruptRestoredRun,
   parsePersistedSyncProfile,
   serializeSyncProfile,
   type DeviceMediaSyncProfile,
@@ -53,14 +52,15 @@ const readRuntime = (profile: DeviceMediaSyncProfile): DeviceMediaSyncRuntime =>
   try {
     const value = JSON.parse(raw) as Partial<DeviceMediaSyncRuntime>;
     if (!value || typeof value.status !== 'string') return emptyRuntime();
-    // Older clients saved an empty completion on disable or a change of destination.
+    // The profile and runtime are checkpointed separately. Never restore a stale completion.
     if (value.status === 'complete') {
       if (!profile.lastRunAt || !profile.lastResult) return emptyRuntime();
       if (profile.lastResult.failed || profile.lastResult.attention) value.status = 'failed';
     }
     return {
       ...emptyRuntime(),
-      ...interruptRestoredRun(value),
+      ...value,
+      status: ['running', 'retrying', 'waiting'].includes(value.status) ? 'interrupted' : value.status,
       summary: { ...createEmptySyncRunSummary(), ...value.summary },
     };
   } catch (error) {
@@ -79,7 +79,7 @@ type SyncState = ReturnType<typeof readSyncState>;
 export function createSyncStore(initial: SyncState, publish?: (state: SyncState) => void) {
   let state = initial;
   let saved = serializeSyncProfile(initial.profile);
-  const current = () => serializeSyncProfile(readProfile()) === saved;
+  const current = () => JSON.stringify(readProfile()) === saved;
   const replace = (next: SyncState) => {
     state = next;
     publish?.(state);

@@ -4,16 +4,24 @@ import { mkdir, readFile, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupOwner, importBuilt, uploadForm } from './core-fixture';
+import {
+  type CoreFixture,
+  coreFixture,
+  expectStatus,
+  httpRequest,
+  setupOwner,
+  importBuilt,
+  uploadForm,
+} from './core-fixture';
 
 const startCore = coreFixture();
-let fixture: Awaited<ReturnType<typeof startCore>>;
+let fixture: CoreFixture;
 let url: string;
 let token: string;
 
 beforeAll(async () => {
-  fixture = await startCore({ http: true });
-  url = (await fixture.app.getUrl()) + '/api';
+  fixture = await startCore();
+  url = fixture.apiUrl;
   token = await setupOwner(url);
 }, 120_000);
 

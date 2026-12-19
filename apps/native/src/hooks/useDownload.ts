@@ -1,4 +1,4 @@
-import { getFileMimeType, type DownloadArchiveRequest, type DownloadFileRequest } from '@repo/shared/common';
+import { getFileMimeType, type DownloadArchiveRequest, type FileLookupRequest } from '@repo/shared/common';
 import { Icon } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useMutation } from '@tanstack/react-query';
@@ -29,7 +29,7 @@ export type DownloadTarget = ViewerFile | StreamArchive;
 
 export function fileDownload(
   client: CoreApiClient,
-  dto: DownloadFileRequest,
+  dto: FileLookupRequest,
   file: { name: string; mimeType?: string }
 ): ViewerFile {
   return {

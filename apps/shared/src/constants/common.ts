@@ -5,6 +5,12 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const uniqueIds = (ids?: readonly string[]) => [...new Set((ids ?? []).filter(Boolean))];
 
+export function appendToGroup<K, T>(groups: Map<K, T[]>, key: K, item: T) {
+  const group = groups.get(key);
+  if (group) group.push(item);
+  else groups.set(key, [item]);
+}
+
 export const SHA256_HEX = /^[a-f0-9]{64}$/;
 export const isSha256 = (value: unknown): value is string => typeof value === 'string' && SHA256_HEX.test(value);
 
@@ -54,6 +60,9 @@ export function normalizeServerUrl(value: string) {
 }
 
 export const hasServerWideAccess = (role?: Role) => role === 'owner' || role === 'admin';
+
+export const hasGroupOwnerAccess = (role: Role | undefined, userId: string | undefined, ownerId: string) =>
+  hasServerWideAccess(role) || userId === ownerId;
 
 export type GroupAccessRequirement = GroupAccessLevel | 'owner';
 const accessRank: Record<GroupAccessRequirement, number> = { read: 1, edit: 2, admin: 3, owner: 4 };

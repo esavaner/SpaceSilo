@@ -1,6 +1,5 @@
-import type { UploadNotificationRequest } from '@repo/shared/common';
+import { appendToGroup, type UploadNotificationRequest } from '@repo/shared/common';
 import type { TFunction } from 'i18next';
-import { appendToGroup } from './common';
 
 export type UploadSummaryItem = {
   progress: number;

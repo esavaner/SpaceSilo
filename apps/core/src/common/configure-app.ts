@@ -1,5 +1,5 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
-import { API_PREFIX, API_PREFIX_PATH } from '@repo/shared/common';
+import { API_PREFIX, API_PREFIX_PATH, PREVIEW_TRUNCATED_HEADER } from '@repo/shared/common';
 import type { NextFunction, Request, Response } from 'express';
 import { environment } from './env.validation';
 import { HttpExceptionFilter } from './http-exception.filter';
@@ -34,7 +34,7 @@ export function configureApp(app: INestApplication) {
     app.use(API_PREFIX_PATH + '/guest', (req: Request, res: Response, next: NextFunction) => {
       if (req.headers.origin && corsOrigins.includes(req.headers.origin)) {
         res.setHeader('Access-Control-Allow-Credentials', 'true');
-        res.setHeader('Access-Control-Expose-Headers', 'X-Preview-Truncated');
+        res.setHeader('Access-Control-Expose-Headers', PREVIEW_TRUNCATED_HEADER);
       }
       next();
     });

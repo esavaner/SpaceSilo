@@ -2,18 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BackupBrowseResponse, BackupResponse } from '@repo/shared/common';
-import {
-  Button,
-  Checkbox,
-  Icon,
-  InputInfo,
-  ListRow,
-  Modal,
-  ModalButtons,
-  ModalTitle,
-  Text,
-  useModal,
-} from '@repo/shared/native';
+import { Button, Checkbox, Icon, InputInfo, ListRow, Modal, ModalButtons, Text, useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { CompactStack, SecondaryText, WrappingRow } from '@/components/layout';
 import { tApiErr } from '@/i18n/translate';
@@ -80,8 +69,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
       ? selection.split('/')[0] === 'notes'
       : data?.entries.some((entry) => entry.name === 'notes');
     return (
-      <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={restoring}>
-        <ModalTitle>{title}</ModalTitle>
+      <Modal closeLabel={t('close')} title={title} disableClickOutside={restoring}>
         <Text.M weight={600}>
           {backup.sourceServerLabel} · {date(snapshot.createdAt)}
         </Text.M>
@@ -109,8 +97,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
   }
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title}>
-      <ModalTitle>{title}</ModalTitle>
+    <Modal closeLabel={t('close')} title={title}>
       <Text.M weight={600}>{route}</Text.M>
       {snapshot && (
         <SecondaryText selectable>{[date(snapshot.createdAt), path].filter(Boolean).join(' · ')}</SecondaryText>

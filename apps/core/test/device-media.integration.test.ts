@@ -1,5 +1,4 @@
 import { Logger } from '@nestjs/common';
-import { JwtService } from '@nestjs/jwt';
 import { DEVICE_MEDIA_DIRECT_UPLOAD_MAX, DEVICE_MEDIA_UPLOAD_CHUNK_MAX, type MediaFile } from '@repo/shared/common';
 import type {
   DeviceMediaAssetCheckRequest,
@@ -17,7 +16,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, uploadForm } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, importBuilt, setupDevice, uploadForm } from './core-fixture';
 import { phoneCompanions } from '../../shared/test/phone-companions';
 
 const startCore = coreFixture();
@@ -279,14 +278,11 @@ function recreateIndex(media: Awaited<ReturnType<typeof createMedia>>, available
 }
 
 beforeAll(async () => {
-  const fixture = await startCore({
-    http: true,
-    prepare: async (dir) => {
-      await mkdir(join(dir, 'appdata', 'device-media-uploads', 'startup-orphan'), { recursive: true });
-    },
+  const fixture = await startCore(async (dir) => {
+    await mkdir(join(dir, 'appdata', 'device-media-uploads', 'startup-orphan'), { recursive: true });
   });
   const { app } = fixture;
-  ({ prisma, tempDir } = fixture);
+  ({ prisma, tempDir, baseUrl } = fixture);
   const { DeviceMediaService } = await importBuilt<typeof import('../src/services/device-media.service')>(
     'services/device-media.service'
   );
@@ -302,32 +298,7 @@ beforeAll(async () => {
   >('services/device-media-derivatives.service');
   derivatives = app.get(DeviceMediaDerivativesService);
 
-  const user = await prisma.user.create({
-    data: { email: 'device-user@example.test', password: 'irrelevant', role: 'user', name: 'Device User' },
-    select: { id: true, email: true, role: true },
-  });
-  userId = user.id;
-  const group = await prisma.group.create({
-    data: { name: 'Personal', ownerId: userId, personal: true },
-    select: { id: true },
-  });
-  personalGroupId = group.id;
-  const session = await prisma.session.create({
-    data: {
-      userId,
-      tokenHash: 'not-used',
-      expiresAt: new Date(Date.now() + 300_000),
-    },
-    select: { id: true },
-  });
-  token = app.get(JwtService).sign({
-    sub: userId,
-    email: user.email,
-    role: user.role,
-    sid: session.id,
-    typ: 'access',
-  });
-  baseUrl = await app.getUrl();
+  ({ userId, personalGroupId, token } = await setupDevice(fixture));
 }, 180_000);
 
 async function expectIndependentChecks(

@@ -32,12 +32,13 @@ export class NotesService {
     private readonly groupAccess: GroupAccessService
   ) {}
 
-  private async getNoteAccess(
-    noteId: string,
+  async findOne(
+    id: string,
     user: TokenPayload,
-    access: GroupAccessRequirement = GroupAccess.read
+    access: GroupAccessRequirement = GroupAccess.read,
+    source: 'active' | 'trash' = 'active'
   ): Promise<NoteResponse> {
-    const note = await this.getNoteOrThrow(noteId);
+    const note = await this.getNoteOrThrow(id, source);
     await this.groupAccess.assert(user, note.groupId, access);
     return note;
   }
@@ -68,8 +69,7 @@ export class NotesService {
   }
 
   async findAll(user: TokenPayload, dto: FindNotesRequest): Promise<NoteResponse[]> {
-    const accessible = await this.groupAccess.findAccessibleGroupIds(user);
-    const groupIds = dto.groupIds?.filter((id) => accessible.includes(id)) ?? accessible;
+    const groupIds = await this.groupAccess.findAccessibleGroupIds(user, GroupAccess.read, dto.groupIds);
     const search = dto.query?.trim().replace(/[\\%_]/g, '\\$&');
     const filter = { contains: search, mode: 'insensitive' as const };
     return this.prisma.note.findMany({
@@ -85,18 +85,8 @@ export class NotesService {
     });
   }
 
-  async findOne(id: string, user: TokenPayload): Promise<NoteResponse> {
-    return this.getNoteAccess(id, user);
-  }
-
-  async findTrashed(id: string, user: TokenPayload): Promise<NoteResponse> {
-    const note = await this.getNoteOrThrow(id, 'trash');
-    await this.groupAccess.assert(user, note.groupId);
-    return note;
-  }
-
   async update(id: string, updateNoteDto: UpdateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
-    const note = await this.getNoteAccess(id, user, GroupAccess.edit);
+    const note = await this.findOne(id, user, GroupAccess.edit);
 
     const { updatedAt, groupId, title, content, color, pinned } = updateNoteDto;
     if (note.updatedAt.getTime() !== updatedAt.getTime()) {
@@ -128,7 +118,7 @@ export class NotesService {
   }
 
   async remove(id: string, user: TokenPayload): Promise<NoteResponse> {
-    const note = await this.getNoteAccess(id, user, GroupAccess.edit);
+    const note = await this.findOne(id, user, GroupAccess.edit);
     return this.prisma.note.update({
       where: { id, groupId: note.groupId, deletedAt: null },
       data: { deletedAt: new Date() },

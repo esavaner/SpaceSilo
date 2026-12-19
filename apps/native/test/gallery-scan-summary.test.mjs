@@ -33,11 +33,10 @@ vi.mock('@repo/shared/native', async () => {
       openModal: (modal) => view.root.render(modal),
       closeModal: () => view.root.render(null),
     }),
-    Modal: ({ children, accessibilityLabel }) => {
-      view.dialog = accessibilityLabel;
+    Modal: ({ children, title }) => {
+      view.dialog = title;
       return children;
     },
-    ModalTitle: Text,
     ModalButtons: ({ children }) => children,
     Icon: {
       Folder: Empty,
@@ -202,11 +201,6 @@ it('uses the combined file count across groups without a duplicate group view', 
   expect(view.text).not.toContain('Avg. 3.0 KB');
 });
 
-it('omits the idle panel', async () => {
-  await renderScan({ status: 'idle' });
-  expect(view.text).toEqual([]);
-});
-
 it('shows progress during the scan', async () => {
   await renderScan({ status: 'running', phase: 'hashing', progress: 45, totalFiles: 10, processedFiles: 5 });
   expect(view.progress).toBe(45);
@@ -276,7 +270,8 @@ it('offers a modal for additional metrics even without custom details', async ()
   await renderSummary(createElement(SummaryCard, { title: 'Uploads', metrics }));
   expect(view.text).not.toContain('Canceled');
   await openDetails();
-  expect(view.text).toEqual(['Uploads', 'Uploaded', '8', 'Failed', '3', 'Skipped', '2', 'Canceled', '1']);
+  expect(view.dialog).toBe('Uploads');
+  expect(view.text).toEqual(['Uploaded', '8', 'Failed', '3', 'Skipped', '2', 'Canceled', '1']);
 });
 
 it('shows everything in an existing dialog without replacing it', async () => {

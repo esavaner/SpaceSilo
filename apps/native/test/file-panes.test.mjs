@@ -1,17 +1,13 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createContext, createElement, useContext, useEffect, useImperativeHandle, useState } from 'react';
 import { expect, it, vi } from 'vitest';
-import { createTestRoot } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 import { getFileKey } from '../src/utils/file-pages';
+
+vi.mock('@/lib/device-media-refresh', () => ({ observeServerMedia: vi.fn() }));
 
 async function setup(os = 'android') {
   vi.resetModules();
-  vi.useFakeTimers();
-  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const root = createTestRoot(() => {
-    client.clear();
-    vi.useRealTimers();
-  });
+  const { client, render: mountView } = createQueryRoot({ fakeTimers: true });
   vi.stubGlobal('requestAnimationFrame', (callback) => setTimeout(() => callback(performance.now()), 16));
   vi.stubGlobal('cancelAnimationFrame', clearTimeout);
   vi.stubGlobal('window', Object.assign(new EventTarget(), window));
@@ -185,7 +181,7 @@ async function setup(os = 'android') {
     OptionSection: empty,
   });
   vi.doMock('@/components/dropdowns/PageOptions.dropdown', menu);
-  vi.doMock('../src/components/modals/FileCreateFolder.modal', () => ({ FileCreateFolderModal: empty }));
+  vi.doMock('../src/components/modals/FileName.modal', () => ({ FileCreateFolderModal: empty }));
   vi.doMock('../src/components/modals/UploadDetails.modal', () => ({ UploadDetailsModal: empty }));
   vi.doMock('@/components/modals/FileRemove.modal', () => ({ FileRemoveModal: empty }));
   vi.doMock('../src/components/modals/UploadPicker.modal', () => ({ UploadPickerModal: empty }));
@@ -203,7 +199,7 @@ async function setup(os = 'android') {
     await act(async () => vi.advanceTimersByTimeAsync(10));
     await act(async () => vi.advanceTimersByTimeAsync(10));
   }
-  const render = () => change(() => root.render(createElement(QueryClientProvider, { client }, createElement(Files))));
+  const render = () => change(() => mountView(createElement(Files)));
   await render();
   return {
     screen,
@@ -462,7 +458,7 @@ it('continues a native hold across a page boundary after the original row unmoun
   viewport.scrollHeight = 400;
   await wait(160);
   expect(pane.list.selectedItems).toEqual(pane.list.items.slice(56, 63));
-  pan.onUpdate({ absoluteY: 101 });
+  act(() => pan.onUpdate({ absoluteY: 101 }));
   const offset = viewport.scrollTop;
   await wait(32);
   expect(viewport.scrollTop).toBeLessThan(offset);

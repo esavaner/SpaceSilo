@@ -3,7 +3,7 @@ import { join, sep } from 'node:path';
 
 process.chdir(join(import.meta.dirname, '..'));
 
-// Keep cleanup scoped to the active workspace. In particular, never walk data/ or apps/docs/.
+// Only remove generated files in known workspace projects.
 const projects = ['.', 'apps/core', 'apps/native', 'apps/shared'];
 function remove(path) {
   // An intermediate project directory can be a symlink or a Windows junction.
@@ -22,7 +22,7 @@ for (const project of projects) {
 }
 
 remove(join('apps/core', 'build'));
-for (const output of ['.expo', 'expo-env.d.ts', 'dist', 'ios/build', 'ios/Pods']) {
+for (const output of ['.expo', 'expo-env.d.ts', 'dist', 'build', 'ios/build', 'ios/Pods']) {
   remove(join('apps/native', output));
 }
 

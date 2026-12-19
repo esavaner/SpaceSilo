@@ -1,26 +1,21 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
+import { useRequiredContext } from '../hooks/useRequiredContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { ClientStatus } from '../api/_client';
 import { CoreApiClient, withSessionLock } from '../api/core.client';
 import { storage } from '../utils/storage';
-import { parseServerList, readRefreshToken, SERVER_LIST_KEY, writeRefreshToken } from '../lib/server-storage';
+import {
+  parseServerList,
+  readRefreshToken,
+  SERVER_LIST_KEY,
+  writeRefreshToken,
+  type ServerConnection,
+} from '../lib/server-storage';
 import { createId } from '../utils/common';
 import { isSameOrigin } from '../lib/home';
 import { normalizeServerUrl, type AuthResponse } from '@repo/shared/common';
 
-export type ServerConnection = {
-  id: string;
-  type: 'core';
-  baseUrl: string;
-  label: string;
-  hidden: boolean;
-};
-
-type StoredServerConnection = Omit<ServerConnection, 'hidden'> & {
-  hidden?: boolean;
-  disabled?: boolean;
-  refreshToken?: string;
-};
+export type { ServerConnection };
 
 export type ServerConnectionWithClient = ServerConnection & {
   client: CoreApiClient;
@@ -33,28 +28,18 @@ type LoginAndSaveServerInput = {
   password: string;
 };
 
-type ServerContextType = {
-  isLoading: boolean;
-  restoreError?: Error;
-  servers: ServerConnectionWithClient[];
-  filteredServers: ServerConnectionWithClient[];
-  allServers: ServerConnectionWithClient[];
-  defaultServer?: ServerConnectionWithClient;
-  defaultDestination?: ServerConnectionWithClient;
-  loginAndSaveServer: (input: LoginAndSaveServerInput) => Promise<ServerConnectionWithClient>;
-  adoptHomeAuthResponse: (response: AuthResponse, baseUrl: string) => Promise<ServerConnectionWithClient>;
-  retryRestore: () => Promise<void>;
-  removeServer: (serverId: string) => Promise<boolean>;
-  setDefaultServer: (serverId: string) => Promise<void>;
-  setServerVisible: (serverId: string, visible: boolean) => Promise<void>;
-  dismissServerError: (serverId: string, resource?: string) => void;
-};
+function upsertServer<T extends ServerConnection>(current: T[], next: T) {
+  const index = current.findIndex((server) => server.id === next.id);
+  if (index < 0) return [...current, next];
+  const updated = [...current];
+  updated[index] = next;
+  return updated;
+}
 
 const DEFAULT_SERVER_ID_KEY = 'defaultServerId';
+const readServersFromStorage = async () => parseServerList(await storage.get(SERVER_LIST_KEY));
 
-const ServerContext = createContext<ServerContextType | undefined>(undefined);
-
-export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
+function useServers() {
   const [isLoading, setIsLoading] = useState(true);
   const [restoreError, setRestoreError] = useState<Error>();
   const [allServers, setServers] = useState<ServerConnectionWithClient[]>([]);
@@ -66,52 +51,21 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
   const activeClients = useRef(new Map<string, CoreApiClient>());
   const restoreStarted = useRef(false);
 
-  const readServersFromStorage = async () => {
-    const parsed = parseServerList(await storage.get(SERVER_LIST_KEY));
-    let changed = false;
-    const tokenWrites: Promise<void>[] = [];
-    const servers = parsed.map((item) => {
-      const stored = item as StoredServerConnection;
-      const { disabled, refreshToken, ...connection } = stored;
-      const server: ServerConnection = {
-        ...connection,
-        hidden: connection.hidden ?? Boolean(disabled),
-      };
-      if ('refreshToken' in stored) {
-        if (refreshToken) tokenWrites.push(writeRefreshToken(server.id, refreshToken));
-        changed = true;
-      }
-      if ('disabled' in stored || stored.hidden === undefined) changed = true;
-      return server;
-    });
-    if (tokenWrites.length) await Promise.all(tokenWrites);
-    if (changed) await writeServersToStorage(servers);
-    return servers;
-  };
-
-  const writeServersToStorage = async (servers: ServerConnection[]) => {
-    await storage.set(SERVER_LIST_KEY, JSON.stringify(servers));
-  };
-
-  const queueStorageWrite = <T,>(write: () => Promise<T>) => {
+  const queueStorageWrite = (write: () => Promise<void>) => {
     const update = storageWrites.current.then(() => {
       if (typeof navigator !== 'undefined' && navigator.locks) {
         return navigator.locks.request('spacesilo-server-storage', write);
       }
       return write();
     });
-    storageWrites.current = update.then(
-      () => undefined,
-      () => undefined
-    );
+    storageWrites.current = update.catch(() => undefined);
     return update;
   };
 
   const updateServersInStorage = (updater: (current: ServerConnection[]) => ServerConnection[]) =>
     queueStorageWrite(async () => {
       const newServers = updater(await readServersFromStorage());
-      await writeServersToStorage(newServers);
-      return newServers;
+      await storage.set(SERVER_LIST_KEY, JSON.stringify(newServers));
     });
 
   const clearServerQueries = (serverId: string) => {
@@ -119,54 +73,22 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     queryClient.removeQueries({ predicate: (query) => query.queryKey[1] === serverId });
   };
 
-  const dismissServerError = (serverId: string, resource?: string) => {
-    setServers((current) =>
-      current.map((server) => (server.id === serverId ? { ...server, dismissedError: { resource } } : server))
+  const patchServer = (serverId: string, patch: Partial<ServerConnectionWithClient>) =>
+    setServers((current) => current.map((server) => (server.id === serverId ? { ...server, ...patch } : server)));
+
+  const dismissServerError = (serverId: string, resource?: string) =>
+    patchServer(serverId, { dismissedError: { resource } });
+
+  const saveSettings = async (
+    serverId: string,
+    patch: Partial<Pick<ServerConnection, 'hidden' | 'label'>>,
+    client?: CoreApiClient
+  ) => {
+    const active = () => !client || activeClients.current.get(serverId) === client;
+    await updateServersInStorage((servers) =>
+      active() ? servers.map((server) => (server.id === serverId ? { ...server, ...patch } : server)) : servers
     );
-  };
-
-  const refreshConnection = (serverId: string, keepDismissal: boolean) => {
-    setServers((current) =>
-      current.map((server) =>
-        server.id === serverId
-          ? { ...server, dismissedError: keepDismissal ? server.dismissedError : undefined }
-          : server
-      )
-    );
-  };
-
-  const onClientStatusChange = (serverId: string, client: CoreApiClient, status: ClientStatus) => {
-    if (activeClients.current.get(serverId) !== client) return;
-    if (status === ClientStatus.LOGGED_OUT) clearServerQueries(serverId);
-    refreshConnection(serverId, status === ClientStatus.ERROR);
-  };
-
-  const onClientServerDisabledChange = (serverId: string, client: CoreApiClient, disabled: boolean) => {
-    if (activeClients.current.get(serverId) !== client) return;
-    if (disabled && client.account?.role !== 'owner') clearServerQueries(serverId);
-    refreshConnection(serverId, disabled);
-  };
-
-  const updateRefreshTokenInStorage = async (serverId: string, client: CoreApiClient, token: string | undefined) => {
-    if (activeClients.current.get(serverId) !== client) return;
-    await writeRefreshToken(serverId, token);
-  };
-
-  const onClientServerNameChange = async (serverId: string, client: CoreApiClient, serverName: string) => {
-    if (activeClients.current.get(serverId) !== client) return;
-    await updateServersInStorage((currentServers) =>
-      currentServers.map((server) => (server.id === serverId ? { ...server, label: serverName } : server))
-    );
-    if (activeClients.current.get(serverId) !== client) return;
-    setServers((current) =>
-      current.map((server) => (server.id === serverId ? { ...server, label: serverName } : server))
-    );
-  };
-
-  const loadRefreshTokenFromStorage = async (serverId: string, client: CoreApiClient) => {
-    if (activeClients.current.get(serverId) !== client) return undefined;
-    const token = await readRefreshToken(serverId);
-    return activeClients.current.get(serverId) === client ? token || undefined : undefined;
+    if (active()) patchServer(serverId, patch);
   };
 
   const persistAuthenticatedClient = async (client: CoreApiClient, refreshToken: string, matchByOrigin = false) => {
@@ -174,41 +96,29 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     if (!canonicalLabel) throw new Error('Server response did not include a server name');
     const canonicalBaseUrl = client.baseUrl;
     const matchesConnection = (server: ServerConnection) =>
-      server.type === 'core' &&
-      (matchByOrigin
+      matchByOrigin
         ? isSameOrigin(server.baseUrl, canonicalBaseUrl)
-        : normalizeServerUrl(server.baseUrl) === canonicalBaseUrl);
+        : normalizeServerUrl(server.baseUrl) === canonicalBaseUrl;
     const existing = (await readServersFromStorage()).find(matchesConnection);
     let saved: ServerConnection | undefined;
     let replacedClient: CoreApiClient | undefined;
     try {
       await withSessionLock(existing?.id, async () => {
         await updateServersInStorage((currentServers) => {
-          const existingIndex = currentServers.findIndex(matchesConnection);
-          const newServers = [...currentServers];
-          if (existingIndex >= 0) {
-            saved = {
-              ...newServers[existingIndex],
-              baseUrl: canonicalBaseUrl,
-              label: canonicalLabel,
-            };
-            newServers[existingIndex] = saved;
-          } else {
-            saved = {
-              id: createId(),
-              type: 'core',
-              label: canonicalLabel,
-              baseUrl: canonicalBaseUrl,
-              hidden: false,
-            };
-            newServers.push(saved);
-          }
+          const previous = currentServers.find(matchesConnection);
+          saved = {
+            id: previous?.id ?? createId(),
+            type: 'core',
+            label: canonicalLabel,
+            baseUrl: canonicalBaseUrl,
+            hidden: previous?.hidden ?? false,
+          };
           replacedClient = activeClients.current.get(saved.id);
           activeClients.current.set(saved.id, client);
-          return newServers;
+          return upsertServer(currentServers, saved);
         });
         if (!saved) throw new Error('Unable to save server connection');
-        await updateRefreshTokenInStorage(saved.id, client, refreshToken);
+        if (activeClients.current.get(saved.id) === client) await writeRefreshToken(saved.id, refreshToken);
       });
     } catch (error) {
       if (saved && activeClients.current.get(saved.id) === client) {
@@ -220,17 +130,9 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
 
     if (!saved) throw new Error('Unable to save server connection');
 
-    const newServer = {
-      ...saved,
-      client,
-    };
-
+    const newServer = { ...saved, client };
     clearServerQueries(saved.id);
-    setServers((prev) =>
-      prev.some((server) => server.id === newServer.id)
-        ? prev.map((server) => (server.id === newServer.id ? newServer : server))
-        : [...prev, newServer]
-    );
+    setServers((prev) => upsertServer(prev, newServer));
     return newServer;
   };
 
@@ -240,34 +142,48 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     credentials?: Pick<LoginAndSaveServerInput, 'email' | 'password'>
   ) => {
     let refreshToken: string | undefined;
+    // Ignore callbacks from clients replaced by a re-login or removal.
+    const activeId = (): string | undefined =>
+      serverId && activeClients.current.get(serverId) === client ? serverId : undefined;
     const client: CoreApiClient = new CoreApiClient({
       baseUrl,
       ...credentials,
       saveRefreshToken: (token) => {
-        if (serverId) return updateRefreshTokenInStorage(serverId, client, token);
-        refreshToken = token;
+        if (!serverId) refreshToken = token;
+        else if (activeId()) return writeRefreshToken(serverId, token);
       },
-      loadRefreshToken: async () => (serverId ? loadRefreshTokenFromStorage(serverId, client) : refreshToken),
+      loadRefreshToken: async () => {
+        if (!serverId) return refreshToken;
+        const id = activeId();
+        if (!id) return;
+        const token = await readRefreshToken(id);
+        if (activeId() === id) return token || undefined;
+      },
       getRefreshLockKey: () => serverId,
       onStatusChange: (status) => {
-        if (serverId) onClientStatusChange(serverId, client, status);
+        const id = activeId();
+        if (!id) return;
+        if (status === ClientStatus.LOGGED_OUT) clearServerQueries(id);
+        patchServer(id, status === ClientStatus.ERROR ? {} : { dismissedError: undefined });
       },
       onServerDisabledChange: (disabled) => {
-        if (serverId) onClientServerDisabledChange(serverId, client, disabled);
+        const id = activeId();
+        if (!id) return;
+        if (disabled && client.account?.role !== 'owner') clearServerQueries(id);
+        patchServer(id, disabled ? {} : { dismissedError: undefined });
       },
-      onServerNameChange: (serverName) => {
-        if (serverId) return onClientServerNameChange(serverId, client, serverName);
+      onServerNameChange: (label) => {
+        const id = activeId();
+        if (id) return saveSettings(id, { label }, client);
       },
     });
     return {
       client,
-      get refreshToken() {
-        return refreshToken;
-      },
       async persist(missingTokenMessage: string, matchByOrigin?: boolean) {
         if (typeof refreshToken !== 'string' || !refreshToken) throw new Error(missingTokenMessage);
         const connection = await persistAuthenticatedClient(client, refreshToken, matchByOrigin);
         serverId = connection.id;
+        refreshToken = undefined;
         return connection;
       },
     };
@@ -277,9 +193,8 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     const pending = createClient(baseUrl, undefined, { email, password });
     const { client } = pending;
     await client.waitForLogin();
-    const { refreshToken } = pending;
     const invalidLogin = 'Login response did not include a user and refresh token';
-    if (!client.account?.id || typeof refreshToken !== 'string' || !refreshToken) throw new Error(invalidLogin);
+    if (!client.account?.id) throw new Error(invalidLogin);
     await client.users.findOne(client.account.id);
     return pending.persist(invalidLogin);
   };
@@ -342,21 +257,16 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     return true;
   };
 
-  const setServerVisible = async (serverId: string, visible: boolean) => {
-    await updateServersInStorage((currentServers) =>
-      currentServers.map((item) => (item.id === serverId ? { ...item, hidden: !visible } : item))
-    );
-    setServers((prev) => prev.map((item) => (item.id === serverId ? { ...item, hidden: !visible } : item)));
-  };
+  const setServerVisible = (serverId: string, visible: boolean) => saveSettings(serverId, { hidden: !visible });
 
   const servers = allServers.filter(
     (server) =>
       server.client.status === ClientStatus.LOGGED_IN &&
       !(server.client.serverDisabled && server.client.account?.role !== 'owner')
   );
-  const defaultServer = allServers.find((server) => server.id === storedDefaultServerId) ?? servers[0];
+  const defaultServer = allServers.find((server) => server.id === storedDefaultServerId) ?? servers.at(0);
   const defaultServerId = defaultServer?.id ?? null;
-  const defaultDestination = servers.find((server) => server.id === defaultServerId) ?? servers[0];
+  const defaultDestination = servers.find((server) => server.id === defaultServerId) ?? servers.at(0);
   const filteredServers = servers.filter((server) => !server.hidden);
 
   // Background reads of unrelated resources (e.g. notifications) don't resolve a failed content request.
@@ -368,7 +278,7 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
       const [resource, id] = event.query.queryKey;
       const recovered = dismissed.find((server) => server.id === id && server.dismissedError?.resource === resource);
       if (recovered && recovered.client.status === ClientStatus.LOGGED_IN && !recovered.client.serverDisabled)
-        refreshConnection(recovered.id, false);
+        patchServer(recovered.id, { dismissedError: undefined });
     });
   }, [allServers, queryClient]);
 
@@ -390,32 +300,28 @@ export const ServerProvider = ({ children }: { children: React.ReactNode }) => {
     void saveDefaultServer(defaultServerId).catch((error) => console.error('Failed to save default server', error));
   }, [defaultServerId, isLoading, restoreError, storedDefaultServerId]);
 
-  return (
-    <ServerContext.Provider
-      value={{
-        isLoading,
-        restoreError,
-        servers,
-        filteredServers,
-        allServers,
-        defaultServer,
-        defaultDestination,
-        loginAndSaveServer,
-        adoptHomeAuthResponse,
-        retryRestore,
-        removeServer,
-        setDefaultServer,
-        setServerVisible,
-        dismissServerError,
-      }}
-    >
-      {children}
-    </ServerContext.Provider>
-  );
-};
+  return {
+    isLoading,
+    restoreError,
+    servers,
+    filteredServers,
+    allServers,
+    defaultServer,
+    defaultDestination,
+    loginAndSaveServer,
+    adoptHomeAuthResponse,
+    retryRestore,
+    removeServer,
+    setDefaultServer,
+    setServerVisible,
+    dismissServerError,
+  };
+}
 
-export const useServerContext = () => {
-  const context = useContext(ServerContext);
-  if (!context) throw new Error('useServerContext must be used within a ServerProvider');
-  return context;
-};
+const ServerContext = createContext<ReturnType<typeof useServers> | null>(null);
+export const useServerContext = () => useRequiredContext(ServerContext, 'ServerProvider');
+
+export function ServerProvider({ children }: PropsWithChildren) {
+  const value = useServers();
+  return <ServerContext value={value}>{children}</ServerContext>;
+}

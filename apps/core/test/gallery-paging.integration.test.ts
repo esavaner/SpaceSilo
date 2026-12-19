@@ -12,9 +12,9 @@ let groupId: string;
 const date = new Date('2024-01-02T03:04:05.123Z');
 
 beforeAll(async () => {
-  const fixture = await startCore({ http: true });
+  const fixture = await startCore();
   prisma = fixture.prisma;
-  api = (await fixture.app.getUrl()) + '/api';
+  api = fixture.apiUrl;
   token = await setupOwner(api);
   const user = await prisma.user.findFirstOrThrow();
   owner = { sub: user.id, role: user.role, email: user.email, sid: 'test', typ: 'access' };

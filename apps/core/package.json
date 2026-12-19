@@ -11,7 +11,7 @@
     "watch:build": "rolldown -c --watch",
     "watch:dev": "node --watch build/main.js",
     "watch:debug": "node --inspect --watch build/main.js",
-    "lint": "pnpm -w exec eslint apps/core/src",
+    "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.json",
     "test": "pnpm build && vitest run",
     "check": "pnpm lint && pnpm typecheck"

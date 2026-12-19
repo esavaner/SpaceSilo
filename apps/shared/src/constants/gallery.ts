@@ -53,14 +53,17 @@ export type MediaJobAction = (typeof mediaJobActions)[number];
 
 export type GalleryItemType = 'photo' | 'album';
 
-type GalleryPosition = DatedItem & { type?: string; serverId?: string };
+type GalleryIdentity = { id: string; type?: string; serverId?: string };
+type GalleryPosition = DatedItem & GalleryIdentity;
 
 // The server cursor ends at the item type. Only the client needs the source tie-breaker.
-export const compareGalleryItems = (a: GalleryPosition, b: GalleryPosition) =>
-  +new Date(b.capturedAt ?? b.createdAt) - +new Date(a.capturedAt ?? a.createdAt) ||
+export const compareGalleryTie = (a: GalleryIdentity, b: GalleryIdentity) =>
   compareText(b.id, a.id) ||
   Number(a.type === 'album') - Number(b.type === 'album') ||
   compareText(a.serverId ?? '', b.serverId ?? '');
+
+export const compareGalleryItems = (a: GalleryPosition, b: GalleryPosition) =>
+  +new Date(b.capturedAt ?? b.createdAt) - +new Date(a.capturedAt ?? a.createdAt) || compareGalleryTie(a, b);
 
 export const galleryViewModes = [
   'photos-only',
@@ -71,9 +74,7 @@ export const galleryViewModes = [
 
 export type GalleryViewMode = (typeof galleryViewModes)[number];
 
-export const galleryScanStatuses = ['idle', 'running', 'completed', 'failed'] as const;
-
-export type GalleryScanStatus = (typeof galleryScanStatuses)[number];
+export type GalleryScanStatus = 'idle' | 'running' | 'completed' | 'failed';
 
 export const galleryScanModes = ['index', 'index-and-organize'] as const;
 

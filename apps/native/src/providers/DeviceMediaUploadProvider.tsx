@@ -1,7 +1,8 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { readApiMessage, type DeviceMediaPlacementStatus, type UploadConflict } from '@repo/shared/common';
+import { isRecord, readApiMessage } from '@repo/shared/common';
 import { toast } from '@repo/shared/native/toast';
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
+import { useRequiredContext } from '../hooks/useRequiredContext';
 import { createDeviceMediaRefresh, publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { useTranslation } from 'react-i18next';
 import { syncUploadId } from '@/lib/device-media-sync-policy';
@@ -19,6 +20,8 @@ import {
   isDeviceMediaVideo,
   transferDeviceMediaItem,
   type DeviceMediaTransferOptions,
+  type DeviceMediaSyncUploadResult,
+  type DeviceMediaSyncRunnerOptions,
 } from '@/lib/device-media-sync-runner';
 import {
   readDeviceMediaUploadQueue,
@@ -38,91 +41,65 @@ import {
   type DeviceMediaUploadStatus,
 } from '@/utils/device-media-upload-state';
 
-export type { DeviceMediaUploadStatus } from '@/utils/device-media-upload-state';
-
 type DeviceMediaUploadTarget = {
   serverId: string;
   albumId?: string;
 };
 
-type DeviceMediaAutomaticUploadOptions = {
-  accountId: string;
-  prepared: ReadonlyMap<string, DeviceMediaItemHashResult>;
+type DeviceMediaAutomaticScope = {
   runId: string;
   mappingId: string;
   profileRevision: number;
   collisionPolicy: 'rename' | 'skip';
-  placedVersions?: ReadonlyMap<string, string>;
 };
 
-type DeviceMediaAutomaticUploadBinding = Omit<
-  DeviceMediaAutomaticUploadOptions,
-  'placedVersions' | 'prepared' | 'accountId'
-> & {
-  placedVersion?: string;
+type DeviceMediaAutomaticUploadOptions = DeviceMediaAutomaticScope & {
+  accountId: string;
+  prepared: ReadonlyMap<string, DeviceMediaItemHashResult>;
+  placedVersions: ReadonlyMap<string, string>;
 };
-
-export type DeviceMediaUploadResult = 'uploaded' | 'deduplicated' | 'excluded';
 
 export type DeviceMediaUploadCollision = {
   id: string;
   name: string;
   kind: 'filename' | 'deleted';
   suggestedName: string;
-  version?: string;
   canReplace: boolean;
 };
 
-export type DeviceMediaUploadItem = {
-  id: string;
-  batchId: string;
-  clientUploadId: string;
-  sourceIdentity: string;
-  accountId: string;
-  serverId: string;
-  albumId?: string;
-  deviceItem: DeviceMediaItem;
-  sessionId?: string;
-  checkpoint?: { componentId: string; bytesReceived: number };
-  mediaId?: string;
-  receiptId?: string;
-  name: string;
-  size: number;
-  progress: number;
-  status: DeviceMediaUploadStatus;
-  error?: string;
-  placement?: DeviceMediaPlacementStatus;
-  allowDeletionOverride?: boolean;
-  automatic?: DeviceMediaAutomaticUploadBinding;
-  collisionAction?: 'rename' | 'skip';
-  result?: DeviceMediaUploadResult;
-};
+export type DeviceMediaUploadItem = DeviceMediaUploadTarget &
+  Omit<DeviceMediaSyncUploadResult, 'item' | 'status'> & {
+    id: string;
+    batchId: string;
+    clientUploadId: string;
+    sourceIdentity: string;
+    accountId: string;
+    deviceItem: DeviceMediaItem;
+    sessionId?: string;
+    checkpoint?: { componentId: string; bytesReceived: number };
+    name: string;
+    size: number;
+    progress: number;
+    status: DeviceMediaUploadStatus;
+    allowDeletionOverride?: boolean;
+    automatic?: DeviceMediaAutomaticScope & { placedVersion?: string };
+  };
 
-type DeviceMediaUploadContextType = {
-  items: DeviceMediaUploadItem[];
-  manualItems: DeviceMediaUploadItem[];
-  refreshGallery: ReturnType<typeof createDeviceMediaRefresh>['schedule'];
-  restored: boolean;
-  collision: DeviceMediaUploadCollision | null;
-  hasActiveUploads: boolean;
-  startUploads: (
-    items: DeviceMediaItem[],
-    target: DeviceMediaUploadTarget,
-    automatic?: DeviceMediaAutomaticUploadOptions
-  ) => string | null;
-  waitForBatch: (batchId: string) => Promise<DeviceMediaUploadItem[]>;
-  cancelItem: (id: string) => void;
-  cancelRemaining: () => void;
-  cancelRun: (runId: string) => void;
-  cancelMapping: (mappingId: string) => void;
-  cancelAutomatic: () => void;
-  resumeRun: (run: SyncRun, rediscover: boolean) => Promise<boolean>;
-  releaseRun: () => void;
-  retryItem: (id: string, waitForRun?: boolean) => void;
-  resolveCollision: (id: string, action: UploadConflict | 'cancel') => void;
-};
+type Batch = DeviceMediaUploadItem[];
+type ActiveUpload = { item: DeviceMediaUploadItem; controller: AbortController };
 
-const DeviceMediaUploadContext = createContext<DeviceMediaUploadContextType | undefined>(undefined);
+const syncResult = (entry: DeviceMediaUploadItem): DeviceMediaSyncUploadResult => ({
+  item: entry.deviceItem,
+  status: entry.status,
+  error: entry.error,
+  placement: entry.placement,
+  collisionAction: entry.collisionAction,
+  result: entry.result,
+  mediaId: entry.mediaId,
+  receiptId: entry.receiptId,
+});
+
+const itemSize = (item: DeviceMediaItem) => item.components.reduce((sum, component) => sum + (component.size ?? 0), 0);
 
 function belongsToRun(item: DeviceMediaUploadItem, run: SyncRun) {
   const { automatic } = item;
@@ -137,10 +114,7 @@ function belongsToRun(item: DeviceMediaUploadItem, run: SyncRun) {
   );
 }
 
-const isAbortError = (error: unknown) =>
-  error !== null && typeof error === 'object' && 'name' in error && error.name === 'AbortError';
-
-export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode }) => {
+function useDeviceUploadQueue() {
   const { t } = useTranslation();
   const { servers } = useServerContext();
   const queryClient = useQueryClient();
@@ -159,21 +133,12 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   const { collision, requestCollision, resolveCollision } = useUploadCollision<DeviceMediaUploadCollision>();
   const [restored, setRestored] = useState(false);
   const itemsRef = useRef(items);
-  const activeUploads = useRef(new Map<string, DeviceMediaUploadItem>());
+  const activeUploads = useRef(new Map<string, ActiveUpload>());
   const drainRef = useRef<() => void>(() => {});
-  const controllers = useRef(new Map<string, AbortController>());
   const prepared = useRef(new Map<string, DeviceMediaItemHashResult>());
-  const batchWaiters = useRef(
-    new Map<
-      string,
-      Set<{
-        resolve: (items: DeviceMediaUploadItem[]) => void;
-        reject: (error: unknown) => void;
-      }>
-    >()
-  );
+  const batchWaiters = useRef(new Map<string, ((completion: Promise<Batch>) => void)[]>());
   const activeRun = useRef<SyncRun | null>(null);
-  const settledBatches = useRef(new Map<string, Promise<DeviceMediaUploadItem[]>>());
+  const settledBatches = useRef(new Map<string, Promise<Batch>>());
   const durableItems = useRef(new Map<string, DeviceMediaUploadItem>());
   const persistedItems = useRef(new Map<string, DeviceMediaUploadItem>());
   const queueWrite = useRef(Promise.resolve(true));
@@ -219,7 +184,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     const entry = itemsRef.current.find((item) => item.id === id);
     if (entry?.automatic && activeRun.current?.runId === entry.automatic.runId) {
       // The runner awaits these serialized writes again at batch settlement.
-      void activeRun.current.progress.record([{ ...entry, item: entry.deviceItem }]).catch(() => undefined);
+      void activeRun.current.progress.record([syncResult(entry)]).catch(() => undefined);
     }
   };
 
@@ -228,35 +193,32 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     return requestCollision({ id: item.id, name: item.name, ...next });
   };
 
-  const uploadItem = async (id: string) => {
-    let item = itemsRef.current.find((candidate) => candidate.id === id);
-    if (!item || item.status !== 'queued') return;
-    const queuedItem = item;
+  const uploadItem = async ({ item, controller }: ActiveUpload) => {
+    const { id } = item;
     const hashed = prepared.current.get(id);
     prepared.current.delete(id);
     const run = item.automatic && activeRun.current;
-    const server = serversRef.current.find((candidate) => candidate.id === queuedItem.serverId);
+    const server = serversRef.current.find((candidate) => candidate.id === item.serverId);
     if (
       (item.automatic &&
         (!run || run.controller.signal.aborted || server?.client !== run.client || !belongsToRun(item, run))) ||
       !server ||
       server.client.status !== ClientStatus.LOGGED_IN ||
-      server.client.account?.id !== queuedItem.accountId
+      server.client.account?.id !== item.accountId
     ) {
       updateItem(id, { status: 'suspended', error: 'phone.upload.suspended' });
       return;
     }
 
-    const controller = new AbortController();
-    controllers.current.set(id, controller);
     const pause = () => controller.abort();
     run?.controller.signal.addEventListener('abort', pause);
     try {
       if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
       const installationId = await getDeviceMediaInstallationId();
       if (controller.signal.aborted) throw new DeviceMediaUnavailable();
-      const transferOptions: Omit<DeviceMediaTransferOptions, 'allowDeletionOverride'> = {
+      const transferOptions: DeviceMediaTransferOptions = {
         automatic: !!item.automatic,
+        allowDeletionOverride: item.allowDeletionOverride,
         runId: item.automatic?.runId,
         baseline: run?.baseline,
         client: server.client,
@@ -275,22 +237,11 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           return 'continue';
         },
         onState: (state) => updateItem(id, { status: state, error: undefined }, false),
-        onHashed: (hashed) => {
-          item = itemsRef.current.find((candidate) => candidate.id === id) ?? item;
-          updateItem(
-            id,
-            {
-              deviceItem: hashed.item,
-              size: hashed.item.components.reduce((sum, component) => sum + (component.size ?? 0), 0),
-            },
-            false
-          );
-        },
+        onHashed: ({ item: deviceItem }) => updateItem(id, { deviceItem, size: itemSize(deviceItem) }, false),
         onSession: async (sessionId) => {
-          item = itemsRef.current.find((candidate) => candidate.id === id) ?? item;
           updateItem(id, {
             sessionId,
-            checkpoint: item?.sessionId === sessionId ? item.checkpoint : undefined,
+            checkpoint: item.sessionId === sessionId ? item.checkpoint : undefined,
             status: 'uploading',
           });
           if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
@@ -301,12 +252,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           updateItem(id, { checkpoint });
           if (!(await queueWrite.current)) throw new LocalMessageError('phone.upload.saveFailed');
         },
-        resolveCollision: (collision) => awaitCollision(queuedItem, collision),
+        resolveCollision: (collision) => awaitCollision(item, collision),
       };
-      let transfer = await transferDeviceMediaItem({
-        ...transferOptions,
-        allowDeletionOverride: item.allowDeletionOverride,
-      });
+      let transfer = await transferDeviceMediaItem(transferOptions);
       if (
         transfer.outcome === 'blocked' &&
         transfer.errorKey === 'api.deviceMediaBackupAgainRequired' &&
@@ -323,7 +271,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           return;
         }
         updateItem(id, { allowDeletionOverride: true, status: 'checking' });
-        item = itemsRef.current.find((candidate) => candidate.id === id) ?? item;
         transfer = await transferDeviceMediaItem({
           ...transferOptions,
           item: transfer.hashed.item,
@@ -356,7 +303,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
         updateItem(id, { status: 'canceled', error: undefined });
         return;
       }
-      item = itemsRef.current.find((candidate) => candidate.id === id) ?? item;
       if (transfer.outcome === 'committed') {
         await cacheCommittedUpload(item, installationId, transfer, item.albumId, item.automatic?.mappingId);
         publishDeviceMediaStatuses(item, [transfer.hashed.item.platformAssetId]);
@@ -376,14 +322,15 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       });
     } catch (error) {
       const current = itemsRef.current.find((candidate) => candidate.id === id);
+      const aborted = isRecord(error) && error.name === 'AbortError';
       if (
         run &&
         current?.status !== 'canceled' &&
-        (run.controller.signal.aborted || error instanceof DeviceMediaUnavailable || isAbortError(error))
+        (run.controller.signal.aborted || error instanceof DeviceMediaUnavailable || aborted)
       ) {
         run.controller.abort();
         updateItem(id, { status: 'suspended', error: 'sync.waiting' });
-      } else if (controller.signal.aborted || isAbortError(error)) {
+      } else if (controller.signal.aborted || aborted) {
         if (current?.status !== 'suspended') {
           updateItem(id, { status: 'canceled', error: undefined });
         }
@@ -400,7 +347,6 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       }
     } finally {
       run?.controller.signal.removeEventListener('abort', pause);
-      controllers.current.delete(id);
     }
   };
 
@@ -410,8 +356,8 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     const active = activeUploads.current;
     while (active.size < 3) {
       const running = [...active.values()];
-      if (running.some((item) => !item.automatic)) return;
-      const hasVideo = running.some((item) => isDeviceMediaVideo(item.deviceItem));
+      if (running.some(({ item }) => !item.automatic)) return;
+      const hasVideo = running.some(({ item }) => isDeviceMediaVideo(item.deviceItem));
       const next = itemsRef.current.find(
         (item) =>
           item.status === 'queued' &&
@@ -420,8 +366,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           (!hasVideo || !isDeviceMediaVideo(item.deviceItem))
       );
       if (!next) return;
-      active.set(next.id, next);
-      void uploadItem(next.id).finally(() => {
+      const upload = { item: next, controller: new AbortController() };
+      active.set(next.id, upload);
+      void uploadItem(upload).finally(() => {
         active.delete(next.id);
         drainRef.current();
       });
@@ -444,48 +391,34 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
       if (!automatic) toast.error(t('phone.upload.target'));
       return null;
     }
-    const batchId = createId();
-    if (automatic) {
-      const existingBatchIds = selected.map((deviceItem) => {
-        const sourceIdentity = getDeviceMediaItemSourceIdentity(deviceItem);
-        return itemsRef.current.find(
-          (item) =>
-            item.serverId === target.serverId &&
-            item.accountId === accountId &&
-            item.albumId === target.albumId &&
-            item.sourceIdentity === sourceIdentity &&
-            item.automatic?.runId === automatic.runId &&
-            item.automatic.mappingId === automatic.mappingId &&
-            item.automatic.profileRevision === automatic.profileRevision &&
-            item.status !== 'suspended' &&
-            !isDeviceMediaUploadTerminal(item.status)
-        )?.batchId;
-      });
-      const [existingBatchId] = existingBatchIds;
+    // A failed batch can still be awaited. A suspended entry can be resumed
+    // under a new batch, but only in the same account, scope and revision.
+    const batches = new Map<string, string>();
+    const pending = new Map<string, DeviceMediaUploadItem>();
+    for (const entry of itemsRef.current) {
       if (
-        existingBatchId &&
-        existingBatchIds.length === selected.length &&
-        existingBatchIds.every((value) => value === existingBatchId)
-      ) {
-        return existingBatchId;
-      }
+        entry.serverId !== target.serverId ||
+        entry.accountId !== accountId ||
+        entry.albumId !== target.albumId ||
+        Boolean(entry.automatic) !== Boolean(automatic) ||
+        entry.automatic?.runId !== automatic?.runId ||
+        entry.automatic?.mappingId !== automatic?.mappingId ||
+        entry.automatic?.profileRevision !== automatic?.profileRevision ||
+        isDeviceMediaUploadTerminal(entry.status)
+      )
+        continue;
+      const key = entry.sourceIdentity;
+      if (automatic && entry.status !== 'suspended' && !batches.has(key)) batches.set(key, entry.batchId);
+      if (entry.status !== 'failed' && !pending.has(key)) pending.set(key, entry);
     }
-    const next = selected.flatMap<DeviceMediaUploadItem>((deviceItem) => {
-      const sourceIdentity = getDeviceMediaItemSourceIdentity(deviceItem);
-      const duplicate = itemsRef.current.find(
-        (item) =>
-          item.serverId === target.serverId &&
-          item.accountId === accountId &&
-          item.albumId === target.albumId &&
-          Boolean(item.automatic) === Boolean(automatic) &&
-          (!automatic ||
-            (item.automatic?.runId === automatic.runId &&
-              item.automatic.mappingId === automatic.mappingId &&
-              item.automatic.profileRevision === automatic.profileRevision)) &&
-          item.sourceIdentity === sourceIdentity &&
-          !isDeviceMediaUploadTerminal(item.status) &&
-          item.status !== 'failed'
-      );
+    const identities = selected.map(getDeviceMediaItemSourceIdentity);
+    const existing = batches.get(identities[0]);
+    if (existing && identities.every((key) => batches.get(key) === existing)) return existing;
+
+    const batchId = createId();
+    const next = selected.flatMap<DeviceMediaUploadItem>((deviceItem, index) => {
+      const sourceIdentity = identities[index];
+      const duplicate = pending.get(sourceIdentity);
       if (duplicate) {
         if (!automatic || duplicate.status !== 'suspended') return [];
         // Rediscovery confirmed this exact scope and component version still
@@ -505,7 +438,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           albumId: target.albumId,
           deviceItem,
           name: deviceItem.filename,
-          size: deviceItem.components.reduce((sum, component) => sum + (component.size ?? 0), 0),
+          size: itemSize(deviceItem),
           progress: 0,
           status: 'queued',
           automatic: automatic
@@ -514,7 +447,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
                 mappingId: automatic.mappingId,
                 profileRevision: automatic.profileRevision,
                 collisionPolicy: automatic.collisionPolicy,
-                placedVersion: automatic.placedVersions?.get(deviceItem.id),
+                placedVersion: automatic.placedVersions.get(deviceItem.id),
               }
             : undefined,
         },
@@ -545,9 +478,9 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   const waitForBatch = (batchId: string) => {
     const settled = settledBatches.current.get(batchId);
     if (settled) return settled;
-    return new Promise<DeviceMediaUploadItem[]>((resolve, reject) => {
-      const waiters = batchWaiters.current.get(batchId) ?? new Set();
-      waiters.add({ resolve, reject });
+    return new Promise<Batch>((resolve) => {
+      const waiters = batchWaiters.current.get(batchId) ?? [];
+      waiters.push(resolve);
       batchWaiters.current.set(batchId, waiters);
     });
   };
@@ -556,7 +489,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     prepared.current.delete(id);
     const item = itemsRef.current.find((candidate) => candidate.id === id);
     if (!item || isDeviceMediaUploadTerminal(item.status)) return;
-    controllers.current.get(id)?.abort();
+    activeUploads.current.get(id)?.controller.abort();
     resolveCollision(id, 'cancel');
     const server = servers.find((candidate) => candidate.id === item.serverId);
     if (item.sessionId && server?.client.account?.id === item.accountId) {
@@ -605,10 +538,35 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
     for (const batchId of new Set(suspended.map((item) => item.batchId))) {
       const batch = await waitForBatch(batchId);
       const resumed = batch.filter((entry) => resumedIds.has(entry.id));
-      await progress.record(resumed.map((entry) => ({ ...entry, item: entry.deviceItem })));
+      await progress.record(resumed.map(syncResult));
       if (resumed.some((entry) => entry.status === 'suspended')) waiting = true;
     }
     return !waiting;
+  };
+
+  const prepareUploads = async (
+    run: SyncRun,
+    rediscover: boolean
+  ): Promise<DeviceMediaSyncRunnerOptions['uploadBatch'] | null> => {
+    if (!(await resumeRun(run, rediscover))) return null;
+    const { runId, profile } = run;
+    return async (items, scope, prepared, _workers, placedVersions) => {
+      const batchId = startUploads(
+        items,
+        { serverId: profile.serverId, albumId: scope.mapping?.targetAlbumId },
+        {
+          runId,
+          mappingId: scope.id,
+          accountId: profile.accountId,
+          profileRevision: profile.revision,
+          collisionPolicy: profile.collisionPolicy,
+          prepared,
+          placedVersions,
+        }
+      );
+      if (!batchId) throw new DeviceMediaUnavailable();
+      return (await waitForBatch(batchId)).map(syncResult);
+    };
   };
 
   const retryItem = (id: string, waitForRun = false) => {
@@ -649,32 +607,26 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   }, []);
 
   useEffect(() => {
-    if (restored) void drainQueue();
-  }, [restored]);
-
-  useEffect(() => {
     if (!restored) return;
-    let shouldDrain = false;
     updateItems((current) =>
       current.map((item) => {
         const server = servers.find((candidate) => candidate.id === item.serverId);
         const bound = server?.client.status === ClientStatus.LOGGED_IN && server.client.account?.id === item.accountId;
         if (!isUploadFinished(item.status) && !bound) {
           prepared.current.delete(item.id);
-          const controller = controllers.current.get(item.id);
+          const controller = activeUploads.current.get(item.id)?.controller;
           controller?.abort();
           if (controller && item.automatic) return item;
           return { ...item, status: 'suspended' as const, error: 'phone.upload.suspended' };
         }
         if (item.status === 'suspended' && bound && !item.automatic) {
           settledBatches.current.delete(item.batchId);
-          shouldDrain = true;
           return { ...item, status: 'queued' as const, error: undefined };
         }
         return item;
       })
     );
-    if (shouldDrain || itemsRef.current.some((item) => item.status === 'queued')) void drainQueue();
+    drainQueue();
   }, [restored, servers]);
 
   function settleBatches(items: DeviceMediaUploadItem[], restoring = false) {
@@ -702,16 +654,12 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
           refresh.schedule(batch[0]);
         });
       settledBatches.current.set(batchId, completion);
-      const waiters = batchWaiters.current.get(batchId);
+      batchWaiters.current.get(batchId)?.forEach((resolve) => resolve(completion));
       batchWaiters.current.delete(batchId);
-      void completion.then(
-        (items) => waiters?.forEach(({ resolve }) => resolve(items)),
-        (error) => {
-          console.error('Failed to persist verified device media uploads', error);
-          toast.error(t('phone.upload.saveFailed'));
-          waiters?.forEach(({ reject }) => reject(error));
-        }
-      );
+      void completion.catch((error) => {
+        console.error('Failed to persist verified device media uploads', error);
+        toast.error(t('phone.upload.saveFailed'));
+      });
       if (restoring || batch.some((item) => item.automatic)) return;
       const server = serversRef.current.find((candidate) => candidate.id === batch[0].serverId);
       notifyUpload(t, queryClient, server, 'phone', batch);
@@ -720,7 +668,7 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
 
   useEffect(
     () => () => {
-      controllers.current.forEach((controller) => controller.abort());
+      activeUploads.current.forEach(({ controller }) => controller.abort());
       batchWaiters.current.clear();
     },
     []
@@ -729,39 +677,32 @@ export const DeviceMediaUploadProvider = ({ children }: { children: ReactNode })
   const manualItems = items.filter((item) => !item.automatic);
   const hasActiveUploads = manualItems.some((item) => !isUploadFinished(item.status));
 
-  return (
-    <DeviceMediaUploadContext.Provider
-      value={{
-        items,
-        manualItems,
-        refreshGallery: refresh.schedule,
-        restored,
-        collision,
-        hasActiveUploads,
-        startUploads,
-        waitForBatch,
-        cancelItem,
-        cancelRemaining,
-        cancelRun,
-        cancelMapping,
-        cancelAutomatic,
-        resumeRun,
-        releaseRun: () => {
-          activeRun.current = null;
-        },
-        retryItem,
-        resolveCollision,
-      }}
-    >
-      {children}
-    </DeviceMediaUploadContext.Provider>
-  );
-};
+  return {
+    items,
+    manualItems,
+    refreshGallery: refresh.schedule,
+    restored,
+    collision,
+    hasActiveUploads,
+    startUploads,
+    cancelItem,
+    cancelRemaining,
+    cancelRun,
+    cancelMapping,
+    cancelAutomatic,
+    prepareUploads,
+    releaseRun: () => {
+      activeRun.current = null;
+    },
+    retryItem,
+    resolveCollision,
+  };
+}
 
-export const useDeviceMediaUpload = () => {
-  const context = useContext(DeviceMediaUploadContext);
-  if (!context) {
-    throw new Error('useDeviceMediaUpload must be used within a DeviceMediaUploadProvider');
-  }
-  return context;
-};
+const DeviceMediaUploadContext = createContext<ReturnType<typeof useDeviceUploadQueue> | null>(null);
+export const useDeviceMediaUpload = () => useRequiredContext(DeviceMediaUploadContext, 'DeviceMediaUploadProvider');
+
+export function DeviceMediaUploadProvider({ children }: PropsWithChildren) {
+  const value = useDeviceUploadQueue();
+  return <DeviceMediaUploadContext value={value}>{children}</DeviceMediaUploadContext>;
+}

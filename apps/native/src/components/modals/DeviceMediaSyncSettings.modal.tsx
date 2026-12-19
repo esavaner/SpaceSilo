@@ -1,7 +1,7 @@
 import { SecondaryText, Section } from '../layout';
 import { useState } from 'react';
 import { syncIntervals } from '@/utils/device-media-sync-text';
-import { Button, InputInfo, Modal, ModalButtons, ModalTitle, Select, Switch, useModal } from '@repo/shared/native';
+import { Button, InputInfo, Modal, ModalButtons, Select, Switch, useModal } from '@repo/shared/native';
 import { toast } from '@repo/shared/native/toast';
 import { useTranslation } from 'react-i18next';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
@@ -55,8 +55,7 @@ export const DeviceMediaSyncSettingsModal = () => {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('nav.settings')}>
-      <ModalTitle>{t('nav.settings')}</ModalTitle>
+    <Modal closeLabel={t('close')} title={t('nav.settings')}>
       <SecondaryText>{t('sync.settings.help')}</SecondaryText>
       <SecondaryText>{t('sync.settings.accountHelp')}</SecondaryText>
       <Section>

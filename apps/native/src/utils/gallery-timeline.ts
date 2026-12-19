@@ -1,7 +1,6 @@
-import { compareText, GALLERY_PAGE_SIZE, type DeviceMediaStatus } from '@repo/shared/common';
+import { appendToGroup, compareGalleryTie, GALLERY_PAGE_SIZE, type DeviceMediaStatus } from '@repo/shared/common';
 import type { CameraRollPosition, DeviceMediaItem } from '@/lib/device-media-library';
-import { galleryItemKey } from './gallery-feed-merge';
-import { appendToGroup } from './common';
+import { galleryItemKey, galleryTileKey } from './gallery-feed-merge';
 
 export type ServerPosition = {
   id: string;
@@ -111,9 +110,7 @@ export function galleryTimeline(
       b.time - a.time ||
       (a.type === 'device-photo' || b.type === 'device-photo'
         ? Number(a.type === 'device-photo') - Number(b.type === 'device-photo')
-        : compareText(b.id, a.id) ||
-          Number(a.type === 'album') - Number(b.type === 'album') ||
-          compareText(a.serverId, b.serverId))
+        : compareGalleryTie(a, b))
   );
 
   const groups: { key: string; label: string; items: TimelinePosition[]; start: number }[] = [];
@@ -154,7 +151,7 @@ export function viewerWindow<T extends { id: string; serverId: string; deviceId?
   if (center === undefined) return [];
   const loaded = new Map<number, T>();
   for (const photo of photos) {
-    const i = timeline.index.get(photo.deviceId ? `device:${photo.deviceId}` : galleryItemKey(photo));
+    const i = timeline.index.get(galleryTileKey(photo));
     if (i !== undefined) loaded.set(i, photo);
   }
   const available = (i: number) => loaded.has(i) || timeline.entries[i]?.type === 'album';

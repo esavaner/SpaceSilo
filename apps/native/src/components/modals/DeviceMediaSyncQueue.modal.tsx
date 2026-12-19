@@ -1,5 +1,5 @@
 import { SyncSummary } from '../SyncSummary';
-import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
+import { Button, Modal, ModalButtons, Text, theme, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
@@ -32,8 +32,7 @@ export const DeviceMediaSyncQueueModal = () => {
   const active = items.some((item) => !isUploadFinished(item.status) && item.status !== 'suspended');
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('sync.queue.title')}>
-      <ModalTitle>{t('sync.queue.title')}</ModalTitle>
+    <Modal closeLabel={t('close')} title={t('sync.queue.title')}>
       {['complete', 'failed', 'canceled'].includes(runtime.status) ? (
         <SyncSummary inModal />
       ) : runtime.runId || runtime.status === 'waiting' ? (

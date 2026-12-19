@@ -11,6 +11,8 @@ import { useNoteList } from '../src/hooks/useNoteList';
 import { useFileList } from '../src/hooks/useFileList';
 import { getListState, mergeServerErrors } from '../src/utils/list-state';
 
+vi.mock('@/lib/device-media-refresh', () => ({ observeServerMedia: vi.fn() }));
+
 const servers = vi.hoisted(() => [
   { id: 'a', label: 'Home', client: { account: { id: 'user' }, trash: { page: vi.fn() } } },
   { id: 'b', label: 'Work', client: { account: { id: 'user' } } },

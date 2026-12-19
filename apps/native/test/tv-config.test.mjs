@@ -1,18 +1,13 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const loadConfig = require('../app.config.js');
-const previousExpoTv = process.env.EXPO_TV;
-
-afterEach(() => {
-  if (previousExpoTv === undefined) delete process.env.EXPO_TV;
-  else process.env.EXPO_TV = previousExpoTv;
-});
+afterEach(() => vi.unstubAllEnvs());
 
 describe('TV Expo config', () => {
   it('keeps the regular phone media configuration', () => {
-    delete process.env.EXPO_TV;
+    vi.stubEnv('EXPO_TV', undefined);
     const config = loadConfig().expo;
 
     expect(config.orientation).toBe('default');
@@ -23,7 +18,7 @@ describe('TV Expo config', () => {
   });
 
   it('keeps the Room constructor WorkManager calls at Android release startup', () => {
-    delete process.env.EXPO_TV;
+    vi.stubEnv('EXPO_TV', undefined);
     const plugin = loadConfig().expo.plugins.find((entry) => entry[0] === 'expo-build-properties');
     expect(plugin?.[1].android).toMatchObject({
       enableMinifyInReleaseBuilds: true,
@@ -34,7 +29,7 @@ describe('TV Expo config', () => {
   });
 
   it('switches TV builds to landscape and removes phone media access', () => {
-    process.env.EXPO_TV = '1';
+    vi.stubEnv('EXPO_TV', '1');
     const config = loadConfig().expo;
 
     expect(config.orientation).toBe('landscape');

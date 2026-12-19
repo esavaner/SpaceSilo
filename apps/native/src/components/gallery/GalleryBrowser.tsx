@@ -1,4 +1,4 @@
-import { WrappingRow, CompactStack, TitleDetails } from '../layout';
+import { WrappingRow, CompactStack, SecondaryText, TitleDetails } from '../layout';
 import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { BaseLayout } from '@/components/base-layout';
 import { galleryColumnCount, hydrateGalleryItem } from './gallery-items';
@@ -14,7 +14,7 @@ import {
 } from '@/utils/gallery-timeline';
 import { useDownload } from '@/hooks/useDownload';
 import { galleryArchive } from '@/utils/gallery-archive';
-import { CaptureDateModal } from './CaptureDateEditor';
+import { CaptureDateModal, type CaptureDateChange } from './CaptureDateEditor';
 import { AlbumTrail, GalleryOptions } from './GalleryBrowserHeader';
 import { gallerySelection, gallerySources } from './gallery-sources';
 import { GallerySelectionReview, GallerySourceBar } from './GallerySources';
@@ -51,7 +51,7 @@ import { useStartupLoader } from '@/providers/StartupProvider';
 import type { DeviceMediaSyncProfile } from '@/utils/device-media-sync-state';
 import { toast } from '@repo/shared/native/toast';
 import { galleryDateFormatter, type GroupBy } from '@/utils/dates';
-import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
+import { useServerContext } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
 import { useGalleryFeed } from '@/hooks/useGalleryFeed';
 import { getListState, idsByServer, mergeServerErrors } from '@/utils/list-state';
@@ -63,7 +63,7 @@ import { getDeviceMediaSourceId, type DeviceMediaItem } from '@/lib/device-media
 import { isDeviceMediaUploadTerminal } from '@/utils/device-media-upload-state';
 import { getDeviceMediaGalleryBadgeStatus, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 import { canEditGroup, getGroupKey, useGroupList } from '@/hooks/useGroupList';
-import { LocalMessageError, tApiErr } from '@/i18n/translate';
+import { tApiErr } from '@/i18n/translate';
 import { GALLERY_PAGE_SIZE, getFileMimeType, type GalleryViewMode } from '@repo/shared/common';
 import {
   Button,
@@ -138,14 +138,10 @@ type AlbumPathEntry = {
   groupId: string;
 };
 
-type SelectedPhotoAction = 'trash' | 'remove-from-album';
-
-type PendingAction = SelectedPhotoAction | 'capture-date' | null;
-
-type LabelledOption<T extends string> = {
-  label: string;
-  value: T;
-};
+type PhotoAction =
+  | { type: 'trash' }
+  | { type: 'remove-from-album'; albumId: string }
+  | { type: 'capture-date'; change: CaptureDateChange };
 
 const LOAD_MORE_THRESHOLD_PX = 720;
 const VIEWER_PREFETCH_DISTANCE = 5;
@@ -247,7 +243,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     setPreferredItemKey(undefined);
   }, []);
   const [focusedAlbumSearchKey, setFocusedAlbumSearchKey] = useState<string | null>(null);
-  const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  const [actionPending, setActionPending] = useState(false);
   const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !Platform.isTV);
   const [deviceMediaServerId, setDeviceMediaServerId] = useState<string>();
   const isTv = Platform.isTV;
@@ -271,53 +267,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     deviceTargets[0];
   const formatGroup = useMemo(() => galleryDateFormatter(groupBy, i18n.language), [groupBy, i18n.language]);
   const formatPhotoCount = (count: number) => t('count.photo', { count });
-  const formatServerCount = (count: number) => t('count.server', { count });
-  const groupByOptions: LabelledOption<GroupBy>[] = [
-    { label: t('gallery.groupBy.day'), value: 'day' },
-    { label: t('gallery.groupBy.week'), value: 'week' },
-    { label: t('gallery.groupBy.month'), value: 'month' },
-    { label: t('gallery.groupBy.year'), value: 'year' },
-    { label: t('gallery.groupBy.none'), value: 'none' },
-  ];
-  const galleryViewModeOptions: LabelledOption<GalleryViewMode>[] = [
-    { label: t('gallery.view.all'), value: 'photos-and-albums' },
-    { label: t('gallery.view.photos'), value: 'photos-only' },
-    { label: t('gallery.view.albums'), value: 'albums-only' },
-    { label: t('gallery.view.loose'), value: 'photos-not-in-albums-only' },
-  ];
-  const selectedActions: Record<
-    SelectedPhotoAction,
-    {
-      run: (server: ServerConnectionWithClient, photoIds: string[]) => Promise<{ count: number }>;
-      success: (count: number) => string;
-      failure: (count: number) => string;
-      confirm?: (count: number) => { title: string; message: string };
-    }
-  > = {
-    trash: {
-      run: (server, photoIds) => server.client.photo.trashMany({ photoIds }),
-      success: (count) => t('gallery.trashed', { photoCount: formatPhotoCount(count) }),
-      failure: (count) => t('gallery.trashFailed', { serverCount: formatServerCount(count) }),
-    },
-    'remove-from-album': {
-      run: async (server, photoIds) => {
-        if (!currentAlbum) {
-          throw new LocalMessageError('connections.empty');
-        }
-        await server.client.album.removePhotos(currentAlbum.id, { photoIds });
-        return { count: photoIds.length };
-      },
-      success: (count) => t('albums.removed', { photoCount: formatPhotoCount(count) }),
-      failure: (count) => t('albums.removeFailed', { serverCount: formatServerCount(count) }),
-      confirm: (count) => ({
-        title: t('albums.remove'),
-        message: t('albums.confirmRemove', {
-          photoCount: formatPhotoCount(count),
-          albumName: currentAlbum?.name ?? '',
-        }),
-      }),
-    },
-  };
   const scopedServers = useMemo(
     () => (currentAlbum ? galleryServers.filter((server) => server.id === currentAlbum.serverId) : galleryServers),
     [currentAlbum, galleryServers]
@@ -717,13 +666,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   );
   const selectedAlbums = selectedItems.filter((item): item is GalleryAlbumItem => item.type === 'album');
   const selectedItemKeys = new Set(selectedItems.map(galleryTileKey));
-  const photoGroups = (photos: GalleryPhotoItem[]) => {
-    const byServer = idsByServer(photos);
-    return galleryServers.flatMap((server) => {
-      const photoIds = byServer.get(server.id);
-      return photoIds ? [{ server, photoIds }] : [];
-    });
-  };
   const { sources, visible } = gallerySources(galleryServers, groups, galleryItems);
   const showSources = visible.length > 0 && (sources.size > 1 || galleryServers.length > 1);
   const selection = gallerySelection(selectedItems, sources);
@@ -754,7 +696,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     )
   );
   const isSelectionMode = selectedItems.length > 0;
-  const actionPending = pendingAction !== null;
   // The Camera Roll day can arrive well before the corresponding server page.
   // Only offer the verified ID as a fallback while no group filter could hide it.
   const accountId = deviceMediaServer?.client.account?.id;
@@ -900,18 +841,20 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         }
       : undefined;
 
+  const deselect = (keys: string[]) => {
+    setSelectedItemMap((current) => {
+      const next = { ...current };
+      for (const key of keys) delete next[key];
+      return next;
+    });
+  };
+
   const reviewSelection = () => {
     openModal(
       <GallerySelectionReview
         selected={selection.selected}
         archiveAction={archiveAction}
-        onDeselect={(items) => {
-          setSelectedItemMap((current) => {
-            const next = { ...current };
-            for (const item of items) delete next[galleryItemKey(item)];
-            return next;
-          });
-        }}
+        onDeselect={(items) => deselect(items.map(galleryItemKey))}
       />
     );
   };
@@ -928,14 +871,11 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   };
 
   const handleSelectionActionCompleted = (serverId: string, result: GallerySelectionActionResult) => {
-    const completedKeys = new Set([
+    deselect([
       ...result.completedPhotoIds.map((id) => galleryItemKey({ serverId, id, type: 'photo' })),
       ...result.completedAlbumIds.map((id) => galleryItemKey({ serverId, id, type: 'album' })),
     ]);
 
-    setSelectedItemMap((current) =>
-      Object.fromEntries(Object.entries(current).filter(([key]) => !completedKeys.has(key)))
-    );
     setSelectedPhotoIndex(null);
   };
 
@@ -1082,76 +1022,67 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       .catch(() => toast.error(t('phone.checkFailed')));
   };
 
-  const runServerTasks = async ({
-    action,
-    tasks,
-    messages,
-    onSuccess,
-  }: {
-    action: PendingAction;
-    tasks: {
-      serverId: string;
-      photoIds: string[];
-      run: () => Promise<{ count: number }>;
-    }[];
-    messages: {
-      success: (count: number) => string;
-      failure: (count: number) => string;
-    };
-    onSuccess: (successful: { serverId: string; photoIds: string[] }[]) => void;
-  }) => {
-    if (!tasks.length) {
-      return;
-    }
-
-    setPendingAction(action);
-
-    const settled = await Promise.allSettled(tasks.map(async (task) => ({ ...task, count: (await task.run()).count })));
-    const successful = settled.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : []));
-    const failures = settled.flatMap((result, index) =>
-      result.status === 'rejected' ? [{ task: tasks[index], reason: result.reason }] : []
-    );
-    const successCount = successful.reduce((total, result) => total + result.count, 0);
-    const failedServerCount = new Set(failures.map(({ task }) => task.serverId)).size;
-
-    if (successCount > 0) {
-      if (action === 'trash') {
-        for (const task of successful) {
-          if (task.count) invalidateMatches(task.serverId, task.photoIds);
-        }
-      }
-      onSuccess(successful);
-      toast.success(messages.success(successCount));
-    }
-
-    if (failedServerCount > 0) {
-      const serverLabels = [
-        ...new Set(failures.map(({ task }) => serversById.get(task.serverId)?.label ?? task.serverId)),
-      ].join(', ');
-      const reason = [...new Set(failures.map(({ reason: failure }) => tApiErr(t, failure, 'genericError')))].join(
-        '; '
-      );
-      toast.error(
-        t('gallery.serverFailed', {
-          actionFailure: messages.failure(failedServerCount),
-          server: serverLabels,
-          reason,
+  const runPhotoAction = async (photos: GalleryPhotoItem[], action: PhotoAction) => {
+    const byServer = idsByServer(photos);
+    const tasks = galleryServers.flatMap((server) => {
+      const photoIds = byServer.get(server.id);
+      return photoIds ? [{ server, photoIds }] : [];
+    });
+    if (!tasks.length) return;
+    setActionPending(true);
+    try {
+      const settled = await Promise.allSettled(
+        tasks.map(async ({ server: { client }, photoIds }) => {
+          if (action.type === 'trash') return client.photo.trashMany({ photoIds });
+          if (action.type === 'capture-date') return client.photo.changeCaptureDate({ photoIds, ...action.change });
+          await client.album.removePhotos(action.albumId, { photoIds });
+          return { count: photoIds.length };
         })
       );
+      const successful = settled.flatMap((result, index) =>
+        result.status === 'fulfilled' ? [{ ...tasks[index], count: result.value.count }] : []
+      );
+      const count = successful.reduce((total, result) => total + result.count, 0);
+      if (count > 0) {
+        for (const { server, photoIds, count: affected } of successful) {
+          if (action.type === 'trash' && affected) invalidateMatches(server.id, photoIds);
+          if (action.type === 'capture-date')
+            void queryClient.invalidateQueries({ queryKey: ['media-info', server.id] });
+        }
+        deselect(
+          successful.flatMap(({ server, photoIds }) =>
+            photoIds.map((id) => galleryItemKey({ serverId: server.id, id }))
+          )
+        );
+        setSelectedPhotoIndex(null);
+        invalidateGalleryQueries(queryClient);
+        toast.success(
+          action.type === 'capture-date'
+            ? t('gallery.capture.saved', { count })
+            : t(action.type === 'trash' ? 'gallery.trashed' : 'albums.removed', { photoCount: formatPhotoCount(count) })
+        );
+      }
+      const failures = settled.flatMap((result, index) =>
+        result.status === 'rejected' ? [{ serverId: tasks[index].server.id, reason: tApiErr(t, result.reason) }] : []
+      );
+      if (failures.length) {
+        const serverCount = t('count.server', { count: new Set(failures.map(({ serverId }) => serverId)).size });
+        toast.error(
+          t('gallery.serverFailed', {
+            actionFailure:
+              action.type === 'capture-date'
+                ? t('gallery.capture.failed')
+                : t(action.type === 'trash' ? 'gallery.trashFailed' : 'albums.removeFailed', { serverCount }),
+            server: [...new Set(failures.map(({ serverId }) => serversById.get(serverId)?.label ?? serverId))].join(
+              ', '
+            ),
+            reason: [...new Set(failures.map(({ reason }) => reason))].join('; '),
+          })
+        );
+      }
+    } finally {
+      setActionPending(false);
     }
-
-    setPendingAction(null);
-  };
-
-  const finishPhotoAction = (successful: { serverId: string; photoIds: string[] }[]) => {
-    const successfulKeys = new Set(
-      successful.flatMap(({ serverId, photoIds }) => photoIds.map((photoId) => `${serverId}:${photoId}`))
-    );
-    setSelectedItemMap((current) =>
-      Object.fromEntries(Object.entries(current).filter(([key]) => !successfulKeys.has(key)))
-    );
-    setSelectedPhotoIndex(null);
-    invalidateGalleryQueries(queryClient);
   };
 
   const editCaptureDates = () => {
@@ -1160,76 +1091,30 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       <CaptureDateModal
         initialDate={selectedPhotos.length === 1 ? (first.capturedAt ?? first.createdAt) : undefined}
         count={selectedPhotos.length}
-        onSave={(change) =>
-          void runServerTasks({
-            action: 'capture-date',
-            tasks: photoGroups(selectedPhotos).map(({ server, photoIds }) => ({
-              serverId: server.id,
-              photoIds,
-              run: () => server.client.photo.changeCaptureDate({ photoIds, ...change }),
-            })),
-            messages: {
-              success: (count) => t('gallery.capture.saved', { count }),
-              failure: () => t('gallery.capture.failed'),
-            },
-            onSuccess: (successful) => {
-              for (const { serverId } of successful) {
-                void queryClient.invalidateQueries({ queryKey: ['media-info', serverId] });
-              }
-              finishPhotoAction(successful);
-            },
-          })
-        }
+        onSave={(change) => void runPhotoAction(selectedPhotos, { type: 'capture-date', change })}
       />
     );
   };
 
-  const handleSelectedPhotoAction = (action: SelectedPhotoAction, confirmed = false) => {
-    if (action === 'remove-from-album') {
-      if (!currentAlbum || selectedPhotos.length === 0) {
-        return;
-      }
-      if (!canRemoveFromAlbum) {
-        toast.error(t('gallery.oneGroup'));
-        return;
-      }
-    } else {
-      if (selectedPhotos.length === 0) {
-        return;
-      }
-      if (!canEditSelection) {
-        toast.error(t('gallery.oneGroup'));
-        return;
-      }
-    }
-
-    const config = selectedActions[action];
-    const photosForAction = action === 'remove-from-album' ? selectedCurrentAlbumPhotos : selectedPhotos;
-    const confirmation = config.confirm?.(photosForAction.length);
-    if (confirmation && !confirmed) {
-      openModal(
-        <ConfirmModal
-          title={confirmation.title}
-          message={confirmation.message}
-          confirmLabel={t('continue')}
-          onConfirm={async () => {
-            await handleSelectedPhotoAction(action, true);
-          }}
-        />
-      );
+  const removeFromAlbum = () => {
+    if (!currentAlbum || !selectedPhotos.length) return;
+    if (!canRemoveFromAlbum) {
+      toast.error(t('gallery.oneGroup'));
       return;
     }
-
-    return runServerTasks({
-      action,
-      tasks: photoGroups(photosForAction).map(({ server, photoIds }) => ({
-        serverId: server.id,
-        photoIds,
-        run: () => config.run(server, photoIds),
-      })),
-      messages: config,
-      onSuccess: finishPhotoAction,
-    });
+    openModal(
+      <ConfirmModal
+        title={t('albums.remove')}
+        message={t('albums.confirmRemove', {
+          photoCount: formatPhotoCount(selectedCurrentAlbumPhotos.length),
+          albumName: currentAlbum.name,
+        })}
+        confirmLabel={t('continue')}
+        onConfirm={() =>
+          runPhotoAction(selectedCurrentAlbumPhotos, { type: 'remove-from-album', albumId: currentAlbum.id })
+        }
+      />
+    );
   };
 
   const albumBreadcrumbItems = currentAlbum
@@ -1310,7 +1195,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     }
 
     if (!selectedAlbums.length) {
-      void handleSelectedPhotoAction('trash');
+      if (!selectedPhotos.length) return;
+      if (!canEditSelection) toast.error(t('gallery.oneGroup'));
+      else void runPhotoAction(selectedPhotos, { type: 'trash' });
       return;
     }
 
@@ -1580,7 +1467,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             <MenuAction
               icon={Icon.FolderInput}
               label={t('albums.remove')}
-              onPress={() => closeAndRun(() => void handleSelectedPhotoAction('remove-from-album'))}
+              onPress={() => closeAndRun(removeFromAlbum)}
               disabled={!canRemoveFromAlbum || actionPending}
               hint={canRemoveFromAlbum ? undefined : (editHint ?? t('gallery.review.direct'))}
             />
@@ -1649,13 +1536,11 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       }}
       options={
         <GalleryOptions
-          viewModeOptions={galleryViewModeOptions}
           viewMode={viewMode}
           onViewModeChange={(mode) => {
             setViewMode(mode);
             if (mode === 'albums-only') setShowDeviceMedia(false);
           }}
-          groupByOptions={groupByOptions}
           groupBy={groupBy}
           onGroupByChange={setGroupBy}
           groupFilter={{ groups, servers, isGroupIncluded, handleToggleIncludedGroup }}
@@ -1720,10 +1605,10 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           {deviceMedia.capability === 'expo-go' ? (
             <CompactStack>
               <Text.H3>{t('phone.expoGo.title')}</Text.H3>
-              <Text.S color={theme.colors.text.secondary}>{t('phone.expoGo.help')}</Text.S>
+              <SecondaryText>{t('phone.expoGo.help')}</SecondaryText>
             </CompactStack>
           ) : deviceMedia.capability === 'unsupported' ? (
-            <Text.S color={theme.colors.text.secondary}>{t('phone.unsupported')}</Text.S>
+            <SecondaryText>{t('phone.unsupported')}</SecondaryText>
           ) : deviceMedia.permission && !deviceMedia.permission.granted ? (
             <PermissionNotice description={t('phone.permission.settingsHelp')} />
           ) : deviceMedia.permission?.granted ? (

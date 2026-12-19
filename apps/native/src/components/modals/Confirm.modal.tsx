@@ -1,5 +1,5 @@
 import { SecondaryText } from '../layout';
-import { Button, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
+import { Button, Modal, ModalButtons, useModal } from '@repo/shared/native';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -28,8 +28,7 @@ export const FormModal = ({
   const { closeModal } = useModal();
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={disableClickOutside}>
-      <ModalTitle>{title}</ModalTitle>
+    <Modal closeLabel={t('close')} title={title} disableClickOutside={disableClickOutside}>
       {message ? <SecondaryText>{message}</SecondaryText> : null}
       {children}
       <ModalButtons>

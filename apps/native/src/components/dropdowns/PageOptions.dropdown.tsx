@@ -1,8 +1,8 @@
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
-import { appendToGroup } from '@/utils/common';
+import { appendToGroup } from '@repo/shared/common';
 import { groupLabel } from '@/utils/group-transfers';
 import { groupOption } from '../GroupBadge';
-import { Fragment, useRef, type ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -14,7 +14,7 @@ import {
   Switch,
   Text,
   theme,
-  type DropdownMenuState,
+  type DropdownState,
   type LucideIcon,
   useThemeColors,
 } from '@repo/shared/native';
@@ -29,17 +29,13 @@ export type PageOptionsGroupFilter = {
 };
 
 type Props = {
-  children?: ReactNode | ((state: PageOptionsDropdownState) => ReactNode);
+  children?: ReactNode | ((state: DropdownState) => ReactNode);
   disabled?: boolean;
   groupFilter?: PageOptionsGroupFilter;
   label?: string;
   kind?: 'filter' | 'add' | 'actions' | 'overflow';
   active?: boolean;
   compact?: boolean;
-};
-
-export type PageOptionsDropdownState = DropdownMenuState & {
-  closeAndRun: (action: () => void) => void;
 };
 
 const PageOptionsContent = styled.View`
@@ -196,7 +192,6 @@ export const PageOptionsDropdown = ({
   const showLabel = kind === 'actions' || ((kind === 'add' || kind === 'filter') && !small) || Platform.isTV;
   const filtered = active || groupFilter?.groups.some((group) => !groupFilter.isGroupIncluded(group));
   const TriggerIcon = kind === 'add' ? Icon.Plus : kind === 'filter' ? Icon.Filter : Icon.Ellipsis;
-  const pendingAction = useRef<(() => void) | null>(null);
 
   return (
     <Dropdown
@@ -204,11 +199,6 @@ export const PageOptionsDropdown = ({
       style={{ alignSelf: 'center' }}
       closeLabel={t('close')}
       disabled={disabled}
-      onClose={() => {
-        const action = pendingAction.current;
-        pendingAction.current = null;
-        action?.();
-      }}
       trigger={(props) => (
         <Button
           {...props}
@@ -223,16 +213,7 @@ export const PageOptionsDropdown = ({
       )}
     >
       {(state) => {
-        const content =
-          typeof children === 'function'
-            ? children({
-                ...state,
-                closeAndRun: (action) => {
-                  pendingAction.current = action;
-                  state.close();
-                },
-              })
-            : children;
+        const content = typeof children === 'function' ? children(state) : children;
 
         return (
           <PageOptionsContent>

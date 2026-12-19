@@ -1,5 +1,5 @@
-import { ArrayNotEmpty, IsDateString, IsIn, IsInt, IsOptional, Matches, ValidateIf } from 'class-validator';
-import { OptionalNonEmptyString, OptionalStrings, StringArray, uploadConflicts } from './validation';
+import { ArrayNotEmpty, IsDateString, IsInt, IsOptional, Matches } from 'class-validator';
+import { IfProvided, OptionalConflict, OptionalNonEmptyString, OptionalStrings, StringArray } from './validation';
 import type { UploadConflict } from './files.dto';
 
 export class UploadMediaRequest {
@@ -10,12 +10,11 @@ export class UploadMediaRequest {
   @IsDateString()
   capturedAt?: string;
 
-  @IsOptional()
-  @IsIn(uploadConflicts)
+  @OptionalConflict()
   conflict?: UploadConflict;
 }
 
-export class MediaBulkActionRequest {
+export class PhotoSelectionRequest {
   @StringArray()
   photoIds!: string[];
 }
@@ -25,12 +24,12 @@ export class ChangeCaptureDateRequest {
   @StringArray()
   photoIds!: string[];
 
-  @ValidateIf((_, value) => value !== undefined)
+  @IfProvided()
   @IsDateString({ strict: true })
   @Matches(/^\d{4}-\d{2}-\d{2}T.*(Z|[+-]\d{2}:\d{2})$/)
   capturedAt?: string;
 
-  @ValidateIf((_, value) => value !== undefined)
+  @IfProvided()
   @IsInt()
   offsetMinutes?: number;
 }

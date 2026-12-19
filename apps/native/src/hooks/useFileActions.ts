@@ -5,10 +5,10 @@ import { useModal } from '@repo/shared/native';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import {
-  type CreateFolderRequest,
+  type CreateEntryRequest,
   type FileActionResponse,
-  type MoveFileRequest,
-  type RemoveFileRequest,
+  type MoveOrCopyFileRequest,
+  type FilePathRequest,
 } from '@repo/shared/common';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 
@@ -37,7 +37,7 @@ export const useFileActions = (clearSelection?: () => void) => {
   };
 
   const { mutate: create, isPending: isCreatePending } = useMutation({
-    mutationFn: ({ serverId, ...data }: RequestWithServerId<CreateFolderRequest>) =>
+    mutationFn: ({ serverId, ...data }: RequestWithServerId<CreateEntryRequest>) =>
       getServerClient(serverId).files.createFolder(data),
     onSuccess: onSuccess('files.folderCreated'),
     onError: (error, { name }) => {
@@ -47,7 +47,7 @@ export const useFileActions = (clearSelection?: () => void) => {
   });
 
   const { mutate: remove, isPending: isRemovePending } = useMutation({
-    mutationFn: async (items: RequestWithServerId<RemoveFileRequest>[]) => {
+    mutationFn: async (items: RequestWithServerId<FilePathRequest>[]) => {
       const failures = new Map<string, unknown>();
       let moved = 0;
       // Bound concurrent requests and refresh the lists only once per selection.
@@ -80,7 +80,7 @@ export const useFileActions = (clearSelection?: () => void) => {
   });
 
   const { mutate: rename, isPending: isRenamePending } = useMutation({
-    mutationFn: ({ serverId, ...data }: RequestWithServerId<MoveFileRequest>) =>
+    mutationFn: ({ serverId, ...data }: RequestWithServerId<MoveOrCopyFileRequest>) =>
       getServerClient(serverId).files.move(data),
     onSuccess: onSuccess('files.renamed'),
     onError: onError('files.renameFailed'),

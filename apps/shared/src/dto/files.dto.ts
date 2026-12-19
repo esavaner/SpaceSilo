@@ -1,8 +1,9 @@
 import type { UserSearchResponse } from './user.dto';
 import type { ApiMessageKey } from '../constants/api';
 import { Type } from 'class-transformer';
-import { ArrayNotEmpty, IsIn, IsOptional, IsString, IsUUID, ValidateIf } from 'class-validator';
+import { ArrayNotEmpty, IsIn, IsOptional, IsString, IsUUID } from 'class-validator';
 import {
+  IfProvided,
   NestedArray,
   NonEmptyString,
   NonNegativeInt,
@@ -12,7 +13,8 @@ import {
   PageSize,
   QueryStrings,
   SearchLimit,
-  uploadConflicts,
+  OptionalConflict,
+  type UploadConflict,
 } from './validation';
 import { fileSortFields, type FileSort } from '../constants/files';
 
@@ -21,9 +23,9 @@ export type FileStorageStats = { groupId: string; files: StorageUsage; trash: St
 // Missing measurements must not be presented as zero bytes or partial totals.
 export type FileStorageResponse = { groups: FileStorageStats[] | null };
 
-export type UploadConflict = (typeof uploadConflicts)[number];
+export type { UploadConflict };
 
-export class CreateFileRequest {
+export class CreateEntryRequest {
   @IsString()
   newPath!: string;
 
@@ -34,25 +36,22 @@ export class CreateFileRequest {
   groupId!: string;
 }
 
-export class UploadFileRequest extends CreateFileRequest {
-  @IsOptional()
-  @IsIn(uploadConflicts)
+export class UploadFileRequest extends CreateEntryRequest {
+  @OptionalConflict()
   conflict?: UploadConflict;
 }
 
-export class CreateFolderRequest extends CreateFileRequest {}
-
-export class CheckFileRequest extends CreateFileRequest {
+export class CheckFileRequest extends CreateEntryRequest {
   @OptionalBoolean()
   isDirectory?: boolean;
 }
 
-export class MoveFileRequest extends CreateFileRequest {
+export class MoveOrCopyFileRequest extends CreateEntryRequest {
   @NonEmptyString()
   fileUri!: string;
 
   // groupId identifies the source. Omitting the destination stays in that group.
-  @ValidateIf((_, value) => value !== undefined)
+  @IfProvided()
   @NonEmptyString()
   destinationGroupId?: string;
 
@@ -61,9 +60,7 @@ export class MoveFileRequest extends CreateFileRequest {
   conflict?: 'rename' | 'replace';
 }
 
-export class CopyFileRequest extends MoveFileRequest {}
-
-class FilePathRequest {
+export class FilePathRequest {
   @IsString()
   fileUri!: string;
 
@@ -71,13 +68,13 @@ class FilePathRequest {
   groupId!: string;
 }
 
-export class DownloadFileRequest extends FilePathRequest {
-  @ValidateIf((_, value) => value !== undefined)
+export class FileLookupRequest extends FilePathRequest {
+  @IfProvided()
   @IsUUID('4')
   trashId?: string;
 }
 
-export class ViewerDownloadFileRequest extends DownloadFileRequest {
+export class ViewerDownloadFileRequest extends FileLookupRequest {
   @OptionalString()
   viewerToken?: string;
 }
@@ -105,10 +102,6 @@ export type GalleryArchiveEntry = {
   sha256: string;
   modifiedAt: Date | null;
 };
-
-export class RemoveFileRequest extends FilePathRequest {}
-
-export class FindFileRequest extends DownloadFileRequest {}
 
 export class FindAllFilesItemRequest {
   @NonEmptyString()

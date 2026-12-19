@@ -33,7 +33,7 @@ export const webSpaceActivation =
 export const menuOptionSelector =
   ':is([role="option"], [role="menuitem"], [role="menuitemradio"]):not([aria-disabled="true"])';
 
-export const webGroupNavigation = (role: 'radio' | 'tab' | 'menu') => {
+export const webGroupNavigation = (role: 'tab' | 'menu') => {
   if (Platform.OS !== 'web') return {};
   const selector = role === 'menu' ? menuOptionSelector : `[role="${role}"]:not([aria-disabled="true"])`;
   return {
@@ -41,8 +41,8 @@ export const webGroupNavigation = (role: 'radio' | 'tab' | 'menu') => {
       if (!('key' in event)) return;
       const { key, currentTarget, target } = event;
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
-      const forward = (role !== 'tab' && key === 'ArrowDown') || (role !== 'menu' && key === 'ArrowRight');
-      const backward = (role !== 'tab' && key === 'ArrowUp') || (role !== 'menu' && key === 'ArrowLeft');
+      const forward = key === (role === 'menu' ? 'ArrowDown' : 'ArrowRight');
+      const backward = key === (role === 'menu' ? 'ArrowUp' : 'ArrowLeft');
       if (!forward && !backward && key !== 'Home' && key !== 'End') return;
 
       const items = Array.from(currentTarget.querySelectorAll<HTMLElement>(selector));

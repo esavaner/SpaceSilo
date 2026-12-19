@@ -1,3 +1,5 @@
+import type { GroupBy } from '@/utils/dates';
+import type { GalleryViewMode } from '@repo/shared/common';
 import { Icon, Switch, theme } from '@repo/shared/native';
 import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,11 +15,9 @@ import {
   type PageOptionsGroupFilter,
 } from '../dropdowns/PageOptions.dropdown';
 
-type GalleryOptionsProps<GroupBy extends string, ViewMode extends string> = {
-  viewModeOptions: LabelledOption<ViewMode>[];
-  viewMode: ViewMode;
-  onViewModeChange: (value: ViewMode) => void;
-  groupByOptions: LabelledOption<GroupBy>[];
+type GalleryOptionsProps = {
+  viewMode: GalleryViewMode;
+  onViewModeChange: (value: GalleryViewMode) => void;
   groupBy: GroupBy;
   onGroupByChange: (value: GroupBy) => void;
   groupFilter: PageOptionsGroupFilter;
@@ -26,19 +26,30 @@ type GalleryOptionsProps<GroupBy extends string, ViewMode extends string> = {
   onShowDeviceMediaChange: (show: boolean) => void;
 };
 
-export function GalleryOptions<GroupBy extends string, ViewMode extends string>({
-  viewModeOptions,
+export function GalleryOptions({
   viewMode,
   onViewModeChange,
-  groupByOptions,
   groupBy,
   onGroupByChange,
   groupFilter,
   showDeviceMediaToggle,
   showDeviceMedia,
   onShowDeviceMediaChange,
-}: GalleryOptionsProps<GroupBy, ViewMode>) {
+}: GalleryOptionsProps) {
   const { t } = useTranslation();
+  const groupByOptions: LabelledOption<GroupBy>[] = [
+    { label: t('gallery.groupBy.day'), value: 'day' },
+    { label: t('gallery.groupBy.week'), value: 'week' },
+    { label: t('gallery.groupBy.month'), value: 'month' },
+    { label: t('gallery.groupBy.year'), value: 'year' },
+    { label: t('gallery.groupBy.none'), value: 'none' },
+  ];
+  const galleryViewModeOptions: LabelledOption<GalleryViewMode>[] = [
+    { label: t('gallery.view.all'), value: 'photos-and-albums' },
+    { label: t('gallery.view.photos'), value: 'photos-only' },
+    { label: t('gallery.view.albums'), value: 'albums-only' },
+    { label: t('gallery.view.loose'), value: 'photos-not-in-albums-only' },
+  ];
   return (
     <PageOptionsDropdown
       label={t('nav.viewOptions')}
@@ -49,7 +60,7 @@ export function GalleryOptions<GroupBy extends string, ViewMode extends string>(
         <>
           <OptionSection
             label={t('gallery.view.title')}
-            options={viewModeOptions}
+            options={galleryViewModeOptions}
             value={viewMode}
             onChange={onViewModeChange}
             close={close}

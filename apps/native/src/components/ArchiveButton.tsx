@@ -1,5 +1,5 @@
-import { MenuAction, type PageOptionsDropdownState } from './dropdowns/PageOptions.dropdown';
-import { Text, theme } from '@repo/shared/native';
+import { MenuAction } from './dropdowns/PageOptions.dropdown';
+import { Text, theme, type DropdownState } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 import { archiveDownload, useDownload } from '../hooks/useDownload';
@@ -7,7 +7,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 
 type Props = { items: { serverId: string; groupId: string; uri: string }[] };
 
-export function ArchiveButton(props: Props & Pick<PageOptionsDropdownState, 'closeAndRun'>) {
+export function ArchiveButton(props: Props & Pick<DropdownState, 'closeAndRun'>) {
   const { t } = useTranslation();
   const { servers } = useServerContext();
   const download = useDownload();

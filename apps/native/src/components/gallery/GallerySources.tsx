@@ -1,4 +1,4 @@
-import { Button, Icon, Modal, ModalTitle, Text, theme, useModal, type LucideIcon } from '@repo/shared/native';
+import { Button, Icon, Modal, Text, theme, useModal, type LucideIcon } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Platform, ScrollView } from 'react-native';
 import styled from 'styled-components/native';
@@ -136,8 +136,7 @@ export function GallerySelectionReview({
   const hasAlbums = selected.some((source) => source.albums.length);
   const ordered = [...selected].sort((a, b) => reviewOrder(a) - reviewOrder(b));
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('gallery.review.title')}>
-      <ModalTitle>{t('gallery.review.title')}</ModalTitle>
+    <Modal closeLabel={t('close')} title={t('gallery.review.title')}>
       {mixed && <SecondaryText>{t(hasAlbums ? 'gallery.review.mixedAlbums' : 'gallery.review.mixed')}</SecondaryText>}
       {archiveAction && (
         <Button

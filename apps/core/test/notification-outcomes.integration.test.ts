@@ -2,10 +2,10 @@ import type { NotificationResponse } from '@repo/shared/server';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, setupAccounts } from './core-fixture';
+import { type CoreFixture, coreFixture, expectStatus, httpRequest, importBuilt, setupAccounts } from './core-fixture';
 
 const startCore = coreFixture();
-let fixture: Awaited<ReturnType<typeof startCore>>;
+let fixture: CoreFixture;
 let url: string;
 let owner: string;
 let admin: string;
@@ -21,8 +21,8 @@ async function events(token: string) {
 }
 
 beforeAll(async () => {
-  fixture = await startCore({ http: true });
-  url = (await fixture.app.getUrl()) + '/api';
+  fixture = await startCore();
+  url = fixture.apiUrl;
   ({ owner, userId: adminId, token: admin } = await setupAccounts(url, 'admin'));
 }, 120_000);
 

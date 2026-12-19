@@ -1,8 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useEffect, useRef, useState, type PropsWithChildren } from 'react';
+import { useRequiredContext } from '../hooks/useRequiredContext';
 import { AppState, Platform } from 'react-native';
 import { useRouter } from 'expo-router';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
-import { deviceMediaRequest, DeviceMediaUnavailable } from '@/lib/device-media-request';
+import { deviceMediaRequest } from '@/lib/device-media-request';
 import { claimSyncExecution, type SyncExecution } from '@/lib/device-media-sync-execution';
 import { createSyncRetry, syncDue } from '@/lib/device-media-sync-policy';
 import { ClientStatus } from '@/api/_client';
@@ -21,11 +22,10 @@ import {
 import {
   bumpSyncProfileRevision,
   canEnableDeviceMediaSync,
-  coalesceSyncRequest,
   createSyncMapping,
   getNextSyncDeadline,
   type DeviceMediaSyncProfile,
-  type SyncMapping,
+  type SyncMappingInput,
 } from '@/utils/device-media-sync-state';
 import {
   beginSyncExecution,
@@ -42,24 +42,7 @@ type DeviceMediaSyncSettings = Pick<
   'serverId' | 'accountId' | 'personalGroupId' | 'intervalMinutes' | 'wifiOnly' | 'chargingOnly' | 'collisionPolicy'
 >;
 
-type DeviceMediaSyncContextType = {
-  baseline?: ReturnType<DeviceMediaBaseline['finish']> & { windows: ReturnType<DeviceMediaBaseline['windows']> };
-  profile: DeviceMediaSyncProfile;
-  runtime: DeviceMediaSyncRuntime;
-  saveSettings: (settings: DeviceMediaSyncSettings) => Promise<boolean>;
-  setEnabled: (enabled: boolean) => Promise<void>;
-  addMapping: (
-    input: Pick<SyncMapping, 'sourceAlbumId' | 'sourceAlbumTitle' | 'targetAlbumId' | 'targetAlbumName'>
-  ) => Promise<boolean>;
-  removeMapping: (mappingId: string) => Promise<boolean>;
-  syncNow: () => Promise<void>;
-  retryUpload: (id: string) => void;
-  cancelRun: () => void;
-};
-
-const DeviceMediaSyncContext = createContext<DeviceMediaSyncContextType | undefined>(undefined);
-
-export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) => {
+function useSyncState() {
   const router = useRouter();
   useEffect(() => listenForSyncNotification(() => router.navigate('/sync')), [router]);
   const { servers, allServers, isLoading } = useServerContext();
@@ -67,7 +50,9 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
 
   const [{ profile, runtime }, publish] = useState(readSyncState);
   const [store] = useState(() => createSyncStore({ profile, runtime }, publish));
-  const [baseline, setBaseline] = useState<DeviceMediaSyncContextType['baseline']>();
+  const [baseline, setBaseline] = useState<
+    ReturnType<DeviceMediaBaseline['finish']> & { windows: ReturnType<DeviceMediaBaseline['windows']> }
+  >();
   const probe = useRef<{ runId: string; measurement: DeviceMediaBaseline } | null>(null);
   const [restored, setRestored] = useState(false);
   const rediscoverRun = useRef(profile.activeRunId);
@@ -106,15 +91,6 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
     store.restore();
     rediscoverRun.current = store.profile.activeRunId;
   }, [store]);
-
-  const syncProfile = useCallback(
-    (update: (current: DeviceMediaSyncProfile) => DeviceMediaSyncProfile) => {
-      const next = update(store.profile);
-      setProfile(next);
-      return next;
-    },
-    [setProfile, store]
-  );
 
   const boundServer = useCallback(() => {
     const current = store.profile;
@@ -199,35 +175,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
               setRuntime({ ...store.runtime, limitedExecution: !extended || Platform.OS === 'ios' });
           }
           if (controller.signal.aborted || !run.shouldContinue()) return null;
-          if (!(await uploads.resumeRun(run, rediscoverRun.current === run.runId))) return null;
-          const { runId } = run;
-          return async (items, scope, prepared, _workers, placedVersions) => {
-            const batchId = uploads.startUploads(
-              items,
-              { serverId: current.serverId, albumId: scope.mapping?.targetAlbumId },
-              {
-                runId,
-                mappingId: scope.id,
-                placedVersions,
-                accountId: current.accountId,
-                prepared,
-                profileRevision: current.revision,
-                collisionPolicy: current.collisionPolicy,
-              }
-            );
-            if (!batchId) throw new DeviceMediaUnavailable();
-            const batch = await uploads.waitForBatch(batchId);
-            return batch.map((item) => ({
-              item: item.deviceItem,
-              status: item.status,
-              error: item.error,
-              placement: item.placement,
-              collisionAction: item.collisionAction,
-              result: item.result,
-              mediaId: item.mediaId,
-              receiptId: item.receiptId,
-            }));
-          };
+          return uploads.prepareUploads(run, rediscoverRun.current === run.runId);
         },
       });
       policyBlocked = outcome === 'blocked';
@@ -336,9 +284,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
     void clearDeviceMediaSyncProgressNotification();
   };
 
-  const addMapping = async (
-    input: Pick<SyncMapping, 'sourceAlbumId' | 'sourceAlbumTitle' | 'targetAlbumId' | 'targetAlbumName'>
-  ) => {
+  const addMapping = async (input: SyncMappingInput) => {
     if (store.profile.enabled) return false;
     const mapping = createSyncMapping({ ...input, status: 'disabled' }, store.profile.revision + 1);
     setProfile(
@@ -351,37 +297,26 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
   };
 
   const removeMapping = async (mappingId: string) => {
-    const mapping = store.profile.mappings.find((candidate) => candidate.id === mappingId);
-    if (!mapping || (store.profile.enabled && mapping.status !== 'attention')) return false;
-    if (store.profile.enabled) {
+    const { profile } = store;
+    const index = profile.mappings.findIndex((mapping) => mapping.id === mappingId);
+    if (index < 0 || (profile.enabled && profile.mappings[index].status !== 'attention')) return false;
+    const next = { ...profile, mappings: profile.mappings.filter((mapping) => mapping.id !== mappingId) };
+    if (profile.enabled) {
       attempt.current?.abort();
       uploads.cancelMapping(mappingId);
-      const removedIndex = store.profile.mappings.indexOf(mapping) + 1;
-      if (removedIndex < store.runtime.mappingIndex) {
+      // The library is always scope zero.
+      if (index + 1 < store.runtime.mappingIndex) {
         setRuntime({ ...store.runtime, mappingIndex: store.runtime.mappingIndex - 1 });
       }
-      setProfile({
-        ...store.profile,
-        mappings: store.profile.mappings.filter((candidate) => candidate.id !== mappingId),
-      });
-      return true;
     }
-    setProfile(
-      bumpSyncProfileRevision({
-        ...store.profile,
-        mappings: store.profile.mappings.filter((mapping) => mapping.id !== mappingId),
-      })
-    );
+    setProfile(profile.enabled ? next : bumpSyncProfileRevision(next));
     return true;
   };
 
   const syncNow = async () => {
-    if (!store.profile.enabled || running.current) {
-      if (store.profile.enabled) syncProfile(coalesceSyncRequest);
-      return;
-    }
-    syncProfile(coalesceSyncRequest);
-    await runRef.current();
+    if (!store.profile.enabled) return;
+    setProfile({ ...store.profile, pendingRequested: true });
+    if (!running.current) await runRef.current();
   };
 
   const retryUpload = (id: string) => {
@@ -401,7 +336,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
     const runId = item.automatic.runId;
     rediscoverRun.current = null;
     uploads.retryItem(id, true);
-    syncProfile((value) => ({ ...value, activeRunId: runId }));
+    setProfile({ ...store.profile, activeRunId: runId });
     void runRef.current();
   };
 
@@ -469,7 +404,7 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       sampleActiveRun();
       if (AppState.currentState !== 'active') return;
       if (!store.profile.activeRunId && store.profile.nextRunAt && store.profile.nextRunAt <= Date.now()) {
-        syncProfile(coalesceSyncRequest);
+        setProfile({ ...store.profile, pendingRequested: true });
       }
       if (
         !running.current &&
@@ -496,30 +431,26 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
       clearInterval(timer);
       appState.remove();
     };
-  }, [constraints, profile.enabled, restored, restoreRun, retry, syncProfile, store]);
+  }, [constraints, profile.enabled, restored, restoreRun, retry, setProfile, store]);
 
-  return (
-    <DeviceMediaSyncContext.Provider
-      value={{
-        baseline,
-        profile,
-        runtime,
-        saveSettings,
-        setEnabled,
-        addMapping,
-        removeMapping,
-        syncNow,
-        retryUpload,
-        cancelRun,
-      }}
-    >
-      {children}
-    </DeviceMediaSyncContext.Provider>
-  );
-};
+  return {
+    baseline,
+    profile,
+    runtime,
+    saveSettings,
+    setEnabled,
+    addMapping,
+    removeMapping,
+    syncNow,
+    retryUpload,
+    cancelRun,
+  };
+}
 
-export const useDeviceMediaSync = () => {
-  const context = useContext(DeviceMediaSyncContext);
-  if (!context) throw new Error('useDeviceMediaSync must be used within DeviceMediaSyncProvider');
-  return context;
-};
+const DeviceMediaSyncContext = createContext<ReturnType<typeof useSyncState> | null>(null);
+export const useDeviceMediaSync = () => useRequiredContext(DeviceMediaSyncContext, 'DeviceMediaSyncProvider');
+
+export function DeviceMediaSyncProvider({ children }: PropsWithChildren) {
+  const value = useSyncState();
+  return <DeviceMediaSyncContext value={value}>{children}</DeviceMediaSyncContext>;
+}

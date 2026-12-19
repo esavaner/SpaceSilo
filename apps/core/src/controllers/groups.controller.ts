@@ -1,15 +1,13 @@
 import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
 import { GroupsService } from '@/services/groups.service';
 import {
-  AddGroupMemberRequest,
+  GroupMemberRequest,
   AddGroupMembersRequest,
   CreateGroupRequest,
   type GroupInviteResponse,
   type GroupResponse,
-  RemoveGroupMemberRequest,
-  TransferGroupOwnershipRequest,
+  GroupUserRequest,
   UpdateGroupRequest,
-  UpdateGroupMemberRequest,
 } from '@repo/shared/server';
 import { type TokenPayload } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
@@ -27,7 +25,7 @@ export class GroupsController {
   @Patch(':id/add_member')
   addMember(
     @Param('id') id: string,
-    @Body() dto: AddGroupMemberRequest,
+    @Body() dto: GroupMemberRequest,
     @User() user: TokenPayload
   ): Promise<GroupResponse> {
     return this.groupsService.addMember(id, dto, user);
@@ -45,7 +43,7 @@ export class GroupsController {
   @Patch(':id/remove_member')
   removeMember(
     @Param('id') id: string,
-    @Body() dto: RemoveGroupMemberRequest,
+    @Body() dto: GroupUserRequest,
     @User() user: TokenPayload
   ): Promise<GroupResponse> {
     return this.groupsService.removeMember(id, dto, user);
@@ -59,7 +57,7 @@ export class GroupsController {
   @Patch(':id/update_member')
   updateMember(
     @Param('id') id: string,
-    @Body() dto: UpdateGroupMemberRequest,
+    @Body() dto: GroupMemberRequest,
     @User() user: TokenPayload
   ): Promise<GroupResponse> {
     return this.groupsService.updateMember(id, dto, user);
@@ -103,7 +101,7 @@ export class GroupsController {
   @HttpCode(HttpStatus.OK)
   transferOwnership(
     @Param('id') id: string,
-    @Body() dto: TransferGroupOwnershipRequest,
+    @Body() dto: GroupUserRequest,
     @User() user: TokenPayload
   ): Promise<GroupResponse> {
     return this.groupsService.transferOwnership(id, dto, user);

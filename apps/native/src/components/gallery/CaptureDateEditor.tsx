@@ -1,13 +1,13 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Input, InputInfo, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
+import { Button, Input, InputInfo, Modal, ModalButtons, useModal } from '@repo/shared/native';
 import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '../../utils/capture-date';
 import { CompactStack, Row, SecondaryText } from '../layout';
 
-type Change = { capturedAt: string } | { offsetMinutes: number };
+export type CaptureDateChange = { capturedAt: string } | { offsetMinutes: number };
 type Props = {
   initialDate?: Date | string;
-  onSave: (change: Change) => void;
+  onSave: (change: CaptureDateChange) => void;
 };
 
 export function CaptureDateEditor({
@@ -19,12 +19,10 @@ export function CaptureDateEditor({
   const { t } = useTranslation();
   const [date, setDate] = useState(() => (initialDate ? formatCaptureDate(initialDate) : ''));
   const [earlier, setEarlier] = useState(false);
-  const [days, setDays] = useState('');
-  const [hours, setHours] = useState('');
-  const [minutes, setMinutes] = useState('');
+  const [offset, setOffset] = useState({ days: '', hours: '', minutes: '' });
   const [submitted, setSubmitted] = useState(false);
   const capturedAt = initialDate ? parseCaptureDate(date) : null;
-  const offsetMinutes = captureOffsetMinutes(days, hours, minutes, earlier);
+  const offsetMinutes = captureOffsetMinutes(offset.days, offset.hours, offset.minutes, earlier);
 
   const save = () => {
     setSubmitted(true);
@@ -65,30 +63,17 @@ export function CaptureDateEditor({
             </Button>
           </Row>
           <Row>
-            <Input
-              wrapperStyle={{ flex: 1 }}
-              keyboardType="number-pad"
-              label={t('gallery.capture.days')}
-              placeholder="0"
-              value={days}
-              onChangeText={setDays}
-            />
-            <Input
-              wrapperStyle={{ flex: 1 }}
-              keyboardType="number-pad"
-              label={t('gallery.capture.hours')}
-              placeholder="0"
-              value={hours}
-              onChangeText={setHours}
-            />
-            <Input
-              wrapperStyle={{ flex: 1 }}
-              keyboardType="number-pad"
-              label={t('gallery.capture.minutes')}
-              placeholder="0"
-              value={minutes}
-              onChangeText={setMinutes}
-            />
+            {(['days', 'hours', 'minutes'] as const).map((unit) => (
+              <Input
+                key={unit}
+                wrapperStyle={{ flex: 1 }}
+                keyboardType="number-pad"
+                label={t(`gallery.capture.${unit}`)}
+                placeholder="0"
+                value={offset[unit]}
+                onChangeText={(value) => setOffset((current) => ({ ...current, [unit]: value }))}
+              />
+            ))}
           </Row>
           {submitted && !offsetMinutes && <InputInfo error>{t('gallery.capture.invalidOffset')}</InputInfo>}
         </>
@@ -111,8 +96,7 @@ export function CaptureDateModal({ initialDate, count, onSave }: Props & { count
   const { closeModal } = useModal();
   const title = initialDate ? t('gallery.capture.edit') : t('gallery.capture.shift', { count });
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title}>
-      <ModalTitle>{title}</ModalTitle>
+    <Modal closeLabel={t('close')} title={title}>
       <CaptureDateEditor
         initialDate={initialDate}
         onCancel={closeModal}

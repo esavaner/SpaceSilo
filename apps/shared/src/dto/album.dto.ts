@@ -1,35 +1,25 @@
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
-import {
-  NonEmptyString,
-  OptionalNonEmptyString,
-  OptionalString,
-  OptionalStrings,
-  SearchLimit,
-  StringArray,
-} from './validation';
+import { NonEmptyString, OptionalNonEmptyString, OptionalString, OptionalStrings, SearchLimit } from './validation';
 import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '../constants/device-media';
 
 const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
 export type AlbumChildDeletionAction = (typeof albumChildDeletionActions)[number];
 
-export class CreateAlbumRequest {
-  @NonEmptyString()
-  name!: string;
-
+class AlbumOptions {
   @OptionalString()
   parentId?: string | null;
 
   @OptionalStrings()
   photoIds?: string[];
+}
+
+export class CreateAlbumRequest extends AlbumOptions {
+  @NonEmptyString()
+  name!: string;
 
   @OptionalNonEmptyString()
   groupId?: string;
-}
-
-export class AlbumPhotosRequest {
-  @StringArray()
-  photoIds!: string[];
 }
 
 export class SyncAlbumMembershipRequest {
@@ -46,11 +36,6 @@ export type SyncAlbumMembershipResponse = { available: boolean; photoIds: string
 export class DeleteAlbumRequest {
   @IsIn(albumChildDeletionActions)
   childAction!: AlbumChildDeletionAction;
-}
-
-export class DeleteAllTrashedAlbumsRequest {
-  @OptionalStrings()
-  groupIds?: string[];
 }
 
 export class FindAlbumsRequest {
@@ -80,15 +65,9 @@ export class SearchAlbumsRequest {
   groupId?: string;
 }
 
-export class UpdateAlbumRequest {
+export class UpdateAlbumRequest extends AlbumOptions {
   @OptionalNonEmptyString()
   name?: string;
-
-  @OptionalString()
-  parentId?: string | null;
-
-  @OptionalStrings()
-  photoIds?: string[];
 }
 
 export interface AlbumSearchPathItem {

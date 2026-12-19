@@ -1,5 +1,5 @@
 import type { ServerQueryError } from '@/hooks/useServerQueries';
-import { appendToGroup } from './common';
+import { appendToGroup } from '@repo/shared/common';
 
 // Count visible results so a slower server never replaces rows that are already on screen.
 export function getListState(visibleCount: number, fetching: boolean, loadingMore = false) {

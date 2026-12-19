@@ -20,8 +20,7 @@ import {
 } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
-import { Text } from './text';
-import { Modal, ModalTitle } from './modal';
+import { Modal } from './modal';
 import {
   menuOptionSelector,
   pressableFocus,
@@ -29,16 +28,6 @@ import {
   webGroupNavigation,
   webSpaceActivation,
 } from './component-utils';
-
-export type DropdownItem =
-  | {
-      label: ReactNode;
-      onClick: () => void;
-      icon?: ReactNode;
-      color?: string;
-      disabled?: boolean;
-    }
-  | undefined;
 
 const Menu = styled.View`
   min-width: 150px;
@@ -54,27 +43,6 @@ const Menu = styled.View`
       overflow-y: auto;
     `
   }
-`;
-
-const TriggerVisual = styled.Pressable<{ $disabled?: boolean; $isActive: boolean }>`
-  align-self: flex-start;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  opacity: ${({ $disabled }) => ($disabled ? 0.5 : 1)};
-  cursor: ${({ $disabled }) => ($disabled ? 'not-allowed' : 'pointer')};
-  border-radius: ${theme.radius[150]};
-  &:focus-visible:not([aria-disabled='true']) {
-    outline: 2px solid ${theme.colors.neutral.active};
-    ${outlineOffset('2px')}
-  }
-  ${({ $isActive, $disabled }) =>
-    $isActive &&
-    !$disabled &&
-    css`
-      background-color: ${theme.colors.surface.medium};
-    `}
 `;
 
 const DropdownOptionVisual = styled.Pressable<{
@@ -136,11 +104,7 @@ export const DropdownOption = forwardRef<ViewInstance, DropdownOptionProps>(
 
 DropdownOption.displayName = 'DropdownOption';
 
-const ItemIcon = styled.View<{ $color?: string }>`
-  ${({ $color }) => $color && `color: ${$color};`}
-`;
-
-export type DropdownMenuState = {
+type DropdownMenuState = {
   isOpen: boolean;
   isMobile: boolean;
   toggle: () => void;
@@ -276,10 +240,9 @@ export const DropdownMenu = ({
             {...webGroupNavigation('menu')}
             closeOverride={finishClose}
             closing={presentation.closing}
-            accessibilityLabel={label}
+            title={label || undefined}
             closeLabel={closeLabel}
           >
-            {label && <ModalTitle>{label}</ModalTitle>}
             {children(state)}
           </Modal>
         ) : (
@@ -310,106 +273,67 @@ export const DropdownMenu = ({
   );
 };
 
-export type DropdownTriggerProps = Pick<
-  PressableProps,
-  'role' | 'accessibilityLabel' | 'aria-expanded' | 'disabled' | 'onPress' | 'children'
-> & {
+type TriggerProps = {
+  role: 'button';
+  accessibilityLabel: string;
+  'aria-expanded': boolean;
   'aria-haspopup': 'menu';
   'aria-controls'?: string;
+  disabled?: boolean;
+  onPress: () => void;
 };
 
-const DropdownTrigger = (props: DropdownTriggerProps) => {
-  const { isActive, ...interactionHandlers } = useNativeInteraction({});
-  return (
-    <TriggerVisual
-      {...props}
-      $isActive={isActive}
-      $disabled={!!props.disabled}
-      focusable={!props.disabled}
-      {...interactionHandlers}
-    />
-  );
+export type DropdownState = DropdownMenuState & {
+  closeAndRun: (action: () => void) => void;
 };
 
-export type DropdownProps = {
-  items?: DropdownItem[];
-  children?: ReactNode | ((state: DropdownMenuState) => ReactNode);
+type DropdownProps = {
+  children: (state: DropdownState) => ReactNode;
+  trigger: (props: TriggerProps) => ReactNode;
   onClose?: () => void;
-  onSelect?: (data: ReactNode) => void;
-  trigger?: ReactNode | ((props: DropdownTriggerProps) => ReactNode);
-  label?: string;
-  closeLabel?: string;
+  label: string;
+  closeLabel: string;
   disabled?: boolean;
   style?: ViewProps['style'];
 };
 
-export const Dropdown = ({
-  items,
-  children,
-  onClose,
-  onSelect,
-  trigger,
-  label,
-  closeLabel,
-  disabled,
-  style,
-}: DropdownProps) => (
-  <DropdownMenu
-    label={label}
-    closeLabel={closeLabel}
-    onClose={onClose}
-    style={[{ alignSelf: 'flex-start' }, style]}
-    trigger={({ isOpen, toggle, menuId }) => {
-      const triggerProps: DropdownTriggerProps = {
-        role: 'button',
-        accessibilityLabel: label,
-        'aria-haspopup': 'menu',
-        'aria-expanded': isOpen,
-        'aria-controls': isOpen ? menuId : undefined,
-        disabled,
-        onPress: toggle,
-      };
-      return typeof trigger === 'function' ? (
-        trigger(triggerProps)
-      ) : (
-        <DropdownTrigger {...triggerProps}>
-          {trigger ?? (
-            <Text.H3 role="presentation" aria-hidden>
-              {'\u22EE'}
-            </Text.H3>
-          )}
-        </DropdownTrigger>
-      );
-    }}
-  >
-    {(state) => (
-      <View nativeID={state.menuId} role="menu" accessibilityLabel={label}>
-        {children !== undefined
-          ? typeof children === 'function'
-            ? children(state)
-            : children
-          : items?.map(
-              (item, index) =>
-                item && (
-                  <DropdownOption
-                    key={index}
-                    disabled={item.disabled}
-                    tabIndex={state.isMobile ? undefined : -1}
-                    hasTVPreferredFocus={
-                      Platform.isTV && index === items.findIndex((candidate) => candidate && !candidate.disabled)
-                    }
-                    onPress={() => {
-                      state.close();
-                      item.onClick();
-                      onSelect?.(item.label);
-                    }}
-                  >
-                    {item.icon && <ItemIcon $color={item.color}>{item.icon}</ItemIcon>}
-                    <Text.S color={item.color ?? theme.colors.text.default}>{item.label}</Text.S>
-                  </DropdownOption>
-                )
-            )}
-      </View>
-    )}
-  </DropdownMenu>
-);
+export function Dropdown({ children, onClose, trigger, label, closeLabel, disabled, style }: DropdownProps) {
+  // Native menu actions that launch another dialog must wait for the dismissal animation.
+  const pendingAction = useRef<(() => void) | null>(null);
+  return (
+    <DropdownMenu
+      label={label}
+      closeLabel={closeLabel}
+      onClose={() => {
+        onClose?.();
+        const action = pendingAction.current;
+        pendingAction.current = null;
+        action?.();
+      }}
+      style={style}
+      trigger={({ isOpen, toggle, menuId }) =>
+        trigger({
+          role: 'button',
+          accessibilityLabel: label,
+          'aria-haspopup': 'menu',
+          'aria-expanded': isOpen,
+          'aria-controls': isOpen ? menuId : undefined,
+          disabled,
+          onPress: toggle,
+        })
+      }
+    >
+      {(state) => (
+        <View nativeID={state.menuId} role="menu" accessibilityLabel={label}>
+          {children({
+            ...state,
+            closeAndRun: (action) => {
+              pendingAction.current = action;
+              state.close();
+            },
+          })}
+        </View>
+      )}
+    </DropdownMenu>
+  );
+}

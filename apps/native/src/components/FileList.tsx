@@ -23,7 +23,7 @@ import { canEditGroup, type GroupListItem } from '@/hooks/useGroupList';
 import { useTranslation } from 'react-i18next';
 import { memo, useMemo, useState } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
-import { FileCreateFolderModal } from './modals/FileCreateFolder.modal';
+import { FileCreateFolderModal } from './modals/FileName.modal';
 import { GroupBadge } from './GroupBadge';
 import { WrappingRow } from './layout';
 

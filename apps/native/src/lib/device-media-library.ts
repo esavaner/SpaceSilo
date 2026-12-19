@@ -6,7 +6,9 @@ import type {
 } from 'expo-media-library/legacy';
 import { File } from 'expo-file-system';
 import {
+  appendToGroup,
   compareText,
+  componentExtensions,
   DEVICE_MEDIA_COMPONENT_MAX,
   DEVICE_MEDIA_FILENAME,
   DEVICE_MEDIA_FILENAME_MAX,
@@ -15,11 +17,11 @@ import {
   getMediaFileStem,
   isSha256,
   RAW_IMAGE_EXTENSIONS,
+  storedComponentRole,
   SUPPORTED_IMAGE_EXTENSIONS,
   SUPPORTED_VIDEO_EXTENSIONS,
 } from '@repo/shared/common';
 import { Platform } from 'react-native';
-import { appendToGroup } from '../utils/common';
 import { deviceMediaUploadComponents } from '../utils/device-media-upload-state';
 import type { DeviceMediaBaseline } from './device-media-baseline';
 import {
@@ -109,20 +111,8 @@ export type DeviceMediaItem = DeviceMediaBase & {
   components: DeviceMediaComponent[];
 };
 
-export function getDeviceMediaManifestRole(component: DeviceMediaComponent): string {
-  switch (component.role) {
-    case 'main':
-      return 'main';
-    case 'live-photo-video':
-    case 'paired-video':
-      return 'paired-video';
-    case 'xmp':
-      return 'sidecar:xmp';
-    case 'raw':
-    case 'unknown-companion':
-      return `sidecar:${filenameExtension(component.filename).slice(1) || 'unknown'}`;
-  }
-}
+export const getDeviceMediaManifestRole = ({ filename, role }: DeviceMediaComponent) =>
+  storedComponentRole(filename, role === 'main', role === 'live-photo-video' || role === 'paired-video');
 
 export const getDeviceMediaSourceId = (item: DeviceMediaItem) =>
   item.sourceAlbums.find((album) => album.id.trim())?.id.trim() || `${item.platform}:library`;
@@ -361,8 +351,7 @@ function createDeviceMediaItem(
   if (pairedAsset) components.push(pairedAsset);
   for (const asset of companions) components.push(toComponent(asset, companionRole(asset)));
 
-  // The server publishes a single stem with one file per extension.
-  const extensions = new Set(components.map((part) => filenameExtension(part.filename)));
+  const extensions = componentExtensions(components);
   unsupported ||=
     components.length > DEVICE_MEDIA_COMPONENT_MAX ||
     extensions.size !== components.length ||

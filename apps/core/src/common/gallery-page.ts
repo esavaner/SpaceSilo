@@ -17,6 +17,14 @@ function parseCursor(value?: string) {
   return { date: date.toISOString(), type: match[2], id: match[3] };
 }
 
+export const albumDescendants = (parent: string, groupId: string) => Prisma.sql`
+  WITH RECURSIVE descendants AS (
+    SELECT id FROM "Album" WHERE "parentId" = ${parent} AND "groupId" = ${groupId} AND "deletedAt" IS NULL
+    UNION
+    SELECT a.id FROM "Album" a JOIN descendants d ON a."parentId" = d.id
+    WHERE a."groupId" = ${groupId} AND a."deletedAt" IS NULL
+  )`;
+
 // Seek each permitted group independently so other groups cannot make a sparse
 // feed scan through their rows. Only the winning page needs full media or covers.
 export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string[], limit?: number) {
@@ -71,16 +79,7 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
     )`);
   }
 
-  const tree =
-    parent && mode !== 'albums-only'
-      ? Prisma.sql`
-    WITH RECURSIVE descendants AS (
-      SELECT id FROM "Album" WHERE "parentId" = ${parent} AND "groupId" = ${groups[0]} AND "deletedAt" IS NULL
-      UNION
-      SELECT a.id FROM "Album" a JOIN descendants d ON a."parentId" = d.id
-      WHERE a."groupId" = ${groups[0]} AND a."deletedAt" IS NULL
-    )`
-      : Prisma.empty;
+  const tree = parent && mode !== 'albums-only' ? albumDescendants(parent, groups[0]) : Prisma.empty;
   const from = Prisma.sql`FROM unnest(ARRAY[${Prisma.join(groups)}]::text[]) AS g(gid)
     CROSS JOIN LATERAL (${Prisma.join(sources, ' UNION ALL ')}) page`;
   // The exact same membership predicates apply to the index and direct ID reads.

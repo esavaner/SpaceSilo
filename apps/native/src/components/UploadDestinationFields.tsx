@@ -1,9 +1,8 @@
-import { SecondaryText } from './layout';
-import { EmptyState, InputInfo, Text, theme } from '@repo/shared/native';
+import { Text, theme } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { ServerErrors } from '@/components/ServerErrors';
-import { GroupDestinationFields } from './GroupDestinationFields';
+import { GroupDestinationFields, GroupDestinationStatus } from './GroupDestinationFields';
 import type { useUploadDestination } from '@/hooks/useUploadDestination';
 
 type UploadDestinationFieldsProps = {
@@ -35,15 +34,7 @@ export const UploadDestinationFields = ({ destination, groupRequired, submitted 
         />
       ) : null}
 
-      {!destination.targetGroup ? (
-        destination.isGroupsLoading ? (
-          <SecondaryText>{t('loading')}</SecondaryText>
-        ) : submitted ? (
-          <InputInfo error>{groupRequired}</InputInfo>
-        ) : (
-          <EmptyState description={groupRequired} />
-        )
-      ) : null}
+      <GroupDestinationStatus destination={destination} submitted={submitted} groupRequired={groupRequired} />
 
       {destination.albumsError && includeAlbums ? (
         <Text.S color={theme.colors.error.default}>

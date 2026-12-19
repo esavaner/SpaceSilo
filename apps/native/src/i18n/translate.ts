@@ -1,8 +1,9 @@
-import { readApiMessage } from '@repo/shared/common';
+import { apiMessageKeys, readApiMessage } from '@repo/shared/common';
 import { type TFunction } from 'i18next';
 import { ApiError } from '../api/_client';
 import { fileSize } from '../utils/common';
-import { messageKey } from './message-key';
+
+const localeKeys: Record<string, string> = apiMessageKeys;
 
 // Only client-side validation can supply a local translation key.
 export class LocalMessageError extends Error {
@@ -18,7 +19,7 @@ export const translateDescriptor = (t: TFunction, value: unknown, fallbackKey = 
   const descriptor = readApiMessage(value);
   if (!descriptor) return t(fallbackKey);
   const replace = descriptor.params && { limit: fileSize(descriptor.params.maxBytes) };
-  return t(messageKey(descriptor.message), { defaultValue: t(fallbackKey), replace });
+  return t(localeKeys[descriptor.message] ?? descriptor.message, { defaultValue: t(fallbackKey), replace });
 };
 
 export const tApiErr = (t: TFunction, error: unknown, fallbackKey = 'genericError') => {

@@ -9,7 +9,6 @@ import {
   updateDeviceMediaSyncProgressNotification,
 } from '@/lib/device-media-sync-notifications';
 import { createId } from '@/utils/common';
-import { isRecord } from '@repo/shared/common';
 import { storage } from '@/utils/storage';
 import { parseServerList, readRefreshToken, SERVER_LIST_KEY, writeRefreshToken } from './server-storage';
 import type { DeviceMediaSyncProfile } from '@/utils/device-media-sync-state';
@@ -79,10 +78,7 @@ async function reconnect(profile: DeviceMediaSyncProfile, signal: AbortSignal) {
   const raw = await storage.get(SERVER_LIST_KEY);
   let connection;
   try {
-    connection = parseServerList(raw).find(
-      (value): value is { id: string; baseUrl: string } =>
-        isRecord(value) && value.id === profile.serverId && typeof value.baseUrl === 'string'
-    );
+    connection = parseServerList(raw).find(({ id }) => id === profile.serverId);
   } catch (error) {
     console.error('Failed to read the device sync server connection', error);
   }

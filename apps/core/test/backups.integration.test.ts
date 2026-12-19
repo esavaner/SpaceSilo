@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, setupAccounts } from './core-fixture';
+import { type CoreFixture, coreFixture, expectStatus, httpRequest, importBuilt, setupAccounts } from './core-fixture';
 
 const startCore = coreFixture();
 
@@ -22,7 +22,7 @@ async function signIn(base: string) {
   return { id, send };
 }
 
-async function startReceiver(fixture: Awaited<ReturnType<typeof startCore>>, cleanup: AsyncDisposableStack) {
+async function startReceiver(fixture: CoreFixture, cleanup: AsyncDisposableStack) {
   const { tempDir, prisma } = fixture;
   await prisma.$executeRawUnsafe('CREATE DATABASE receiver');
   const db = new URL(process.env.DATABASE_URL!);
@@ -136,9 +136,9 @@ async function startReceiver(fixture: Awaited<ReturnType<typeof startCore>>, cle
 
 it('pairs two cores, resumes a failed HTTPS run, restores retained data and unlinks safely', async () => {
   await using cleanup = new AsyncDisposableStack();
-  const fixture = await startCore({ http: true });
+  const fixture = await startCore();
   const { app, tempDir, prisma } = fixture;
-  const source = await signIn(await app.getUrl());
+  const source = await signIn(fixture.baseUrl);
   const destination = await startReceiver(fixture, cleanup);
   const { state, storage } = destination;
   const config = {
@@ -270,7 +270,8 @@ it('pairs two cores, resumes a failed HTTPS run, restores retained data and unli
   await vi.waitFor(() => expect(state.stallWrite).toBe(false), { timeout: 5000 });
   await source.send(target + '/trigger', {}, 'POST', 409);
   {
-    using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * 60 * 60_000);
+    using clock = vi.spyOn(Date, 'now');
+    clock.mockReturnValue(Date.now() + 25 * 60 * 60_000);
     await runner.poll();
   }
   expect(await wait()).toMatchObject({ lastError: 'api.backup.timeout', runCount: 2 });

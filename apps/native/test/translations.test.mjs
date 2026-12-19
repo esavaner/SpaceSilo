@@ -1,10 +1,4 @@
-import {
-  apiMessageKeys,
-  fileSortFields,
-  galleryScanPhases,
-  galleryScanStatuses,
-  SERVER_DISABLED_MESSAGE,
-} from '@repo/shared/common';
+import { apiMessageKeys, fileSortFields, galleryScanPhases, SERVER_DISABLED_MESSAGE } from '@repo/shared/common';
 import { i18n, t } from './i18n';
 import { expect, it } from 'vitest';
 import { ApiError, ConnectionStatus } from '../src/api/_client';
@@ -56,7 +50,6 @@ it('resolves labels selected by file, connection and scan state', () => {
   for (const key of [
     ...fileSortFields,
     ...Object.values(ConnectionStatus).map((status) => `connections.status.${status}`),
-    ...galleryScanStatuses.map((status) => `scan.${status}`),
     ...galleryScanPhases.map((phase) => `scan.stage.${phase}`),
     ...['admin', 'edit', 'owner', 'read'].map((level) => 'files.access.' + level),
   ]) {

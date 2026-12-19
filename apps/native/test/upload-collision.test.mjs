@@ -61,7 +61,6 @@ it('shows transfer controls in the upload queue and keeps simultaneous collision
     useModal: () => ({ closeModal: vi.fn() }),
     Icon: new Proxy({}, { get: () => empty }),
     Modal: container,
-    ModalTitle: empty,
     ModalButtons: container,
     Text: { S: text, Label: text, M: text, Caption: text },
     ProgressBar: progress,
@@ -70,7 +69,13 @@ it('shows transfer controls in the upload queue and keeps simultaneous collision
       return null;
     },
   }));
-  vi.doMock('../src/components/layout', () => ({ CompactStack: container, ItemDetails: container, Row: container }));
+  vi.doMock('../src/components/layout', () => ({
+    CompactStack: container,
+    ItemDetails: container,
+    InsetPanel: container,
+    Row: container,
+    SecondaryText: text,
+  }));
   vi.doMock('../src/components/SummaryCard', () => ({ SummaryCard: empty }));
   const { UploadDetailsModal } = await import('../src/components/modals/UploadDetails.modal');
   const render = async () => {

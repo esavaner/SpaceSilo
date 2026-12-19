@@ -4,57 +4,46 @@ import { NestedArray, NonEmptyString, OptionalBoolean, OptionalNonEmptyString, O
 import { GroupAccessLevel, type GroupInviteStatus } from '../prisma/generated/enums';
 import type { UserResponse } from './user.dto';
 
-export class CreateGroupRequest {
+class GroupOptions {
+  @OptionalBoolean()
+  personal?: boolean;
+
+  @OptionalString()
+  color?: string;
+}
+
+export class CreateGroupRequest extends GroupOptions {
   @OptionalString()
   id?: string;
 
   @NonEmptyString()
   name!: string;
 
-  @OptionalBoolean()
-  personal?: boolean;
-
-  @OptionalString()
-  color?: string;
-
   @IsOptional()
-  @NestedArray(() => AddGroupMemberRequest)
-  members?: AddGroupMemberRequest[];
+  @NestedArray(() => GroupMemberRequest)
+  members?: GroupMemberRequest[];
 }
 
-export class UpdateGroupRequest {
+export class UpdateGroupRequest extends GroupOptions {
   @OptionalNonEmptyString()
   name?: string;
-
-  @OptionalBoolean()
-  personal?: boolean;
-
-  @OptionalString()
-  color?: string;
 }
 
-export class AddGroupMemberRequest {
+export class GroupUserRequest {
   @NonEmptyString()
   userId!: string;
+}
 
+export class GroupMemberRequest extends GroupUserRequest {
   @IsOptional()
   @IsEnum(GroupAccessLevel)
   access?: GroupAccessLevel;
 }
 
 export class AddGroupMembersRequest {
-  @NestedArray(() => AddGroupMemberRequest)
-  members!: AddGroupMemberRequest[];
+  @NestedArray(() => GroupMemberRequest)
+  members!: GroupMemberRequest[];
 }
-
-export class UpdateGroupMemberRequest extends AddGroupMemberRequest {}
-
-export class RemoveGroupMemberRequest {
-  @NonEmptyString()
-  userId!: string;
-}
-
-export class TransferGroupOwnershipRequest extends RemoveGroupMemberRequest {}
 
 type GroupUser = Pick<UserResponse, 'id' | 'email' | 'name' | 'color'>;
 

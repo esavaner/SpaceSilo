@@ -54,7 +54,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
     useModal: () => ({}),
     ...(await import('./theme.mjs')),
     useThemeColors: () => ({ text: {}, primary: {}, error: { default: 'red' }, warning: { default: 'amber' } }),
-    Text: new Proxy(() => null, { get: (target, key) => target[key] ?? (() => null) }),
+    Text: Object.assign(() => null, { Caption: () => null, L: () => null, Label: () => null }),
     Icon: new Proxy(statusIcons, { get: (target, key) => target[key] ?? routeIcon }),
     Switch: visibility,
     outlineOffset: () => '',

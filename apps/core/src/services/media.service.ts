@@ -1,7 +1,13 @@
 import { Injectable, Logger, StreamableFile } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
-import { API_PREFIX_PATH, getFileMimeType, numberedFilename, uniqueIds } from '@repo/shared/common';
+import {
+  API_PREFIX_PATH,
+  getFileMimeType,
+  numberedFilename,
+  storedComponentRole,
+  uniqueIds,
+} from '@repo/shared/common';
 import {
   Prisma,
   type ChangeCaptureDateRequest,
@@ -35,7 +41,6 @@ import {
   requiresImageDerivative,
   resolveStoredMediaPath,
   resolveStoredThumbnailPath,
-  storedComponentRole,
 } from '@/common/media-assets';
 import type { Response } from 'express';
 import { formatErrorCode } from '@/common/utils';
@@ -48,7 +53,7 @@ import { DeviceMediaService } from './device-media.service';
 import { MediaDerivativesService } from './media-derivatives.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 
-export const MEDIA_SUMMARY_SELECT = {
+const MEDIA_SUMMARY_SELECT = {
   id: true,
   path: true,
   updatedAt: true,
@@ -156,6 +161,14 @@ export class MediaService {
       if (count !== ids.length) throw Err.BadRequest('api.photosCaptureDate');
       await this.albumService.refreshCapturedAtForMedia(ids, tx);
       return { count };
+    });
+  }
+
+  async findGalleryPhotos(db: Prisma.TransactionClient, ids: string[]) {
+    if (!ids.length) return [];
+    return db.media.findMany({
+      where: { id: { in: ids } },
+      select: { ...MEDIA_SUMMARY_SELECT, deletedAt: true },
     });
   }
 

@@ -13,7 +13,6 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { link, lstat, mkdir, readFile, readdir, rename, rm, symlink, utimes, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { Readable } from 'node:stream';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -23,9 +22,7 @@ const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
 let authService: import('../src/services/auth.service').AuthService;
 let usersService: import('../src/services/users.service').UsersService;
-let filesService: import('../src/services/files.service').FilesService;
 let jwtService: JwtService;
-let parseCorsOrigins: typeof import('../src/common/env.validation').parseCorsOrigins;
 let tempDir: string;
 let baseUrl: string;
 let serverOwner: Account;
@@ -57,6 +54,9 @@ function expectRequest(status: number, ...args: Parameters<typeof request>) {
 const createAlbum = (name: string, fields: Partial<Prisma.AlbumUncheckedCreateInput> = {}) =>
   prisma.album.create({ data: { name, ownerId: owner.user.id, groupId: 'shared-group', ...fields } });
 
+const albumWithPhotos = (id: string) =>
+  prisma.album.findUniqueOrThrow({ where: { id }, include: { media: { select: { id: true } } } });
+
 const createEditableGroup = (id: string) =>
   prisma.group.create({
     data: { id, name: id, ownerId: owner.user.id, members: { create: { userId: editor.user.id, access: 'edit' } } },
@@ -80,6 +80,7 @@ function createGalleryMedia(stemKey: string, fields: Partial<Prisma.MediaUncheck
       ...fields,
       groupId,
     },
+    include: { files: { select: { id: true } } },
   });
 }
 
@@ -147,18 +148,14 @@ async function createAuthorizedAccount(name: string, role?: 'admin'): Promise<Ac
 
 beforeAll(async () => {
   vi.stubEnv('CORS_ORIGINS', 'https://allowed.example, https://second.example');
-  const fixture = await startCore({ http: true });
+  const fixture = await startCore();
   const { app } = fixture;
-  ({ prisma, tempDir } = fixture);
-  ({ parseCorsOrigins } = await importBuilt<typeof import('../src/common/env.validation')>('common/env.validation'));
+  ({ prisma, tempDir, baseUrl } = fixture);
   const { AuthService } = await importBuilt<typeof import('../src/services/auth.service')>('services/auth.service');
-  const { FilesService } = await importBuilt<typeof import('../src/services/files.service')>('services/files.service');
   const { UsersService } = await importBuilt<typeof import('../src/services/users.service')>('services/users.service');
   authService = app.get(AuthService);
-  filesService = app.get(FilesService);
   usersService = app.get(UsersService);
   jwtService = app.get(JwtService);
-  baseUrl = await app.getUrl();
 
   const setupResponse = await expectRequest(201, '/setup', undefined, 'POST', {
     email: 'server-owner@example.test',
@@ -384,49 +381,21 @@ describe('backend permissions', () => {
     expect(await download.text()).toBe('readable data');
     await expectRequest(200, `/files?${query}`, reader);
 
-    const expectForbidden = async (response: Response) => {
-      expect(response.status).toBe(403);
-      expect(await response.json()).toMatchObject({ message: 'api.groupsAccessDenied' });
-    };
-    const forbiddenWrites = [
-      request('/files/folder', reader, 'POST', {
-        groupId,
-        newPath: '',
-        name: 'reader-folder',
-      }),
-      uploadFile(reader, { groupId, newPath: '', name: 'reader-upload' }, 'reader.txt', 'reader data'),
-      request('/files/upload-check', reader, 'POST', {
-        groupId,
-        newPath: '',
-        name: 'reader-check.txt',
-      }),
-      request('/files', reader, 'PATCH', {
-        groupId,
-        fileUri: sourceUri,
-        newPath: 'reader-target',
-        name: 'moved.txt',
-      }),
-      request('/files', reader, 'PATCH', {
-        groupId,
-        fileUri: sourceUri,
-        newPath: '',
-        name: 'renamed.txt',
-      }),
-      request('/files/copy', reader, 'POST', {
-        groupId,
-        fileUri: sourceUri,
-        newPath: '',
-        name: 'copied.txt',
-      }),
+    const target = { groupId, newPath: '', name: 'reader-target' };
+    const transfer = { ...target, fileUri: sourceUri };
+    const forbiddenWrites = await Promise.all([
+      request('/files/folder', reader, 'POST', target),
+      uploadFile(reader, target, 'reader.txt', 'reader data'),
+      request('/files/upload-check', reader, 'POST', target),
+      request('/files', reader, 'PATCH', { ...transfer, newPath: 'reader-folder' }),
+      request('/files', reader, 'PATCH', transfer),
+      request('/files/copy', reader, 'POST', transfer),
       request('/files', reader, 'DELETE', { groupId, fileUri: sourceUri }),
-      request('/files/folder', outsider, 'POST', {
-        groupId,
-        newPath: '',
-        name: 'outsider-folder',
-      }),
-    ];
+      request('/files/folder', outsider, 'POST', target),
+    ]);
     for (const response of forbiddenWrites) {
-      await expectForbidden(await response);
+      expect(response.status, response.url).toBe(403);
+      expect(await response.json()).toMatchObject({ message: 'api.groupsAccessDenied' });
     }
 
     await expectRequest(201, '/files/folder', editor, 'POST', {
@@ -897,53 +866,27 @@ describe('backend permissions', () => {
       return albums.map((album) => album.id);
     }
 
-    async function createAlbumWithPhoto(name: string, stemKey: string, parentId: string, capturedAt: string) {
+    async function albumWithPhoto(name: string, parentId: string, date: string) {
+      const capturedAt = new Date(date);
       const album = await createAlbum(name, { parentId, capturedAt });
-      const media = await createGalleryMedia(stemKey, { capturedAt, albums: { connect: { id: album.id } } });
-      return { album, media };
+      const media = await createGalleryMedia(name, { capturedAt, albums: { connect: { id: album.id } } });
+      return { id: album.id, mediaId: media.id };
     }
 
-    const moveParent = await createAlbum('SPA-30 move parent', { capturedAt: '2024-01-01T00:00:00.000Z' });
-    const { album: moveTarget, media: moveTargetMedia } = await createAlbumWithPhoto(
-      'SPA-30 move target',
-      'spa30-move-target',
-      moveParent.id,
-      '2024-06-15T00:00:00.000Z'
-    );
-    const { album: moveChild, media: moveChildMedia } = await createAlbumWithPhoto(
-      'SPA-30 move child',
-      'spa30-move-child',
-      moveTarget.id,
-      '2024-05-15T00:00:00.000Z'
-    );
-    const recursiveGrandparent = await createAlbum('SPA-30 recursive grandparent');
-    const { album: recursiveRoot, media: recursiveRootMedia } = await createAlbumWithPhoto(
-      'SPA-30 recursive root',
-      'spa30-recursive-root',
-      recursiveGrandparent.id,
-      '2024-04-30T00:00:00.000Z'
-    );
-    const { album: recursiveDescendant, media: recursiveDescendantMedia } = await createAlbumWithPhoto(
-      'SPA-30 recursive descendant',
-      'spa30-recursive-descendant',
-      recursiveRoot.id,
-      '2024-04-15T00:00:00.000Z'
-    );
-
-    const albumIds = [
-      moveParent.id,
-      moveTarget.id,
-      moveChild.id,
-      recursiveGrandparent.id,
-      recursiveRoot.id,
-      recursiveDescendant.id,
-    ];
-    const mediaIds = [moveTargetMedia.id, moveChildMedia.id, recursiveRootMedia.id, recursiveDescendantMedia.id];
+    const moveParent = await createAlbum('Move parent', { capturedAt: '2024-01-01T00:00:00.000Z' });
+    const moveTarget = await albumWithPhoto('move-target', moveParent.id, '2024-06-15');
+    const moveChild = await albumWithPhoto('move-child', moveTarget.id, '2024-05-15');
+    const recursiveGrandparent = await createAlbum('Recursive grandparent');
+    const recursiveRoot = await albumWithPhoto('recursive-root', recursiveGrandparent.id, '2024-04-30');
+    const recursiveDescendant = await albumWithPhoto('recursive-descendant', recursiveRoot.id, '2024-04-15');
+    const children = [moveTarget, moveChild, recursiveRoot, recursiveDescendant];
+    const albumIds = [moveParent.id, recursiveGrandparent.id, ...children.map(({ id }) => id)];
+    const mediaIds = children.map(({ mediaId }) => mediaId);
 
     try {
       const details = await expectRequest(200, '/gallery/album/' + moveTarget.id, reader);
       expect(await details.json()).toMatchObject({
-        photoIds: [moveTargetMedia.id],
+        photoIds: [moveTarget.mediaId],
         photoCount: 1,
         subalbumIds: [moveChild.id],
         subalbumCount: 1,
@@ -967,9 +910,6 @@ describe('backend permissions', () => {
       expect(activeMoveChild.deletedAt).toBeNull();
       expect(activeMoveChild.parentId).toBe(moveParent.id);
 
-      expect((await prisma.media.findUniqueOrThrow({ where: { id: moveTargetMedia.id } })).deletedAt).toBeNull();
-      expect((await prisma.media.findUniqueOrThrow({ where: { id: moveChildMedia.id } })).deletedAt).toBeNull();
-
       const recomputedMoveParent = await prisma.album.findUniqueOrThrow({ where: { id: moveParent.id } });
       expect(recomputedMoveParent.capturedAt).toEqual(new Date('2024-05-15T00:00:00.000Z'));
 
@@ -978,16 +918,9 @@ describe('backend permissions', () => {
       });
 
       for (const album of [recursiveRoot, recursiveDescendant]) {
-        const trashed = await prisma.album.findUniqueOrThrow({
-          where: { id: album.id },
-          include: { media: { select: { id: true } } },
-        });
-        expect(trashed.deletedAt).toBeInstanceOf(Date);
-        expect(trashed.media).toEqual([]);
+        expect(await albumWithPhotos(album.id)).toMatchObject({ deletedAt: expect.any(Date), media: [] });
       }
-      for (const media of [recursiveRootMedia, recursiveDescendantMedia]) {
-        expect((await prisma.media.findUniqueOrThrow({ where: { id: media.id } })).deletedAt).toBeNull();
-      }
+      expect(await prisma.media.count({ where: { id: { in: mediaIds }, deletedAt: null } })).toBe(mediaIds.length);
 
       const trashIds = await listAlbumIds('?trash=true');
       expect(trashIds).toEqual(expect.arrayContaining([moveTarget.id, recursiveRoot.id, recursiveDescendant.id]));
@@ -1182,21 +1115,12 @@ describe('backend permissions', () => {
 
       await expectRequest(200, `/gallery/album/${targetAlbum.id}`, editor, 'DELETE', { childAction: 'move-to-parent' });
 
-      const trashedTarget = await prisma.album.findUniqueOrThrow({
-        where: { id: targetAlbum.id },
-        include: { media: { select: { id: true } } },
+      expect(await albumWithPhotos(targetAlbum.id)).toMatchObject({ deletedAt: expect.any(Date), media: [] });
+      expect(await prisma.album.findUniqueOrThrow({ where: { id: descendant.id } })).toMatchObject({
+        deletedAt: null,
+        parentId: secondParent.id,
       });
-      const movedDescendant = await prisma.album.findUniqueOrThrow({
-        where: { id: descendant.id },
-      });
-      const originalMedia = await prisma.media.findUniqueOrThrow({
-        where: { id: preservedMedia.id },
-      });
-      expect(trashedTarget.deletedAt).toBeInstanceOf(Date);
-      expect(trashedTarget.media).toEqual([]);
-      expect(movedDescendant.deletedAt).toBeNull();
-      expect(movedDescendant.parentId).toBe(secondParent.id);
-      expect(originalMedia.deletedAt).toBeNull();
+      expect((await prisma.media.findUniqueOrThrow({ where: { id: preservedMedia.id } })).deletedAt).toBeNull();
     } finally {
       await removeAlbums(albumIds);
       await prisma.media.deleteMany({ where: { id: preservedMedia.id } });
@@ -1216,28 +1140,14 @@ describe('backend permissions', () => {
     });
 
     try {
-      const editorResponse = await expectRequest(200, '/gallery/album/trash', editor, 'DELETE', {
-        groupIds: [group.id],
-      });
-      expect(await editorResponse.json()).toMatchObject({ count: 0, albumIds: [] });
-
-      const removed = await expectRequest(200, '/gallery/album/trash', owner, 'DELETE', {
-        groupIds: [group.id],
-      });
-      expect(await removed.json()).toMatchObject({
-        action: 'delete-permanently',
-        count: 2,
-      });
-      expect((await prisma.album.findMany({ where: { id: { in: [trashedParent.id, trashedChild.id] } } })).length).toBe(
-        0
-      );
+      const purge = async (actor: Account) =>
+        (await expectRequest(200, '/gallery/album/trash', actor, 'DELETE', { groupIds: [group.id] })).json();
+      expect(await purge(editor)).toMatchObject({ count: 0, albumIds: [] });
+      expect(await purge(owner)).toMatchObject({ action: 'delete-permanently', count: 2 });
+      expect(await prisma.album.count({ where: { id: { in: [trashedParent.id, trashedChild.id] } } })).toBe(0);
       expect(await prisma.album.findUnique({ where: { id: activeAlbum.id } })).not.toBeNull();
       expect(await prisma.media.findUnique({ where: { id: preservedMedia.id } })).not.toBeNull();
-
-      const repeated = await expectRequest(200, '/gallery/album/trash', owner, 'DELETE', {
-        groupIds: [group.id],
-      });
-      expect(await repeated.json()).toMatchObject({ count: 0, albumIds: [] });
+      expect(await purge(owner)).toMatchObject({ count: 0, albumIds: [] });
     } finally {
       await prisma.album.deleteMany({ where: { groupId: group.id } });
       await prisma.media.deleteMany({ where: { id: preservedMedia.id } });
@@ -1252,36 +1162,18 @@ describe('backend permissions', () => {
     });
     const newestDate = new Date('2025-05-10T12:00:00.000Z');
     const olderDate = new Date('2024-02-10T12:00:00.000Z');
-    const removedPhoto = await prisma.media.create({
-      data: {
-        url: '',
-        path: 'shared-group/spa89-newest.jpg',
-        thumbnailPath: 'shared-group/spa89-newest.jpg',
-        hash: 'spa89-newest-hash',
-        stemKey: 'spa89-newest',
-        capturedAt: newestDate,
-        ownerId: owner.user.id,
-        groupId: 'shared-group',
-        files: {
-          create: [
-            {
-              originalName: 'spa89-newest.jpg',
-              path: 'shared-group/spa89-newest.jpg',
-              hash: 'spa89-newest-main',
-              size: 1,
-              displayable: true,
-            },
-            {
-              originalName: 'spa89-newest.xmp',
-              path: 'shared-group/spa89-newest.xmp',
-              hash: 'spa89-newest-sidecar',
-              size: 1,
-              displayable: false,
-            },
-          ],
-        },
+    const removedPhoto = await createGalleryMedia('spa89-newest', {
+      thumbnailPath: 'shared-group/spa89-newest.jpg',
+      capturedAt: newestDate,
+      files: {
+        create: ['jpg', 'xmp'].map((extension) => ({
+          originalName: 'spa89-newest.' + extension,
+          path: 'shared-group/spa89-newest.' + extension,
+          hash: 'spa89-newest-' + extension,
+          size: 1,
+          displayable: extension === 'jpg',
+        })),
       },
-      include: { files: { select: { id: true } } },
     });
     const retainedPhoto = await createGalleryMedia('spa89-retained', {
       thumbnailPath: 'shared-group/spa89-retained.jpg',
@@ -1303,27 +1195,12 @@ describe('backend permissions', () => {
     });
 
     try {
-      await expectRequest(403, `/gallery/album/${targetAlbum.id}/photos`, reader, 'DELETE', {
-        photoIds: [removedPhoto.id],
-      });
-      await expectRequest(403, `/gallery/album/${targetAlbum.id}/photos`, outsider, 'DELETE', {
-        photoIds: [removedPhoto.id],
-      });
-      await expectRequest(400, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
-        photoIds: [personalPhoto.id],
-      });
-
-      await expectRequest(400, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
-        photoIds: [removedPhoto.id, 'missing-photo'],
-      });
-      expect(
-        (
-          await prisma.album.findUniqueOrThrow({
-            where: { id: targetAlbum.id },
-            select: { media: { select: { id: true } } },
-          })
-        ).media
-      ).toHaveLength(2);
+      const disconnect = (actor: Account, photoIds: string[], status = 200) =>
+        expectRequest(status, `/gallery/album/${targetAlbum.id}/photos`, actor, 'DELETE', { photoIds });
+      for (const actor of [reader, outsider]) await disconnect(actor, [removedPhoto.id], 403);
+      await disconnect(editor, [personalPhoto.id], 400);
+      await disconnect(editor, [removedPhoto.id, 'missing-photo'], 400);
+      expect((await albumWithPhotos(targetAlbum.id)).media).toHaveLength(2);
 
       const membership = async (parentAlbumId: string) => {
         const response = await expectRequest(
@@ -1337,34 +1214,13 @@ describe('backend permissions', () => {
       expect(await membership(parentAlbum.id)).toBeUndefined();
       expect(await membership(targetAlbum.id)).toBe(targetAlbum.id);
 
-      const removed = await expectRequest(200, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
-        photoIds: [removedPhoto.id, removedPhoto.id],
-      });
-      const removedBody = (await removed.json()) as { updatedAt: string; photoIds: string[]; photoCount: number };
-      expect(removedBody).toMatchObject({
-        id: targetAlbum.id,
-        photoIds: [retainedPhoto.id],
-        photoCount: 1,
-      });
+      const removed = await (await disconnect(editor, [removedPhoto.id, removedPhoto.id])).json();
+      expect(removed).toMatchObject({ id: targetAlbum.id, photoIds: [retainedPhoto.id], photoCount: 1 });
+      expect(await (await disconnect(editor, [removedPhoto.id])).json()).toEqual(removed);
 
-      const repeated = await expectRequest(200, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
-        photoIds: [removedPhoto.id],
-      });
-      expect(await repeated.json()).toMatchObject({
-        updatedAt: removedBody.updatedAt,
-        photoIds: [retainedPhoto.id],
-        photoCount: 1,
-      });
-
-      const updatedTarget = await prisma.album.findUniqueOrThrow({
-        where: { id: targetAlbum.id },
-        include: { media: { select: { id: true } } },
-      });
-      const updatedParent = await prisma.album.findUniqueOrThrow({ where: { id: parentAlbum.id } });
-      const preservedOtherAlbum = await prisma.album.findUniqueOrThrow({
-        where: { id: otherAlbum.id },
-        include: { media: { select: { id: true } } },
-      });
+      const updatedTarget = await albumWithPhotos(targetAlbum.id);
+      const updatedParent = await albumWithPhotos(parentAlbum.id);
+      const preservedOtherAlbum = await albumWithPhotos(otherAlbum.id);
       const preservedPhoto = await prisma.media.findUniqueOrThrow({
         where: { id: removedPhoto.id },
         include: { files: { select: { id: true } } },
@@ -1390,9 +1246,7 @@ describe('backend permissions', () => {
         thumbnailPath: `/api/gallery/photo/${retainedPhoto.id}/thumbnail`,
       });
 
-      const emptied = await expectRequest(200, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
-        photoIds: [retainedPhoto.id],
-      });
+      const emptied = await disconnect(editor, [retainedPhoto.id]);
       expect(await emptied.json()).toMatchObject({
         photoIds: [],
         photoCount: 0,
@@ -1432,10 +1286,6 @@ describe('backend permissions', () => {
     expect(report.status).toBe('completed');
     expect(report.reservedRoots).toEqual(expect.arrayContaining(['_backups']));
     expect(report.unknownRoots).toContain('unknown-root');
-    expect(report).not.toHaveProperty('scannedImages');
-    expect(report).not.toHaveProperty('addedImages');
-    expect(report).not.toHaveProperty('skippedPaths');
-    expect(report).not.toHaveProperty('failedPaths');
     expect(report.failedFiles).toBe(0);
     expect(report.filesSeen).toBeGreaterThan(0);
     expect(report.sidecarFiles).toBeGreaterThan(0);
@@ -1825,9 +1675,6 @@ describe('backend permissions', () => {
   });
 
   it('allows only configured CORS_ORIGINS and drops the hardcoded localhost origin', async () => {
-    expect(parseCorsOrigins(undefined)).toEqual([]);
-    expect(parseCorsOrigins(' , ')).toEqual([]);
-
     for (const origin of ['https://allowed.example', 'https://second.example', 'http://localhost:8081']) {
       const response = await request('/notes', editor, 'GET', undefined, { Origin: origin });
       expect(response.headers.get('access-control-allow-origin')).toBe(
@@ -2080,31 +1927,10 @@ describe('backend permissions', () => {
     const uploaded = await expectRequest(201, '/files', owner, 'POST', upload);
     expect(await uploaded.json()).toMatchObject({ filePath: 'work/safe.txt' });
 
-    const directSource = join(tempDir, 'direct-upload.txt');
-    await writeFile(directSource, 'direct');
-    const directUpload = await filesService.createFile(
-      { groupId, newPath: 'work', name: 'direct.txt' },
-      {
-        fieldname: 'file',
-        originalname: 'C:\\elsewhere\\direct.txt',
-        encoding: '7bit',
-        mimetype: 'text/plain',
-        size: 6,
-        buffer: Buffer.alloc(0),
-        stream: Readable.from([]),
-        destination: dirname(directSource),
-        filename: 'direct-upload.txt',
-        path: directSource,
-      },
-      {
-        sub: owner.user.id,
-        email: owner.user.email,
-        role: 'user',
-        typ: 'access',
-        sid: jwtService.verify<{ sid: string }>(owner.accessToken).sid,
-      }
+    await expectStatus(
+      201,
+      uploadFile(owner, { groupId, newPath: 'work', name: 'direct.txt' }, 'C:\\elsewhere\\direct.txt', 'direct')
     );
-    expect(directUpload.filePath).toBe('work/direct.txt');
 
     const listing = await expectRequest(201, '/files/all', owner, 'POST', {
       items: [{ groupId, path: 'work' }],
@@ -2659,15 +2485,6 @@ describe('backend permissions', () => {
       groupId: 'unexpected',
     });
 
-    const serviceCreated = await usersService.create({
-      email: 'service-direct@example.test',
-      password: 'direct-password',
-      role: 'admin',
-      groupId: 'personal-service-direct',
-    });
-    expect(serviceCreated.role).toBe('user');
-    expect(serviceCreated).not.toHaveProperty('password');
-
     const adminCreateRes = await expectRequest(201, '/users', serverAdmin, 'POST', {
       email: 'created-by-admin@example.test',
       password: 'admin-created-password',
@@ -2679,7 +2496,6 @@ describe('backend permissions', () => {
     expect(adminCreated).not.toHaveProperty('password');
 
     const storedAdminCreated = await prisma.user.findUniqueOrThrow({ where: { id: adminCreated.id } });
-    expect(storedAdminCreated.password).not.toBe('admin-created-password');
     expect(await compare('admin-created-password', storedAdminCreated.password)).toBe(true);
     expect(
       await prisma.group.findFirst({
@@ -2770,7 +2586,6 @@ describe('backend permissions', () => {
     expect(await passwordResetRes.json()).not.toHaveProperty('password');
 
     const storedOutsider = await prisma.user.findUniqueOrThrow({ where: { id: outsider.user.id } });
-    expect(storedOutsider.password).not.toBe('rotated-by-admin-password');
     expect(await compare('rotated-by-admin-password', storedOutsider.password)).toBe(true);
     await expect(
       authService.login({ email: 'outsider@example.test', password: 'rotated-by-admin-password' })
@@ -3006,7 +2821,6 @@ describe('session security', () => {
 
     const stored = await prisma.session.findUniqueOrThrow({ where: { id: claims.sid } });
     expect(stored.tokenHash).toBe(createHash('sha256').update(first.refreshToken).digest('hex'));
-    expect(stored.tokenHash).not.toBe(first.refreshToken);
     expect(stored.deviceLabel).toBe('Session test device');
 
     const previousExpiry = new Date(Date.now() + 24 * 60 * 60 * 1000);

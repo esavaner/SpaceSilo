@@ -1,5 +1,4 @@
 import { CompactStack, SecondaryText } from '../layout';
-import { appendToGroup } from '@/utils/common';
 import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { toast } from '@repo/shared/native/toast';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -9,6 +8,7 @@ import { GroupDestinationFields } from '../GroupDestinationFields';
 import { ServerErrors } from '../ServerErrors';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  appendToGroup,
   buildAlbumPath,
   uniqueIds,
   type AlbumChildDeletionAction,
@@ -25,7 +25,7 @@ import {
   groupAlbumsByParent,
 } from '@/components/gallery/GalleryAlbumTreePicker';
 import { tApiErr } from '@/i18n/translate';
-import { Button, Input, InputInfo, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
+import { Button, Input, InputInfo, Modal, ModalButtons, Select, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 
 const Actions = styled(ModalButtons)`
@@ -96,8 +96,7 @@ function AlbumTrashForm({
   const disabled = loadingAlbums || Boolean(error);
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={isPending}>
-      <ModalTitle>{title}</ModalTitle>
+    <Modal closeLabel={t('close')} title={title} disableClickOutside={isPending}>
       <SecondaryText>{description}</SecondaryText>
       {error ? (
         <SecondaryText>{tApiErr(t, error, 'albums.loadFailed')}</SecondaryText>
@@ -566,8 +565,7 @@ export const GalleryAddToAlbumModal = ({
   });
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('albums.add')} disableClickOutside={isPending}>
-      <ModalTitle>{t('albums.add')}</ModalTitle>
+    <Modal closeLabel={t('close')} title={t('albums.add')} disableClickOutside={isPending}>
       <SecondaryText>
         {t('albums.selected', {
           itemCount: selectionCount,

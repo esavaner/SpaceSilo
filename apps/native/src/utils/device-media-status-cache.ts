@@ -112,9 +112,8 @@ export async function loadRoutineDeviceMediaStatusCache(
 
 export const placementKey = (mappingId: string, albumId: string) => JSON.stringify([mappingId, albumId]);
 
-// Older rows stored the ID of an immutable mapping. Neither form proves current membership.
 export const acknowledgedPlacement = (keys: string[], mapping: { id: string; targetAlbumId: string }) =>
-  keys.includes(placementKey(mapping.id, mapping.targetAlbumId)) || keys.includes(mapping.id);
+  keys.includes(placementKey(mapping.id, mapping.targetAlbumId));
 
 type StatusRecord = Pick<
   DeviceMediaStatusRow,

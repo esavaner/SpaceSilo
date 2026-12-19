@@ -1,5 +1,5 @@
 import { ItemDetails, Row, SectionHeader } from '../layout';
-import { CaptureDateEditor } from '../gallery/CaptureDateEditor';
+import { CaptureDateEditor, type CaptureDateChange } from '../gallery/CaptureDateEditor';
 import { invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { tApiErr } from '@/i18n/translate';
 import { toast } from '@repo/shared/native/toast';
@@ -287,7 +287,7 @@ export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponen
   const editable =
     media && !media.deletedAt && !Platform.isTV && (access === 'owner' || access === 'admin' || access === 'edit');
   const updateDate = useMutation({
-    mutationFn: (change: { capturedAt: string } | { offsetMinutes: number }) =>
+    mutationFn: (change: CaptureDateChange) =>
       server!.client.photo.changeCaptureDate({ photoIds: [media!.id], ...change }),
     onSuccess: () => {
       setEditing(false);

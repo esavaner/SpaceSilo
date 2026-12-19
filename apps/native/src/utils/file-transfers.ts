@@ -1,4 +1,4 @@
-import type { MoveFileRequest, TransferAction, UploadConflict } from '@repo/shared/common';
+import type { MoveOrCopyFileRequest, TransferAction, UploadConflict } from '@repo/shared/common';
 import { ApiError } from '../api/_client';
 import { fileParentPath, type FileListItem } from './file-pages';
 import { crossesGroups, sameGroup, type GroupLocation } from './group-transfers';
@@ -42,7 +42,7 @@ export async function transferItems(
   items: Item[],
   target: Destination,
   action: TransferAction,
-  send: (request: MoveFileRequest) => Promise<unknown>,
+  send: (request: MoveOrCopyFileRequest) => Promise<unknown>,
   resolve: (item: Item) => Promise<UploadConflict | 'cancel' | undefined>
 ) {
   const acrossGroups = crossesGroups(items, target);
@@ -56,7 +56,7 @@ export async function transferItems(
       skipped++;
       continue;
     }
-    const request: MoveFileRequest = {
+    const request: MoveOrCopyFileRequest = {
       groupId,
       fileUri,
       name,

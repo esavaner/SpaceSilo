@@ -21,7 +21,7 @@
     "ios:lock": "node scripts/ios-pods.mjs --update",
     "web": "pnpm dev",
     "export:web": "expo export --platform web --output-dir dist",
-    "lint": "pnpm -w exec eslint apps/native/src",
+    "lint": "eslint src",
     "typecheck": "tsc --noEmit --incremental false -p tsconfig.json",
     "check": "pnpm lint && pnpm typecheck"
   },

@@ -4,7 +4,7 @@ import { archiveDownload, fileDownload, useDownload } from '../../hooks/useDownl
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { FileRenameModal } from '../modals/FileRename.modal';
+import { FileRenameModal } from '../modals/FileName.modal';
 import { FileShareModal } from '../modals/ShareLink.modal';
 import { FileRemoveModal } from '../modals/FileRemove.modal';
 import { FileMoveCopyModal } from '../modals/FileMoveCopy.modal';

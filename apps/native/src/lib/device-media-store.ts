@@ -347,11 +347,6 @@ export async function writeDeviceMediaStatuses(
   fromCheck = false
 ) {
   const db = rows.length ? await getStore() : null;
-  // A role-less legacy version can keep acknowledgements only after rechecking the same components and media.
-  const sameVersion = `(statuses.version = excluded.version OR (
-    excluded.status = 'on-server' AND statuses.mediaId = excluded.mediaId
-    AND statuses.version = (excluded.version->'keys')
-  ))`;
   // The installed schema requires placedAlbumIds. Mapping keys already include the album.
   await db?.runAsync(
     `
@@ -367,12 +362,12 @@ export async function writeDeviceMediaStatuses(
       groupId = excluded.groupId, contentVersion = excluded.contentVersion,
       movedTo = excluded.movedTo,
       creationKey = excluded.creationKey,
-      receiptId = CASE WHEN excluded.status = 'on-server' AND ${sameVersion}
+      receiptId = CASE WHEN excluded.status = 'on-server' AND statuses.version = excluded.version
           AND statuses.mediaId = excluded.mediaId THEN coalesce(excluded.receiptId, statuses.receiptId)
         ELSE excluded.receiptId END,
       lastVerifiedAt = excluded.lastVerifiedAt,
       placementMappingIds = CASE
-        WHEN ${sameVersion} THEN (
+        WHEN statuses.version = excluded.version THEN (
           SELECT json_group_array(value) FROM (
             SELECT value FROM json_each(statuses.placementMappingIds)
             UNION SELECT value FROM json_each(excluded.placementMappingIds)

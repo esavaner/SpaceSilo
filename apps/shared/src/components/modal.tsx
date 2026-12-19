@@ -71,7 +71,9 @@ const ModalBody = styled.ScrollView`
   }
 `;
 
-export type ModalProps = ViewProps & {
+type ModalProps = ViewProps & {
+  /** Visible heading and default accessible name. */
+  title?: string;
   closeOverride?: () => void;
   /** With closeOverride: start the exit animation from outside; closeOverride runs when it ends. */
   closing?: boolean;
@@ -83,6 +85,7 @@ export type ModalProps = ViewProps & {
 
 export const Modal = ({
   children,
+  title,
   style,
   closeOverride,
   closing,
@@ -107,11 +110,9 @@ export const Modal = ({
   const drawer = Platform.OS !== 'web' || width <= theme.breakpointNumbers.sm;
   const maxWidth = drawer ? width : Math.min(840, Math.max(0, width - insets.left - insets.right - 32));
   const childArray = Children.toArray(children);
-  const titles = childArray.filter((child) => isValidElement(child) && child.type === ModalTitle);
+  const label = accessibilityLabel || ariaLabel || title;
   const buttons = childArray.filter((child) => isValidElement(child) && child.type === ModalButtons);
-  const body = childArray.filter(
-    (child) => !isValidElement(child) || (child.type !== ModalTitle && child.type !== ModalButtons)
-  );
+  const body = childArray.filter((child) => !isValidElement(child) || child.type !== ModalButtons);
   const horizontalPadding = {
     paddingLeft: 24 + (drawer ? insets.left : 0),
     paddingRight: 24 + (drawer ? insets.right : 0),
@@ -151,13 +152,15 @@ export const Modal = ({
 
   const content = (
     <>
-      {titles.length > 0 && (
-        <View style={{ ...horizontalPadding, paddingTop: 24, paddingBottom: 16, flexShrink: 0 }}>{titles}</View>
+      {title != null && (
+        <View style={{ ...horizontalPadding, paddingTop: 24, paddingBottom: 16, flexShrink: 0 }}>
+          <ModalTitle>{title}</ModalTitle>
+        </View>
       )}
       <ModalBody
         contentContainerStyle={{
           ...horizontalPadding,
-          paddingTop: titles.length ? 0 : 24,
+          paddingTop: title != null ? 0 : 24,
           paddingBottom: buttons.length ? 16 : 24 + (drawer ? insets.bottom : 0),
           gap: 16,
         }}
@@ -199,7 +202,7 @@ export const Modal = ({
       hardwareAccelerated
       onShow={() => setIsShown(true)}
       onRequestClose={handleClose}
-      accessibilityLabel={accessibilityLabel || ariaLabel}
+      accessibilityLabel={label}
       aria-labelledby={labelledBy}
     >
       <Wrapper behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
@@ -232,7 +235,7 @@ export const Modal = ({
               {...props}
               $drawer={drawer}
               role={Platform.OS === 'web' ? undefined : 'dialog'}
-              accessibilityLabel={accessibilityLabel || ariaLabel}
+              accessibilityLabel={label}
               aria-labelledby={labelledBy}
               onLayout={(event) => {
                 setCardHeight(event.nativeEvent.layout.height);
@@ -251,7 +254,7 @@ export const Modal = ({
   );
 };
 
-export const ModalTitle = styled(Text.H2)`
+const ModalTitle = styled(Text.H2)`
   margin-right: ${theme.spacing[800]};
 `;
 

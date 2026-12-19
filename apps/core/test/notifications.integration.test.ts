@@ -1,9 +1,9 @@
 import type { NotificationResponse, UploadNotificationRequest } from '@repo/shared/common';
 import { beforeAll, beforeEach, expect, it } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupAccounts } from './core-fixture';
+import { type CoreFixture, coreFixture, expectStatus, httpRequest, setupAccounts } from './core-fixture';
 
 const startCore = coreFixture();
-let fixture: Awaited<ReturnType<typeof startCore>>;
+let fixture: CoreFixture;
 let url: string;
 let owner: string;
 let member: string;
@@ -29,8 +29,8 @@ const batch: UploadNotificationRequest = {
 };
 
 beforeAll(async () => {
-  fixture = await startCore({ http: true });
-  url = (await fixture.app.getUrl()) + '/api';
+  fixture = await startCore();
+  url = fixture.apiUrl;
   ({ owner, userId, token: member } = await setupAccounts(url, 'member'));
 }, 120_000);
 

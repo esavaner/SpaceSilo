@@ -2,13 +2,13 @@ import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { strFromU8, unzipSync } from 'fflate';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
+import { type CoreFixture, coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
 
 const startCore = coreFixture();
 const groupId = 'trips';
 const origin = 'http://localhost:8081';
 let team: Awaited<ReturnType<typeof setupTransferGroups>>;
-let db: Awaited<ReturnType<typeof startCore>>['prisma'];
+let db: CoreFixture['prisma'];
 let root: string;
 let albumId: string;
 let outsideId: string;
@@ -18,7 +18,7 @@ const files = Array.from({ length: 5 }, (_, i) => ({ kind: 'file', target: 'draf
 beforeAll(async () => {
   vi.stubEnv('CORS_ORIGINS', origin);
   vi.stubEnv('WEB_DIST_PATH', '');
-  const fixture = await startCore({ http: true });
+  const fixture = await startCore();
   db = fixture.prisma;
   team = await setupTransferGroups(fixture, [groupId, 'other']);
   root = join(fixture.tempDir, 'files', groupId);

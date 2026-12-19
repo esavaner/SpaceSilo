@@ -5,6 +5,7 @@ import { MediaJobsService } from '@/services/media-jobs.service';
 import { SettingsService } from '@/services/settings.service';
 
 @Controller('settings')
+@Roles('owner')
 export class SettingsController {
   constructor(
     private readonly settingsService: SettingsService,
@@ -12,37 +13,31 @@ export class SettingsController {
   ) {}
 
   @Get('media/jobs')
-  @Roles('owner')
   getMediaJob() {
     return this.jobs.getState();
   }
 
   @Get('media/storage')
-  @Roles('owner')
   getMediaStorage() {
     return this.jobs.storage();
   }
 
   @Get('media/has-previews')
-  @Roles('owner')
   hasPreviews() {
     return this.jobs.hasPreviews();
   }
 
   @Post('media/jobs')
-  @Roles('owner')
   startMediaJob(@Body() dto: StartMediaJobRequest) {
     return this.jobs.start(dto);
   }
 
   @Get()
-  @Roles('owner')
   getSettings(): SettingsResponse {
     return this.settingsService.getSettings();
   }
 
   @Patch()
-  @Roles('owner')
   updateSettings(@Body() dto: UpdateSettingsRequest): Promise<SettingsResponse> {
     return this.jobs.withSettingsLock(() => this.settingsService.updateSettings(dto), dto);
   }

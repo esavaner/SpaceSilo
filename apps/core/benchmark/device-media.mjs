@@ -1,8 +1,7 @@
-import { JwtService } from '@nestjs/jwt';
 import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { coreFixture, httpRequest, importBuilt } from '../test/core-fixture';
+import { coreFixture, httpRequest, importBuilt, setupDevice } from '../test/core-fixture';
 import { File as FileSource, mountDevice, readFixture } from './node-device.mjs';
 import { startDeviceMediaBaseline } from '../../native/src/lib/device-media-baseline';
 import * as library from '../../native/src/lib/device-media-library';
@@ -19,19 +18,10 @@ const startCore = coreFixture();
 const now = () => performance.now();
 const report = (stage, data) => process.stdout.write(stage + ' ' + JSON.stringify(data) + '\n');
 
-async function createTarget(app, prisma) {
-  const user = await prisma.user.create({
-    data: { email: 'benchmark@example.test', password: 'unused', role: 'user', name: 'Benchmark' },
-  });
-  const group = await prisma.group.create({ data: { name: 'Personal', ownerId: user.id, personal: true } });
-  const session = await prisma.session.create({
-    data: { userId: user.id, tokenHash: 'unused', expiresAt: new Date(Date.now() + 30 * 60_000) },
-  });
-  const token = app
-    .get(JwtService)
-    .sign({ sub: user.id, email: user.email, role: user.role, sid: session.id, typ: 'access' });
-  const url = (await app.getUrl()) + '/api/gallery/device-media';
-  const target = { serverId: 'local', accountId: user.id, personalGroupId: group.id };
+async function createTarget(fixture) {
+  const { userId, personalGroupId, token } = await setupDevice(fixture);
+  const url = fixture.apiUrl + '/gallery/device-media';
+  const target = { serverId: 'local', accountId: userId, personalGroupId };
 
   async function post(route, body) {
     const response = await httpRequest(url + route, { token, method: 'POST', body, redirect: 'error' });
@@ -247,12 +237,13 @@ it('backs up local originals and repeats unchanged', async () => {
   const videos = files.filter(({ asset }) => asset.mediaType === 'video').length;
   const bytes = files.reduce((total, file) => total + file.size, 0);
   report('Fixture', { photos: files.length - videos, videos, bytes });
-  const { app, prisma, tempDir } = await startCore({ http: true });
+  const fixture = await startCore();
+  const { app, prisma, tempDir } = fixture;
   mountDevice(
     tempDir,
     files.map((file) => file.asset)
   );
-  const client = await createTarget(app, prisma);
+  const client = await createTarget(fixture);
   const { MediaService } = await importBuilt('services/media.service');
   const totals = {
     hash: 0,

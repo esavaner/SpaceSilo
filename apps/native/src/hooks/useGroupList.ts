@@ -3,6 +3,7 @@ import { type ServerConnectionWithClient, useServerContext } from '@/providers/S
 import {
   hasGroupAccess,
   hasServerWideAccess,
+  hasGroupOwnerAccess,
   type GroupAccessRequirement,
   type GroupResponse,
   type UserResponse,
@@ -23,10 +24,7 @@ export const getGroupKey = (group: { serverId: string } & ({ id: string } | { gr
   `${group.serverId}:${'groupId' in group ? group.groupId : group.id}`;
 
 export const getGroupAccess = (group: GroupResponse, account: UserResponse | undefined): GroupListItem['access'] => {
-  if (hasServerWideAccess(account?.role) || group.ownerId === account?.id) {
-    return 'owner';
-  }
-
+  if (hasGroupOwnerAccess(account?.role, account?.id, group.ownerId)) return 'owner';
   return group.members.find((member) => member.userId === account?.id)?.access ?? 'read';
 };
 

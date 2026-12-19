@@ -1002,7 +1002,6 @@
     "failedItems": "Items that could not be organized",
     "failures": "Failed paths",
     "fileFailed": "The file could not be processed",
-    "idle": "Idle",
     "index": "Index new files",
     "indexed": "Files indexed",
     "issues": "Scan finished with issues",
@@ -1073,8 +1072,7 @@
     "version": "Version",
     "viewer": "This setting applies only to this device.",
     "languages": {
-      "en": "English",
-      "pl": "Polski"
+      "en": "English"
     },
     "mode": {
       "dark": "Dark",

@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupOwner } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, setupOwner, uploadForm } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
@@ -16,26 +16,19 @@ let staging: string;
 let storage: string;
 
 beforeAll(async () => {
-  const fixture = await startCore({
-    http: true,
-    prepare: async (dir) => {
-      storage = join(dir, 'storage');
-      staging = join(dir, 'appdata', 'gallery-uploads');
-      const abandoned = join(staging, 'upload-ABC123');
-      await mkdir(abandoned, { recursive: true });
-      await writeFile(join(abandoned, 'partial'), 'unfinished');
-      await writeFile(join(staging, 'unrelated'), 'keep');
-    },
-  });
-  prisma = fixture.prisma;
-  baseUrl = (await fixture.app.getUrl()) + '/api';
+  ({ prisma, apiUrl: baseUrl } = await startCore(async (dir) => {
+    storage = join(dir, 'storage');
+    staging = join(dir, 'appdata', 'gallery-uploads');
+    const abandoned = join(staging, 'upload-ABC123');
+    await mkdir(abandoned, { recursive: true });
+    await writeFile(join(abandoned, 'partial'), 'unfinished');
+    await writeFile(join(staging, 'unrelated'), 'keep');
+  }));
   token = await setupOwner(baseUrl);
 }, 120_000);
 
 function upload(name: string, content: string | Buffer, fields: Record<string, string> = {}) {
-  const body = new FormData();
-  body.append('file', new Blob([typeof content === 'string' ? content : new Uint8Array(content)]), name);
-  for (const [key, value] of Object.entries(fields)) body.append(key, value);
+  const body = uploadForm(name, content, fields);
   return httpRequest(baseUrl + '/gallery/photo', { token, method: 'POST', body });
 }
 

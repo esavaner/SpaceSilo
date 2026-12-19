@@ -37,7 +37,7 @@ export class UsersController {
 
   @Get('me')
   findMe(@User() caller: TokenPayload): Promise<UserResponse> {
-    return this.usersService.findMe(caller);
+    return this.usersService.findOne(caller.sub, caller);
   }
 
   @Patch('me')

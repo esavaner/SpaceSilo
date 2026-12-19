@@ -1,6 +1,6 @@
 import { canEditGroup, getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import type { ServerConnection } from '@/providers/ServerProvider';
-import { appendToGroup } from '@/utils/common';
+import { appendToGroup } from '@repo/shared/common';
 import { groupLabel, serverLabel } from '@/utils/group-transfers';
 import type { GalleryAlbumItem, GalleryItem, GalleryPhotoItem } from './GalleryBrowserGrid';
 

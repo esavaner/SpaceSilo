@@ -3,7 +3,7 @@
 Follow [local setup](../../README.md#development). Run commands from the root.
 
 - `pnpm.cmd --filter @repo/core dev` starts [Rolldown](rolldown.config.js) and Node watchers. Use `debug` for the inspector. Shared imports compile with Core. Keep JSX and platform dependencies out of `@repo/shared/common` and `@repo/shared/server`.
-- `pnpm.cmd --filter @repo/core test test/setup.integration.test.ts` runs one suite. Omit the path for all tests. The [fixture](test/core-fixture.ts) uses compiled Nest modules, disposable PostgreSQL in Docker and temporary storage. The [two-server test](test/backups.integration.test.ts) needs OpenSSL on `PATH` or from Git for Windows.
+- `pnpm.cmd --filter @repo/core test test/setup.integration.test.ts` runs one suite. Omit the path for all tests. The [fixture](test/core-fixture.ts) runs compiled Nest modules against disposable PostgreSQL and temporary storage. The [setup suite](test/setup.integration.test.ts) validates the Prisma schema and compares it with the migrated database. The [two-server test](test/backups.integration.test.ts) needs OpenSSL on `PATH` or from Git for Windows.
 
 ## Test first-owner setup
 

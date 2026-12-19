@@ -3,7 +3,7 @@ import {
   Avatar,
   Badge,
   Button,
-  DropdownMenu,
+  Dropdown,
   DropdownOption,
   Icon,
   Text,
@@ -58,27 +58,24 @@ export function GroupMember({ user, access, disabled, onChange, onRemove, inviti
       </Person>
       {onChange && access !== 'owner' ? (
         <Row style={{ marginLeft: 'auto' }}>
-          <DropdownMenu
+          <Dropdown
             label={accessLabel}
             closeLabel={t('close')}
-            trigger={({ isOpen, toggle, menuId }) => (
+            disabled={disabled}
+            trigger={(props) => (
               <Button
+                {...props}
                 variant="tertiary"
-                disabled={disabled}
                 accessibilityLabel={`${accessLabel}, ${label}`}
-                accessibilityState={{ expanded: isOpen }}
-                aria-haspopup="menu"
-                aria-expanded={isOpen}
-                aria-controls={isOpen ? menuId : undefined}
-                onPress={toggle}
+                accessibilityState={{ expanded: props['aria-expanded'] }}
               >
                 {label}
                 <Icon.ChevronDown size={16} aria-hidden />
               </Button>
             )}
           >
-            {({ close, menuId }) => (
-              <View nativeID={menuId} role="menu" style={{ minWidth: 180 }}>
+            {({ close }) => (
+              <View style={{ minWidth: 180 }}>
                 {groupAccessOptions(t).map((option) => (
                   <DropdownOption
                     key={option.value}
@@ -94,7 +91,7 @@ export function GroupMember({ user, access, disabled, onChange, onRemove, inviti
                 ))}
               </View>
             )}
-          </DropdownMenu>
+          </Dropdown>
           {onRemove && (
             <Button
               isIcon

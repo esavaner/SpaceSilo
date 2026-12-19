@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import type { GuestItem, GuestPage } from '@repo/shared/common';
+import { PREVIEW_TRUNCATED_HEADER, type GuestItem, type GuestPage } from '@repo/shared/common';
 import { guestApiBase } from '@/lib/share-url';
 import { Button, Icon, ListRow, LoadingState, PasswordInput, Text, theme } from '@repo/shared/native';
 import { ItemDetails, Panel, Row, Section, SecondaryText, SectionHeader } from '@/components/layout';
@@ -140,7 +140,7 @@ function Preview({ item, base }: { item: GuestItem; base: string }) {
     void fetch(url, { signal: controller.signal, credentials: 'include' })
       .then(async (response) => {
         if (!response.ok) throw new Error();
-        setTruncated(response.headers.get('X-Preview-Truncated') === 'true');
+        setTruncated(response.headers.get(PREVIEW_TRUNCATED_HEADER) === 'true');
         setText(await response.text());
       })
       .catch(() => {

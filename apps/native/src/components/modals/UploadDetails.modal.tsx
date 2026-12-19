@@ -1,5 +1,5 @@
 import { SummaryCard } from '../SummaryCard';
-import { Button, Modal, ModalButtons, ModalTitle, Text, theme, useModal } from '@repo/shared/native';
+import { Button, Modal, ModalButtons, Text, theme, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
@@ -24,8 +24,7 @@ export const UploadDetailsModal = () => {
   const result = !summary.inProgress && items.length ? getUploadResult(t, items) : null;
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('uploads.queue')}>
-      <ModalTitle>{t('uploads.queue')}</ModalTitle>
+    <Modal closeLabel={t('close')} title={t('uploads.queue')}>
       {!jobs.length && !items.length ? <Text.S>{t('uploads.empty')}</Text.S> : null}
       {jobs.length > 0 ? (
         <>

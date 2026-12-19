@@ -3,12 +3,14 @@ import {
   IsArray,
   IsBoolean,
   IsDate,
+  IsIn,
   IsInt,
   IsNotEmpty,
   IsOptional,
   IsString,
   Max,
   Min,
+  ValidateIf,
   ValidateNested,
 } from 'class-validator';
 
@@ -20,13 +22,19 @@ const combine = (...decorators: PropertyDecorator[]): PropertyDecorator => {
   };
 };
 
-export const uploadConflicts = ['rename', 'replace', 'skip'] as const;
+const uploadConflicts = ['rename', 'replace', 'skip'] as const;
+export type UploadConflict = (typeof uploadConflicts)[number];
+export const OptionalConflict = () => combine(IsOptional(), IsIn(uploadConflicts));
+
+// IsOptional also skips null, which would silently accept an invalid value here.
+export const IfProvided = () => ValidateIf((_, value) => value !== undefined);
 
 // Opt out of implicit conversion for fields where e.g. the string "false" must not become true.
 export const OriginalValue = () => Transform(({ obj, key }) => (obj as Record<string, unknown>)[key]);
 export const NestedArray = (item: () => new () => object) =>
   combine(IsArray(), ValidateNested({ each: true }), Type(item));
 
+export const StrictPositiveInt = (max: number) => combine(OriginalValue(), IsInt(), Min(1), Max(max));
 export const OptionalString = () => combine(IsOptional(), IsString());
 export const NonEmptyString = () => combine(IsString(), IsNotEmpty());
 export const OptionalNonEmptyString = () => combine(IsOptional(), NonEmptyString());

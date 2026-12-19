@@ -18,8 +18,6 @@ const fontSize = {
   lg: '1.25rem',
   xl: '1.5rem',
   '2xl': '2rem',
-  '3xl': '2.25rem',
-  '4xl': '2.625rem',
 } as const;
 
 type FontSize = (typeof fontSize)[keyof typeof fontSize];
@@ -80,8 +78,6 @@ export const theme = {
     100: '4px',
   },
   text: {
-    displayXL: heading(fontSize['4xl'], 1.15),
-    displayL: heading(fontSize['3xl'], 1.15),
     H1: heading(fontSize['2xl'], 1.2),
     H2: heading(fontSize.xl, 1.25),
     H3: heading(fontSize.lg, 1.35),
@@ -100,7 +96,6 @@ export const theme = {
     banner: 100,
     raised: 10,
     base: 0,
-    below: -10,
     bg: -1000,
   },
   colors: themeTokens.colors,

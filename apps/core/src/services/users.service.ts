@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { fitsPasswordLimit } from '@repo/shared/common';
+import { fitsPasswordLimit, hasServerWideAccess } from '@repo/shared/common';
 import {
   ChangePasswordRequest,
   CreateUserRequest,
@@ -14,7 +14,7 @@ import { compare, hash } from 'bcrypt';
 import { rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { GroupsService } from './groups.service';
-import { PrismaService } from '@/common/prisma.service';
+import { PrismaService, USER_PROFILE_SELECT } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 import { checkFileGroup, purgeFileGroup } from '@/common/file-operations';
 import { resolveStorageGroupPath } from '@/common/group-path';
@@ -22,18 +22,7 @@ import { resolveStorageGroupPath } from '@/common/group-path';
 @Injectable()
 export class UsersService {
   private readonly options = {
-    select: {
-      id: true,
-      name: true,
-      color: true,
-      email: true,
-      role: true,
-      settings: true,
-      createdAt: true,
-      updatedAt: true,
-      disabledAt: true,
-      deletedAt: true,
-    },
+    select: { ...USER_PROFILE_SELECT, disabledAt: true, deletedAt: true },
   };
 
   constructor(
@@ -46,20 +35,20 @@ export class UsersService {
     return hash(password, 10);
   }
 
-  async create(dto: CreateUserRequest, caller?: Pick<TokenPayload, 'role'>) {
+  async create(dto: CreateUserRequest, caller: TokenPayload) {
     const groupId = dto.groupId ?? `personal-${randomUUID()}`;
     checkFileGroup(groupId);
     const existingUser = await this.findByEmail(dto.email);
     if (existingUser) {
       throw Err.Conflict('api.authUserAlreadyExists');
     }
-    if (caller?.role === 'owner' && dto.role === 'owner') {
+    if (caller.role === 'owner' && dto.role === 'owner') {
       throw Err.Forbidden('api.usersOwnerRoleForbidden');
     }
 
     const { groupId: _groupId, password, role, settings, ...data } = dto;
     const hashedPassword = await this.hashPassword(password);
-    const resolvedRole: Role = caller?.role === 'owner' ? (role ?? 'user') : 'user';
+    const resolvedRole: Role = caller.role === 'owner' ? (role ?? 'user') : 'user';
 
     const user = await this.prisma.user.create({
       data: {
@@ -82,7 +71,7 @@ export class UsersService {
   }
 
   async findOne(id: string, caller: TokenPayload) {
-    if (caller.sub !== id && caller.role !== 'owner' && caller.role !== 'admin') {
+    if (caller.sub !== id && !hasServerWideAccess(caller.role)) {
       throw Err.Forbidden('api.usersAccessDenied');
     }
 
@@ -102,10 +91,6 @@ export class UsersService {
     return this.prisma.user.findUnique({
       where: { email },
     });
-  }
-
-  async findMe(caller: TokenPayload) {
-    return this.findOne(caller.sub, caller);
   }
 
   async search(query: string) {

@@ -49,9 +49,8 @@ import { MediaService } from './services/media.service';
 import { UsersService } from './services/users.service';
 import { SetupService } from './services/setup.service';
 import { SettingsService } from './services/settings.service';
-import { CommonModule } from './common/common.module';
+import { PrismaService } from './common/prisma.service';
 import { environment, validateEnvironment } from './common/env.validation';
-import { FilesUploadInterceptor } from './common/files-upload.interceptor';
 
 if (existsSync('.env')) process.loadEnvFile();
 validateEnvironment(process.env);
@@ -62,27 +61,13 @@ validateEnvironment(process.env);
       secret: environment.jwtSecret,
       signOptions: { expiresIn: '30m' },
     }),
-    ThrottlerModule.forRoot([
-      {
-        ttl: 60_000,
-        limit: 10,
-      },
-    ]),
-    CommonModule,
+    ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
   ],
   providers: [
-    {
-      provide: APP_GUARD,
-      useClass: AuthGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: RolesGuard,
-    },
-    {
-      provide: APP_GUARD,
-      useClass: ServerAvailabilityGuard,
-    },
+    { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_GUARD, useClass: RolesGuard },
+    { provide: APP_GUARD, useClass: ServerAvailabilityGuard },
+    PrismaService,
     MediaService,
     MediaDerivativesService,
     MediaJobsService,
@@ -93,7 +78,6 @@ validateEnvironment(process.env);
     FilesService,
     FileTransferService,
     FileStorageService,
-    FilesUploadInterceptor,
     GalleryService,
     GalleryTransferService,
     DeviceMediaService,

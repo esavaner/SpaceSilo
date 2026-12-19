@@ -8,10 +8,10 @@ import {
 } from '@repo/shared/server';
 import { Err } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
-import { AlbumService, GALLERY_ALBUM_SELECT } from './album.service';
+import { AlbumService } from './album.service';
 import { FilesService } from './files.service';
 import { GroupAccess, GroupAccessService } from './group-access.service';
-import { MediaService, MEDIA_SUMMARY_SELECT } from './media.service';
+import { MediaService } from './media.service';
 
 @Injectable()
 export class TrashService {
@@ -24,8 +24,7 @@ export class TrashService {
   ) {}
 
   async page({ section, groupIds, skip, take }: TrashPageRequest, user: TokenPayload): Promise<TrashPageResponse> {
-    const accessible = new Set(await this.access.findAccessibleGroupIds(user));
-    const groups = groupIds.filter((id) => accessible.has(id));
+    const groups = await this.access.findAccessibleGroupIds(user, GroupAccess.read, groupIds);
     if (!groups.length) return { items: [], counts: [] };
 
     // Page albums and photos together, including ties at a bulk deletion timestamp.
@@ -53,14 +52,8 @@ export class TrashService {
         if (section === 'photos' && items.length) {
           // Only hydrate the current page with the same thumbnail and media metadata as Gallery.
           const ids = (kind: 'photo' | 'album') => items.filter((item) => item.kind === kind).map((item) => item.id);
-          const photos = await tx.media.findMany({
-            where: { id: { in: ids('photo') } },
-            select: { ...MEDIA_SUMMARY_SELECT, deletedAt: true },
-          });
-          const albums = await tx.album.findMany({
-            where: { id: { in: ids('album') } },
-            select: GALLERY_ALBUM_SELECT,
-          });
+          const photos = await this.media.findGalleryPhotos(tx, ids('photo'));
+          const albums = await this.albums.findGalleryAlbums(tx, ids('album'));
           const photoTiles = new Map(photos.map((photo) => [photo.id, this.media.toGalleryImageResponse(photo)]));
           const albumTiles = new Map(albums.map((album) => [album.id, this.albums.toGalleryItemResponse(album)]));
           for (const item of items) {
@@ -76,7 +69,7 @@ export class TrashService {
   async change({ action, groupIds, kind, ids }: TrashActionRequest, user: TokenPayload) {
     const restore = action === 'restore';
     const required = restore || kind === 'file' ? GroupAccess.edit : GroupAccess.admin;
-    const allowed = new Set(await this.access.findAccessibleGroupIds(user, required));
+    const allowed = new Set(await this.access.findAccessibleGroupIds(user, required, groupIds));
     if (groupIds.some((id) => !allowed.has(id))) throw Err.Forbidden('api.groupsAccessDenied');
 
     // Do not sweep up newly trashed items while processing a large batch.

@@ -8,7 +8,6 @@ import {
   InfoNote,
   Modal,
   ModalButtons,
-  ModalTitle,
   Select,
   Text,
   theme,
@@ -183,10 +182,9 @@ export function GroupTransferModal({ items, groupList, target, onSelect, onSubmi
   return (
     <Modal
       closeLabel={t('close')}
-      accessibilityLabel={t('files.moveCopy')}
+      title={t('files.moveCopy')}
       style={desktop ? { width: 640, maxWidth: '100%' } : undefined}
     >
-      <ModalTitle>{t('files.moveCopy')}</ModalTitle>
       <ServerErrors errors={groupErrors} />
       <Sources>
         {locations}

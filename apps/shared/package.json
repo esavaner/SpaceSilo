@@ -11,11 +11,10 @@
       "react-native": "./src/components/toast.native.tsx",
       "default": "./src/components/toast.web.tsx"
     },
-    "./server": "./src/server.ts",
-    "./web": "./src/config/style.tsx"
+    "./server": "./src/server.ts"
   },
   "scripts": {
-    "lint": "pnpm -w exec eslint apps/shared/src",
+    "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.json",
     "check": "pnpm lint && pnpm typecheck",
     "db:generate": "prisma generate",

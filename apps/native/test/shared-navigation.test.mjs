@@ -93,14 +93,14 @@ function navigate(role, key, target, enabled) {
 }
 
 describe('shared control navigation', () => {
-  it.each(['tab', 'radio'])('wraps and activates the next enabled %s', (role) => {
+  it('wraps and activates the next enabled tab', () => {
     const first = item();
     const last = item();
     const enabled = [first, last];
-    navigate(role, 'ArrowRight', last, enabled);
-    navigate(role, 'ArrowLeft', first, enabled);
-    navigate(role, 'Home', last, enabled);
-    navigate(role, 'End', first, enabled);
+    navigate('tab', 'ArrowRight', last, enabled);
+    navigate('tab', 'ArrowLeft', first, enabled);
+    navigate('tab', 'Home', last, enabled);
+    navigate('tab', 'End', first, enabled);
     for (const control of enabled) {
       expect(control.focus).toHaveBeenCalledTimes(2);
       expect(control.click).toHaveBeenCalledTimes(2);
@@ -150,7 +150,6 @@ describe('shared control navigation', () => {
     vi.spyOn(Platform, 'OS', 'get').mockReturnValue('android');
     expect(webDrawerNavigation('drawer', true, { current: null })).toEqual({});
     expect(webGroupNavigation('tab')).toEqual({});
-    expect(webGroupNavigation('radio')).toEqual({});
     expect(webGroupNavigation('menu')).toEqual({});
   });
 });

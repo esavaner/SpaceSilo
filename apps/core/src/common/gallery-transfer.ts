@@ -1,4 +1,10 @@
-import { getMediaFileStem, type CommitGalleryTransferRequest, type Media, type MediaFile } from '@repo/shared/common';
+import {
+  getMediaFileStem,
+  storedComponentRole,
+  type CommitGalleryTransferRequest,
+  type Media,
+  type MediaFile,
+} from '@repo/shared/common';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { Err } from './api-message';
@@ -11,7 +17,6 @@ import {
   hashFile,
   isIgnoredFile,
   resolveStoredMediaPath,
-  storedComponentRole,
 } from './media-assets';
 import { resolveStorageGroupPath } from './group-path';
 

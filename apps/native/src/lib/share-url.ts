@@ -1,7 +1,7 @@
-import { API_PREFIX_PATH } from '@repo/shared/common';
+import { API_PREFIX_PATH, CORE_PORT } from '@repo/shared/common';
 import Constants from 'expo-constants';
 
-const defaultCorePort = '3100';
+const defaultCorePort = String(CORE_PORT);
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]']);
 
 function expoOrigin() {

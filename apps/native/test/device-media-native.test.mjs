@@ -1,7 +1,6 @@
 import { stubNativeModule } from './native-module.mjs';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
-  appendDeviceMediaItems,
   cameraRollTimeline,
   deviceMediaHistory,
   listDeviceMediaAlbums,
@@ -553,14 +552,6 @@ describe('device media library access', () => {
     expect(getAssetInfoAsync).not.toHaveBeenCalled();
   });
 
-  it('appends new pages without reordering or replacing the existing items', () => {
-    const first = { id: 'first' };
-    const second = { id: 'second' };
-    const current = [second, first];
-
-    expect(appendDeviceMediaItems(current, [first, { id: 'third' }])).toEqual([second, first, { id: 'third' }]);
-  });
-
   it('resolves deferred iOS details before the item is used', async () => {
     mockedPlatform.OS = 'ios';
     getAssetInfoAsync.mockResolvedValue(
@@ -580,6 +571,7 @@ describe('device media library access', () => {
   });
 
   it('keeps the original logical item when one deferred component cannot be resolved', async () => {
+    using warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
     mockedPlatform.OS = 'ios';
     getAssetInfoAsync.mockImplementation(async (id) => {
       if (id === 'sidecar') throw new Error('missing');
@@ -602,6 +594,7 @@ describe('device media library access', () => {
     };
 
     await expect(resolveDeviceMediaItemDetails(item)).resolves.toBe(item);
+    expect(warning).toHaveBeenCalledWith('Failed to resolve device media details', expect.any(Error));
   });
 
   it('resolves a Live Photo from its parent without trusting a temporary video ID or dropping a missing pair', async () => {

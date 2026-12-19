@@ -1,9 +1,9 @@
 import { User } from '@/decorators/user.decorator';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import {
-  AlbumPhotosRequest,
+  PhotoSelectionRequest,
   CreateAlbumRequest,
-  DeleteAllTrashedAlbumsRequest,
+  MediaBulkScopeRequest,
   DeleteAlbumRequest,
   FindAlbumsRequest,
   SearchAlbumsRequest,
@@ -23,7 +23,7 @@ export class AlbumController {
   }
 
   @Post(':id/photos')
-  addPhotos(@Param('id') id: string, @Body() dto: AlbumPhotosRequest, @User() user: TokenPayload) {
+  addPhotos(@Param('id') id: string, @Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
     return this.albumService.changePhotos(id, dto.photoIds, 'connect', user);
   }
 
@@ -33,7 +33,7 @@ export class AlbumController {
   }
 
   @Delete(':id/photos')
-  removePhotos(@Param('id') id: string, @Body() dto: AlbumPhotosRequest, @User() user: TokenPayload) {
+  removePhotos(@Param('id') id: string, @Body() dto: PhotoSelectionRequest, @User() user: TokenPayload) {
     return this.albumService.changePhotos(id, dto.photoIds, 'disconnect', user);
   }
 
@@ -63,7 +63,7 @@ export class AlbumController {
   }
 
   @Delete('trash')
-  removeAllTrashed(@Body() dto: DeleteAllTrashedAlbumsRequest, @User() user: TokenPayload) {
+  removeAllTrashed(@Body() dto: MediaBulkScopeRequest, @User() user: TokenPayload) {
     return this.albumService.removeAllTrashed(user, dto?.groupIds);
   }
 

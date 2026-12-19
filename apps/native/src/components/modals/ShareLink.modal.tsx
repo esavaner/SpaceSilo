@@ -6,7 +6,6 @@ import {
   Input,
   Modal,
   ModalButtons,
-  ModalTitle,
   PasswordInput,
   Select,
   Text,
@@ -70,8 +69,7 @@ export function CopyLinkModal({ url }: { url: string }) {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('sharing.copy')}>
-      <ModalTitle>{t('sharing.copy')}</ModalTitle>
+    <Modal closeLabel={t('close')} title={t('sharing.copy')}>
       <Input label={t('sharing.url')} value={url} readOnly selectTextOnFocus />
       <SecondaryText>{t('sharing.reachability')}</SecondaryText>
       <ModalButtons>

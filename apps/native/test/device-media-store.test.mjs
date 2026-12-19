@@ -3147,30 +3147,6 @@ it('rechecks edits, role changes, additions and removals across mappings, hashin
   expect(readBytes.mock.calls.slice(4)).toEqual([[5]]);
 });
 
-it('rechecks legacy companion roles before carrying forward receipts and mapping acknowledgements', async () => {
-  const live = withCompanion('live-photo-video', 'one:live-photo-video');
-  for (const component of live.components) bytesByUri.set(component.uri, new Uint8Array(component.size));
-  await hashDeviceMediaItem(live);
-  await saveDeviceMediaStatusCache('server', 'account', [placedPhoto(live)]);
-  const legacy = JSON.stringify(live.components.map(library.buildDeviceMediaHashCacheKey).sort());
-  db.prepare('UPDATE statuses SET version = ?').run(legacy);
-  const { run, checkDeviceMedia } = scopedRunner([live]);
-  readBytes.mockClear();
-  await run();
-  await run();
-  expect(checkDeviceMedia).toHaveBeenCalledOnce();
-  expect(readBytes).not.toHaveBeenCalled();
-  const current = await loadStatus(live);
-  expect(current.get(live.id)).toMatchObject({
-    receiptId: 'receipt',
-    placementMappingIds: ['mapping'],
-  });
-  db.prepare('UPDATE statuses SET version = ?').run(legacy);
-  await saveDeviceMediaStatusCache('server', 'account', [{ item: live, status: 'on-server', mediaId: 'different' }]);
-  const changed = await readDeviceMediaStatuses('server', 'account', ['one']);
-  expect(changed.get('one')).toMatchObject({ receiptId: null, placementMappingIds: [] });
-});
-
 it('resolves lightweight companions before the cache accepts a verified result', async () => {
   const live = withCompanion('live-photo-video', 'one:live-photo-video');
   await saveDeviceMediaStatusCache('server', 'account', [{ item: live, status: 'on-server' }]);
@@ -3487,7 +3463,10 @@ async function interruptedRun() {
     writeAppDocumentText: writeDocument,
   }));
   vi.doMock('@/utils/storage', () => ({
-    storage: { get: async () => JSON.stringify([{ id: 'server', baseUrl: 'https://test.invalid' }]) },
+    storage: {
+      get: async () =>
+        JSON.stringify([{ id: 'server', type: 'core', label: 'Home', hidden: false, baseUrl: 'https://test.invalid' }]),
+    },
   }));
   let sequence = 0;
   vi.doMock('@/utils/common', async (original) => ({ ...(await original()), createId: () => 'run-' + sequence++ }));
@@ -3742,7 +3721,6 @@ async function syncRoute(view) {
     EmptyState: () => null,
     Modal: Container,
     ModalButtons: Container,
-    ModalTitle: Text,
     Switch: () => null,
     Text: { H3: Text, H2: Text, H1: Text, L: Text, M: Text, S: Text },
     Icon: { CircleCheck: () => null, TriangleExclamationPoint: () => null, Info: () => null },

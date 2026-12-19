@@ -1,6 +1,5 @@
 import { SecondaryText } from '../layout';
-import { appendToGroup } from '@/utils/common';
-import { type AlbumResponse } from '@repo/shared/common';
+import { appendToGroup, type AlbumResponse } from '@repo/shared/common';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';

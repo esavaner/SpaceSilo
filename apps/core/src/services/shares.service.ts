@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { fitsPasswordLimit, getGuestPreview, createArchiveNamer } from '@repo/shared/common';
+import { fitsPasswordLimit, getGuestPreview, createArchiveNamer, PREVIEW_TRUNCATED_HEADER } from '@repo/shared/common';
 import type {
   CreateShareRequest,
   GuestItem,
@@ -468,7 +468,7 @@ export class SharesService {
       if (preview === 'text') {
         await using file = await open(entry.path);
         const { buffer, bytesRead } = await file.read(Buffer.alloc(64 * 1024));
-        if (bytesRead < entry.stats.size) response.setHeader('X-Preview-Truncated', 'true');
+        if (bytesRead < entry.stats.size) response.setHeader(PREVIEW_TRUNCATED_HEADER, 'true');
         return new StreamableFile(buffer.subarray(0, bytesRead), { type: 'text/plain; charset=utf-8' });
       }
       if (preview !== 'audio' && preview !== 'video') throw unavailable();

@@ -1,17 +1,13 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement } from 'react';
-import { createTestRoot } from './react-root.mjs';
+import { createQueryRoot } from './query-root.mjs';
 import { expect, it, vi } from 'vitest';
 import { mergeGalleryPairs } from '../src/utils/gallery-feed-merge';
 import { useGalleryFeed } from '../src/hooks/useGalleryFeed';
 
+vi.mock('@/lib/device-media-refresh', () => ({ observeServerMedia: vi.fn() }));
+
 it('keeps the head usable during indexing and aborts outdated direct reads on reversal and account switch', async () => {
-  vi.useFakeTimers();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const root = createTestRoot(() => {
-    client.clear();
-    vi.useRealTimers();
-  });
+  const { render: mountView } = createQueryRoot({ fakeTimers: true });
   const index = Promise.withResolvers();
   const timeline = vi.fn(() => index.promise);
   const photo = (id) => ({ id, createdAt: new Date(2), groupId: 'g', type: 'photo' });
@@ -34,7 +30,7 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
     return null;
   }
   const render = async (id) => {
-    await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read, { id }))));
+    await act(async () => mountView(createElement(Read, { id })));
     await act(async () => vi.advanceTimersByTimeAsync(20));
   };
   await render();
@@ -59,16 +55,14 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
 });
 
 it('cancels the obsolete page request when the logged-in account changes', async () => {
-  const client = new QueryClient();
-  const root = createTestRoot(() => client.clear());
+  const { render: mountView } = createQueryRoot();
   const findAll = vi.fn(() => new Promise(() => {}));
   function Read({ account }) {
     const server = { id: 'server', client: { account: { id: account }, gallery: { findAll } } };
     useGalleryFeed({ servers: [server], getRequest: () => ({}) });
     return null;
   }
-  const render = (account) =>
-    act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read, { account }))));
+  const render = (account) => act(async () => mountView(createElement(Read, { account })));
   await render('before');
   const first = findAll.mock.lastCall[1];
   expect(first.aborted).toBe(false);
@@ -78,12 +72,7 @@ it('cancels the obsolete page request when the logged-in account changes', async
 });
 
 it('holds settled rows across slow cursor pages, bounds overlap and drops late results on account change', async () => {
-  vi.useFakeTimers();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const root = createTestRoot(() => {
-    client.clear();
-    vi.useRealTimers();
-  });
+  const { render: mountView } = createQueryRoot({ fakeTimers: true });
   const items = Array.from({ length: 60 }, (_, i) => ({ id: String(i), createdAt: new Date(100 - i) }));
   const delayed = Promise.withResolvers();
   const late = Promise.withResolvers();
@@ -101,8 +90,7 @@ it('holds settled rows across slow cursor pages, bounds overlap and drops late r
     feed = useGalleryFeed({ servers, getRequest: () => ({}) });
     return null;
   }
-  const render = () =>
-    act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read))));
+  const render = () => act(async () => mountView(createElement(Read)));
   const flush = () => act(async () => vi.advanceTimersByTimeAsync(10));
   await render();
   await flush();
@@ -144,12 +132,7 @@ it('holds settled rows across slow cursor pages, bounds overlap and drops late r
 });
 
 it('pages raw server boundaries independently of connection order, failures and delayed first pages', async () => {
-  vi.useFakeTimers();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const root = createTestRoot(() => {
-    client.clear();
-    vi.useRealTimers();
-  });
+  const { render: mountView } = createQueryRoot({ fakeTimers: true });
   const page = (date, hasMore = true, id = 'same') => ({
     items: [{ id, createdAt: new Date(date) }],
     hasMore,
@@ -173,7 +156,7 @@ it('pages raw server boundaries independently of connection order, failures and 
     return null;
   }
   const flush = () => act(async () => vi.advanceTimersByTimeAsync(20));
-  await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read))));
+  await act(async () => mountView(createElement(Read)));
   await flush();
   expect(feed.items.map((row) => row.serverId)).toEqual(['a', 'b']);
   expect(feed.boundary.serverId).toBe('a');
@@ -194,8 +177,7 @@ it('pages raw server boundaries independently of connection order, failures and 
 });
 
 it('rebuilds the whole loaded range from fresh cursors and publishes it together after inserts and edits', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const root = createTestRoot(() => client.clear());
+  const { client, render: mountView } = createQueryRoot();
   const row = (id, time) => ({ id, type: 'photo', createdAt: new Date(time) });
   const tail = Promise.withResolvers();
   const findAll = vi
@@ -212,7 +194,7 @@ it('rebuilds the whole loaded range from fresh cursors and publishes it together
     return null;
   }
   const ids = () => feed.items.map((row) => row.id);
-  await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read))));
+  await act(async () => mountView(createElement(Read)));
   await act(async () => feed.loadMore());
   expect(ids()).toEqual(['a', 'b', 'c']);
   expect(+feed.boundary.createdAt).toBe(4);
@@ -235,8 +217,7 @@ it('rebuilds the whole loaded range from fresh cursors and publishes it together
 });
 
 it('advances past a page of confirmed pairs and leaves the other server on its own cursor', async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const root = createTestRoot(() => client.clear());
+  const { render: mountView } = createQueryRoot();
   const photo = (id, time) => ({ id, type: 'photo', createdAt: new Date(time) });
   const paired = Array.from({ length: 60 }, (_, i) => photo('pair' + i, 500 - i));
   const local = paired.map((row) => ({ ...row, serverId: 'device', id: 'local' + row.id, type: 'device-photo' }));
@@ -258,7 +239,7 @@ it('advances past a page of confirmed pairs and leaves the other server on its o
     feed = useGalleryFeed({ servers, mixed: true, getRequest: () => ({}) });
     return null;
   }
-  await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read))));
+  await act(async () => mountView(createElement(Read)));
   const visible = () => mergeGalleryPairs([...feed.items, ...local], 'a', matches, (_, device) => device);
   expect(visible().filter((row) => row.serverId === 'a')).toEqual([]);
   expect(feed.boundary.serverId).toBe('a');
@@ -277,12 +258,7 @@ it('advances past a page of confirmed pairs and leaves the other server on its o
 });
 
 it('keeps the original cursor when polling removes the last tile, and starts a filtered feed at the head', async () => {
-  vi.useFakeTimers();
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  const root = createTestRoot(() => {
-    client.clear();
-    vi.useRealTimers();
-  });
+  const { render: mountView } = createQueryRoot({ fakeTimers: true });
   const item = { id: 'pending', type: 'photo', createdAt: new Date(500), thumbnailPending: true };
   const findAll = vi
     .fn()
@@ -296,8 +272,7 @@ it('keeps the original cursor when polling removes the last tile, and starts a f
     feed = useGalleryFeed({ servers: [server], mixed: true, getRequest: () => ({ groupIds: [group] }) });
     return null;
   }
-  const render = (group) =>
-    act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read, { group }))));
+  const render = (group) => act(async () => mountView(createElement(Read, { group })));
   await render('a');
   await act(async () => vi.advanceTimersByTimeAsync(1800));
   expect(findAll.mock.lastCall[0]).toMatchObject({ itemIds: ['pending'], groupIds: ['a'] });

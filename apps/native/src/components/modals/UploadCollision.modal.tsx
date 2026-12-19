@@ -1,18 +1,11 @@
-import { Button, Modal, ModalButtons, ModalTitle, Text, theme } from '@repo/shared/native';
+import { Button, Modal, ModalButtons, Text } from '@repo/shared/native';
 import type { UploadConflict } from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
+import { InsetPanel, SecondaryText } from '../layout';
 import { useState } from 'react';
 import { useDeviceMediaUpload, type DeviceMediaUploadCollision } from '@/providers/DeviceMediaUploadProvider';
 import { useFileUpload, type FileUploadCollision } from '@/providers/FileUploadProvider';
 import { useTransfers, type TransferCollision } from '@/providers/TransferProvider';
-
-const Details = styled.View`
-  gap: ${theme.spacing[100]};
-  padding: ${theme.spacing[300]};
-  border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.medium};
-`;
 
 type UploadCollision = FileUploadCollision | DeviceMediaUploadCollision | TransferCollision;
 
@@ -38,27 +31,21 @@ export const UploadCollisionModal = ({ collision, onResolve }: UploadCollisionMo
   const description = t(descriptionKey, { name: collision.name });
 
   return (
-    <Modal
-      closeLabel={t('cancel')}
-      accessibilityLabel={title}
-      disableClickOutside
-      onRequestClose={() => onResolve('cancel')}
-    >
-      <ModalTitle>{title}</ModalTitle>
-      <Text.S color={theme.colors.text.secondary}>{description}</Text.S>
+    <Modal closeLabel={t('cancel')} title={title} disableClickOutside onRequestClose={() => onResolve('cancel')}>
+      <SecondaryText>{description}</SecondaryText>
       {transfer && (
-        <Details>
+        <InsetPanel>
           <Text.Label>{t('transfers.sources')}</Text.Label>
           <Text.S>{collision.source}</Text.S>
           <Text.Label>{t('transfers.to')}</Text.Label>
           <Text.S>{collision.destination}</Text.S>
-        </Details>
+        </InsetPanel>
       )}
       {!deleted ? (
-        <Details>
+        <InsetPanel>
           <Text.Label>{t('collision.suggestion')}</Text.Label>
           <Text.S>{collision.suggestedName}</Text.S>
-        </Details>
+        </InsetPanel>
       ) : null}
       <ModalButtons>
         {deleted ? (

@@ -373,7 +373,7 @@ export class CoreApiClient extends ApiClient {
   public readonly files = {
     storage: () => this.get<Api.FileStorageResponse>(`${endpoints.files}/storage`),
     refreshStorage: () => this.send<Api.FileStorageResponse>('POST', `${endpoints.files}/storage`),
-    info: (dto: Api.FindFileRequest) =>
+    info: (dto: Api.FileLookupRequest) =>
       this.get<Api.FileInfoResponse>(buildQuery(`${endpoints.files}/info`, { ...dto })),
     findAll: (dto: Api.FindAllFilesRequest) =>
       this.send<Api.FileEntryResponse[]>('POST', `${endpoints.files}/all`, dto),
@@ -399,24 +399,25 @@ export class CoreApiClient extends ApiClient {
         fileName,
         options
       ),
-    createFolder: (dto: Api.CreateFolderRequest) =>
+    createFolder: (dto: Api.CreateEntryRequest) =>
       this.send<Api.FileActionResponse>('POST', `${endpoints.files}/folder`, dto),
-    move: (dto: Api.MoveFileRequest) => this.send<Api.FileTransferResponse>('PATCH', endpoints.files, dto),
-    copy: (dto: Api.CopyFileRequest) => this.send<Api.FileTransferResponse>('POST', `${endpoints.files}/copy`, dto),
-    remove: (dto: Api.RemoveFileRequest) => this.send<Api.FileActionResponse>('DELETE', endpoints.files, dto),
+    move: (dto: Api.MoveOrCopyFileRequest) => this.send<Api.FileTransferResponse>('PATCH', endpoints.files, dto),
+    copy: (dto: Api.MoveOrCopyFileRequest) =>
+      this.send<Api.FileTransferResponse>('POST', `${endpoints.files}/copy`, dto),
+    remove: (dto: Api.FilePathRequest) => this.send<Api.FileActionResponse>('DELETE', endpoints.files, dto),
     archive: (dto: Api.DownloadArchiveRequest, signal?: AbortSignal) =>
       this.downloadResponse(`${endpoints.files}/archive`, dto, signal),
     archiveOriginals: (dto: Api.ArchiveSelectionRequest, signal: AbortSignal) =>
       this.send<Api.GalleryArchiveEntry[]>('POST', `${endpoints.files}/archive/originals`, dto, signal),
     readArchiveChunk: (dto: Api.ReadGalleryChunkRequest, signal: AbortSignal) =>
       this.downloadResponse(`${endpoints.files}/archive/read`, dto, signal),
-    downloadUrl: (dto: Api.DownloadFileRequest, viewerToken?: string) =>
+    downloadUrl: (dto: Api.FileLookupRequest, viewerToken?: string) =>
       this.buildApiUrl(buildQuery(`${endpoints.files}/download`, { ...dto, viewerToken })),
-    viewerToken: (dto: Api.DownloadFileRequest) =>
+    viewerToken: (dto: Api.FileLookupRequest) =>
       this.send<Api.ViewerTokenResponse>('POST', `${endpoints.files}/viewer-token`, dto),
-    download: (dto: Api.DownloadFileRequest) =>
+    download: (dto: Api.FileLookupRequest) =>
       this.downloadResponse(buildQuery(`${endpoints.files}/download`, { ...dto })),
-    downloadText: (dto: Api.DownloadFileRequest) => this.getText(buildQuery(`${endpoints.files}/download`, { ...dto })),
+    downloadText: (dto: Api.FileLookupRequest) => this.getText(buildQuery(`${endpoints.files}/download`, { ...dto })),
   };
 
   public readonly notifications = {
@@ -438,17 +439,17 @@ export class CoreApiClient extends ApiClient {
     create: (dto: Api.CreateGroupRequest) => this.send<Api.GroupResponse>('POST', endpoints.groups, dto),
     addMembers: (id: string, dto: Api.AddGroupMembersRequest) =>
       this.send<Api.GroupResponse>('PATCH', `${endpoints.groups}/${id}/add_members`, dto),
-    removeMember: (id: string, dto: Api.RemoveGroupMemberRequest) =>
+    removeMember: (id: string, dto: Api.GroupUserRequest) =>
       this.send<Api.GroupResponse>('PATCH', `${endpoints.groups}/${id}/remove_member`, dto),
     update: (id: string, dto: Api.UpdateGroupRequest) =>
       this.send<Api.GroupResponse>('PATCH', `${endpoints.groups}/${id}`, dto),
-    updateMember: (id: string, dto: Api.UpdateGroupMemberRequest) =>
+    updateMember: (id: string, dto: Api.GroupMemberRequest) =>
       this.send<Api.GroupResponse>('PATCH', `${endpoints.groups}/${id}/update_member`, dto),
     findInvites: () => this.get<Api.GroupInviteResponse[]>(`${endpoints.groups}/invites`),
     respondToInvite: (id: string, action: 'accept' | 'decline') =>
       this.send<Api.GroupInviteResponse>('POST', `${endpoints.groups}/invites/${encodeURIComponent(id)}/${action}`),
     leave: (id: string) => this.send<Api.GroupResponse>('POST', `${endpoints.groups}/${encodeURIComponent(id)}/leave`),
-    transferOwnership: (id: string, dto: Api.TransferGroupOwnershipRequest) =>
+    transferOwnership: (id: string, dto: Api.GroupUserRequest) =>
       this.send<Api.GroupResponse>('POST', `${endpoints.groups}/${encodeURIComponent(id)}/transfer_ownership`, dto),
     findUserGroups: () => this.get<Api.GroupResponse[]>(endpoints.groups),
     findAll: () => this.get<Api.GroupResponse[]>(`${endpoints.groups}/all`),
@@ -557,9 +558,9 @@ export class CoreApiClient extends ApiClient {
       ),
     search: (query: string, groupId?: string) =>
       this.get<Api.AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query, groupId })),
-    addPhotos: (id: string, dto: Api.AlbumPhotosRequest, signal?: AbortSignal) =>
+    addPhotos: (id: string, dto: Api.PhotoSelectionRequest, signal?: AbortSignal) =>
       this.send<Api.AlbumResponse>('POST', `${endpoints.album}/${id}/photos`, dto, signal),
-    removePhotos: (id: string, dto: Api.AlbumPhotosRequest) =>
+    removePhotos: (id: string, dto: Api.PhotoSelectionRequest) =>
       this.send<Api.AlbumResponse>('DELETE', `${endpoints.album}/${encodeURIComponent(id)}/photos`, dto),
     update: (id: string, dto: Api.UpdateAlbumRequest) =>
       this.send<Api.AlbumResponse>('PATCH', `${endpoints.album}/${id}`, dto),
@@ -597,7 +598,7 @@ export class CoreApiClient extends ApiClient {
         fileName,
         options
       ),
-    trashMany: (dto: Api.MediaBulkActionRequest) =>
+    trashMany: (dto: Api.PhotoSelectionRequest) =>
       this.send<Api.MediaBulkActionResponse>('PATCH', `${endpoints.photo}/trash`, dto),
   };
 }

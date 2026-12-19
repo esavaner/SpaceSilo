@@ -1,6 +1,6 @@
 import { Icon, useModal } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { FileCreateFolderModal } from '../modals/FileCreateFolder.modal';
+import { FileCreateFolderModal } from '../modals/FileName.modal';
 import { UploadPickerModal } from '../modals/UploadPicker.modal';
 import { UploadDetailsModal } from '../modals/UploadDetails.modal';
 import { MenuAction, PageOptionsDropdown, PageOptionsSeparator } from './PageOptions.dropdown';

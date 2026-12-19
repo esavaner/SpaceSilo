@@ -21,14 +21,8 @@ RUN pnpm --filter @repo/core install --prod --frozen-lockfile
 FROM workspace AS build
 RUN pnpm install --frozen-lockfile
 COPY --chown=node:node tsconfig.json ./
-COPY --chown=node:node apps/core/rolldown.config.js apps/core/tsconfig.json apps/core/
-COPY --chown=node:node apps/core/src apps/core/src
-COPY --chown=node:node apps/native/app.config.js apps/native/index.js apps/native/tsconfig.json apps/native/
-COPY --chown=node:node apps/native/plugins apps/native/plugins
-COPY --chown=node:node apps/native/modules apps/native/modules
-COPY --chown=node:node apps/native/src apps/native/src
-COPY --chown=node:node apps/shared/tsconfig.json apps/shared/
-COPY --chown=node:node apps/shared/src apps/shared/src
+# .dockerignore limits this copy to build inputs and excludes generated Prisma files.
+COPY --chown=node:node apps/ apps/
 RUN --network=none NODE_ENV=production pnpm build:core
 RUN --network=none EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 pnpm --filter @repo/native export:web
 

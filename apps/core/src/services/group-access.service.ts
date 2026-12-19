@@ -1,5 +1,10 @@
 import { Injectable } from '@nestjs/common';
-import { hasGroupAccess, hasServerWideAccess, type GroupAccessRequirement } from '@repo/shared/common';
+import {
+  hasGroupAccess,
+  hasGroupOwnerAccess,
+  hasServerWideAccess,
+  type GroupAccessRequirement,
+} from '@repo/shared/common';
 import { GroupAccessLevel, type TokenPayload } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
@@ -28,11 +33,9 @@ export class GroupAccessService {
       throw Err.NotFound('api.groupsErrorNotFound');
     }
 
-    if (hasServerWideAccess(user.role) || group.ownerId === user.sub) {
-      return { id: group.id, ownerId: group.ownerId, access: GroupAccess.owner };
-    }
-
-    const access = group.members[0]?.access;
+    const access = hasGroupOwnerAccess(user.role, user.sub, group.ownerId)
+      ? GroupAccess.owner
+      : group.members[0]?.access;
     if (!access) {
       throw required === GroupAccess.read
         ? Err.Unauthorized('api.groupsAccessDenied')
@@ -95,9 +98,13 @@ export class GroupAccessService {
     };
   }
 
-  async findAccessibleGroupIds(user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {
+  async findAccessibleGroupIds(
+    user: TokenPayload,
+    required: GroupAccessRequirement = GroupAccess.read,
+    requested?: string[]
+  ) {
     const groups = await this.prisma.group.findMany({
-      where: this.accessibleGroupFilter(user, required),
+      where: { ...this.accessibleGroupFilter(user, required), id: requested ? { in: requested } : undefined },
       select: { id: true },
     });
     return groups.map((group) => group.id);

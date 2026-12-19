@@ -1,3 +1,6 @@
+import { SUPPORTED_VIDEO_EXTENSIONS } from './gallery';
+import { filenameExtension } from './mime';
+
 export type DeviceMediaResolvedStatus =
   'local-only' | 'partially-backed-up' | 'on-server' | 'in-server-trash' | 'deleted-on-server' | 'unknown';
 
@@ -21,3 +24,15 @@ export const DEVICE_MEDIA_UPLOAD_SESSION_HOURS = 24;
 export type DeviceMediaUploadSessionStatus = 'open' | 'collision' | 'committed' | 'skipped' | 'canceled' | 'expired';
 
 export type DeviceMediaPlacementStatus = 'not-requested' | 'placed' | 'not-in-target-album';
+
+// Scans infer paired videos by extension. Phone libraries also identify Live Photo pairs directly.
+export function storedComponentRole(filename: string, main: boolean, pairedVideo?: boolean) {
+  if (main) return 'main';
+  const extension = filenameExtension(filename);
+  if (pairedVideo ?? SUPPORTED_VIDEO_EXTENSIONS.has(extension)) return 'paired-video';
+  return `sidecar:${extension.slice(1) || 'unknown'}`;
+}
+
+// Publication gives every component the same stem, so extensions must be unique.
+export const componentExtensions = (components: readonly { filename: string }[]) =>
+  new Set(components.map(({ filename }) => filenameExtension(filename)));

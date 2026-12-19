@@ -69,9 +69,6 @@ describe('device media upload queue state', () => {
           { status: 'failed', progress: -20 },
         ])
       ).toEqual({ completed: 3, progress: 88, total: 4, inProgress: true });
-    });
-
-    it('reports an empty queue without dividing by zero', () => {
       expect(getUploadSummary([])).toEqual({ completed: 0, progress: 0, total: 0, inProgress: false });
     });
   });

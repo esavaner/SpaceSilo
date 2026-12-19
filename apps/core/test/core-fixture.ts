@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import type { INestApplication } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
 import { NestFactory } from '@nestjs/core';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { execFileSync } from 'node:child_process';
@@ -10,7 +10,16 @@ import { fileURLToPath } from 'node:url';
 import { afterAll, expect, vi } from 'vitest';
 import type { PrismaService } from '../src/common/prisma.service';
 
+export type CoreFixture = Awaited<ReturnType<ReturnType<typeof coreFixture>>>;
+
 const sharedDir = fileURLToPath(new URL('../../shared', import.meta.url));
+
+export function prismaCli(...args: string[]) {
+  execFileSync(process.execPath, [join(sharedDir, 'node_modules/prisma/build/index.js'), ...args], {
+    cwd: sharedDir,
+    encoding: 'utf8',
+  });
+}
 
 // Load the core build so Nest gets the same decorator metadata and provider identities as production.
 export function importBuilt<T>(path: string): Promise<T> {
@@ -84,11 +93,25 @@ export async function setupAccounts(url: string, account: 'member' | 'admin') {
   return { owner, userId, token };
 }
 
-export async function setupTransferGroups(
-  { app, prisma }: { app: INestApplication; prisma: PrismaService },
-  groupIds: string[]
-) {
-  const url = (await app.getUrl()) + '/api';
+export async function setupDevice({ app, prisma }: CoreFixture) {
+  const {
+    id: userId,
+    email,
+    role,
+  } = await prisma.user.create({
+    data: { email: 'device-user@example.test', password: 'unused', role: 'user', name: 'Device User' },
+  });
+  const { id: personalGroupId } = await prisma.group.create({
+    data: { name: 'Personal', ownerId: userId, personal: true },
+  });
+  const { id: sid } = await prisma.session.create({
+    data: { userId, tokenHash: 'unused', expiresAt: new Date(Date.now() + 30 * 60_000) },
+  });
+  const token = app.get(JwtService).sign({ sub: userId, email, role, sid, typ: 'access' });
+  return { userId, personalGroupId, token };
+}
+
+export async function setupTransferGroups({ apiUrl: url, prisma }: CoreFixture, groupIds: string[]) {
   const { owner, userId, token } = await setupAccounts(url, 'member');
   const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
   for (const id of groupIds) {
@@ -116,10 +139,7 @@ export function coreFixture() {
   const cleanup = new AsyncDisposableStack();
   afterAll(() => cleanup.disposeAsync(), 60_000);
 
-  return async function startCore({
-    http = false,
-    prepare,
-  }: { http?: boolean; prepare?: (dir: string) => Promise<void> } = {}) {
+  return async function startCore(prepare?: (dir: string) => Promise<void>) {
     const { path: tempDir } = cleanup.use(await mkdtempDisposable(join(tmpdir(), 'spacesilo-test-')));
     cleanup.defer(() => {
       vi.unstubAllEnvs();
@@ -146,10 +166,7 @@ export function coreFixture() {
     vi.stubEnv('APPDATA_PATH', join(tempDir, 'appdata'));
     vi.stubEnv('JWT_SECRET', '  test-jwt-secret-that-is-at-least-32-chars  ');
 
-    execFileSync(process.execPath, [join(sharedDir, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
-      cwd: sharedDir,
-      stdio: 'inherit',
-    });
+    prismaCli('migrate', 'deploy');
 
     const { AppModule } = await importBuilt<typeof import('../src/app.module')>('app.module');
     const { PrismaService } = await importBuilt<typeof import('../src/common/prisma.service')>('common/prisma.service');
@@ -158,13 +175,10 @@ export function coreFixture() {
     cleanup.defer(() => prisma?.$disconnect());
     cleanup.defer(() => app.close());
     prisma = app.get<PrismaService>(PrismaService);
-    if (http) {
-      const { configureApp } = await importBuilt<typeof import('../src/common/configure-app')>('common/configure-app');
-      configureApp(app);
-      await app.listen(0, '127.0.0.1');
-    } else {
-      await app.init();
-    }
-    return { app, prisma, tempDir };
+    const { configureApp } = await importBuilt<typeof import('../src/common/configure-app')>('common/configure-app');
+    configureApp(app);
+    await app.listen(0, '127.0.0.1');
+    const baseUrl = await app.getUrl();
+    return { app, prisma, tempDir, baseUrl, apiUrl: baseUrl + '/api' };
   };
 }

@@ -1,4 +1,4 @@
-import { CompactStack, ItemDetails, SecondaryText } from '../layout';
+import { CompactStack, InsetPanel, ItemDetails, SecondaryText } from '../layout';
 import { Button, Dropzone, Icon, InputInfo, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { toast } from '@repo/shared/native/toast';
@@ -32,13 +32,6 @@ type SelectedFile = {
   previewUri?: string;
   previewObjectUrl: boolean;
 };
-
-const Destination = styled.View`
-  gap: ${theme.spacing[100]};
-  padding: ${theme.spacing[300]};
-  border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.medium};
-`;
 
 const SelectionItem = styled.View`
   flex-direction: row;
@@ -183,10 +176,10 @@ export const UploadPickerModal = ({
       <UploadDestinationFields destination={destination} submitted={submitted} groupRequired={t('groups.noWritable')} />
 
       {!gallery ? (
-        <Destination>
+        <InsetPanel>
           <Text.Label>{t('files.upload.destination')}</Text.Label>
           <Text.S>{folder ? `${folder.label} / ${folder.path}` : t('home')}</Text.S>
-        </Destination>
+        </InsetPanel>
       ) : null}
 
       <Dropzone

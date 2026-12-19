@@ -16,9 +16,6 @@ import {
   Loader,
   Checkbox,
   ColorPicker,
-  PhoneInput,
-  Radio,
-  RadioGroup,
   OverflowFade,
   Button,
   Pagination,
@@ -26,15 +23,14 @@ import {
   Modal,
   ModalButtons,
   ModalError,
-  ModalTitle,
   Select,
   Dropdown,
+  DropdownOption,
   Dropzone,
   EmptyState,
   LoadingState,
   ListRow,
   SideDrawer,
-  Skeleton,
   Switch,
   Tabs,
   baseColors,
@@ -128,8 +124,6 @@ export default function ComponentsPage() {
   const [name, setName] = useState('');
   const [invalidValue, setInvalidValue] = useState('Invalid value');
   const [description, setDescription] = useState('');
-  const [phone, setPhone] = useState('');
-  const [storagePlan, setStoragePlan] = useState('personal');
   const [updatesEnabled, setUpdatesEnabled] = useState(false);
   const [showFullPageLoader, setShowFullPageLoader] = useState(false);
   const [currentPage, setCurrentPage] = useState(0);
@@ -154,8 +148,7 @@ export default function ComponentsPage() {
 
   const openExample = (example: 'standard' | 'long' | 'locked') =>
     openModal(
-      <Modal accessibilityLabel="Example dialog" closeLabel="Close example" disableClickOutside={example === 'locked'}>
-        <ModalTitle>Example dialog</ModalTitle>
+      <Modal title="Example dialog" closeLabel="Close example" disableClickOutside={example === 'locked'}>
         <Text.M>
           {example === 'locked'
             ? 'Backdrop taps are disabled. Close with the button, Escape, or Android Back.'
@@ -289,8 +282,6 @@ export default function ComponentsPage() {
 
         <Section>
           <SectionHeader>Shared text</SectionHeader>
-          <Text.DisplayXL>Display XL</Text.DisplayXL>
-          <Text.DisplayL>Display L</Text.DisplayL>
           <Text.H1>Heading 1</Text.H1>
           <Text.H2>Heading 2</Text.H2>
           <Text.H3>Heading 3</Text.H3>
@@ -303,10 +294,6 @@ export default function ComponentsPage() {
           <Text.FormLabel>Form label text</Text.FormLabel>
           <Text.FormPlaceholder>Form placeholder text</Text.FormPlaceholder>
           <Text.FormMessage>Form message text</Text.FormMessage>
-          <Text.M em="primary">Primary</Text.M>
-          <Text.M em="underline">Underline</Text.M>
-          <Text.M em="circle">Circle</Text.M>
-          <Text.M em="divider">Divider</Text.M>
         </Section>
         <Section>
           <SectionHeader>Info note</SectionHeader>
@@ -342,12 +329,6 @@ export default function ComponentsPage() {
             info="Try entering multiple lines."
             value={description}
             onChangeText={setDescription}
-          />
-          <PhoneInput
-            label="Phone number"
-            value={phone}
-            onValueChange={setPhone}
-            info="Enter a 10-digit phone number."
           />
           <SetPasswordInput
             label="Password"
@@ -391,7 +372,6 @@ export default function ComponentsPage() {
             multiple
             searchable
             closeLabel="Close multiple colors"
-            removeLabel={(label) => `Remove ${label}`}
           />
           <Select label="Required color" options={colorOptions} error="Please choose a color." required />
           <Select label="Disabled color" options={colorOptions} defaultValue="green" disabled />
@@ -399,36 +379,24 @@ export default function ComponentsPage() {
           <Dropdown
             label="Color actions"
             closeLabel="Close actions"
-            trigger={<Text.M>Custom action trigger</Text.M>}
-            items={[
-              { label: 'Use blue', icon: <Icon.Eye size={20} />, onClick: () => setLastAction('blue') },
-              undefined,
-              { label: 'Unavailable action', disabled: true, onClick: () => setLastAction('disabled') },
-              { label: 'Use red', color: '#b42318', onClick: () => setLastAction('red') },
-            ]}
-          />
-          <Dropdown
-            label="Default actions"
-            items={[{ label: 'Reset color', onClick: () => setSelectedColor('blue') }]}
-          />
-          <Dropdown
-            label="Button actions"
             trigger={(props) => (
               <Button {...props} variant="secondary">
-                Button trigger
+                Color actions
               </Button>
             )}
-            items={[{ label: 'Use green', onClick: () => setLastAction('green') }]}
-          />
-          <Dropdown label="Custom content actions" closeLabel="Close custom content">
-            <Text.M>Any JSX can live here.</Text.M>
+          >
+            {({ closeAndRun }) => (
+              <>
+                <DropdownOption onPress={() => closeAndRun(() => setLastAction('blue'))}>
+                  <Icon.Eye size={20} aria-hidden />
+                  <Text.S>Use blue</Text.S>
+                </DropdownOption>
+                <DropdownOption disabled>
+                  <Text.S>Unavailable action</Text.S>
+                </DropdownOption>
+              </>
+            )}
           </Dropdown>
-          <Dropdown
-            label="Disabled actions"
-            disabled
-            trigger={<Text.M>Disabled trigger</Text.M>}
-            items={[{ label: 'Unavailable', onClick: () => setLastAction('disabled') }]}
-          />
           <Text.S>Last action: {lastAction || 'none'}</Text.S>
         </Section>
         <Section>
@@ -442,34 +410,6 @@ export default function ComponentsPage() {
           />
           <Checkbox label="Agreement" error="Please confirm this choice." />
           <Checkbox label="Disabled checkbox" disabled defaultChecked />
-        </Section>
-        <Section>
-          <SectionHeader>Radio</SectionHeader>
-          <RadioGroup name="storage-plan" legend="Storage plan">
-            <Text.S>Choose one plan. This description must not become a radio tab stop.</Text.S>
-            <Radio checked={storagePlan === 'personal'} onValueChange={() => setStoragePlan('personal')}>
-              Personal
-            </Radio>
-            <Radio checked={storagePlan === 'shared'} onValueChange={() => setStoragePlan('shared')}>
-              Shared
-            </Radio>
-            <Radio disabled>Unavailable</Radio>
-          </RadioGroup>
-          <Text.S>Selected plan: {storagePlan}</Text.S>
-          <RadioGroup name="upload-quality" legend="Upload quality" error="Choose an available quality.">
-            <Radio variant="vertical" defaultChecked>
-              Original
-              <Text.S>Keep full resolution</Text.S>
-            </Radio>
-            <Radio variant="vertical" disabled>
-              Ultra
-            </Radio>
-            <Radio variant="vertical">Compressed</Radio>
-          </RadioGroup>
-          <Radio error="This choice is invalid.">Radio with error</Radio>
-          <Radio disabled defaultChecked>
-            Disabled selected radio
-          </Radio>
         </Section>
         <Section>
           <SectionHeader>Loader</SectionHeader>
@@ -544,14 +484,6 @@ export default function ComponentsPage() {
             description="Create the first project to start organizing your files."
             action={<Button variant="secondary">Create project</Button>}
           />
-        </Section>
-        <Section>
-          <SectionHeader>Skeleton</SectionHeader>
-          <Row>
-            <Skeleton circle width={48} height={48} />
-            <Skeleton width="70%" height={20} />
-            <Skeleton width="45%" height={12} />
-          </Row>
         </Section>
         <Section>
           <SectionHeader>List row</SectionHeader>

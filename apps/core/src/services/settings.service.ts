@@ -2,6 +2,7 @@ import { Injectable, OnModuleInit } from '@nestjs/common';
 import { SERVER_DISABLED_MESSAGE } from '@repo/shared/common';
 import type {
   InstanceSettings,
+  InstanceSetupState,
   Role,
   ServerStateResponse,
   SettingsResponse,
@@ -15,13 +16,16 @@ import { Err, requireText } from '@/common/api-message';
 export class SettingsService implements OnModuleInit {
   private current!: SettingsResponse;
   private serverDisabled = false;
+  setupState?: InstanceSetupState;
   thumbnailRevision = 0;
   previewRevision = 0;
 
   constructor(private readonly prisma: PrismaService) {}
 
   async onModuleInit() {
-    const row = await this.prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } });
+    const row = await this.prisma.instanceSettings.findUnique({ where: { id: 1 } });
+    if (!row) throw new Error('Instance settings are missing; refusing to expose first-run setup');
+    this.setupState = row.state;
     this.serverDisabled = row.disabled;
     this.thumbnailRevision = row.thumbnailRevision;
     this.previewRevision = row.previewRevision;
@@ -32,8 +36,9 @@ export class SettingsService implements OnModuleInit {
     return this.current.maxUploadSize;
   }
 
-  setServerName(value: string): void {
-    this.current.serverName = requireText(value, 'api.settingsServerNameRequired');
+  completeSetup(serverName: string) {
+    this.current.serverName = serverName;
+    this.setupState = 'configured';
   }
 
   getServerState(): ServerStateResponse {

@@ -144,16 +144,22 @@ async function setupGallery(isTV = false) {
     canAdminGroup: vi.fn(),
   }));
   vi.doMock('@/hooks/useServerQueries', () => ({ useServerQueries: () => ({ data: [], errors: [] }) }));
-  vi.doMock('@tanstack/react-query', () => ({ useQueryClient: vi.fn(), useMutation: () => ({}) }));
+  const invalidateQueries = vi.fn();
+  const invalidateDeviceMediaMatches = vi.fn().mockResolvedValue([]);
+  const toast = { success: vi.fn(), error: vi.fn() };
+  vi.doMock('@tanstack/react-query', () => ({
+    useQueryClient: () => ({ invalidateQueries }),
+    useMutation: () => ({}),
+  }));
+  vi.doMock('@/lib/device-media-refresh', () => ({ publishDeviceMediaStatuses: vi.fn() }));
+  vi.doMock('@/lib/device-media-store', () => ({ invalidateDeviceMediaMatches }));
+  vi.doMock('@/i18n/translate', () => ({ tApiErr: () => 'genericError' }));
+  vi.doMock('@repo/shared/native/toast', () => ({ toast }));
+  vi.doMock('@/components/modals/Confirm.modal', () => ({ ConfirmModal: Container }));
   for (const name of [
-    '@/components/modals/Confirm.modal',
     '@/components/modals/UploadPicker.modal',
-    '@/lib/device-media-refresh',
-    '@/lib/device-media-store',
     '@/lib/device-media-library',
     '@/utils/device-media-upload-state',
-    '@/i18n/translate',
-    '@repo/shared/native/toast',
   ])
     vi.doMock(name, () => ({}));
   vi.doMock('@/components/modals/GalleryAlbum.modal', () => ({ GalleryAddToAlbumModal: Container }));
@@ -172,6 +178,7 @@ async function setupGallery(isTV = false) {
     feed,
     grid,
     groups,
+    invalidateDeviceMediaMatches,
     loadedGroupServers,
     labels,
     layout,
@@ -185,6 +192,7 @@ async function setupGallery(isTV = false) {
     show,
     startup,
     startUploads,
+    toast,
     viewer,
   };
 }
@@ -438,6 +446,46 @@ function galleryAction(layout, label) {
   const menu = actions.props.children({ closeAndRun: (action) => action() });
   return Children.toArray(menu.props.children).find((child) => child.props.label === label)?.props;
 }
+
+it('clears only successfully trashed photos and their device matches across servers with identical IDs', async () => {
+  const { feed, grid, groups, invalidateDeviceMediaMatches, layout, server, servers, show, toast } =
+    await setupGallery();
+  server.client.photo = { trashMany: vi.fn().mockResolvedValue({ count: 1 }) };
+  const failed = vi.fn().mockRejectedValue(new Error('offline'));
+  servers.push({ id: 's2', label: 'Work', client: { ...server.client, photo: { trashMany: failed } } });
+  groups.push({ ...groups[0], serverId: 's2' });
+  feed.items.push({ ...feed.items[0], serverId: 's2' });
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const photos = current()
+    .galleryGroups.flatMap((group) => group.items)
+    .filter((item) => item.type === 'photo');
+  act(() => photos.forEach(current().onToggleItemSelection));
+  await act(async () => galleryAction(layout, 'trashActions.move').onPress());
+  expect(failed).toHaveBeenCalledWith({ photoIds: ['copy'] });
+  expect(invalidateDeviceMediaMatches.mock.calls).toEqual([['s', 'a', ['copy']]]);
+  expect(current().selectedItemKeys).toEqual(new Set(['s2:copy']));
+  expect(toast.success).toHaveBeenCalledWith('gallery.trashed');
+  expect(toast.error).toHaveBeenCalledWith('gallery.serverFailed');
+});
+
+it('confirms album removal and leaves photos from subalbums selected', async () => {
+  const { feed, grid, layout, openModal, server, show } = await setupGallery();
+  const removePhotos = vi.fn().mockResolvedValue(undefined);
+  server.client.album = { removePhotos };
+  feed.items[0].parentAlbumId = 'album';
+  feed.items.push({ ...feed.items[0], id: 'nested', parentAlbumId: 'subalbum' });
+  show();
+  const current = () => grid.mock.lastCall[0];
+  act(() => current().onOpenAlbum({ ...feed.items[0], type: 'album', id: 'album', name: 'Spring' }));
+  const photos = current().galleryGroups.flatMap((group) => group.items);
+  act(() => photos.forEach(current().onToggleItemSelection));
+  galleryAction(layout, 'albums.remove').onPress();
+  expect(removePhotos).not.toHaveBeenCalled();
+  await act(async () => openModal.mock.lastCall[0].props.onConfirm());
+  expect(removePhotos).toHaveBeenCalledWith('album', { photoIds: ['copy'] });
+  expect(current().selectedItemKeys).toEqual(new Set(['s:nested']));
+});
 
 it('distinguishes identical group IDs and initials across servers and keeps cross-group photo actions available', async () => {
   const { feed, grid, groups, layout, openModal, server, servers, show } = await setupGallery();

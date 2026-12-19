@@ -1,5 +1,6 @@
 import type { TransferAction } from '@repo/shared/common';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
+import { useRequiredContext } from '../hooks/useRequiredContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import { toast } from '@repo/shared/native/toast';
@@ -50,25 +51,7 @@ export type TransferCollision = Omit<FileUploadCollision, 'kind'> & {
   destination: string;
 };
 
-type Queue = {
-  jobs: TransferJob[];
-  collision: TransferCollision | null;
-  resolveCollision: ReturnType<typeof useUploadCollision>['resolveCollision'];
-  enqueue: (batch: Batch) => void;
-  cancel: (id?: string) => void;
-  retry: (id: string) => void;
-  dismiss: () => void;
-};
-
-const TransferContext = createContext<Queue | undefined>(undefined);
-
-export function useTransfers() {
-  const transfers = useContext(TransferContext);
-  if (!transfers) throw new Error('TransferProvider missing');
-  return transfers;
-}
-
-export function TransferProvider({ children }: { children: ReactNode }) {
+function useTransferQueue() {
   const { t } = useTranslation();
   const { servers, allServers } = useServerContext();
   const query = useQueryClient();
@@ -267,11 +250,13 @@ export function TransferProvider({ children }: { children: ReactNode }) {
       toast[failed.length || cleanup ? 'error' : canceled || skipped ? 'info' : 'success'](message, { id: batchId });
     }
   }, [jobs, visible, t]);
-  return (
-    <TransferContext.Provider
-      value={{ jobs: visible, enqueue, cancel, retry, dismiss, collision: prompt, resolveCollision }}
-    >
-      {children}
-    </TransferContext.Provider>
-  );
+  return { jobs: visible, enqueue, cancel, retry, dismiss, collision: prompt, resolveCollision };
+}
+
+const TransferContext = createContext<ReturnType<typeof useTransferQueue> | null>(null);
+export const useTransfers = () => useRequiredContext(TransferContext, 'TransferProvider');
+
+export function TransferProvider({ children }: PropsWithChildren) {
+  const value = useTransferQueue();
+  return <TransferContext value={value}>{children}</TransferContext>;
 }

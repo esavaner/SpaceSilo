@@ -13,17 +13,6 @@ type Environment = Readonly<{
 
 export let environment: Environment;
 
-export function parseCorsOrigins(value: unknown): string[] {
-  if (typeof value !== 'string') {
-    return [];
-  }
-
-  return value
-    .split(',')
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-}
-
 export function validateEnvironment(env: Record<string, unknown>) {
   const missing = REQUIRED_ENV_VARS.filter((key) => {
     const value = env[key];
@@ -39,6 +28,7 @@ export function validateEnvironment(env: Record<string, unknown>) {
     throw new Error(`JWT_SECRET must be at least ${JWT_SECRET_MIN_LENGTH} characters long`);
   }
 
+  const origins = typeof env.CORS_ORIGINS === 'string' ? env.CORS_ORIGINS.split(',') : [];
   environment = Object.freeze({
     databaseUrl: env.DATABASE_URL as string,
     jwtSecret,
@@ -47,6 +37,6 @@ export function validateEnvironment(env: Record<string, unknown>) {
     appDataPath: env.APPDATA_PATH as string,
     webDistPath:
       typeof env.WEB_DIST_PATH === 'string' && env.WEB_DIST_PATH.trim() ? env.WEB_DIST_PATH.trim() : undefined,
-    corsOrigins: Object.freeze(parseCorsOrigins(env.CORS_ORIGINS)),
+    corsOrigins: Object.freeze(origins.map((origin) => origin.trim()).filter(Boolean)),
   });
 }
