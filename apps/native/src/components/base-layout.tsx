@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode, type RefObject } from 'react';
-import { Platform, ScrollView, type ScrollViewInstance, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, type ScrollViewInstance, useWindowDimensions, View } from 'react-native';
 import styled from 'styled-components/native';
 import { theme } from '@repo/shared/native';
 import { PageHeader, type PageHeaderProps } from './page-header';
@@ -43,6 +43,7 @@ type Props = ComponentProps<typeof ScrollView> &
   PageHeaderProps & {
     children?: ReactNode;
     subheader?: ReactNode;
+    scrollOverlay?: ReactNode;
     refresh?: PageRefresh;
     refreshing?: boolean;
     renderList?: (refreshControl: ComponentProps<typeof ScrollView>['refreshControl']) => ReactNode;
@@ -61,6 +62,7 @@ export const BaseLayout = ({
   split,
   active,
   subheader,
+  scrollOverlay,
   refresh,
   refreshing,
   renderList,
@@ -70,6 +72,19 @@ export const BaseLayout = ({
 }: Props) => {
   const { width } = useWindowDimensions();
   const { refreshButton, refreshControl } = usePageRefresh(refresh, refreshing);
+  const scroller = !renderList && (
+    <Scroller
+      ref={scrollerRef}
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
+      refreshControl={refreshControl}
+      {...props}
+    >
+      <Content $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
+        {children}
+      </Content>
+    </Scroller>
+  );
 
   return (
     <Layout>
@@ -95,17 +110,14 @@ export const BaseLayout = ({
         </Content>
       ) : (
         <KeyboardPage>
-          <Scroller
-            ref={scrollerRef}
-            automaticallyAdjustKeyboardInsets
-            keyboardShouldPersistTaps="handled"
-            refreshControl={refreshControl}
-            {...props}
-          >
-            <Content $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
-              {children}
-            </Content>
-          </Scroller>
+          {scrollOverlay ? (
+            <View style={{ flex: 1, overflow: 'hidden' }}>
+              {scroller}
+              {scrollOverlay}
+            </View>
+          ) : (
+            scroller
+          )}
         </KeyboardPage>
       )}
     </Layout>

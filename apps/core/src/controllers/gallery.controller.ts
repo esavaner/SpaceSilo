@@ -40,6 +40,11 @@ export class GalleryController {
     );
   }
 
+  @Get('timeline')
+  timeline(@Query() query: FindGalleryImagesRequest, @User() user: TokenPayload) {
+    return this.galleryService.timeline(query, user);
+  }
+
   @Get('stats')
   getStats(@User() user: TokenPayload) {
     return this.galleryService.getStats(user);

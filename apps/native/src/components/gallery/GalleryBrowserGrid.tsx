@@ -1,4 +1,4 @@
-import { type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
+import { GALLERY_PAGE_SIZE, type DeviceMediaStatus, type GalleryImageResponse } from '@repo/shared/common';
 import { Badge, Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { PhoneImage, phoneImageKey, RemoteThumbnail, useThumbnailSource } from './GalleryImage';
 import {
@@ -28,7 +28,12 @@ import { SourceMark } from './SourceMark';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
 import { formatDuration } from '@/utils/common';
 import { galleryTileKey, sameGalleryTileProps } from '@/utils/gallery-feed-merge';
+import type { GalleryTimeline, TimelinePosition } from '@/utils/gallery-timeline';
+import type { GalleryScrubberHandle } from './GalleryScrubber';
 import {
+  galleryDatePosition,
+  galleryGroupAt,
+  galleryPositionAt,
   getAnchoredGalleryOffset,
   getGalleryAnchor,
   getGalleryRowWindow,
@@ -71,6 +76,7 @@ const CaptionLine = styled.View`
 
 const TileFrame = styled.View`
   position: relative;
+  aspect-ratio: 1;
 `;
 
 const Tile = styled.Pressable<{
@@ -78,7 +84,7 @@ const Tile = styled.Pressable<{
   onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }>`
   overflow: hidden;
-  aspect-ratio: 1;
+  flex: 1;
   border-radius: ${IMAGE_RADIUS};
   background-color: ${theme.colors.surface.medium};
   border-width: ${({ $album }) => ($album ? '3px' : '0px')};
@@ -325,7 +331,8 @@ export type GalleryScrollMetrics = {
 };
 
 export type GalleryGridHandle = {
-  updateViewport: () => void;
+  updateViewport: (scrolling?: boolean) => void;
+  setScrubbing: (active: boolean) => void;
   revealPhoto: (photo: GalleryPhotoItem | GalleryDevicePhotoItem) => void;
 };
 
@@ -743,6 +750,11 @@ function GalleryTileContent({
 
 const GalleryTile = memo(GalleryTileContent, sameGalleryTileProps);
 
+// While the handle owns the gesture, skip per-tile gestures and badges.
+function SeekImage({ item }: { item: GalleryItem }) {
+  return useGalleryThumbnail(item, true).image;
+}
+
 export const GalleryGrid = memo(function GalleryGrid({
   getItemKey = galleryTileKey,
   onTouchStart,
@@ -751,7 +763,11 @@ export const GalleryGrid = memo(function GalleryGrid({
   virtualize = false,
   onFillViewport,
   onVisibleDeviceIds,
-  galleryGroups,
+  galleryGroups: loadedGroups,
+  timeline,
+  loadedTiles,
+  onPosition,
+  scrubberRef,
   sources,
   showSourceMarks,
   columnCount,
@@ -774,6 +790,10 @@ export const GalleryGrid = memo(function GalleryGrid({
   onFillViewport?: () => void;
   onVisibleDeviceIds?: (ids: string[]) => void;
   galleryGroups: GalleryGroup[];
+  timeline?: GalleryTimeline;
+  loadedTiles?: Map<string, GalleryItem>;
+  onPosition?: (index: number) => void;
+  scrubberRef?: RefObject<GalleryScrubberHandle | null>;
   sources?: Map<string, GallerySource>;
   showSourceMarks?: boolean;
   columnCount: number;
@@ -788,6 +808,12 @@ export const GalleryGrid = memo(function GalleryGrid({
   onItemFocus: (itemKey: string) => void;
   preferredItemKey?: string | null;
 }) {
+  const galleryGroups = timeline?.groups ?? loadedGroups;
+  const resolveTile = (item: GalleryItem | TimelinePosition) =>
+    'time' in item ? loadedTiles?.get(galleryTileKey(item)) : item;
+  const scrubbing = useRef(false);
+  const placeholderColor = useThemeColors().surface.medium;
+  const [seeking, setSeeking] = useState(false);
   const groupsRef = useRef<ViewInstance>(null);
   const webTiles = useRef(new Map<string, ViewInstance>());
   const pendingFocus = useRef<string | null>(null);
@@ -800,7 +826,8 @@ export const GalleryGrid = memo(function GalleryGrid({
   );
   const [viewport, setViewport] = useState(() => ({ ...scrollMetricsRef.current }));
   const windowed = virtualize && !Platform.isTV;
-  const placeholders = useAndroidPlaceholders(windowed, columnCount, width / columnCount);
+  const flingBuffer = useAndroidPlaceholders(windowed, columnCount, width / columnCount);
+  const placeholders = seeking ? null : flingBuffer;
   const viewportStep = width / columnCount || 1;
   const previousLayout = useRef<{
     layout: GalleryLayout;
@@ -810,8 +837,11 @@ export const GalleryGrid = memo(function GalleryGrid({
     anchor: ReturnType<typeof getGalleryAnchor>;
   } | null>(null);
   const before = virtualize ? previousLayout.current : null;
-  const after = { groups: galleryGroups, layouts: groupLayouts, columns: columnCount, origin: originY };
-  const dragLayout = useRef(after);
+  const after = useMemo(
+    () => ({ groups: galleryGroups, layouts: groupLayouts, columns: columnCount, origin: originY }),
+    [galleryGroups, groupLayouts, columnCount, originY]
+  );
+  const dragLayout = useRef({ ...after, resolveTile });
   const offset = scrollMetricsRef.current.offsetY;
   // Keep the original photo across successive batches, even when it changes columns.
   const anchor =
@@ -819,12 +849,16 @@ export const GalleryGrid = memo(function GalleryGrid({
   // Ordinary scroll events move the window without changing the layout.
   const reflow = before && (before.layout.layouts !== groupLayouts || before.layout.origin !== originY);
   const restored = reflow && anchor ? getAnchoredGalleryOffset(before.layout, after, offset, anchor) : undefined;
-  const anchoredOffset = restored ?? offset;
+  const maxOffset = Math.max(0, (originY ?? 0) + height - viewport.viewportHeight);
+  const anchoredOffset =
+    timeline && reflow && width && viewport.viewportHeight
+      ? Math.min(restored ?? offset, maxOffset)
+      : (restored ?? offset);
   // A match can move to the last few rows of an older day. Make the target
   // reachable in this commit, before native scrolling clamps it to a different row.
   const bottom = anchoredOffset + viewport.viewportHeight - (originY ?? 0);
   let minHeight = 0;
-  if (windowed && before && bottom > height && (!reflow || restored !== undefined)) {
+  if (!timeline && windowed && before && bottom > height && (!reflow || restored !== undefined)) {
     // Scrolling can release space, but only a layout change can add it.
     const moved = Math.abs(anchoredOffset - offset) >= 0.5;
     minHeight = moved || height < before.height ? bottom : Math.min(bottom, before.minHeight);
@@ -834,7 +868,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   const nativeOffset = Math.min(scrollMetricsRef.current.beforeScrollY ?? offset, lastOffset);
 
   useLayoutEffect(() => {
-    dragLayout.current = after;
+    dragLayout.current = { ...after, resolveTile };
     previousLayout.current = virtualize
       ? {
           layout: after,
@@ -845,6 +879,10 @@ export const GalleryGrid = memo(function GalleryGrid({
         }
       : null;
     const metrics = scrollMetricsRef.current;
+    if (seeking && metrics.offsetY === offset) {
+      // Commit the new window before moving the native viewport into it.
+      onScrollToOffset(anchoredOffset);
+    }
     if (!virtualize || metrics.offsetY !== offset || Math.abs(anchoredOffset - offset) < 0.5) return;
     // Keep the last observed position across batches until a native scroll replaces the metrics.
     if (placeholders) metrics.beforeScrollY ??= offset;
@@ -859,13 +897,57 @@ export const GalleryGrid = memo(function GalleryGrid({
     if (tail > 0) onFillViewport?.();
   }, [onFillViewport, tail]);
 
-  const reportVisible = useCallback(() => {
-    onVisibleDeviceIds?.(
-      virtualize ? getVisibleDeviceIds(galleryGroups, groupLayouts, columnCount, originY, scrollMetricsRef.current) : []
-    );
-  }, [columnCount, galleryGroups, groupLayouts, onVisibleDeviceIds, originY, scrollMetricsRef, virtualize]);
+  const reportVisible = useCallback(
+    (scrolling = false) => {
+      const metrics = scrollMetricsRef.current;
+      const at = galleryPositionAt(after, metrics.offsetY);
+      if (at && scrubberRef) {
+        const group = galleryGroups[at.index];
+        const date = galleryDatePosition(after, metrics.offsetY, metrics.contentHeight, metrics.viewportHeight) ?? at;
+        const item = galleryGroups[date.index].items[date.tile];
+        const time = 'time' in item ? item.time : +new Date(item.capturedAt ?? item.createdAt);
+        scrubberRef.current?.update(
+          { ...metrics, time, heading: at.sticky ? group.label : undefined, push: at.push },
+          scrolling
+        );
+      }
+      if (!at) scrubberRef?.current?.update({ ...metrics, time: 0, push: 0, contentHeight: 0 }, false);
+      if (scrubbing.current) return;
+      const visible =
+        windowed && at
+          ? galleryGroups.slice(at.index, galleryGroupAt(after, metrics.offsetY + metrics.viewportHeight) + 1)
+          : galleryGroups;
+      onVisibleDeviceIds?.(virtualize ? getVisibleDeviceIds(visible, groupLayouts, columnCount, originY, metrics) : []);
+    },
+    [
+      after,
+      columnCount,
+      galleryGroups,
+      groupLayouts,
+      onVisibleDeviceIds,
+      originY,
+      scrollMetricsRef,
+      scrubberRef,
+      virtualize,
+      windowed,
+    ]
+  );
 
-  useEffect(reportVisible, [reportVisible]);
+  useLayoutEffect(reportVisible, [reportVisible, seeking]);
+  const position = timeline && galleryPositionAt(after, anchoredOffset);
+  const firstTile = position && timeline ? timeline.groups[position.index].start + position.tile : undefined;
+  const block = firstTile === undefined ? undefined : Math.floor(firstTile / GALLERY_PAGE_SIZE);
+  useEffect(() => {
+    if (block === undefined || !onPosition) return;
+    if (!seeking) {
+      onPosition(block * GALLERY_PAGE_SIZE);
+      return;
+    }
+    // Keep motion independent of provider latency. A pause while still
+    // holding the handle may load the neighborhood before release.
+    const timer = setTimeout(() => onPosition(block * GALLERY_PAGE_SIZE), 120);
+    return () => clearTimeout(timer);
+  }, [block, onPosition, seeking]);
 
   useEffect(() => {
     if (windowed) setViewport({ ...scrollMetricsRef.current });
@@ -893,15 +975,22 @@ export const GalleryGrid = memo(function GalleryGrid({
         }
         onScrollToOffset(target);
       },
-      updateViewport() {
+      setScrubbing(active) {
+        scrubbing.current = active;
+        setSeeking(active);
+        if (!active) setViewport({ ...scrollMetricsRef.current });
+      },
+      updateViewport(scrolling) {
         // A partial row can enter demand before the overscanned render window moves.
-        reportVisible();
+        reportVisible(scrolling);
         if (!windowed) return;
         const next = scrollMetricsRef.current;
         setViewport((current) =>
           current.viewportHeight === next.viewportHeight &&
           current.beforeScrollY === next.beforeScrollY &&
-          Math.floor(current.offsetY / viewportStep) === Math.floor(next.offsetY / viewportStep)
+          (scrubbing.current
+            ? current.offsetY === next.offsetY
+            : Math.floor(current.offsetY / viewportStep) === Math.floor(next.offsetY / viewportStep))
             ? current
             : { ...next }
         );
@@ -1021,7 +1110,8 @@ export const GalleryGrid = memo(function GalleryGrid({
       const column = Math.floor((I18nManager.isRTL ? width - x : x) / size);
       const gap = parseFloat(SPACING);
       if (x % size < gap || x % size > size - gap || dy % size < gap || dy % size > size - gap) return;
-      const item = group.items[row * columns + column];
+      const slot = group.items[row * columns + column];
+      const item = slot && dragLayout.current.resolveTile(slot);
       if (!item || (item.type !== 'device-photo' && item.selectable === false)) return;
       const key = getItemKey(item);
       if (state.visitedKeys.has(key)) return;
@@ -1230,15 +1320,19 @@ export const GalleryGrid = memo(function GalleryGrid({
   }, [columnCount, galleryGroups, isSelectionMode, measureSelectionDrag]);
 
   const itemKeys =
-    Platform.isTV && preferredItemKey !== undefined
-      ? galleryGroups.flatMap((group) => group.items.map(getItemKey))
-      : [];
+    Platform.isTV && preferredItemKey !== undefined ? loadedGroups.flatMap((group) => group.items.map(getItemKey)) : [];
   const effectivePreferredItemKey =
     preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
   const endTouch = () => {
     if (!dragStateRef.current.active) onTouchEnd?.();
   };
 
+  const buffer = (seeking ? 1 : placeholders ? ANDROID_PLACEHOLDER_ROWS : 5) * viewportStep;
+  const limitGroups = windowed && width && !dragStateRef.current.sourceKey;
+  const startGroup = limitGroups ? galleryGroupAt(after, Math.min(anchoredOffset, nativeOffset) - buffer) : 0;
+  const endGroup = limitGroups
+    ? galleryGroupAt(after, Math.max(anchoredOffset, nativeOffset) + viewport.viewportHeight + buffer) + 1
+    : galleryGroups.length;
   const content = (
     <Groups
       ref={groupsRef}
@@ -1252,7 +1346,8 @@ export const GalleryGrid = memo(function GalleryGrid({
         setOriginY(layout.y);
       }}
     >
-      {galleryGroups.map((group, index) => {
+      {galleryGroups.slice(startGroup, endGroup).map((group, relativeIndex) => {
+        const index = startGroup + relativeIndex;
         const layout = groupLayouts[group.key];
         const rowHeight = layout ? layout.width / columnCount : 0;
         const extraHeight = index === galleryGroups.length - 1 ? tail : 0;
@@ -1266,14 +1361,17 @@ export const GalleryGrid = memo(function GalleryGrid({
             viewport.viewportHeight,
             overscan
           );
-        const window = windowed ? rowWindow() : null;
-        const visibleItems = window
+        const window = windowed ? rowWindow(seeking ? 1 : undefined) : null;
+        const visibleItems: (GalleryItem | TimelinePosition)[] = window
           ? group.items.slice(window.start * columnCount, window.end * columnCount)
           : group.items;
         // Auto-scroll may take the pan's original tile outside overscan.
         // Keep only that gesture owner mounted alongside the current window.
         const dragKey = dragStateRef.current.sourceKey;
-        const pin = window && dragKey ? group.items.findIndex((item) => getItemKey(item) === dragKey) : -1;
+        const pin =
+          window && dragKey
+            ? group.items.findIndex((item) => ('time' in item ? galleryTileKey(item) : getItemKey(item)) === dragKey)
+            : -1;
         const pinned = window && pin >= 0 && (pin < window.start * columnCount || pin >= window.end * columnCount);
         if (pinned) visibleItems.push(group.items[pin]);
         // A sparse library can have one heading per photo. Mount only the dates
@@ -1296,16 +1394,18 @@ export const GalleryGrid = memo(function GalleryGrid({
           >
             {group.label ? (
               <GroupHeading>
-                <Text weight={700}>{group.label}</Text>
+                <Text weight={700} numberOfLines={1}>
+                  {group.label}
+                </Text>
                 <GroupDivider />
               </GroupHeading>
             ) : null}
             <Grid
               onLayout={
-                group.label
+                group.label && !Object.keys(headings).length
                   ? ({ nativeEvent: { layout } }) =>
                       setHeadings((current) =>
-                        current[group.key] === layout.y ? current : { ...current, [group.key]: layout.y }
+                        Object.keys(current).length || !layout.y ? current : { [group.key]: layout.y }
                       )
                   : undefined
               }
@@ -1313,7 +1413,27 @@ export const GalleryGrid = memo(function GalleryGrid({
             >
               {window && bounds && placeholders?.(window, bounds, group.items.length, previous, extraHeight)}
               {window && window.start > 0 ? <View style={{ width: '100%', height: window.start * rowHeight }} /> : null}
-              {visibleItems.map((item) => {
+              {visibleItems.map((slot) => {
+                const item = resolveTile(slot);
+                if (!item || seeking)
+                  return (
+                    <View
+                      key={galleryTileKey(slot)}
+                      pointerEvents="none"
+                      style={{ width: `${100 / columnCount}%`, height: rowHeight, padding: 1 }}
+                    >
+                      <View
+                        style={{
+                          flex: 1,
+                          overflow: 'hidden',
+                          backgroundColor: placeholderColor,
+                          borderRadius: parseFloat(IMAGE_RADIUS),
+                        }}
+                      >
+                        {item && <SeekImage item={item} />}
+                      </View>
+                    </View>
+                  );
                 const itemKey = getItemKey(item);
                 const source = item.type !== 'device-photo' ? sources?.get(getGroupKey(item)) : undefined;
                 return (

@@ -1,0 +1,88 @@
+import { describe, expect, it } from 'vitest';
+import { galleryDateFormatter } from '../src/utils/dates';
+import { galleryDemand, galleryTimeline, viewerWindow, type ServerPosition } from '../src/utils/gallery-timeline';
+import {
+  galleryDatePosition,
+  galleryDragOffset,
+  galleryPositionAt,
+  getAnchoredGalleryOffset,
+  layoutGalleryGroups,
+} from '../src/utils/gallery-window';
+
+const server = (id: string, time: number, serverId = 'home'): ServerPosition => ({
+  id,
+  time,
+  type: 'photo',
+  serverId,
+  groupId: 'personal',
+});
+const device = (id: string, time: number) => ({ id, assetId: 'asset-' + id, time });
+const newer = +new Date(2026, 1, 7, 18);
+const older = +new Date(2010, 7, 1, 10);
+const day = galleryDateFormatter('day', 'en');
+
+describe('full Gallery timeline', () => {
+  it('places a verified pair on the phone day and only removes that copy in the visible target', () => {
+    const remote = [server('copy', newer), server('copy', newer, 'away'), server('other', newer)];
+    const roll = [device('one', older), device('two', older)];
+    const pairs = new Map([
+      ['one', 'copy'],
+      ['two', 'copy'],
+    ]);
+    const timeline = galleryTimeline(remote, roll, 'home', pairs, day);
+    expect(timeline.groups.map(({ items }) => items.length)).toEqual([2, 2]);
+    expect(timeline.index.get('home:copy')).toBe(2);
+    expect(timeline.index.get('device:one')).toBe(2);
+    expect(timeline.index.get('device:two')).toBe(3);
+    expect(timeline.index.get('away:copy')).toBe(1);
+    expect(galleryDemand(timeline, 2).servers.get('home')?.flat()).toEqual([
+      { id: 'other', type: 'photo' },
+      { id: 'copy', type: 'photo' },
+    ]);
+    const filtered = galleryTimeline(remote.slice(1), roll, 'home', pairs, day);
+    expect(filtered.index.has('home:copy')).toBe(false);
+    expect(galleryDemand(filtered, 2).device).toEqual(['asset-one', 'asset-two']);
+    expect(galleryTimeline(remote, roll, 'home', new Map(), day).entries).toHaveLength(5);
+  });
+
+  it('maps every pixel in both directions across uneven dates, headings and partial rows', () => {
+    const remote = Array.from({ length: 10 }, (_, i) => server(String(i), i < 7 ? newer : older));
+    const { groups } = galleryTimeline(remote, [], '', new Map(), day);
+    const { layouts, height } = layoutGalleryGroups(groups, 300, 3, { first: 24 }, 16);
+    expect(height).toBe(3 * 100 + 100 + 2 * 24 + 16);
+    const layout = { groups, layouts, origin: 20, columns: 3 };
+    expect(galleryPositionAt(layout, 19)).toMatchObject({ index: 0, sticky: false });
+    expect(galleryPositionAt(layout, 250)).toMatchObject({ index: 0, tile: 6, sticky: true });
+    expect(galleryPositionAt(layout, 350)).toMatchObject({ index: 0, push: -14 });
+    expect(galleryPositionAt(layout, 361)).toMatchObject({ index: 1, tile: 0 });
+    expect(galleryDatePosition(layout, 0, height + 20, 300)).toMatchObject({ index: 0, tile: 0 });
+    expect(galleryDatePosition(layout, height + 20 - 300, height + 20, 300)).toMatchObject({ index: 1, tile: 2 });
+    const offsets = [0, 1, 2, 101, 2, -10, -500, 300].map((dy) => galleryDragOffset(45.25, dy, 200, 300));
+    expect(offsets).toEqual([45.25, 46.75, 48.25, 196.75, 48.25, 30.25, 0, 300]);
+  });
+
+  it('loads neighbors of a deep jump without walking the intervening pages or bridging a viewer gap', () => {
+    const remote = Array.from({ length: 20000 }, (_, i) => server('p' + i, newer - i));
+    const timeline = galleryTimeline(remote, [], '', new Map());
+    const demand = galleryDemand(timeline, 17048).servers.get('home')!.flat();
+    expect(demand).toHaveLength(180);
+    expect(demand[0].id).toBe('p16980');
+    expect(demand.at(-1)?.id).toBe('p17159');
+    const loaded = [...remote.slice(0, 60), ...remote.slice(16980, 17160)];
+    expect(viewerWindow(timeline, loaded, 'home:p17048')).toEqual(remote.slice(16980, 17160));
+    expect(galleryDemand(timeline, 0).servers.get('home')![0][0].id).toBe('p0');
+    expect(galleryDemand(timeline, 19999).servers.get('home')!.flat().at(-1)?.id).toBe('p19999');
+  });
+
+  it('anchors an unloaded phone row as a delayed server joins with a displaced match', () => {
+    const roll = Array.from({ length: 600 }, (_, i) => device(String(i), older - i));
+    const layout = (remote: ServerPosition[]) => {
+      const { groups } = galleryTimeline(remote, roll, 'home', new Map([['300', 'copy']]), day);
+      return { groups, origin: 0, columns: 3, ...layoutGalleryGroups(groups, 300, 3, { first: 24 }, 16) };
+    };
+    const before = layout([]);
+    const after = layout([server('copy', newer), server('new', newer)]);
+    expect(getAnchoredGalleryOffset(before, after, 10043.25)).toBe(10183.25);
+    expect(before.height + 140).toBe(after.height);
+  });
+});

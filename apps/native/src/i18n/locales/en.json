@@ -564,6 +564,7 @@
     "selectionTrashed": "Moved {{itemCount}} to trash",
     "selectPhoto": "Select photo",
     "serverFailed": "{{actionFailure}} on {{server}}: {{reason}}",
+    "timeline": "Gallery timeline",
     "trashed": "Moved {{photoCount}} to trash",
     "trashFailed": "Failed to move photos to trash on {{serverCount}}",
     "trashGroupFailed": "Failed to move {{itemCount}} to trash in {{group}} on {{server}}: {{reason}}",

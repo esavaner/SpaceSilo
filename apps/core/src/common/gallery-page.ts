@@ -18,7 +18,8 @@ function parseCursor(value?: string) {
 
 // Seek each permitted group independently so other groups cannot make a sparse
 // feed scan through their rows. Only the winning page needs full media or covers.
-export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string[], limit: number) {
+export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string[], limit?: number) {
+  const pageLimit = limit ? Prisma.sql`LIMIT ${limit}` : Prisma.empty;
   const cursor = parseCursor(query.cursor);
   const mode = query.trash ? 'photos-only' : (query.viewMode ?? 'photos-only');
   const parent = query.trash ? null : query.parentAlbumId;
@@ -53,7 +54,7 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
       SELECT id COLLATE "C", 'photo' AS type, "capturedAt" AS date, ${direct} AS direct
       FROM "Media" m WHERE "groupId" = g.gid AND ${visible} ${scope} ${ids}
         ${seek(Prisma.sql`"capturedAt"`, 'photo')}
-      ORDER BY date DESC, id COLLATE "C" DESC LIMIT ${limit}
+      ${limit ? Prisma.sql`ORDER BY date DESC, id COLLATE "C" DESC ${pageLimit}` : Prisma.empty}
     )`);
   }
   if (mode === 'photos-and-albums' || mode === 'albums-only') {
@@ -65,7 +66,7 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
       SELECT id COLLATE "C", 'album' AS type, ${date} AS date, false AS direct
       FROM "Album" WHERE "groupId" = g.gid AND "deletedAt" IS NULL AND ${level} ${ids}
         ${seek(date, 'album')}
-      ORDER BY "parentId" DESC, date DESC, id COLLATE "C" DESC LIMIT ${limit}
+      ${limit ? Prisma.sql`ORDER BY "parentId" DESC, date DESC, id COLLATE "C" DESC ${pageLimit}` : Prisma.empty}
     )`);
   }
 
@@ -79,9 +80,17 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
       WHERE a."groupId" = ${groups[0]} AND a."deletedAt" IS NULL
     )`
       : Prisma.empty;
+  const from = Prisma.sql`FROM unnest(ARRAY[${Prisma.join(groups)}]::text[]) AS g(gid)
+    CROSS JOIN LATERAL (${Prisma.join(sources, ' UNION ALL ')}) page`;
+  // The exact same membership predicates apply to the index and direct ID reads.
+  // No covers, filenames, file summaries or derivative joins for the index.
+  if (!limit)
+    return Prisma.sql`${tree}
+    SELECT gid AS "groupId", type, array_agg(id) AS ids,
+      array_agg((extract(epoch from date) * 1000)::float8) AS dates
+    ${from} GROUP BY gid, type`;
   return Prisma.sql`${tree}
-    SELECT page.* FROM unnest(ARRAY[${Prisma.join(groups)}]::text[]) AS g(gid)
-    CROSS JOIN LATERAL (${Prisma.join(sources, ' UNION ALL ')}) page
+    SELECT page.* ${from}
     ORDER BY date DESC, id COLLATE "C" DESC, type COLLATE "C" DESC
-    LIMIT ${limit}`;
+    ${pageLimit}`;
 }

@@ -2,6 +2,7 @@ import { stubNativeModule } from './native-module.mjs';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   appendDeviceMediaItems,
+  cameraRollTimeline,
   deviceMediaHistory,
   listDeviceMediaAlbums,
   listDeviceMediaPage,
@@ -163,6 +164,36 @@ describe('device media library access', () => {
     uri: os === 'ios' ? 'ph://one' : 'file:///storage/emulated/0/DCIM/Camera/one.jpg',
   });
   const taken = Date.UTC(2023, 5, 1);
+
+  it.each(['android', 'ios'])(
+    'indexes %s owners and reads only requested IDs and their companions under the current grant',
+    async (os) => {
+      mockedPlatform.OS = os;
+      const main = { ...photo(os, taken), albumId: 'camera' };
+      const raw = { ...main, id: 'raw', filename: 'one.dng' };
+      const companions = { access: 'all', album: 'camera', groups: new Map([['pair', [main, raw]]]) };
+      const native = {
+        cameraRollTimeline: vi.fn(async () => ({ ids: ['raw', 'one', 'old'], dates: [taken + 1, taken, 1] })),
+        cameraRollMembers: vi.fn(async () => [raw, main]),
+      };
+      onTestFinished(
+        stubNativeModule('expo', { requireNativeModule: () => native, requireOptionalNativeModule: () => native })
+      );
+      expect(await cameraRollTimeline(companions)).toEqual([
+        { id: 'media:' + os + ':one', assetId: 'one', time: taken },
+        { id: 'media:' + os + ':old', assetId: 'old', time: 1 },
+      ]);
+      const options = { scope: 'camera-roll', companions, cameraRollIds: ['one'], resolveDetails: false };
+      const page = await listDeviceMediaPage(options);
+      expect(page.items).toMatchObject([{ platformAssetId: 'one', components: [{ role: 'main' }, { role: 'raw' }] }]);
+      expect(native.cameraRollMembers).toHaveBeenCalledExactlyOnceWith(['one', 'raw']);
+      expect(getAssetsAsync).not.toHaveBeenCalled();
+      expect(getAssetInfoAsync).not.toHaveBeenCalled();
+      getPermissionsAsync.mockResolvedValueOnce({ status: 'denied', accessPrivileges: 'none' });
+      expect((await listDeviceMediaPage(options)).items).toEqual([]);
+      expect(native.cameraRollMembers).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it.each(
     [40, 100].flatMap((limit) =>

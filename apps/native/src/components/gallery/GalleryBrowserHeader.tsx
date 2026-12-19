@@ -1,4 +1,5 @@
 import { Icon, Switch, theme } from '@repo/shared/native';
+import { Fragment } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { Breadcrumb, type BreadcrumbItem } from '../breadcrumb';
@@ -62,7 +63,7 @@ export function GalleryOptions<GroupBy extends string, ViewMode extends string>(
             close={close}
           />
           {showDeviceMediaToggle && (
-            <>
+            <Fragment key="camera-roll">
               <PageOptionsSeparator />
               <PageOptionsSection>
                 <Switch
@@ -71,7 +72,7 @@ export function GalleryOptions<GroupBy extends string, ViewMode extends string>(
                   onValueChange={(show) => closeAndRun(() => onShowDeviceMediaChange(show))}
                 />
               </PageOptionsSection>
-            </>
+            </Fragment>
           )}
         </>
       )}

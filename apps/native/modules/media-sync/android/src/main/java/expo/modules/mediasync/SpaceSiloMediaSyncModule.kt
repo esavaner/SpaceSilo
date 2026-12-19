@@ -45,6 +45,10 @@ class SpaceSiloMediaSyncModule : Module() {
       cameraRollMembers(checkNotNull(appContext.reactContext), ids)
     }
 
+    AsyncFunction("cameraRollTimeline") { album: String ->
+      cameraRollTimeline(checkNotNull(appContext.reactContext), album)
+    }
+
     AsyncFunction("companionCandidates") { album: String ->
       companionCandidates(checkNotNull(appContext.reactContext), album)
     }

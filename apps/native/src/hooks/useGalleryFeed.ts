@@ -1,4 +1,4 @@
-import { InfiniteQueryObserver, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { InfiniteQueryObserver, useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import {
   GALLERY_PAGE_SIZE,
@@ -15,6 +15,7 @@ import {
   refreshPendingThumbnails,
 } from '@/utils/gallery-feed-merge';
 import { observeServerMedia } from '../lib/device-media-refresh';
+import type { GalleryDemand, ServerPosition } from '@/utils/gallery-timeline';
 
 type GalleryFeedRequest = Omit<FindGalleryImagesRequest, 'cursor' | 'take'>;
 
@@ -92,11 +93,15 @@ function observeFeeds(client: QueryClient, queries: ReturnType<typeof galleryQue
 export const useGalleryFeed = ({
   enabled = true,
   mixed = false,
+  indexed = false,
+  wanted,
   servers,
   getRequest,
 }: {
   enabled?: boolean;
   mixed?: boolean;
+  indexed?: boolean;
+  wanted?: GalleryDemand['servers'];
   servers: ServerConnectionWithClient[];
   getRequest: (server: ServerConnectionWithClient) => GalleryFeedRequest;
 }) => {
@@ -187,13 +192,92 @@ export const useGalleryFeed = ({
         return true;
       })
       .sort(compareMixedItems)
-      .filter((item) => mixed || !watermark || compareMixedItems(item, watermark) <= 0);
+      .filter((item) => indexed || mixed || !watermark || compareMixedItems(item, watermark) <= 0);
     return { feeds, items, next, watermark };
-  }, [mixed, results, servers]);
+  }, [indexed, mixed, results, servers]);
 
+  // The head is independent of the index. Small collections already have all
+  // their dates, and a delayed index cannot hold up another server or the phone.
+  const indexes = useQueries({
+    queries: indexed
+      ? requests.map(({ server, request }, i) => ({
+          queryKey: [...queries[i].queryKey, 'timeline'],
+          queryFn: ({ signal }: { signal: AbortSignal }) => server.client.gallery.timeline(request, signal),
+          enabled: enabled && !!results[i].data?.pages[0]?.hasMore,
+          networkMode: 'always' as const,
+          structuralSharing: false,
+        }))
+      : [],
+  });
+  const indexRevision = indexes.map((index) => index.dataUpdatedAt).join(',');
+  const positions = useMemo(() => {
+    if (!indexed) return;
+    return feeds.flatMap<ServerPosition>(({ server, items }, i) => {
+      const groups = results[i].data?.pages[0]?.hasMore && indexes[i].data;
+      if (!groups)
+        return items.map(({ id, type, serverId, groupId, capturedAt, createdAt }) => ({
+          id,
+          type,
+          serverId,
+          groupId,
+          time: +new Date(capturedAt ?? createdAt),
+        }));
+      return groups.flatMap(({ ids, dates, groupId, type }) =>
+        ids.map((id, j) => ({
+          id,
+          type,
+          serverId: server.id,
+          groupId,
+          time: dates[j],
+        }))
+      );
+    });
+  }, [feeds, indexed, indexRevision]);
+  const slices = requests.flatMap(({ server, request }, i) => {
+    const blocks = wanted?.get(server.id);
+    if (!indexed || !blocks || !results[i].data?.pages[0]?.hasMore) return [];
+    const loaded = new Set(feeds[i].items.map(galleryItemKey));
+    // Both tables may contain the same ID. Don't suppress the second
+    // type at a boundary just because its namesake was on page one.
+    return blocks.flatMap((rows) => {
+      const itemIds = [
+        ...new Set(
+          rows.filter((row) => !loaded.has(galleryItemKey({ ...row, serverId: server.id }))).map((row) => row.id)
+        ),
+      ];
+      return itemIds.length ? [{ server, request, itemIds, key: queries[i].queryKey }] : [];
+    });
+  });
+  const windows = useQueries({
+    queries: slices.map(({ server, request, itemIds, key }) => ({
+      queryKey: [...key, 'window', itemIds],
+      queryFn: ({ signal }: { signal: AbortSignal }) =>
+        fetchPage(server, { ...request, itemIds, take: itemIds.length * 2 }, signal),
+      enabled,
+      networkMode: 'always' as const,
+      gcTime: 30000,
+      refetchInterval: (query: { state: { data?: GalleryImagePageResponse } }) =>
+        query.state.data?.items.some((item) => item.thumbnailPending) ? 2000 : false,
+    })),
+  });
+  const seen = new Set(items.map(galleryItemKey));
+  const windowItems = windows.flatMap(
+    ({ data }, i) =>
+      data?.items.flatMap((item) => {
+        const row = { ...item, serverId: slices[i].server.id };
+        const key = galleryItemKey(row);
+        if (seen.has(key)) return [];
+        seen.add(key);
+        return [row];
+      }) ?? []
+  );
   const hasMore = !!next;
   const isFetching = feeds.some((feed) => feed.isFetching);
-  const needsMore = !mixed && hasMore && items.length < state.targetCount;
+  const needsMore =
+    !mixed &&
+    hasMore &&
+    items.length < state.targetCount &&
+    (!indexed || state.targetCount > GALLERY_PAGE_SIZE || indexes.some((index) => index.isError));
   const paused = needsMore && !next.isFetching && state.remaining === 0;
   useEffect(() => {
     if (!needsMore && !isFetching && state.remaining !== PAGE_LIMIT) {
@@ -227,11 +311,24 @@ export const useGalleryFeed = ({
         ]
       : []
   );
+  for (const [i, result] of [...indexes, ...windows].entries()) {
+    if (!result.error) continue;
+    const server = i < indexes.length ? servers[i] : slices[i - indexes.length].server;
+    errors.push({
+      resource: 'gallery',
+      serverId: server.id,
+      label: server.label,
+      error: result.error,
+      refetch: () => void result.refetch(),
+    });
+  }
 
   return {
     feedKey,
     paused,
-    items,
+    positions,
+    indexed: indexes.some((index) => !!index.data),
+    items: windowItems.length ? [...items, ...windowItems] : items,
     boundary: watermark ?? null,
     errors,
     hasMore,

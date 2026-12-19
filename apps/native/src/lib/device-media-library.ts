@@ -141,6 +141,7 @@ export type ListDeviceMediaOptions = {
   scope?: { albumId: string } | 'camera-roll';
   resolveDetails?: boolean;
   companions?: CompanionIndex;
+  cameraRollIds?: string[];
   shouldContinue?: () => boolean;
 };
 
@@ -658,10 +659,7 @@ async function normalizeDeviceMediaAsset(
 const isAndroidCameraAsset = (asset: Pick<LibraryAsset, 'uri'>) =>
   /^file:\/\/\/(?:storage\/(?:emulated\/\d+|[^/]+)|sdcard)\/DCIM\/Camera\/[^/]+$/i.test(asset.uri);
 
-type CameraRollMember = Pick<
-  DeviceMediaLibraryAsset,
-  'id' | 'uri' | 'albumId' | 'modificationTime' | 'size' | 'pairedSize' | 'changeVersion'
->;
+type CameraRollMember = DeviceMediaLibraryAsset;
 
 export async function readCameraRollMembers(ids: string[], cameraOnly = true) {
   const members = new Map<string, CameraRollMember & { sourceId: string }>();
@@ -792,6 +790,7 @@ async function fetchDeviceMediaPage(
 // Retain only repeated stems. A singleton has no cross-page work.
 type CompanionIndex = {
   access: DeviceMediaPermissionState['accessPrivileges'];
+  album?: string;
   groups: Map<string, DeviceMediaLibraryAsset[]>;
 };
 
@@ -837,7 +836,46 @@ async function indexCompanions(
     }
   }
   for (const [key, group] of groups) if (group.length === 1) groups.delete(key);
-  return { groups, access };
+  return { groups, access, album };
+}
+
+export type CameraRollPosition = { id: string; assetId: string; time: number };
+
+// Only repeated stems need the full grouping rules. A RAW, XMP or paired
+// video on another page must not reserve a second square in the timeline.
+export async function cameraRollTimeline(companions: CompanionIndex): Promise<CameraRollPosition[]> {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { requireNativeModule } = require('expo') as typeof import('expo');
+  const native = requireNativeModule<{
+    cameraRollTimeline(album: string | null): Promise<{ ids: string[]; dates: number[]; live?: string[] }>;
+  }>(Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
+  const { ids, dates, live } = await native.cameraRollTimeline(companions.album ?? null);
+  const livePhotos = new Set(live);
+  const hidden = new Set<string>();
+  for (const siblings of companions.groups.values()) {
+    const assets = await Promise.all(siblings.map((asset) => normalizeDeviceMediaAsset(asset, false)));
+    const owners = new Set(groupDeviceMediaAssets(assets).map((item) => item.platformAssetId));
+    for (const { id } of siblings) if (!owners.has(id)) hidden.add(id);
+  }
+  const positions: CameraRollPosition[] = [];
+  ids.forEach((assetId, index) => {
+    if (hidden.has(assetId)) return;
+    const prefix = livePhotos.has(assetId) ? 'live-photo' : 'media';
+    positions.push({ id: `${prefix}:${Platform.OS}:${assetId}`, assetId, time: Math.trunc(dates[index]) });
+  });
+  return positions;
+}
+
+async function cameraRollWindow(ids: string[], companions: CompanionIndex) {
+  const requested = new Set(ids);
+  const members = new Set(ids);
+  for (const siblings of companions.groups.values()) {
+    if (siblings.some((asset) => requested.has(asset.id))) {
+      for (const asset of siblings) members.add(asset.id);
+    }
+  }
+  const current = await readCameraRollMembers([...members]);
+  return { assets: [...current.values()], hasNextPage: false, endCursor: undefined };
 }
 
 export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}): Promise<DeviceMediaPage> {
@@ -859,7 +897,10 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
 
   try {
     const library = await loadDeviceMediaLibrary();
-    const page = await fetchDeviceMediaPage(library, options.scope, limit, cursor);
+    const direct = options.cameraRollIds && options.companions?.access === permission.accessPrivileges;
+    const page = direct
+      ? await cameraRollWindow(options.cameraRollIds!, options.companions!)
+      : await fetchDeviceMediaPage(library, options.scope, limit, cursor);
     const companions =
       cursor && options.companions?.access === permission.accessPrivileges
         ? options.companions
@@ -867,7 +908,7 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
           ? await indexCompanions(library, options, page, permission.accessPrivileges)
           : undefined;
     const assetIds = page.assets.map((asset) => asset.id);
-    const owners = new Set(assetIds);
+    const owners = new Set(direct ? options.cameraRollIds : assetIds);
     const assets = new Map(page.assets.map((asset) => [asset.id, asset]));
     for (const asset of page.assets) {
       for (const sibling of companions?.groups.get(libraryGroupKey(asset)) ?? []) {
@@ -877,7 +918,7 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
     const candidates = [...assets.values()];
     // Expo omits size and generation. Include mapped albums and off-page
     // companions, and only join observations of the same provider row.
-    if (Platform.OS === 'android') {
+    if (!direct && Platform.OS === 'android') {
       const members = await readCameraRollMembers(
         candidates.map((asset) => asset.id),
         options.scope === 'camera-roll'

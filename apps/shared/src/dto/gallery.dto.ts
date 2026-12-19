@@ -100,6 +100,15 @@ export interface GalleryImagePageResponse {
   nextCursor?: string;
 }
 
+// Parallel arrays keep the position index small. Dates are epoch milliseconds.
+// Count rows in the viewer's time zone after removing verified phone pairs.
+export interface GalleryTimelineGroup {
+  groupId: string;
+  type: GalleryItemType;
+  ids: string[];
+  dates: number[];
+}
+
 interface GalleryTotals {
   totalFiles: number;
   totalImages: number;

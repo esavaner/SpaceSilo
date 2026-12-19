@@ -9,6 +9,7 @@ import {
   uniqueIds,
   type FindGalleryImagesRequest,
   type GalleryImagePageResponse,
+  type GalleryTimelineGroup,
   type GalleryScanRequest,
   type GalleryScanResponse,
   type GalleryStatsResponse,
@@ -909,30 +910,46 @@ export class GalleryService {
     }
   }
 
-  async findAll(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryImagePageResponse> {
-    const take = this.resolvePageSize(query.take);
+  private async galleryScope(query: FindGalleryImagesRequest, user: TokenPayload) {
     const parent =
       query.parentAlbumId && !query.trash
         ? await this.albumService.findAccessibleAlbumOrThrow(query.parentAlbumId, user, GroupAccess.read)
         : null;
     const included = uniqueIds(query.groupIds);
     const excluded = uniqueIds(query.excludedGroupIds);
+    const where = {
+      ...this.groupAccess.accessibleGroupFilter(user),
+      id: { equals: parent?.groupId, in: included.length ? included : undefined, notIn: excluded },
+    };
+    return { parent, where };
+  }
+
+  async timeline(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryTimelineGroup[]> {
+    const { where } = await this.galleryScope(query, user);
+    return this.prisma.$transaction(
+      async (db) => {
+        const groups = await db.group.findMany({ where, select: { id: true } });
+        if (!groups.length) return [];
+        return db.$queryRaw<GalleryTimelineGroup[]>(
+          galleryPageQuery(
+            query,
+            groups.map(({ id }) => id)
+          )
+        );
+      },
+      { isolationLevel: 'RepeatableRead' }
+    );
+  }
+
+  async findAll(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryImagePageResponse> {
+    const take = this.resolvePageSize(query.take);
+    const { parent, where } = await this.galleryScope(query, user);
 
     // Keep the selected keys and the hydrated dates, memberships and permissions
     // on one snapshot. The next request always resolves access again.
     return this.prisma.$transaction(
       async (db) => {
-        const groups = await db.group.findMany({
-          where: {
-            ...this.groupAccess.accessibleGroupFilter(user),
-            id: {
-              equals: parent?.groupId,
-              in: included.length ? included : undefined,
-              notIn: excluded,
-            },
-          },
-          select: { id: true },
-        });
+        const groups = await db.group.findMany({ where, select: { id: true } });
         if (!groups.length) return { items: [], hasMore: false };
         const rows = await db.$queryRaw<GalleryRow[]>(
           galleryPageQuery(

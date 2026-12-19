@@ -402,7 +402,7 @@ it('publishes the known pair in a page without waiting for a different file to r
   expect(Object.keys(await result).sort()).toEqual([first.id, other.id]);
 });
 
-async function mountDeviceGallery(page) {
+async function mountDeviceGallery(page, cameraRollTimeline = library.cameraRollTimeline) {
   let onChange;
   const { AppState } = await import('react-native');
   AppState.currentState = 'active';
@@ -417,6 +417,7 @@ async function mountDeviceGallery(page) {
   }));
   vi.doMock('@/lib/device-media-library', () => ({
     ...library,
+    cameraRollTimeline,
     listDeviceMediaPage: page,
     subscribeDeviceMediaLibrary: (listener) => {
       onChange = listener;
@@ -448,6 +449,36 @@ async function mountDeviceGallery(page) {
     changed: (ids) => onChange({ updatedAssetIds: ids }),
   };
 }
+
+it('keeps the deep Camera Roll extent during re-enumeration and clears it when access is revoked', async () => {
+  const [first, last] = galleryFixture(2);
+  const positions = [first, last].map(({ id, platformAssetId }, i) => ({ id, assetId: platformAssetId, time: 2 - i }));
+  const refresh = Promise.withResolvers();
+  const timeline = vi.fn().mockResolvedValueOnce(positions).mockReturnValueOnce(refresh.promise);
+  const page = vi.fn(async ({ cameraRollIds }) => ({
+    permission: { granted: true, accessPrivileges: 'all' },
+    items: cameraRollIds ? [last] : [first],
+    companions: { access: 'all', groups: new Map() },
+    nextCursor: cameraRollIds ? null : 'more',
+  }));
+  const { root, useDeviceMediaGallery, changed } = await mountDeviceGallery(page, timeline);
+  const wanted = [last.platformAssetId];
+  let state;
+  function Read() {
+    state = useDeviceMediaGallery({ enabled: true, wanted });
+    return null;
+  }
+  await act(async () => root.render(createElement(Read)));
+  expect(state.items).toEqual([first, last]);
+  await act(async () => changed([]));
+  expect(state.timeline).toEqual(positions);
+  expect(state.items).toEqual([first, last]);
+  page.mockResolvedValueOnce({ permission: { granted: false }, items: [], nextCursor: null });
+  await act(async () => changed([]));
+  await act(async () => refresh.resolve(positions));
+  expect(state.timeline).toBeUndefined();
+  expect(state.items).toEqual([]);
+});
 
 it('keeps already paged phone items open while reconnect restores a pair with a slow size read', async () => {
   const [first, second] = galleryFixture(2);

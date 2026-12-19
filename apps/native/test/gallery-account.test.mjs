@@ -110,6 +110,7 @@ async function setupGallery(isTV = false) {
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: layout }));
   const grid = vi.fn(() => null);
   vi.doMock('@/components/gallery/GalleryBrowserGrid', () => ({ GalleryGrid: grid }));
+  vi.doMock('@/components/gallery/GalleryScrubber', () => ({ GalleryScrubber: () => null }));
   const viewer = vi.fn(() => null);
   vi.doMock('../src/components/gallery/GalleryTransferModal', () => ({ GalleryTransferModal: () => null }));
   vi.doMock('@/components/media/MediaViewer', () => ({ MediaViewer: viewer }));

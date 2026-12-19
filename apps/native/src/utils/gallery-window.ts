@@ -33,6 +33,49 @@ export type GalleryLayout = {
   columns: number;
 };
 
+// Find the date that owns this pixel, including its heading and following gap.
+// A sparse library may have thousands of dates before the viewport.
+export function galleryGroupAt(
+  { groups, layouts, origin }: Pick<GalleryLayout, 'groups' | 'layouts' | 'origin'>,
+  offset: number
+) {
+  let low = 0;
+  let high = groups.length;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if ((layouts[groups[mid].key]?.y ?? 0) + (origin ?? 0) <= offset) low = mid + 1;
+    else high = mid;
+  }
+  return Math.max(0, low - 1);
+}
+
+export function galleryPositionAt(layout: GalleryLayout, offset: number) {
+  const index = galleryGroupAt(layout, offset);
+  const group = layout.groups[index];
+  if (!group || layout.origin === null || !group.items.length) return;
+  const { y = 0, gridY, width } = layout.layouts[group.key];
+  if (!width) return;
+  const within = offset - layout.origin - y;
+  const row = Math.max(0, Math.floor((within - gridY) / (width / layout.columns)));
+  const tile = Math.min(group.items.length - 1, row * layout.columns);
+  const next = layout.groups[index + 1];
+  const untilNext = next ? (layout.layouts[next.key].y ?? 0) - y - within : Infinity;
+  return { index, tile, sticky: within > 0 && gridY > 0, push: Math.min(0, untilNext - gridY) };
+}
+
+// The heading sticks to the top, but the date bubble follows the thumb.
+// A sparse final month may never reach the top of the viewport.
+export function galleryDatePosition(layout: GalleryLayout, offset: number, content: number, viewport: number) {
+  const range = content - viewport;
+  const progress = range > 0 ? Math.min(1, Math.max(0, offset / range)) : 0;
+  return galleryPositionAt(layout, offset + progress * viewport);
+}
+
+export function galleryDragOffset(start: number, translation: number, track: number, max: number) {
+  'worklet';
+  return track > 0 && max > 0 ? Math.min(max, Math.max(0, start + (translation * max) / track)) : 0;
+}
+
 const deviceId = (tile: AnchorTile) => (tile.type === 'device-photo' ? tile.id : tile.deviceId);
 
 // The grid sets its own height. Reflow all dates in the same commit as the rows,
@@ -57,7 +100,8 @@ export function layoutGalleryGroups(
 
 export function getGalleryAnchor(before: GalleryLayout, offset: number) {
   if (before.origin === null || offset <= before.origin) return;
-  for (const group of before.groups) {
+  for (let i = galleryGroupAt(before, offset); i < before.groups.length; i++) {
+    const group = before.groups[i];
     const layout = before.layouts[group.key];
     if (layout?.y === undefined || !layout.width) continue;
     const height = layout.width / before.columns;

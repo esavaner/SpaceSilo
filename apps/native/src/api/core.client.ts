@@ -52,6 +52,7 @@ import type {
   GalleryArchiveEntry,
   GalleryImageResponse,
   GalleryImagePageResponse,
+  GalleryTimelineGroup,
   GalleryScanRequest,
   GalleryScanResponse,
   GalleryStatsResponse,
@@ -626,6 +627,8 @@ export class CoreApiClient extends ApiClient {
   };
 
   public readonly gallery = {
+    timeline: (dto: FindGalleryImagesRequest, signal?: AbortSignal) =>
+      this.get<GalleryTimelineGroup[]>(buildQuery(`${endpoints.gallery}/timeline`, { ...dto }), signal),
     findAll: (dto?: FindGalleryImagesRequest, signal?: AbortSignal) =>
       this.get<GalleryImagePageResponse>(buildQuery(endpoints.gallery, { ...dto }), signal),
     getStats: () => this.get<GalleryStatsResponse>(`${endpoints.gallery}/stats`),

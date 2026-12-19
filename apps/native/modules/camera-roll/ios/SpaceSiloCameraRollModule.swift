@@ -19,6 +19,29 @@ public class SpaceSiloCameraRollModule: Module {
       return libraryEntries(ids, in: collection, albumId: nil)
     }
 
+    AsyncFunction("cameraRollTimeline") { (_: String?) -> [String: Any] in
+      let access = PHPhotoLibrary.authorizationStatus(for: .readWrite)
+      guard access == .authorized || access == .limited,
+            let collection = sourceCollection(nil) else {
+        throw NSError(domain: "SpaceSiloCameraRoll", code: 1)
+      }
+      let options = PHFetchOptions()
+      options.includeAssetSourceTypes = .typeUserLibrary
+      options.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+      let assets = PHAsset.fetchAssets(in: collection, options: options)
+      var ids = [String]()
+      var dates = [Double]()
+      var live = [String]()
+      assets.enumerateObjects { asset, _, _ in
+        guard !asset.mediaSubtypes.contains(.photoScreenshot),
+              [.image, .video, .unknown].contains(asset.mediaType) else { return }
+        ids.append(asset.localIdentifier)
+        dates.append(((asset.creationDate ?? asset.modificationDate)?.timeIntervalSince1970 ?? 0) * 1000)
+        if asset.mediaSubtypes.contains(.photoLive) { live.append(asset.localIdentifier) }
+      }
+      return ["ids": ids, "dates": dates, "live": live]
+    }
+
     // PhotoKit cannot predicate on resource names. Inspect only metadata once
     // per collection and pass potential siblings to the shared grouping code.
     AsyncFunction("companionCandidates") { (albumId: String?) -> [[String: Any]] in

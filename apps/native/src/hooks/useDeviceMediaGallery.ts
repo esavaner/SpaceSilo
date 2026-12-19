@@ -14,6 +14,8 @@ import {
 } from '@/lib/device-media-gallery';
 import {
   appendDeviceMediaItems,
+  cameraRollTimeline,
+  type CameraRollPosition,
   listDeviceMediaPage,
   openLimitedDeviceMediaPicker,
   subscribeDeviceMediaLibrary,
@@ -25,18 +27,21 @@ import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS } from '@/utils/device-media-status-cache';
 import { resolveDeviceMediaCapability, type DeviceMediaCapability } from '@/utils/device-media-status';
+import type { ServerPosition } from '@/utils/gallery-timeline';
 
 const LIBRARY_PAGE_SIZE = 40;
 
 type UseDeviceMediaGalleryOptions = {
   enabled: boolean;
   server?: ServerConnectionWithClient;
+  wanted?: string[];
 };
 
 export type DeviceMediaGalleryState = {
   capability: DeviceMediaCapability;
   permission: DeviceMediaPermissionState | null;
   items: DeviceMediaItem[];
+  timeline?: CameraRollPosition[];
   restoring: ReadonlySet<string>;
   revision: number;
   statuses: Record<string, DeviceMediaStatus>;
@@ -71,7 +76,8 @@ export function useGalleryPairReservations(
   device: DeviceMediaGalleryState,
   server: ServerConnectionWithClient | undefined,
   photos: { id: string; type: string; serverId: string; name?: string; groupId?: string; contentVersion?: string }[],
-  personalGroupId?: string
+  personalGroupId?: string,
+  index?: ServerPosition[]
 ) {
   const { items, mediaIds, statuses, permission, revision } = device;
   const serverId = server?.id ?? '';
@@ -86,6 +92,23 @@ export function useGalleryPairReservations(
   const scope = useMemo(() => ({ serverId, accountId, first, enabled }), [serverId, accountId, first, enabled]);
   const [cache, setCache] = useState<{ scope: typeof scope; entries: Map<string, Lookup> }>();
   const entries = cache?.scope === scope ? cache.entries : undefined;
+  // Once SQLite has eliminated unrelated server IDs, keep them out of
+  // subsequent viewport and badge updates. Hydrated rows still get checked
+  // for names, changed content versions and moved destinations below.
+  const candidates = useMemo(() => {
+    if (!enabled || !device.hasMore || !index) return [];
+    return index.filter((row) => {
+      if (row.serverId !== serverId || row.type !== 'photo') return false;
+      const existing = entries?.get(row.id);
+      return !existing || !!existing.match;
+    });
+  }, [device.hasMore, enabled, entries, index, serverId]);
+  const hydrated = new Set(
+    photos.filter((row) => row.serverId === serverId && row.type === 'photo').map((row) => row.id)
+  );
+  const rows: typeof photos = candidates.length
+    ? [...photos, ...candidates.filter((row) => !hydrated.has(row.id))]
+    : photos;
   const loaded = useMemo(() => new Set(items.map((item) => item.platformAssetId)), [items]);
   const names = new Set<string>();
   const verified = new Set<string>();
@@ -98,10 +121,11 @@ export function useGalleryPairReservations(
   }
   const now = Date.now();
   const reserved = new Set<string>();
+  const offPage = new Map<string, string>();
   const pending: string[] = [];
   let wakeAt = Infinity;
   let waiting = false;
-  for (const { id, type, serverId: source, name, groupId, contentVersion } of photos) {
+  for (const { id, type, serverId: source, name, groupId, contentVersion } of rows) {
     if (!enabled || type !== 'photo' || source !== serverId) continue;
     if (verified.has(id)) {
       reserved.add(id);
@@ -126,6 +150,7 @@ export function useGalleryPairReservations(
       now - match.lastVerifiedAt < DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS
     ) {
       reserved.add(id);
+      offPage.set(match.assetId, id);
       wakeAt = Math.min(wakeAt, match.lastVerifiedAt + DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS);
       continue;
     }
@@ -134,6 +159,7 @@ export function useGalleryPairReservations(
     const restoring = assetId && device.restoring?.has(assetId);
     if (restoring && match) {
       reserved.add(id);
+      offPage.set(match.assetId, id);
       continue;
     }
     const deadline = plausible ? (lookup.checkUntil ?? batch.deadline) : batch.deadline;
@@ -216,10 +242,14 @@ export function useGalleryPairReservations(
       .catch(() => undefined)
       .then((matches) => publish((id, entry) => ({ ...entry, pending: false, match: matches?.get(id) })));
   });
-  return { reserved, pending: pending.length > 0 || waiting };
+  return { reserved, offPage, pending: pending.length > 0 || waiting };
 }
 
-export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
+export const useDeviceMediaGallery = ({
+  enabled,
+  server,
+  wanted,
+}: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
   const capability = resolveDeviceMediaCapability(Platform.OS, Constants.appOwnership, Platform.isTV);
   const serverId = server?.id ?? '';
   const accountId = server?.client.account?.id ?? '';
@@ -229,6 +259,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const [permission, setPermission] = useState<DeviceMediaPermissionState | null>(null);
   const [revision, refreshMembership] = useReducer((current: number) => current + 1, 0);
   const [items, setItems] = useState<DeviceMediaItem[]>([]);
+  const [timeline, setTimeline] = useState<CameraRollPosition[]>();
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   const [badges, setBadges] = useState<{ target: string | null; entries: Record<string, GalleryEvidence> }>({
     target: null,
@@ -253,6 +284,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   const force = useRef(new Set<string>());
   const [restoring, setRestoring] = useState(new Set<string>());
   const pendingRestores = useRef(new Set<string>());
+  const windowRequest = useRef<string[] | undefined>(undefined);
   useEffect(() => {
     force.current.clear();
   }, [serverContextKey]);
@@ -263,14 +295,16 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
   }, []);
 
   const loadPage = useCallback(
-    async (reset: boolean, updates?: string[], resume?: DeviceMediaPage | null) => {
+    async (reset: boolean, updates?: string[], resume?: DeviceMediaPage | null, direct?: string[]) => {
       if (!enabled || capability !== 'available') return;
-      if (!reset) {
+      if (!reset && !direct) {
         if (loadMoreInFlightRef.current || !nextCursorRef.current) return;
         loadMoreInFlightRef.current = true;
       }
       const operation = reset ? ++operationRef.current : operationRef.current;
+      const current = () => operation === operationRef.current && (!direct || direct === windowRequest.current);
       if (reset) {
+        windowRequest.current = undefined;
         pendingRestores.current.clear();
         setRestoring(new Set());
         lastPage.current = null;
@@ -282,7 +316,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       setInterrupted(false);
       setError(null);
       if (reset) setLoading(true);
-      else setLoadingMore(true);
+      else if (!direct) setLoadingMore(true);
 
       try {
         if (updates?.length && serverId && accountId) {
@@ -308,33 +342,50 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           resume ??
           (await listDeviceMediaPage({
             scope: 'camera-roll',
-            cursor: reset ? undefined : (nextCursorRef.current ?? undefined),
+            cursor: reset || direct ? undefined : (nextCursorRef.current ?? undefined),
+            cameraRollIds: direct?.filter((id) => !itemIdsByAsset.current.has(id)),
             limit: LIBRARY_PAGE_SIZE,
             companions: companions.current,
             shouldContinue: () => operation === operationRef.current,
             resolveDetails: false,
           }));
-        if (operation !== operationRef.current) return;
+        if (!current()) return;
+        if (direct && page.permission.accessPrivileges !== companions.current?.access) {
+          void loadPage(true);
+          return;
+        }
 
         // Keep the chronological boundary and retry the same cursor on refresh.
         if (
           !reset &&
           page.permission.granted &&
-          (page.error === 'enumeration-failed' || page.nextCursor === nextCursorRef.current)
+          (page.error === 'enumeration-failed' || (!direct && page.nextCursor === nextCursorRef.current))
         ) {
           setPermission(page.permission);
           setInterrupted(true);
           return;
         }
 
-        const nextItems =
-          reset || !page.permission.granted ? page.items : appendDeviceMediaItems(itemsRef.current, page.items);
-        const added = reset ? nextItems : nextItems.slice(itemsRef.current.length);
+        // Retain the head for reconnect and the current neighborhood for
+        // reversing. Visiting scattered years must not grow the hydrated list.
+        const keep =
+          direct && new Set([...direct, ...(lastPage.current?.items.map((item) => item.platformAssetId) ?? [])]);
+        const previous = keep ? itemsRef.current.filter((item) => keep.has(item.platformAssetId)) : itemsRef.current;
+        const added = reset
+          ? page.items
+          : page.items.filter((item) => !itemIdsByAsset.current.has(item.platformAssetId));
+        const nextItems = reset || !page.permission.granted ? page.items : appendDeviceMediaItems(previous, added);
         // Publish phone pixels before any SQLite, file size or PhotoKit detail reads.
         setPermission(page.permission);
-        setNextCursor(page.nextCursor);
-        nextCursorRef.current = page.nextCursor;
-        companions.current = page.companions;
+        // A foreground refresh must not clamp a deep viewport to page one
+        // while the replacement index is pending. Limited grants can change
+        // their selected IDs without changing the permission status.
+        if (reset && (!page.companions || page.permission.accessPrivileges !== 'all')) setTimeline(undefined);
+        if (!direct) {
+          setNextCursor(page.nextCursor);
+          nextCursorRef.current = page.nextCursor;
+          companions.current = page.companions;
+        }
         if (page.error === 'enumeration-failed') {
           setError('load');
           itemsRef.current = [];
@@ -349,10 +400,22 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           itemIdsByAsset.current.clear();
           setBadges({ target: null, entries: {} });
         }
-        for (const item of added) itemIdsByAsset.current.set(item.platformAssetId, item.id);
+        if (direct) itemIdsByAsset.current.clear();
+        for (const item of direct ? nextItems : added) itemIdsByAsset.current.set(item.platformAssetId, item.id);
         itemsRef.current = nextItems;
-        lastPage.current = { ...page, items: nextItems };
+        if (!direct) lastPage.current = { ...page, items: nextItems };
         setItems(nextItems);
+        if (reset && page.companions) {
+          // Publish the head before indexing years of positions. Cursor paging
+          // stays available if the provider cannot supply a complete index.
+          void cameraRollTimeline(page.companions)
+            .then((rows) => {
+              if (current()) setTimeline(rows);
+            })
+            .catch(() => {
+              if (current()) setTimeline(undefined);
+            });
+        }
         if (signedIn && serverContextKey && added.length) {
           // Neither a slow provider nor a verification job owns the next page cursor.
           const pending = pendingRestores.current;
@@ -390,13 +453,14 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
           void restore();
         }
       } catch (error) {
-        if (operation === operationRef.current) {
+        if (current()) {
+          if (reset) setTimeline(undefined);
           if (!reset) setInterrupted(true);
           console.error('Failed to read device media permissions', error);
           setError('permission');
         }
       } finally {
-        if (operation === operationRef.current) {
+        if (current() && !direct) {
           loadMoreInFlightRef.current = false;
           setLoading(false);
           setLoadingMore(false);
@@ -405,6 +469,13 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     },
     [accountId, capability, enabled, serverContextKey, serverId, signedIn]
   );
+
+  useEffect(() => {
+    if (!enabled || !timeline || !wanted || loading || loadingMore || interrupted) return;
+    if (windowRequest.current === wanted) return;
+    windowRequest.current = wanted;
+    if (wanted.some((id) => !itemIdsByAsset.current.has(id))) void loadPage(false, undefined, undefined, wanted);
+  }, [enabled, timeline, wanted, items, loading, loadingMore, interrupted, loadPage]);
 
   useEffect(() => {
     if (!enabled || capability !== 'available') {
@@ -572,7 +643,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     }
   };
   const refresh = useCallback(async () => {
-    if (interrupted) return loadPage(false);
+    if (interrupted) return loadPage(!!timeline);
     if (!items.length || !permission?.granted) return loadPage(true);
     refreshMembership();
     setError(null);
@@ -581,7 +652,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       items.filter((item) => ids.has(item.id)),
       'refresh'
     );
-  }, [interrupted, items, loadPage, permission?.granted, visibleIds]);
+  }, [interrupted, items, loadPage, permission?.granted, timeline, visibleIds]);
   const loadMore = useCallback(() => loadPage(false), [loadPage]);
 
   const statuses: Record<string, DeviceMediaStatus> = {};
@@ -613,6 +684,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     permission,
     restoring,
     revision,
+    timeline: permission?.granted ? timeline : undefined,
     items: permission?.granted ? items : [],
     statuses,
     mediaIds,

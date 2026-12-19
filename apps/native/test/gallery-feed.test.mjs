@@ -5,6 +5,59 @@ import { expect, it, vi } from 'vitest';
 import { mergeGalleryPairs } from '../src/utils/gallery-feed-merge';
 import { useGalleryFeed } from '../src/hooks/useGalleryFeed';
 
+it('keeps the head usable during indexing and aborts outdated direct reads on reversal and account switch', async () => {
+  vi.useFakeTimers();
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const root = createTestRoot(() => {
+    client.clear();
+    vi.useRealTimers();
+  });
+  const index = Promise.withResolvers();
+  const timeline = vi.fn(() => index.promise);
+  const photo = (id) => ({ id, createdAt: new Date(2), groupId: 'g', type: 'photo' });
+  const findAll = vi.fn(async ({ itemIds }) => {
+    if (!itemIds) return { items: [photo('head')], hasMore: true, nextCursor: 'forward' };
+    if (itemIds.includes('pause')) return new Promise(() => {});
+    return { items: itemIds.map(photo), hasMore: false };
+  });
+  const server = { id: 's', client: { account: { id: 'a' }, gallery: { findAll, timeline } } };
+  const servers = [server];
+  const getRequest = () => ({ excludedGroupIds: ['excluded'] });
+  let feed;
+  function Read({ id }) {
+    feed = useGalleryFeed({
+      servers,
+      getRequest,
+      indexed: true,
+      wanted: id && new Map([['s', [[{ id, type: 'photo' }]]]]),
+    });
+    return null;
+  }
+  const render = async (id) => {
+    await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Read, { id }))));
+    await act(async () => vi.advanceTimersByTimeAsync(20));
+  };
+  await render();
+  expect(feed.items.map((row) => row.id)).toEqual(['head']);
+  expect(timeline.mock.lastCall[0]).toEqual(getRequest());
+  index.resolve([{ groupId: 'g', type: 'photo', ids: ['head', 'old', 'pause'], dates: [2, 1, 0] }]);
+  await act(async () => vi.advanceTimersByTimeAsync(20));
+  expect(feed.positions.map((row) => row.id)).toEqual(['head', 'old', 'pause']);
+  await render('pause');
+  const late = findAll.mock.lastCall[1];
+  await render('old');
+  expect(late.aborted).toBe(true);
+  expect(feed.items.map((row) => row.id)).toEqual(['head', 'old']);
+  expect(findAll.mock.lastCall[0]).toMatchObject({ ...getRequest(), itemIds: ['old'] });
+  expect(findAll.mock.calls.every(([request]) => !request.cursor)).toBe(true);
+  await render('pause');
+  const obsolete = findAll.mock.lastCall[1];
+  server.client.account = { id: 'b' };
+  await render();
+  expect(obsolete.aborted).toBe(true);
+  expect(feed.items.map((row) => row.id)).toEqual(['head']);
+});
+
 it('cancels the obsolete page request when the logged-in account changes', async () => {
   const client = new QueryClient();
   const root = createTestRoot(() => client.clear());

@@ -108,9 +108,13 @@ it('rechecks access, membership, excluded groups, pending IDs and Trash on every
   await photo('b2', second);
   const scope = { groupIds: [first, second], take: 1 };
   const initial = await gallery.findAll(scope, reader);
+  expect(await gallery.timeline(scope, reader)).toEqual([
+    { groupId: first, type: 'photo', ids: expect.arrayContaining(['a1', 'a2']), dates: [+date, +date] },
+  ]);
   expect(initial.items.map((row) => row.id)).toEqual(['a2']);
   expect(initial.hasMore).toBe(true);
   await prisma.groupMember.deleteMany({ where: { userId: reader.sub } });
+  expect(await gallery.timeline(scope, reader)).toEqual([]);
   expect(await gallery.findAll({ ...scope, cursor: initial.nextCursor }, reader)).toEqual({
     items: [],
     hasMore: false,
@@ -145,6 +149,12 @@ it('distinguishes direct and descendant membership and respects nested album fil
     data: { media: { connect: [{ id: 'descendant' }, { id: 'both' }] } },
   });
   const request = { parentAlbumId: 'parent', viewMode: 'photos-and-albums' as const, take: 1 };
+  expect(await gallery.timeline(request, owner)).toEqual(
+    expect.arrayContaining([
+      { groupId, type: 'album', ids: ['child'], dates: [+date] },
+      { groupId, type: 'photo', ids: ['direct'], dates: [+date] },
+    ])
+  );
   const page = await gallery.findAll(request, owner);
   expect(page.items).toMatchObject([{ id: 'direct', parentAlbumId: 'parent' }]);
   const next = await gallery.findAll({ ...request, cursor: page.nextCursor }, owner);
@@ -159,6 +169,23 @@ it('distinguishes direct and descendant membership and respects nested album fil
   const loose = await gallery.findAll({ groupIds: [groupId], viewMode: 'photos-not-in-albums-only' }, owner);
   expect(loose.items.map((row) => row.id)).toEqual(['loose']);
   expect((await gallery.findAll({ ...request, excludedGroupIds: [groupId] }, owner)).items).toEqual([]);
+  expect(await gallery.timeline({ ...request, excludedGroupIds: [groupId] }, owner)).toEqual([]);
+});
+
+it('indexes dates across years and reads only the requested deep IDs in the selected groups', async () => {
+  const id = await group('Timeline');
+  const old = new Date('2001-02-03T23:59:59.999Z');
+  await photo('first', id);
+  await photo('deep', id, old);
+  await photo('private', await group('Excluded'), old);
+  const response = await expectStatus(200, httpRequest(api + '/gallery/timeline?groupIds=' + id, { token }));
+  const [scope] = await response.json();
+  expect(Object.keys(scope).sort()).toEqual(['dates', 'groupId', 'ids', 'type']);
+  expect(scope.ids).toHaveLength(2);
+  expect(scope.dates[scope.ids.indexOf('deep')]).toBe(+old);
+  expect(scope.dates[scope.ids.indexOf('first')]).toBe(+date);
+  const result = await page({ groupIds: id, itemIds: 'deep' });
+  expect(result.items.map((row) => row.id)).toEqual(['deep']);
 });
 
 it('seeks to deep mixed pages without walking the earlier rows in a crowded date tie', async () => {
