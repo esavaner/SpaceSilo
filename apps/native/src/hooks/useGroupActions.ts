@@ -25,7 +25,7 @@ export const useGroupActions = () => {
   const success = (message: string, description?: string) => {
     closeModal();
     toast.success(message, { description });
-    for (const resource of ['groupInvites', 'groups', 'files', 'trash', 'notes', 'gallery', 'albums']) {
+    for (const resource of ['groupInvites', 'groups', 'shares', 'files', 'trash', 'notes', 'gallery', 'albums']) {
       queryClient.invalidateQueries({ queryKey: [resource] });
     }
   };

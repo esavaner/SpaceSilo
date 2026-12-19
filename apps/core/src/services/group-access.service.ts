@@ -90,7 +90,7 @@ export class GroupAccessService {
     return hasServerWideAccess(user.role) ? {} : { groupId: { in: await this.findAccessibleGroupIds(user, required) } };
   }
 
-  accessibleGroupFilter(user: TokenPayload, required: GroupAccessRequirement = GroupAccess.read) {
+  accessibleGroupFilter(user: Pick<TokenPayload, 'role' | 'sub'>, required: GroupAccessRequirement = GroupAccess.read) {
     const memberAccess = Object.values(GroupAccessLevel).filter((access) => hasGroupAccess(access, required));
     return {
       deletedAt: null,

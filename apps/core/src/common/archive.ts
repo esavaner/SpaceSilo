@@ -1,6 +1,6 @@
 import { StreamableFile } from '@nestjs/common';
 import type { Stats, ReadStream } from 'node:fs';
-import { access, constants, lstat, open, readdir } from 'node:fs/promises';
+import { access, constants, lstat, open, readdir, type FileHandle } from 'node:fs/promises';
 import { posix } from 'node:path';
 import type { Readable } from 'node:stream';
 import { ZipFile } from 'yazl';
@@ -74,6 +74,23 @@ export async function createArchive(
     throw error;
   }
 
+  return streamArchive([...entries.values()], gallery ? 'photos' : 'files', signal, async ({ path }) => {
+    using scope = new FileScope();
+    const resolved = gallery ? await resolveStorageGroupPathAsync(groupId, path) : scope.entry(groupId, path).path;
+    return await open(resolved, 'r');
+  });
+}
+
+// Virtual folders (e.g. albums) have no filesystem stats. Keep only metadata in
+// memory and let each caller resolve files within its own access boundary.
+export function streamArchive<T extends { name: string; stats?: Stats }>(
+  entries: T[],
+  filename: 'files' | 'photos' | 'shared',
+  signal: AbortSignal,
+  openFile: (entry: T) => Promise<FileHandle>
+) {
+  signal.throwIfAborted();
+  for (const { name } of entries) validate(name);
   const zip = new ZipFile();
   const output = zip.outputStream as Readable;
   const fail = () => output.destroy(new Error('Archive stream interrupted'));
@@ -82,10 +99,9 @@ export async function createArchive(
   output.once('close', () => current?.destroy());
 
   // Open just one file at a time. Recheck its identity in case it changed while queued.
-  async function openEntry({ path, stats }: Entry) {
-    using scope = new FileScope();
-    const resolved = gallery ? await resolveStorageGroupPathAsync(groupId, path) : scope.entry(groupId, path).path;
-    const handle = await open(resolved, 'r');
+  async function openEntry(entry: T, stats: Stats) {
+    signal.throwIfAborted();
+    const handle = await openFile(entry);
     try {
       const actual = await handle.stat();
       if (actual.dev !== stats.dev || actual.ino !== stats.ino || actual.size !== stats.size || output.destroyed) {
@@ -99,15 +115,15 @@ export async function createArchive(
   }
 
   // Register directories first so a long run of empty folders never queues behind a file.
-  for (const { name, stats } of entries.values()) {
-    if (stats.isDirectory()) zip.addEmptyDirectory(name, { mtime: stats.mtime });
+  for (const { name, stats } of entries) {
+    if (!stats || stats.isDirectory()) zip.addEmptyDirectory(name, { mtime: stats?.mtime });
   }
-  for (const entry of entries.values()) {
+  for (const entry of entries) {
     const { name, stats } = entry;
-    if (stats.isFile()) {
+    if (stats?.isFile()) {
       const { mtime, size } = stats;
       zip.addReadStreamLazy(name, { mtime, size, compress: false }, (start) => {
-        void openEntry(entry)
+        void openEntry(entry, stats)
           .then((input) => {
             current = input;
             input.once('error', fail);
@@ -120,6 +136,6 @@ export async function createArchive(
   zip.end();
   return new StreamableFile(output, {
     type: 'application/zip',
-    disposition: 'attachment; filename="' + (gallery ? 'photos' : 'files') + '.zip"',
+    disposition: 'attachment; filename="' + filename + '.zip"',
   });
 }

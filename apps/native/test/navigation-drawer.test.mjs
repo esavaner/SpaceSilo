@@ -6,10 +6,10 @@ it('maps detail pages to their parent and limits platform-specific destinations'
   vi.stubGlobal('__DEV__', false);
   vi.doMock('@repo/shared/native', () => ({ Icon: {} }));
   const { activeRoute, primaryRoutes, managementRoutes, isTvRoute } = await import('../src/constants/routes');
-  expect(activeRoute('/group/abc')).toBe('groups');
+  expect(activeRoute('/group/abc')).toBe('sharing');
   expect(activeRoute('/connections/abc')).toBe('connections');
-  expect(activeRoute('/groups-extra')).toBeUndefined();
-  expect(primaryRoutes).toEqual(['gallery', 'files', 'notes', 'groups']);
+  expect(activeRoute('/sharing-extra')).toBeUndefined();
+  expect(primaryRoutes).toEqual(['gallery', 'files', 'notes', 'sharing']);
   expect(managementRoutes(false)).toEqual(['notifications', 'trash', 'backups', 'settings']);
   expect(managementRoutes(true)).toContain('sync');
   expect(managementRoutes(true)).toContain('notifications');
@@ -117,7 +117,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
 
   await act(async () => root.render(createElement(Progress, null, createElement(Layout))));
   expect(drawer.open).toBe(false);
-  expect([...items.keys()]).toEqual(['nav.gallery', 'nav.files', 'nav.notes', 'nav.groups', 'nav.more']);
+  expect([...items.keys()]).toEqual(['nav.gallery', 'nav.files', 'nav.notes', 'nav.sharing', 'nav.more']);
   expect(items.get('nav.gallery').accessibilityState.selected).toBe(true);
   await act(async () => items.get('nav.notes').onPress());
   expect(navigate).toHaveBeenCalledExactlyOnceWith('/notes');

@@ -15,11 +15,13 @@ import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
 import { FileMoveCopyModal } from '@/components/modals/FileMoveCopy.modal';
 import { FileRemoveModal } from '@/components/modals/FileRemove.modal';
+import { FileShareModal } from '@/components/modals/ShareLink.modal';
 import { useFileSearch, type FileSearchItem } from '@/hooks/useFileSearch';
 import { Button, Checkbox, EmptyState, Icon, LoadingState, Text, theme, useModal } from '@repo/shared/native';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { getFileKey, useFileList, type FileView } from '@/hooks/useFileList';
 import { fileParentPath } from '@/utils/file-pages';
+import { crossesGroups } from '@/utils/group-transfers';
 import { useServerContext } from '@/providers/ServerProvider';
 import { UploadDropdown } from '@/components/dropdowns/Upload.dropdown';
 import { MenuAction, OptionSection, PageOptionsDropdown } from '@/components/dropdowns/PageOptions.dropdown';
@@ -164,6 +166,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
   const folderSource = folder && sourceBadge(folder);
   const Direction = comparator.order === 1 ? Icon.ChevronUp : Icon.ChevronDown;
   const SplitIcon = !split && splitDirection() === 'row' ? Icon.Columns2 : Icon.Rows2;
+  const mixedGroups = selectedItems.length > 1 && crossesGroups(selectedItems, selectedItems[0]);
   const canEditSelection =
     selectedItems.length > 0 &&
     selectedItems.every((item) => {
@@ -309,6 +312,15 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
                   {({ closeAndRun }) => (
                     <>
                       <ArchiveButton items={selectedItems} closeAndRun={closeAndRun} />
+                      {canEditSelection && (
+                        <MenuAction
+                          icon={Icon.Share}
+                          label={t('sharing.create')}
+                          disabled={mixedGroups}
+                          hint={mixedGroups ? t('sharing.oneGroup') : undefined}
+                          onPress={() => closeAndRun(() => openModal(<FileShareModal files={selectedItems} />))}
+                        />
+                      )}
                       <MenuAction
                         icon={Icon.Copy}
                         label={t('files.moveCopy')}

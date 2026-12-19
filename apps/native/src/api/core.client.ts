@@ -31,6 +31,10 @@ import type {
   DeleteAlbumRequest,
   UploadFileRequest,
   CreateGroupRequest,
+  CreateShareRequest,
+  ShareLinkResponse,
+  UpdateShareRequest,
+  ShareUrlResponse,
   CreateFolderRequest,
   DownloadArchiveRequest,
   DownloadFileRequest,
@@ -123,6 +127,7 @@ export const endpoints = {
   users: '/users',
   backups: '/backups',
   groups: '/groups',
+  shares: '/shares',
   notes: '/notes',
   notifications: '/notifications',
   files: '/files',
@@ -550,6 +555,15 @@ export class CoreApiClient extends ApiClient {
     list: () => this.get<NotificationResponse[]>(endpoints.notifications),
     setRead: (dto: SetNotificationReadRequest) => this.send<void>('PATCH', endpoints.notifications, dto),
     upload: (dto: UploadNotificationRequest) => this.send<void>('POST', `${endpoints.notifications}/upload`, dto),
+  };
+
+  public readonly shares = {
+    create: (dto: CreateShareRequest) => this.send<ShareUrlResponse>('POST', endpoints.shares, dto),
+    list: () => this.get<ShareLinkResponse[]>(endpoints.shares),
+    update: (id: string, settings: UpdateShareRequest) =>
+      this.send<void>('PATCH', `${endpoints.shares}/${encodeURIComponent(id)}`, settings),
+    copy: (id: string) => this.send<ShareUrlResponse>('POST', `${endpoints.shares}/${encodeURIComponent(id)}/copy`),
+    revoke: (id: string) => this.send<void>('DELETE', `${endpoints.shares}/${encodeURIComponent(id)}`),
   };
 
   public readonly groups = {

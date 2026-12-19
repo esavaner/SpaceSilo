@@ -1,0 +1,211 @@
+import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { strFromU8, unzipSync } from 'fflate';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
+
+const startCore = coreFixture();
+const groupId = 'trips';
+const origin = 'http://localhost:8081';
+let team: Awaited<ReturnType<typeof setupTransferGroups>>;
+let db: Awaited<ReturnType<typeof startCore>>['prisma'];
+let root: string;
+let albumId: string;
+let outsideId: string;
+const mediaIds: string[] = [];
+const files = Array.from({ length: 5 }, (_, i) => ({ kind: 'file', target: 'draft' + i + '.txt' }));
+
+beforeAll(async () => {
+  vi.stubEnv('CORS_ORIGINS', origin);
+  vi.stubEnv('WEB_DIST_PATH', '');
+  const fixture = await startCore({ http: true });
+  db = fixture.prisma;
+  team = await setupTransferGroups(fixture, [groupId, 'other']);
+  root = join(fixture.tempDir, 'files', groupId);
+  mkdirSync(join(root, 'folder'), { recursive: true });
+  writeFileSync(join(root, 'folder', 'note.txt'), 'folder note');
+  writeFileSync(join(root, 'private.txt'), 'secret');
+  for (const file of files) writeFileSync(join(root, file.target), file.target);
+  const album = await db.album.create({ data: { name: 'Travel/2026', ownerId: team.userId, groupId } });
+  albumId = album.id;
+  for (let i = 0; i < 6; i++) {
+    const group = i === 5 ? 'other' : groupId;
+    const name = 'photo' + i + '.jpg';
+    mkdirSync(join(fixture.tempDir, 'storage', group), { recursive: true });
+    writeFileSync(join(fixture.tempDir, 'storage', group, name), name);
+    const media = await db.media.create({
+      data: {
+        groupId: group,
+        ownerId: team.userId,
+        path: group + '/' + name,
+        stemKey: name,
+        url: '',
+        hash: name,
+        ...(i === 0 && { albums: { connect: { id: album.id } } }),
+      },
+    });
+    if (i === 5) outsideId = media.id;
+    else mediaIds.push(media.id);
+  }
+}, 120_000);
+
+const create = (items: object[], status = 201) =>
+  expectStatus(
+    status,
+    httpRequest(team.url + '/shares', {
+      token: team.token,
+      method: 'POST',
+      body: { groupId, items },
+    })
+  );
+
+async function open(items: object[]) {
+  const { path } = await (await create(items)).json();
+  const [id, secret] = path.slice('/share#'.length).split('.');
+  const guest = team.url + '/guest/' + id;
+  const response = await expectStatus(
+    200,
+    httpRequest(guest + '/open', { method: 'POST', headers: { origin }, body: { secret } })
+  );
+  expect(response.headers.get('access-control-allow-origin')).toBe(origin);
+  expect(response.headers.get('access-control-allow-credentials')).toBe('true');
+  const cookie = response.headers.get('set-cookie')!.split(';')[0];
+  const get = (suffix: string, status = 200) =>
+    expectStatus(status, httpRequest(guest + suffix, { headers: { cookie, origin } }));
+  return { id, get, page: await response.json() };
+}
+
+async function zip(response: Response) {
+  expect(response.headers.get('content-type')).toContain('application/zip');
+  expect(response.headers.get('content-disposition')).toContain('attachment');
+  return unzipSync(new Uint8Array(await response.arrayBuffer()));
+}
+
+it('allows credentialed guest requests only from configured Expo origins', async () => {
+  for (const testOrigin of [origin, 'https://other.invalid']) {
+    const result = await httpRequest(team.url + '/guest/example/open', {
+      method: 'OPTIONS',
+      headers: {
+        origin: testOrigin,
+        'Access-Control-Request-Method': 'POST',
+        'Access-Control-Request-Headers': 'content-type',
+      },
+    });
+    expect(result.headers.get('access-control-allow-credentials')).toBe(testOrigin === origin ? 'true' : null);
+  }
+  expect(
+    (await httpRequest(team.url + '/shares', { headers: { origin }, token: team.token })).headers.has(
+      'access-control-allow-credentials'
+    )
+  ).toBe(false);
+});
+
+it('creates one link for five files and never resolves unselected siblings or replacements', async () => {
+  const { page, get, id } = await open(files);
+  expect(page).not.toHaveProperty('permission');
+  const contents = await zip(await get('/archive'));
+  expect(Object.keys(contents)).toEqual(files.map((item) => item.target));
+  expect(strFromU8(contents['draft4.txt'])).toBe('draft4.txt');
+  expect(page.items.map((row: { name: string }) => row.name)).toEqual(files.map((item) => item.target));
+  expect(await db.shareLink.count({ where: { id, views: 1 } })).toBe(1);
+  expect(await (await get('/preview?item=2')).text()).toBe('draft2.txt');
+  expect(await (await get('/download?item=4')).text()).toBe('draft4.txt');
+  for (const item of ['private.txt', '0/private.txt', '5', '00', '-1', '']) await get('/download?item=' + item, 404);
+  renameSync(join(root, files[0].target), join(root, 'moved.txt'));
+  writeFileSync(join(root, files[0].target), 'different file');
+  await get('/download?item=0', 404);
+  expect(await zip(await get('/archive'))).not.toHaveProperty(['draft0.txt']);
+  expect((await (await get('')).json()).items.map((entry: { item: string }) => entry.item)).toEqual([
+    '1',
+    '2',
+    '3',
+    '4',
+  ]);
+  await expectStatus(204, httpRequest(team.url + '/shares/' + id, { token: team.token, method: 'DELETE' }));
+  await get('/preview?item=2', 404);
+  await get('/archive', 404);
+});
+
+it('checks all five media against the same group, then skips trashed items without shifting keys', async () => {
+  const items = mediaIds.map((target) => ({ kind: 'media', target }));
+  const count = await db.shareLink.count();
+  await create([...items, { kind: 'media', target: outsideId }], 404);
+  await create([], 400);
+  await create([items[0], items[0]], 400);
+  await create([{ kind: 'file', target: '/private.txt' }], 400);
+  expect(await db.shareLink.count()).toBe(count);
+  const { page, get } = await open(items);
+  expect(page.items).toHaveLength(5);
+  expect(page.items[0].kind).toBe('media');
+  expect(await (await get('/download?item=3')).text()).toBe('photo3.jpg');
+  await get('/download?item=' + outsideId, 404);
+  await db.media.update({ where: { id: mediaIds[3] }, data: { deletedAt: new Date() } });
+  await get('/download?item=3', 404);
+  expect(Object.keys(await zip(await get('/archive')))).toEqual([
+    'photo0.jpg',
+    'photo1.jpg',
+    'photo2.jpg',
+    'photo4.jpg',
+  ]);
+  expect((await (await get('')).json()).items).toHaveLength(4);
+  expect(await (await get('/download?item=4')).text()).toBe('photo4.jpg');
+});
+
+it('keeps children inside the chosen folder or album even with a valid grant', async () => {
+  const folder = await open([{ kind: 'folder', target: 'folder' }, files[1]]);
+  expect((await (await folder.get('?item=0')).json()).items[0].item).toBe('0/note.txt');
+  expect(await (await folder.get('/preview?item=0/note.txt')).text()).toBe('folder note');
+  await folder.get('/download?item=0/../private.txt', 400);
+  await folder.get('/archive?item=0/..', 400);
+  expect(Object.keys(await zip(await folder.get('/archive?item=0')))).toEqual(['note.txt']);
+  const nested = await zip(await folder.get('/archive'));
+  expect(Object.keys(nested)).toEqual(['folder/', 'folder/note.txt', 'draft1.txt']);
+  expect(strFromU8(nested['folder/note.txt'])).toBe('folder note');
+  const album = await open([
+    { kind: 'album', target: albumId },
+    { kind: 'media', target: mediaIds[1] },
+  ]);
+  expect((await (await album.get('?item=0')).json()).items[0].item).toBe('0/' + mediaIds[0]);
+  await album.get('/download?item=0/' + mediaIds[1], 404);
+  await album.get('/download?item=1/' + mediaIds[0], 404);
+  await album.get('/download?item=0/' + mediaIds[0]);
+  expect(Object.keys(await zip(await album.get('/archive')))).toEqual([
+    'Travel_2026/',
+    'Travel_2026/photo0.jpg',
+    'photo1.jpg',
+  ]);
+});
+
+it('pages a large selection and stops copying when the last shared file disappears', async () => {
+  mkdirSync(join(root, 'batch'));
+  const items = Array.from({ length: 101 }, (_, i) => ({ kind: 'file', target: 'batch/' + i + '.txt' }));
+  for (const { target } of items) writeFileSync(join(root, target), target);
+  const { id, get, page } = await open(items);
+  expect(page.hasMore).toBe(true);
+  expect(Object.keys(await zip(await get('/archive')))).toHaveLength(101);
+  expect(await (await get('/download?item=100')).text()).toBe('batch/100.txt');
+  await get('/download?item=101', 404);
+  expect(page.items).toHaveLength(100);
+  expect(await (await get('?skip=100')).json()).toMatchObject({
+    items: [{ item: '100', name: '100.txt' }],
+    hasMore: false,
+  });
+  expect((await (await get('?skip=101')).json()).items).toEqual([]);
+  const copy = () => httpRequest(team.url + '/shares/' + id + '/copy', { token: team.token, method: 'POST' });
+  await expectStatus(201, copy());
+  renameSync(join(root, 'batch'), join(root, 'moved-batch'));
+  await expectStatus(404, copy());
+  await get('', 404);
+});
+
+it('keeps duplicate names distinct without including unshared parent paths', async () => {
+  mkdirSync(join(root, 'other'));
+  writeFileSync(join(root, 'other', 'note.txt'), 'different note');
+  const { get } = await open([
+    { kind: 'file', target: 'folder/note.txt' },
+    { kind: 'file', target: 'other/note.txt' },
+  ]);
+  const files = await zip(await get('/archive'));
+  expect(Object.keys(files)).toEqual(['note.txt', 'note (1).txt']);
+  expect(strFromU8(files['note (1).txt'])).toBe('different note');
+});

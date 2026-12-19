@@ -82,6 +82,7 @@ model User {
   notes     Note[]
   notifications Notification[]
   backups   Backup[]
+  shareLinks ShareLink[]
   sessions  Session[]
   deviceMediaReceipts        DeviceMediaReceipt[]
   deviceMediaDeletionMarkers DeviceMediaDeletionMarker[]
@@ -362,6 +363,44 @@ model Group {
   media     Media[]
   notes     Note[]
   trashedFiles TrashedFile[]
+  shareLinks ShareLink[]
+}
+
+enum ShareKind {
+  file
+  folder
+  media
+  album
+}
+
+model ShareLink {
+  id           String          @id @default(uuid())
+  creatorId    String
+  creator      User            @relation(fields: [creatorId], references: [id], onDelete: Cascade)
+  groupId      String
+  group        Group           @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  items        ShareLinkItem[]
+  passwordHash String?
+  createdAt    DateTime        @default(now())
+  expiresAt    DateTime?
+  revokedAt    DateTime?
+  views        Int             @default(0)
+  revision     Int             @default(0)
+
+  @@index([creatorId, createdAt])
+  @@index([groupId])
+}
+
+model ShareLinkItem {
+  linkId       String
+  link         ShareLink @relation(fields: [linkId], references: [id], onDelete: Cascade)
+  position     Int
+  kind         ShareKind
+  target       String
+  fileIdentity String?
+  name         String
+
+  @@id([linkId, position])
 }
 
 model TrashedFile {

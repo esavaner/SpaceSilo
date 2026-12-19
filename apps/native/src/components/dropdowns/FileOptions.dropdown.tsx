@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { FileRenameModal } from '../modals/FileRename.modal';
+import { FileShareModal } from '../modals/ShareLink.modal';
 import { FileRemoveModal } from '../modals/FileRemove.modal';
 import { FileMoveCopyModal } from '../modals/FileMoveCopy.modal';
 import { FileInfoDrawer } from '../drawers/FileInfo.drawer';
@@ -57,6 +58,11 @@ export const FileOptionsDropdown = ({ file, path, canEdit, onOpenChange }: FileO
       : []),
     ...(canEdit
       ? [
+          {
+            label: t('sharing.create'),
+            icon: <Icon.Share size={18} />,
+            onPress: () => openModal(<FileShareModal files={[file]} />),
+          },
           {
             label: t('rename'),
             icon: <Icon.PencilLine size={18} />,

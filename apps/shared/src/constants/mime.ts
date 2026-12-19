@@ -135,3 +135,10 @@ export const getViewerFileKind = (
   if (resolvedMimeType.startsWith('text/') || TEXT_APPLICATION_MIME_TYPES.has(resolvedMimeType)) return 'text';
   return 'fallback';
 };
+
+// Guest previews never embed active documents on the signed-in application's origin.
+export function getGuestPreview(name: string, gallery = false) {
+  const kind = getViewerFileKind(name, undefined, { previewAvailable: gallery });
+  if (kind === 'fallback' || kind === 'pdf' || getFileExtension(name) === '.svg') return 'none';
+  return kind === 'markdown' ? 'text' : kind;
+}

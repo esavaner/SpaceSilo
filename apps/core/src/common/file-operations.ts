@@ -92,6 +92,10 @@ export async function* listEntries(groupId: string, uri: string, { trash = false
     if (!required && error instanceof NotFoundException) return;
     throw error;
   }
+  yield* listChildren(directory, uri);
+}
+
+export async function* listChildren(directory: FileEntry, uri: string) {
   const batch: string[] = [];
   async function* flush() {
     const names = batch.splice(0);

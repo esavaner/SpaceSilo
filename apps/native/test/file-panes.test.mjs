@@ -124,6 +124,7 @@ async function setup(os = 'android') {
     },
   }));
   vi.doMock('expo-router', () => ({ useIsFocused: () => true }));
+  vi.doMock('expo-constants', () => ({ default: {} }));
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
   vi.doMock('@repo/shared/native', () => ({
     theme: {

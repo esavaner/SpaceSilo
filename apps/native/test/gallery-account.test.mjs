@@ -85,6 +85,7 @@ async function setupGallery(isTV = false) {
     },
   }));
   vi.doMock('expo-router', () => ({ useIsFocused: () => screen.focused }));
+  vi.doMock('expo-constants', () => ({ default: {} }));
   vi.doMock('react-i18next', () => ({
     useTranslation: () => ({
       i18n: { language: 'en' },

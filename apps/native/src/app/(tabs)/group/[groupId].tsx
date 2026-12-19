@@ -105,7 +105,7 @@ export default function SingleGroupPage() {
   const currentServer = getServerById(group?.serverId ?? serverId);
   const refresh = { page: 'group', groupId, serverId: currentServer?.id ?? serverId } as const;
   const currentAccount = currentServer?.client.account;
-  const back = () => router.replace('/groups');
+  const back = () => router.replace('/sharing');
   const header = { title: t('group'), back: { label: t('groups.back'), onPress: back } };
   if (!group && isFetching) {
     return (

@@ -13,6 +13,8 @@ import { GalleryTransferController } from './controllers/gallery-transfer.contro
 import { GalleryTransferService } from './services/gallery-transfer.service';
 import { DeviceMediaController } from './controllers/device-media.controller';
 import { GroupsController } from './controllers/groups.controller';
+import { GuestSharesController, SharesController } from './controllers/shares.controller';
+import { SharesService } from './services/shares.service';
 import { TrashController } from './controllers/trash.controller';
 import { TrashService } from './services/trash.service';
 import { NotesController } from './controllers/notes.controller';
@@ -97,6 +99,7 @@ validateEnvironment(process.env);
     DeviceMediaUploadService,
     GroupAccessService,
     GroupsService,
+    SharesService,
     NotesService,
     NotificationsService,
     TrashService,
@@ -114,6 +117,8 @@ validateEnvironment(process.env);
     GalleryTransferController,
     DeviceMediaController,
     GroupsController,
+    SharesController,
+    GuestSharesController,
     NotesController,
     NotificationsController,
     TrashController,

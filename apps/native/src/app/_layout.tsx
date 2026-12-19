@@ -93,6 +93,18 @@ function AppLayout() {
   const { colors, scheme } = useThemeMode();
   const backgroundColor = colors.surface.default;
   const Activity = Platform.isTV ? Fragment : NotificationsProvider;
+  const guest = usePathname() === '/share' && Platform.OS === 'web';
+  useStartupLoader(guest);
+
+  // A guest opens the bundled site without starting account sessions or background sync.
+  if (guest)
+    return (
+      <SafeAreaProvider>
+        <GestureHandlerRootView style={{ flex: 1 }}>
+          <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor } }} />
+        </GestureHandlerRootView>
+      </SafeAreaProvider>
+    );
 
   return (
     <QueryProvider>
@@ -112,6 +124,7 @@ function AppLayout() {
                               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                               <Stack.Screen name="setup" options={{ headerShown: false }} />
                               <Stack.Screen name="login" options={{ headerShown: false }} />
+                              <Stack.Screen name="share" options={{ headerShown: false }} />
                               <Stack.Screen
                                 name="view/index"
                                 options={{

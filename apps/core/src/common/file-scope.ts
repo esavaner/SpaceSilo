@@ -145,6 +145,8 @@ export async function visibleStats(parent: FileEntry, name: string) {
 export class FileScope {
   private readonly handles = new DisposableStack();
 
+  constructor(private readonly rootPath = environment.filesPath) {}
+
   [Symbol.dispose]() {
     this.handles.dispose();
   }
@@ -182,7 +184,7 @@ export class FileScope {
   }
 
   root(create = false) {
-    const root = path.resolve(environment.filesPath);
+    const root = path.resolve(this.rootPath);
     if (create) fs.mkdirSync(root, { recursive: true });
     const entry = this.hold(root);
     if (!entry.stats.isDirectory()) throw invalid();

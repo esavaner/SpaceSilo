@@ -1778,7 +1778,7 @@ describe('backend permissions', () => {
       include: { media: { include: { files: true } } },
     });
     expect(resetOrganizedMain.path.startsWith('shared-group/_media/')).toBe(true);
-    expect(resetOrganizedMain.media.files.map((file) => file.path)).toEqual([
+    expect(resetOrganizedMain.media.files.map((file) => file.path).sort()).toEqual([
       resetOrganizedMain.path,
       `${resetOrganizedMain.path}.xmp`,
     ]);

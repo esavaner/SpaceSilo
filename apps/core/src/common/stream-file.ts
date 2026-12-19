@@ -35,7 +35,7 @@ const parseByteRange = (header: string, size: number): ByteRange => {
   return { start, end: Math.min(requestedEnd, size - 1) };
 };
 
-const contentDisposition = (fileName: string) => {
+const contentDisposition = (fileName: string, disposition: 'attachment' | 'inline') => {
   const asciiName = [...fileName]
     .map((character) => {
       const code = character.charCodeAt(0);
@@ -46,14 +46,15 @@ const contentDisposition = (fileName: string) => {
     /['()*]/g,
     (character) => `%${character.charCodeAt(0).toString(16).toUpperCase()}`
   );
-  return `inline; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
+  return `${disposition}; filename="${asciiName}"; filename*=UTF-8''${encodedName}`;
 };
 
 export const createStreamableFile = (
   source: string | fs.promises.FileHandle,
   response: Response,
   rangeHeader: string | undefined,
-  fileName = typeof source === 'string' ? basename(source) : ''
+  fileName = typeof source === 'string' ? basename(source) : '',
+  disposition: 'attachment' | 'inline' = 'inline'
 ) => {
   const stats = typeof source === 'string' ? fs.statSync(source) : fs.fstatSync(source.fd);
   const mimeType = getFileMimeType(fileName);
@@ -84,8 +85,8 @@ export const createStreamableFile = (
   return new StreamableFile(
     typeof source === 'string' ? fs.createReadStream(source, options) : source.createReadStream(options),
     {
-      type: mimeType,
-      disposition: contentDisposition(fileName),
+      type: disposition === 'attachment' ? 'application/octet-stream' : mimeType,
+      disposition: contentDisposition(fileName, disposition),
       length,
     }
   );

@@ -521,5 +521,31 @@ ALTER TABLE "_AlbumToMedia" ADD CONSTRAINT "_AlbumToMedia_A_fkey" FOREIGN KEY ("
 -- AddForeignKey
 ALTER TABLE "_AlbumToMedia" ADD CONSTRAINT "_AlbumToMedia_B_fkey" FOREIGN KEY ("B") REFERENCES "Media"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
+CREATE TYPE "ShareKind" AS ENUM ('file', 'folder', 'media', 'album');
+
+CREATE TABLE "ShareLink" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "creatorId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "groupId" TEXT NOT NULL REFERENCES "Group"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "passwordHash" TEXT,
+    "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "expiresAt" TIMESTAMP(3),
+    "revokedAt" TIMESTAMP(3),
+    "views" INTEGER NOT NULL DEFAULT 0,
+    "revision" INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX "ShareLink_creatorId_createdAt_idx" ON "ShareLink"("creatorId", "createdAt");
+CREATE INDEX "ShareLink_groupId_idx" ON "ShareLink"("groupId");
+
+CREATE TABLE "ShareLinkItem" (
+    "linkId" TEXT NOT NULL REFERENCES "ShareLink"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+    "position" INTEGER NOT NULL,
+    "kind" "ShareKind" NOT NULL,
+    "target" TEXT NOT NULL,
+    "fileIdentity" TEXT,
+    "name" TEXT NOT NULL,
+    PRIMARY KEY ("linkId", "position")
+);
+
 INSERT INTO "InstanceSettings" ("id", "state", "updatedAt")
 VALUES (1, 'unconfigured', CURRENT_TIMESTAMP);

@@ -1,0 +1,491 @@
+import { BadRequestException, Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
+import { JwtService } from '@nestjs/jwt';
+import {
+  getGuestPreview,
+  numberedFilename,
+  type CreateShareRequest,
+  type GuestItem,
+  type GuestPage,
+  type OpenShareRequest,
+  type ShareLink,
+  type ShareLinkItem,
+  type ShareLinkResponse,
+  type ShareSettingsRequest,
+  type ShareTargetRequest,
+  type UpdateShareRequest,
+  type ShareUrlResponse,
+  type TokenPayload,
+} from '@repo/shared/server';
+import { compare, hash } from 'bcrypt';
+import type { Response } from 'express';
+import { createHmac, timingSafeEqual } from 'node:crypto';
+import { open } from 'node:fs/promises';
+import { posix } from 'node:path';
+import sharp from 'sharp';
+import { streamArchive } from '@/common/archive';
+import { Err } from '@/common/api-message';
+import { environment } from '@/common/env.validation';
+import { listChildren } from '@/common/file-operations';
+import { FileScope, type FileEntry } from '@/common/file-scope';
+import { fileUri } from '@/common/group-path';
+import { requiresImageDerivative, resolveStoredThumbnailPath } from '@/common/media-assets';
+import { PrismaService } from '@/common/prisma.service';
+import { createStreamableFile } from '@/common/stream-file';
+import { GroupAccessService } from './group-access.service';
+import { SettingsService } from './settings.service';
+
+const unavailable = () => Err.NotFound('api.share.unavailable');
+const pageSize = 100;
+const audience = 'spacesilo-guest';
+const live = () => ({ revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }] });
+export const grantSeconds = 600;
+
+const orderedItems = { orderBy: { position: 'asc' } } as const;
+// Streaming one image must not fetch the entire selection. The first two
+// positions distinguish a single shared folder from an indexed selection.
+function contentItems(item: string) {
+  const index = Number(item.split('/', 1)[0]);
+  const positions = Number.isInteger(index) && index > 1 && index <= 2147483647 ? [0, 1, index] : [0, 1];
+  return { ...orderedItems, where: { position: { in: positions } } };
+}
+
+type Link = ShareLink & { items: ShareLinkItem[] };
+type Target = ShareTargetRequest & { groupId: string; fileIdentity?: string | null };
+type SharedFile = { entry: FileEntry; name: string; gallery: boolean; thumbnailPath?: string | null };
+
+// Public item keys use the index in the original selection, never an arbitrary Files
+// path or Gallery ID. Only a selected folder or album accepts a child below it.
+function resolveItem(items: ShareLinkItem[], item: string) {
+  if (items.length === 1) return { source: items[0], child: item, prefix: '' };
+  const match = /^(0|[1-9]\d*)(?:\/(.+))?$/s.exec(item);
+  if (!match) throw unavailable();
+  const index = Number(match[1]);
+  const source = items[index] ?? items.find(({ position }) => position === index);
+  if (!source || source.position !== index) throw unavailable();
+  return { source, child: match[2] ?? '', prefix: match[1] + '/' };
+}
+
+// Only editors can retrieve the reusable link. Keep it out of the database and request URLs.
+const secretFor = (id: string) =>
+  createHmac('sha256', environment.jwtSecret)
+    .update('guest-link:' + id)
+    .digest('base64url');
+const linkUrl = (id: string): ShareUrlResponse => ({ path: '/share#' + id + '.' + secretFor(id) });
+const identity = ({ stats }: FileEntry) => [stats.dev, stats.ino, stats.birthtimeMs].join(':');
+
+async function linkSettings({ expiresAt, password }: ShareSettingsRequest) {
+  const expiry = expiresAt == null ? expiresAt : new Date(expiresAt);
+  if (expiry && !(expiry.getTime() > Date.now())) throw Err.BadRequest('api.share.expiry');
+  if (password && (!password.trim() || Buffer.byteLength(password) > 72)) throw Err.BadRequest('api.share.password');
+  return { expiresAt: expiry, passwordHash: password ? await hash(password, 10) : password };
+}
+
+function fileEntry(scope: FileScope, link: Target, item: string) {
+  const { groupId, target, kind } = link;
+  if (
+    !target ||
+    fileUri(groupId, target) !== target ||
+    (item && (kind !== 'folder' || fileUri(groupId, item) !== item))
+  ) {
+    throw unavailable();
+  }
+  let entry = scope.entry(groupId, target);
+  if (
+    entry.stats.isDirectory() !== (kind === 'folder') ||
+    (link.fileIdentity && identity(entry) !== link.fileIdentity)
+  ) {
+    throw unavailable();
+  }
+  if (item) {
+    for (const name of item.split('/')) {
+      if (!entry.stats.isDirectory()) throw unavailable();
+      entry = scope.child(entry, name);
+    }
+  }
+  return { entry, name: posix.basename(item || target) };
+}
+
+@Injectable()
+export class SharesService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly access: GroupAccessService,
+    private readonly settings: SettingsService,
+    private readonly jwt: JwtService
+  ) {}
+
+  private owned(user: Pick<TokenPayload, 'sub' | 'role'>) {
+    return {
+      creatorId: user.sub,
+      creator: { role: user.role, disabledAt: null, deletedAt: null },
+      group: this.access.accessibleGroupFilter(user, 'edit'),
+    };
+  }
+
+  async list(user: TokenPayload): Promise<ShareLinkResponse[]> {
+    const links = await this.prisma.shareLink.findMany({
+      where: this.owned(user),
+      orderBy: { createdAt: 'desc' },
+      include: { group: { select: { name: true } }, items: orderedItems },
+    });
+    return links.map((link) => ({
+      id: link.id,
+      items: link.items.map(({ name, kind }) => ({ name, kind })),
+      groupId: link.groupId,
+      groupName: link.group.name,
+      passwordProtected: !!link.passwordHash,
+      views: link.views,
+      revision: link.revision,
+      createdAt: link.createdAt.toISOString(),
+      expiresAt: link.expiresAt?.toISOString() ?? null,
+      revokedAt: link.revokedAt?.toISOString() ?? null,
+    }));
+  }
+
+  async create(user: TokenPayload, dto: CreateShareRequest) {
+    const { groupId } = dto;
+    await this.access.assert(user, groupId, 'edit');
+    const settings = await linkSettings(dto);
+    const selected: Omit<ShareLinkItem, 'linkId'>[] = [];
+    const seen = new Set<string>();
+    for (const { kind, target } of dto.items) {
+      if (target.startsWith('/') || seen.has(kind + ':' + target)) throw Err.BadRequest('api.commonErrorBadRequest');
+      seen.add(kind + ':' + target);
+      const source = await this.describe({ groupId, kind, target });
+      selected.push({
+        position: selected.length,
+        kind,
+        target,
+        name: source.name,
+        fileIdentity: 'fileIdentity' in source ? source.fileIdentity : null,
+      });
+    }
+    const { id } = await this.prisma.shareLink.create({
+      data: { creatorId: user.sub, groupId, items: { createMany: { data: selected } }, ...settings },
+    });
+    return linkUrl(id);
+  }
+
+  async copy(user: TokenPayload, id: string) {
+    const link = await this.prisma.shareLink.findFirst({
+      where: { id, ...this.owned(user), ...live() },
+      include: { items: orderedItems },
+    });
+    if (!link) throw unavailable();
+    if (link.items.length === 1) await this.describe({ ...link.items[0], groupId: link.groupId });
+    else await this.selectionPage(link, 0);
+    return linkUrl(id);
+  }
+
+  async update(user: TokenPayload, id: string, dto: UpdateShareRequest) {
+    const settings = await linkSettings(dto);
+    const { count } = await this.prisma.shareLink.updateMany({
+      where: { id, revision: dto.revision, ...this.owned(user), ...live() },
+      data: { ...settings, revision: { increment: 1 } },
+    });
+    if (!count) throw unavailable();
+  }
+
+  async revoke(user: TokenPayload, id: string) {
+    const { count } = await this.prisma.shareLink.updateMany({
+      where: { id, ...this.owned(user), revokedAt: null },
+      data: { revokedAt: new Date() },
+    });
+    if (!count) throw unavailable();
+  }
+
+  private async active(id: string, revision?: number, item?: string) {
+    this.settings.assertServerAvailable('user');
+    const link = await this.prisma.shareLink.findFirst({
+      where: {
+        id,
+        revision,
+        ...live(),
+        creator: { disabledAt: null, deletedAt: null },
+      },
+      include: { creator: { select: { role: true } }, items: item === undefined ? orderedItems : contentItems(item) },
+    });
+    if (!link) throw unavailable();
+    const group = await this.prisma.group.findFirst({
+      where: {
+        id: link.groupId,
+        ...this.access.accessibleGroupFilter({ sub: link.creatorId, role: link.creator.role }, 'edit'),
+      },
+      select: { id: true },
+    });
+    if (!group) throw unavailable();
+    return link;
+  }
+
+  async open(id: string, { secret, password }: OpenShareRequest) {
+    if (!timingSafeEqual(Buffer.from(secretFor(id)), Buffer.from(secret))) throw unavailable();
+    const link = await this.active(id);
+    if (
+      link.passwordHash &&
+      (!password || Buffer.byteLength(password) > 72 || !(await compare(password, link.passwordHash)))
+    ) {
+      throw Err.Unauthorized('api.share.password');
+    }
+    const page = await this.page(link);
+    // Recheck the creator and link after password verification and directory enumeration.
+    const { count } = await this.prisma.shareLink.updateMany({
+      where: {
+        id,
+        revision: link.revision,
+        ...live(),
+        ...this.owned({ sub: link.creatorId, role: link.creator.role }),
+      },
+      data: { views: { increment: 1 } },
+    });
+    if (!count) throw unavailable();
+    const grant = this.jwt.sign(
+      { sub: id, typ: 'guest', revision: link.revision },
+      { audience, expiresIn: grantSeconds }
+    );
+    return { page, grant };
+  }
+
+  authorize(id: string, grant: string, item?: string) {
+    try {
+      const payload = this.jwt.verify(grant, { audience, subject: id });
+      if (payload.typ !== 'guest' || !Number.isInteger(payload.revision)) throw unavailable();
+      return this.active(id, payload.revision, item);
+    } catch {
+      throw Err.Unauthorized('api.share.unavailable');
+    }
+  }
+
+  private async album({ target, groupId }: Target) {
+    const album = await this.prisma.album.findFirst({
+      where: { id: target, groupId, deletedAt: null },
+      select: { name: true },
+    });
+    if (!album) throw unavailable();
+    return album;
+  }
+
+  private async mediaEntry(scope: FileScope, { target, groupId, kind }: Target, item: string) {
+    if ((kind === 'album') !== !!item) throw unavailable();
+    const media = await this.prisma.media.findFirst({
+      where: {
+        id: item || target,
+        groupId,
+        deletedAt: null,
+        ...(kind === 'album' && { albums: { some: { id: target, groupId, deletedAt: null } } }),
+      },
+      select: { path: true, thumbnailPath: true },
+    });
+    if (!media || !media.path.startsWith(groupId + '/')) throw unavailable();
+    const uri = media.path.slice(groupId.length + 1);
+    if (!uri || fileUri(groupId, uri) !== uri) throw unavailable();
+    const entry = scope.entry(groupId, uri);
+    if (!entry.stats.isFile()) throw unavailable();
+    return { entry, name: posix.basename(uri), thumbnailPath: media.thumbnailPath };
+  }
+
+  private async describe(link: Target) {
+    if (link.kind === 'album') return this.album(link);
+    if (link.kind === 'media') {
+      using scope = new FileScope(environment.storagePath);
+      const { name } = await this.mediaEntry(scope, link, '');
+      return { name };
+    }
+    using scope = new FileScope();
+    const { entry, name } = fileEntry(scope, link, '');
+    return { name, fileIdentity: identity(entry) };
+  }
+
+  private async selectionPage(link: Link, skip: number, limit = pageSize): Promise<GuestPage> {
+    const items: GuestItem[] = [];
+    let remaining = skip;
+    let hasMore = false;
+    for (const source of link.items) {
+      try {
+        const { name } = await this.describe({ ...source, groupId: link.groupId });
+        if (remaining-- > 0) continue;
+        if (items.length === limit) {
+          hasMore = true;
+          break;
+        }
+        const folder = source.kind === 'folder' || source.kind === 'album';
+        items.push({
+          name,
+          item: String(source.position),
+          kind: source.kind,
+          preview: folder ? 'folder' : getGuestPreview(name, source.kind === 'media'),
+        });
+      } catch (error) {
+        // A removed item must neither expose its former name nor renumber siblings.
+        if (!(error instanceof NotFoundException || error instanceof BadRequestException)) throw error;
+      }
+    }
+    if (!items.length && skip === 0) throw unavailable();
+    return { name: null, collection: true, items, hasMore };
+  }
+
+  async page(link: Link, item = '', skip = 0): Promise<GuestPage> {
+    const selected = link.items;
+    if (selected.length > 1 && !item) return this.selectionPage(link, skip);
+    const { source, child, prefix } = resolveItem(selected, item);
+    const { kind, target } = source;
+    const { groupId } = link;
+    const root = { ...source, groupId };
+    if (kind === 'album') {
+      if (child) throw unavailable();
+      const { name } = await this.album(root);
+      const media = await this.prisma.media.findMany({
+        where: { groupId, deletedAt: null, albums: { some: { id: target, groupId, deletedAt: null } } },
+        select: { id: true, path: true },
+        orderBy: [{ capturedAt: 'desc' }, { id: 'asc' }],
+        skip,
+        take: pageSize + 1,
+      });
+      const items = media.slice(0, pageSize).map<GuestItem>((photo) => {
+        const name = posix.basename(photo.path);
+        return { name, kind: 'media', item: prefix + photo.id, preview: getGuestPreview(name, true) };
+      });
+      return { name, collection: true, items, hasMore: media.length > pageSize };
+    }
+    if (kind === 'folder') {
+      using scope = new FileScope();
+      const { entry, name } = fileEntry(scope, root, child);
+      if (!entry.stats.isDirectory()) throw unavailable();
+      const items: GuestItem[] = [];
+      let hasMore = false;
+      for await (const childEntry of listChildren(entry, child)) {
+        if (skip-- > 0) continue;
+        if (items.length === pageSize) {
+          hasMore = true;
+          break;
+        }
+        items.push({
+          name: childEntry.name,
+          item: prefix + childEntry.uri,
+          kind: childEntry.stats.isDirectory() ? 'folder' : 'file',
+          preview: childEntry.stats.isDirectory() ? 'folder' : getGuestPreview(childEntry.name),
+        });
+      }
+      return { name, collection: true, items, hasMore };
+    }
+    if (child || prefix) throw unavailable();
+    const { name } = await this.describe(root);
+    return {
+      name,
+      collection: false,
+      items: [{ name, kind, item: '', preview: getGuestPreview(name, kind === 'media') }],
+      hasMore: false,
+    };
+  }
+
+  async archive(link: Link, item: string, signal: AbortSignal) {
+    const entries: { name: string; item: string; stats?: FileEntry['stats'] }[] = [];
+
+    // Walk the same guest-visible tree as the browser, including pages the guest
+    // hasn't loaded. Never expose parent paths or accept an arbitrary ZIP manifest.
+    const visit = async (directory: string, prefix: string) => {
+      const names = new Set<string>();
+      let skip = 0;
+      for (;;) {
+        signal.throwIfAborted();
+        const page =
+          !directory && link.items.length > 1
+            ? await this.selectionPage(link, 0, link.items.length)
+            : await this.page(link, directory, skip);
+        if (!page.collection) throw unavailable();
+        for (const child of page.items) {
+          signal.throwIfAborted();
+          const folder = child.preview === 'folder';
+          // Album titles are free text, never directory paths.
+          const base = child.kind === 'album' ? child.name.replace(/[\\/:]/g, '_').replace(/^[. ]+$/, '_') : child.name;
+          if (base.includes('/')) throw unavailable();
+          let leaf = base;
+          let index = 0;
+          while (names.has(leaf.normalize().toLowerCase())) leaf = numberedFilename(base, ++index, folder);
+          names.add(leaf.normalize().toLowerCase());
+          const name = prefix + leaf;
+          if (folder) {
+            entries.push({ name, item: child.item });
+            await visit(child.item, name + '/');
+          } else {
+            const stats = await this.withFile(link, child.item, async ({ entry }) => entry.stats);
+            entries.push({ name, item: child.item, stats });
+          }
+        }
+        if (!page.hasMore) break;
+        skip += page.items.length;
+      }
+    };
+    await visit(item, '');
+    await this.active(link.id, link.revision);
+    return streamArchive(entries, 'shared', signal, ({ item }) =>
+      this.withFile(link, item, ({ entry }) => open(entry.path, 'r'))
+    );
+  }
+
+  private async withFile<T>(link: Link, item: string, read: (file: SharedFile) => Promise<T>) {
+    const { source: selected, child } = resolveItem(link.items, item);
+    const root = { ...selected, groupId: link.groupId };
+    const gallery = root.kind === 'media' || root.kind === 'album';
+    using scope = new FileScope(gallery ? environment.storagePath : environment.filesPath);
+    const source = gallery ? await this.mediaEntry(scope, root, child) : fileEntry(scope, root, child);
+    if (!source.entry.stats.isFile()) throw unavailable();
+    return await read({ ...source, gallery });
+  }
+
+  content(link: Link, item: string, mode: 'preview' | 'thumbnail' | 'download', response: Response, range?: string) {
+    return this.withFile(link, item, (file) => this.sendFile(file, mode, response, range));
+  }
+
+  private async sendFile(
+    { entry, name, gallery, thumbnailPath }: SharedFile,
+    mode: 'preview' | 'thumbnail' | 'download',
+    response: Response,
+    range?: string
+  ) {
+    const download = mode === 'download';
+    const thumbnail = mode === 'thumbnail';
+    const preview = getGuestPreview(name, gallery);
+    if (!download) {
+      // Never inline active documents or fall back to an original when a preview fails.
+      if (thumbnail && !gallery) throw unavailable();
+      if (preview === 'image' || thumbnail) {
+        let imagePath = entry.path;
+        if (
+          (thumbnail && thumbnailPath) ||
+          preview !== 'image' ||
+          requiresImageDerivative(name) ||
+          entry.stats.size > 64 * 1024 * 1024
+        ) {
+          if (!thumbnailPath) throw unavailable();
+          imagePath = resolveStoredThumbnailPath(thumbnailPath);
+        }
+        const size = thumbnail ? 384 : 1920;
+        const image = await sharp(imagePath, { limitInputPixels: 80_000_000 })
+          .autoOrient()
+          .resize(size, size, { fit: 'inside', withoutEnlargement: true })
+          .jpeg()
+          .toBuffer()
+          .catch(() => {
+            throw unavailable();
+          });
+        return new StreamableFile(image, { type: 'image/jpeg' });
+      }
+      if (preview === 'text') {
+        await using file = await open(entry.path);
+        const { buffer, bytesRead } = await file.read(Buffer.alloc(64 * 1024));
+        if (bytesRead < entry.stats.size) response.setHeader('X-Preview-Truncated', 'true');
+        return new StreamableFile(buffer.subarray(0, bytesRead), { type: 'text/plain; charset=utf-8' });
+      }
+      if (preview !== 'audio' && preview !== 'video') throw unavailable();
+    }
+    const file = await open(entry.path);
+    try {
+      const result = createStreamableFile(file, response, range, name, download ? 'attachment' : 'inline');
+      response.setHeader('Vary', 'Cookie');
+      return result;
+    } catch (error) {
+      await file.close();
+      throw error;
+    }
+  }
+}

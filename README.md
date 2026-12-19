@@ -64,14 +64,14 @@ Each package also has a `check` script for lint and types. Core tests build the 
 Run one [application container](apps/core/Dockerfile) per database and storage set because core coordinates work in memory. [Compose](compose.yml) starts the container, which applies migrations without seeding, then serves the web app and `/api` together.
 
 1. In a shell without development overrides, copy [.env.example](.env.example) to `.env`. Set `DATABASE_URL` to an external PostgreSQL instance reachable from the container.
-2. Generate a unique `JWT_SECRET` of at least 32 characters with `openssl rand -base64 48`. Changing it invalidates existing sessions.
+2. Generate a unique `JWT_SECRET` of at least 32 characters with `openssl rand -base64 48`. Changing it invalidates existing sessions and previously copied guest URLs.
 3. Create separate persistent directories and set their absolute host paths in `.env`.
 
-   | Variable | Container path | Contents |
-   | --- | --- | --- |
-   | `FILES_PATH` | `/data/files` | Group files, private uploads and Trash |
+   | Variable       | Container path  | Contents                                         |
+   | -------------- | --------------- | ------------------------------------------------ |
+   | `FILES_PATH`   | `/data/files`   | Group files, private uploads and Trash           |
    | `STORAGE_PATH` | `/data/storage` | Gallery originals, sidecars and incoming backups |
-   | `APPDATA_PATH` | `/data/appdata` | Previews, thumbnails and staging |
+   | `APPDATA_PATH` | `/data/appdata` | Previews, thumbnails and staging                 |
 
 4. Run `docker compose up --build -d`. **Keep the server private until you create the first owner** at `http://<host>:<WEB_PORT>` (default port 80). The first visitor can claim the server.
 5. Connect clients to the same base URL. For TLS, proxy the whole site at `/` and preserve `Host`. Specify `https://` explicitly. For cross-origin web clients, list allowed origins in `CORS_ORIGINS`, separated by commas.

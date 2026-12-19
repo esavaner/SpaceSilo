@@ -26,6 +26,7 @@ const view = {};
 const item = { serverId: 's', groupId: 'g', name: 'one.txt', uri: 'dir/one.txt' };
 
 vi.mock('react-native', () => ({ Platform: platform, Alert: { alert } }));
+vi.mock('expo-constants', () => ({ default: {} }));
 vi.mock('../src/components/layout', () => ({}));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
 vi.mock('@repo/shared/native/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));

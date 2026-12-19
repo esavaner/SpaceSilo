@@ -5,7 +5,7 @@ export const routes = {
   files: 'files',
   notes: 'notes',
   trash: 'trash',
-  groups: 'groups',
+  sharing: 'sharing',
   notifications: 'notifications',
   sync: 'sync',
   backups: 'backups',
@@ -18,7 +18,7 @@ export const tvRoutes = [routes.gallery, routes.connections, routes.settings] as
 
 export type AppRoute = (typeof routes)[keyof typeof routes];
 
-export const primaryRoutes: readonly AppRoute[] = [routes.gallery, routes.files, routes.notes, routes.groups];
+export const primaryRoutes: readonly AppRoute[] = [routes.gallery, routes.files, routes.notes, routes.sharing];
 
 export const managementRoutes = (native: boolean) => [
   routes.notifications,
@@ -32,7 +32,7 @@ export const managementRoutes = (native: boolean) => [
 export const routeHref = <Route extends AppRoute>(route: Route) => `/${route}` as const;
 
 export function activeRoute(pathname: string) {
-  if (pathname.startsWith('/group/')) return routes.groups;
+  if (pathname.startsWith('/group/')) return routes.sharing;
   return Object.values(routes).find((route) => pathname === routeHref(route) || pathname.startsWith(`/${route}/`));
 }
 
@@ -48,7 +48,7 @@ export const routeLabels: Record<keyof typeof routes, string> = {
   [routes.trash]: 'trash',
   [routes.files]: 'nav.files',
   [routes.notes]: 'nav.notes',
-  [routes.groups]: 'nav.groups',
+  [routes.sharing]: 'nav.sharing',
   [routes.notifications]: 'nav.notifications',
   [routes.sync]: 'nav.sync',
   [routes.backups]: 'nav.backups',
@@ -62,7 +62,7 @@ export const routeIcons: Record<keyof typeof routes, LucideIcon> = {
   [routes.trash]: Icon.Trash,
   [routes.files]: Icon.Folder,
   [routes.notes]: Icon.FileText,
-  [routes.groups]: Icon.Users,
+  [routes.sharing]: Icon.Share,
   [routes.notifications]: Icon.Bell,
   [routes.sync]: Icon.RefreshCw,
   [routes.backups]: Icon.DatabaseBackup,

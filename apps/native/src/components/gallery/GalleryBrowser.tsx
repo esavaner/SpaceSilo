@@ -13,6 +13,7 @@ import { UploadDropdown } from '../dropdowns/Upload.dropdown';
 import { SearchResults } from '../search';
 import { ServerErrors } from '../ServerErrors';
 import { GalleryTransferModal } from './GalleryTransferModal';
+import { ShareLinkModal } from '../modals/ShareLink.modal';
 import {
   GalleryGrid,
   type GalleryAlbumItem,
@@ -1360,6 +1361,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const movedSelection = selectedPhotos.flatMap((item) =>
     item.badgeStatus === 'moved' && item.deviceItem ? [item.deviceItem] : []
   );
+  const shareItems = selection.selected[0]?.items;
   const selectionActions = selectedDevicePhotos.length ? (
     <Button
       loading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
@@ -1374,6 +1376,31 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       {({ closeAndRun }) => (
         <>
           {archiveAction && <MenuAction {...archiveAction} onPress={() => closeAndRun(archiveAction.onPress)} />}
+          {shareItems && canEditSelection && !isTv && (
+            <MenuAction
+              icon={Icon.Share}
+              label={t('sharing.create')}
+              disabled={selection.mixed || actionPending}
+              hint={selection.mixed ? t('sharing.oneGroup') : undefined}
+              onPress={() =>
+                closeAndRun(() =>
+                  openModal(
+                    <ShareLinkModal
+                      source={{
+                        serverId: shareItems[0].serverId,
+                        groupId: shareItems[0].groupId,
+                        items: shareItems.map((item) => ({
+                          kind: item.type === 'album' ? 'album' : 'media',
+                          name: item.name ?? t('sharing.galleryItem'),
+                          target: item.id,
+                        })),
+                      }}
+                    />
+                  )
+                )
+              }
+            />
+          )}
           {movedSelection.length > 0 && movedSelection.length === selectedItems.length && (
             <MenuAction
               icon={Icon.CloudUpload}

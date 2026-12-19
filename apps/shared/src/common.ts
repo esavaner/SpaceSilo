@@ -9,6 +9,7 @@ export * from './constants/markdown';
 export * from './constants/mime';
 export * from './config/validators';
 export type * from './dto/group.dto';
+export type * from './dto/share.dto';
 export type * from './dto/user.dto';
 export type * from './dto/album.dto';
 export type * from './dto/gallery.dto';

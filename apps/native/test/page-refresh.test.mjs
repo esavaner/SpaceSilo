@@ -72,6 +72,7 @@ it.each([
   [{ page: 'trash' }, ['groups', 'trashedPhotos', 'trashedFiles', 'trashedNotes']],
   [{ page: 'notes' }, ['groups', 'notes']],
   [{ page: 'groups' }, ['groups', 'invites']],
+  [{ page: 'shares' }, ['shares']],
   [{ page: 'notifications' }, ['notifications']],
   [{ page: 'group', serverId: 'a', groupId: 'x' }, ['detail']],
   [{ page: 'sync', serverId: 'a' }, ['groups']],
@@ -84,6 +85,7 @@ it.each([
   const requests = {
     groups: observe(['groups', 'a']),
     invites: observe(['groupInvites', 'a']),
+    shares: observe(['shares', 'a', 'user']),
     notifications: observe(['notifications', 'a', 'user']),
     hiddenNotifications: observe(['notifications', 'b', 'user']),
     detail: observe(['groups', 'a', 'detail', 'x']),
