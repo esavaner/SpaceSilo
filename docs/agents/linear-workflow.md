@@ -1,28 +1,19 @@
-# Working with Linear
+# Linear workflow
 
-Use team **Space silo** (`SPA`). The [Product Overview](https://linear.app/space-silo/document/spacesilo-product-overview-bbd2dec77664) defines product rules and MVP scope. Projects describe features. Issues track individual changes. Keep engineering rules in [AGENTS.md](../../AGENTS.md).
+Use team **Space silo** (`SPA`).
 
 ## Implement an issue
 
-1. Read the overview once per session, then the project, issue and `blocked by` relations. Check each blocker's status. Start only when all are **Done**.
-2. Move ready work to **In Progress** before implementation. Use Linear's branch name if the user requests a branch. Include `SPA-<n>` in commits and PRs.
-3. Validate the change and tick completed criteria. Correct outdated specifications within scope. Track separate follow-ups as linked **Backlog** issues.
-4. Comment with changes, deviations, omissions and manual checks. Move completed work to **In Review** for the user's device or web check. Only the user moves it to **Done**.
+1. Read the [Product Overview](https://linear.app/space-silo/document/spacesilo-product-overview-bbd2dec77664) once per session, then the project, issue and blockers. Wait until every blocker is **Done**.
+2. Move ready work to **In Progress** before coding. If the user requests a branch, use Linear's branch name. Include `SPA-<n>` in commits and PRs.
+3. Validate, tick completed criteria and correct outdated specs in scope. Link separate follow-ups as **Backlog** issues.
+4. Comment on changes, deviations, omissions and manual checks. Move validated work to **In Review**. Only the user marks issues **Done**.
 
 ## Write an issue
 
-Search for duplicates first. Set the project, priority and explicit blocker or related links. Cover one capability across all affected layers. Split into sub-issues only when it needs multiple PRs.
+Search for duplicates. Use an imperative title and cover one capability across layers. Split only for multiple PRs.
 
-- Choose a type from `Feature`, `Improvement`, `Bug`, `Tech debt`, `Security` or `Idea`.
-- Add every affected layer from `Shared`, `Backend`, `Client` and `Infra`.
-- Use **Backlog** for future work and **Todo** for ready work. Use **Canceled** or **Duplicate** when applicable.
-
-Use an imperative title. Keep only useful sections. When updating a **Done** issue, describe current **Behavior** in place of acceptance criteria.
-
-```markdown
-## Story
-As a <role>, I want <capability> so I can <benefit>.
-
-## Acceptance criteria
-- [ ] Observable, testable outcome
-```
+- Set project, priority and explicit blocker or related links.
+- Choose one type from `Feature`, `Improvement`, `Bug`, `Tech debt`, `Security` or `Idea`. Add all affected layers from `Shared`, `Backend`, `Client` and `Infra`.
+- Use **Todo** for ready work, **Backlog** for future work and **Canceled** or **Duplicate** when applicable.
+- Keep useful sections only. Under **Story**, state who benefits and why. Use testable checkboxes under **Acceptance criteria**. For **Done** issues, replace criteria with current **Behavior**.

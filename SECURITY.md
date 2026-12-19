@@ -1,26 +1,22 @@
-# Running SpaceSilo securely
+# SpaceSilo security
 
 ## Before deployment
 
-- Keep the server private until you have created the first owner. Anyone who can reach an unconfigured instance can claim it. Use [the production setup](README.md#production) and a fresh database.
-- Terminate HTTPS at a trusted proxy. Preserve the original Host and keep the HTTP listener private. Enter the full `https://` address in clients. Bare addresses default to HTTP.
-- Leave `CORS_ORIGINS` empty for the bundled site. Add only trusted web origins when connecting across origins. Keep other sites off the same origin. The web app stores refresh tokens in local storage.
-- Generate a separate `JWT_SECRET` for each server. Keep database credentials, signing files and environment files outside Git. Exclude query strings from proxy logs because viewer URLs carry temporary credentials.
-- Keep the non-root user, read-only filesystem and restricted capabilities in [Compose](compose.yml). Only the application account should write to the three data directories. Follow the [filesystem requirements](README.md#files-isolation).
-- Give the admin role only to people trusted with every group's files and notes. [Server backups](README.md#server-backups) require HTTPS with a trusted certificate. Pair only with a receiver whose operators can be trusted with all selected content. The receiver stores ordinary files. Keep an independent recovery copy beyond the automatic retention period.
+- Follow [production setup](README.md#production). Create the owner privately. Terminate HTTPS at a trusted proxy, preserve `Host`, proxy the whole site at `/` and keep the HTTP listener private. Use explicit `https://` client URLs.
+- Keep the web origin exclusive to SpaceSilo. Scripts on that origin can read refresh tokens in `localStorage`. Leave `CORS_ORIGINS` empty for the bundled site or list trusted origins separated by commas.
+- Keep secrets, signing files and credentials out of Git and issue reports. Exclude query strings from proxy logs because viewer URLs carry temporary credentials.
+- Preserve [Compose](compose.yml) restrictions and [file isolation](README.md#files-isolation). Only the app account should write to the three data directories.
+- Admins can [back up](apps/core/README.md#server-backups) data across all groups. Pair only with receivers you trust with unencrypted files and notes. Restrict `STORAGE_PATH/_backups` to Core and keep an independent recovery copy.
 
 ## Reviewing changes
 
-Review build files, install scripts, lock changes and CI permissions before running an unfamiliar checkout. Use a disposable environment without personal credentials or data. Core integration tests use Docker and the test cleanup container has Docker socket access.
-
-Run `pnpm.cmd audit:deps` and install with `pnpm.cmd install --frozen-lockfile`. Check [pnpm settings](pnpm-workspace.yaml) when updating packages. Review new build permissions, publisher changes, version overrides and temporary release-age exceptions individually. Registry signatures verify package origin and integrity. Review the code that will run during installation as well.
-
-The [container workflow](.github/workflows/image.yml) scans the final image archive. It reports high and critical findings, including packages without a published fix. Secrets and vulnerabilities with an available fix fail the job. Review the remaining findings when updating the pinned images, especially [FFmpeg](https://security-tracker.debian.org/tracker/source-package/ffmpeg). Test migrations and media processing against the new runtime.
-
-The [Dockerfile](apps/core/Dockerfile) builds FFmpeg and ffprobe from Debian's [authenticated source indexes](https://manpages.debian.org/trixie/apt/apt-secure.8.en.html). The local `spacesilo-ffmpeg` package records the FFmpeg source version. It reads local MOV, MP4, Matroska and WebM files and writes JPEG frames. Networking, playback and device capture are disabled. Rebuild with `docker compose build --no-cache` to refresh Debian packages and source patches even when the pinned base images are unchanged.
-
-For Android, verify wrapper changes against [Gradle release checksums](https://gradle.org/release-checksums/) and review changes to dependency verification metadata. For iOS, generate and review `apps/native/Podfile.lock` with `pnpm --filter @repo/native ios:lock` on macOS before building in CI.
+- Review install scripts, lockfile changes and CI permissions before running unfamiliar code. Use a disposable environment without personal data or credentials. The test cleanup container has Docker socket access.
+- Review [pnpm settings](pnpm-workspace.yaml) for new build permissions, publisher changes, overrides and release-age exceptions. Run `pnpm.cmd audit:deps` and `pnpm.cmd install --frozen-lockfile`.
+- The [image scan](.github/workflows/image.yml) reports high and critical findings. Secrets and fixable vulnerabilities block the build. Review unfixed issues too. Use `docker compose build --no-cache` to refresh Debian packages and the [restricted FFmpeg build](apps/core/Dockerfile). Test migrations and media processing.
+- Check Android wrapper changes against [Gradle checksums](https://gradle.org/release-checksums/) and review dependency verification metadata. For iOS CI, run `pnpm --filter @repo/native ios:lock` on macOS and review the resulting `apps/native/Podfile.lock` before committing it.
 
 ## If a credential is exposed
 
-Revoke the affected session or guest link. Changing your password signs out other sessions. If the server signing secret is exposed, replace it and restart Core. This invalidates sessions and previously issued guest URLs. It also makes that server's encrypted backup keys unreadable. Unlink affected pairs on both servers and create fresh ones. The old snapshots stay on the receiver. Rotate any exposed database credentials separately. Keep real tokens, private files and personal data out of issue reports.
+Revoke affected sessions or guest links. A password change ends other sessions. Rotate exposed database credentials separately.
+
+If `JWT_SECRET` leaks, replace it and restart Core. This invalidates sessions and guest URLs and makes backup keys unreadable. Unlink affected pairs on both servers and create new ones. Old snapshots stay on the receiver.

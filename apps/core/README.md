@@ -1,34 +1,31 @@
-# @repo/core
+# Core API
 
-See [setup and deployment](../../README.md). Run commands from the repository root.
+Follow [local setup](../../README.md#development). Run commands from the root.
 
-- `pnpm.cmd --filter @repo/core dev` builds once and starts Rolldown and Node watchers. Use `debug` for the Node inspector. Stop both with Ctrl+C in the parent terminal.
-- `pnpm.cmd --filter @repo/core test` rebuilds core, including shared imports. Append a path such as `test/setup.integration.test.ts` to run one suite. The [fixture](test/core-fixture.ts) loads compiled modules with Nest decorator metadata and uses Docker, real migrations and temporary storage.
-- [Rolldown](rolldown.config.js) compiles shared source with core. Keep JSX and platform-specific dependencies out of `@repo/shared/common` and `@repo/shared/server`.
+- `pnpm.cmd --filter @repo/core dev` starts [Rolldown](rolldown.config.js) and Node watchers. Use `debug` for the inspector. Shared imports compile with Core. Keep JSX and platform dependencies out of `@repo/shared/common` and `@repo/shared/server`.
+- `pnpm.cmd --filter @repo/core test test/setup.integration.test.ts` runs one suite. Omit the path for all tests. The [fixture](test/core-fixture.ts) uses compiled Nest modules, disposable PostgreSQL in Docker and temporary storage. The [two-server test](test/backups.integration.test.ts) needs OpenSSL on `PATH` or from Git for Windows.
 
 ## Test first-owner setup
 
-Use the [development environment](../../README.md#development) with a **fresh, empty database and separate data directories**. Skip the seed. Stop your own dev server first.
+Use a fresh, migrated **unseeded** database, separate data directories and a free port 3100. Serve the bundled site from the API shell.
 
 ```powershell
-pnpm.cmd --filter @repo/shared exec prisma migrate deploy
 pnpm.cmd --filter @repo/native export:web
 $env:WEB_DIST_PATH = (Resolve-Path 'apps/native/dist').Path
 pnpm.cmd --filter @repo/core dev
 ```
 
-Open [the bundled site](http://localhost:3100). Expect a redirect to `/setup` until the owner is created. Clear `WEB_DIST_PATH` when returning to Expo Web.
+[Open Core](http://localhost:3100). Expect `/setup` until the owner exists. Run `Remove-Item Env:WEB_DIST_PATH` before restarting Core with Expo Web.
 
 ## Upload recovery
 
-- Allow request bodies up to 20 MiB at the reverse proxy for direct phone photo uploads. After an HTTP 413 response the phone retries in 4 MiB chunks, which also need room for multipart headers. The server still enforces the configured limit on the complete upload.
-- Core checks for expired uploads and interrupted phone media replacements at startup and hourly. Replacements need hard links within `STORAGE_PATH`. If recovery fails, preserve the `.spacesilo-replace-<session>-*` files and `APPDATA_PATH/device-media-uploads`. Check free space and conflicting paths before retrying.
-- Cross-server transfers stage under `FILES_PATH/_uploads/transfer-<id>`. Core verifies the full manifest before publishing without overwrite. Moves require a signed receipt and an unchanged source before Trash. Cleanup retries verify the published copy again. Staging expires after 24 hours idle. Move authorization lasts 24 hours from the source snapshot.
+- **HTTP 413** — Allow [20 MiB phone uploads](../shared/src/constants/device-media.ts) at the proxy. The fallback needs 4 MiB plus multipart headers per chunk. The server still enforces the whole-file limit.
+- **Interrupted replacement** — [Recovery](src/services/device-media-replacement.ts) runs at startup and hourly. Preserve `.spacesilo-replace-<session>-*` and `APPDATA_PATH/device-media-uploads`. Check free space, conflicting paths and hard-link support in `STORAGE_PATH`.
+- **Failed cross-server move** — Keep the client connected to both servers. Retry from **Files → Add → Upload queue** before reloading. Check both copies and source Trash. [Staging](src/common/transfer-staging.ts) expires after 24 hours idle. [Source cleanup](src/services/file-transfer.service.ts) requires an unchanged source and a signed receipt within 24 hours of the snapshot.
 
 ## Server backups
 
-See [setup and restore](../../README.md#server-backups). The admin client relays the public halves of two per-pair X25519 keys. Each server encrypts its private key with AES-GCM using a wrapping key derived from its own validated `JWT_SECRET`. Both sides derive an HMAC key for this pair. Signed requests bind the settings, operation, payload digest, timestamp and nonce. The receiver records single-use nonces in PostgreSQL. Signed receipts bind the response to the request. The source checks the HTTPS certificate and refuses redirects.
-
-The scheduler checks for work every 30 seconds. A request can take up to two minutes and a run up to 24 hours. An abandoned run is marked interrupted on startup. Retry manually or let the next scheduled run resume partial files. Failures appear on the source under Backups and in admin activity.
-
-The receiver stages under `STORAGE_PATH/_backups/<incoming record ID>`. Only dated directories are published snapshots. A successful commit removes temporary parts and prunes expired snapshots. Treat `.pending` and `.parts` as private, incomplete data. Never modify linked files in place. To recover data after losing the source, copy ordinary files out of a dated directory to separate storage and verify their SHA-256 values against `manifest.ndjson`. A new pair cannot access an old pair's directory.
+- **Connection** — Use trusted HTTPS on both servers. The source must reach the [receiver](src/common/backup-peer.ts) without redirects. Forward `X-Backup-*` headers, allow 5 MiB requests to `/api/backups/peer` and keep clocks within five minutes. For a private CA, mount its PEM read-only and set `NODE_EXTRA_CA_CERTS` inside the source container.
+- **Pairing** — As admin on both servers, pair them in **Backups** and test with **Run now**. [Scheduled jobs](src/services/backup-runner.service.ts) use the source time zone and continue after the client closes.
+- **Storage** — Only dated directories in `STORAGE_PATH/_backups/<incoming record ID>` are complete. **Never edit snapshots in place.** They share hard links. Reducing [retention](src/common/backup-snapshot-store.ts) can permanently prune older snapshots on the next successful run.
+- **Restore** — [Restoring a snapshot](src/common/backup-restore.ts) skips existing files and missing groups. Notes merge by default. **Replace** overwrites matching notes, including trashed ones. Unlinking keeps snapshots but disables restore through that pair. For manual recovery, copy files elsewhere and verify SHA-256 against `manifest.ndjson`. See [full recovery](../../README.md#server-backups).

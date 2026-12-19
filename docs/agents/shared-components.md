@@ -1,23 +1,22 @@
 # Shared components
 
-Use React Native primitives and `styled-components/native`. Preserve touch, web, keyboard and TV remote behavior.
-
-1. Reuse an existing control where possible. Keep each component in one platform-neutral file. The [toast exports](../../apps/shared/package.json) are a documented exception.
-2. Export controls through [the component barrel](../../apps/shared/src/components/index.ts) for `@repo/shared/native`. Only new entry points need package exports.
-3. Add normal, disabled and error examples where useful to the [development Components screen](<../../apps/native/src/app/(tabs)/components.tsx>). Only this screen can use untranslated example text.
-4. Run `pnpm.cmd --filter @repo/shared check` and `pnpm.cmd --filter @repo/native check`. Follow [AGENTS.md](../../AGENTS.md#validation) for bundling and manual checks.
+Reuse controls from [`@repo/shared/native`](../../apps/shared/src/components/index.ts). Build new ones in a single platform-neutral file with React Native primitives and `styled-components/native`. Export through the same index. Only new entry points need [package exports](../../apps/shared/package.json). Toast has separate native and web implementations.
 
 ## Styling and focus
 
-- [Theme](../../apps/shared/src/config/theme.ts) spacing, radius, border, font and line-height values include units. Interpolate directly. Use explicit rem line heights for precise native typography.
-- Theme colors resolve in styled templates and shared `Text`. Use `useThemeColors()` for raw icon, placeholder and inline colors.
-- Keep visible keyboard and D-pad focus. Use `${outlineOffset('2px')}` in focus styles. Raw `outline-offset` can crash Android TV.
-- Use transient props for persistent state. Web can drop a styled Pressable's `style` callback. Use `:active` for simple feedback and explicit state for complex interactions. Pass styles directly to children on native.
-- Register Lucide icons by their original names in [icons.ts](../../apps/shared/src/assets/icons.ts). Render `<Icon.Eye />` from `@repo/shared/native`. Buttons supply the text and icon color. Use `TextProvider` and `IconProvider` for custom groups.
+- Interpolate [theme dimensions](../../apps/shared/src/config/theme.ts) directly. They include units. Use explicit rem line heights for precise native typography.
+- Theme colors resolve in styled templates and shared `Text`. Use `useThemeColors()` for raw colors.
+- Keep keyboard and D-pad focus visible. Use `${outlineOffset('2px')}` because raw `outline-offset` can crash Android TV.
+- Web can drop a styled Pressable's `style` callback. Use `:active` for simple feedback and transient props for persistent state. On native, pass styles directly to children.
+- Register Lucide icons by original name in [icons.ts](../../apps/shared/src/assets/icons.ts). Use `<Icon.Eye />`. Buttons supply colors through `TextProvider` and `IconProvider`.
 
 ## Interactions
 
-- Supply roles, labels and accessibility state. Use `aria-hidden` for decorative SVGs on web. Set expanded state on menu and drawer triggers.
-- Web maps `editable={false}` to read-only. Add `disabled` when needed. Wrap multiline inputs in a `Pressable` if they miss presses.
-- Use `Select` for an input-like trigger and `Dropdown` for custom triggers. Keep the `Modal` fallback on native, mobile web and browsers without anchored popovers. Set popover insets explicitly on desktop.
-- Use `keyboardShouldPersistTaps="handled"` on scrolling pages with inline menus. Keep backdrop hit testing on a plain `View` with `pointerEvents="box-none"`.
+- Set accessible roles, labels and state, including expanded state on triggers. Hide decorative web SVGs with `aria-hidden`.
+- On web, `editable={false}` means read-only. Add `disabled` as needed. Wrap multiline inputs in a `Pressable` if they miss taps.
+- Use `Select` for input-like triggers and `Dropdown` for custom triggers. Set desktop popover insets explicitly. Keep the `Modal` fallback on native, mobile web and browsers without anchored popovers.
+- For inline menus in scroll views, use `keyboardShouldPersistTaps="handled"`. Keep backdrop hit testing on a plain `View` with `pointerEvents="box-none"`.
+
+## Validation
+
+Add relevant normal, disabled and error examples to the [Components screen](<../../apps/native/src/app/(tabs)/components.tsx>). Only this screen allows untranslated examples. Run `pnpm.cmd --filter @repo/shared check` and `pnpm.cmd --filter @repo/native check`. Follow [AGENTS.md](../../AGENTS.md#validation) for bundling and manual checks.
