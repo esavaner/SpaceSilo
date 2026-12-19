@@ -41,6 +41,9 @@ export class FindGalleryImagesRequest {
   @OptionalBoolean()
   trash?: boolean;
 
+  @OptionalBoolean()
+  includeMainSizes?: boolean;
+
   @QueryStrings()
   groupIds?: string[];
 
@@ -67,6 +70,8 @@ export interface GalleryImageResponse {
   groupId: string;
   groupName: string;
   name?: string;
+  // A hint for ruling out possible Camera Roll matches, never proof of identity.
+  mainSize?: number;
   // Optimistic concurrency token for transfers, including metadata edits.
   version?: string;
   // Fingerprint of the indexed components, independent of dates, albums and derivatives.
@@ -107,6 +112,7 @@ export interface GalleryTimelineGroup {
   type: GalleryItemType;
   ids: string[];
   dates: number[];
+  mainSizes?: (number | null)[];
 }
 
 interface GalleryTotals {

@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
-import type { DeviceMediaStatus, DeviceMediaResolvedStatus } from '@repo/shared/common';
+import type { DeviceMediaStatus, DeviceMediaResolvedStatus, GalleryImageResponse } from '@repo/shared/common';
 import { ClientStatus } from '@/api/_client';
 import { subscribeDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { invalidateEditedComponents } from '@/lib/device-media-store';
@@ -27,7 +27,7 @@ import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getDeviceMediaInstallationId } from '@/utils/device-media-identity';
 import { DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS } from '@/utils/device-media-status-cache';
 import { resolveDeviceMediaCapability, type DeviceMediaCapability } from '@/utils/device-media-status';
-import type { ServerPosition } from '@/utils/gallery-timeline';
+import { cameraRollPositions, galleryCandidates, type ServerPosition } from '@/utils/gallery-timeline';
 
 const LIBRARY_PAGE_SIZE = 40;
 
@@ -35,6 +35,7 @@ type UseDeviceMediaGalleryOptions = {
   enabled: boolean;
   server?: ServerConnectionWithClient;
   wanted?: string[];
+  checks?: string[];
 };
 
 export type DeviceMediaGalleryState = {
@@ -42,6 +43,8 @@ export type DeviceMediaGalleryState = {
   permission: DeviceMediaPermissionState | null;
   items: DeviceMediaItem[];
   timeline?: CameraRollPosition[];
+  indexing: boolean;
+  checkUnavailable: boolean;
   restoring: ReadonlySet<string>;
   revision: number;
   statuses: Record<string, DeviceMediaStatus>;
@@ -59,14 +62,12 @@ export type DeviceMediaGalleryState = {
   loadMore: () => Promise<void>;
 };
 
-// A stalled provider must not hide a whole server page. For a plausible
-// name, also allow a short check after the local lookup finishes.
+// Only the speculative SQLite lookup has a deadline. An active check
+// keeps its server row out of the grid until it returns or fails.
 const LOOKUP_MS = 300;
-const CHECK_MS = 450;
 
 type Lookup = {
   batch: { deadline: number };
-  checkUntil?: number;
   pending: boolean;
   assetId?: string;
   match?: GalleryReservation;
@@ -75,7 +76,7 @@ type Lookup = {
 export function useGalleryPairReservations(
   device: DeviceMediaGalleryState,
   server: ServerConnectionWithClient | undefined,
-  photos: { id: string; type: string; serverId: string; name?: string; groupId?: string; contentVersion?: string }[],
+  photos: (GalleryImageResponse & { serverId: string })[],
   personalGroupId?: string,
   index?: ServerPosition[]
 ) {
@@ -86,62 +87,89 @@ export function useGalleryPairReservations(
     !!accountId &&
     server?.client.status === ClientStatus.LOGGED_IN &&
     permission?.granted !== false &&
-    permission?.status !== 'limited' &&
     !!(items.length || device.loading || device.hasMore);
   const first = items[0];
   const scope = useMemo(() => ({ serverId, accountId, first, enabled }), [serverId, accountId, first, enabled]);
   const [cache, setCache] = useState<{ scope: typeof scope; entries: Map<string, Lookup> }>();
   const entries = cache?.scope === scope ? cache.entries : undefined;
-  // Once SQLite has eliminated unrelated server IDs, keep them out of
-  // subsequent viewport and badge updates. Hydrated rows still get checked
-  // for names, changed content versions and moved destinations below.
-  const candidates = useMemo(() => {
-    if (!enabled || !device.hasMore || !index) return [];
-    return index.filter((row) => {
-      if (row.serverId !== serverId || row.type !== 'photo') return false;
-      const existing = entries?.get(row.id);
-      return !existing || !!existing.match;
-    });
-  }, [device.hasMore, enabled, entries, index, serverId]);
-  const hydrated = new Set(
-    photos.filter((row) => row.serverId === serverId && row.type === 'photo').map((row) => row.id)
+  const hydrated = new Map(
+    photos.filter((row) => row.serverId === serverId && row.type === 'photo').map((row) => [row.id, row])
   );
-  const rows: typeof photos = candidates.length
-    ? [...photos, ...candidates.filter((row) => !hydrated.has(row.id))]
-    : photos;
+  const rows = index ?? photos;
   const loaded = useMemo(() => new Set(items.map((item) => item.platformAssetId)), [items]);
-  const names = new Set<string>();
+  const members = useMemo(
+    () => device.timeline && new Map(device.timeline.map((row) => [row.assetId, row.id])),
+    [device.timeline]
+  );
   const verified = new Set<string>();
-  for (const item of items) {
-    const status = statuses[item.id];
-    const mediaId = mediaIds[item.id];
+  for (const id of members?.values() ?? Object.keys(mediaIds)) {
+    const mediaId = mediaIds[id];
     if (mediaId) verified.add(mediaId);
-    else if ((!status || status === 'unchecked' || status === 'checking') && item.availability === 'available')
-      names.add(item.filename.toLowerCase());
   }
+  const canCheck = enabled && !device.offline && !device.checkUnavailable && permission?.granted;
+  // Hydrated rows are recreated for token rotation and badge updates. Index
+  // candidates again only when a possible match or its outcome changed.
+  const photoKey = JSON.stringify(
+    [...hydrated.values()].map(({ id, name, mainSize, capturedAt, createdAt, groupId }) => [
+      id,
+      name,
+      mainSize,
+      capturedAt ?? createdAt,
+      groupId,
+    ])
+  );
+  const statusKey = JSON.stringify(statuses);
+  const checks = useMemo(() => {
+    const checks = new Map<string, CameraRollPosition[]>();
+    if (!canCheck || !rows.length) return checks;
+    const candidates = galleryCandidates(device.timeline ?? cameraRollPositions(items), items, statuses);
+    for (const row of rows) {
+      if (row.type !== 'photo' || row.serverId !== serverId) continue;
+      const photo = hydrated.get(row.id);
+      const time = 'time' in row ? row.time : +new Date(row.capturedAt ?? row.createdAt);
+      const name = !personalGroupId || row.groupId === personalGroupId ? photo?.name : undefined;
+      const possible = candidates(photo?.mainSize ?? row.mainSize, time, name);
+      if (possible?.length) checks.set(row.id, possible);
+    }
+    return checks;
+  }, [canCheck, device.timeline, items, index, photoKey, statusKey, personalGroupId, serverId]);
   const now = Date.now();
   const reserved = new Set<string>();
   const offPage = new Map<string, string>();
   const pending: string[] = [];
   let wakeAt = Infinity;
   let waiting = false;
-  for (const { id, type, serverId: source, name, groupId, contentVersion } of rows) {
+  for (const row of rows) {
+    const { id, type, serverId: source, groupId } = row;
     if (!enabled || type !== 'photo' || source !== serverId) continue;
     if (verified.has(id)) {
       reserved.add(id);
       continue;
     }
+    const photo = hydrated.get(id);
+    if (checks.has(id)) reserved.add(id);
+    // The local head can finish before the membership index, or after the
+    // server. Neither order should briefly expose the rest of the phone roll.
+    if (device.indexing || (device.loading && !items.length)) {
+      reserved.add(id);
+      waiting = true;
+    }
+    if (permission?.status === 'limited') continue;
     const lookup = entries?.get(id);
-    const plausible = (!personalGroupId || groupId === personalGroupId) && name && names.has(name.toLowerCase());
     if (!lookup) {
       // With the full roll restored there cannot be an off-page match.
-      if (!plausible && !device.hasMore && !device.loading && !device.restoring?.size) continue;
+      if (!device.hasMore && !device.restoring?.size) continue;
       pending.push(id);
       reserved.add(id);
       continue;
     }
     const { match, batch, assetId } = lookup;
-    if (match?.movedGroupId && (groupId !== match.movedGroupId || contentVersion !== match.movedVersion)) continue;
+    if (match && members && !members.has(match.assetId)) continue;
+    if (
+      match?.movedGroupId &&
+      (groupId !== match.movedGroupId || (photo && photo.contentVersion !== match.movedVersion))
+    )
+      continue;
     if (
       match &&
       !loaded.has(match.assetId) &&
@@ -162,8 +190,8 @@ export function useGalleryPairReservations(
       offPage.set(match.assetId, id);
       continue;
     }
-    const deadline = plausible ? (lookup.checkUntil ?? batch.deadline) : batch.deadline;
-    if (now < deadline && (lookup.pending || restoring || plausible)) {
+    const deadline = batch.deadline;
+    if (now < deadline && (lookup.pending || restoring)) {
       waiting = true;
       reserved.add(id);
       wakeAt = Math.min(wakeAt, deadline);
@@ -228,27 +256,24 @@ export function useGalleryPairReservations(
     void getDeviceMediaInstallationId()
       .then((installationId) =>
         findGalleryReservations({ serverId, accountId, installationId }, pending, loaded, (candidates) => {
-          const now = Date.now();
-          // A late answer may confirm a pair, but never hide a released guess again.
-          const checkUntil = now < batch.deadline ? now + CHECK_MS : batch.deadline;
           publish((id, entry) => ({
             ...entry,
             assetId: candidates.get(id),
             pending: candidates.has(id),
-            checkUntil,
           }));
         })
       )
       .catch(() => undefined)
       .then((matches) => publish((id, entry) => ({ ...entry, pending: false, match: matches?.get(id) })));
   });
-  return { reserved, offPage, pending: pending.length > 0 || waiting };
+  return { reserved, checks, offPage, pending: pending.length > 0 || waiting };
 }
 
 export const useDeviceMediaGallery = ({
   enabled,
   server,
   wanted,
+  checks,
 }: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
   const capability = resolveDeviceMediaCapability(Platform.OS, Constants.appOwnership, Platform.isTV);
   const serverId = server?.id ?? '';
@@ -260,6 +285,8 @@ export const useDeviceMediaGallery = ({
   const [revision, refreshMembership] = useReducer((current: number) => current + 1, 0);
   const [items, setItems] = useState<DeviceMediaItem[]>([]);
   const [timeline, setTimeline] = useState<CameraRollPosition[]>();
+  const [indexing, setIndexing] = useState(false);
+  const [checkUnavailable, setCheckUnavailable] = useState(false);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   const [badges, setBadges] = useState<{ target: string | null; entries: Record<string, GalleryEvidence> }>({
     target: null,
@@ -304,6 +331,7 @@ export const useDeviceMediaGallery = ({
       const operation = reset ? ++operationRef.current : operationRef.current;
       const current = () => operation === operationRef.current && (!direct || direct === windowRequest.current);
       if (reset) {
+        setIndexing(false);
         windowRequest.current = undefined;
         pendingRestores.current.clear();
         setRestoring(new Set());
@@ -402,10 +430,17 @@ export const useDeviceMediaGallery = ({
         }
         if (direct) itemIdsByAsset.current.clear();
         for (const item of direct ? nextItems : added) itemIdsByAsset.current.set(item.platformAssetId, item.id);
+        if (direct && page.permission.granted) {
+          // A photo can leave Camera Roll between indexing and a direct read.
+          // A missing candidate cannot keep a server photo waiting forever.
+          const absent = new Set(direct.filter((id) => !itemIdsByAsset.current.has(id)));
+          if (absent.size) setTimeline((rows) => rows?.filter((row) => !absent.has(row.assetId)));
+        }
         itemsRef.current = nextItems;
         if (!direct) lastPage.current = { ...page, items: nextItems };
         setItems(nextItems);
         if (reset && page.companions) {
+          setIndexing(true);
           // Publish the head before indexing years of positions. Cursor paging
           // stays available if the provider cannot supply a complete index.
           void cameraRollTimeline(page.companions)
@@ -414,6 +449,9 @@ export const useDeviceMediaGallery = ({
             })
             .catch(() => {
               if (current()) setTimeline(undefined);
+            })
+            .finally(() => {
+              if (current()) setIndexing(false);
             });
         }
         if (signedIn && serverContextKey && added.length) {
@@ -550,6 +588,7 @@ export const useDeviceMediaGallery = ({
   const canCheck = enabled && foreground && !loading && capability === 'available' && permission?.granted;
   useEffect(() => {
     if (!canCheck || !serverContextKey || !client || online === null) return;
+    setCheckUnavailable(false);
     setError((current) => (current === 'check' ? null : current));
     let live = true;
     const active = () => live && client.account?.id === accountId;
@@ -604,7 +643,10 @@ export const useDeviceMediaGallery = ({
         );
         return verifier.current;
       })
-      .catch(failed);
+      .catch(() => {
+        if (active()) setCheckUnavailable(true);
+        failed();
+      });
     sessionRef.current = session;
     return () => {
       live = false;
@@ -620,14 +662,19 @@ export const useDeviceMediaGallery = ({
     void sessionRef.current?.then((session) => {
       if (!live || !session) return;
       const byId = new Map(items.map((item) => [item.id, item]));
-      const visible = visibleIds.flatMap((id) => byId.get(id) ?? []);
-      session.update(visible, force.current);
-      if (online && signedIn) for (const item of visible) force.current.delete(item.id);
+      const requested = [...new Set([...visibleIds, ...(checks ?? [])])].flatMap((id) => byId.get(id) ?? []);
+      // Releasing a failed candidate changes demand. Retry it on re-entry
+      // or explicit refresh, never in a loop while it stays on screen.
+      const retry = new Set(
+        requested.filter(({ id }) => force.current.has(id) && !session.has(id)).map(({ id }) => id)
+      );
+      session.update(requested, retry);
+      if (online && signedIn) for (const id of retry) force.current.delete(id);
     });
     return () => {
       live = false;
     };
-  }, [canCheck, client, items, online, serverContextKey, signedIn, visibleIds]);
+  }, [canCheck, checks, client, items, online, serverContextKey, signedIn, visibleIds]);
 
   const changeLimitedSelection = async () => {
     if (!enabled || capability !== 'available') return;
@@ -684,6 +731,8 @@ export const useDeviceMediaGallery = ({
     permission,
     restoring,
     revision,
+    indexing: indexing && !timeline,
+    checkUnavailable: checkUnavailable || interrupted || error === 'permission',
     timeline: permission?.granted ? timeline : undefined,
     items: permission?.granted ? items : [],
     statuses,

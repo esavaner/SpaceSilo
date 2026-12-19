@@ -83,12 +83,20 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
   const from = Prisma.sql`FROM unnest(ARRAY[${Prisma.join(groups)}]::text[]) AS g(gid)
     CROSS JOIN LATERAL (${Prisma.join(sources, ' UNION ALL ')}) page`;
   // The exact same membership predicates apply to the index and direct ID reads.
-  // No covers, filenames, file summaries or derivative joins for the index.
-  if (!limit)
+  // Only a mixed phone feed needs original byte counts. Keep them aligned
+  // with IDs even for albums and incomplete bundles without a main file.
+  if (!limit) {
+    const sizes = query.includeMainSizes
+      ? Prisma.sql`, array_agg(CASE WHEN type = 'photo' THEN (
+          SELECT f.size::float8 FROM "MediaFile" f
+          WHERE f."mediaId" = page.id AND f.role = 'main' AND f.available LIMIT 1
+        ) END) AS "mainSizes"`
+      : Prisma.empty;
     return Prisma.sql`${tree}
     SELECT gid AS "groupId", type, array_agg(id) AS ids,
-      array_agg((extract(epoch from date) * 1000)::float8) AS dates
+      array_agg((extract(epoch from date) * 1000)::float8) AS dates ${sizes}
     ${from} GROUP BY gid, type`;
+  }
   return Prisma.sql`${tree}
     SELECT page.* ${from}
     ORDER BY date DESC, id COLLATE "C" DESC, type COLLATE "C" DESC

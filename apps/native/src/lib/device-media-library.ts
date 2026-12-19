@@ -839,7 +839,7 @@ async function indexCompanions(
   return { groups, access, album };
 }
 
-export type CameraRollPosition = { id: string; assetId: string; time: number };
+export type CameraRollPosition = { id: string; assetId: string; time: number; mainSize?: number };
 
 // Only repeated stems need the full grouping rules. A RAW, XMP or paired
 // video on another page must not reserve a second square in the timeline.
@@ -847,9 +847,11 @@ export async function cameraRollTimeline(companions: CompanionIndex): Promise<Ca
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { requireNativeModule } = require('expo') as typeof import('expo');
   const native = requireNativeModule<{
-    cameraRollTimeline(album: string | null): Promise<{ ids: string[]; dates: number[]; live?: string[] }>;
+    cameraRollTimeline(
+      album: string | null
+    ): Promise<{ ids: string[]; dates: number[]; sizes: number[]; live?: string[] }>;
   }>(Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
-  const { ids, dates, live } = await native.cameraRollTimeline(companions.album ?? null);
+  const { ids, dates, sizes, live } = await native.cameraRollTimeline(companions.album ?? null);
   const livePhotos = new Set(live);
   const hidden = new Set<string>();
   for (const siblings of companions.groups.values()) {
@@ -861,7 +863,12 @@ export async function cameraRollTimeline(companions: CompanionIndex): Promise<Ca
   ids.forEach((assetId, index) => {
     if (hidden.has(assetId)) return;
     const prefix = livePhotos.has(assetId) ? 'live-photo' : 'media';
-    positions.push({ id: `${prefix}:${Platform.OS}:${assetId}`, assetId, time: Math.trunc(dates[index]) });
+    positions.push({
+      id: `${prefix}:${Platform.OS}:${assetId}`,
+      assetId,
+      time: Math.trunc(dates[index]),
+      mainSize: sizes[index] || undefined,
+    });
   });
   return positions;
 }

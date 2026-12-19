@@ -975,6 +975,9 @@ export class GalleryService {
         const photoItems = photos.map((photo) => ({
           item: {
             ...this.mediaService.toGalleryImageResponse(photo),
+            mainSize: query.includeMainSizes
+              ? Number(photo.files.find((file) => file.role === 'main' && file.available)?.size) || undefined
+              : undefined,
             ...(parent && directIds.has(photo.id) ? { parentAlbumId: parent.id } : {}),
           },
           source: photo,

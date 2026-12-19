@@ -31,15 +31,20 @@ public class SpaceSiloCameraRollModule: Module {
       let assets = PHAsset.fetchAssets(in: collection, options: options)
       var ids = [String]()
       var dates = [Double]()
+      var sizes = [Double]()
       var live = [String]()
       assets.enumerateObjects { asset, _, _ in
         guard !asset.mediaSubtypes.contains(.photoScreenshot),
               [.image, .video, .unknown].contains(asset.mediaType) else { return }
         ids.append(asset.localIdentifier)
+        sizes.append(autoreleasepool {
+          let resource = PHAssetResource.assetResources(for: asset).first
+          return (resource?.value(forKey: "fileSize") as? NSNumber)?.doubleValue ?? 0
+        })
         dates.append(((asset.creationDate ?? asset.modificationDate)?.timeIntervalSince1970 ?? 0) * 1000)
         if asset.mediaSubtypes.contains(.photoLive) { live.append(asset.localIdentifier) }
       }
-      return ["ids": ids, "dates": dates, "live": live]
+      return ["ids": ids, "dates": dates, "sizes": sizes, "live": live]
     }
 
     // PhotoKit cannot predicate on resource names. Inspect only metadata once

@@ -215,19 +215,21 @@ export const useGalleryFeed = ({
     return feeds.flatMap<ServerPosition>(({ server, items }, i) => {
       const groups = results[i].data?.pages[0]?.hasMore && indexes[i].data;
       if (!groups)
-        return items.map(({ id, type, serverId, groupId, capturedAt, createdAt }) => ({
+        return items.map(({ id, type, serverId, groupId, capturedAt, createdAt, mainSize }) => ({
           id,
           type,
           serverId,
           groupId,
+          mainSize,
           time: +new Date(capturedAt ?? createdAt),
         }));
-      return groups.flatMap(({ ids, dates, groupId, type }) =>
+      return groups.flatMap(({ ids, dates, groupId, type, mainSizes }) =>
         ids.map((id, j) => ({
           id,
           type,
           serverId: server.id,
           groupId,
+          mainSize: mainSizes?.[j] ?? undefined,
           time: dates[j],
         }))
       );

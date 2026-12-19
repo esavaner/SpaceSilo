@@ -173,14 +173,18 @@ describe('device media library access', () => {
       const raw = { ...main, id: 'raw', filename: 'one.dng' };
       const companions = { access: 'all', album: 'camera', groups: new Map([['pair', [main, raw]]]) };
       const native = {
-        cameraRollTimeline: vi.fn(async () => ({ ids: ['raw', 'one', 'old'], dates: [taken + 1, taken, 1] })),
+        cameraRollTimeline: vi.fn(async () => ({
+          ids: ['raw', 'one', 'old'],
+          dates: [taken + 1, taken, 1],
+          sizes: [82, 42, 0],
+        })),
         cameraRollMembers: vi.fn(async () => [raw, main]),
       };
       onTestFinished(
         stubNativeModule('expo', { requireNativeModule: () => native, requireOptionalNativeModule: () => native })
       );
       expect(await cameraRollTimeline(companions)).toEqual([
-        { id: 'media:' + os + ':one', assetId: 'one', time: taken },
+        { id: 'media:' + os + ':one', assetId: 'one', time: taken, mainSize: 42 },
         { id: 'media:' + os + ':old', assetId: 'old', time: 1 },
       ]);
       const options = { scope: 'camera-roll', companions, cameraRollIds: ['one'], resolveDetails: false };

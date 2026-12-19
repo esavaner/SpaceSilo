@@ -792,7 +792,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   galleryGroups: GalleryGroup[];
   timeline?: GalleryTimeline;
   loadedTiles?: Map<string, GalleryItem>;
-  onPosition?: (index: number) => void;
+  onPosition?: (index: number, last?: number) => void;
   scrubberRef?: RefObject<GalleryScrubberHandle | null>;
   sources?: Map<string, GallerySource>;
   showSourceMarks?: boolean;
@@ -936,18 +936,23 @@ export const GalleryGrid = memo(function GalleryGrid({
   useLayoutEffect(reportVisible, [reportVisible, seeking]);
   const position = timeline && galleryPositionAt(after, anchoredOffset);
   const firstTile = position && timeline ? timeline.groups[position.index].start + position.tile : undefined;
-  const block = firstTile === undefined ? undefined : Math.floor(firstTile / GALLERY_PAGE_SIZE);
+  const end = timeline?.pending.length ? galleryPositionAt(after, anchoredOffset + viewport.viewportHeight) : undefined;
+  const last = end && timeline ? timeline.groups[end.index].start + end.tile + columnCount : undefined;
+  const start =
+    firstTile === undefined || last !== undefined
+      ? firstTile
+      : Math.floor(firstTile / GALLERY_PAGE_SIZE) * GALLERY_PAGE_SIZE;
   useEffect(() => {
-    if (block === undefined || !onPosition) return;
+    if (start === undefined || !onPosition) return;
     if (!seeking) {
-      onPosition(block * GALLERY_PAGE_SIZE);
+      onPosition(start, last);
       return;
     }
     // Keep motion independent of provider latency. A pause while still
     // holding the handle may load the neighborhood before release.
-    const timer = setTimeout(() => onPosition(block * GALLERY_PAGE_SIZE), 120);
+    const timer = setTimeout(() => onPosition(start, last), 120);
     return () => clearTimeout(timer);
-  }, [block, onPosition, seeking]);
+  }, [start, last, onPosition, seeking]);
 
   useEffect(() => {
     if (windowed) setViewport({ ...scrollMetricsRef.current });

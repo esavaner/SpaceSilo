@@ -57,7 +57,7 @@ export const MEDIA_SUMMARY_SELECT = {
   id: true,
   path: true,
   updatedAt: true,
-  files: { select: { role: true, hash: true, available: true } },
+  files: { select: { role: true, hash: true, available: true, size: true } },
   createdAt: true,
   capturedAt: true,
   metadata: true,

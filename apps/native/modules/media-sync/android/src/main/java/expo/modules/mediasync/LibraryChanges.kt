@@ -55,20 +55,22 @@ internal fun cameraRollMembers(context: Context, ids: List<String>): List<Map<St
 internal fun cameraRollTimeline(context: Context, album: String): Map<String, Any> {
   val paths = Regex("""^/(?:storage/(?:emulated/\d+|[^/]+)|sdcard)/DCIM/Camera/[^/]+$""", RegexOption.IGNORE_CASE)
   val cursor = context.contentResolver.query(
-    MediaStore.Files.getContentUri("external"), arrayOf("_id", "datetaken", "date_modified", "_data"),
+    MediaStore.Files.getContentUri("external"), arrayOf("_id", "datetaken", "date_modified", "_data", "_size"),
     "media_type IN (1, 3, 0) AND bucket_id = ?", arrayOf(album), "datetaken DESC, date_modified DESC, _id DESC"
   ) ?: error("Cannot enumerate Camera Roll")
   val ids = mutableListOf<String>()
   val dates = mutableListOf<Double>()
+  val sizes = mutableListOf<Double>()
   cursor.use {
     while (it.moveToNext()) {
       if (!paths.matches(it.getString(3) ?: continue)) continue
       ids.add(it.getString(0))
+      sizes.add(it.getLong(4).toDouble())
       val taken = it.getLong(1)
       dates.add(if (taken == 0L) it.getLong(2) * 1000.0 else taken.toDouble())
     }
   }
-  return mapOf("ids" to ids, "dates" to dates)
+  return mapOf("ids" to ids, "dates" to dates, "sizes" to sizes)
 }
 
 private val assetColumns = arrayOf("_id", "_data", "_display_name", "bucket_id", "media_type", "datetaken", "date_modified", "_size")

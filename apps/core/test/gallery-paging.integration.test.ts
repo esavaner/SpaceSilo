@@ -184,7 +184,25 @@ it('indexes dates across years and reads only the requested deep IDs in the sele
   expect(scope.ids).toHaveLength(2);
   expect(scope.dates[scope.ids.indexOf('deep')]).toBe(+old);
   expect(scope.dates[scope.ids.indexOf('first')]).toBe(+date);
+  await prisma.mediaFile.updateMany({ where: { mediaId: 'deep' }, data: { size: 5_000_000_000n } });
+  await prisma.mediaFile.create({
+    data: {
+      mediaId: 'deep',
+      originalName: 'side.xmp',
+      path: 'side.xmp',
+      hash: 'x',
+      size: 10,
+      role: 'sidecar:xmp',
+      displayable: false,
+    },
+  });
+  const [mixed] = await gallery.timeline({ groupIds: [id], includeMainSizes: true }, owner);
+  expect(mixed.mainSizes?.[mixed.ids.indexOf('first')]).toBe(1);
+  expect(mixed.mainSizes?.[mixed.ids.indexOf('deep')]).toBe(5_000_000_000);
+  const mixedPage = await page({ groupIds: id, includeMainSizes: 'true', itemIds: 'deep' });
+  expect(mixedPage.items[0].mainSize).toBe(5_000_000_000);
   const result = await page({ groupIds: id, itemIds: 'deep' });
+  expect(result.items[0].mainSize).toBeUndefined();
   expect(result.items.map((row) => row.id)).toEqual(['deep']);
 });
 

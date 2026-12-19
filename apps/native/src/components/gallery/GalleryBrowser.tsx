@@ -4,6 +4,8 @@ import { BaseLayout } from '@/components/base-layout';
 import { galleryColumnCount, hydrateGalleryItem } from './gallery-items';
 import { GalleryScrubber, type GalleryScrubberHandle } from './GalleryScrubber';
 import {
+  cameraRollPositions,
+  galleryChecks,
   galleryDemand,
   galleryTimeline,
   viewerWindow,
@@ -267,13 +269,6 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     deviceTargets.find((server) => server.id === deviceMediaServerId) ??
     deviceTargets.find((server) => server.id === defaultDestination?.id) ??
     deviceTargets[0];
-  const deviceMedia = useDeviceMediaGallery({
-    enabled:
-      isFocused && !isTv && Platform.OS !== 'web' && !currentAlbum && showDeviceMedia && viewMode !== 'albums-only',
-    server: deviceMediaServer,
-    wanted: demand?.device,
-  });
-
   const formatGroup = useMemo(() => galleryDateFormatter(groupBy, i18n.language), [groupBy, i18n.language]);
   const formatPhotoCount = (count: number) => t('count.photo', { count });
   const formatServerCount = (count: number) => t('count.server', { count });
@@ -334,14 +329,22 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const excludedGroupFilterKey = JSON.stringify([...excludedGroupIdsByServer.entries()]);
   const showCameraRoll =
     !isTv && showDeviceMedia && !currentAlbum && viewMode !== 'albums-only' && Platform.OS !== 'web';
-  const showDeviceItems = showCameraRoll && deviceMedia.permission?.granted !== false;
   const windowScope = JSON.stringify([
     visibleServerIds,
     currentAlbum?.id,
     viewMode,
     excludedGroupFilterKey,
-    showDeviceItems,
+    showCameraRoll,
+    deviceMediaServer?.id,
   ]);
+  const activeDemand = demand?.scope === windowScope ? demand : undefined;
+  const deviceMedia = useDeviceMediaGallery({
+    enabled: isFocused && showCameraRoll,
+    server: deviceMediaServer,
+    wanted: activeDemand?.device,
+    checks: activeDemand?.checks,
+  });
+  const showDeviceItems = showCameraRoll && deviceMedia.permission?.granted !== false;
   useEffect(() => {
     if (currentAlbum) {
       setShowDeviceMedia(false);
@@ -379,10 +382,11 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     enabled: isFocused,
     mixed: showDeviceItems,
     indexed: !isTv,
-    wanted: demand?.scope === windowScope ? demand.servers : undefined,
+    wanted: activeDemand?.servers,
     servers: scopedServers,
     getRequest: (server) => ({
       viewMode,
+      includeMainSizes: showDeviceItems && server.id === deviceMediaServer?.id ? true : undefined,
       parentAlbumId: currentAlbum?.id,
       excludedGroupIds: excludedGroupIdsByServer.get(server.id),
     }),
@@ -467,6 +471,15 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     deviceMedia.loading &&
     !deviceMedia.items.length &&
     (!deviceMedia.permission || deviceMedia.permission.granted);
+  const localIndex = showDeviceItems ? deviceMedia.timeline : undefined;
+  const accessKey = JSON.stringify([[...accessibleGroups], [...loadedGroupServers], excludedGroupFilterKey]);
+  const usePositions = indexed || !!localIndex || (showDeviceItems && !hasMorePhotos && !deviceMedia.hasMore);
+  const remoteIndex = useMemo(
+    () => (usePositions ? positions?.filter(hasAccess) : undefined),
+    [usePositions, positions, accessKey]
+  );
+  const targetId = deviceMediaServer?.id ?? '';
+  const matches = new Map<string, string>();
   // Only a current, visible destination can turn a local tile into a group action target.
   const moves = Object.entries(deviceMedia.moves);
   let pairIds = deviceMedia.mediaIds;
@@ -474,22 +487,23 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     pairIds = { ...pairIds };
     const destinations = new Map(
       serverGalleryItems
-        .filter((item) => item.type === 'photo' && item.serverId === deviceMediaServer?.id && !item.incomplete)
+        .filter((item) => item.type === 'photo' && item.serverId === targetId)
         .map((item) => [item.id, item])
+    );
+    const indexedGroups = new Map(
+      remoteIndex
+        ?.filter((row) => row.serverId === targetId && row.type === 'photo')
+        .map((row) => [row.id, row.groupId])
     );
     for (const [id, move] of moves) {
       if (!move) continue;
       const photo = destinations.get(move.mediaId);
-      if (photo?.groupId === move.groupId && photo.contentVersion === move.contentVersion) pairIds[id] = photo.id;
+      if (photo && !photo.incomplete && photo.groupId === move.groupId && photo.contentVersion === move.contentVersion)
+        pairIds[id] = photo.id;
+      // Fetch an unloaded destination at the local position, without granting actions yet.
+      if (!photo && indexedGroups.get(move.mediaId) === move.groupId) matches.set(id, move.mediaId);
     }
   }
-  const localIndex = showDeviceItems ? deviceMedia.timeline : undefined;
-  const accessKey = JSON.stringify([[...accessibleGroups], [...loadedGroupServers], excludedGroupFilterKey]);
-  const remoteIndex = useMemo(
-    () => (indexed || localIndex ? positions?.filter(hasAccess) : undefined),
-    [indexed, !!localIndex, positions, accessKey]
-  );
-  const targetId = deviceMediaServer?.id ?? '';
   const reservations = useGalleryPairReservations(
     { ...deviceMedia, mediaIds: pairIds },
     deviceMediaServer,
@@ -503,18 +517,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     showDeviceItems && isFocused ? remoteIndex : undefined
   );
   const localPositions = useMemo(
-    () =>
-      !showDeviceItems
-        ? []
-        : (localIndex ??
-          deviceMedia.items.map((item) => ({
-            id: item.id,
-            assetId: item.platformAssetId,
-            time: item.creationTime ?? item.modificationTime ?? 0,
-          }))),
+    () => (!showDeviceItems ? [] : (localIndex ?? cameraRollPositions(deviceMedia.items))),
     [showDeviceItems, localIndex, localIndex ? undefined : deviceMedia.items]
   );
-  const matches = new Map<string, string>();
   if (remoteIndex && showDeviceItems && (reservations.offPage?.size || Object.keys(pairIds).length)) {
     // Keep the key stable as verified off-page pairs become visible.
     for (const item of localPositions) {
@@ -522,23 +527,34 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       if (mediaId) matches.set(item.id, mediaId);
     }
   }
-  const matchKey = JSON.stringify([...matches]);
+  const matchKey = JSON.stringify([[...matches], [...(reservations.reserved ?? [])]]);
   const timeline = useMemo(
-    () => remoteIndex && galleryTimeline(remoteIndex, localPositions, targetId, matches, formatGroup),
+    () =>
+      remoteIndex &&
+      galleryTimeline(remoteIndex, localPositions, targetId, matches, formatGroup, reservations.reserved),
     [remoteIndex, localPositions, targetId, matchKey, formatGroup]
   );
+  // Cursor-only fallback and the head still need to resolve ambiguous server
+  // rows whose local candidates are just outside the viewport.
+  useEffect(() => {
+    if (timeline || !reservations.checks) return;
+    const checks = [...galleryChecks(reservations.checks).keys()];
+    if (JSON.stringify(activeDemand?.checks ?? []) !== JSON.stringify(checks))
+      setDemand({ scope: windowScope, device: [], servers: new Map(), checks });
+  }, [activeDemand, reservations.checks, timeline, windowScope]);
   const requestPosition = useCallback(
-    (index: number) => {
+    (index: number, last?: number) => {
       if (!timeline) return;
-      const next = galleryDemand(timeline, index);
+      const next = galleryDemand(timeline, index, galleryChecks(reservations.checks, timeline, index, last));
       setDemand((previous) =>
         previous?.scope === windowScope &&
-        JSON.stringify([previous.device, ...previous.servers]) === JSON.stringify([next.device, ...next.servers])
+        JSON.stringify([previous.device, previous.checks, ...previous.servers]) ===
+          JSON.stringify([next.device, next.checks, ...next.servers])
           ? previous
           : { ...next, scope: windowScope }
       );
     },
-    [timeline, windowScope]
+    [timeline, reservations.checks, windowScope]
   );
   const deviceInterrupted = showDeviceItems && deviceMedia.error === 'load' && deviceMedia.hasMore;
   const mixedFeed: { hasMore: boolean; items: GalleryItem[]; nextSourceId?: string } = timeline
