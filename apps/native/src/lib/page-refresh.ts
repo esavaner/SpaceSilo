@@ -3,7 +3,7 @@ import { ClientStatus } from '../api/_client';
 import type { ServerConnectionWithClient } from '../providers/ServerProvider';
 
 export type PageRefresh =
-  | { page: 'gallery'; refreshDeviceMedia?: () => Promise<void> }
+  | { page: 'gallery'; refreshDeviceMedia?: () => Promise<void>; onRefreshStart?: () => void }
   | { page: 'files'; serverId?: string; refetch: () => Promise<unknown> }
   | { page: 'group'; groupId: string; serverId: string | undefined }
   | { page: 'server'; serverId: string; refreshFileStorage?: () => Promise<void> }

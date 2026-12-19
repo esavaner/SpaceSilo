@@ -194,6 +194,43 @@ async function setupGallery(isTV = false) {
   };
 }
 
+it('remembers TV focus for refresh without requesting focus on every delayed native event', async () => {
+  const { grid, layout, show } = await setupGallery(true);
+  const tiles = () => grid.mock.lastCall[0];
+  show();
+  for (const key of ['s:copy', 'other:copy', 's:copy']) {
+    act(() => tiles().onItemFocus(key));
+    expect(tiles().preferredItemKey).toBeUndefined();
+  }
+  act(() => layout.mock.lastCall[0].refresh.onRefreshStart());
+  expect(tiles().preferredItemKey).toBe('s:copy');
+});
+
+it('returns TV focus to the viewed photo and each album on the way back to Gallery', async () => {
+  const { feed, grid, layout, show, viewer } = await setupGallery(true);
+  const tiles = () => grid.mock.lastCall[0];
+  const page = () => layout.mock.lastCall[0];
+  feed.items.push({ ...feed.items[0], id: 'next' });
+  show();
+  for (const id of ['family', 'holiday']) {
+    const album = { ...feed.items[0], type: 'album', id, name: id };
+    act(() => tiles().onItemFocus('s:album:' + id));
+    act(() => tiles().onOpenAlbum(album));
+    expect(page().subheader.props.children.props.canEdit).toBe(false);
+  }
+  expect(page().action).toBeFalsy();
+  act(() => tiles().onItemFocus('s:copy'));
+  act(() => tiles().onSelectPhoto('s:copy'));
+  act(() => viewer.mock.lastCall[0].onIndexChange(1));
+  act(() => viewer.mock.lastCall[0].onClose());
+  expect(tiles().preferredItemKey).toBe('s:next');
+  for (const id of ['holiday', 'family']) {
+    act(() => page().back.onPress());
+    expect(tiles().preferredItemKey).toBe('s:album:' + id);
+  }
+  expect(page().back).toBeUndefined();
+});
+
 it.each(['populated', 'empty'])('keeps one startup loader until the gallery is %s', async (result) => {
   const { feed, loader, loadingState, startup } = await setupGallery(true);
   const photos = feed.items;

@@ -26,6 +26,7 @@ import { getGroupKey } from '@/hooks/useGroupList';
 import type { GallerySource } from './gallery-sources';
 import { SourceMark } from './SourceMark';
 import { type DeviceMediaItem } from '@/lib/device-media-library';
+import { formatDuration } from '@/utils/common';
 import { galleryTileKey, sameGalleryTileProps } from '@/utils/gallery-feed-merge';
 import {
   getAnchoredGalleryOffset,
@@ -337,15 +338,6 @@ const LONG_PRESS_DELAY_MS = 320;
 const AUTO_SCROLL_EDGE_PX = 72;
 const AUTO_SCROLL_MAX_PX_PER_SECOND = 720;
 const AUTO_SCROLL_FRAME_DELTA_MS = 32;
-
-const formatDuration = (duration: number) => {
-  const totalSeconds = Math.max(0, Math.round(duration));
-  const seconds = String(totalSeconds % 60).padStart(2, '0');
-  const totalMinutes = Math.floor(totalSeconds / 60);
-  const minutes = totalMinutes % 60;
-  const hours = Math.floor(totalMinutes / 60);
-  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
-};
 
 const getSupportsHoverSelection = () => {
   if (Platform.OS !== 'web' || typeof window === 'undefined') {
@@ -794,7 +786,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   onToggleItemSelection: (item: GalleryItem, intent?: 'add') => void;
   onScrollToOffset: (offsetY: number) => void;
   onItemFocus: (itemKey: string) => void;
-  preferredItemKey: string | null;
+  preferredItemKey?: string | null;
 }) {
   const groupsRef = useRef<ViewInstance>(null);
   const webTiles = useRef(new Map<string, ViewInstance>());
@@ -1237,7 +1229,10 @@ export const GalleryGrid = memo(function GalleryGrid({
     }
   }, [columnCount, galleryGroups, isSelectionMode, measureSelectionDrag]);
 
-  const itemKeys = Platform.isTV ? galleryGroups.flatMap((group) => group.items.map(getItemKey)) : [];
+  const itemKeys =
+    Platform.isTV && preferredItemKey !== undefined
+      ? galleryGroups.flatMap((group) => group.items.map(getItemKey))
+      : [];
   const effectivePreferredItemKey =
     preferredItemKey && itemKeys.includes(preferredItemKey) ? preferredItemKey : (itemKeys[0] ?? null);
   const endTouch = () => {

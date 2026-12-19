@@ -1,6 +1,6 @@
 import { Button, Icon, Modal, ModalTitle, Text, theme, useModal, type LucideIcon } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { FlatList, ScrollView } from 'react-native';
+import { FlatList, Platform, ScrollView } from 'react-native';
 import styled from 'styled-components/native';
 import { canEditGroup } from '@/hooks/useGroupList';
 import { formatSelectionCount } from '@/utils/gallery-actions';
@@ -94,7 +94,12 @@ export function GallerySourceBar({
   const entries = selecting ? [...selected, ...visible.filter((source) => !counts.has(source.key))] : visible;
   return (
     <Bar>
-      <ScrollView key={selecting ? 'selection' : 'browse'} horizontal style={{ flex: 1 }}>
+      <ScrollView
+        key={selecting ? 'selection' : 'browse'}
+        horizontal
+        focusable={Platform.isTV ? false : undefined}
+        style={{ flex: 1 }}
+      >
         {entries.map((source) => (
           <Entry key={source.key} $muted={selecting && !counts.has(source.key)}>
             <SourceName source={source} count={counts.get(source.key)} />

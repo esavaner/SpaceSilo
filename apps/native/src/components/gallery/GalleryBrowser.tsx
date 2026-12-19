@@ -219,7 +219,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const [albumPath, setAlbumPath] = useState<AlbumPathEntry[]>([]);
   const [viewerKey, setViewerKey] = useState<string | null>(null);
   const [selectedItemMap, setSelectedItemMap] = useState<Record<string, GalleryItem>>({});
-  const [lastFocusedItemKey, setLastFocusedItemKey] = useState<string | null>(null);
+  // Android can deliver focus events after a second server has reordered the grid.
+  // Feeding each event back into hasTVPreferredFocus makes the two tiles fight for focus.
+  const lastFocusedItemKey = useRef<string | null>(null);
+  const [preferredItemKey, setPreferredItemKey] = useState<string | null | undefined>(null);
+  const rememberFocus = useCallback((key: string) => {
+    lastFocusedItemKey.current = key;
+    setPreferredItemKey(undefined);
+  }, []);
   const [focusedAlbumSearchKey, setFocusedAlbumSearchKey] = useState<string | null>(null);
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
   const [showDeviceMedia, setShowDeviceMedia] = useState(Platform.OS !== 'web' && !Platform.isTV);
@@ -728,7 +735,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     if (selectedPhotoIndex === null) return;
     const photo = photos[selectedPhotoIndex];
     returnPhoto.current = photo;
-    if (isTv) setLastFocusedItemKey(`${photo.serverId}:${photo.id}`);
+    if (isTv) setPreferredItemKey(galleryTileKey(photo));
     setViewerKey(null);
   };
   // Wait for the modal to release focus before moving the gallery on web.
@@ -819,6 +826,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   const handleOpenAlbum = useCallback(
     (item: GalleryAlbumItem) => {
+      setPreferredItemKey(null);
       setAlbumPath((current) => [
         ...current,
         {
@@ -834,17 +842,15 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     [setSelectedPhotoIndex]
   );
 
-  const handleNavigateToRoot = () => {
-    setAlbumPath([]);
-    setSelectedPhotoIndex(null);
-  };
-
-  const handleNavigateToAlbum = (index: number) => {
-    setAlbumPath((current) => current.slice(0, index + 1));
+  const returnToDepth = (depth: number) => {
+    const child = albumPath[depth];
+    if (isTv && child) setPreferredItemKey(galleryTileKey({ ...child, type: 'album' }));
+    setAlbumPath((current) => current.slice(0, depth));
     setSelectedPhotoIndex(null);
   };
 
   const handleSearchAlbumSelect = (album: AlbumSearchItem) => {
+    setPreferredItemKey(null);
     setAlbumPath(
       album.path.map((pathItem) => ({
         ...pathItem,
@@ -1116,12 +1122,12 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         {
           key: 'gallery-root',
           label: albumSource?.label ?? t('nav.gallery'),
-          onPress: handleNavigateToRoot,
+          onPress: () => returnToDepth(0),
         },
         ...albumPath.map((album, index) => ({
           key: `${album.serverId}:${album.id}`,
           label: album.name,
-          onPress: index === albumPath.length - 1 ? undefined : () => handleNavigateToAlbum(index),
+          onPress: index === albumPath.length - 1 ? undefined : () => returnToDepth(index + 1),
         })),
       ]
     : [];
@@ -1467,10 +1473,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       scrollEventThrottle={32}
       removeClippedSubviews={Platform.OS !== 'web'}
       refreshing={listState === 'refreshing'}
-      refresh={{ page: 'gallery', refreshDeviceMedia: showDeviceItems ? deviceMedia.refresh : undefined }}
+      refresh={{
+        page: 'gallery',
+        refreshDeviceMedia: showDeviceItems ? deviceMedia.refresh : undefined,
+        onRefreshStart: isTv ? () => setPreferredItemKey(lastFocusedItemKey.current) : undefined,
+      }}
       title={t('nav.gallery')}
       active={viewerKey === null}
-      back={currentAlbum ? { onPress: () => setAlbumPath((path) => path.slice(0, -1)) } : undefined}
+      back={currentAlbum ? { onPress: () => returnToDepth(albumPath.length - 1) } : undefined}
       search={{
         label: t('albums.search'),
         value: albumSearchQuery,
@@ -1641,8 +1651,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         onSelectPhoto={setViewerKey}
         onToggleItemSelection={handleToggleItemSelection}
         onScrollToOffset={handleScrollToOffset}
-        onItemFocus={setLastFocusedItemKey}
-        preferredItemKey={selectedPhotoIndex === null ? lastFocusedItemKey : null}
+        onItemFocus={rememberFocus}
+        preferredItemKey={selectedPhotoIndex === null ? preferredItemKey : undefined}
       />
 
       {!galleryPending && (mixedFeed.hasMore || deviceInterrupted) && !galleryLoadingMore ? (

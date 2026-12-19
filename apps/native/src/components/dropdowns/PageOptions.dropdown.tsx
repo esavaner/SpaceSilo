@@ -239,12 +239,12 @@ export const PageOptionsDropdown = ({
 
         return (
           <PageOptionsContent>
-            {content}
+            <Fragment key="options">{content}</Fragment>
             {groupFilter ? (
-              <>
+              <Fragment key="groups">
                 {content && <PageOptionsSeparator />}
                 <GroupFilterSection {...groupFilter} />
-              </>
+              </Fragment>
             ) : null}
           </PageOptionsContent>
         );

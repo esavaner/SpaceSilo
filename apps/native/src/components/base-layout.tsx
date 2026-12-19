@@ -1,5 +1,5 @@
 import { type ComponentProps, type ReactNode, type RefObject } from 'react';
-import { ScrollView, type ScrollViewInstance, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, type ScrollViewInstance, useWindowDimensions } from 'react-native';
 import styled from 'styled-components/native';
 import { theme } from '@repo/shared/native';
 import { PageHeader, type PageHeaderProps } from './page-header';
@@ -13,6 +13,7 @@ const Layout = styled.View`
   position: relative;
   flex: 1;
   background-color: ${BG_COLOR};
+  padding: ${Platform.isTV ? `${theme.spacing[400]} ${theme.spacing[600]} ${theme.spacing[600]}` : '0px'};
 `;
 
 const Content = styled.View<{ $noMaxWidth?: boolean; $padded?: boolean; $list?: boolean }>`

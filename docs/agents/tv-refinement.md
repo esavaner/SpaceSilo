@@ -10,5 +10,6 @@ Use the [native build instructions](../../apps/native/README.md#android-tv--goog
 
 1. Sign in, restart and reconnect. Navigate Gallery, Connections and Settings by D-pad alone. Check safe edges and confirm there are no upload, edit or admin actions.
 2. Enter nested albums, refresh and return from the viewer. Check focus restoration and per-server retry with one server offline.
-3. Check slideshow timing, video play, pause and seek. Try an unsupported codec. Verify Back dismisses controls, playback, viewer and album in order.
-4. For shared UI changes, check phone rotation and visible keyboard focus on web.
+3. Change the slideshow interval in Settings, restart and check that photos advance at that interval. Include a video and an unsupported codec. The slideshow should play the video to the end and move past the failed item after one interval.
+4. With the viewer focused, use Left and Right to change items and Select to play or pause a video. Use Up or Down to focus the controls and seek 10 seconds in either direction. Check Back hides the controls, stops playback, closes the viewer and returns through each album in order.
+5. For shared UI changes, check phone rotation and visible keyboard focus on web.

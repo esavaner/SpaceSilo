@@ -38,6 +38,7 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
   const onRefresh = async () => {
     if (busy.current || backgroundRefresh) return;
     busy.current = true;
+    if (target.page === 'gallery') target.onRefreshStart?.();
     setManualRefresh(true);
     try {
       await refreshPage(client, allServers, target, (server) => toast.error(t('connections.loadFailed', { server })));

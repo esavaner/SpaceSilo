@@ -1,5 +1,14 @@
 import type { NoteResponse } from '@repo/shared/common';
 
+export const formatDuration = (duration: number) => {
+  const totalSeconds = Math.max(0, Math.round(duration));
+  const seconds = String(totalSeconds % 60).padStart(2, '0');
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const minutes = totalMinutes % 60;
+  const hours = Math.floor(totalMinutes / 60);
+  return hours > 0 ? `${hours}:${String(minutes).padStart(2, '0')}:${seconds}` : `${minutes}:${seconds}`;
+};
+
 export const fileSize = (bytes = 0) => {
   if (bytes === 0) return '0 B';
   const k = 1024;

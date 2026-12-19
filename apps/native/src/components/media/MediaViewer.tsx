@@ -4,7 +4,7 @@ import { resolveDeviceMediaItemDetails, type DeviceMediaItem } from '@/lib/devic
 import { PhoneImage, phoneImageKey, RemoteThumbnail, useThumbnailSource } from '../gallery/GalleryImage';
 import type { GalleryPhotoItem } from '../gallery/GalleryBrowserGrid';
 import { useServerContext } from '@/providers/ServerProvider';
-import { fileSize } from '@/utils/common';
+import { fileSize, formatDuration } from '@/utils/common';
 import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKind } from '@repo/shared/common';
@@ -15,7 +15,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useEvent, useEventListener } from 'expo';
 import { Image } from 'expo-image';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { VideoView, useVideoPlayer } from 'expo-video';
+import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
 import {
   forwardRef,
   useCallback,
@@ -26,6 +26,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type Ref,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BackHandler, Modal, Platform, TVFocusGuideView, useTVEventHandler, useWindowDimensions } from 'react-native';
@@ -91,12 +92,15 @@ const TopControls = styled.View`
   flex-direction: row;
   align-items: center;
   justify-content: space-between;
-  padding: ${theme.spacing[200]} ${theme.spacing[400]};
+  padding: ${theme.spacing[200]} ${Platform.isTV ? theme.spacing[800] : theme.spacing[400]};
 `;
 
 const NavigationLabel = styled.View`
   min-width: 0;
-  flex: 1;
+  flex-grow: ${Platform.isTV ? 0 : 1};
+  flex-shrink: 1;
+  background-color: ${Platform.isTV ? theme.colors.overlay : 'transparent'};
+  border-radius: ${theme.radius[200]};
   margin-right: ${theme.spacing[300]};
   padding: ${theme.spacing[100]} ${theme.spacing[300]};
 `;
@@ -124,6 +128,15 @@ const TvContentFocusTarget = styled.View`
   right: 0;
   bottom: 0;
   left: 0;
+`;
+
+const TvTime = styled.View`
+  position: absolute;
+  left: ${theme.spacing[800]};
+  bottom: ${theme.spacing[600]};
+  border-radius: ${theme.radius[200]};
+  padding: ${theme.spacing[200]} ${theme.spacing[300]};
+  background-color: ${theme.colors.overlay};
 `;
 
 const Centered = styled.View`
@@ -567,16 +580,36 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
   );
 }
 
+function TvPlaybackTime({ player }: { player: VideoPlayer }) {
+  const currentTime = useEvent(player, 'timeUpdate')?.currentTime ?? player.currentTime;
+  return (
+    <TvTime pointerEvents="none">
+      <Text.S color={theme.colors.text.light}>
+        {formatDuration(currentTime)} / {formatDuration(player.duration)}
+      </Text.S>
+    </TvTime>
+  );
+}
+
+type TvPlayback = {
+  playerRef: Ref<VideoPlayer>;
+  playing: boolean;
+  controlsVisible: boolean;
+  onFailure: () => void;
+};
+
 function PlaybackRenderer({
   media,
   audio,
   slideshowActive,
   onPlaybackEnd,
+  tv,
 }: {
   media: ResolvedMedia;
   audio: boolean;
   slideshowActive: boolean;
   onPlaybackEnd: () => void;
+  tv?: TvPlayback;
 }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
@@ -589,20 +622,44 @@ function PlaybackRenderer({
     },
     (instance) => {
       instance.loop = false;
+      if (tv) instance.timeUpdateEventInterval = 0.5;
     }
   );
-  const playback = useEvent(player, 'statusChange', { status: player.status });
+  // A local server can fail before the native event listener mounts. Read the
+  // current status again after subscribing so that the viewer never waits on a missed error.
+  const [status, setStatus] = useState(player.status);
+  useEffect(() => {
+    const subscription = player.addListener('statusChange', (event) => setStatus(event.status));
+    setStatus(player.status);
+    return () => subscription.remove();
+  }, [player]);
+  useImperativeHandle(tv?.playerRef, () => player, [player]);
 
   useEventListener(player, 'playToEnd', () => {
-    if (slideshowActive) onPlaybackEnd();
+    if (tv || slideshowActive) onPlaybackEnd();
   });
 
+  // Android may play the audio track even when it cannot decode any video.
+  const failed =
+    status === 'error' ||
+    (tv &&
+      Platform.OS === 'android' &&
+      status === 'readyToPlay' &&
+      !player.availableVideoTracks.some((track) => track.isSupported));
+  const reportFailure = useEffectEvent(() => tv?.onFailure());
   useEffect(() => {
-    if (slideshowActive) player.play();
-    else player.pause();
-  }, [player, slideshowActive]);
+    if (failed) reportFailure();
+  }, [failed]);
+  const playing = slideshowActive || tv?.playing;
+  const tvVideo = !!tv;
+  useEffect(() => {
+    if (playing && !failed) {
+      if (tvVideo && player.duration > 0 && player.currentTime >= player.duration) player.replay();
+      else player.play();
+    } else player.pause();
+  }, [player, playing, failed, tvVideo]);
 
-  if (playback.status === 'error') {
+  if (failed) {
     return (
       <Centered>
         <FileActions media={media} reason={t('viewer.playbackFailed')} />
@@ -623,10 +680,11 @@ function PlaybackRenderer({
       <VideoView
         player={player}
         contentFit="contain"
-        nativeControls
-        fullscreenOptions={{ enable: true }}
+        nativeControls={!tv}
+        fullscreenOptions={{ enable: !tv }}
         style={{ width: '100%', height: audio ? 96 : '100%' }}
       />
+      {tv?.controlsVisible && <TvPlaybackTime player={player} />}
     </PlayerShell>
   );
 }
@@ -689,10 +747,12 @@ function ViewerContent({
   resolved,
   slideshowActive,
   onPlaybackEnd,
+  tv,
 }: {
   resolved: ResolvedMediaResult;
   slideshowActive: boolean;
   onPlaybackEnd: () => void;
+  tv?: TvPlayback;
 }) {
   const { t } = useTranslation();
   const { data: media, isLoading, isError, refetch, serverUnavailable } = resolved;
@@ -729,7 +789,13 @@ function ViewerContent({
       );
     case 'video':
       return (
-        <PlaybackRenderer media={media} audio={false} slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />
+        <PlaybackRenderer
+          media={media}
+          audio={false}
+          slideshowActive={slideshowActive}
+          onPlaybackEnd={onPlaybackEnd}
+          tv={tv}
+        />
       );
     case 'audio':
       return <PlaybackRenderer media={media} audio slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />;
@@ -973,6 +1039,12 @@ const MediaViewerShell = forwardRef<
   const [controlsFocused, setControlsFocused] = useState(false);
   const [infoOpen, setInfoOpen] = useState(false);
   const [slideshowActive, setSlideshowActive] = useState(false);
+  const tvPlayer = useRef<VideoPlayer | null>(null);
+  const [videoState, setVideoState] = useState<'paused' | 'playing' | 'failed'>('paused');
+  const videoPlaying = videoState === 'playing';
+  const tvContent = Platform.isTV && videoState !== 'failed' ? media?.kind : undefined;
+  const tvVideo = tvContent === 'video';
+  const playing = slideshowActive || videoPlaying;
   const [waitingForNext, setWaitingForNext] = useState<string | null>(null);
   const [slideshowDuration] = useState(getSlideshowDurationSeconds);
   const hasPrevious = index > 0;
@@ -1004,6 +1076,7 @@ const MediaViewerShell = forwardRef<
 
   const startSlideshow = useCallback(() => {
     if (!slideshowAvailable) return;
+    if (videoPlaying) setVideoState('paused');
     setSlideshowActive(true);
     setControlsVisible(false);
     setControlsFocused(false);
@@ -1012,7 +1085,21 @@ const MediaViewerShell = forwardRef<
         .requestFullscreen()
         .catch((error) => console.error('Failed to enter viewer fullscreen', error));
     }
-  }, [slideshowAvailable]);
+  }, [slideshowAvailable, videoPlaying]);
+
+  const setTvPlayback = useCallback(
+    (play: boolean) => {
+      if (!play) stopSlideshow();
+      if (tvVideo) setVideoState(play ? 'playing' : 'paused');
+      else if (play) startSlideshow();
+    },
+    [startSlideshow, stopSlideshow, tvVideo]
+  );
+
+  const seek = useCallback((seconds: number) => {
+    tvPlayer.current?.seekBy(seconds);
+    setControlsVisible(true);
+  }, []);
 
   const closeViewer = useCallback(() => {
     stopSlideshow();
@@ -1029,6 +1116,7 @@ const MediaViewerShell = forwardRef<
       setWaitingForNext(null);
       const nextIndex = canWrap ? getSlideshowAdvanceIndex(index, items.length, direction) : index + direction;
       if (nextIndex < 0 || nextIndex >= items.length || nextIndex === index) return;
+      setVideoState('paused');
       onIndexChange(nextIndex);
     },
     [canWrap, currentKey, hasNext, index, items.length, onIndexChange, onLoadMore]
@@ -1049,7 +1137,16 @@ const MediaViewerShell = forwardRef<
       setInfoOpen(false);
       return true;
     }
-    if ((Platform.OS === 'web' || Platform.isTV) && (!controlsVisible || slideshowActive)) {
+    if (Platform.isTV && controlsVisible) {
+      setControlsVisible(false);
+      setControlsFocused(false);
+      return true;
+    }
+    if (Platform.isTV && playing) {
+      setTvPlayback(false);
+      return true;
+    }
+    if (Platform.OS === 'web' && (!controlsVisible || slideshowActive)) {
       setControlsVisible(true);
       setControlsFocused(false);
       stopSlideshow();
@@ -1060,15 +1157,23 @@ const MediaViewerShell = forwardRef<
       return true;
     }
     return false;
-  }, [closeViewer, controlsVisible, infoOpen, onClose, slideshowActive, stopSlideshow]);
+  }, [closeViewer, controlsVisible, infoOpen, onClose, playing, setTvPlayback, slideshowActive, stopSlideshow]);
 
   const toggleControls = useCallback(() => setControlsVisible((visible) => !visible), []);
 
   const handleTvEvent = useCallback(
     (event: TvRemoteEvent) => {
-      const action = getTvViewerAction(event, controlsFocused, Platform.OS, media?.kind === 'image');
+      const action = getTvViewerAction(event, controlsFocused, Platform.OS, tvContent);
       if (!action) return;
-      if (action === 'toggle-controls') {
+      if (action === 'playPause') {
+        setTvPlayback(!playing);
+        setControlsVisible(playing);
+        setControlsFocused(false);
+      } else if (action === 'play' || action === 'pause' || action === 'stop') {
+        if ((action === 'play') !== playing) setTvPlayback(action === 'play');
+      } else if (tvVideo && (action === 'rewind' || action === 'fastForward')) {
+        seek(action === 'rewind' ? -10 : 10);
+      } else if (action === 'toggle-controls') {
         toggleControls();
       } else if (action === 'focus-controls') {
         setControlsVisible(true);
@@ -1081,7 +1186,7 @@ const MediaViewerShell = forwardRef<
         navigate(1);
       }
     },
-    [canNext, canPrevious, controlsFocused, media?.kind, navigate, toggleControls]
+    [canNext, canPrevious, controlsFocused, tvContent, navigate, playing, seek, setTvPlayback, toggleControls, tvVideo]
   );
 
   useImperativeHandle(ref, () => ({
@@ -1094,11 +1199,12 @@ const MediaViewerShell = forwardRef<
     setInfoOpen(false);
   }, [currentKey]);
 
+  const timedSlide = videoState === 'failed' || (!!media && media.kind !== 'video' && media.kind !== 'audio');
   useEffect(() => {
-    if (!slideshowActive || waitingForNext || !media || media.kind === 'video' || media.kind === 'audio') return;
+    if (!slideshowActive || waitingForNext || !timedSlide) return;
     const timer = setTimeout(advanceSlideshow, slideshowDuration * 1000);
     return () => clearTimeout(timer);
-  }, [currentKey, media, slideshowActive, slideshowDuration, waitingForNext]);
+  }, [currentKey, timedSlide, slideshowActive, slideshowDuration, waitingForNext]);
 
   useEffect(() => {
     if (Platform.OS === 'web' || !slideshowActive) return;
@@ -1160,8 +1266,8 @@ const MediaViewerShell = forwardRef<
         key={controlsFocused ? 'controls-focused' : 'controls-display'}
         pointerEvents="box-none"
         style={{
-          paddingBottom: insets.bottom + Number.parseFloat(theme.spacing[400]),
-          paddingRight: insets.right + Number.parseFloat(theme.spacing[400]),
+          paddingBottom: insets.bottom + Number.parseFloat(Platform.isTV ? theme.spacing[600] : theme.spacing[400]),
+          paddingRight: insets.right + Number.parseFloat(Platform.isTV ? theme.spacing[800] : theme.spacing[400]),
         }}
       >
         {navigationVisible ? (
@@ -1174,7 +1280,7 @@ const MediaViewerShell = forwardRef<
             focusable={Platform.isTV ? controlsFocused : undefined}
             onPress={() => navigate(-1)}
             accessibilityLabel={t('viewer.previous')}
-            hasTVPreferredFocus={Platform.isTV && controlsFocused && canPrevious}
+            hasTVPreferredFocus={Platform.isTV && controlsFocused && !tvVideo && canPrevious}
           >
             <Icon.ChevronLeft size={24} aria-hidden />
           </Button>
@@ -1189,23 +1295,57 @@ const MediaViewerShell = forwardRef<
             focusable={Platform.isTV ? controlsFocused : undefined}
             onPress={() => navigate(1)}
             accessibilityLabel={t('viewer.next')}
-            hasTVPreferredFocus={Platform.isTV && controlsFocused && !canPrevious && canNext}
+            hasTVPreferredFocus={Platform.isTV && controlsFocused && !tvVideo && !canPrevious && canNext}
           >
             <Icon.ChevronRight size={24} aria-hidden />
           </Button>
         ) : null}
+        {tvVideo && (
+          <>
+            <Button
+              size="small"
+              variant="tertiary"
+              focusable={controlsFocused}
+              onPress={() => seek(-10)}
+              accessibilityLabel={t('viewer.seekBack')}
+            >
+              −10
+            </Button>
+            <Button
+              isIcon
+              size="small"
+              variant="tertiary"
+              focusable={controlsFocused}
+              hasTVPreferredFocus={controlsFocused}
+              accessibilityLabel={t(playing ? 'viewer.pauseVideo' : 'viewer.playVideo')}
+              onPress={() => setTvPlayback(!playing)}
+            >
+              {playing ? <Icon.Pause size={22} aria-hidden /> : <Icon.Play size={22} aria-hidden />}
+            </Button>
+            <Button
+              size="small"
+              variant="tertiary"
+              focusable={controlsFocused}
+              onPress={() => seek(10)}
+              accessibilityLabel={t('viewer.seekForward')}
+            >
+              +10
+            </Button>
+          </>
+        )}
         {slideshowAvailable ? (
           <Button
-            isIcon
+            isIcon={!Platform.isTV}
             variant="tertiary"
             size="small"
             focusable={Platform.isTV ? controlsFocused : undefined}
             onPress={slideshowActive ? stopSlideshow : startSlideshow}
             accessibilityLabel={t(slideshowActive ? 'viewer.pause' : 'viewer.play')}
             accessibilityState={{ selected: slideshowActive }}
-            hasTVPreferredFocus={Platform.isTV && controlsFocused && !canPrevious && !canNext}
+            hasTVPreferredFocus={Platform.isTV && controlsFocused && !tvVideo && !canPrevious && !canNext}
           >
             {slideshowActive ? <Icon.Pause size={22} aria-hidden /> : <Icon.Play size={22} aria-hidden />}
+            {Platform.isTV && t(slideshowActive ? 'viewer.pause' : 'viewer.play')}
           </Button>
         ) : null}
       </BottomControls>
@@ -1217,11 +1357,13 @@ const MediaViewerShell = forwardRef<
       {controlsVisible ? (
         <TopControls
           style={
-            presentation === 'modal' ? { paddingTop: insets.top + Number.parseFloat(theme.spacing[200]) } : undefined
+            presentation === 'modal'
+              ? { paddingTop: insets.top + Number.parseFloat(Platform.isTV ? theme.spacing[600] : theme.spacing[200]) }
+              : undefined
           }
         >
           <NavigationLabel pointerEvents="none">
-            <Text.S numberOfLines={1} color={theme.colors.text.inverted}>
+            <Text.S numberOfLines={1} color={Platform.isTV ? theme.colors.text.light : theme.colors.text.inverted}>
               {title}
             </Text.S>
           </NavigationLabel>
@@ -1258,18 +1400,40 @@ const MediaViewerShell = forwardRef<
       ) : null}
 
       <ViewerStage>
-        <ViewerPager
-          items={items}
-          index={index}
-          onIndexChange={onIndexChange}
-          onSwipePastEnd={!hasNext && onLoadMore ? goNext : undefined}
-          onImagePress={toggleControls}
-          interactive={mobile && !Platform.isTV && !infoOpen}
-          animated
-          imageActive={media?.kind === 'image' && !infoOpen}
-          slideshowActive={slideshowActive}
-          onPlaybackEnd={goNext}
-        />
+        {Platform.isTV ? (
+          // A neighboring native video can steal D-pad focus and a decoder from the current item.
+          <ViewerContent
+            key={currentKey}
+            resolved={resolved}
+            slideshowActive={slideshowActive}
+            onPlaybackEnd={() => {
+              if (slideshowActive && canNext) goNext();
+              else {
+                setTvPlayback(false);
+                setControlsVisible(true);
+              }
+            }}
+            tv={{
+              playerRef: tvPlayer,
+              controlsVisible,
+              playing: videoPlaying,
+              onFailure: () => setVideoState('failed'),
+            }}
+          />
+        ) : (
+          <ViewerPager
+            items={items}
+            index={index}
+            onIndexChange={onIndexChange}
+            onSwipePastEnd={!hasNext && onLoadMore ? goNext : undefined}
+            onImagePress={toggleControls}
+            interactive={mobile && !infoOpen}
+            animated
+            imageActive={media?.kind === 'image' && !infoOpen}
+            slideshowActive={slideshowActive}
+            onPlaybackEnd={goNext}
+          />
+        )}
       </ViewerStage>
 
       {Platform.isTV ? (

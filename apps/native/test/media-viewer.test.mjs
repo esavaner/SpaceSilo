@@ -12,13 +12,29 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   const Empty = () => null;
   const buttons = new Map();
   let remote;
+  let back;
+  const onClose = vi.fn();
   const media = { kind: 'image', name: 'image.jpg', getHeaders: () => ({}) };
   const query = { data: media };
   const loader = vi.fn(() => null);
   const image = vi.fn(() => null);
+  const video = vi.fn(() => null);
+  const player = {
+    currentTime: 0,
+    duration: 24,
+    status: 'readyToPlay',
+    availableVideoTracks: [{ isSupported: true }],
+    play: vi.fn(),
+    pause: vi.fn(),
+    replay: vi.fn(),
+    seekBy: vi.fn(),
+    addListener: vi.fn(() => ({ remove() {} })),
+  };
+  const listeners = {};
   const enabledQueries = vi.fn();
   vi.doMock('@repo/shared/native', () => ({
     Loader: loader,
+    useThemeColors: () => ({ primary: {}, text: {} }),
     theme: {
       baseColors: { base: {} },
       spacing: {},
@@ -36,6 +52,7 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
       Info: Empty,
       Share: Empty,
       Download: Empty,
+      FileText: Empty,
     },
     SideDrawer: Empty,
     Button({ accessibilityLabel, onPress }) {
@@ -45,12 +62,15 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
       });
       return null;
     },
-    Text: { S: Empty },
+    Text: Object.assign(Empty, { S: Empty, H3: Empty }),
   }));
   vi.doMock('styled-components/native', () => ({ default: { View: () => Container, ScrollView: () => Container } }));
   vi.doMock('react-native', () => ({
     Platform: { OS: os, isTV },
-    Modal: Container,
+    Modal: ({ children, onRequestClose }) => {
+      back = onRequestClose;
+      return children;
+    },
     TVFocusGuideView: Container,
     useTVEventHandler: (handler) => {
       remote = handler;
@@ -101,17 +121,21 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   };
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [{ id: 's', client }] }) }));
   vi.doMock('expo-image', () => ({ Image: image }));
+  vi.doMock('expo-video', () => ({ VideoView: video, useVideoPlayer: () => player }));
+  vi.doMock('expo', () => ({
+    useEvent: () => null,
+    useEventListener: (_, event, listener) => {
+      listeners[event] = listener;
+    },
+  }));
+  vi.doMock('../src/components/layout', () => ({ Row: Container, CompactStack: Container, ActionRow: Container }));
   vi.doMock('@/utils/viewer-slideshow-settings', () => ({ getSlideshowDurationSeconds: () => 5 }));
   vi.doMock('expo-keep-awake', () => ({ activateKeepAwakeAsync: async () => {}, deactivateKeepAwake: async () => {} }));
   for (const name of [
     '@/components/MarkdownContent',
     '@/lib/device-media-library',
-    '@/utils/common',
     '@repo/shared/native/toast',
-    'expo',
     'expo-file-system',
-    'expo-video',
-    '../src/components/layout',
   ])
     vi.doMock(name, () => ({}));
   vi.doMock('../src/components/media/MediaViewerInfo', () => ({ MediaViewerInfo: Empty }));
@@ -126,11 +150,17 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
           index,
           onLoadMore,
           onIndexChange,
+          onClose,
           presentation,
         })
       )
     );
   return {
+    back: () => act(() => back()),
+    onClose,
+    player,
+    video,
+    finishVideo: () => act(() => listeners.playToEnd()),
     buttons,
     client,
     enabledQueries,
@@ -253,6 +283,144 @@ it('waits for more photos in a slideshow and only loops at the actual end', asyn
       vi.advanceTimersByTime(5000);
     });
     expect(viewer.onIndexChange).toHaveBeenLastCalledWith(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+const clip = { ...photos[1], gallery: { ...gallery, id: 'two', name: 'clip.mp4' } };
+const playlist = [photos[0], clip, photos[2]];
+
+it.each(['android', 'web'])('keeps native controls and honors player error events on %s outside TV', async (os) => {
+  const viewer = await mountViewer({ os, isTV: false });
+  viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
+  viewer.render([photos[0]], 0);
+  expect(viewer.video.mock.lastCall[0].nativeControls).toBe(true);
+  expect(viewer.buttons.has('viewer.seekForward')).toBe(false);
+  const [, notify] = viewer.player.addListener.mock.lastCall;
+  // On web the event precedes the change to player.status.
+  viewer.video.mockClear();
+  act(() => notify({ status: 'error' }));
+  expect(viewer.video).not.toHaveBeenCalled();
+});
+
+it('only mounts the current TV video and separates D-pad seeking, playback and Back from file navigation', async () => {
+  const viewer = await mountViewer();
+  const { player, video, press, back, buttons, onClose, onIndexChange } = viewer;
+  viewer.render(playlist, 0);
+  expect(video).not.toHaveBeenCalled();
+  viewer.render(playlist, 1);
+  expect(video.mock.lastCall[0].nativeControls).toBe(false);
+  press('select');
+  expect(player.play).toHaveBeenCalledOnce();
+  press('down');
+  press('right');
+  expect(onIndexChange).not.toHaveBeenCalled();
+  act(() => buttons.get('viewer.seekForward')());
+  press('rewind');
+  expect(player.seekBy.mock.calls).toEqual([[10], [-10]]);
+  player.pause.mockClear();
+  back();
+  expect(player.pause).not.toHaveBeenCalled();
+  back();
+  expect(player.pause).toHaveBeenCalledOnce();
+  expect(onClose).not.toHaveBeenCalled();
+  back();
+  expect(onClose).toHaveBeenCalledOnce();
+});
+
+it('waits for the video to finish in a slideshow and resets to paused on manual navigation', async () => {
+  const viewer = await mountViewer();
+  vi.useFakeTimers();
+  try {
+    viewer.render(playlist, 1);
+    act(() => viewer.buttons.get('viewer.play')());
+    act(() => {
+      vi.advanceTimersByTime(6000);
+    });
+    expect(viewer.onIndexChange).not.toHaveBeenCalled();
+    viewer.finishVideo();
+    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
+    viewer.render(playlist, 2);
+    viewer.back();
+    viewer.press('left');
+    viewer.player.pause.mockClear();
+    viewer.render(playlist, 1);
+    expect(viewer.player.pause).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it.each(['early error', 'unsupported video track'])('recovers from %s during a TV slideshow', async (failure) => {
+  const viewer = await mountViewer();
+  vi.useFakeTimers();
+  try {
+    viewer.render(playlist, 0);
+    act(() => viewer.buttons.get('viewer.play')());
+    if (failure === 'early error') {
+      viewer.player.addListener.mockImplementationOnce(() => {
+        viewer.player.status = 'error';
+        return { remove() {} };
+      });
+    } else {
+      viewer.player.availableVideoTracks = [{ isSupported: false }];
+    }
+    viewer.render(playlist, 1);
+    viewer.press('down');
+    expect(viewer.buttons.has('viewer.seekForward')).toBe(false);
+    expect(viewer.buttons.has('saveShare')).toBe(false);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('dismisses TV controls, then stops the slideshow, then closes the viewer on Back', async () => {
+  const viewer = await mountViewer();
+  vi.useFakeTimers();
+  try {
+    viewer.render(photos, 0);
+    act(() => viewer.buttons.get('viewer.play')());
+    viewer.press('down');
+    expect(viewer.buttons.has('viewer.pause')).toBe(true);
+    viewer.back();
+    expect(viewer.buttons.size).toBe(0);
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
+    viewer.render(photos, 1);
+    viewer.back();
+    act(() => {
+      vi.advanceTimersByTime(5000);
+    });
+    expect(viewer.onIndexChange).toHaveBeenCalledOnce();
+    expect(viewer.onClose).not.toHaveBeenCalled();
+    viewer.back();
+    expect(viewer.onClose).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('keeps the TV interval when Gallery refreshes the same photo', async () => {
+  const viewer = await mountViewer();
+  vi.useFakeTimers();
+  try {
+    viewer.render([{ ...photos[0], gallery }, photos[1]], 0);
+    act(() => viewer.buttons.get('viewer.play')());
+    act(() => {
+      vi.advanceTimersByTime(3000);
+    });
+    viewer.render([{ ...photos[0], gallery: { ...gallery } }, photos[1]], 0);
+    act(() => {
+      vi.advanceTimersByTime(2000);
+    });
+    expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(1);
   } finally {
     vi.useRealTimers();
   }
