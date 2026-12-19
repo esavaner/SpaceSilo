@@ -106,7 +106,7 @@ vi.mock('@repo/shared/native', () => {
 function mountDrawer() {
   const root = createTestRoot();
   const onSelectComponent = vi.fn();
-  const render = async (kind, files = media.files) => {
+  const render = async (kind, files = media.files, gallery) => {
     view.labels = [];
     view.media = { ...media, files };
     view.actions = view.tabs = view.select = undefined;
@@ -114,7 +114,7 @@ function mountDrawer() {
       root.render(
         createElement(MediaViewerInfo, {
           key: kind,
-          source: { kind, serverId: 's', mediaId: 'p', groupId: 'g', fileUri: file.uri },
+          source: { kind, serverId: 's', mediaId: 'p', groupId: 'g', fileUri: file.uri, gallery },
           onSelectComponent,
         })
       )
@@ -122,6 +122,12 @@ function mountDrawer() {
   };
   return { render, onSelectComponent };
 }
+
+it('shows the destination and the separate Personal backup state in photo details', async () => {
+  const { render } = mountDrawer();
+  await render('media', media.files, { personalStatus: 'in-server-trash' });
+  expect(view.labels.join(' ')).toContain('Group Trip Phone Stored in another group Personal backup In server Trash');
+});
 
 it('keeps downloads for single files and photos without showing Select', async () => {
   const { render } = mountDrawer();

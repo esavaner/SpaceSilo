@@ -30,6 +30,7 @@ async function setupGallery(isTV = false) {
     items: [{ id: 'one', filename: 'one.jpg', uri: 'content://one', creationTime: 1, modificationTime: 1 }],
     statuses: {},
     mediaIds: {},
+    moves: {},
   };
   const screen = { focused: true };
   const openModal = vi.fn();
@@ -141,7 +142,7 @@ async function setupGallery(isTV = false) {
       loadedGroupServers,
       groupErrors: [],
       includedGroups: groups,
-      isGroupIncluded: () => true,
+      isGroupIncluded: (group) => !group.excluded,
     }),
     getGroupKey: (group) => group.serverId + ':' + (group.groupId ?? group.id),
     canEditGroup: (group) => group.access !== 'read',
@@ -308,6 +309,61 @@ it('holds the touched column and updates a selected phone tile to the current fi
   expect(current().selectedItemKeys).toEqual(new Set(['device:one']));
   expect(layout.mock.lastCall[0].selection.actions.props.disabled).toBe(false);
   expect(startUploads).not.toHaveBeenCalled();
+});
+
+it('shows a verified move on the phone day with only current destination actions and an explicit backup option', async () => {
+  const { grid, layout, device, groups, loadedGroupServers, feed, show, openModal, startUploads } =
+    await setupGallery();
+  const group = { id: 'family', name: 'Family', serverId: 's', access: 'read' };
+  groups.push(group);
+  loadedGroupServers.add('s');
+  const photo = {
+    ...feed.items[0],
+    groupId: group.id,
+    groupName: group.name,
+    contentVersion: 'full',
+    createdAt: new Date(500000000),
+  };
+  feed.items = [photo];
+  device.statuses.one = 'in-server-trash';
+  device.moves.one = { mediaId: photo.id, groupId: group.id, contentVersion: photo.contentVersion };
+  const current = () => grid.mock.lastCall[0];
+  const tiles = () => current().galleryGroups.flatMap((section) => section.items);
+  show();
+  expect(tiles()).toMatchObject([
+    {
+      id: 'copy',
+      deviceId: 'one',
+      groupName: 'Family',
+      badgeStatus: 'moved',
+      personalStatus: 'in-server-trash',
+      createdAt: new Date(1),
+      deviceItem: device.items[0],
+    },
+  ]);
+  act(() => current().onToggleItemSelection(tiles()[0]));
+  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(true);
+  expect(galleryAction(layout, 'trashActions.move').disabled).toBe(true);
+  group.access = 'edit';
+  show();
+  expect(galleryAction(layout, 'files.moveCopy').disabled).toBe(false);
+  galleryAction(layout, 'collision.again').onPress();
+  expect(startUploads).not.toHaveBeenCalled();
+  act(() => openModal.mock.lastCall[0].props.onSelect({ serverId: 's' }));
+  expect(startUploads).toHaveBeenCalledExactlyOnceWith([device.items[0]], { serverId: 's' });
+  group.excluded = true;
+  show();
+  expect(tiles()).toMatchObject([{ type: 'device-photo', id: 'one', badgeStatus: 'in-server-trash' }]);
+  expect(JSON.stringify(tiles())).not.toContain('Family');
+  group.excluded = false;
+  feed.items = [{ ...photo, contentVersion: 'different' }];
+  show();
+  expect(tiles().map(({ id }) => id)).toEqual(['copy', 'one']);
+  feed.items = [photo];
+  groups.pop();
+  show();
+  expect(tiles()).toMatchObject([{ type: 'device-photo', id: 'one' }]);
+  expect(JSON.stringify(tiles())).not.toContain('Family');
 });
 
 it('waits for scroll end when the native scroller cancels a grid touch', async () => {

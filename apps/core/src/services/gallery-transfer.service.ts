@@ -213,13 +213,12 @@ export class GalleryTransferService {
       });
       const current = rows.find((row) => row.id === id && row.groupId === groupId);
       if (!current || describeMedia(current).revision !== revision) throw changed();
-      if (destinationGroupId) {
-        const copy = rows.find((row) => row.id === ticket.id && row.groupId === destinationGroupId);
-        if (!copy || describeMedia(copy).revision !== copyRevision) throw invalidCopy();
-      }
+      const copy = rows.find((row) => row.id === ticket.id && row.groupId === destinationGroupId);
+      if (destinationGroupId && (!copy || describeMedia(copy).revision !== copyRevision)) throw invalidCopy();
       signal.throwIfAborted();
       await tx.media.update({ where: { id }, data: { deletedAt: new Date() } });
       await this.deviceMedia.markTrashed([id], tx);
+      if (copy) await this.deviceMedia.recordMove(tx, user.sub, current, copy);
       await this.albums.refreshCapturedAtForMedia([id], tx);
     });
     return { moved: true };

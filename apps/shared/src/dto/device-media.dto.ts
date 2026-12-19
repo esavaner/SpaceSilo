@@ -76,6 +76,8 @@ interface DeviceMediaMatch {
 }
 
 export interface DeviceMediaHashCheckResult extends DeviceMediaAssetId, DeviceMediaMatch {
+  // Display only. The top-level status and match still describe Personal.
+  movedTo?: Required<DeviceMediaMatch>;
   creationKey?: string;
   status: DeviceMediaResolvedStatus;
   verifiedComponents: number;

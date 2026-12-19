@@ -354,7 +354,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   const accessibleGroups = new Set(groups.map(getGroupKey));
   const hasAccess = (item: { serverId: string; groupId: string }) =>
-    !loadedGroupServers.has(item.serverId) || accessibleGroups.has(getGroupKey(item));
+    !excludedGroupIdsByServer.get(item.serverId)?.includes(item.groupId) &&
+    (!loadedGroupServers.has(item.serverId) || accessibleGroups.has(getGroupKey(item)));
   // Auth headers are attached at render time so thumbnails keep working after a token rotation.
   const serverGalleryItems = feedItems.flatMap((item) => {
     if (!hasAccess(item)) return [];
@@ -424,8 +425,24 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     deviceMedia.loading &&
     !deviceMedia.items.length &&
     (!deviceMedia.permission || deviceMedia.permission.granted);
+  // Only a current, visible destination can turn a local tile into a group action target.
+  const moves = Object.entries(deviceMedia.moves);
+  let pairIds = deviceMedia.mediaIds;
+  if (moves.length) {
+    pairIds = { ...pairIds };
+    const destinations = new Map(
+      serverGalleryItems
+        .filter((item) => item.type === 'photo' && item.serverId === deviceMediaServer?.id && !item.incomplete)
+        .map((item) => [item.id, item])
+    );
+    for (const [id, move] of moves) {
+      if (!move) continue;
+      const photo = destinations.get(move.mediaId);
+      if (photo?.groupId === move.groupId && photo.contentVersion === move.contentVersion) pairIds[id] = photo.id;
+    }
+  }
   const reservations = useGalleryPairReservations(
-    deviceMedia,
+    { ...deviceMedia, mediaIds: pairIds },
     deviceMediaServer,
     showDeviceItems && isFocused ? serverGalleryItems : [],
     groups.find(
@@ -457,7 +474,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const mergedItems = mergeGalleryPairs(
     mixedFeed.items,
     deviceMediaServer?.id ?? '',
-    deviceMedia.mediaIds,
+    pairIds,
     (server, local) =>
       server.type === 'photo' && local.type === 'device-photo'
         ? {
@@ -467,7 +484,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
             createdAt: local.createdAt,
             deviceId: local.id,
             deviceItem: local.deviceItem,
-            badgeStatus: local.badgeStatus,
+            badgeStatus: deviceMedia.moves[local.id] ? 'moved' : local.badgeStatus,
+            personalStatus: deviceMedia.moves[local.id] ? deviceMedia.statuses[local.id] : undefined,
           }
         : server,
     showDeviceItems ? reservations.reserved : undefined,
@@ -684,7 +702,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           item.type === old.type &&
           item.id === old.id &&
           item.serverId === old.serverId &&
-          (item.type !== 'photo' || old.type !== 'photo' || item.deviceId === old.deviceId)
+          (item.type !== 'photo' ||
+            old.type !== 'photo' ||
+            (item.deviceId === old.deviceId && item.badgeStatus === old.badgeStatus && item.version === old.version))
         );
       })
     )
@@ -774,9 +794,8 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     );
   };
 
-  const handleUploadDeviceSelection = () => {
-    if (!selectedDevicePhotos.length) return;
-    const selected = selectedDevicePhotos.map((item) => item.deviceItem);
+  const handleUploadDeviceSelection = (selected: DeviceMediaItem[]) => {
+    if (!selected.length) return;
     openModal(
       <DeviceMediaUploadDestinationModal
         onSelect={(target) => {
@@ -1283,7 +1302,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   const handleUploadButtonPress = () => {
     if (Platform.OS !== 'web' && selectedDevicePhotos.length > 0) {
-      handleUploadDeviceSelection();
+      handleUploadDeviceSelection(selectedDevicePhotos.map((item) => item.deviceItem));
       return;
     }
     if (!servers.length) {
@@ -1332,6 +1351,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       onReview={reviewSelection}
     />
   );
+  const movedSelection = selectedPhotos.flatMap((item) =>
+    item.badgeStatus === 'moved' && item.deviceItem ? [item.deviceItem] : []
+  );
   const selectionActions = selectedDevicePhotos.length ? (
     <Button
       loading={hasActiveFileUploads || hasActiveDeviceMediaUploads}
@@ -1346,6 +1368,14 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       {({ closeAndRun }) => (
         <>
           {archiveAction && <MenuAction {...archiveAction} onPress={() => closeAndRun(archiveAction.onPress)} />}
+          {movedSelection.length > 0 && movedSelection.length === selectedItems.length && (
+            <MenuAction
+              icon={Icon.CloudUpload}
+              label={t('collision.again')}
+              hint={t('phone.status.moved')}
+              onPress={() => closeAndRun(() => handleUploadDeviceSelection(movedSelection))}
+            />
+          )}
           {selectedPhotos.length > 0 && (
             <MenuAction
               icon={Icon.Copy}

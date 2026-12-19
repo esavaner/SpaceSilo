@@ -229,6 +229,10 @@ model DeviceMediaReceipt {
   manifestKey    String
   manifest       Json
   mediaId        String?
+  // Only a verified move can bind a separate Gallery destination.
+  movedToId      String?
+  movedToGroupId String?
+  movedToVersion String?
   creationKey    String?
   state          DeviceMediaReceiptState @default(active)
   lifecycleAt    DateTime?
@@ -242,6 +246,7 @@ model DeviceMediaReceipt {
   @@index([userId, installationId, sourceId, assetId])
   @@index([userId, manifestKey])
   @@index([mediaId])
+  @@index([movedToId])
   @@unique([userId, installationId, sourceId, assetId, manifestKey])
 }
 

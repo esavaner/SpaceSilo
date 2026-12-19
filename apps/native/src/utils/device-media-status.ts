@@ -2,8 +2,8 @@ import type { DeviceMediaStatus } from '@repo/shared/common';
 import type { DeviceMediaUploadStatus } from './device-media-upload-state';
 
 export type DeviceMediaCapability = 'available' | 'expo-go' | 'unsupported';
-export type DeviceMediaGalleryStatusTone = 'healthy' | 'stale' | 'local-only' | 'attention';
-export type DeviceMediaGalleryBadgeStatus = Exclude<DeviceMediaStatus, 'unchecked' | 'checking'> | 'failed';
+export type DeviceMediaGalleryStatusTone = 'healthy' | 'stale' | 'local-only' | 'attention' | 'moved';
+export type DeviceMediaGalleryBadgeStatus = Exclude<DeviceMediaStatus, 'unchecked' | 'checking'> | 'failed' | 'moved';
 
 export const getDeviceMediaGalleryBadgeStatus = (
   status: DeviceMediaStatus | undefined,
@@ -29,6 +29,6 @@ export const getDeviceMediaGalleryStatusTone = (
   status: DeviceMediaGalleryBadgeStatus
 ): DeviceMediaGalleryStatusTone => {
   if (status === 'on-server') return 'healthy';
-  if (status === 'stale' || status === 'local-only') return status;
+  if (status === 'stale' || status === 'local-only' || status === 'moved') return status;
   return 'attention';
 };

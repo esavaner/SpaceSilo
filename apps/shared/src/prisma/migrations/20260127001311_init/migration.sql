@@ -137,6 +137,9 @@ CREATE TABLE "DeviceMediaReceipt" (
     "manifestKey" TEXT NOT NULL,
     "manifest" JSONB NOT NULL,
     "mediaId" TEXT,
+    "movedToId" TEXT,
+    "movedToGroupId" TEXT,
+    "movedToVersion" TEXT,
     "creationKey" TEXT,
     "state" "DeviceMediaReceiptState" NOT NULL DEFAULT 'active',
     "lifecycleAt" TIMESTAMP(3),
@@ -371,6 +374,9 @@ CREATE INDEX "DeviceMediaReceipt_userId_manifestKey_idx" ON "DeviceMediaReceipt"
 
 -- CreateIndex
 CREATE INDEX "DeviceMediaReceipt_mediaId_idx" ON "DeviceMediaReceipt"("mediaId");
+
+-- CreateIndex
+CREATE INDEX "DeviceMediaReceipt_movedToId_idx" ON "DeviceMediaReceipt"("movedToId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "DeviceMediaReceipt_userId_installationId_sourceId_assetId_m_key" ON "DeviceMediaReceipt"("userId", "installationId", "sourceId", "assetId", "manifestKey");

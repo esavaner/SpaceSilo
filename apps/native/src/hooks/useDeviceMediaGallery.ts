@@ -41,6 +41,7 @@ export type DeviceMediaGalleryState = {
   revision: number;
   statuses: Record<string, DeviceMediaStatus>;
   mediaIds: Record<string, string | undefined>;
+  moves: Record<string, GalleryEvidence['movedTo']>;
   previous: Record<string, DeviceMediaResolvedStatus | undefined>;
   onVisibleDeviceIds: (ids: string[]) => void;
   loading: boolean;
@@ -69,7 +70,7 @@ type Lookup = {
 export function useGalleryPairReservations(
   device: DeviceMediaGalleryState,
   server: ServerConnectionWithClient | undefined,
-  photos: { id: string; type: string; serverId: string; name?: string; groupId?: string }[],
+  photos: { id: string; type: string; serverId: string; name?: string; groupId?: string; contentVersion?: string }[],
   personalGroupId?: string
 ) {
   const { items, mediaIds, statuses, permission, revision } = device;
@@ -100,7 +101,7 @@ export function useGalleryPairReservations(
   const pending: string[] = [];
   let wakeAt = Infinity;
   let waiting = false;
-  for (const { id, type, serverId: source, name, groupId } of photos) {
+  for (const { id, type, serverId: source, name, groupId, contentVersion } of photos) {
     if (!enabled || type !== 'photo' || source !== serverId) continue;
     if (verified.has(id)) {
       reserved.add(id);
@@ -116,6 +117,7 @@ export function useGalleryPairReservations(
       continue;
     }
     const { match, batch, assetId } = lookup;
+    if (match?.movedGroupId && (groupId !== match.movedGroupId || contentVersion !== match.movedVersion)) continue;
     if (
       match &&
       !loaded.has(match.assetId) &&
@@ -503,6 +505,9 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
                   return (
                     old?.status === next.status &&
                     old.mediaId === next.mediaId &&
+                    old.movedTo?.mediaId === next.movedTo?.mediaId &&
+                    old.movedTo?.groupId === next.movedTo?.groupId &&
+                    old.movedTo?.contentVersion === next.movedTo?.contentVersion &&
                     old.previous === next.previous &&
                     old.verifiedAt === next.verifiedAt
                   );
@@ -581,6 +586,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
 
   const statuses: Record<string, DeviceMediaStatus> = {};
   const mediaIds: Record<string, string | undefined> = {};
+  const moves: DeviceMediaGalleryState['moves'] = {};
   const previous: Record<string, DeviceMediaResolvedStatus | undefined> = {};
   if (badges.target === serverContextKey && permission?.granted) {
     const now = Date.now();
@@ -595,6 +601,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
       }
       statuses[id] = !canReachTarget && evidence.verifiedAt !== undefined ? 'stale' : evidence.status;
       mediaIds[id] = evidence.mediaId;
+      if (canReachTarget && evidence.movedTo) moves[id] = evidence.movedTo;
       previous[id] = evidence.previous;
     }
   }
@@ -609,6 +616,7 @@ export const useDeviceMediaGallery = ({ enabled, server }: UseDeviceMediaGallery
     items: permission?.granted ? items : [],
     statuses,
     mediaIds,
+    moves,
     loading,
     loadingMore,
     offline: online === false,

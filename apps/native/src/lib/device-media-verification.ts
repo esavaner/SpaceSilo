@@ -70,8 +70,27 @@ async function checkBatch(target: VerificationTarget, batch: Check[]) {
       (result.status === 'on-server' && (result.verifiedComponents !== result.requiredComponents || !result.mediaId))
     )
       return [];
-    const { status, mediaId, groupId, contentVersion, receiptId, creationKey } = result;
-    return [{ item, installationId, status, mediaId, groupId, contentVersion, receiptId, creationKey }];
+    const { status, mediaId, groupId, contentVersion, receiptId, creationKey, movedTo } = result;
+    const moved =
+      (status === 'in-server-trash' || status === 'deleted-on-server') &&
+      movedTo?.mediaId &&
+      movedTo.mediaId !== mediaId &&
+      movedTo.groupId &&
+      movedTo.groupId !== response.personalGroupId &&
+      movedTo.contentVersion;
+    return [
+      {
+        item,
+        installationId,
+        status,
+        mediaId,
+        groupId,
+        contentVersion,
+        receiptId,
+        creationKey,
+        movedTo: moved ? movedTo : undefined,
+      },
+    ];
   });
   if (!records.length) return new Map<string, DeviceMediaStatusRow>();
   await saveDeviceMediaStatusCache(serverId, accountId, records, checkedAt);

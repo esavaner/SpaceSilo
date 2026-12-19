@@ -42,6 +42,26 @@ async function changePhoto(id: string, action: 'trash' | 'restore' | 'permanent'
   await expectStatus(200, galleryRequest('/photo/' + action, method, { photoIds: [id] }));
 }
 
+const transferStep = async (step: string, body: object, status = 201) =>
+  (await expectStatus(status, galleryRequest('/transfer/' + step, 'POST', body))).json();
+
+async function prepareMove(mediaId: string, destinationGroupId: string) {
+  const { groupId, updatedAt } = await prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
+  const action = 'move';
+  const { id, publicKey } = await transferStep('start', { groupId: destinationGroupId, action });
+  const { ticket, ...manifest } = await transferStep('snapshot', {
+    id,
+    publicKey,
+    action,
+    groupId,
+    destinationGroupId,
+    mediaId,
+    version: updatedAt.toISOString(),
+  });
+  const { signature } = await transferStep('commit', { id, ...manifest, localGroupId: groupId });
+  return { id, ticket, signature };
+}
+
 type Content = string | Uint8Array<ArrayBuffer>;
 const hash = (content: Content) => createHash('sha256').update(content).digest('hex');
 
@@ -671,6 +691,107 @@ describe('device media backup checks', () => {
     });
   });
 
+  it('pairs a phone backup only after verified local move cleanup and keeps Personal excluded', async () => {
+    const owner = await prisma.user.create({
+      data: { email: 'family-owner@example.test', password: 'unused', role: 'user' },
+    });
+    const group = await prisma.group.create({
+      data: { name: 'Family', ownerId: owner.id, members: { create: { userId, access: 'edit' } } },
+    });
+    const input = {
+      id: 'moved-backup',
+      filename: 'moved.jpg',
+      content: 'phone photo',
+      companion: { filename: 'moved.mov', role: 'paired-video', content: 'phone video' },
+    };
+    const { mediaId, receiptId } = await commitUpload(input);
+    const asset = {
+      sourceId: 'camera',
+      assetId: input.id,
+      components: manifestFor(input.content, input.companion.content),
+    };
+    const check = async () => (await (await requestCheck([asset], 'installation-' + input.id)).json()).results[0];
+    const { id, ticket, signature } = await prepareMove(mediaId, group.id);
+    await transferStep('complete', { ticket, signature: 'A'.repeat(86) }, 409);
+    expect(await check()).toMatchObject({ status: 'on-server', mediaId });
+    expect(await check()).not.toHaveProperty('movedTo');
+    await transferStep('complete', { ticket, signature });
+    const movedTo = { mediaId: id, groupId: group.id, contentVersion: expect.stringMatching(/^[\w-]{43}$/) };
+    expect(await check()).toMatchObject({ status: 'in-server-trash', mediaId, receiptId, movedTo });
+    expect(await (await startUpload({ ...input, id: 'moved-background' })).json()).toMatchObject({
+      errorKey: 'api.deviceMediaBackupAgainRequired',
+    });
+    await changePhoto(id, 'trash');
+    expect(await check()).not.toHaveProperty('movedTo');
+    await changePhoto(id, 'restore');
+    expect(await check()).toMatchObject({ movedTo });
+    const membership = { groupId: group.id, userId };
+    await prisma.groupMember.delete({ where: { groupId_userId: membership } });
+    expect(JSON.stringify(await check())).not.toContain(group.id);
+    expect(await check()).not.toHaveProperty('movedTo');
+    await prisma.groupMember.create({ data: { ...membership, access: 'read' } });
+    expect(await check()).toMatchObject({ movedTo });
+    const video = await prisma.mediaFile.findFirstOrThrow({ where: { mediaId: id, role: 'paired-video' } });
+    const path = join(tempDir, 'storage', video.path);
+    await writeFile(path, 'other video');
+    expect(await check()).not.toHaveProperty('movedTo');
+    await rm(path);
+    expect(await check()).not.toHaveProperty('movedTo');
+    await writeFile(path, input.companion.content);
+    expect(await check()).toMatchObject({ movedTo });
+    await changePhoto(mediaId, 'permanent');
+    expect(await check()).toMatchObject({ status: 'deleted-on-server', movedTo });
+    const again = await commitUpload({ ...input, id: 'moved-manual', allowDeletionOverride: true });
+    expect(await check()).toMatchObject({ status: 'on-server', mediaId: again.mediaId });
+    expect(await check()).not.toHaveProperty('movedTo');
+    await prisma.groupMember.update({ where: { groupId_userId: membership }, data: { access: 'admin' } });
+    await changePhoto(id, 'trash');
+    await changePhoto(id, 'permanent');
+    expect(await check()).toMatchObject({ status: 'on-server', mediaId: again.mediaId });
+    expect(await (await startUpload({ ...input, id: 'after-purge' })).json()).toMatchObject({
+      outcome: 'committed',
+      mediaId: again.mediaId,
+    });
+  });
+
+  it('follows consecutive verified moves and forgets a purged destination without restarting sync', async () => {
+    const input = { id: 'moved-twice', filename: 'twice.jpg', content: 'moved twice' };
+    const { mediaId, receiptId } = await commitUpload(input);
+    const asset = { sourceId: 'camera', assetId: input.id, components: manifestFor(input.content) };
+    const check = async () => (await (await requestCheck([asset])).json()).results[0];
+    let current = mediaId;
+    for (const name of ['Friends', 'Trip']) {
+      const group = await prisma.group.create({ data: { name, ownerId: userId } });
+      const { id, ticket, signature } = await prepareMove(current, group.id);
+      await transferStep('complete', { ticket, signature });
+      await changePhoto(current, 'permanent');
+      expect(await check()).toMatchObject({ status: 'deleted-on-server', movedTo: { mediaId: id, groupId: group.id } });
+      current = id;
+    }
+    await changePhoto(current, 'trash');
+    await changePhoto(current, 'permanent');
+    expect(await prisma.deviceMediaReceipt.findUniqueOrThrow({ where: { id: receiptId } })).toMatchObject({
+      movedToId: null,
+      movedToGroupId: null,
+      movedToVersion: null,
+    });
+    expect(await check()).not.toHaveProperty('movedTo');
+    expect(await (await startUpload({ ...input, id: 'after-last-purge' })).json()).toMatchObject({
+      errorKey: 'api.deviceMediaBackupAgainRequired',
+    });
+  });
+
+  it('keeps an explicit new backup when the old Personal original is later purged', async () => {
+    const input = { id: 'chosen', filename: 'chosen.jpg', content: 'chosen again' };
+    const { media, asset } = await backedUpPhoto(input.content, 'installation-chosen', input.id);
+    await changePhoto(media.id, 'trash');
+    const again = await commitUpload({ ...input, allowDeletionOverride: true });
+    await changePhoto(media.id, 'permanent');
+    expect(await (await requestCheck([asset])).json()).toMatchObject({
+      results: [{ status: 'on-server', mediaId: again.mediaId }],
+    });
+  });
+
   it('never applies a personal Trash receipt to a matching shared photo during a check', async () => {
     const main = 'private trash and shared copy';
     const { media, receipt, asset } = await backedUpPhoto(main, 'private-trash');
@@ -695,6 +816,7 @@ describe('device media backup checks', () => {
     const main = 'trash and purge';
     const { media, receipt, asset } = await backedUpPhoto(main, 'device', 'lifecycle');
     const manifest = asset.components;
+    const marker = { userId, manifestKey: receipt.manifestKey };
     await changePhoto(media.id, 'trash');
     expect(await requestCheck([asset]).then((r) => r.json())).toMatchObject({
       results: [{ status: 'in-server-trash', receiptId: receipt.id }],
@@ -705,7 +827,7 @@ describe('device media backup checks', () => {
       state: 'purged',
       mediaId: media.id,
     });
-    expect(await prisma.deviceMediaDeletionMarker.count({ where: { userId } })).toBeGreaterThan(0);
+    expect(await prisma.deviceMediaDeletionMarker.count({ where: marker })).toBe(1);
     await expect(stat(join(tempDir, 'storage', personalGroupId, `${media.stemKey}.jpg`))).rejects.toThrow();
 
     const recreated = await recreateIndex(media, false);
@@ -723,10 +845,14 @@ describe('device media backup checks', () => {
       mediaId: recreated.id,
     };
     await expect(deviceMedia.commitReceipt(retry)).rejects.toThrow();
-    expect(await prisma.deviceMediaDeletionMarker.count({ where: { userId } })).toBeGreaterThan(0);
+    expect(await prisma.deviceMediaDeletionMarker.count({ where: marker })).toBe(1);
     await deviceMedia.commitReceipt({ ...retry, allowDeletionOverride: true });
-    expect(await prisma.deviceMediaDeletionMarker.count({ where: { userId } })).toBe(0);
-    expect(await prisma.deviceMediaReceipt.count({ where: { userId, state: 'active' } })).toBeGreaterThan(0);
+    expect(await prisma.deviceMediaDeletionMarker.count({ where: marker })).toBe(0);
+    expect(await prisma.deviceMediaReceipt.findUnique({ where: { id: receipt.id } })).toMatchObject({
+      state: 'active',
+      mediaId: recreated.id,
+      creationKey: null,
+    });
   });
 
   it('keeps reset gaps Unknown and rebinds only a unique freshly verified manifest', async () => {

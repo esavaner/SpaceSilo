@@ -8,6 +8,7 @@ import {
 describe('device media status', () => {
   it('reserves green for verified results and separates stale, local-only and actionable results', () => {
     expect(getDeviceMediaGalleryStatusTone('on-server')).toBe('healthy');
+    expect(getDeviceMediaGalleryStatusTone('moved')).toBe('moved');
     expect(getDeviceMediaGalleryStatusTone('local-only')).toBe('local-only');
     expect(getDeviceMediaGalleryStatusTone('stale')).toBe('stale');
     for (const status of [

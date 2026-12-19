@@ -20,6 +20,7 @@ import {
 export type GalleryEvidence = {
   status: DeviceMediaStatus;
   mediaId?: string;
+  movedTo?: DeviceMediaStatusRow['movedTo'];
   verifiedAt?: number;
   previous?: DeviceMediaResolvedStatus;
 };
@@ -27,16 +28,21 @@ export type GalleryEvidence = {
 const evidence = (row: DeviceMediaStatusRow): GalleryEvidence => ({
   status: row.status,
   mediaId: row.status === 'on-server' ? (row.mediaId ?? undefined) : undefined,
+  movedTo: row.movedTo,
   verifiedAt: row.lastVerifiedAt,
 });
 
 const isPairCandidate = (row: DeviceMediaStatusRow, item: DeviceMediaItem, installationId: string) =>
-  row.status === 'on-server' &&
-  Boolean(row.mediaId) &&
+  Boolean((row.status === 'on-server' && row.mediaId) || row.movedTo) &&
   row.modificationTime === item.modificationTime &&
   row.observation === deviceMediaObservation(installationId, item);
 
-export type GalleryReservation = { assetId: string; lastVerifiedAt: number };
+export type GalleryReservation = {
+  assetId: string;
+  lastVerifiedAt: number;
+  movedGroupId?: string;
+  movedVersion?: string;
+};
 
 // A reservation postpones the server tile until the real page can check all
 // components. It never creates a local item or supplies a verification result.
@@ -86,7 +92,14 @@ export async function findGalleryReservations(
           })
       );
     });
-    if (unchanged) reservations.set(mediaId, { assetId, lastVerifiedAt });
+    if (unchanged)
+      reservations.set(mediaId, {
+        assetId,
+        lastVerifiedAt,
+        ...(row.movedGroupId && row.movedVersion
+          ? { movedGroupId: row.movedGroupId, movedVersion: row.movedVersion }
+          : {}),
+      });
   }
   return reservations;
 }
@@ -311,6 +324,14 @@ export function createGalleryVerification(
       const { item } = job;
       const row = stored.get(item.platformAssetId);
       job.row = row;
+      // Restore can make a destination visible again without changing the phone or
+      // the Personal receipt. Recheck on first display, keeping a fresh pair in place.
+      const revisit =
+        !job.force &&
+        row?.receiptId &&
+        !recent.has(item.id) &&
+        (row.status === 'in-server-trash' || row.status === 'deleted-on-server');
+      if (revisit) job.force = true;
       if (item.availability !== 'available') {
         job.done = true;
         updates[item.id] = { status: item.unsupported ? 'unsupported' : 'unavailable' };
@@ -335,12 +356,13 @@ export function createGalleryVerification(
               last.row.observation === row.observation &&
               last.row.version === row.version &&
               last.row.mediaId === row.mediaId &&
+              last.row.movedTo?.mediaId === row.movedTo?.mediaId &&
               last.row.status === row.status
             : isPairCandidate(row, item, target.installationId) &&
               (!hasComponentVersions(item) || matchesObservation(row, item, target.installationId)));
         // Splitting a fresh pair during pull-to-refresh can push the device
         // tile offscreen and cancel the very check that would restore it.
-        const refreshPair = refreshing && row?.status === 'on-server' && row.mediaId;
+        const refreshPair = (refreshing || revisit) && row && isPairCandidate(row, item, target.installationId);
         if ((job.force && !refreshPair) || !row || !isFreshDeviceMediaStatus(row) || !keep) {
           recent.delete(item.id);
           // A previous result is only a fallback if this check fails.

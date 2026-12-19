@@ -968,9 +968,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           select: { id: true },
         });
 
-        await tx.deviceMediaDeletionMarker.deleteMany({
-          where: { userId: user.sub, manifestKey: key },
-        });
+        if (session.allowDeletionOverride) await this.deviceMedia.activateBackup(tx, user.sub, key, created.id);
         const identity = {
           userId: user.sub,
           installationId: session.installationId,

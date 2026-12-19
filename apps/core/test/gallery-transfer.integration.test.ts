@@ -2,14 +2,16 @@ import type { GalleryTransferSnapshot } from '@repo/shared/common';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { join } from 'node:path';
-import { beforeAll, expect, it } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
+import sharp from 'sharp';
+import { beforeAll, expect, it, vi } from 'vitest';
+import { coreFixture, expectStatus, httpRequest, importBuilt, setupTransferGroups } from './core-fixture';
 
 const startCore = coreFixture();
 let fixture: Awaited<ReturnType<typeof startCore>>;
 let url: string;
 let access: Awaited<ReturnType<typeof setupTransferGroups>>['access'];
 let token: string;
+let owner: string;
 let userId: string;
 let storage: string;
 const groupId = 'from';
@@ -19,7 +21,7 @@ const capturedAt = new Date('2024-07-14T15:00:00Z');
 beforeAll(async () => {
   fixture = await startCore({ http: true });
   storage = join(fixture.tempDir, 'storage');
-  ({ url, userId, token, access } = await setupTransferGroups(fixture, [groupId, target]));
+  ({ url, userId, token, owner, access } = await setupTransferGroups(fixture, [groupId, target]));
   for (const id of [groupId, target]) fs.mkdirSync(join(storage, id), { recursive: true });
 }, 120_000);
 
@@ -205,6 +207,7 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
   expect(await fixture.prisma.deviceMediaReceipt.findUnique({ where: { id: receipt.id } })).toMatchObject({
     state: 'trashed',
     mediaId: source.id,
+    movedToId: null,
   });
   const stats = await (await expectStatus(200, httpRequest(url + '/gallery/stats', { token }))).json();
   expect(stats.groups.find((group: { groupId: string }) => group.groupId === groupId).trash.count).toBe(3);
@@ -268,4 +271,88 @@ it('rechecks both ends of local moves and never republishes a removed destinatio
   await fixture.prisma.media.delete({ where: { id: job.id } });
   await post('commit', job.local, 409);
   expect(await fixture.prisma.media.count({ where: { id: job.id } })).toBe(0);
+});
+
+it('rebuilds the verified destination without adopting a copy and unpairs it on Personal restore', async () => {
+  const { DeviceMediaService } = await importBuilt<typeof import('../src/services/device-media.service')>(
+    'services/device-media.service'
+  );
+  const { GalleryService } =
+    await importBuilt<typeof import('../src/services/gallery.service')>('services/gallery.service');
+  const gallery = fixture.app.get(GalleryService);
+  const personal = 'personal-member';
+  const photo = await sharp({ create: { width: 40, height: 40, channels: 3, background: 'blue' } })
+    .jpeg()
+    .toBuffer();
+  const hash = createHash('sha256').update(photo).digest('hex');
+  const asset = { sourceId: 'camera', assetId: 'image', components: [{ role: 'main', sha256: hash }] };
+  const check = async (auth = token) => {
+    const body = { installationId: 'phone', assets: [asset] };
+    const result = await expectStatus(
+      201,
+      httpRequest(url + '/gallery/device-media/check', { token: auth, method: 'POST', body })
+    );
+    return (await result.json()).results[0];
+  };
+  const path = personal + '/original.jpg';
+  fs.mkdirSync(join(storage, personal), { recursive: true });
+  fs.writeFileSync(join(storage, path), photo);
+  const item = await fixture.prisma.media.create({
+    data: {
+      groupId: personal,
+      ownerId: userId,
+      path,
+      hash,
+      stemKey: 'original',
+      url: '',
+      capturedAt,
+      files: { create: { path, hash, size: photo.length, originalName: 'original.jpg', displayable: true } },
+    },
+  });
+  await fixture.app.get(DeviceMediaService).commitReceipt({
+    userId,
+    installationId: 'phone',
+    sourceId: asset.sourceId,
+    assetId: asset.assetId,
+    mediaId: item.id,
+    manifest: asset.components,
+  });
+  const transfer = async (destinationGroupId: string, action: string) => {
+    const { id, publicKey } = await (await post('start', { groupId: destinationGroupId, action })).json();
+    const { ticket, ...manifest } = await (
+      await post('snapshot', {
+        id,
+        publicKey,
+        action,
+        mediaId: item.id,
+        groupId: personal,
+        destinationGroupId,
+        version: item.updatedAt.toISOString(),
+      })
+    ).json();
+    const { signature } = await (await post('commit', { id, ...manifest, localGroupId: personal })).json();
+    if (ticket) await post('complete', { ticket, signature });
+    return id;
+  };
+  await transfer(groupId, 'copy');
+  expect(await check()).not.toHaveProperty('movedTo');
+  const moved = await transfer(target, 'move');
+  expect(await check()).toMatchObject({ movedTo: { mediaId: moved } });
+  expect(await check(owner)).not.toHaveProperty('movedTo');
+  gallery.scan(userId, { reset: true });
+  await vi.waitFor(() => expect(gallery.getScanStatus().status).toBe('completed'), { timeout: 15000 });
+  const rebuilt = await check();
+  expect(rebuilt).toMatchObject({ status: 'in-server-trash', movedTo: { groupId: target } });
+  expect(rebuilt.movedTo.mediaId).not.toBe(moved);
+  expect((await get(rebuilt.movedTo.mediaId)).hash).toBe(hash);
+  await expectStatus(
+    200,
+    httpRequest(url + '/gallery/photo/restore', {
+      token,
+      method: 'PATCH',
+      body: { photoIds: [rebuilt.mediaId] },
+    })
+  );
+  expect(await check()).toMatchObject({ status: 'on-server', mediaId: rebuilt.mediaId });
+  expect(await check()).not.toHaveProperty('movedTo');
 });

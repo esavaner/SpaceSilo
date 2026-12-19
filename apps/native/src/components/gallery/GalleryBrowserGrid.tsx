@@ -279,6 +279,7 @@ export type GalleryPhotoItem = HydratedGalleryBase & {
   previewPath: string;
   badgeStatus?: DeviceMediaGalleryBadgeStatus;
   deviceId?: string;
+  personalStatus?: DeviceMediaStatus;
   deviceItem?: DeviceMediaItem;
 };
 
@@ -480,6 +481,7 @@ function GalleryTileContent({
     (
       {
         healthy: [Icon.Cloud, colors.success.default],
+        moved: [Icon.Users, colors.text.default],
         'local-only': [Icon.Smartphone, colors.text.muted],
         stale: [Icon.CloudOff, colors.warning.default],
         attention: [Icon.CloudAlert, colors.error.default],

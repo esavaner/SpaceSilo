@@ -27,7 +27,9 @@ export async function observeServerMedia(
   evidence: Parameters<typeof reconcileServerMedia>[3]
 ) {
   try {
-    const { reconcileServerMedia } = await import('./device-media-store');
+    // Keep SQLite lazy without asking Metro to load a split bundle during reconnect.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { reconcileServerMedia } = require('./device-media-store') as typeof import('./device-media-store');
     const ids = await reconcileServerMedia(target.serverId, target.accountId, observedAt, evidence);
     publishDeviceMediaStatuses(target, ids);
   } catch {

@@ -25,6 +25,7 @@ import {
   getStoragePaths,
   getUploadDirectory,
   hashFile,
+  mediaContentVersion,
   mediaFileVersion,
   isIgnoredFile,
   isSupportedMedia,
@@ -820,8 +821,18 @@ export class GalleryService {
 
   private async runScan(userId: string) {
     try {
+      type Move = { id: string; groupId: string; path: string; deletedAt: Date | null; version: string };
+      let moves: Move[] = [];
       if (this.scanStatus.reset) {
-        await this.prisma.$transaction([this.prisma.album.deleteMany(), this.prisma.media.deleteMany()]);
+        // Only carry forward destinations present at reset. Never adopt a later duplicate by hash.
+        [moves] = await this.prisma.$transaction([
+          this.prisma.$queryRaw<Move[]>`
+            SELECT DISTINCT m.id, m."groupId", m.path, m."deletedAt", r."movedToVersion" AS version
+            FROM "DeviceMediaReceipt" r JOIN "Media" m ON m.id = r."movedToId" AND m."groupId" = r."movedToGroupId"
+          `,
+          this.prisma.album.deleteMany(),
+          this.prisma.media.deleteMany(),
+        ]);
       }
 
       const groups = await this.prisma.group.findMany({ select: { id: true, ownerId: true } });
@@ -829,6 +840,25 @@ export class GalleryService {
       this.updateScanStatus({ phase: 'hashing' });
       for (const [groupId, files] of filesByGroup) {
         await this.processGroupFiles(groupId, files, failedPaths);
+      }
+      for (const move of moves) {
+        const destination = await this.prisma.media.findUnique({
+          where: {
+            groupId_stemKey: { groupId: move.groupId, stemKey: getStemKeyForStoredPath(move.path, move.groupId) },
+          },
+          include: { files: true },
+        });
+        if (!destination || destination.path !== move.path || mediaContentVersion(destination.files) !== move.version)
+          continue;
+        await this.prisma.$transaction(async (tx) => {
+          const { count } = await tx.deviceMediaReceipt.updateMany({
+            where: { movedToId: move.id, movedToGroupId: move.groupId, movedToVersion: move.version },
+            data: { movedToId: destination.id },
+          });
+          if (count && move.deletedAt) {
+            await tx.media.update({ where: { id: destination.id }, data: { deletedAt: move.deletedAt } });
+          }
+        });
       }
       if (this.scanStatus.mode === 'index-and-organize') {
         this.updateScanStatus({ phase: 'organizing', progress: 95 });

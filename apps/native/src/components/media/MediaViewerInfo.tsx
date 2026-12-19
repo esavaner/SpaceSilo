@@ -16,7 +16,7 @@ import {
 } from '@repo/shared/common';
 import { Button, Icon, type LucideIcon, Select, Tabs, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useState } from 'react';
+import { Fragment, type ReactNode, useState } from 'react';
 import { Platform, ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -219,6 +219,7 @@ export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponen
   const [editing, setEditing] = useState(false);
   const queryClient = useQueryClient();
   const phone = local ? source.deviceItem : undefined;
+  const personalStatus = source.kind === 'media' && server ? source.gallery?.personalStatus : undefined;
   const details = useQuery({
     queryKey: ['phone-details', phone?.id, phone?.modificationTime, phone?.uri],
     queryFn: () => resolveDeviceMediaItemVersionDetails(phone!),
@@ -307,11 +308,19 @@ export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponen
       </Header>
       <ScrollView keyboardShouldPersistTaps="handled">
         <Details>
-          {isLoading && <Text color={theme.colors.text.secondary}>{t('viewer.loading')}</Text>}
-          {(isError || (!local && !server)) && <Text color={theme.colors.error.default}>{t('viewer.noDetails')}</Text>}
+          {isLoading && (
+            <Text key="loading" color={theme.colors.text.secondary}>
+              {t('viewer.loading')}
+            </Text>
+          )}
+          {(isError || (!local && !server)) && (
+            <Text key="error" color={theme.colors.error.default}>
+              {t('viewer.noDetails')}
+            </Text>
+          )}
 
           {item && (
-            <>
+            <Fragment key="details">
               <Card>
                 {hasSidecars && selectedFile && (
                   <FileSwitcher files={mediaFiles} value={selectedFile.id} onValueChange={setSelectedFileId} />
@@ -404,6 +413,8 @@ export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponen
                   [t('path'), path && `/${path}`, 'stacked'],
                   [t('server'), server?.label],
                   [t('group'), file?.group.name ?? media?.groupName],
+                  [t('phone.origin'), personalStatus && t('phone.status.moved')],
+                  [t('phone.personalBackup'), personalStatus && t(`phone.status.${personalStatus}`)],
                   [t('files.info.access'), access && t(`files.access.${access}`)],
                 ]}
               />
@@ -419,7 +430,7 @@ export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponen
                   ],
                 ]}
               />
-            </>
+            </Fragment>
           )}
         </Details>
       </ScrollView>

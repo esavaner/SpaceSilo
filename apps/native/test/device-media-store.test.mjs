@@ -539,6 +539,88 @@ it('leaves deleted, inaccessible, changed and out-of-scope originals visible on 
   expect(nativeHash).not.toHaveBeenCalled();
 });
 
+it.each(['in-server-trash', 'deleted-on-server'])(
+  'keeps moved display evidence separate from %s across relaunch and sync',
+  async (status) => {
+    const [item] = localPhotos(1);
+    readInfo.mockReturnValue(42);
+    const movedTo = { mediaId: 'moved', groupId: 'family', contentVersion: 'all-files' };
+    const { run, checkDeviceMedia } = scopedRunner([item]);
+    checkDeviceMedia.mockImplementation(async ({ assets }) => ({
+      personalGroupId: 'home',
+      results: response(assets, status).results.map((result) => ({
+        ...result,
+        movedTo,
+        ...(status === 'in-server-trash' && { mediaId: 'source', groupId: 'home', contentVersion: 'personal' }),
+      })),
+    }));
+    const uploadBatch = vi.fn();
+    for (let pass = 0; pass < 2; pass++) {
+      expect((await run({ uploadBatch })).summary).toMatchObject({ excluded: 1, uploaded: 0, deduplicated: 0 });
+    }
+    expect(checkDeviceMedia).toHaveBeenCalledOnce();
+    expect(uploadBatch).not.toHaveBeenCalled();
+    const restore = (context = {}, photo = item) => restoreGalleryPairs({ ...target, ...context }, [photo], () => true);
+    expect((await restore())[item.id]).toMatchObject({ status, movedTo });
+    expect((await restore())[item.id].mediaId).toBeUndefined();
+    for (const key of ['installationId', 'serverId', 'accountId'])
+      expect(await restore({ [key]: 'other' })).toEqual({});
+    expect(await restore({}, { ...item, modificationTime: 1234 })).toEqual({});
+    cameraRollMembers.mockResolvedValue([
+      {
+        id: '0',
+        uri: 'file:///sdcard/DCIM/Camera/0.jpg',
+        size: 3,
+        modificationTime: 42,
+        changeVersion: 'primary:volume:1:1',
+      },
+    ]);
+    const reservations = await findGalleryReservations(target, ['moved', 'source'], new Set());
+    expect([...reservations.keys()]).toEqual(['moved']);
+    expect(reservations.get('moved')).toMatchObject({ movedGroupId: 'family', movedVersion: 'all-files' });
+    const remote = { id: 'moved', type: 'photo', groupId: 'family', contentVersion: 'all-files' };
+    const reconcile = (evidence) => reconcileServerMedia('server', 'account', Date.now(), evidence);
+    expect(await reconcile({ items: [remote] })).toEqual([]);
+    expect(await reconcile({ items: [] })).toEqual([]);
+    for (const evidence of [
+      { items: [{ ...remote, contentVersion: 'edited' }] },
+      { items: [remote], trash: true },
+      { groups: ['home'] },
+    ]) {
+      expect(await reconcile(evidence)).toEqual(['0']);
+      expect(await restore()).toEqual({});
+      await run({ uploadBatch });
+    }
+    expect(await invalidateDeviceMediaMatches('server', 'account', ['moved'])).toEqual(['0']);
+    expect(await restore()).toEqual({});
+    expect(uploadBatch).not.toHaveBeenCalled();
+  }
+);
+
+it('rechecks a suppressed receipt when returning from Trash even after the destination disappeared', async () => {
+  const [item] = galleryFixture(1);
+  const movedTo = { mediaId: 'family-photo', groupId: 'family', contentVersion: 'same' };
+  const check = vi.fn(async ({ assets }) => ({
+    personalGroupId: 'personal',
+    results: response(assets, 'in-server-trash').results.map((result) => ({
+      ...result,
+      receiptId: 'receipt',
+      movedTo,
+    })),
+  }));
+  await saveDeviceMediaStatusCache('server', 'account', [
+    { ...target, item, status: 'in-server-trash', receiptId: 'receipt', mediaId: 'personal-photo' },
+  ]);
+  const session = gallerySession({ check });
+  session.update([item]);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(session.updates[item.id]).toMatchObject({ status: 'in-server-trash', movedTo });
+  session.update([]);
+  session.update([item]);
+  await vi.advanceTimersByTimeAsync(150);
+  expect(check).toHaveBeenCalledOnce();
+});
+
 it('keeps an off-page server photo visible after a same-size edit to its companion', async () => {
   const item = withCompanion('raw', 'other');
   await cacheVerifiedDeviceMediaItems([{ ...target, item, mediaId: 'copy' }]);

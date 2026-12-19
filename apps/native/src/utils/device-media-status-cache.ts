@@ -118,7 +118,7 @@ export const acknowledgedPlacement = (keys: string[], mapping: { id: string; tar
 
 type StatusRecord = Pick<
   DeviceMediaStatusRow,
-  'status' | 'mediaId' | 'groupId' | 'contentVersion' | 'receiptId' | 'creationKey'
+  'status' | 'mediaId' | 'groupId' | 'contentVersion' | 'movedTo' | 'receiptId' | 'creationKey'
 > & {
   installationId?: string;
   item: DeviceMediaItem;
