@@ -1,4 +1,5 @@
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
+import { appendToGroup } from '@/utils/common';
 import { groupLabel } from '@/utils/group-transfers';
 import { groupOption } from '../GroupBadge';
 import { Fragment, useRef, type ReactNode } from 'react';
@@ -41,7 +42,7 @@ export type PageOptionsDropdownState = DropdownMenuState & {
   closeAndRun: (action: () => void) => void;
 };
 
-export const PageOptionsContent = styled.View`
+const PageOptionsContent = styled.View`
   min-width: 224px;
   gap: ${theme.spacing[100]};
 `;
@@ -56,7 +57,7 @@ export const PageOptionsSeparator = styled.View`
   background-color: ${theme.colors.neutral.base};
 `;
 
-export const PageOptionsLabel = styled(Text.S)`
+const PageOptionsLabel = styled(Text.S)`
   font-size: 0.75rem;
   font-weight: 700;
   padding: 0 ${theme.spacing[50]};
@@ -115,11 +116,7 @@ const GroupFilterSection = ({
   const { t } = useTranslation();
   const colors = useThemeColors();
   const serverGroups = new Map<string, GroupListItem[]>();
-  for (const group of groups) {
-    const items = serverGroups.get(group.serverId);
-    if (items) items.push(group);
-    else serverGroups.set(group.serverId, [group]);
-  }
+  for (const group of groups) appendToGroup(serverGroups, group.serverId, group);
 
   return (
     <PageOptionsSection>

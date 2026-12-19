@@ -40,12 +40,12 @@ import {
 
 export type { DeviceMediaUploadStatus } from '@/utils/device-media-upload-state';
 
-export type DeviceMediaUploadTarget = {
+type DeviceMediaUploadTarget = {
   serverId: string;
   albumId?: string;
 };
 
-export type DeviceMediaAutomaticUploadOptions = {
+type DeviceMediaAutomaticUploadOptions = {
   accountId: string;
   prepared: ReadonlyMap<string, DeviceMediaItemHashResult>;
   runId: string;

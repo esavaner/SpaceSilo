@@ -1,12 +1,12 @@
 import { Injectable, OnModuleInit } from '@nestjs/common';
-import {
-  SERVER_DISABLED_MESSAGE,
-  type InstanceSettings,
-  type Role,
-  type ServerStateResponse,
-  type SettingsResponse,
-  type UpdateServerStateRequest,
-  type UpdateSettingsRequest,
+import { SERVER_DISABLED_MESSAGE } from '@repo/shared/common';
+import type {
+  InstanceSettings,
+  Role,
+  ServerStateResponse,
+  SettingsResponse,
+  UpdateServerStateRequest,
+  UpdateSettingsRequest,
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err, requireText } from '@/common/api-message';

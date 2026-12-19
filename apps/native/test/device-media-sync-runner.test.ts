@@ -82,7 +82,6 @@ function cacheStatus(item: DeviceMediaItem, installationId: string, status = 'lo
     modificationTime: item.modificationTime,
     status,
     mediaId: status === 'on-server' ? 'server-photo' : null,
-    placedAlbumIds: [],
     placementMappingIds: [],
     lastVerifiedAt: Date.now(),
   });

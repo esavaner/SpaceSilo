@@ -1,5 +1,6 @@
 import { Injectable, Logger, StreamableFile } from '@nestjs/common';
-import { API_PREFIX_PATH, type MediaSettings, type Prisma } from '@repo/shared/server';
+import { API_PREFIX_PATH } from '@repo/shared/common';
+import type { MediaSettings, Prisma } from '@repo/shared/server';
 import { hash } from 'node:crypto';
 import { open, readFile, rename, rm, stat } from 'node:fs/promises';
 import { locks } from 'node:worker_threads';

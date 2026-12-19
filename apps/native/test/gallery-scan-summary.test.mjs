@@ -22,7 +22,6 @@ vi.mock('react-native-svg', () => ({
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t, i18n }) }));
 vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('@repo/shared/native', async () => {
-  const { baseColors } = await import('../../shared/src/config/colors');
   const Text = ({ children }) => {
     view.text.push([children].flat().join(''));
     return null;
@@ -56,15 +55,7 @@ vi.mock('@repo/shared/native', async () => {
       view.progress = value;
       return null;
     },
-    theme: {
-      baseColors,
-      breakpointNumbers: {},
-      spacing: {},
-      radius: {},
-      borderWeight: {},
-      colors: { neutral: {}, primary: {}, surface: {}, text: {}, error: {} },
-    },
-    useThemeColors: () => ({ primary: {}, error: {}, success: {}, warning: {} }),
+    ...(await import('./theme.mjs')),
   };
 });
 

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ClientStatus, ConnectionStatus, getConnectionStatus } from '../src/api/_client';
 import { CoreApiClient } from '../src/api/core.client';
 import { ServerProvider, useServerContext } from '../src/providers/ServerProvider';
-import { isSameOrigin, readHomeSetupState, requestHomeSetup } from '../src/lib/home';
+import { readHomeSetupState, requestHomeSetup } from '../src/lib/home';
 import { createTestRoot } from './react-root.mjs';
 import { stubNativeModule } from './native-module.mjs';
 
@@ -351,7 +351,6 @@ describe('server connections', () => {
     expect(readHomeSetupState(root('configured'))).toBe('configured');
     expect(readHomeSetupState(root('unknown'))).toBeUndefined();
     expect(readHomeSetupState(root(undefined))).toBeUndefined();
-    expect(isSameOrigin('https://example.test/path', 'https://example.test/other')).toBe(true);
   });
 
   it('marks a stable login error and does not persist disabled availability', async () => {

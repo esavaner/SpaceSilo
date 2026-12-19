@@ -1,3 +1,8 @@
+import type { DeviceMediaItem } from '../lib/device-media-library';
+
+export const deviceMediaUploadComponents = (item: DeviceMediaItem) =>
+  item.components.map((c) => [c.identity, c.role, c.filename, c.modificationTime, c.size, c.changeVersion]);
+
 export type DeviceMediaUploadStatus =
   | 'queued'
   | 'hashing'

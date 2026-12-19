@@ -11,7 +11,7 @@ import { Row, SecondaryText, Section, SectionHeader, WrappingRow } from '@/compo
 import { GroupOptionsDropdown } from '@/components/dropdowns/GroupOptions.dropdown';
 import { GroupAddMembersModal } from '@/components/modals/GroupAddMembers.modal';
 import { GroupExitModal } from '@/components/modals/GroupExit.modal';
-import { ConfirmModal } from '@/components/modals/Confirm.modal';
+import { FormModal } from '@/components/modals/Confirm.modal';
 import { getGroupAccess, type GroupDetail } from '@/hooks/useGroupList';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -54,13 +54,13 @@ function RemoveMemberModal({ group, member }: { group: GroupDetail; member: Grou
   const { t } = useTranslation();
   const { removeMember, isPending } = useGroupActions();
   return (
-    <ConfirmModal
+    <FormModal
       title={t('groups.removeMember', { name: member.user.name || member.user.email })}
       message={t('groups.removeMemberHelp', { group: group.name })}
       confirmLabel={t('remove')}
       destructive
       loading={isPending}
-      closeOnConfirm={false}
+      disableClickOutside={isPending}
       onConfirm={() => removeMember({ id: group.id, serverId: group.serverId, userId: member.userId })}
     />
   );

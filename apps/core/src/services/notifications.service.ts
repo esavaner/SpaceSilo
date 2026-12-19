@@ -1,12 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
-import {
-  compareNewest,
-  hasServerWideAccess,
-  type NotificationEvent,
-  type NotificationResponse,
-  type SetNotificationReadRequest,
-  type TokenPayload,
+import { compareNewest, hasServerWideAccess } from '@repo/shared/common';
+import type {
+  NotificationEvent,
+  NotificationResponse,
+  SetNotificationReadRequest,
+  TokenPayload,
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { GroupsService } from './groups.service';

@@ -1,10 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync } from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { FileScope } from '../src/common/file-scope';
 import { validateEnvironment } from '../src/common/env.validation';
+import { storageFixture } from './storage-fixture';
 import {
   fileUri,
   resolveStorageGroupPath,
@@ -12,37 +12,26 @@ import {
   resolveStorageNamespacePath,
 } from '../src/common/group-path';
 
-let tempDir: string;
-let filesRoot: string;
-let groupRoot: string;
+let fixture: ReturnType<typeof storageFixture>;
 
 beforeAll(() => {
-  tempDir = mkdtempSync(path.join(tmpdir(), 'spacesilo-group-path-'));
-  filesRoot = path.join(tempDir, 'files');
-  groupRoot = path.join(filesRoot, 'group');
+  fixture = storageFixture();
+  const filesRoot = fixture.files;
+  const groupRoot = path.join(filesRoot, 'group');
   const safeDir = path.join(groupRoot, 'safe');
   const otherGroup = path.join(filesRoot, 'group-other');
-  const storageGroup = path.join(tempDir, 'group');
+  const storageGroup = path.join(fixture.storage, 'group');
   mkdirSync(safeDir, { recursive: true });
   mkdirSync(otherGroup);
-  mkdirSync(storageGroup);
+  mkdirSync(storageGroup, { recursive: true });
   const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   symlinkSync(safeDir, path.join(groupRoot, 'inside-link'), linkType);
   symlinkSync(otherGroup, path.join(groupRoot, 'outside-link'), linkType);
   symlinkSync(otherGroup, path.join(filesRoot, 'linked-group'), linkType);
   symlinkSync(otherGroup, path.join(storageGroup, 'outside-link'), linkType);
-  validateEnvironment({
-    DATABASE_URL: 'unused',
-    FILES_PATH: filesRoot,
-    STORAGE_PATH: tempDir,
-    APPDATA_PATH: tempDir,
-    JWT_SECRET: 'test-jwt-secret-that-is-at-least-32-chars',
-  });
 });
 
-afterAll(() => {
-  if (tempDir) rmSync(tempDir, { recursive: true, force: true });
-});
+afterAll(() => fixture?.remove());
 
 describe('validateEnvironment JWT_SECRET', () => {
   const base = { DATABASE_URL: 'unused', FILES_PATH: 'f', STORAGE_PATH: 's', APPDATA_PATH: 'a' };
@@ -121,6 +110,7 @@ describe('storage group paths', () => {
   });
 
   it('keeps group files inside STORAGE_PATH and reserves underscore namespaces', () => {
+    const tempDir = fixture.storage;
     expect(resolveStorageGroupPath('group', '_media', '2026', '12', 'photo.jpg')).toBe(
       path.join(tempDir, 'group', '_media', '2026', '12', 'photo.jpg')
     );

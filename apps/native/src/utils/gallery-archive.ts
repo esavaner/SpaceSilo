@@ -1,21 +1,12 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { numberedFilename, transferChunkSize, type GalleryArchiveEntry } from '@repo/shared/common';
+import { createArchiveNamer, transferChunkSize, type GalleryArchiveEntry } from '@repo/shared/common';
 // Use the worker-free entry point. Newer builds with dynamic codec imports fail to parse in Hermes.
 import { ZipWriter } from '@zip.js/zip.js/index-native.cjs';
 import type { SelectedSource } from '../components/gallery/gallery-sources';
 import type { DownloadTarget } from '../hooks/useDownload';
 import { LocalMessageError } from '../i18n/translate';
 import type { ServerConnectionWithClient } from '../providers/ServerProvider';
-
-// Keep the flat names of Gallery ZIPs. Never interpret a server-provided name as a path.
-function entryName(name: string, names: Set<string>) {
-  if (!name || /[\\/:\0]/.test(name) || /^[. ]+$/.test(name)) throw new Error('Invalid archive name');
-  let candidate = name;
-  for (let i = 1; names.has(candidate.normalize().toLowerCase()); i++) candidate = numberedFilename(name, i);
-  names.add(candidate.normalize().toLowerCase());
-  return candidate;
-}
 
 function originalStream(entry: GalleryArchiveEntry, read: (offset: number) => Promise<Response>, signal: AbortSignal) {
   const hash = sha256.create();
@@ -71,7 +62,7 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
   return {
     ...archive,
     async write(output: WritableStream<Uint8Array>, signal: AbortSignal) {
-      const names = new Set<string>();
+      const entryName = createArchiveNamer();
       const zip = new ZipWriter(output, { level: 0, useWebWorkers: false, signal });
       for (const { label, request, files } of sources) {
         const { groupId, items } = request;
@@ -83,7 +74,10 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
           for (const mediaId of items) {
             const entry = byId.get(mediaId);
             if (!entry || !Number.isSafeInteger(entry.size) || entry.size < 0) throw new Error('Invalid entry');
-            const name = entryName(entry.name, names);
+            // Never interpret a server-provided name as a path.
+            if (!entry.name || /[\\/:\0]/.test(entry.name) || /^[. ]+$/.test(entry.name))
+              throw new Error('Invalid archive name');
+            const name = entryName(entry.name);
             const read = (offset: number) =>
               files().readArchiveChunk({ groupId, mediaId, fileId: entry.fileId, offset }, signal);
             // Serialize entries to keep the ZIP writer from buffering concurrent inputs.

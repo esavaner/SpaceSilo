@@ -1,7 +1,7 @@
 const REQUIRED_ENV_VARS = ['DATABASE_URL', 'FILES_PATH', 'STORAGE_PATH', 'APPDATA_PATH', 'JWT_SECRET'] as const;
-export const JWT_SECRET_MIN_LENGTH = 32;
+const JWT_SECRET_MIN_LENGTH = 32;
 
-export type Environment = Readonly<{
+type Environment = Readonly<{
   databaseUrl: string;
   jwtSecret: string;
   filesPath: string;

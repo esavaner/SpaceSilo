@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import { Injectable } from '@nestjs/common';
+import { deviceMediaObservationKey, type DeviceMediaResolvedStatus } from '@repo/shared/common';
 import {
-  deviceMediaObservationKey,
   Prisma,
   type DeviceMediaAssetCheckRequest,
   type DeviceMediaHashCheckRequest,
@@ -10,7 +10,6 @@ import {
   type DeviceMediaHashCheckResult,
   type DeviceMediaManifestComponent,
   type DeviceMediaReceipt,
-  type DeviceMediaResolvedStatus,
   type TokenPayload,
 } from '@repo/shared/server';
 import { Err } from '@/common/api-message';

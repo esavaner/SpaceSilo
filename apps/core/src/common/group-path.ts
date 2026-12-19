@@ -3,6 +3,7 @@ import { lstat, realpath } from 'node:fs/promises';
 import * as path from 'node:path';
 import { Err } from './api-message';
 import { environment } from './env.validation';
+import { ignoreMissing } from './utils';
 
 const invalidPath = () => Err.BadRequest('api.filesInvalidPath');
 
@@ -109,16 +110,8 @@ async function resolveRootGroupPathAsync(rootPath: string, groupId: string, segm
   for (const part of parts) {
     if (part) current = path.join(current, part);
 
-    let stats: Awaited<ReturnType<typeof lstat>> | undefined;
-    try {
-      stats = await lstat(current);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        break;
-      }
-      throw error;
-    }
-
+    const stats = await lstat(current).catch(ignoreMissing);
+    if (!stats) break;
     if (
       current === groupRoot &&
       process.platform === 'win32' &&

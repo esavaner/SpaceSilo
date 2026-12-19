@@ -34,7 +34,7 @@ const Container = styled.Pressable<{ $size: keyof typeof dimensions; $color?: st
   }
 `;
 
-export const getInitials = (name?: string) => {
+const getInitials = (name?: string) => {
   if (!name) return 'N/A';
   const [first, last] = name.split(' ');
   if (!first || !last) return first ? first.charAt(0).toUpperCase() : '';

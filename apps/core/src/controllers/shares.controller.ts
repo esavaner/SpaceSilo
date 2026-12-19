@@ -16,8 +16,8 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { API_PREFIX_PATH } from '@repo/shared/common';
 import {
-  API_PREFIX_PATH,
   BrowseShareRequest,
   CreateShareRequest,
   OpenShareRequest,

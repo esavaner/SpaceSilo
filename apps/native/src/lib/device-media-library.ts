@@ -11,14 +11,22 @@ import {
   DEVICE_MEDIA_FILENAME,
   DEVICE_MEDIA_FILENAME_MAX,
   DEVICE_MEDIA_ROLE,
+  filenameExtension,
   getMediaFileStem,
+  isSha256,
   RAW_IMAGE_EXTENSIONS,
   SUPPORTED_IMAGE_EXTENSIONS,
   SUPPORTED_VIDEO_EXTENSIONS,
 } from '@repo/shared/common';
 import { Platform } from 'react-native';
+import { appendToGroup } from '../utils/common';
+import { deviceMediaUploadComponents } from '../utils/device-media-upload-state';
 import type { DeviceMediaBaseline } from './device-media-baseline';
-import { readDeviceMediaHashes, supportsDeviceMediaStore, writeDeviceMediaHashes } from './device-media-store';
+import {
+  readDeviceMediaHashes,
+  supportsDeviceMediaStore as isSupportedDevicePlatform,
+  writeDeviceMediaHashes,
+} from './device-media-store';
 
 type MediaHashModule = {
   contentSize(uri: string, modified: number | null): Promise<number | null>;
@@ -48,7 +56,7 @@ const loadDeviceMediaLibrary = async (): Promise<DeviceMediaLibrary> => {
   return require('expo-media-library/legacy') as DeviceMediaLibrary;
 };
 
-export type DeviceMediaPermissionStatus = 'granted' | 'limited' | 'denied' | 'undetermined';
+type DeviceMediaPermissionStatus = 'granted' | 'limited' | 'denied' | 'undetermined';
 
 export type DeviceMediaPermissionState = {
   status: DeviceMediaPermissionStatus;
@@ -57,23 +65,15 @@ export type DeviceMediaPermissionState = {
   granted: boolean;
 };
 
-export type DeviceMediaLibraryChangeSignal = {
-  hasIncrementalChanges: boolean;
-  requiresPermissionRefresh: boolean;
-  insertedAssetIds: string[];
-  deletedAssetIds: string[];
-  updatedAssetIds: string[];
-};
-
-export type DeviceMediaSourceAlbum = {
+type DeviceMediaSourceAlbum = {
   id: string;
   title: string;
   assetCount?: number;
 };
 
-export type DeviceMediaType = 'photo' | 'video' | 'unknown';
-export type DeviceMediaAvailability = 'available' | 'unavailable' | 'unresolvable';
-export type DeviceMediaPlatform = 'ios' | 'android' | 'web' | 'other';
+type DeviceMediaType = 'photo' | 'video' | 'unknown';
+type DeviceMediaAvailability = 'available' | 'unavailable' | 'unresolvable';
+type DeviceMediaPlatform = 'ios' | 'android' | 'web' | 'other';
 
 type DeviceMediaBase = {
   platformAssetId: string;
@@ -90,18 +90,16 @@ type DeviceMediaBase = {
   availability: DeviceMediaAvailability;
 };
 
-export type DeviceMediaAsset = DeviceMediaBase & {
+type DeviceMediaAsset = DeviceMediaBase & {
   identity: string;
   inCloud: boolean;
-  mediaSubtypes: string[];
   detailsResolved?: boolean;
   pairedAsset?: DeviceMediaComponent;
 };
 
-export type DeviceMediaComponentRole =
-  'main' | 'live-photo-video' | 'paired-video' | 'xmp' | 'raw' | 'unknown-companion';
+type DeviceMediaComponentRole = 'main' | 'live-photo-video' | 'paired-video' | 'xmp' | 'raw' | 'unknown-companion';
 
-export type DeviceMediaComponent = Omit<DeviceMediaAsset, 'pairedAsset'> & {
+type DeviceMediaComponent = Omit<DeviceMediaAsset, 'pairedAsset'> & {
   role: DeviceMediaComponentRole;
 };
 
@@ -109,7 +107,6 @@ export type DeviceMediaItem = DeviceMediaBase & {
   unsupported?: boolean;
   id: string;
   components: DeviceMediaComponent[];
-  pairedAsset?: DeviceMediaComponent;
 };
 
 export function getDeviceMediaManifestRole(component: DeviceMediaComponent): string {
@@ -123,7 +120,7 @@ export function getDeviceMediaManifestRole(component: DeviceMediaComponent): str
       return 'sidecar:xmp';
     case 'raw':
     case 'unknown-companion':
-      return `sidecar:${getFileExtension(component.filename) || 'unknown'}`;
+      return `sidecar:${filenameExtension(component.filename).slice(1) || 'unknown'}`;
   }
 }
 
@@ -131,11 +128,9 @@ export const getDeviceMediaSourceId = (item: DeviceMediaItem) =>
   item.sourceAlbums.find((album) => album.id.trim())?.id.trim() || `${item.platform}:library`;
 
 export const getDeviceMediaItemSourceIdentity = (item: DeviceMediaItem) =>
-  JSON.stringify(
-    item.components.map((c) => [c.identity, c.role, c.filename, c.modificationTime, c.size, c.changeVersion])
-  );
+  JSON.stringify(deviceMediaUploadComponents(item));
 
-export type ListDeviceMediaOptions = {
+type ListDeviceMediaOptions = {
   cursor?: string;
   limit?: number;
   scope?: { albumId: string } | 'camera-roll';
@@ -149,19 +144,17 @@ export type DeviceMediaPage = {
   items: DeviceMediaItem[];
   assetIds?: string[];
   companions?: CompanionIndex;
-  cursor: string | null;
-  limit: number;
   hasMore: boolean;
   nextCursor: string | null;
   permission: DeviceMediaPermissionState;
   error?: 'permission-denied' | 'enumeration-failed';
 };
 
-export type DeviceMediaHashStatus = 'hashed' | 'cached' | 'unavailable' | 'unresolvable';
+type DeviceMediaHashStatus = 'hashed' | 'cached' | 'unavailable' | 'unresolvable';
 
-export type DeviceMediaHashReason = 'in-cloud' | 'missing-local-file' | 'no-uri' | 'file-info' | 'read-error';
+type DeviceMediaHashReason = 'in-cloud' | 'missing-local-file' | 'no-uri' | 'file-info' | 'read-error';
 
-export type DeviceMediaHashResult = {
+type DeviceMediaHashResult = {
   status: DeviceMediaHashStatus;
   cacheKey: string;
   sha256?: string;
@@ -169,7 +162,7 @@ export type DeviceMediaHashResult = {
   reason?: DeviceMediaHashReason;
 };
 
-export type DeviceMediaComponentHashResult = {
+type DeviceMediaComponentHashResult = {
   componentId: string;
   role: DeviceMediaComponentRole;
   result: DeviceMediaHashResult;
@@ -179,17 +172,12 @@ export type DeviceMediaItemHashResult = {
   itemId: string;
   item: DeviceMediaItem;
   complete: boolean;
-  availability: DeviceMediaAvailability;
   componentResults: DeviceMediaComponentHashResult[];
 };
 
-const isSupportedDevicePlatform = supportsDeviceMediaStore;
-
 function getDevicePlatform(): DeviceMediaPlatform {
-  if (Platform.OS === 'ios') return 'ios';
-  if (Platform.OS === 'android') return 'android';
-  if (Platform.OS === 'web') return 'web';
-  return 'other';
+  const os = Platform.OS;
+  return os === 'ios' || os === 'android' || os === 'web' ? os : 'other';
 }
 
 function normalizePermission(permission: PermissionResponse): DeviceMediaPermissionState {
@@ -217,50 +205,27 @@ function normalizePermission(permission: PermissionResponse): DeviceMediaPermiss
   };
 }
 
-function deniedPermission(): DeviceMediaPermissionState {
-  return {
-    status: 'denied',
-    accessPrivileges: 'none',
-    canAskAgain: false,
-    granted: false,
-  };
+async function mediaPermission(
+  method: 'getPermissionsAsync' | 'requestPermissionsAsync'
+): Promise<DeviceMediaPermissionState> {
+  if (!isSupportedDevicePlatform())
+    return { status: 'denied', accessPrivileges: 'none', canAskAgain: false, granted: false };
+  const library = await loadDeviceMediaLibrary();
+  return normalizePermission(await library[method](false, ['photo', 'video']));
 }
 
-export async function readDeviceMediaPermission(): Promise<DeviceMediaPermissionState> {
-  if (!isSupportedDevicePlatform()) {
-    return deniedPermission();
-  }
-
-  const { getPermissionsAsync } = await loadDeviceMediaLibrary();
-  const permission = await getPermissionsAsync(false, ['photo', 'video']);
-  return normalizePermission(permission);
-}
-
-export async function requestDeviceMediaPermission(): Promise<DeviceMediaPermissionState> {
-  if (!isSupportedDevicePlatform()) {
-    return deniedPermission();
-  }
-
-  const { requestPermissionsAsync } = await loadDeviceMediaLibrary();
-  const permission = await requestPermissionsAsync(false, ['photo', 'video']);
-  return normalizePermission(permission);
-}
+export const readDeviceMediaPermission = () => mediaPermission('getPermissionsAsync');
+export const requestDeviceMediaPermission = () => mediaPermission('requestPermissionsAsync');
 
 export async function openLimitedDeviceMediaPicker(): Promise<DeviceMediaPermissionState> {
-  if (!isSupportedDevicePlatform()) {
-    return deniedPermission();
-  }
-
   const current = await readDeviceMediaPermission();
-  if (current.status !== 'limited') {
-    return current;
-  }
+  if (current.status !== 'limited') return current;
 
   try {
     const { presentPermissionsPickerAsync } = await loadDeviceMediaLibrary();
     await presentPermissionsPickerAsync(['photo', 'video']);
   } catch {
-    return readDeviceMediaPermission();
+    // The picker can close with an error after the grant has changed.
   }
 
   return readDeviceMediaPermission();
@@ -278,11 +243,7 @@ export async function listDeviceMediaAlbums(): Promise<{
     return {
       permission,
       albums: albums
-        .map((album) => ({
-          id: album.id,
-          title: album.title,
-          assetCount: album.assetCount,
-        }))
+        .map(({ id, title, assetCount }) => ({ id, title, assetCount }))
         .sort((left, right) => left.title.localeCompare(right.title)),
     };
   } catch (error) {
@@ -291,7 +252,7 @@ export async function listDeviceMediaAlbums(): Promise<{
   }
 }
 
-export function subscribeDeviceMediaLibrary(listener: (signal: DeviceMediaLibraryChangeSignal) => void): () => void {
+export function subscribeDeviceMediaLibrary(listener: (signal: { updatedAssetIds: string[] }) => void): () => void {
   if (!isSupportedDevicePlatform()) {
     return () => {};
   }
@@ -302,13 +263,7 @@ export function subscribeDeviceMediaLibrary(listener: (signal: DeviceMediaLibrar
     .then(({ addListener }) => {
       if (canceled) return;
       const subscription = addListener((event) => {
-        listener({
-          hasIncrementalChanges: event.hasIncrementalChanges,
-          requiresPermissionRefresh: !event.hasIncrementalChanges,
-          insertedAssetIds: (event.insertedAssets ?? []).map((asset) => asset.id),
-          deletedAssetIds: (event.deletedAssets ?? []).map((asset) => asset.id),
-          updatedAssetIds: (event.updatedAssets ?? []).map((asset) => asset.id),
-        });
+        listener({ updatedAssetIds: (event.updatedAssets ?? []).map((asset) => asset.id) });
       });
       remove = () => subscription.remove();
     })
@@ -332,48 +287,43 @@ function getFilenameFromUri(uri: string): string {
   }
 }
 
-const getFileExtension = (filename: string) => {
-  const dot = filename.lastIndexOf('.');
-  return dot > 0 ? filename.slice(dot + 1).toLowerCase() : '';
-};
-
 const RAW_EXTENSIONS = new Set([
-  ...Array.from(RAW_IMAGE_EXTENSIONS, (extension) => extension.slice(1)),
-  '3fr',
-  'ari',
-  'bay',
-  'braw',
-  'cap',
-  'crw',
-  'dcr',
-  'eip',
-  'erf',
-  'fff',
-  'gpr',
-  'iiq',
-  'k25',
-  'kdc',
-  'mdc',
-  'mef',
-  'mos',
-  'mrw',
-  'nrw',
-  'pef',
-  'pxn',
-  'r3d',
-  'raw',
-  'rwz',
-  'sr2',
-  'srf',
-  'srw',
-  'x3f',
+  ...RAW_IMAGE_EXTENSIONS,
+  '.3fr',
+  '.ari',
+  '.bay',
+  '.braw',
+  '.cap',
+  '.crw',
+  '.dcr',
+  '.eip',
+  '.erf',
+  '.fff',
+  '.gpr',
+  '.iiq',
+  '.k25',
+  '.kdc',
+  '.mdc',
+  '.mef',
+  '.mos',
+  '.mrw',
+  '.nrw',
+  '.pef',
+  '.pxn',
+  '.r3d',
+  '.raw',
+  '.rwz',
+  '.sr2',
+  '.srf',
+  '.srw',
+  '.x3f',
 ]);
 
 function companionRole(candidate: DeviceMediaAsset): DeviceMediaComponentRole {
-  const extension = getFileExtension(candidate.filename);
-  if (extension === 'xmp') return 'xmp';
+  const extension = filenameExtension(candidate.filename);
+  if (extension === '.xmp') return 'xmp';
   if (RAW_EXTENSIONS.has(extension)) return 'raw';
-  if (SUPPORTED_VIDEO_EXTENSIONS.has('.' + extension)) return 'paired-video';
+  if (SUPPORTED_VIDEO_EXTENSIONS.has(extension)) return 'paired-video';
   return 'unknown-companion';
 }
 
@@ -381,18 +331,13 @@ export const isStandalonePhoto = (item: DeviceMediaItem) =>
   !item.unsupported &&
   item.type === 'photo' &&
   item.components.length === 1 &&
-  !RAW_EXTENSIONS.has(getFileExtension(item.filename));
+  !RAW_EXTENSIONS.has(filenameExtension(item.filename));
 
 function toComponent(
   { pairedAsset: _pairedAsset, ...asset }: DeviceMediaAsset,
   role: DeviceMediaComponentRole
 ): DeviceMediaComponent {
-  return {
-    ...asset,
-    sourceAlbums: [...asset.sourceAlbums],
-    mediaSubtypes: [...asset.mediaSubtypes],
-    role,
-  };
+  return { ...asset, role };
 }
 
 function worstAvailability(assets: Array<{ availability: DeviceMediaAvailability }>): DeviceMediaAvailability {
@@ -411,16 +356,18 @@ function createDeviceMediaItem(
   companions: DeviceMediaAsset[],
   unsupported = false
 ): DeviceMediaItem {
+  const { identity, pairedAsset, detailsResolved: _details, inCloud: _inCloud, ...base } = main;
   const components = [toComponent(main, 'main')];
-  if (main.pairedAsset) components.push(main.pairedAsset);
+  if (pairedAsset) components.push(pairedAsset);
   for (const asset of companions) components.push(toComponent(asset, companionRole(asset)));
 
   // The server publishes a single stem with one file per extension.
-  const extensions = new Set(components.map((part) => getFileExtension(part.filename)));
+  const extensions = new Set(components.map((part) => filenameExtension(part.filename)));
   unsupported ||=
     components.length > DEVICE_MEDIA_COMPONENT_MAX ||
     extensions.size !== components.length ||
     extensions.has('') ||
+    extensions.has('.') ||
     components.some(
       (part) =>
         !DEVICE_MEDIA_ROLE.test(getDeviceMediaManifestRole(part)) ||
@@ -429,37 +376,25 @@ function createDeviceMediaItem(
     );
 
   return {
-    id: `${main.pairedAsset ? 'live-photo' : 'media'}:${main.identity}`,
-    platformAssetId: main.platformAssetId,
-    platform: main.platform,
-    uri: main.uri,
-    filename: main.filename,
-    type: main.type,
-    size: main.size,
-    creationTime: main.creationTime,
-    modificationTime: main.modificationTime,
-    changeVersion: main.changeVersion,
-    sourceAlbums: main.sourceAlbums,
+    ...base,
+    id: `${pairedAsset ? 'live-photo' : 'media'}:${identity}`,
     availability: unsupported ? 'unresolvable' : worstAvailability(components),
     unsupported,
     components,
-    pairedAsset: components.find((c) => c.role === 'live-photo-video' || c.role === 'paired-video'),
   };
 }
 
-export function groupDeviceMediaAssets(assets: DeviceMediaAsset[]): DeviceMediaItem[] {
+function groupDeviceMediaAssets(assets: DeviceMediaAsset[]): DeviceMediaItem[] {
   const groups = new Map<string, DeviceMediaAsset[]>();
   for (const asset of assets) {
     const key = groupKey(asset.sourceAlbums[0]?.id ?? asset.identity, asset.filename);
-    const group = groups.get(key);
-    if (group) group.push(asset);
-    else groups.set(key, [asset]);
+    appendToGroup(groups, key, asset);
   }
   const items = new Map<string, DeviceMediaItem>();
   for (const group of groups.values()) {
     // Pick the same owner and upload positions regardless of which page we read first.
     group.sort((a, b) => compareText(a.identity, b.identity));
-    const images = group.filter((asset) => SUPPORTED_IMAGE_EXTENSIONS.has('.' + getFileExtension(asset.filename)));
+    const images = group.filter((asset) => SUPPORTED_IMAGE_EXTENSIONS.has(filenameExtension(asset.filename)));
     const photos = images.filter((asset) => companionRole(asset) !== 'raw');
     const originals = photos.length
       ? photos
@@ -498,12 +433,9 @@ function isLocalUri(uri: string): boolean {
   return uri.startsWith('file://') || uri.startsWith('content://');
 }
 
-function chooseLocalAssetUri(nextUri: string, legacyLocalUri?: string | null): string | null {
-  if (legacyLocalUri && isLocalUri(legacyLocalUri)) return legacyLocalUri;
-  if (nextUri && isLocalUri(nextUri)) return nextUri;
-  if (legacyLocalUri) return legacyLocalUri;
-  if (nextUri) return nextUri;
-  return null;
+function chooseLocalAssetUri(uri: string, localUri?: string | null): string | null {
+  if (localUri && isLocalUri(localUri)) return localUri;
+  return uri && isLocalUri(uri) ? uri : localUri || uri || null;
 }
 
 function inspectLocalFile(
@@ -548,22 +480,22 @@ function inspectLocalFile(
   }
 }
 
+async function localAssetInfo(id: string) {
+  try {
+    const { getAssetInfoAsync } = await loadDeviceMediaLibrary();
+    return await getAssetInfoAsync(id, { shouldDownloadFromNetwork: false });
+  } catch {
+    return null;
+  }
+}
+
 async function normalizeDeviceMediaAsset(
   asset: DeviceMediaLibraryAsset,
   resolveDetails = true,
   providedInfo?: LibraryAssetInfo
 ): Promise<DeviceMediaAsset> {
-  let info: LibraryAssetInfo | null = providedInfo ?? null;
-  if (resolveDetails && !info && Platform.OS === 'ios') {
-    try {
-      const { getAssetInfoAsync } = await loadDeviceMediaLibrary();
-      info = await getAssetInfoAsync(asset.id, { shouldDownloadFromNetwork: false });
-    } catch {
-      info = null;
-    }
-  }
-
   const platform = getDevicePlatform();
+  const info = providedInfo ?? (resolveDetails && platform === 'ios' ? await localAssetInfo(asset.id) : null);
   const uri = chooseLocalAssetUri(asset.uri, info?.localUri);
   const inCloud = info?.isNetworkAsset === true;
   const mediaType: DeviceMediaType =
@@ -577,19 +509,12 @@ async function normalizeDeviceMediaAsset(
   const creationTime = platform === 'android' && rawCreationTime === 0 ? null : rawCreationTime;
   const modificationTime = info?.modificationTime ?? asset.modificationTime ?? null;
   const filename = info?.filename || asset.filename || (uri ? getFilenameFromUri(uri) : '') || 'unknown';
-  const mediaSubtypes = [...new Set([...(asset.mediaSubtypes ?? []), ...(info?.mediaSubtypes ?? [])])];
-  const sourceAlbums: DeviceMediaSourceAlbum[] = [
-    {
-      id: info?.albumId ?? asset.albumId ?? `${platform}:library`,
-      title: info?.albumId ?? asset.albumId ?? 'Library',
-    },
-  ];
+  const album = info?.albumId ?? asset.albumId;
+  const sourceAlbums = [{ id: album ?? `${platform}:library`, title: album ?? 'Library' }];
   const identity = `${platform}:${asset.id}`;
   const lightweightSize = typeof asset.size === 'number' && asset.size >= 0 ? asset.size : null;
   const localInfo =
-    info || !uri
-      ? inspectLocalFile(uri, inCloud && !isLocalUri(uri ?? ''))
-      : { size: lightweightSize, availability: 'available' as const };
+    info || !uri ? inspectLocalFile(uri, inCloud) : { size: lightweightSize, availability: 'available' as const };
 
   const normalized: DeviceMediaAsset = {
     identity,
@@ -605,25 +530,16 @@ async function normalizeDeviceMediaAsset(
     sourceAlbums,
     availability: localInfo.availability,
     inCloud,
-    mediaSubtypes,
     detailsResolved: Platform.OS !== 'ios' || Boolean(info),
   };
 
-  const isLivePhoto = mediaSubtypes.includes('livePhoto');
+  const isLivePhoto = asset.mediaSubtypes?.includes('livePhoto') || info?.mediaSubtypes?.includes('livePhoto');
   const pairedVideoAsset = info?.pairedVideoAsset;
   if (!isLivePhoto && !pairedVideoAsset) {
     return normalized;
   }
 
-  let pairedInfo: Awaited<ReturnType<DeviceMediaLibrary['getAssetInfoAsync']>> | null = null;
-  if (pairedVideoAsset) {
-    try {
-      const { getAssetInfoAsync } = await loadDeviceMediaLibrary();
-      pairedInfo = await getAssetInfoAsync(pairedVideoAsset.id, { shouldDownloadFromNetwork: false });
-    } catch {
-      pairedInfo = null;
-    }
-  }
+  const pairedInfo = pairedVideoAsset ? await localAssetInfo(pairedVideoAsset.id) : null;
   const pairedUri = pairedVideoAsset ? chooseLocalAssetUri(pairedVideoAsset.uri, pairedInfo?.localUri) : null;
   const fallbackPairedFilename = `${getDeviceMediaFilenameStem(filename)}.mov`;
   const pairedInCloud = Boolean(pairedUri && pairedInfo?.isNetworkAsset === true);
@@ -645,12 +561,11 @@ async function normalizeDeviceMediaAsset(
     creationTime: pairedInfo?.creationTime ?? pairedVideoAsset?.creationTime ?? creationTime,
     modificationTime,
     changeVersion: asset.changeVersion,
-    sourceAlbums: [...sourceAlbums],
+    sourceAlbums,
     availability: pairedLocalInfo.availability,
     inCloud: pairedInCloud,
-    mediaSubtypes: [],
     // Expo exports the paired video under a temporary ID. Its details come from the parent asset.
-    detailsResolved: Platform.OS !== 'ios' || Boolean(info),
+    detailsResolved: normalized.detailsResolved,
   };
 
   return normalized;
@@ -659,16 +574,22 @@ async function normalizeDeviceMediaAsset(
 const isAndroidCameraAsset = (asset: Pick<LibraryAsset, 'uri'>) =>
   /^file:\/\/\/(?:storage\/(?:emulated\/\d+|[^/]+)|sdcard)\/DCIM\/Camera\/[^/]+$/i.test(asset.uri);
 
-type CameraRollMember = DeviceMediaLibraryAsset;
+const cameraRollModuleName = () => (Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
 
-export async function readCameraRollMembers(ids: string[], cameraOnly = true) {
-  const members = new Map<string, CameraRollMember & { sourceId: string }>();
-  if (!ids.length || !isSupportedDevicePlatform()) return members;
+function optionalCameraRollModule() {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
-  const native = requireOptionalNativeModule?.<{
-    cameraRollMembers(ids: string[]): Promise<CameraRollMember[]>;
-  }>(Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
+  return requireOptionalNativeModule?.<{
+    cameraRollMembers(ids: string[]): Promise<DeviceMediaLibraryAsset[]>;
+    libraryChanges(previous: string | null, album: string | null): Promise<LibraryChanges | null>;
+    companionCandidates(album: string | null): Promise<DeviceMediaLibraryAsset[]>;
+  }>(cameraRollModuleName());
+}
+
+export async function readCameraRollMembers(ids: string[], cameraOnly = true) {
+  const members = new Map<string, DeviceMediaLibraryAsset & { sourceId: string }>();
+  if (!ids.length || !isSupportedDevicePlatform()) return members;
+  const native = optionalCameraRollModule();
   if (!native?.cameraRollMembers) return members;
   for (let i = 0; i < ids.length; i += 100) {
     for (const asset of await native.cameraRollMembers(ids.slice(i, i + 100))) {
@@ -691,11 +612,7 @@ type LibraryChanges = {
 // establishes that the library was unchanged.
 export function deviceMediaHistory() {
   if (!isSupportedDevicePlatform()) return;
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
-  const native = requireOptionalNativeModule?.<{
-    libraryChanges(previous: string | null, album: string | null): Promise<LibraryChanges | null>;
-  }>(Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
+  const native = optionalCameraRollModule();
   if (!native?.libraryChanges) return;
   return async (token: string | null, album: string | null) => {
     const permission = await readDeviceMediaPermission();
@@ -716,34 +633,28 @@ export function deviceMediaHistory() {
   };
 }
 
+type LibraryPage = { assets: DeviceMediaLibraryAsset[]; hasNextPage: boolean; endCursor?: string };
+
 async function fetchDeviceMediaPage(
   { getAlbumAsync, getAlbumsAsync, getAssetsAsync, MediaType, SortBy }: DeviceMediaLibrary,
   scope: ListDeviceMediaOptions['scope'],
   limit: number,
   cursor: string | null
-): Promise<{ assets: DeviceMediaLibraryAsset[]; hasNextPage: boolean; endCursor?: string }> {
+): Promise<LibraryPage> {
+  if (Platform.OS === 'ios' && scope) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { requireNativeModule } = require('expo') as typeof import('expo');
+    const native = requireNativeModule<{
+      getAssets(limit: number, cursor: string | null, albumId: string | null): Promise<LibraryPage>;
+    }>('SpaceSiloCameraRoll');
+    return native.getAssets(limit, cursor, scope === 'camera-roll' ? null : scope.albumId);
+  }
   const query: AssetsOptions = {
     first: limit,
     ...(cursor ? { after: cursor } : {}),
     mediaType: [MediaType.photo, MediaType.video, MediaType.unknown],
     sortBy: [[SortBy.creationTime, false]],
   };
-  if (Platform.OS === 'ios' && scope) {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const { requireNativeModule } = require('expo') as typeof import('expo');
-    const page = await requireNativeModule<{
-      getAssets: (
-        limit: number,
-        cursor: string | null,
-        albumId: string | null
-      ) => Promise<{
-        assets: LibraryAsset[];
-        hasNextPage: boolean;
-        endCursor?: string;
-      }>;
-    }>('SpaceSiloCameraRoll').getAssets(limit, cursor, scope === 'camera-roll' ? null : (scope?.albumId ?? null));
-    return page;
-  }
   if (scope !== 'camera-roll') {
     return getAssetsAsync({ ...query, ...(scope ? { album: scope.albumId } : {}) });
   }
@@ -800,22 +711,13 @@ const libraryGroupKey = (asset: DeviceMediaLibraryAsset) =>
 async function indexCompanions(
   library: DeviceMediaLibrary,
   options: ListDeviceMediaOptions,
-  first: Awaited<ReturnType<typeof fetchDeviceMediaPage>>,
+  first: LibraryPage,
   access: CompanionIndex['access']
 ): Promise<CompanionIndex> {
   const { scope } = options;
   const groups = new Map<string, DeviceMediaLibraryAsset[]>();
-  const add = (asset: DeviceMediaLibraryAsset) => {
-    const key = libraryGroupKey(asset);
-    const group = groups.get(key);
-    if (group) group.push(asset);
-    else groups.set(key, [asset]);
-  };
-  // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { requireOptionalNativeModule } = require('expo') as typeof import('expo');
-  const native = requireOptionalNativeModule?.<{
-    companionCandidates(album: string | null): Promise<DeviceMediaLibraryAsset[]>;
-  }>(Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
+  const add = (asset: DeviceMediaLibraryAsset) => appendToGroup(groups, libraryGroupKey(asset), asset);
+  const native = optionalCameraRollModule();
   const album = scope === 'camera-roll' ? first.assets[0]?.albumId : scope?.albumId;
   if (native?.companionCandidates && scope && (Platform.OS === 'ios' || album)) {
     for (const asset of await native.companionCandidates(album ?? null)) {
@@ -850,7 +752,7 @@ export async function cameraRollTimeline(companions: CompanionIndex): Promise<Ca
     cameraRollTimeline(
       album: string | null
     ): Promise<{ ids: string[]; dates: number[]; sizes: number[]; live?: string[] }>;
-  }>(Platform.OS === 'ios' ? 'SpaceSiloCameraRoll' : 'SpaceSiloMediaSync');
+  }>(cameraRollModuleName());
   const { ids, dates, sizes, live } = await native.cameraRollTimeline(companions.album ?? null);
   const livePhotos = new Set(live);
   const hidden = new Set<string>();
@@ -890,17 +792,8 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
   const cursor = options.cursor ?? null;
   const limit = Math.min(500, Math.max(1, Math.floor(options.limit ?? 100)));
 
-  if (!permission.granted) {
-    return {
-      items: [],
-      cursor,
-      limit,
-      hasMore: false,
-      nextCursor: null,
-      permission,
-      error: 'permission-denied',
-    };
-  }
+  if (!permission.granted)
+    return { items: [], hasMore: false, nextCursor: null, permission, error: 'permission-denied' };
 
   try {
     const library = await loadDeviceMediaLibrary();
@@ -963,8 +856,6 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
       items,
       assetIds,
       companions: page.hasNextPage ? companions : undefined,
-      cursor,
-      limit,
       hasMore: page.hasNextPage,
       nextCursor: page.hasNextPage ? (page.endCursor ?? null) : null,
       permission,
@@ -973,8 +864,6 @@ export async function listDeviceMediaPage(options: ListDeviceMediaOptions = {}):
     console.error('Failed to enumerate device media', error);
     return {
       items: [],
-      cursor,
-      limit,
       hasMore: false,
       nextCursor: null,
       permission: await readDeviceMediaPermission(),
@@ -1084,7 +973,6 @@ type HashOptions = {
   fromListing?: boolean;
   forceRead?: boolean;
   shouldContinue?: () => boolean;
-  onProgress?: (completed: number) => void;
   onResult?: (result: DeviceMediaItemHashResult) => Promise<void>;
   baseline?: DeviceMediaBaseline;
 };
@@ -1108,7 +996,7 @@ function cachedDigest(asset: DeviceMediaAsset, cache: Map<string, string>) {
   )
     return;
   const sha256 = cache.get(buildDeviceMediaHashCacheKey(asset));
-  if (sha256 && /^[a-f0-9]{64}$/.test(sha256)) return hashOutcome(asset, 'cached', { sha256, size: asset.size });
+  if (isSha256(sha256)) return hashOutcome(asset, 'cached', { sha256, size: asset.size });
 }
 
 async function hashAssetWithCache(
@@ -1189,7 +1077,7 @@ async function readDigest(
     const assetId = resolved.platformAssetId.replace(/:live-photo-video$/, '');
     const start = baseline ? performance.now() : 0;
     const sha256 = await native.hash(id, uri, size, assetId, resolved.modificationTime);
-    if (sha256 && /^[a-f0-9]{64}$/.test(sha256)) {
+    if (isSha256(sha256)) {
       baseline?.digest(start);
       return hashOutcome(resolved, 'hashed', { sha256, size });
     }
@@ -1205,7 +1093,7 @@ export async function hashDeviceMediaItems(
   items: DeviceMediaItem[],
   options: HashOptions = {}
 ): Promise<DeviceMediaItemHashResult[]> {
-  const { shouldContinue, onProgress } = options;
+  const { shouldContinue } = options;
   const results: DeviceMediaItemHashResult[] = [];
   const snapshot = hashWrites;
   const cache = options.forceRead
@@ -1264,10 +1152,8 @@ export async function hashDeviceMediaItems(
             (componentResult) =>
               componentResult.result.status === 'hashed' || componentResult.result.status === 'cached'
           ),
-        availability: worstAvailability(components),
         componentResults,
       });
-      onProgress?.(results.length);
       await options.onResult?.(results[results.length - 1]);
     }
 

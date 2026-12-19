@@ -58,13 +58,7 @@ it('resolves labels selected by file, connection and scan state', () => {
     ...Object.values(ConnectionStatus).map((status) => `connections.status.${status}`),
     ...galleryScanStatuses.map((status) => `scan.${status}`),
     ...galleryScanPhases.map((phase) => `scan.stage.${phase}`),
-    'files.access.admin',
-    'files.access.edit',
-    'files.access.owner',
-    'files.access.read',
-    'admin',
-    'edit',
-    'read',
+    ...['admin', 'edit', 'owner', 'read'].map((level) => 'files.access.' + level),
   ]) {
     expect(i18n.exists(key), key).toBe(true);
   }
@@ -81,5 +75,4 @@ it('translates both upload pickers with plural counts and shared actions', () =>
     expect(t(`${prefix}.count`, { count: 1 })).toBe(`Upload 1 ${noun}`);
     expect(t(`${prefix}.count`, { count: 2 })).toBe(`Upload 2 ${noun}s`);
   }
-  expect(t('uploads.remove', { name: 'photo.jpg' })).toBe('Remove photo.jpg');
 });

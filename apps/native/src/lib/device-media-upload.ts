@@ -51,12 +51,10 @@ export const writeDeviceMediaChunk = (
   component: DeviceMediaItem['components'][number],
   offset: number,
   remaining: number,
-  directoryName: string,
   uploadId: string,
-  errorMessage: string,
   allowDirect = true
 ) => {
-  if (!component.uri) throw new Error(errorMessage);
+  if (!component.uri) throw new Error('phone.upload.missing');
   const localFile = component.uri.startsWith('file://');
   const direct =
     allowDirect &&
@@ -71,7 +69,7 @@ export const writeDeviceMediaChunk = (
     return { file: new File(component.uri), temporary: false, length: remaining, direct };
   }
   const length = Math.min(DEVICE_MEDIA_UPLOAD_CHUNK_MAX, remaining);
-  const directory = new Directory(Paths.cache, 'SpaceSilo', directoryName);
+  const directory = new Directory(Paths.cache, 'SpaceSilo', 'device-upload-chunks');
   const identity = component.identity.replace(/[^a-z0-9_-]/gi, '_');
   const file = new File(directory, `${uploadId}-${identity}.chunk`);
   const handle = new File(component.uri).open(FileMode.ReadOnly);
@@ -79,7 +77,7 @@ export const writeDeviceMediaChunk = (
     directory.create({ intermediates: true, idempotent: true });
     handle.offset = offset;
     const bytes = handle.readBytesSync(length);
-    if (bytes.byteLength !== length) throw new Error(errorMessage);
+    if (bytes.byteLength !== length) throw new Error('phone.upload.missing');
     file.writeSync(bytes);
     return { file, temporary: true, length, direct: false };
   } finally {

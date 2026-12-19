@@ -67,12 +67,11 @@ vi.mock('../src/components/media/ViewerFileActions', () => ({
   },
 }));
 vi.mock('styled-components/native', () => import('./styled.mjs'));
-vi.mock('@repo/shared/native', () => {
+vi.mock('@repo/shared/native', async () => {
   const Text = ({ children }) => {
     view.labels.push(children);
     return null;
   };
-  const colors = { surface: {}, primary: {}, text: {}, neutral: {} };
   const Empty = () => null;
   return {
     Text: Object.assign(Text, { H3: Text, L: Text, S: Text, Caption: Text }),
@@ -86,8 +85,7 @@ vi.mock('@repo/shared/native', () => {
       Info: Empty,
       X: Empty,
     },
-    theme: { spacing: {}, radius: {}, borderWeight: {}, colors },
-    useThemeColors: () => colors,
+    ...(await import('./theme.mjs')),
     Button: ({ accessibilityLabel }) => {
       if (accessibilityLabel) view.labels.push(accessibilityLabel);
       return null;

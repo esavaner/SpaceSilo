@@ -12,6 +12,7 @@ import {
   Text,
   useModal,
 } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 import { toast } from '@repo/shared/native/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -135,8 +136,14 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
 
   if (url) return <CopyLinkModal url={url} />;
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={busy}>
-      <ModalTitle>{title}</ModalTitle>
+    <FormModal
+      title={title}
+      confirmLabel={current ? t('save') : title}
+      loading={busy}
+      confirmDisabled={!server}
+      disableClickOutside={busy}
+      onConfirm={submit}
+    >
       <Section>
         <Text weight={700} numberOfLines={2}>
           {items.length > 1 ? `${items.length} ${t('count.items', { count: items.length })}` : items[0].name}
@@ -177,14 +184,6 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
           <Checkbox checked={removePassword} onValueChange={setRemovePassword} label={t('sharing.removePassword')} />
         )}
       </Section>
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={busy}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={submit} loading={busy} disabled={!server}>
-          {current ? t('save') : title}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 }

@@ -10,6 +10,17 @@ export function numberedFilename(filename: string, index: number, directory = fa
   return filename.slice(0, split) + ' (' + index + ')' + filename.slice(split);
 }
 
+// Scope collisions to one ZIP directory and preserve the original spelling in the archive.
+export function createArchiveNamer(key = (name: string) => name.normalize().toLowerCase()) {
+  const names = new Set<string>();
+  return (original: string, directory = false) => {
+    let name = original;
+    for (let i = 1; names.has(key(name)); i++) name = numberedFilename(original, i, directory);
+    names.add(key(name));
+    return name;
+  };
+}
+
 export const fileSortFields = ['name', 'size', 'date', 'type'] as const;
 export type FileSort = { sort: (typeof fileSortFields)[number]; order: 1 | -1 };
 

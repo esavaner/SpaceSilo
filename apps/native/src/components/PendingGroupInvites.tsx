@@ -1,7 +1,8 @@
+import { useIsFocused } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Badge, Button, Text } from '@repo/shared/native';
 import { useGroupActions } from '@/hooks/useGroupActions';
-import { useGroupInvites } from '@/hooks/useGroupInvites';
+import { useServerQueries } from '@/hooks/useServerQueries';
 import { useServerContext } from '@/providers/ServerProvider';
 import { GroupIdentity } from './GroupIdentity';
 import { ServerErrors } from './ServerErrors';
@@ -37,8 +38,18 @@ export function InviteActions({ id, serverId, description, response }: InviteAct
 
 export const PendingGroupInvites = () => {
   const { t } = useTranslation();
-  const { allServers } = useServerContext();
-  const { data: invites, isLoading, errors } = useGroupInvites();
+  const { allServers, filteredServers } = useServerContext();
+  const focused = useIsFocused();
+  const {
+    data: invites,
+    isLoading,
+    errors,
+  } = useServerQueries({
+    resource: 'groupInvites',
+    enabled: focused,
+    servers: filteredServers,
+    queryFn: (server) => server.client.groups.findInvites(),
+  });
   const { invite: response } = useGroupActions();
 
   if (!isLoading && !invites.length && !errors.length) return null;

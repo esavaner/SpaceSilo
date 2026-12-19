@@ -20,7 +20,7 @@ it('logs File upload outcomes per batch, retaining the original account and ID a
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: () => queryClient }));
   const recordToast = vi.fn();
   vi.doMock('@repo/shared/native/toast', () => ({ toast, serverToast: toast, recordToast }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+  vi.doMock('react-i18next');
   const { FileUploadProvider, useFileUpload } = await import('../src/providers/FileUploadProvider');
   const root = createTestRoot();
   let queue;

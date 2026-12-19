@@ -1,6 +1,7 @@
 import { SecondaryText } from '../layout';
 import { useState } from 'react';
-import { Button, InputInfo, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
+import { InputInfo, Select, useModal } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 import { useTranslation } from 'react-i18next';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
@@ -16,8 +17,7 @@ export const DeviceMediaSyncAlbumModal = () => {
   const destination = useUploadDestination({
     initialServerId: sync.profile.serverId || undefined,
     includeAlbums: true,
-    loggedInOnly: true,
-    personalGroupOnly: true,
+    deviceMedia: true,
   });
   const library = useForegroundValue(listDeviceMediaAlbums);
   const sourceAlbums = library?.albums ?? [];
@@ -46,8 +46,12 @@ export const DeviceMediaSyncAlbumModal = () => {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('sync.addAlbum')}>
-      <ModalTitle>{t('sync.addAlbum')}</ModalTitle>
+    <FormModal
+      title={t('sync.addAlbum')}
+      confirmLabel={t('sync.album.add')}
+      confirmDisabled={!destinationBound}
+      onConfirm={save}
+    >
       <SecondaryText>{t('sync.album.help')}</SecondaryText>
       {!destinationBound ? <SecondaryText>{t('sync.album.signIn')}</SecondaryText> : null}
       {library === null ? (
@@ -93,14 +97,6 @@ export const DeviceMediaSyncAlbumModal = () => {
         ) : !destination.albums.length ? (
           <SecondaryText>{t('sync.album.empty')}</SecondaryText>
         ) : null)}
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={() => void save()} disabled={!destinationBound}>
-          {t('sync.album.add')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };

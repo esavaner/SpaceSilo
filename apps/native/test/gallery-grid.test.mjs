@@ -106,16 +106,9 @@ async function mountGrid(os = 'android') {
     View: Container,
   }));
   vi.doMock('react-native-gesture-handler', () => ({ Gesture: gesture, GestureDetector: Container }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
-  vi.doMock('@repo/shared/native', () => ({
-    theme: {
-      radius: { 100: '4px' },
-      spacing: { 400: '16px' },
-      zIndex: {},
-      borderWeight: {},
-      colors: { surface: {}, primary: {}, neutral: {}, text: {} },
-    },
-    useThemeColors: () => ({ success: {}, text: {}, warning: {}, error: {}, surface: { medium: '#ccc' } }),
+  vi.doMock('react-i18next');
+  vi.doMock('@repo/shared/native', async () => ({
+    ...(await import('./theme.mjs')),
     outlineOffset: () => '',
     Text: counter('headings'),
     Button: retry,

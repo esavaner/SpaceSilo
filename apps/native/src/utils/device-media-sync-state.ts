@@ -1,4 +1,5 @@
 import { isRecord } from '@repo/shared/common';
+import { createId } from './common';
 
 type SyncCollisionPolicy = 'rename' | 'skip';
 export type DeviceMediaSyncMappingHealth = 'healthy' | 'attention' | 'disabled' | 'pending';
@@ -43,7 +44,7 @@ export type DeviceMediaSyncScope = {
   mapping: SyncMapping | null;
 };
 
-export const DEFAULT_SYNC_INTERVAL_MINUTES = 1440;
+const DEFAULT_SYNC_INTERVAL_MINUTES = 1440;
 export const DEVICE_MEDIA_SYNC_LIBRARY_SCOPE_ID = 'library';
 
 const stableString = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -51,16 +52,7 @@ const stableString = (value: unknown): value is string => typeof value === 'stri
 const positiveInteger = (value: unknown, fallback: number) =>
   typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : fallback;
 
-const normalizeTimestamp = (value: unknown): number | null => {
-  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
-  if (typeof value === 'string' && value.trim()) {
-    const numeric = Number(value);
-    if (Number.isFinite(numeric)) return numeric;
-    const parsed = Date.parse(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-  return null;
-};
+const normalizeTimestamp = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) ? value : null);
 
 export const createEmptySyncRunSummary = () => ({
   uploaded: 0,
@@ -89,19 +81,12 @@ const normalizeSummary = (value: Record<string, unknown>): SyncRunSummary => {
 };
 
 export const createSyncMapping = (
-  input: {
-    sourceAlbumId: string;
-    sourceAlbumTitle: string;
-    targetAlbumId: string;
-    targetAlbumName: string;
+  input: Pick<SyncMapping, 'sourceAlbumId' | 'sourceAlbumTitle' | 'targetAlbumId' | 'targetAlbumName'> & {
     status?: DeviceMediaSyncMappingHealth;
   },
   revision = 1
 ): SyncMapping => ({
-  id:
-    typeof globalThis.crypto?.randomUUID === 'function'
-      ? globalThis.crypto.randomUUID()
-      : `sync-mapping-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+  id: createId(),
   sourceAlbumId: input.sourceAlbumId,
   sourceAlbumTitle: input.sourceAlbumTitle,
   targetAlbumId: input.targetAlbumId,
@@ -143,30 +128,11 @@ export const getDeviceMediaSyncScopes = (mappings: SyncMapping[]): DeviceMediaSy
 export const canEnableDeviceMediaSync = (profile: DeviceMediaSyncProfile) =>
   Boolean(profile.serverId && profile.accountId && profile.personalGroupId);
 
-export const getNextSyncDeadline = (
-  savedAt: number | Date | string,
-  intervalMinutes = DEFAULT_SYNC_INTERVAL_MINUTES
-) => {
-  const timestamp = normalizeTimestamp(savedAt instanceof Date ? savedAt.getTime() : savedAt);
-  if (timestamp === null) return null;
-  return timestamp + positiveInteger(intervalMinutes, DEFAULT_SYNC_INTERVAL_MINUTES) * 60_000;
-};
-
-export const advanceSyncDeadline = (
-  currentDue: number | Date | string | null | undefined,
-  now: number | Date | string,
-  intervalMinutes = DEFAULT_SYNC_INTERVAL_MINUTES
-) => {
+export const getNextSyncDeadline = (now: number, intervalMinutes: number, due: number | null = null) => {
   const intervalMs = positiveInteger(intervalMinutes, DEFAULT_SYNC_INTERVAL_MINUTES) * 60_000;
-  const due = normalizeTimestamp(currentDue instanceof Date ? currentDue.getTime() : currentDue);
-  const timestamp = normalizeTimestamp(now instanceof Date ? now.getTime() : now);
-  if (timestamp === null) return { nextRunAt: due ?? 0, pendingRequested: false };
-  if (due === null) return { nextRunAt: timestamp + intervalMs, pendingRequested: false };
-  if (timestamp < due) return { nextRunAt: due, pendingRequested: false };
-  return {
-    nextRunAt: due + (Math.floor((timestamp - due) / intervalMs) + 1) * intervalMs,
-    pendingRequested: true,
-  };
+  if (due === null) return now + intervalMs;
+  if (now < due) return due;
+  return due + (Math.floor((now - due) / intervalMs) + 1) * intervalMs;
 };
 
 export const coalesceSyncRequest = <T extends { pendingRequested?: boolean }>(
@@ -175,16 +141,15 @@ export const coalesceSyncRequest = <T extends { pendingRequested?: boolean }>(
 
 export const startSyncRun = (profile: DeviceMediaSyncProfile, runId: string, now: number, startedAt: number | null) => {
   const resumed = profile.activeRunId === runId;
-  const advanced =
-    !resumed && profile.nextRunAt && profile.nextRunAt <= now
-      ? advanceSyncDeadline(profile.nextRunAt, now, profile.intervalMinutes)
-      : null;
   return {
     ...profile,
     activeRunId: runId,
     lastRunAt: resumed ? (startedAt ?? profile.lastRunAt ?? now) : now,
     pendingRequested: false,
-    nextRunAt: advanced?.nextRunAt ?? profile.nextRunAt ?? getNextSyncDeadline(now, profile.intervalMinutes),
+    nextRunAt:
+      resumed && profile.nextRunAt !== null
+        ? profile.nextRunAt
+        : getNextSyncDeadline(now, profile.intervalMinutes, profile.nextRunAt),
   };
 };
 
@@ -211,18 +176,16 @@ const parseMapping = (value: unknown, profileRevision: number): SyncMapping | nu
   ) {
     return null;
   }
-  const state = isRecord(value.state) ? value.state : {};
-  const lastError = value.lastError ?? state.lastError;
   return {
     id: value.id,
     sourceAlbumId: value.sourceAlbumId,
     sourceAlbumTitle: value.sourceAlbumTitle,
     targetAlbumId: value.targetAlbumId,
     targetAlbumName: value.targetAlbumName,
-    revision: positiveInteger(value.revision ?? state.revision, profileRevision),
-    status: mappingStatus(value.status ?? state.status),
-    lastError: typeof lastError === 'string' ? lastError : null,
-    lastVerifiedAt: normalizeTimestamp(value.lastVerifiedAt ?? state.lastVerifiedAt),
+    revision: positiveInteger(value.revision, profileRevision),
+    status: mappingStatus(value.status),
+    lastError: typeof value.lastError === 'string' ? value.lastError : null,
+    lastVerifiedAt: normalizeTimestamp(value.lastVerifiedAt),
   };
 };
 

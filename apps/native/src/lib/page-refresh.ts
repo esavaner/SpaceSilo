@@ -30,21 +30,18 @@ function matchesPage(target: PageRefresh, key: QueryKey) {
     case 'gallery':
       return groupList || resource === 'gallery' || resource === 'album-search';
     case 'trash':
-      return groupList || resource === 'trash';
     case 'notes':
-      return groupList || resource === 'notes';
+      return groupList || resource === target.page;
     case 'groups':
       return groupList || resource === 'groupInvites';
     case 'shares':
-      return resource === 'shares';
     case 'notifications':
-      return resource === 'notifications';
+    case 'backups':
+      return resource === target.page;
     case 'group':
       return resource === 'groups' && param === 'detail' && request === target.groupId;
     case 'sync':
       return groupList;
-    case 'backups':
-      return resource === 'backups';
     case 'server':
       return (
         typeof resource === 'string' && serverResources.has(resource) && (resource !== 'users' || key.length === 2)

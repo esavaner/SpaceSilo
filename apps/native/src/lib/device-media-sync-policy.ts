@@ -2,6 +2,7 @@ import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 import type { DeviceMediaItem } from './device-media-library';
 import type { DeviceMediaSyncProfile } from '../utils/device-media-sync-state';
+import { deviceMediaUploadComponents } from '../utils/device-media-upload-state';
 
 export const watchConstraint = (
   subscribe: (update: (allowed: boolean) => void) => { remove(): void },
@@ -112,12 +113,6 @@ export function syncCreationKey(runId: string, version: string) {
 
 // Preserve the headless identity on handoff. Restored queue rows keep their stored ID.
 export function syncUploadId(runId: string, revision: number, scope: string, item: DeviceMediaItem) {
-  const identity = JSON.stringify([
-    runId,
-    revision,
-    scope,
-    item.id,
-    item.components.map((c) => [c.identity, c.role, c.filename, c.modificationTime, c.size, c.changeVersion]),
-  ]);
+  const identity = JSON.stringify([runId, revision, scope, item.id, deviceMediaUploadComponents(item)]);
   return 'sync-' + bytesToHex(sha256(new TextEncoder().encode(identity)));
 }

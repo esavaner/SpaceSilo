@@ -1,6 +1,6 @@
 import type { NotificationResponse, UploadNotificationRequest } from '@repo/shared/common';
 import { beforeAll, beforeEach, expect, it } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupOwner } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, setupAccounts } from './core-fixture';
 
 const startCore = coreFixture();
 let fixture: Awaited<ReturnType<typeof startCore>>;
@@ -31,10 +31,7 @@ const batch: UploadNotificationRequest = {
 beforeAll(async () => {
   fixture = await startCore({ http: true });
   url = (await fixture.app.getUrl()) + '/api';
-  owner = await setupOwner(url);
-  const credentials = { email: 'member@example.test', password: 'test-password' };
-  userId = (await (await request(owner, 'POST', '/users', credentials, 201)).json()).id;
-  member = (await (await request('', 'POST', '/auth/login', credentials)).json()).accessToken;
+  ({ owner, userId, token: member } = await setupAccounts(url, 'member'));
 }, 120_000);
 
 beforeEach(async () => {

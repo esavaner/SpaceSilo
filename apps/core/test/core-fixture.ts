@@ -1,9 +1,9 @@
 import 'reflect-metadata';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
-import { PostgreSqlContainer, type StartedPostgreSqlContainer } from '@testcontainers/postgresql';
+import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtempDisposable } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,17 +26,32 @@ export type RequestOptions = {
 };
 
 export function httpRequest(url: string, { token, method, body, headers, redirect }: RequestOptions) {
-  const multipart = body instanceof FormData;
+  const raw = body instanceof FormData || body instanceof Blob;
   return fetch(url, {
     method,
     redirect,
     headers: {
       ...(token ? { Authorization: 'Bearer ' + token } : {}),
-      ...(body && !multipart ? { 'Content-Type': 'application/json' } : {}),
+      ...(body && !raw ? { 'Content-Type': 'application/json' } : {}),
       ...headers,
     },
-    body: multipart ? body : JSON.stringify(body),
+    body: raw ? body : JSON.stringify(body),
   });
+}
+
+export function uploadForm(
+  name: string,
+  contents: string | Uint8Array,
+  fields: Record<string, string | undefined> = {},
+  type = 'application/octet-stream'
+) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(fields)) {
+    if (value !== undefined) form.append(key, value);
+  }
+  const data = typeof contents === 'string' ? contents : new Uint8Array(contents);
+  form.append('file', new Blob([data], { type }), name);
+  return form;
 }
 
 export async function expectStatus(status: number, pending: Promise<Response>) {
@@ -51,24 +66,30 @@ export async function setupOwner(apiUrl: string): Promise<string> {
   return (await response.json()).accessToken;
 }
 
-export async function setupTransferGroups(
-  { app, prisma }: { app: INestApplication; prisma: PrismaService },
-  groupIds: string[]
-) {
-  const url = (await app.getUrl()) + '/api';
+export async function setupAccounts(url: string, account: 'member' | 'admin') {
   const owner = await setupOwner(url);
-  const credentials = { email: 'member@example.test', password: 'test-password' };
+  const credentials = { email: account + '@example.test', password: 'test-password' };
+  const profile = account === 'admin' ? { role: 'admin' } : { name: 'Member' };
   const created = await expectStatus(
     201,
     httpRequest(url + '/users', {
       token: owner,
       method: 'POST',
-      body: { ...credentials, name: 'Member', groupId: 'personal-member' },
+      body: { ...credentials, ...profile, groupId: 'personal-' + account },
     })
   );
   const userId: string = (await created.json()).id;
   const login = await expectStatus(200, httpRequest(url + '/auth/login', { method: 'POST', body: credentials }));
   const token: string = (await login.json()).accessToken;
+  return { owner, userId, token };
+}
+
+export async function setupTransferGroups(
+  { app, prisma }: { app: INestApplication; prisma: PrismaService },
+  groupIds: string[]
+) {
+  const url = (await app.getUrl()) + '/api';
+  const { owner, userId, token } = await setupAccounts(url, 'member');
   const { id: ownerId } = await prisma.user.findFirstOrThrow({ where: { role: 'owner' } });
   for (const id of groupIds) {
     await prisma.group.create({
@@ -77,50 +98,48 @@ export async function setupTransferGroups(
   }
   const access = (groupId: string, value: 'read' | 'edit') =>
     prisma.groupMember.update({ where: { groupId_userId: { groupId, userId } }, data: { access: value } });
-  return { url, owner, userId, token, access };
+  function write(id: string, path: string, offset: number, body: BodyInit, status = 201) {
+    const params = new URLSearchParams({ id, path, offset: String(offset) });
+    return expectStatus(
+      status,
+      fetch(url + '/files/transfer/write?' + params, {
+        method: 'POST',
+        body,
+        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
+      })
+    );
+  }
+  return { url, owner, userId, token, access, write };
 }
 
 export function coreFixture() {
-  let tempDir: string | undefined;
-  let container: StartedPostgreSqlContainer | undefined;
-  let app: INestApplication | undefined;
-  let prisma: PrismaService | undefined;
-
-  afterAll(async () => {
-    try {
-      await app?.close();
-    } finally {
-      try {
-        await prisma?.$disconnect();
-      } finally {
-        try {
-          await container?.stop();
-        } finally {
-          vi.unstubAllEnvs();
-          if (tempDir) await rm(tempDir, { recursive: true, force: true });
-        }
-      }
-    }
-  }, 60_000);
+  const cleanup = new AsyncDisposableStack();
+  afterAll(() => cleanup.disposeAsync(), 60_000);
 
   return async function startCore({
     http = false,
     prepare,
   }: { http?: boolean; prepare?: (dir: string) => Promise<void> } = {}) {
-    tempDir = await mkdtemp(join(tmpdir(), 'spacesilo-test-'));
+    const { path: tempDir } = cleanup.use(await mkdtempDisposable(join(tmpdir(), 'spacesilo-test-')));
+    cleanup.defer(() => {
+      vi.unstubAllEnvs();
+    });
     await prepare?.(tempDir);
     // The test cleanup container has Docker socket access.
     vi.stubEnv(
       'RYUK_CONTAINER_IMAGE',
       'testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0'
     );
-    container = await new PostgreSqlContainer(
+    const container = await new PostgreSqlContainer(
       'postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea'
     )
       .withDatabase('spacesilo_test')
       .withUsername('test')
       .withPassword('test')
       .start();
+    cleanup.defer(async () => {
+      await container.stop();
+    });
     vi.stubEnv('DATABASE_URL', container.getConnectionUri());
     vi.stubEnv('FILES_PATH', join(tempDir, 'files'));
     vi.stubEnv('STORAGE_PATH', join(tempDir, 'storage'));
@@ -134,9 +153,11 @@ export function coreFixture() {
 
     const { AppModule } = await importBuilt<typeof import('../src/app.module')>('app.module');
     const { PrismaService } = await importBuilt<typeof import('../src/common/prisma.service')>('common/prisma.service');
-    app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
-    const db = app.get<PrismaService>(PrismaService);
-    prisma = db;
+    const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
+    let prisma: PrismaService | undefined;
+    cleanup.defer(() => prisma?.$disconnect());
+    cleanup.defer(() => app.close());
+    prisma = app.get<PrismaService>(PrismaService);
     if (http) {
       const { configureApp } = await importBuilt<typeof import('../src/common/configure-app')>('common/configure-app');
       configureApp(app);
@@ -144,6 +165,6 @@ export function coreFixture() {
     } else {
       await app.init();
     }
-    return { app, prisma: db, tempDir };
+    return { app, prisma, tempDir };
   };
 }

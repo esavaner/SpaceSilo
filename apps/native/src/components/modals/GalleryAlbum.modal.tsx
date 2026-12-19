@@ -1,4 +1,5 @@
 import { CompactStack, SecondaryText } from '../layout';
+import { appendToGroup } from '@/utils/common';
 import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { toast } from '@repo/shared/native/toast';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -25,6 +26,7 @@ import {
 } from '@/components/gallery/GalleryAlbumTreePicker';
 import { tApiErr } from '@/i18n/translate';
 import { Button, Input, InputInfo, Modal, ModalButtons, ModalTitle, Select, useModal } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 
 const Actions = styled(ModalButtons)`
   justify-content: flex-end;
@@ -70,37 +72,72 @@ function useGroupAlbums(server: ServerConnectionWithClient | null, groupId?: str
   return { albums, albumsError, isLoadingAlbums: canLoad && isPending };
 }
 
-const SubalbumActionField = ({
-  value,
-  submitted,
-  disabled,
-  onChange,
+function AlbumTrashForm({
+  title,
+  description,
+  confirmLabel,
+  isPending,
+  loadingAlbums,
+  error,
+  onSubmit,
 }: {
-  value: AlbumChildDeletionAction | undefined;
-  submitted: boolean;
-  disabled?: boolean;
-  onChange: (value: AlbumChildDeletionAction) => void;
-}) => {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  isPending: boolean;
+  loadingAlbums?: boolean;
+  error?: unknown;
+  onSubmit: (action: AlbumChildDeletionAction) => void;
+}) {
   const { t } = useTranslation();
+  const { closeModal } = useModal();
+  const [action, setAction] = useState<AlbumChildDeletionAction>();
+  const [submitted, setSubmitted] = useState(false);
+  const disabled = loadingAlbums || Boolean(error);
+
   return (
-    <CompactStack>
-      <Select
-        label={t('albums.subalbums')}
-        placeholder={t('albums.chooseAction')}
-        error={submitted && !value ? t('albums.chooseAction') : undefined}
-        closeLabel={t('close')}
-        value={value}
-        disabled={disabled}
-        options={[
-          { label: t('albums.moveSubs'), value: 'move-to-parent' },
-          { label: t('albums.deleteSubs'), value: 'delete-recursively' },
-        ]}
-        onValueChange={(next) => onChange(next as AlbumChildDeletionAction)}
-      />
-      <SecondaryText>{t('albums.photoSafety')}</SecondaryText>
-    </CompactStack>
+    <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={isPending}>
+      <ModalTitle>{title}</ModalTitle>
+      <SecondaryText>{description}</SecondaryText>
+      {error ? (
+        <SecondaryText>{tApiErr(t, error, 'albums.loadFailed')}</SecondaryText>
+      ) : (
+        <CompactStack>
+          <Select
+            label={t('albums.subalbums')}
+            placeholder={t('albums.chooseAction')}
+            error={submitted && !action ? t('albums.chooseAction') : undefined}
+            closeLabel={t('close')}
+            value={action}
+            disabled={isPending}
+            options={[
+              { label: t('albums.moveSubs'), value: 'move-to-parent' },
+              { label: t('albums.deleteSubs'), value: 'delete-recursively' },
+            ]}
+            onValueChange={(next) => setAction(next as AlbumChildDeletionAction)}
+          />
+          <SecondaryText>{t('albums.photoSafety')}</SecondaryText>
+        </CompactStack>
+      )}
+      <Actions>
+        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
+          {t('cancel')}
+        </Button>
+        <Button
+          variant="destructive"
+          onPress={() => {
+            setSubmitted(true);
+            if (action && !disabled) onSubmit(action);
+          }}
+          loading={isPending}
+          disabled={disabled}
+        >
+          {confirmLabel}
+        </Button>
+      </Actions>
+    </Modal>
   );
-};
+}
 
 const runGallerySelectionTasks = async (
   tasks: GallerySelectionTask[],
@@ -285,17 +322,18 @@ export const GalleryCreateAlbumModal = ({
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={createAlbumCopy.title} disableClickOutside={isPending}>
-      <ModalTitle>{createAlbumCopy.title}</ModalTitle>
+    <FormModal
+      title={createAlbumCopy.title}
+      confirmLabel={parentAlbum ? t('albums.createSub') : t('albums.create')}
+      loading={isPending}
+      disableClickOutside={isPending}
+      onConfirm={submit}
+    >
       <SecondaryText>{createAlbumCopy.description}</SecondaryText>
 
       <CompactStack>
         <ServerErrors errors={destination.groupErrors} />
-        {source ? (
-          <SecondaryText>{albumContext}</SecondaryText>
-        ) : (
-          <GroupDestinationFields destination={destination} groupPlaceholder={t('groups.select')} />
-        )}
+        {source ? <SecondaryText>{albumContext}</SecondaryText> : <GroupDestinationFields destination={destination} />}
         {(!selectedGroup || !selectedServer) &&
           (submitted && !destination.isGroupsLoading ? (
             <InputInfo error>{t('albums.noGroups')}</InputInfo>
@@ -338,16 +376,7 @@ export const GalleryCreateAlbumModal = ({
           />
         )}
       </CompactStack>
-
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={submit} loading={isPending}>
-          {parentAlbum ? t('albums.createSub') : t('albums.create')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };
 
@@ -414,8 +443,13 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={isPending}>
-      <ModalTitle>{title}</ModalTitle>
+    <FormModal
+      title={title}
+      confirmLabel={title}
+      loading={isPending}
+      disableClickOutside={isPending}
+      onConfirm={submit}
+    >
       <SecondaryText>{description}</SecondaryText>
 
       {isRename ? (
@@ -455,16 +489,7 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
           {submitted && parentError && !albumsError && <InputInfo error>{parentError}</InputInfo>}
         </CompactStack>
       )}
-
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={submit} loading={isPending}>
-          {title}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };
 
@@ -612,7 +637,7 @@ const groupAlbumsForDeletion = (
       parentId = albumById.get(parentId)?.parentId ?? null;
     }
 
-    grouped.set(rootId, [...(grouped.get(rootId) ?? []), album.id]);
+    appendToGroup(grouped, rootId, album.id);
   }
 
   return [...grouped].map(([rootId, albumIds]) => ({ rootId, albumIds: uniqueIds(albumIds) }));
@@ -629,8 +654,6 @@ export const GalleryTrashSelectionModal = ({
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
-  const [childAction, setChildAction] = useState<AlbumChildDeletionAction | undefined>();
-  const [submitted, setSubmitted] = useState(false);
   const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(server, groupId);
 
   const { mutate: trashSelection, isPending } = useMutation({
@@ -669,37 +692,15 @@ export const GalleryTrashSelectionModal = ({
   const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('albums.trashSelection')} disableClickOutside={isPending}>
-      <ModalTitle>{t('albums.trashSelection')}</ModalTitle>
-      <SecondaryText>
-        {t('albums.trashHelp', {
-          itemCount: selectionCount,
-          group: groupName,
-          server: server.label,
-        })}
-      </SecondaryText>
-      {albumsError ? (
-        <SecondaryText>{tApiErr(t, albumsError, 'albums.loadFailed')}</SecondaryText>
-      ) : (
-        <SubalbumActionField value={childAction} submitted={submitted} disabled={isPending} onChange={setChildAction} />
-      )}
-      <Actions>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button
-          variant="destructive"
-          onPress={() => {
-            setSubmitted(true);
-            if (childAction && !isLoadingAlbums && !albumsError) trashSelection(childAction);
-          }}
-          loading={isPending}
-          disabled={isLoadingAlbums || Boolean(albumsError)}
-        >
-          {t('trash')}
-        </Button>
-      </Actions>
-    </Modal>
+    <AlbumTrashForm
+      title={t('albums.trashSelection')}
+      description={t('albums.trashHelp', { itemCount: selectionCount, group: groupName, server: server.label })}
+      confirmLabel={t('trash')}
+      isPending={isPending}
+      loadingAlbums={isLoadingAlbums}
+      error={albumsError}
+      onSubmit={trashSelection}
+    />
   );
 };
 
@@ -716,8 +717,6 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
   const { t } = useTranslation();
   const { closeModal } = useModal();
   const queryClient = useQueryClient();
-  const [childAction, setChildAction] = useState<AlbumChildDeletionAction | undefined>();
-  const [submitted, setSubmitted] = useState(false);
   const { mutate: remove, isPending } = useMutation({
     mutationFn: (selectedAction: AlbumChildDeletionAction) =>
       server.client.album.remove(album.id, {
@@ -735,25 +734,12 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
   });
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('albums.delete')} disableClickOutside={isPending}>
-      <ModalTitle>{t('albums.delete')}</ModalTitle>
-      <SecondaryText>{t('albums.deleteHelp', { name: album.name })}</SecondaryText>
-      <SubalbumActionField value={childAction} submitted={submitted} disabled={isPending} onChange={setChildAction} />
-      <Actions>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button
-          variant="destructive"
-          onPress={() => {
-            setSubmitted(true);
-            if (childAction) remove(childAction);
-          }}
-          loading={isPending}
-        >
-          {t('albums.trash')}
-        </Button>
-      </Actions>
-    </Modal>
+    <AlbumTrashForm
+      title={t('albums.delete')}
+      description={t('albums.deleteHelp', { name: album.name })}
+      confirmLabel={t('albums.trash')}
+      isPending={isPending}
+      onSubmit={remove}
+    />
   );
 };

@@ -2,9 +2,8 @@ import { transferChunkSize } from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { beforeEach, expect, it } from 'vitest';
 import type { BackupCall } from '../src/common/backup-peer';
 import {
   listSnapshots,
@@ -15,7 +14,7 @@ import {
   snapshotPath,
 } from '../src/common/backup-snapshots';
 import { expiredSnapshots } from '../src/common/backup-snapshot-store';
-import { validateEnvironment } from '../src/common/env.validation';
+import { storageFixture } from './storage-fixture';
 
 let root: string;
 let group: string;
@@ -27,23 +26,16 @@ const call: BackupCall = async <T>(op: string, data: unknown, bytes: Buffer = Bu
 };
 const run = (send = call) => runSnapshot(backup, join(root, 'notes'), send, new AbortController().signal);
 
-beforeEach(async () => {
-  root = await fs.mkdtemp(join(tmpdir(), 'spacesilo-snapshots-'));
-  group = join(root, 'files', 'one');
+beforeEach(async ({ onTestFinished }) => {
+  const fixture = storageFixture();
+  onTestFinished(fixture.remove);
+  root = fixture.root;
+  group = join(fixture.files, 'one');
   await fs.mkdir(group, { recursive: true });
-  await fs.mkdir(join(root, 'storage'));
-  validateEnvironment({
-    DATABASE_URL: 'unused',
-    FILES_PATH: join(root, 'files'),
-    STORAGE_PATH: join(root, 'storage'),
-    APPDATA_PATH: join(root, 'app'),
-    JWT_SECRET: 'test-jwt-secret-that-is-at-least-32-chars',
-  });
+  await fs.mkdir(fixture.storage);
   backup = { id: randomUUID(), updatedAt: new Date(), daily: 1, weekly: 0, monthly: 0, copyFiles: true } as Backup;
   transferred = 0;
 });
-
-afterEach(() => fs.rm(root, { force: true, recursive: true }));
 
 it('retains older content, links unchanged entries, and prunes only expired generations', async () => {
   await fs.mkdir(join(group, 'empty'));

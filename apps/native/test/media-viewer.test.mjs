@@ -32,18 +32,9 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   };
   const listeners = {};
   const enabledQueries = vi.fn();
-  vi.doMock('@repo/shared/native', () => ({
+  vi.doMock('@repo/shared/native', async () => ({
     Loader: loader,
-    useThemeColors: () => ({ primary: {}, text: {} }),
-    theme: {
-      baseColors: { base: {} },
-      spacing: {},
-      radius: {},
-      zIndex: {},
-      borderWeight: {},
-      colors: { surface: {}, neutral: {}, text: {} },
-      breakpointNumbers: {},
-    },
+    ...(await import('./theme.mjs')),
     Icon: {
       ChevronLeft: Empty,
       ChevronRight: Empty,
@@ -106,7 +97,7 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
     Easing: { out: vi.fn() },
   }));
   vi.doMock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({}) }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+  vi.doMock('react-i18next');
   vi.doMock('@tanstack/react-query', () => ({
     useQuery: ({ queryKey, enabled }) => {
       if (enabled !== false) enabledQueries(queryKey);

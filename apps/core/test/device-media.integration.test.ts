@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, importBuilt, uploadForm } from './core-fixture';
 import { phoneCompanions } from '../../shared/test/phone-companions';
 
 const startCore = coreFixture();
@@ -128,11 +128,11 @@ function finalizeUpload(sessionId: string, body: object = {}) {
 }
 
 function uploadGalleryFile(name: string, content: string, conflict?: 'rename') {
-  const body = new FormData();
-  body.append('groupId', personalGroupId);
-  body.append('capturedAt', '2024-07-08T12:00:00.000Z');
-  if (conflict) body.append('conflict', conflict);
-  body.append('file', new Blob([content]), name);
+  const body = uploadForm(name, content, {
+    groupId: personalGroupId,
+    capturedAt: '2024-07-08T12:00:00.000Z',
+    conflict,
+  });
   return galleryRequest('/photo', 'POST', body);
 }
 

@@ -2,6 +2,7 @@
 import { Redirect, useRootNavigationState } from 'expo-router';
 import { BaseLayout } from '@/components/base-layout';
 import { GroupBadge } from '@/components/GroupBadge';
+import { WrappingGrid as Row } from '@/components/layout';
 import { Fragment, useEffect, useState } from 'react';
 import {
   Avatar,
@@ -57,12 +58,6 @@ const Section = styled.View`
 const SectionHeader = styled(Text.H2)`
   margin-bottom: 16px;
   font-weight: 700;
-`;
-const Row = styled.View`
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  gap: ${theme.spacing[300]};
 `;
 const SwatchGrid = styled.View`
   flex-direction: row;
@@ -253,53 +248,19 @@ export default function ComponentsPage() {
               <Icon.Trash aria-hidden />
             </Button>
           </Row>
-          <Row>
-            <Button variant="primary">Primary</Button>
-            <Button variant="primary" loading>
-              Loading
-            </Button>
-            <Button variant="primary" disabled>
-              Disabled
-            </Button>
-          </Row>
-          <Row>
-            <Button variant="secondary">Secondary</Button>
-            <Button variant="secondary" loading>
-              Loading
-            </Button>
-            <Button variant="secondary" disabled>
-              Disabled
-            </Button>
-          </Row>
-          <Row>
-            <Button variant="tertiary">Tertiary</Button>
-            <Button variant="tertiary" loading>
-              Loading
-            </Button>
-            <Button variant="tertiary" disabled>
-              Disabled
-            </Button>
-          </Row>
-          <Row>
-            <Button variant="destructive">Destructive</Button>
-            <Button variant="destructive" loading>
-              Loading
-            </Button>
-            <Button variant="destructive" disabled>
-              Disabled
-            </Button>
-          </Row>
-          <Row>
-            <Button variant="link" href="#">
-              Link
-            </Button>
-            <Button variant="link" loading>
-              Loading
-            </Button>
-            <Button variant="link" disabled>
-              Disabled
-            </Button>
-          </Row>
+          {(['primary', 'secondary', 'tertiary', 'destructive', 'link'] as const).map((variant) => (
+            <Row key={variant}>
+              <Button variant={variant} href={variant === 'link' ? '#' : undefined}>
+                {variant[0].toUpperCase() + variant.slice(1)}
+              </Button>
+              <Button variant={variant} loading>
+                Loading
+              </Button>
+              <Button variant={variant} disabled>
+                Disabled
+              </Button>
+            </Row>
+          ))}
         </Section>
 
         <Section>

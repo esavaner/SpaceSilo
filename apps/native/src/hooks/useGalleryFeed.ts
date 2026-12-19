@@ -13,6 +13,7 @@ import {
   galleryItemKey,
   newestGalleryBoundary,
   refreshPendingThumbnails,
+  uniqueGalleryItems,
 } from '@/utils/gallery-feed-merge';
 import { observeServerMedia } from '../lib/device-media-refresh';
 import type { GalleryDemand, ServerPosition } from '@/utils/gallery-timeline';
@@ -182,15 +183,9 @@ export const useGalleryFeed = ({
     const next = boundary?.feed;
     const watermark = boundary?.item;
 
-    const seen = new Set<string>();
     const items = feeds
       .flatMap((feed) => feed.items)
-      .filter((item) => {
-        const key = galleryItemKey(item);
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      })
+      .filter(uniqueGalleryItems())
       .sort(compareMixedItems)
       .filter((item) => indexed || mixed || !watermark || compareMixedItems(item, watermark) <= 0);
     return { feeds, items, next, watermark };
@@ -262,17 +257,9 @@ export const useGalleryFeed = ({
         query.state.data?.items.some((item) => item.thumbnailPending) ? 2000 : false,
     })),
   });
-  const seen = new Set(items.map(galleryItemKey));
-  const windowItems = windows.flatMap(
-    ({ data }, i) =>
-      data?.items.flatMap((item) => {
-        const row = { ...item, serverId: slices[i].server.id };
-        const key = galleryItemKey(row);
-        if (seen.has(key)) return [];
-        seen.add(key);
-        return [row];
-      }) ?? []
-  );
+  const windowItems = windows
+    .flatMap(({ data }, i) => data?.items.map((item) => ({ ...item, serverId: slices[i].server.id })) ?? [])
+    .filter(uniqueGalleryItems(new Set(items.map(galleryItemKey))));
   const hasMore = !!next;
   const isFetching = feeds.some((feed) => feed.isFetching);
   const needsMore =

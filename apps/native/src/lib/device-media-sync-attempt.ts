@@ -164,7 +164,7 @@ export async function executeSyncAttempt(options: Attempt) {
         options.onStatusesUpdated?.(ids);
       },
       onPlacementChanged: options.onPlacementChanged,
-      onScopeStart: (scope, index) => checkpoint(scope, index),
+      onScopeStart: checkpoint,
       onScopeComplete: checkpoint,
     });
     if (!shouldContinue()) return 'stopped';

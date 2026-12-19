@@ -1,6 +1,6 @@
 import type { AlbumSearchPathItem } from '../dto/album.dto';
 import { compareText, type DatedItem } from './common';
-import { RAW_IMAGE_EXTENSIONS } from './mime';
+import { filenameExtension, RAW_IMAGE_EXTENSIONS } from './mime';
 
 export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
   '.jpg',
@@ -22,12 +22,10 @@ export function getMediaFileStem(filename: string) {
   const name = filename.split(/[\\/]/).pop() ?? filename;
   const dot = name.lastIndexOf('.');
   const stem = dot > 0 ? name.slice(0, dot) : name;
-  const inner = stem.lastIndexOf('.');
-  if (inner <= 0) return stem;
-  const extension = stem.slice(inner).toLowerCase();
+  const extension = filenameExtension(stem);
   // IMG.jpg.xmp belongs to IMG.jpg, but IMG.edit.xmp belongs to IMG.edit.jpg.
   return SUPPORTED_IMAGE_EXTENSIONS.has(extension) || SUPPORTED_VIDEO_EXTENSIONS.has(extension)
-    ? stem.slice(0, inner)
+    ? stem.slice(0, -extension.length)
     : stem;
 }
 
@@ -87,7 +85,6 @@ export const galleryScanPhases = [
   'discovering',
   'hashing',
   'organizing',
-  'reconciling',
   'completed',
   'failed',
 ] as const;

@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import { UsersService } from '@/services/users.service';
 import { JwtService } from '@nestjs/jwt';
+import { fitsPasswordLimit } from '@repo/shared/common';
 import {
   type AuthResponse,
-  fitsPasswordLimit,
   LoginRequest,
   RefreshRequest,
   type SessionResponse,

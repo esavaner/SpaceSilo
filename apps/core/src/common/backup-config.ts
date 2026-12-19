@@ -1,13 +1,10 @@
-import {
-  isRecord,
-  parseServerBaseUrl,
-  readApiMessage,
-  sanitizeServerKey,
-  type Backup,
-  type BackupResponse,
-  type BackupStatsResponse,
-  type CreateBackupRequest,
-  type UpdateBackupRequest,
+import { backupSettings, isRecord, parseServerBaseUrl, readApiMessage, sanitizeServerKey } from '@repo/shared/common';
+import type {
+  Backup,
+  BackupResponse,
+  BackupStatsResponse,
+  CreateBackupRequest,
+  UpdateBackupRequest,
 } from '@repo/shared/server';
 import { CronExpressionParser } from 'cron-parser';
 import { Err, requireText } from './api-message';
@@ -15,8 +12,8 @@ import { Err, requireText } from './api-message';
 function serverUrl(value: string) {
   const url = parseServerBaseUrl(value);
   if (!url) throw Err.BadRequest('api.backupsInvalidServerUrl');
-  if (url.protocol !== 'https:') throw Err.BadRequest('api.backup.https');
-  return url.href.replace(/\/+$/, '');
+  if (!url.startsWith('https://')) throw Err.BadRequest('api.backup.https');
+  return url;
 }
 
 export function nextRun(schedule: string) {
@@ -28,22 +25,12 @@ export function nextRun(schedule: string) {
 }
 
 export function backupOptions(dto: UpdateBackupRequest, previous?: Backup) {
-  const schedule = requireText(dto.schedule ?? previous?.schedule, 'api.backupsInvalidSchedule');
-  nextRun(schedule);
-  const copyPhotos = dto.copyPhotos ?? previous?.copyPhotos ?? false;
-  const copyFiles = dto.copyFiles ?? previous?.copyFiles ?? false;
-  const copyNotes = dto.copyNotes ?? previous?.copyNotes ?? false;
-  if (!copyPhotos && !copyFiles && !copyNotes) throw Err.BadRequest('api.backupsSelectMediaType');
-  return {
-    active: dto.active ?? previous?.active ?? true,
-    schedule,
-    copyPhotos,
-    copyFiles,
-    copyNotes,
-    daily: dto.daily ?? previous?.daily ?? 7,
-    weekly: dto.weekly ?? previous?.weekly ?? 4,
-    monthly: dto.monthly ?? previous?.monthly ?? 12,
-  };
+  const settings = backupSettings(dto, previous);
+  settings.schedule = requireText(settings.schedule, 'api.backupsInvalidSchedule');
+  nextRun(settings.schedule);
+  if (!settings.copyPhotos && !settings.copyFiles && !settings.copyNotes)
+    throw Err.BadRequest('api.backupsSelectMediaType');
+  return settings;
 }
 
 export function backupConfig(dto: CreateBackupRequest) {

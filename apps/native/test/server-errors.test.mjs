@@ -24,9 +24,8 @@ vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key, params) => (params?.server ? key + ' ' + params.server : key) }),
 }));
 vi.mock('styled-components/native', () => import('./styled.mjs'));
-vi.mock('@repo/shared/native', () => ({
-  theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { error: {} } },
-  useThemeColors: () => ({ text: {} }),
+vi.mock('@repo/shared/native', async () => ({
+  ...(await import('./theme.mjs')),
   Icon: { TriangleExclamationPoint: () => null, X: () => null },
   Text: ({ children }) => {
     messages.push(children);

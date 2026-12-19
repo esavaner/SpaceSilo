@@ -1,5 +1,5 @@
 import { CompactStack, Section } from './layout';
-import { SettingsHeading, SettingsSections } from './settings-layout';
+import { SettingsActions, SettingsHeading, SettingsSections } from './settings-layout';
 import { formInputActions, formSubmit } from './FormInput';
 import { requiredString, type ChangePasswordRequest } from '@repo/shared/common';
 import { ApiError } from '@/api/_client';
@@ -33,11 +33,6 @@ const ProfilePreview = styled.View`
   flex-wrap: wrap;
   align-items: center;
   gap: ${theme.spacing[300]};
-`;
-
-const Actions = styled.View`
-  align-items: flex-start;
-  margin-top: ${theme.spacing[200]};
 `;
 
 export function ServerProfile({ server }: { server: ServerConnectionWithClient }) {
@@ -135,11 +130,11 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
               <Avatar alt={trimmedName || profile.email} size="lg" color={color} />
               <ColorPicker label={t('profile.color')} closeLabel={t('close')} value={color} onValueChange={setColor} />
             </ProfilePreview>
-            <Actions>
+            <SettingsActions>
               <Button onPress={submitProfile} loading={isSaving}>
                 {t('save')}
               </Button>
-            </Actions>
+            </SettingsActions>
           </CompactStack>
 
           <Section>
@@ -167,11 +162,11 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
               error={newPassword.fieldState.error?.message}
               {...formInputActions(submitPassword)}
             />
-            <Actions>
+            <SettingsActions>
               <Button onPress={submitPassword} loading={isChangingPassword}>
                 {t('password.change')}
               </Button>
-            </Actions>
+            </SettingsActions>
           </Section>
         </SettingsSections>
       ) : (

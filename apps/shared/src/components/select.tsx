@@ -70,21 +70,9 @@ const ChipRemove = (props: PressableProps) => {
   return <ChipRemoveVisual {...props} $active={isActive} role="button" {...interactionHandlers} />;
 };
 
-type SelectValue = string | number | readonly string[];
+type SelectValue = string | readonly string[];
 
-const parseValue = (rawValue: SelectValue | undefined, multiple?: boolean): string[] => {
-  if (rawValue === undefined || rawValue === '') return [];
-  if (typeof rawValue === 'string') {
-    return multiple
-      ? rawValue
-          .split(',')
-          .map((entry) => entry.trim())
-          .filter(Boolean)
-      : [rawValue];
-  }
-  if (typeof rawValue === 'number') return [String(rawValue)];
-  return [...rawValue];
-};
+const asValues = (value?: SelectValue) => (!value ? [] : typeof value === 'string' ? [value] : value);
 
 export type SelectOption = {
   label: string;
@@ -93,8 +81,7 @@ export type SelectOption = {
   content?: ReactElement;
 };
 
-export type SelectProps = Omit<InputProps, 'onChange' | 'onBlur' | 'value' | 'defaultValue'> & {
-  name?: string;
+export type SelectProps = Omit<InputProps, 'onChange' | 'onChangeText' | 'onBlur' | 'value' | 'defaultValue'> & {
   value?: SelectValue;
   defaultValue?: SelectValue;
   options: SelectOption[];
@@ -107,8 +94,6 @@ export type SelectProps = Omit<InputProps, 'onChange' | 'onBlur' | 'value' | 'de
   onBlur?: () => void;
   onValueChange?: (value: string) => void;
   onValuesChange?: (values: string[]) => void;
-  onOptionChange?: (option: SelectOption) => void;
-  onSearchChange?: (query: string) => void;
   containerStyle?: ViewProps['style'];
 };
 
@@ -117,7 +102,6 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
   (
     {
       id,
-      name,
       label,
       options,
       value,
@@ -133,11 +117,8 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
       disabled: disabledProp,
       editable,
       onBlur,
-      onChangeText,
       onValueChange,
       onValuesChange,
-      onOptionChange,
-      onSearchChange,
       containerStyle,
       ...rest
     },
@@ -148,16 +129,16 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
     const triggerRef = useRef<ViewInstance>(null);
     useImperativeHandle(ref, () => triggerRef.current!, []);
     const colors = useThemeColors();
-    const selectId = id || rest.nativeID || name || `select-${generatedId.replace(/:/g, '')}`;
+    const selectId = id || rest.nativeID || `select-${generatedId.replace(/:/g, '')}`;
     const { describedBy, accessibilityHint } = getFieldA11y(selectId, { info: rest.info, error, disabled });
     const [search, setSearch] = useState('');
-    const [internalValues, setInternalValues] = useState(() => parseValue(defaultValue, multiple));
+    const [internalValues, setInternalValues] = useState(() => asValues(defaultValue));
     const { isActive: isTriggerActive, ...triggerInteractionHandlers } = useNativeInteraction({
       onFocus: rest.onFocus,
       onPressIn: rest.onPressIn,
       onPressOut: rest.onPressOut,
     });
-    const selectedValues = value === undefined ? internalValues : parseValue(value, multiple);
+    const selectedValues = value === undefined ? internalValues : asValues(value);
     const selectedOptions = selectedValues
       .map((entry) => options.find((option) => option.value === entry))
       .filter((entry) => entry !== undefined);
@@ -175,11 +156,8 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
           : [...selectedValues, option.value]
         : [option.value];
       if (value === undefined) setInternalValues(nextValues);
-      const nextValue = nextValues.join(',');
-      onChangeText?.(nextValue);
-      onValueChange?.(nextValue);
+      onValueChange?.(nextValues.join(','));
       onValuesChange?.(nextValues);
-      onOptionChange?.(option);
     };
 
     return (
@@ -190,7 +168,6 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
         style={containerStyle}
         onClose={() => {
           setSearch('');
-          onSearchChange?.('');
           onBlur?.();
         }}
         trigger={({ isOpen, toggle, menuId }) => (
@@ -336,10 +313,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                   label={searchPlaceholder}
                   placeholder={searchPlaceholder}
                   value={search}
-                  onChangeText={(query) => {
-                    setSearch(query);
-                    onSearchChange?.(query);
-                  }}
+                  onChangeText={setSearch}
                   inputMode="search"
                 />
               )}

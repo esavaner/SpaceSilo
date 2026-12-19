@@ -1,21 +1,19 @@
 import { BadRequestException, Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import {
-  fitsPasswordLimit,
-  getGuestPreview,
-  numberedFilename,
-  type CreateShareRequest,
-  type GuestItem,
-  type GuestPage,
-  type OpenShareRequest,
-  type ShareLink,
-  type ShareLinkItem,
-  type ShareLinkResponse,
-  type ShareSettingsRequest,
-  type ShareTargetRequest,
-  type UpdateShareRequest,
-  type ShareUrlResponse,
-  type TokenPayload,
+import { fitsPasswordLimit, getGuestPreview, createArchiveNamer } from '@repo/shared/common';
+import type {
+  CreateShareRequest,
+  GuestItem,
+  GuestPage,
+  OpenShareRequest,
+  ShareLink,
+  ShareLinkItem,
+  ShareLinkResponse,
+  ShareSettingsRequest,
+  ShareTargetRequest,
+  UpdateShareRequest,
+  ShareUrlResponse,
+  TokenPayload,
 } from '@repo/shared/server';
 import { compare, hash } from 'bcrypt';
 import type { Response } from 'express';
@@ -384,7 +382,7 @@ export class SharesService {
     // Walk the same guest-visible tree as the browser, including pages the guest
     // hasn't loaded. Never expose parent paths or accept an arbitrary ZIP manifest.
     const visit = async (directory: string, prefix: string) => {
-      const names = new Set<string>();
+      const entryName = createArchiveNamer();
       let skip = 0;
       for (;;) {
         signal.throwIfAborted();
@@ -399,11 +397,7 @@ export class SharesService {
           // Album titles are free text, never directory paths.
           const base = child.kind === 'album' ? child.name.replace(/[\\/:]/g, '_').replace(/^[. ]+$/, '_') : child.name;
           if (base.includes('/')) throw unavailable();
-          let leaf = base;
-          let index = 0;
-          while (names.has(leaf.normalize().toLowerCase())) leaf = numberedFilename(base, ++index, folder);
-          names.add(leaf.normalize().toLowerCase());
-          const name = prefix + leaf;
+          const name = prefix + entryName(base, folder);
           if (folder) {
             entries.push({ name, item: child.item });
             await visit(child.item, name + '/');

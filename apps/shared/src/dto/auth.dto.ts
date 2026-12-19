@@ -3,8 +3,6 @@ import { NonEmptyString, OptionalString } from './validation';
 
 import type { UserResponse } from './user.dto';
 
-/* ------------------------- Requests -------------------------- */
-
 export class LoginRequest {
   @IsEmail()
   email!: string;
@@ -26,8 +24,6 @@ export class RefreshRequest {
   @NonEmptyString()
   refreshToken!: string;
 }
-
-/* ------------------------- Responses ------------------------- */
 
 export interface AuthResponse {
   accessToken: string;

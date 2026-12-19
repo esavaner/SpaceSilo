@@ -8,6 +8,7 @@ const startCore = coreFixture();
 let fixture: Awaited<ReturnType<typeof startCore>>;
 let url: string;
 let access: Awaited<ReturnType<typeof setupTransferGroups>>['access'];
+let write: Awaited<ReturnType<typeof setupTransferGroups>>['write'];
 let owner: string;
 let member: string;
 let memberId: string;
@@ -18,7 +19,14 @@ const target = 'to';
 
 beforeAll(async () => {
   fixture = await startCore({ http: true });
-  ({ url, owner, userId: memberId, token: member, access } = await setupTransferGroups(fixture, [groupId, target]));
+  ({
+    url,
+    owner,
+    userId: memberId,
+    token: member,
+    access,
+    write,
+  } = await setupTransferGroups(fixture, [groupId, target]));
   source = join(fixture.tempDir, 'files', groupId);
   dest = join(fixture.tempDir, 'files', target);
   fs.mkdirSync(source, { recursive: true });
@@ -29,18 +37,6 @@ const post = (step: string, body: object, status = 201, token = member) =>
   expectStatus(status, httpRequest(url + '/files/transfer/' + step, { token, method: 'POST', body }));
 const start = async (name: string, action = 'move') =>
   (await post('start', { action, groupId: target, name, newPath: '' })).json();
-
-function write(id: string, path: string, offset: number, body: BodyInit, status = 201) {
-  const params = new URLSearchParams({ id, path, offset: String(offset) });
-  return expectStatus(
-    status,
-    fetch(url + '/files/transfer/write?' + params, {
-      method: 'POST',
-      body,
-      headers: { Authorization: 'Bearer ' + member, 'Content-Type': 'application/octet-stream' },
-    })
-  );
-}
 
 async function begin(fileUri: string, action = 'move') {
   const { id, publicKey } = await start(fileUri, action);

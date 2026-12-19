@@ -80,11 +80,7 @@ function AppOverlays() {
     <>
       <UploadStatusBanner inset={inset} />
       <UploadCollisionHost />
-      <Toaster
-        position="bottom-center"
-        offset={offset}
-        {...(Platform.OS === 'web' && offset && { mobileOffset: { bottom: offset } })}
-      />
+      <Toaster offset={offset} />
     </>
   );
 }

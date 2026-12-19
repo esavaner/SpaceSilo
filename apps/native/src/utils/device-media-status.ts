@@ -2,7 +2,7 @@ import type { DeviceMediaStatus } from '@repo/shared/common';
 import type { DeviceMediaUploadStatus } from './device-media-upload-state';
 
 export type DeviceMediaCapability = 'available' | 'expo-go' | 'unsupported';
-export type DeviceMediaGalleryStatusTone = 'healthy' | 'stale' | 'local-only' | 'attention' | 'moved';
+type DeviceMediaGalleryStatusTone = 'healthy' | 'stale' | 'local-only' | 'attention' | 'moved';
 export type DeviceMediaGalleryBadgeStatus = Exclude<DeviceMediaStatus, 'unchecked' | 'checking'> | 'failed' | 'moved';
 
 export const getDeviceMediaGalleryBadgeStatus = (

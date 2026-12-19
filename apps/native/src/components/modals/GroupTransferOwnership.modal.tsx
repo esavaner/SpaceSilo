@@ -1,16 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Button,
-  EmptyState,
-  Modal,
-  ModalButtons,
-  ModalTitle,
-  Select,
-  Text,
-  theme,
-  useModal,
-} from '@repo/shared/native';
+import { EmptyState, Select, Text, theme } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import type { GroupDetail } from '@/hooks/useGroupList';
 import { GroupIdentity } from '../GroupIdentity';
@@ -20,7 +11,6 @@ type Props = { group: GroupDetail };
 
 export const GroupTransferOwnershipModal = ({ group }: Props) => {
   const { t } = useTranslation();
-  const { closeModal } = useModal();
   const { transferOwnership, isPending } = useGroupActions();
   const candidates = group.members.filter((member) => member.userId !== group.ownerId);
   const [selectedUserId, setSelectedUserId] = useState('');
@@ -44,8 +34,14 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('groups.transfer')}>
-      <ModalTitle>{t('groups.transfer')}</ModalTitle>
+    <FormModal
+      title={t('groups.transfer')}
+      confirmLabel={t('groups.transfer')}
+      destructive
+      loading={isPending}
+      confirmDisabled={isPending || !selectedUserId}
+      onConfirm={handleTransfer}
+    >
       <Row>
         <GroupIdentity group={group} subtitle={`#${group.id}`} />
       </Row>
@@ -60,23 +56,10 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
           options={options}
           closeLabel={t('close')}
           disabled={isPending}
-          onOptionChange={(option) => setSelectedUserId(option.value)}
+          onValueChange={setSelectedUserId}
           noOptionsLabel={t('groups.noCandidates')}
         />
       )}
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button
-          variant="destructive"
-          onPress={handleTransfer}
-          loading={isPending}
-          disabled={isPending || !selectedUserId}
-        >
-          {t('groups.transfer')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };

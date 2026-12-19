@@ -11,7 +11,7 @@ import { galleryTransferTask } from '../src/utils/gallery-transfer';
 vi.mock('expo-file-system', () => ({ File: class {}, UploadType: { MULTIPART: 'multipart' } }));
 vi.mock('react-native', () => ({ Platform: { OS: 'web' } }));
 vi.mock('@repo/shared/native/toast', () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn() } }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('react-i18next');
 
 const available = async () => undefined;
 

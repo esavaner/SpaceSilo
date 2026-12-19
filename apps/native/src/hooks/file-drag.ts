@@ -10,7 +10,7 @@ type Bounds = Pick<ReturnType<ViewInstance['getBoundingClientRect']>, 'left' | '
 type Point = { x: number; y: number };
 type Hit = { bounds: Bounds; targets: MoveTarget[] };
 export type Preview = Point & { count: number; bounds?: Bounds; problem?: string };
-export type FileDrop = { items: FileListItem[]; targets: MoveTarget[]; onSuccess?: () => void };
+type FileDrop = { items: FileListItem[]; targets: MoveTarget[]; onSuccess?: () => void };
 
 export function createPaneTargets() {
   return {

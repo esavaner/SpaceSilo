@@ -7,7 +7,7 @@
     "./common": "./src/common.ts",
     "./native": "./src/components/index.ts",
     "./native/toast": {
-      "types": "./src/components/toast.ts",
+      "types": "./src/components/toast.native.tsx",
       "react-native": "./src/components/toast.native.tsx",
       "default": "./src/components/toast.web.tsx"
     },

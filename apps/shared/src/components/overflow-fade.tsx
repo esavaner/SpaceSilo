@@ -5,25 +5,12 @@ import styled, { css } from 'styled-components/native';
 import { theme, useThemeColors } from '../config/theme';
 
 const BUFFER = 15;
-const RIGHT_PADDING = 12;
+const RIGHT_PADDING = '12px';
 
-type Props = Omit<ViewProps, 'role'> & {
-  role?: string;
-  fadeHeight?: number;
-  maxHeight?: number;
-  rightPadding?: string;
-  dark?: boolean;
-  fill?: boolean;
-};
+type Props = ViewProps & { maxHeight?: number };
 
-const Wrapper = styled.View<{ $fill: boolean }>`
+const Wrapper = styled.View`
   position: relative;
-  ${({ $fill }) =>
-    $fill &&
-    css`
-      flex: 1 1 auto;
-      min-height: 0;
-    `}
   ${
     Platform.OS === 'web' &&
     css`
@@ -32,14 +19,10 @@ const Wrapper = styled.View<{ $fill: boolean }>`
   }
 `;
 
-type ScrollerProps = {
-  $maxHeight?: number;
-  $rightPadding: string;
-};
-const Scroller = styled.ScrollView<ScrollerProps>`
+const Scroller = styled.ScrollView<{ $maxHeight?: number }>`
   flex-grow: 0;
   max-height: ${({ $maxHeight }) => ($maxHeight ? `${$maxHeight}px` : '100%')};
-  padding-right: ${({ $rightPadding }) => $rightPadding};
+  padding-right: ${RIGHT_PADDING};
   ${
     Platform.OS === 'web' &&
     css`
@@ -52,17 +35,11 @@ const Scroller = styled.ScrollView<ScrollerProps>`
   }
 `;
 
-type FadeOverlayProps = {
-  $fadeHeight: number;
-  $rightPadding: string;
-  $bottom?: boolean;
-  $visible: boolean;
-};
-const FadeOverlay = styled.View<FadeOverlayProps>`
+const FadeOverlay = styled.View<{ $bottom: boolean; $visible: boolean }>`
   position: absolute;
   left: 0;
-  right: ${({ $rightPadding }) => $rightPadding};
-  height: ${({ $fadeHeight }) => `${$fadeHeight}px`};
+  right: ${RIGHT_PADDING};
+  height: 64px;
   ${({ $bottom }) => ($bottom ? 'bottom: 0;' : 'top: 0;')}
   ${({ $bottom }) =>
     $bottom
@@ -84,17 +61,7 @@ const FadeOverlay = styled.View<FadeOverlayProps>`
   }
 `;
 
-export const OverflowFade = ({
-  children,
-  role,
-  style,
-  fadeHeight = 64,
-  maxHeight,
-  rightPadding = `${RIGHT_PADDING}px`,
-  dark = false,
-  fill = false,
-  ...rest
-}: Props) => {
+export const OverflowFade = ({ children, maxHeight, ...rest }: Props) => {
   const gradientId = useId().replace(/:/g, '');
   const colors = useThemeColors();
   const [scrollTop, setScrollTop] = useState(0);
@@ -103,19 +70,16 @@ export const OverflowFade = ({
   const canScroll = contentHeight > containerHeight + BUFFER;
   const atTop = !canScroll || scrollTop <= BUFFER;
   const atBottom = !canScroll || scrollTop + containerHeight >= contentHeight - BUFFER;
-  const fadeColor = dark ? colors.surface.darker : colors.surface.weak;
-  // React Native Web accepts DOM roles that React Native's types omit.
-  const wrapperProps = { ...rest, role } as ViewProps;
+  const fadeColor = colors.surface.weak;
 
   const handleScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     setScrollTop(event.nativeEvent.contentOffset.y);
   };
 
   return (
-    <Wrapper style={style} $fill={fill} {...wrapperProps}>
+    <Wrapper {...rest}>
       <Scroller
         $maxHeight={maxHeight}
-        $rightPadding={rightPadding}
         onLayout={(event) => setContainerHeight(event.nativeEvent.layout.height)}
         onContentSizeChange={(_, height) => setContentHeight(height)}
         onScroll={handleScroll}
@@ -127,8 +91,6 @@ export const OverflowFade = ({
       {(['top', 'bottom'] as const).map((edge) => (
         <FadeOverlay
           key={edge}
-          $fadeHeight={fadeHeight}
-          $rightPadding={rightPadding}
           $bottom={edge === 'bottom'}
           $visible={edge === 'top' ? !atTop : !atBottom}
           aria-hidden

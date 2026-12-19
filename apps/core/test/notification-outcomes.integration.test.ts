@@ -2,7 +2,7 @@ import type { NotificationResponse } from '@repo/shared/server';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, importBuilt, setupAccounts } from './core-fixture';
 
 const startCore = coreFixture();
 let fixture: Awaited<ReturnType<typeof startCore>>;
@@ -11,8 +11,8 @@ let owner: string;
 let admin: string;
 let adminId: string;
 
-const post = (path: string, token: string, body?: object, status = 201) =>
-  expectStatus(status, httpRequest(url + path, { method: 'POST', token, body }));
+const post = (path: string, token: string, body?: object) =>
+  expectStatus(201, httpRequest(url + path, { method: 'POST', token, body }));
 
 async function events(token: string) {
   const response = await expectStatus(200, httpRequest(url + '/notifications', { token }));
@@ -23,10 +23,7 @@ async function events(token: string) {
 beforeAll(async () => {
   fixture = await startCore({ http: true });
   url = (await fixture.app.getUrl()) + '/api';
-  owner = await setupOwner(url);
-  const credentials = { email: 'admin@example.test', password: 'test-password' };
-  adminId = (await (await post('/users', owner, { ...credentials, role: 'admin' })).json()).id;
-  admin = (await (await post('/auth/login', '', credentials, 200)).json()).accessToken;
+  ({ owner, userId: adminId, token: admin } = await setupAccounts(url, 'admin'));
 }, 120_000);
 
 it('records just the initiator’s final scan counts and never stores root names or errors', async () => {

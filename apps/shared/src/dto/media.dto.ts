@@ -1,12 +1,9 @@
 import { ArrayNotEmpty, IsDateString, IsIn, IsInt, IsOptional, Matches, ValidateIf } from 'class-validator';
-import { NonEmptyString, OptionalStrings, StringArray, uploadConflicts } from './validation';
+import { OptionalNonEmptyString, OptionalStrings, StringArray, uploadConflicts } from './validation';
 import type { UploadConflict } from './files.dto';
 
-/* ------------------------- Requests -------------------------- */
-
 export class UploadMediaRequest {
-  @IsOptional()
-  @NonEmptyString()
+  @OptionalNonEmptyString()
   groupId?: string;
 
   @IsOptional()
@@ -42,8 +39,6 @@ export class MediaBulkScopeRequest {
   @OptionalStrings()
   groupIds?: string[];
 }
-
-/* ------------------------- Responses ------------------------- */
 
 export interface MediaBulkActionResponse {
   action: 'trash' | 'restore' | 'delete-permanently';

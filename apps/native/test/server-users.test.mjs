@@ -16,7 +16,7 @@ vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({}),
   useMutation: () => ({ mutate: update }),
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('react-i18next');
 vi.mock('@/hooks/usePasswordRequirements', () => ({}));
 vi.mock('@/hooks/useValidators', () => ({}));
 vi.mock('@/components/FormInput', () => ({}));
@@ -27,12 +27,11 @@ vi.mock('../src/components/layout', () => {
   const Stack = ({ children }) => children;
   return { Section: Stack, WrappingRow: Stack, Row: Stack };
 });
-vi.mock('@repo/shared/native', () => {
+vi.mock('@repo/shared/native', async () => {
   const stub = () => null;
   return {
     useModal: () => ({ openModal }),
-    useThemeColors: () => ({ primary: {}, error: {} }),
-    theme: { colors: { error: {} } },
+    ...(await import('./theme.mjs')),
     Icon: { Plus: stub, User: stub, Trash: stub, CircleCheck: stub, Pause: stub },
     Avatar: stub,
     Badge: stub,

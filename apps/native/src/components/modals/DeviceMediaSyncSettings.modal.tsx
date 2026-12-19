@@ -15,8 +15,7 @@ export const DeviceMediaSyncSettingsModal = () => {
   const destination = useUploadDestination({
     initialServerId: sync.profile.serverId || undefined,
     includeAlbums: false,
-    loggedInOnly: true,
-    personalGroupOnly: true,
+    deviceMedia: true,
   });
   const { intervalMinutes, wifiOnly, chargingOnly, collisionPolicy } = sync.profile;
   const [draftInterval, setDraftInterval] = useState(String(intervalMinutes));
@@ -65,7 +64,6 @@ export const DeviceMediaSyncSettingsModal = () => {
           destination={destination}
           submitted={submitted}
           groupRequired={t('sync.settings.noGroup')}
-          showGroupSelect={false}
         />
         {submitted && destination.targetGroup && !destination.selectedServer?.client.account?.id && (
           <InputInfo error>{t('sync.signIn')}</InputInfo>

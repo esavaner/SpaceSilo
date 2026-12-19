@@ -38,7 +38,7 @@ type UseDeviceMediaGalleryOptions = {
   checks?: string[];
 };
 
-export type DeviceMediaGalleryState = {
+type DeviceMediaGalleryState = {
   capability: DeviceMediaCapability;
   permission: DeviceMediaPermissionState | null;
   items: DeviceMediaItem[];

@@ -30,11 +30,11 @@ const PageJumpInput = ({
   label,
 }: {
   totalPages: number;
-  defaultPage?: number;
+  defaultPage: number;
   label?: string;
   onJump: (page: number) => void;
 }) => {
-  const [value, setValue] = useState(defaultPage ? String(defaultPage) : '');
+  const [value, setValue] = useState(String(defaultPage));
   const updatedRef = useRef(false);
 
   const jump = () => {
@@ -97,6 +97,15 @@ export const Pagination = ({
       <Text.Button color={theme.colors.text.light}>{currentPage + 1}</Text.Button>
     </CurrentPage>
   );
+  const jump = jumper && (
+    <PageJumpInput
+      label={labels?.jump}
+      key={currentPage}
+      totalPages={totalPages}
+      defaultPage={currentPage + 1}
+      onJump={paginate}
+    />
+  );
 
   if (variant === 'simple') {
     return (
@@ -110,17 +119,7 @@ export const Pagination = ({
         >
           <Icon.ArrowLeft aria-hidden />
         </Button>
-        {jumper ? (
-          <PageJumpInput
-            label={labels?.jump}
-            key={currentPage}
-            totalPages={totalPages}
-            defaultPage={currentPage + 1}
-            onJump={paginate}
-          />
-        ) : (
-          current
-        )}
+        {jump || current}
         <Text.M>/</Text.M>
         <StaticPage>
           <Text.Button color={theme.colors.primary.inverted}>{totalPages}</Text.Button>
@@ -138,71 +137,37 @@ export const Pagination = ({
     );
   }
 
-  const leftDistance = currentPage;
-  const rightDistance = totalPages - currentPage - 1;
+  const pageButtons = (first: number, last: number) => {
+    const pages =
+      last - first >= 3 ? [first, null, last] : Array.from({ length: last - first + 1 }, (_, i) => first + i);
+    return pages.map((page) =>
+      page === null ? (
+        <StaticPage key={`gap-${first}`} accessible={false} aria-hidden>
+          <Text.Button color={theme.colors.primary.inverted}>...</Text.Button>
+        </StaticPage>
+      ) : (
+        <Button isIcon key={page} onPress={() => paginate(page)} variant="tertiary">
+          {page + 1}
+        </Button>
+      )
+    );
+  };
 
   return (
     <Container {...rest}>
       <Button variant="tertiary" disabled={prevDisabled} onPress={() => paginate(currentPage - 1)}>
         <Icon.ArrowLeft aria-hidden /> Previous
       </Button>
-      {leftDistance >= 4 && (
-        <>
-          <Button isIcon onPress={() => paginate(0)} variant="tertiary">
-            1
-          </Button>
-          <StaticPage accessible={false} aria-hidden>
-            <Text.Button color={theme.colors.primary.inverted}>...</Text.Button>
-          </StaticPage>
-          <Button isIcon onPress={() => paginate(currentPage - 1)} variant="tertiary">
-            {currentPage}
-          </Button>
-        </>
-      )}
-      {leftDistance > 0 &&
-        leftDistance < 4 &&
-        Array.from({ length: leftDistance }, (_, page) => (
-          <Button isIcon key={page} onPress={() => paginate(page)} variant="tertiary">
-            {page + 1}
-          </Button>
-        ))}
+      {pageButtons(0, currentPage - 1)}
       {current}
-      {rightDistance > 0 &&
-        rightDistance < 4 &&
-        Array.from({ length: rightDistance }, (_, index) => {
-          const page = currentPage + 1 + index;
-          return (
-            <Button isIcon key={page} onPress={() => paginate(page)} variant="tertiary">
-              {page + 1}
-            </Button>
-          );
-        })}
-      {rightDistance >= 4 && (
-        <>
-          <Button isIcon onPress={() => paginate(currentPage + 1)} variant="tertiary">
-            {currentPage + 2}
-          </Button>
-          <StaticPage accessible={false} aria-hidden>
-            <Text.Button color={theme.colors.primary.inverted}>...</Text.Button>
-          </StaticPage>
-          <Button isIcon onPress={() => paginate(totalPages - 1)} variant="tertiary">
-            {totalPages}
-          </Button>
-        </>
-      )}
+      {pageButtons(currentPage + 1, totalPages - 1)}
       <Button variant="tertiary" disabled={nextDisabled} onPress={() => paginate(currentPage + 1)}>
         Next <Icon.ArrowRight aria-hidden />
       </Button>
-      {jumper && (
+      {jump && (
         <>
           <Text.M>Go to</Text.M>
-          <PageJumpInput
-            label={labels?.jump}
-            key={currentPage}
-            totalPages={totalPages}
-            defaultPage={currentPage + 1}
-            onJump={paginate}
-          />
+          {jump}
           <Text.M>page</Text.M>
         </>
       )}

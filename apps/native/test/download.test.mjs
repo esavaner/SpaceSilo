@@ -28,7 +28,7 @@ const item = { serverId: 's', groupId: 'g', name: 'one.txt', uri: 'dir/one.txt' 
 vi.mock('react-native', () => ({ Platform: platform, Alert: { alert } }));
 vi.mock('expo-constants', () => ({ default: {} }));
 vi.mock('../src/components/layout', () => ({}));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('react-i18next');
 vi.mock('@repo/shared/native/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@tanstack/react-query', () => ({
   useMutation: ({ mutationFn, onError }) => ({
@@ -40,7 +40,7 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('@/providers/ServerProvider', () => ({
   useServerContext: () => ({ servers: [{ id: 's', client: { files } }] }),
 }));
-vi.mock('@repo/shared/native', () => ({
+vi.mock('@repo/shared/native', async () => ({
   Icon: { Download: vi.fn(), Share: vi.fn(), Info: vi.fn() },
   useModal: () => ({}),
   Text: {
@@ -49,7 +49,7 @@ vi.mock('@repo/shared/native', () => ({
       return null;
     },
   },
-  theme: { colors: { text: {} } },
+  ...(await import('./theme.mjs')),
   Button: (props) => {
     view.button = props;
     return null;
@@ -61,7 +61,7 @@ vi.mock('../src/components/dropdowns/PageOptions.dropdown', () => ({
     return null;
   },
 }));
-vi.mock('styled-components/native', () => ({ default: (component) => () => component }));
+vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('../src/components/modals/FileRename.modal', () => ({}));
 vi.mock('../src/components/modals/FileRemove.modal', () => ({}));
 vi.mock('../src/components/modals/FileMoveCopy.modal', () => ({}));

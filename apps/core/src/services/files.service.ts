@@ -1,4 +1,5 @@
 import { Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
+import { fileComparator, getFileExtension, getFileMimeType, numberedFilename } from '@repo/shared/common';
 import {
   type ArchiveSelectionRequest,
   CopyFileRequest,
@@ -7,7 +8,6 @@ import {
   DownloadArchiveRequest,
   DownloadFileRequest,
   type FileActionResponse,
-  fileComparator,
   type FileEntryResponse,
   type FileTransferResponse,
   type FileInfoResponse,
@@ -17,10 +17,7 @@ import {
   FindAllFilesRequest,
   FindFileRequest,
   type GalleryArchiveEntry,
-  getFileExtension,
-  getFileMimeType,
   MoveFileRequest,
-  numberedFilename,
   type ReadGalleryChunkRequest,
   RemoveFileRequest,
   type FileSearchResponse,

@@ -1,4 +1,4 @@
-import { Fragment, createContext, useCallback, useContext, useRef, useState } from 'react';
+import { Fragment, createContext, useCallback, useContext, useRef, useState, type PropsWithChildren } from 'react';
 
 type ContextType = {
   openModal: (modal: React.ReactNode) => void;
@@ -8,16 +8,9 @@ type ContextType = {
   completeClose: () => void;
 };
 
-type ModalProviderProps = {
-  children?: React.ReactNode;
-  // if true, ModalProvider will not render currentModal itself
-  // use <ModalHost /> somewhere in the component tree instead
-  disableDefaultHost?: boolean;
-};
-
 export const ModalContext = createContext<ContextType | undefined>(undefined);
 
-export const ModalProvider = ({ children, disableDefaultHost }: ModalProviderProps) => {
+export const ModalProvider = ({ children }: PropsWithChildren) => {
   const [state, setState] = useState<{ currentModal: React.ReactNode; id: number; isClosing: boolean }>();
   const nextId = useRef(0);
 
@@ -40,7 +33,7 @@ export const ModalProvider = ({ children, disableDefaultHost }: ModalProviderPro
       value={{ openModal, closeModal, currentModal: state?.currentModal, isClosing: !!state?.isClosing, completeClose }}
     >
       {children}
-      {!disableDefaultHost && state?.currentModal}
+      {state?.currentModal}
     </ModalContext.Provider>
   );
 };
@@ -51,10 +44,4 @@ export const useModal = () => {
     throw new Error('Error from Modal context api');
   }
   return context;
-};
-
-// render current modal somewhere instead of inside ModalProvider
-export const ModalHost = () => {
-  const { currentModal } = useModal();
-  return currentModal;
 };

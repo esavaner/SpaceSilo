@@ -54,11 +54,10 @@ it('shows transfer controls in the upload queue and keeps simultaneous collision
   vi.doMock('@/providers/DeviceMediaUploadProvider', () => ({ useDeviceMediaUpload: () => ({ manualItems: [] }) }));
   vi.doMock('@/providers/FileUploadProvider', () => ({ useFileUpload: () => files }));
   vi.doMock('@/providers/TransferProvider', () => ({ useTransfers: () => transfers }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+  vi.doMock('react-i18next');
   vi.doMock('styled-components/native', () => ({ default: { View: () => container } }));
-  vi.doMock('@repo/shared/native', () => ({
-    theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { surface: {}, neutral: {}, text: {} } },
-    useThemeColors: () => ({ success: {}, error: {}, text: {} }),
+  vi.doMock('@repo/shared/native', async () => ({
+    ...(await import('./theme.mjs')),
     useModal: () => ({ closeModal: vi.fn() }),
     Icon: new Proxy({}, { get: () => empty }),
     Modal: container,

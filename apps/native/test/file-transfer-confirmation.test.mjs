@@ -67,16 +67,9 @@ async function setup() {
   vi.doMock('@/providers/ServerProvider', () => ({
     useServerContext: () => ({ servers, allServers: servers, filteredServers: servers }),
   }));
-  vi.doMock('@repo/shared/native', () => ({
+  vi.doMock('@repo/shared/native', async () => ({
     useModal: () => modal,
-    theme: {
-      breakpointNumbers: { sm: 768 },
-      spacing: {},
-      radius: {},
-      borderWeight: {},
-      colors: { surface: {}, text: {}, error: {} },
-    },
-    useThemeColors: () => ({ primary: {}, text: {}, error: {} }),
+    ...(await import('./theme.mjs')),
     Select: (props) => {
       fields[props.label] = props;
       return props.options.find((option) => option.value === props.value)?.content ?? null;

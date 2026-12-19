@@ -2,7 +2,6 @@ import { t } from './i18n';
 import { describe, expect, it } from 'vitest';
 import { restoreDeviceMediaUploadQueue } from '../src/utils/device-media-upload-state';
 import {
-  getUploadOutcome,
   getUploadResult,
   getUploadSummary,
   groupUploadBatches,
@@ -47,12 +46,12 @@ describe('device media upload queue state', () => {
       });
     });
 
-    it('formats the same final counts in the queue and the activity log', () => {
+    it('distinguishes duplicate, canceled and failed uploads', () => {
       const duplicate = { status: 'uploaded', result: 'deduplicated', progress: 100 };
       const canceled = { status: 'canceled', progress: 0 };
       const result = getUploadResult(t, [duplicate, canceled]);
       expect(result.message).toBe('1 already uploaded · 1 canceled');
-      expect(getUploadOutcome(t, result.outcome)).toMatchObject({ message: result.message, tone: 'warning' });
+      expect(result.tone).toBe('warning');
       expect(getUploadResult(t, [canceled]).title).toBe(t('uploads.stopped'));
       expect(getUploadResult(t, [duplicate]).tone).toBe('success');
       expect(getUploadResult(t, [{ status: 'failed', progress: 0 }])).toMatchObject({

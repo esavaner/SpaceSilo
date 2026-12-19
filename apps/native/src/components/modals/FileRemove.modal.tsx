@@ -3,7 +3,7 @@ import { useFileActions } from '@/hooks/useFileActions';
 import { Pagination, Text, usePagination } from '@repo/shared/native';
 import { getFileKey, type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
-import { ConfirmModal } from './Confirm.modal';
+import { FormModal } from './Confirm.modal';
 
 type FileRemoveModalProps = {
   files: FileListItem[];
@@ -25,14 +25,14 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
     });
 
   return (
-    <ConfirmModal
+    <FormModal
       title={t('files.remove')}
       message={t('trashActions.moveHelp')}
       confirmLabel={t('trashActions.move')}
       destructive
       loading={isPending}
       confirmDisabled={!canRemove}
-      closeOnConfirm={false}
+      disableClickOutside={isPending}
       onConfirm={() => {
         if (!canRemove) return;
         remove(files.map(({ uri, groupId, serverId }) => ({ fileUri: uri, groupId, serverId })));
@@ -52,6 +52,6 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
         paginate={paginate}
         labels={{ previous: t('trashActions.previous'), next: t('trashActions.next'), jump: t('trashActions.jump') }}
       />
-    </ConfirmModal>
+    </FormModal>
   );
 };

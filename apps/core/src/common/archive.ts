@@ -7,7 +7,7 @@ import { ZipFile } from 'yazl';
 import { Err } from './api-message';
 import { FileScope } from './file-scope';
 import { resolveStorageGroupPathAsync } from './group-path';
-import { numberedFilename } from '@repo/shared/common';
+import { createArchiveNamer } from '@repo/shared/common';
 
 type Entry = { path: string; name: string; stats: Stats };
 
@@ -51,14 +51,10 @@ export async function createArchive(
 
   try {
     if (gallery) {
-      const names = new Set<string>();
+      const entryName = createArchiveNamer((name) => name.toLowerCase());
       for (const { path, originalName } of selection.originals) {
         if (!path.startsWith(groupId + '/') || originalName.includes('/')) throw Err.BadRequest('api.filesInvalidPath');
-        let name = originalName;
-        let index = 0;
-        while (names.has(name.toLowerCase())) name = numberedFilename(originalName, ++index);
-        names.add(name.toLowerCase());
-        await visit(path.slice(groupId.length + 1), name);
+        await visit(path.slice(groupId.length + 1), entryName(originalName));
       }
     } else {
       const parent = posix.dirname(selection.paths[0]!);

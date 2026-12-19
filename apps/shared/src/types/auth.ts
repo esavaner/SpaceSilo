@@ -1,6 +1,6 @@
 import type { Role } from '../prisma/generated/client';
 
-export type TokenType = 'access' | 'refresh';
+type TokenType = 'access' | 'refresh';
 
 export type TokenClaims = {
   sub: string;

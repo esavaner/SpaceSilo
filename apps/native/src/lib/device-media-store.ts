@@ -2,7 +2,6 @@ import type { DeviceMediaHashCheckResult, DeviceMediaResolvedStatus, GalleryImag
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { Platform } from 'react-native';
 import { openDeviceMediaDatabase } from './device-media-sqlite';
-import { getAppDocumentFile } from './document-store';
 
 export const supportsDeviceMediaStore = () => !Platform.isTV && (Platform.OS === 'android' || Platform.OS === 'ios');
 
@@ -26,6 +25,8 @@ async function openStore() {
       ) WITHOUT ROWID;
       CREATE INDEX IF NOT EXISTS statuses_matches ON statuses (serverId, accountId, mediaId)
         WHERE mediaId IS NOT NULL;
+      CREATE INDEX IF NOT EXISTS statuses_moves ON statuses (serverId, accountId, movedTo->>'mediaId')
+        WHERE movedTo IS NOT NULL;
       CREATE TABLE IF NOT EXISTS upload_queue (id TEXT PRIMARY KEY NOT NULL, item TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sync_outcomes (
         run TEXT NOT NULL, key TEXT NOT NULL, outcome TEXT NOT NULL, PRIMARY KEY (run, key)
@@ -34,31 +35,6 @@ async function openStore() {
         scope TEXT PRIMARY KEY NOT NULL, token TEXT NOT NULL, scannedAt INTEGER NOT NULL, members TEXT NOT NULL
       ) WITHOUT ROWID;
     `);
-    const columns = () => db.getAllAsync<{ name: string }>('PRAGMA table_info(statuses)');
-    const existing = await columns();
-    for (const column of ['observation', 'creationKey', 'groupId', 'contentVersion', 'movedTo']) {
-      if (existing.some(({ name }) => name === column)) continue;
-      try {
-        await db.execAsync(`ALTER TABLE statuses ADD COLUMN ${column} TEXT`);
-      } catch (error) {
-        // A foreground and headless runtime can open the same ledger concurrently.
-        if (!(await columns()).some(({ name }) => name === column)) throw error;
-      }
-    }
-    await db.execAsync(`CREATE INDEX IF NOT EXISTS statuses_moves ON statuses (serverId, accountId, movedTo->>'mediaId')
-      WHERE movedTo IS NOT NULL`);
-    for (const filename of [
-      'device-media-hash-cache-v1.json',
-      'device-media-status-cache-v1.json',
-      'device-media-upload-queue-v1.json',
-    ]) {
-      try {
-        const { file } = getAppDocumentFile(filename);
-        if (file.exists) file.delete();
-      } catch (error) {
-        console.warn(`Failed to remove obsolete ${filename}`, error);
-      }
-    }
     return db;
   } catch (error) {
     await db.closeAsync();
@@ -213,7 +189,6 @@ export type DeviceMediaStatusRow = {
   movedTo?: DeviceMediaHashCheckResult['movedTo'];
   receiptId?: string | null;
   creationKey?: string | null;
-  placedAlbumIds: string[];
   placementMappingIds: string[];
   lastVerifiedAt: number;
 };
@@ -253,14 +228,13 @@ export async function readGalleryCandidates(
 export async function readDeviceMediaStatuses(serverId: string, accountId: string, assetIds: string[]) {
   const db = assetIds.length ? await getStore() : null;
   const rows = await db?.getAllAsync<
-    Omit<DeviceMediaStatusRow, 'placedAlbumIds' | 'placementMappingIds' | 'movedTo'> & {
+    Omit<DeviceMediaStatusRow, 'placementMappingIds' | 'movedTo'> & {
       movedTo: string | null;
-      placedAlbumIds: string;
       placementMappingIds: string;
     }
   >(
     `
-    SELECT assetId, version, observation, modificationTime, status, mediaId, groupId, contentVersion, movedTo, receiptId, creationKey, placedAlbumIds, placementMappingIds, lastVerifiedAt
+    SELECT assetId, version, observation, modificationTime, status, mediaId, groupId, contentVersion, movedTo, receiptId, creationKey, placementMappingIds, lastVerifiedAt
     FROM statuses WHERE serverId = ? AND accountId = ? AND assetId IN (SELECT value FROM json_each(?))
   `,
     serverId,
@@ -273,11 +247,21 @@ export async function readDeviceMediaStatuses(serverId: string, accountId: strin
       {
         ...row,
         movedTo: row.movedTo ? (JSON.parse(row.movedTo) as DeviceMediaStatusRow['movedTo']) : undefined,
-        placedAlbumIds: JSON.parse(row.placedAlbumIds) as string[],
         placementMappingIds: JSON.parse(row.placementMappingIds) as string[],
       },
     ])
   );
+}
+
+// Keep receipts and placement evidence. Only matching photos need another check.
+async function invalidateObservations(predicate: string, ...params: (string | number)[]) {
+  const db = await getStore();
+  const rows = await db?.getAllAsync<{ assetId: string }>(
+    `UPDATE statuses SET observation = NULL, lastVerifiedAt = ? WHERE ${predicate} RETURNING assetId`,
+    Date.now(),
+    ...params
+  );
+  return rows?.map(({ assetId }) => assetId) ?? [];
 }
 
 // Only a returned photo can contradict a match. Absence from a filtered page
@@ -288,62 +272,54 @@ export async function reconcileServerMedia(
   observedAt: number,
   evidence: { groups: string[] } | { items: GalleryImageResponse[]; trash?: boolean }
 ) {
-  const photos = 'items' in evidence ? evidence.items.filter((item) => item.type === 'photo') : [];
-  if ('items' in evidence && !photos.length) return [];
-  const db = await getStore();
   const matches = `serverId = ? AND accountId = ? AND lastVerifiedAt <= ? AND observation IS NOT NULL`;
   const args = [serverId, accountId, observedAt];
+  if ('groups' in evidence) {
+    const groups = JSON.stringify(evidence.groups);
+    return invalidateObservations(
+      `${matches} AND ((groupId IS NOT NULL AND groupId NOT IN (SELECT value FROM json_each(?)))
+        OR (movedTo IS NOT NULL AND movedTo->>'groupId' NOT IN (SELECT value FROM json_each(?))))`,
+      ...args,
+      groups,
+      groups
+    );
+  }
+  const photos = evidence.items.filter((item) => item.type === 'photo');
+  if (!photos.length) return [];
   const page = JSON.stringify(photos.map(({ id, contentVersion, groupId }) => [id, contentVersion, groupId]));
-  const query =
-    'groups' in evidence
-      ? {
-          sql: `WHERE ${matches} AND ((groupId IS NOT NULL AND groupId NOT IN (SELECT value FROM json_each(?)))
-            OR (movedTo IS NOT NULL AND movedTo->>'groupId' NOT IN (SELECT value FROM json_each(?))))`,
-          params: [...args, JSON.stringify(evidence.groups), JSON.stringify(evidence.groups)],
-        }
-      : {
-          // Start from this page and look up its media IDs. UPDATE FROM would
-          // scan every status in the account against every photo on each page.
-          sql: `WHERE (serverId, accountId, assetId) IN (
-          SELECT serverId, accountId, assetId FROM json_each(?) AS photo
-          CROSS JOIN statuses INDEXED BY statuses_matches
-          WHERE ${matches} AND mediaId = (photo.value->>0)
-            AND (contentVersion IS NOT (photo.value->>1) OR groupId IS NOT (photo.value->>2)
-              OR (status = 'in-server-trash') <> ?)
-          UNION ALL
-          SELECT serverId, accountId, assetId FROM json_each(?) AS photo
-          CROSS JOIN statuses INDEXED BY statuses_moves
-          WHERE ${matches} AND movedTo IS NOT NULL AND movedTo->>'mediaId' = (photo.value->>0)
-            AND (movedTo->>'contentVersion' IS NOT (photo.value->>1) OR movedTo->>'groupId' IS NOT (photo.value->>2) OR ?)
-        )`,
-          params: [page, ...args, evidence.trash ? 1 : 0, page, ...args, evidence.trash ? 1 : 0],
-        };
-  const rows = await db?.getAllAsync<{ assetId: string }>(
-    `UPDATE statuses SET observation = NULL, lastVerifiedAt = ? ${query.sql} RETURNING assetId`,
-    Date.now(),
-    ...query.params
+  const params = [page, ...args, evidence.trash ? 1 : 0];
+  // Start from this page and look up its media IDs. UPDATE FROM would
+  // scan every status in the account against every photo on each page.
+  return invalidateObservations(
+    `(serverId, accountId, assetId) IN (
+      SELECT serverId, accountId, assetId FROM json_each(?) AS photo
+      CROSS JOIN statuses INDEXED BY statuses_matches
+      WHERE ${matches} AND mediaId = (photo.value->>0)
+        AND (contentVersion IS NOT (photo.value->>1) OR groupId IS NOT (photo.value->>2)
+          OR (status = 'in-server-trash') <> ?)
+      UNION ALL
+      SELECT serverId, accountId, assetId FROM json_each(?) AS photo
+      CROSS JOIN statuses INDEXED BY statuses_moves
+      WHERE ${matches} AND movedTo IS NOT NULL AND movedTo->>'mediaId' = (photo.value->>0)
+        AND (movedTo->>'contentVersion' IS NOT (photo.value->>1) OR movedTo->>'groupId' IS NOT (photo.value->>2) OR ?)
+    )`,
+    ...params,
+    ...params
   );
-  return rows?.map(({ assetId }) => assetId) ?? [];
 }
 
-// Keep receipts and placement evidence. Only matching photos need another check.
 export async function invalidateDeviceMediaMatches(serverId: string, accountId: string, mediaIds: string[] | 'trash') {
-  const db = await getStore();
   const ids = JSON.stringify(mediaIds === 'trash' ? [] : mediaIds);
-  const rows = await db?.getAllAsync<{ assetId: string }>(
-    `UPDATE statuses SET observation = NULL, lastVerifiedAt = ?
-     WHERE serverId = ? AND accountId = ? AND
+  return invalidateObservations(
+    `serverId = ? AND accountId = ? AND
        (mediaId IN (SELECT value FROM json_each(?)) OR movedTo->>'mediaId' IN (SELECT value FROM json_each(?))
-         OR (? AND (status = 'in-server-trash' OR movedTo IS NOT NULL)))
-     RETURNING assetId`,
-    Date.now(),
+         OR (? AND (status = 'in-server-trash' OR movedTo IS NOT NULL)))`,
     serverId,
     accountId,
     ids,
     ids,
     mediaIds === 'trash' ? 1 : 0
   );
-  return rows?.map(({ assetId }) => assetId) ?? [];
 }
 
 // A lost commit response makes an earlier negative answer uncertain. Never displace
@@ -353,19 +329,15 @@ export async function invalidateUnconfirmedUploads(
   accountId: string,
   versions: { assetId: string; version: string }[]
 ) {
-  const db = versions.length ? await getStore() : null;
-  const rows = await db?.getAllAsync<{ assetId: string }>(
-    `UPDATE statuses SET observation = NULL, lastVerifiedAt = ?
-     WHERE serverId = ? AND accountId = ? AND observation IS NOT NULL
+  if (!versions.length) return [];
+  return invalidateObservations(
+    `serverId = ? AND accountId = ? AND observation IS NOT NULL
        AND status IN ('local-only', 'partially-backed-up')
-       AND (assetId, version) IN (SELECT value->>'assetId', value->>'version' FROM json_each(?))
-     RETURNING assetId`,
-    Date.now(),
+       AND (assetId, version) IN (SELECT value->>'assetId', value->>'version' FROM json_each(?))`,
     serverId,
     accountId,
     JSON.stringify(versions)
   );
-  return rows?.map(({ assetId }) => assetId) ?? [];
 }
 
 export async function writeDeviceMediaStatuses(
@@ -380,12 +352,13 @@ export async function writeDeviceMediaStatuses(
     excluded.status = 'on-server' AND statuses.mediaId = excluded.mediaId
     AND statuses.version = (excluded.version->'keys')
   ))`;
+  // The installed schema requires placedAlbumIds. Mapping keys already include the album.
   await db?.runAsync(
     `
     INSERT INTO statuses (serverId, accountId, assetId, version, observation, modificationTime, status, mediaId, groupId, contentVersion, movedTo, receiptId, creationKey,
                           placedAlbumIds, placementMappingIds, lastVerifiedAt)
     SELECT ?, ?, value->>'assetId', value->>'version', value->>'observation', value->>'modificationTime', value->>'status',
-           value->>'mediaId', value->>'groupId', value->>'contentVersion', value->>'movedTo', value->>'receiptId', value->>'creationKey', value->'placedAlbumIds', value->'placementMappingIds',
+           value->>'mediaId', value->>'groupId', value->>'contentVersion', value->>'movedTo', value->>'receiptId', value->>'creationKey', '[]', value->'placementMappingIds',
            value->>'lastVerifiedAt'
     FROM json_each(?) WHERE true
     ON CONFLICT (serverId, accountId, assetId) DO UPDATE SET
@@ -398,16 +371,6 @@ export async function writeDeviceMediaStatuses(
           AND statuses.mediaId = excluded.mediaId THEN coalesce(excluded.receiptId, statuses.receiptId)
         ELSE excluded.receiptId END,
       lastVerifiedAt = excluded.lastVerifiedAt,
-      placedAlbumIds = CASE
-        WHEN excluded.status = 'on-server' AND ${sameVersion}
-          AND statuses.mediaId = excluded.mediaId THEN (
-            SELECT json_group_array(value) FROM (
-              SELECT value FROM json_each(statuses.placedAlbumIds)
-              UNION SELECT value FROM json_each(excluded.placedAlbumIds)
-            )
-          )
-        ELSE excluded.placedAlbumIds
-      END,
       placementMappingIds = CASE
         WHEN ${sameVersion} THEN (
           SELECT json_group_array(value) FROM (
@@ -432,27 +395,19 @@ export async function writeDeviceMediaPlacements(
   serverId: string,
   accountId: string,
   rows: Array<{ assetId: string; version: string; mediaId: string }>,
-  albumId: string,
   mappingKey: string
 ) {
   const db = rows.length ? await getStore() : null;
   await db?.runAsync(
     `
     UPDATE statuses
-    SET placedAlbumIds = (
-          SELECT json_group_array(value) FROM (
-            SELECT value FROM json_each(statuses.placedAlbumIds)
-            UNION SELECT ?
-          )
-        ),
-        placementMappingIds = json_insert(placementMappingIds, '$[#]', ?)
+    SET placementMappingIds = json_insert(placementMappingIds, '$[#]', ?)
     WHERE serverId = ? AND accountId = ? AND status = 'on-server'
       AND (assetId, version, mediaId) IN (
         SELECT value->>'assetId', value->>'version', value->>'mediaId' FROM json_each(?)
       )
       AND ? NOT IN (SELECT value FROM json_each(statuses.placementMappingIds))
   `,
-    albumId,
     mappingKey,
     serverId,
     accountId,

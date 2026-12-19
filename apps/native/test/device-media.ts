@@ -22,6 +22,6 @@ export function photo({
   return {
     ...asset,
     id: `media:android:${id}`,
-    components: [{ ...asset, identity: `android:${id}`, role: 'main', inCloud: false, mediaSubtypes: [] }],
+    components: [{ ...asset, identity: `android:${id}`, role: 'main', inCloud: false }],
   };
 }

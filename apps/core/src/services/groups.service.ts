@@ -1,11 +1,11 @@
 import { Injectable } from '@nestjs/common';
+import { hasServerWideAccess } from '@repo/shared/common';
 import {
   AddGroupMemberRequest,
   AddGroupMembersRequest,
   CreateGroupRequest,
   type GroupInviteResponse,
   GroupInviteStatus,
-  hasServerWideAccess,
   type GroupResponse,
   RemoveGroupMemberRequest,
   TransferGroupOwnershipRequest,

@@ -9,18 +9,20 @@ import {
   DEVICE_MEDIA_DIRECT_UPLOAD_MAX,
   DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   DEVICE_MEDIA_UPLOAD_SESSION_HOURS,
+  type DeviceMediaPlacementStatus,
+  type ApiMessageKey,
+  uniqueIds,
+} from '@repo/shared/common';
+import {
   Prisma,
   type DeviceMediaAssetCheckRequest,
-  type DeviceMediaPlacementStatus,
   type DeviceMediaUploadFinalizeRequest,
   type DeviceMediaUploadFinalizeResponse,
   type DeviceMediaUploadStartRequest,
   type DeviceMediaUploadStartResponse,
   type DeviceMediaUploadSessionResponse,
   type DeviceMediaUploadSession,
-  type ApiMessageKey,
   type TokenPayload,
-  uniqueIds,
 } from '@repo/shared/server';
 import * as fs from 'node:fs';
 import type { IncomingMessage } from 'node:http';
@@ -29,7 +31,9 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { locks } from 'node:worker_threads';
 import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
-import { getStemKey, getUploadDirectory, hashFile, isSupportedVideo, mediaContentVersion } from '@/common/media-assets';
+import { ignoreMissing } from '@/common/utils';
+import { getStemKey, getUploadDirectory, hashFile, mediaContentVersion } from '@/common/media-assets';
+import { isSupportedVideo } from '@/common/video-assets';
 import { extractCapturedAt } from '@/common/captured-at';
 import { resolveStorageGroupPath } from '@/common/group-path';
 import { PrismaService } from '@/common/prisma.service';
@@ -57,12 +61,6 @@ const orderedComponents = (session: SessionWithComponents) =>
 const stagingKey = (component: SessionWithComponents['components'][number]) =>
   path.posix.join(UPLOAD_STAGING_DIRECTORY, component.sessionId, `${component.position}-${component.id}`);
 
-const inspectStaging = (location: string) =>
-  fs.promises.lstat(location).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === 'ENOENT') return null;
-    throw error;
-  });
-
 type ExistingMatch = {
   mediaId: string;
   groupId: string;
@@ -77,7 +75,6 @@ type ExistingMatchResult = ExistingMatch | { blocked: true; errorKey: ApiMessage
 @Injectable()
 export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(DeviceMediaUploadService.name);
-  private readonly sessionOperations = new Map<string, Promise<void>>();
   private cleanupTimer?: NodeJS.Timeout;
 
   constructor(
@@ -102,19 +99,9 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     clearInterval(this.cleanupTimer);
   }
 
-  private async withSession<T>(sessionId: string, operation: () => Promise<T>): Promise<T> {
-    // The single core process owns staging; serialize changes without holding DB locks during disk I/O.
-    const result = (this.sessionOperations.get(sessionId) ?? Promise.resolve()).then(operation);
-    const tail = result.then(
-      () => undefined,
-      () => undefined
-    );
-    this.sessionOperations.set(sessionId, tail);
-    try {
-      return await result;
-    } finally {
-      if (this.sessionOperations.get(sessionId) === tail) this.sessionOperations.delete(sessionId);
-    }
+  private withSession<T>(sessionId: string, operation: () => Promise<T>) {
+    // Serialize staging changes without holding DB locks during disk I/O.
+    return locks.request(`device-media-session:${sessionId}`, operation);
   }
 
   private async recoverReplacement(id: string) {
@@ -161,10 +148,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       select: { id: true },
     });
     const root = path.resolve(environment.appDataPath, UPLOAD_STAGING_DIRECTORY);
-    const entries = await fs.promises.readdir(root, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === 'ENOENT') return [];
-      throw error;
-    });
+    const entries = (await fs.promises.readdir(root, { withFileTypes: true }).catch(ignoreMissing)) ?? [];
     const ids = new Set([
       ...expired.map(({ id }) => id),
       ...entries.filter((entry) => entry.isDirectory()).map((entry) => entry.name),
@@ -573,7 +557,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       await fs.promises.mkdir(stagingRoot, { recursive: true });
       if (!(await fs.promises.lstat(stagingRoot)).isDirectory())
         throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
-      const existing = await inspectStaging(stagingPath);
+      const existing = await fs.promises.lstat(stagingPath).catch(ignoreMissing);
       if (existing && (!existing.isFile() || existing.nlink !== 1))
         throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
       if (offset > (existing?.size ?? 0)) {
@@ -627,7 +611,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
   }
 
   private async verifyComponents(session: SessionWithComponents) {
-    const root = await inspectStaging(this.sessionRoot(session.id));
+    const root = await fs.promises.lstat(this.sessionRoot(session.id)).catch(ignoreMissing);
     if (root && !root.isDirectory()) throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
     for (const component of session.components) {
       const expectedSize = Number(component.size);
@@ -638,7 +622,7 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
         throw Err.BadRequest('api.deviceMediaInvalidUploadIdentity');
       }
       const filePath = path.resolve(environment.appDataPath, ...component.stagingPath.split('/'));
-      const stat = await inspectStaging(filePath);
+      const stat = await fs.promises.lstat(filePath).catch(ignoreMissing);
       if (!stat?.isFile() || stat.size !== expectedSize || (await hashFile(filePath)) !== component.sha256) {
         // A full offset with bad bytes would make every retry fail until expiry.
         await fs.promises.rm(filePath, { force: true });

@@ -1,24 +1,16 @@
 import type { UserSearchResponse } from './user.dto';
 import type { ApiMessageKey } from '../constants/api';
 import { Type } from 'class-transformer';
+import { ArrayNotEmpty, IsIn, IsOptional, IsString, IsUUID, ValidateIf } from 'class-validator';
 import {
-  ArrayNotEmpty,
-  IsArray,
-  IsIn,
-  IsOptional,
-  IsString,
-  IsUUID,
-  ValidateIf,
-  ValidateNested,
-} from 'class-validator';
-import {
+  NestedArray,
   NonEmptyString,
   NonNegativeInt,
   OptionalBoolean,
   OptionalCount,
   OptionalString,
-  QueryStrings,
   PageSize,
+  QueryStrings,
   SearchLimit,
   uploadConflicts,
 } from './validation';
@@ -28,8 +20,6 @@ export type StorageUsage = { count: number; bytes: number };
 export type FileStorageStats = { groupId: string; files: StorageUsage; trash: StorageUsage; measuredAt: number };
 // Missing measurements must not be presented as zero bytes or partial totals.
 export type FileStorageResponse = { groups: FileStorageStats[] | null };
-
-/* ------------------------- Requests -------------------------- */
 
 export type UploadConflict = (typeof uploadConflicts)[number];
 
@@ -139,9 +129,7 @@ export class FindAllFilesItemRequest {
 }
 
 export class FindAllFilesRequest {
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => FindAllFilesItemRequest)
+  @NestedArray(() => FindAllFilesItemRequest)
   items!: FindAllFilesItemRequest[];
 
   // Applied across all requested groups after any per-folder limits.
@@ -173,8 +161,6 @@ export class SearchFilesRequest {
   @SearchLimit()
   limit?: number;
 }
-
-/* ------------------------- Responses ------------------------- */
 
 export interface FileSearchResponse {
   name: string;

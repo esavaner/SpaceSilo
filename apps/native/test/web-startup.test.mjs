@@ -17,7 +17,7 @@ it('mounts the saved theme and startup modal after hydration even while fonts ar
   vi.doMock('expo-splash-screen', () => ({ preventAutoHideAsync() {} }));
   vi.doMock('@/hooks/useStartupPermissions', () => ({ useStartupPermissions: () => true }));
   vi.doMock('@/utils/storage', () => ({ storage: { getSync: () => 'dark' } }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+  vi.doMock('react-i18next');
   vi.doMock('@repo/shared/native', () => ({
     ThemeModeProvider({ initialMode, children }) {
       events.push(initialMode);

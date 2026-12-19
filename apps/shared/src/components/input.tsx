@@ -196,7 +196,6 @@ export type InputProps = TextInputProps & {
   icon?: JSX.Element;
   iconComponent?: JSX.Element;
   leftIcon?: JSX.Element;
-  leftIconComponent?: JSX.Element;
   customInput?: JSX.Element;
   wrapperStyle?: ViewProps['style'];
   wrapperOnPress?: PressableProps['onPress'];
@@ -211,7 +210,6 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
       icon,
       iconComponent,
       leftIcon,
-      leftIconComponent,
       customInput,
       wrapperStyle,
       wrapperOnPress,
@@ -246,7 +244,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
     });
     const isError = !!error;
     const hasIcon = !!icon || !!iconComponent;
-    const hasLeftIcon = !!leftIcon || !!leftIconComponent;
+    const hasLeftIcon = !!leftIcon;
     const handleWrapperPress = (event: GestureResponderEvent) => {
       if (!customInput && !isDisabled) inputRef.current?.focus();
       (wrapperOnPress ?? onPress)?.(event);
@@ -299,7 +297,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
         )}
         <InputContainer>
           <InputField>
-            {leftIconComponent ? leftIconComponent : leftIcon && <IconSlot $left>{leftIcon}</IconSlot>}
+            {leftIcon && <IconSlot $left>{leftIcon}</IconSlot>}
             {customInput ? (
               <CustomInputWrapper
                 nativeID={inputId}

@@ -6,22 +6,6 @@ import { baseColors, lightColors, type ThemeColors } from './colors';
 // Leaves are placeholders resolved against the nearest ThemeProvider at render time, so styles follow live theme changes.
 export const themeTokens = createTheme({ colors: lightColors });
 
-const LANDSCAPE_BREAKPOINT = 450;
-
-const breakpointNumbers = {
-  xs: 480,
-  sm: 768,
-  md: 1024,
-  lg: 1280,
-  xl: 1440,
-};
-
-const breakpoints = {
-  sm: `@media (min-width: ${breakpointNumbers.sm}px) and (min-height: ${LANDSCAPE_BREAKPOINT}px)`,
-  md: `@media (min-width: ${breakpointNumbers.md}px)`,
-  lg: `@media (min-width: ${breakpointNumbers.lg}px)`,
-} as const;
-
 const family = {
   title: Platform.OS === 'web' ? 'Lora, serif' : 'Lora',
   body: Platform.OS === 'web' ? 'Lato, sans-serif' : 'Lato',
@@ -31,7 +15,6 @@ const fontSize = {
   xs: '0.75rem',
   sm: '0.875rem',
   base: '1rem',
-  md: '1rem',
   lg: '1.25rem',
   xl: '1.5rem',
   '2xl': '2rem',
@@ -82,7 +65,6 @@ const sizes = {
 
 export const theme = {
   family,
-  fontSize,
   spacing: {
     50: '2px',
     ...sizes,
@@ -115,9 +97,6 @@ export const theme = {
   },
   zIndex: {
     fullPageLoader: 10000,
-    toast: 1500,
-    dropdown: 1100,
-    modal: 1000,
     banner: 100,
     raised: 10,
     base: 0,
@@ -126,8 +105,7 @@ export const theme = {
   },
   colors: themeTokens.colors,
   baseColors,
-  breakpointNumbers,
-  breakpoints,
+  breakpointNumbers: { sm: 768, md: 1024, lg: 1280, xl: 1440 },
 } as const;
 
 // styled-components passes outline-offset to native views as a string, which crashes focused Android (TV) views.

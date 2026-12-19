@@ -5,19 +5,8 @@ import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import styled from 'styled-components/native';
 import { requiredTrimmedString } from '@repo/shared/common';
-import {
-  Button,
-  ColorPicker,
-  Icon,
-  Modal,
-  ModalButtons,
-  ModalTitle,
-  Select,
-  Text,
-  baseColors,
-  theme,
-  useModal,
-} from '@repo/shared/native';
+import { ColorPicker, Icon, Select, Text, baseColors, theme } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import type { GroupDetail } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -50,7 +39,6 @@ const palette = [
 
 export function GroupFormModal({ group }: { group?: GroupDetail }) {
   const { t } = useTranslation();
-  const { closeModal } = useModal();
   const { servers, defaultDestination } = useServerContext();
   const { createGroup, updateGroup, isPending } = useGroupActions();
   const [serverId, setServerId] = useState(group?.serverId ?? defaultDestination?.id ?? '');
@@ -86,8 +74,13 @@ export function GroupFormModal({ group }: { group?: GroupDetail }) {
   );
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title}>
-      <ModalTitle>{title}</ModalTitle>
+    <FormModal
+      title={title}
+      confirmLabel={t(group ? 'save' : selected.length ? 'groups.createAndInvite' : 'create')}
+      loading={isPending}
+      confirmDisabled={!server}
+      onConfirm={submit}
+    >
       <Section>
         {!group && <Text.H3>{t('groups.info')}</Text.H3>}
         {group || (servers.length === 1 && server) ? (
@@ -171,14 +164,6 @@ export function GroupFormModal({ group }: { group?: GroupDetail }) {
           />
         </Membership>
       )}
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={submit} disabled={!server} loading={isPending}>
-          {t(group ? 'save' : selected.length ? 'groups.createAndInvite' : 'create')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 }

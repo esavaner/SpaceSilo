@@ -1,7 +1,7 @@
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
-  type DeviceMediaPlacementStatus,
   type DeviceMediaResolvedStatus,
+  type DeviceMediaUploadResult,
   type UploadConflict,
 } from '@repo/shared/common';
 import { LocalMessageError } from '../i18n/translate';
@@ -82,19 +82,24 @@ export type DeviceMediaTransferOptions = {
   onCheckpoint?: (checkpoint: { componentId: string; bytesReceived: number }) => Promise<void> | void;
 };
 
-export type DeviceMediaTransferResult = {
+export type DeviceMediaTransferResult = DeviceMediaUploadResult & {
   outcome: 'committed' | 'skipped' | 'blocked' | 'suspended' | 'canceled';
   hashed: DeviceMediaItemHashResult;
   errorKey?: string;
-  mediaId?: string;
-  groupId?: string;
-  contentVersion?: string;
-  receiptId?: string;
-  placement?: DeviceMediaPlacementStatus;
   collisionAction?: 'rename' | 'skip';
   deduplicated?: boolean;
-  creationKey?: string | null;
 };
+
+function uploadReceipt({
+  mediaId,
+  groupId,
+  contentVersion,
+  receiptId,
+  placement,
+  creationKey,
+}: DeviceMediaUploadResult) {
+  return { mediaId, groupId, contentVersion, receiptId, placement, creationKey };
+}
 
 const controlTransfer = async (options: DeviceMediaTransferOptions): Promise<DeviceMediaTransferControl> => {
   if (options.signal?.aborted) throw new DeviceMediaUnavailable();
@@ -183,15 +188,10 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   }
   if (started.outcome === 'committed' || started.outcome === 'skipped') {
     return {
+      ...uploadReceipt(started),
       outcome: started.outcome,
       hashed,
-      mediaId: started.mediaId,
-      groupId: started.groupId,
-      contentVersion: started.contentVersion,
-      receiptId: started.receiptId,
-      placement: started.placement,
       collisionAction: started.outcome === 'skipped' && options.collisionPolicy === 'skip' ? 'skip' : undefined,
-      creationKey: started.creationKey,
       deduplicated: started.outcome === 'committed' && (!creationKey || started.creationKey !== creationKey),
     };
   }
@@ -199,8 +199,11 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     throw new DeviceMediaUnavailable();
 
   const sessionId = started.session.id;
-  const cancel = () =>
-    deviceMediaRequest((signal) => gallery.cancelDeviceMediaUpload(sessionId, signal)).catch(() => undefined);
+  const stopSession = async (control: 'cancel' | 'suspend'): Promise<DeviceMediaTransferResult> => {
+    if (control === 'cancel')
+      await deviceMediaRequest((signal) => gallery.cancelDeviceMediaUpload(sessionId, signal)).catch(() => undefined);
+    return { outcome: control === 'cancel' ? 'canceled' : 'suspended', hashed };
+  };
   await options.onSession?.(sessionId);
   options.onState?.('uploading');
   const total = request.components.reduce((sum, component) => sum + component.size, 0);
@@ -215,19 +218,12 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     options.baseline?.observeOffset(serverComponent.id, offset, expected.size);
     while (offset < expected.size) {
       const control = await controlTransfer(options);
-      if (control !== 'continue') {
-        if (control === 'cancel') {
-          await cancel();
-        }
-        return { outcome: control === 'cancel' ? 'canceled' : 'suspended', hashed };
-      }
+      if (control !== 'continue') return stopSession(control);
       const chunk = writeDeviceMediaChunk(
         localComponent,
         offset,
         expected.size - offset,
-        'device-upload-chunks',
         options.clientUploadId,
-        'phone.upload.missing',
         allowDirect
       );
       const { length } = chunk;
@@ -273,12 +269,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   }
 
   const finalControl = await controlTransfer(options);
-  if (finalControl !== 'continue') {
-    if (finalControl === 'cancel') {
-      await cancel();
-    }
-    return { outcome: finalControl === 'cancel' ? 'canceled' : 'suspended', hashed };
-  }
+  if (finalControl !== 'continue') return stopSession(finalControl);
 
   const finalize = (dto: Parameters<typeof gallery.finalizeDeviceMediaUpload>[1]) =>
     deviceMediaRequest(
@@ -291,45 +282,26 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
   let collisionAction: 'rename' | 'skip' | undefined;
   while (finalized?.outcome === 'collision' && finalized.collision) {
     if (options.collisionPolicy && ++collisions > 3) throw new Error('phone.upload.failed');
-    const collision = {
-      kind: 'filename' as const,
-      suggestedName: finalized.collision.suggestedName,
-      version: finalized.collision.version,
-      canReplace: finalized.collision.canReplace,
-    };
+    const { suggestedName, version, canReplace } = finalized.collision;
     const action =
       options.collisionPolicy ??
-      (options.resolveCollision
-        ? await options.resolveCollision(collision)
-        : (() => {
-            throw new Error('phone.upload.failed');
-          })());
-    if (action === 'cancel') {
-      await cancel();
-      return { outcome: 'canceled', hashed };
-    }
+      (await options.resolveCollision?.({ kind: 'filename', suggestedName, version, canReplace }));
+    if (!action) throw new Error('phone.upload.failed');
+    if (action === 'cancel') return stopSession(action);
     const control = await controlTransfer(options);
     if (control !== 'continue') return { outcome: control === 'cancel' ? 'canceled' : 'suspended', hashed };
-    finalized = await finalize({
-      conflict: action,
-      collisionVersion: finalized.collision.version,
-    });
+    finalized = await finalize({ conflict: action, collisionVersion: version });
     collisionAction = action === 'replace' ? undefined : action;
   }
   if (finalized?.outcome !== 'committed' && finalized?.outcome !== 'skipped') throw new DeviceMediaUnavailable();
   if (finalized.outcome === 'committed') options.baseline?.committed(isDeviceMediaVideo(hashed.item));
   // The queue clears both fields in the same durable write as the terminal result.
   return {
-    outcome: finalized.outcome === 'committed' ? 'committed' : 'skipped',
+    ...uploadReceipt(finalized),
+    outcome: finalized.outcome,
     hashed,
-    mediaId: finalized.mediaId,
-    groupId: finalized.groupId,
-    contentVersion: finalized.contentVersion,
-    receiptId: finalized.receiptId,
-    creationKey: finalized.creationKey,
     // Older servers omit this field. Preserve their original finalize behavior.
     deduplicated: !!creationKey && finalized.creationKey !== undefined && finalized.creationKey !== creationKey,
-    placement: finalized.placement,
     collisionAction,
   };
 }
@@ -359,7 +331,7 @@ export type DeviceMediaSyncRunnerOptions = {
     workers: 1 | 2 | 3,
     placedVersions: ReadonlyMap<string, string>
   ) => Promise<DeviceMediaSyncUploadResult[]>;
-  onScopeStart?: (scope: DeviceMediaSyncScope, index: number, total: number) => Promise<void> | void;
+  onScopeStart?: (scope: DeviceMediaSyncScope, index: number) => Promise<void> | void;
   onScopeComplete?: (
     scope: DeviceMediaSyncScope,
     index: number,
@@ -369,7 +341,7 @@ export type DeviceMediaSyncRunnerOptions = {
   onPlacementChanged?: () => void;
 };
 
-export type DeviceMediaSyncRunnerResult = {
+type DeviceMediaSyncRunnerResult = {
   summary: SyncRunSummary;
   completed: boolean;
   waiting: boolean;
@@ -559,7 +531,6 @@ async function ensureScopePlacements(
       serverId,
       accountId,
       changes.map(({ item, version, mediaId }) => ({ assetId: item.platformAssetId, version, mediaId })),
-      albumId,
       key
     );
     for (const record of changes) record.placementMappingIds.push(key);
@@ -800,7 +771,7 @@ async function runScopes(options: DeviceMediaSyncRunnerOptions, progress: SyncPr
     if (!(await options.canContinue())) return { summary: progress.summary, completed: false, waiting: true };
     const scope = scopes[index];
     const mapping = scope.mapping;
-    await options.onScopeStart?.(scope, index, scopes.length);
+    await options.onScopeStart?.(scope, index);
     progress.activity('scanning');
 
     const target: AlbumTarget = (mapping && targets.get(mapping.targetAlbumId)) ?? { membership: new Map() };

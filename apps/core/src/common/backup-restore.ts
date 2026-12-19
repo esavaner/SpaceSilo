@@ -1,4 +1,4 @@
-import { isRecord, transferChunkSize } from '@repo/shared/common';
+import { isRecord, isSha256, transferChunkSize } from '@repo/shared/common';
 import type {
   Backup,
   BackupBrowseResponse,
@@ -146,7 +146,7 @@ async function page(call: BackupCall, snapshot: string, path: string, offset: nu
       entry.size < 0 ||
       !Number.isFinite(entry.mtimeMs) ||
       !Number.isFinite(new Date(entry.mtimeMs).getTime()) ||
-      (entry.sha256 !== null && (typeof entry.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(entry.sha256)))
+      (entry.sha256 !== null && !isSha256(entry.sha256))
     )
       throw corrupt();
   }

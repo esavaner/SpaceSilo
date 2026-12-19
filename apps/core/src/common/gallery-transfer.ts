@@ -1,4 +1,4 @@
-import type { CommitGalleryTransferRequest, Media, MediaFile } from '@repo/shared/common';
+import { getMediaFileStem, type CommitGalleryTransferRequest, type Media, type MediaFile } from '@repo/shared/common';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
 import { Err } from './api-message';
@@ -6,7 +6,6 @@ import { asStoredMetadata } from './captured-at';
 import { fileVersion } from './file-manifest';
 import { childPath, moveExclusive } from './file-scope';
 import {
-  getMediaFileStem,
   getStemKeyForStoredFile,
   getUploadDirectory,
   hashFile,

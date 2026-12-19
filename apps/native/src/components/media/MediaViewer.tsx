@@ -147,11 +147,6 @@ const Centered = styled.View`
   padding: ${theme.spacing[400]};
 `;
 
-const ImageTarget = styled.View`
-  flex: 1;
-  width: 100%;
-`;
-
 const PagerPage = styled.View`
   position: absolute;
   top: 0;
@@ -162,11 +157,6 @@ const PagerViewport = styled.View`
   flex: 1;
   width: 100%;
   overflow: hidden;
-`;
-
-const GestureArea = styled.View`
-  flex: 1;
-  width: 100%;
 `;
 
 const ViewerCard = styled.View`
@@ -218,6 +208,15 @@ const AudioDetails = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
+const deviceFile = (uri: string) => ({
+  serverId: 'device',
+  uri,
+  localUri: uri,
+  getHeaders: () => ({}),
+  download: () => fetch(uri),
+  readText: async () => (await fetch(uri)).text(),
+});
+
 const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
   const { servers } = useServerContext();
   const gallery = source.kind === 'media' && !source.fileId ? source.gallery : undefined;
@@ -241,14 +240,9 @@ const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
       key,
       kind: 'image',
       name,
-      serverId: 'device',
       size,
       mimeType,
-      uri,
-      getHeaders: () => ({}),
-      download: () => fetch(uri),
-      readText: async () => (await fetch(uri)).text(),
-      localUri: uri,
+      ...deviceFile(uri),
       resolveLocalUri: async () => (await resolveDeviceMediaItemDetails(localImage)).uri,
       device: localImage,
       backup:
@@ -313,17 +307,9 @@ const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
           key,
           kind: getViewerFileKind(name, source.mimeType),
           name,
-          serverId: 'device',
           size: deviceItem?.size ?? source.size,
           mimeType: getFileMimeType(name),
-          uri,
-          getHeaders: () => ({}),
-          download: () => fetch(uri),
-          readText: async () => {
-            const response = await fetch(uri);
-            return response.text();
-          },
-          localUri: uri,
+          ...deviceFile(uri),
         };
       }
 
@@ -338,12 +324,12 @@ const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
       if (source.kind === 'file') {
         const file = { groupId: source.groupId, fileUri: source.fileUri, trashId: source.trashId };
         const metadata = await server.client.files.info(file);
-        const mimeType = metadata.mimeType ?? getFileMimeType(metadata.name);
+        const download = fileDownload(server.client, file, metadata);
         const viewerToken = Platform.OS === 'web' ? (await server.client.files.viewerToken(file)).token : undefined;
         return {
           key,
-          kind: getViewerFileKind(metadata.name, mimeType),
-          ...fileDownload(server.client, file, metadata),
+          kind: getViewerFileKind(download.name, download.mimeType),
+          ...download,
           serverId: source.serverId,
           size: metadata.size ?? 0,
           uri: server.client.files.downloadUrl(file, viewerToken),
@@ -387,10 +373,11 @@ const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
   });
 
   return {
-    ...query,
-    server,
+    data: direct ?? query.data,
+    isLoading: !direct && query.isLoading,
+    isError: !direct && query.isError,
+    refetch: query.refetch,
     serverUnavailable: source.kind !== 'device-media' && !server,
-    ...(direct && { data: direct, isLoading: false, isError: false }),
   };
 };
 
@@ -488,10 +475,10 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
   const showRemote = !device || localFailed;
   const error = showRemote && (!source || failed === uri);
   return (
-    <ImageTarget>
+    <ViewerStage>
       {device && <PhoneImage key={attempt} item={device} preview onError={() => setLocalFailed(true)} />}
       {showRemote && source && thumbnail && displayed !== uri && (
-        <ImageTarget style={{ position: 'absolute', inset: 0 }}>
+        <ViewerStage style={{ position: 'absolute', inset: 0 }}>
           <RemoteThumbnail
             key={thumbnail.cacheKey}
             source={thumbnail}
@@ -499,7 +486,7 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
             thumbHash={gallery?.thumbHash}
             fit="contain"
           />
-        </ImageTarget>
+        </ViewerStage>
       )}
       {showRemote && source && !error && (
         <Image
@@ -530,7 +517,7 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
           />
         </Centered>
       )}
-    </ImageTarget>
+    </ViewerStage>
   );
 }
 
@@ -561,7 +548,7 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
   }
 
   return (
-    <ImageTarget>
+    <ViewerStage>
       <Image
         source={source}
         cachePolicy="memory-disk"
@@ -576,7 +563,7 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
         style={{ width: '100%', height: '100%' }}
       />
       {loading && <ViewerLoader />}
-    </ImageTarget>
+    </ViewerStage>
   );
 }
 
@@ -995,7 +982,7 @@ function ViewerPager({
   return (
     <PagerViewport>
       <GestureDetector gesture={gesture} touchAction="pan-y" userSelect="none">
-        <GestureArea collapsable={false}>{track}</GestureArea>
+        <ViewerStage collapsable={false}>{track}</ViewerStage>
       </GestureDetector>
     </PagerViewport>
   );

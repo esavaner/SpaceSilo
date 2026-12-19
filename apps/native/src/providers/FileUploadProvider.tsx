@@ -12,10 +12,10 @@ import { groupUploadBatches, isUploadFinished } from '@/utils/upload-summary';
 import { notifyUpload } from '../lib/upload-notification';
 import { createId } from '@/utils/common';
 
-export type FileUploadStatus =
+type FileUploadStatus =
   'queued' | 'checking' | 'collision' | 'uploading' | 'uploaded' | 'skipped' | 'failed' | 'canceled';
 
-export type FileUploadTarget = {
+type FileUploadTarget = {
   serverId: string;
   groupId: string;
   kind: 'file' | 'gallery';

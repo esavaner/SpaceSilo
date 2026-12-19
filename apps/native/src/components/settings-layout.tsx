@@ -6,6 +6,11 @@ export const SettingsSections = styled.View`
   gap: ${theme.spacing[800]};
 `;
 
+export const SettingsActions = styled.View`
+  align-items: flex-start;
+  margin-top: ${theme.spacing[200]};
+`;
+
 export const SettingsContent = styled(SettingsSections)`
   width: 100%;
   max-width: ${theme.breakpointNumbers.sm}px;

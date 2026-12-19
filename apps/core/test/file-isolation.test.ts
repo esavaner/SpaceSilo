@@ -1,8 +1,7 @@
 import fs from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { validateEnvironment } from '../src/common/env.validation';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { storageFixture } from './storage-fixture';
 import { childPath, FileScope, visibleStats } from '../src/common/file-scope';
 import { prepareTransfer, publish, purge } from '../src/common/file-operations';
 import { fileManifest } from '../src/common/file-manifest';
@@ -11,24 +10,17 @@ let root: string;
 let folder: string;
 let other: string;
 
-beforeEach(() => {
-  root = fs.mkdtempSync(join(tmpdir(), 'spacesilo-isolation-'));
+beforeEach(({ onTestFinished }) => {
+  const fixture = storageFixture();
+  onTestFinished(fixture.remove);
+  root = fixture.files;
   folder = join(root, 'one', 'folder');
   other = join(root, 'two');
   fs.mkdirSync(folder, { recursive: true });
   fs.mkdirSync(other);
   fs.writeFileSync(join(folder, 'data'), 'own');
   fs.writeFileSync(join(other, 'data'), 'private');
-  validateEnvironment({
-    DATABASE_URL: 'unused',
-    FILES_PATH: root,
-    STORAGE_PATH: root,
-    APPDATA_PATH: root,
-    JWT_SECRET: 'test-jwt-secret-that-is-at-least-32-chars',
-  });
 });
-
-afterEach(() => fs.rmSync(root, { force: true, recursive: true }));
 
 it('distinguishes content, empty folders and source identity across full transfer trees', async () => {
   const read = async (group = 'one', path = 'folder') => {

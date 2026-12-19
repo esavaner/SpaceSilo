@@ -4,9 +4,8 @@ import { AlbumService } from '@/services/album.service';
 import { MEDIA_SUMMARY_SELECT, MediaService } from '@/services/media.service';
 import * as fs from 'fs';
 import * as path from 'path';
+import { compareGalleryItems, getMediaFileStem, uniqueIds, type ApiMessageKey } from '@repo/shared/common';
 import {
-  compareGalleryItems,
-  uniqueIds,
   type FindGalleryImagesRequest,
   type GalleryImagePageResponse,
   type GalleryTimelineGroup,
@@ -14,26 +13,25 @@ import {
   type GalleryScanResponse,
   type GalleryStatsResponse,
   Prisma,
-  type ApiMessageKey,
   type TokenPayload,
 } from '@repo/shared/server';
 import {
-  getMediaFileStem,
   getStoredMediaPath,
   getStoredThumbnailPathForMedia,
   getStemKeyForStoredFile,
   getStemKeyForStoredPath,
-  getStoragePaths,
   getUploadDirectory,
   hashFile,
   mediaContentVersion,
+  mediaDateParts,
   mediaFileVersion,
   isIgnoredFile,
   isSupportedMedia,
   listFilesRecursive,
   resolveStoredMediaPath,
 } from '@/common/media-assets';
-import { formatErrorCode } from '@/common/utils';
+import { environment } from '@/common/env.validation';
+import { formatErrorCode, ignoreMissing } from '@/common/utils';
 import { GroupAccess, GroupAccessService } from './group-access.service';
 import { resolveStorageGroupPathAsync } from '@/common/group-path';
 import { galleryCursor, galleryPageQuery, type GalleryRow } from '@/common/gallery-page';
@@ -58,24 +56,22 @@ type ScannedFile = {
   image: boolean;
 };
 
-type OrganizationFile = {
-  id: string;
-  originalName: string;
-  path: string;
-  hash: string;
-  size: bigint;
-  displayable: boolean;
-};
+const organizationSelect = {
+  id: true,
+  path: true,
+  thumbnailPath: true,
+  derivativeDueAt: true,
+  capturedAt: true,
+  createdAt: true,
+  files: {
+    where: { available: true },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    select: { id: true, originalName: true, path: true, hash: true, size: true, displayable: true },
+  },
+} satisfies Prisma.MediaSelect;
 
-type OrganizationMedia = {
-  id: string;
-  path: string;
-  thumbnailPath: string | null;
-  derivativeDueAt: Date | null;
-  capturedAt: Date;
-  createdAt: Date;
-  files: OrganizationFile[];
-};
+type OrganizationMedia = Prisma.MediaGetPayload<{ select: typeof organizationSelect }>;
+type OrganizationFile = OrganizationMedia['files'][number];
 
 type OrganizationMove = {
   file: OrganizationFile;
@@ -139,10 +135,6 @@ export class GalleryService {
       select: { id: true, name: true },
       orderBy: { name: 'asc' },
     });
-  }
-
-  private resolvePageSize(take?: number) {
-    return Math.min(Math.max(take ?? DEFAULT_GALLERY_PAGE_SIZE, 1), MAX_GALLERY_PAGE_SIZE);
   }
 
   async getStats(user: TokenPayload): Promise<GalleryStatsResponse> {
@@ -225,10 +217,6 @@ export class GalleryService {
     return this.getScanStatus();
   }
 
-  private updateScanStatus(update: Partial<GalleryScanResponse>) {
-    this.scanStatus = { ...this.scanStatus, ...update };
-  }
-
   private addFailure(path: string, messageKey: ApiMessageKey = 'api.galleryScanFileFailed') {
     this.scanStatus.failures.push({ path, messageKey });
     this.scanStatus.failedFiles = this.scanStatus.failures.length;
@@ -236,30 +224,14 @@ export class GalleryService {
   }
 
   private async discoverFiles(groups: Array<{ id: string; ownerId: string }>) {
-    const { storagePath } = getStoragePaths();
-    let rootEntries: fs.Dirent[] = [];
-    try {
-      rootEntries = await fs.promises.readdir(storagePath, { withFileTypes: true });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error;
-      }
-    }
-
+    const rootEntries = await fs.promises.readdir(environment.storagePath).catch(ignoreMissing);
     const groupIds = new Set(groups.map((group) => group.id));
-    const reservedRoots: string[] = [];
-    const unknownRoots: string[] = [];
-    for (const entry of rootEntries) {
-      if (groupIds.has(entry.name)) {
-        continue;
-      }
-      if (entry.name.startsWith('_')) {
-        reservedRoots.push(entry.name);
-      } else {
-        unknownRoots.push(entry.name);
-      }
+    const scan = this.scanStatus;
+    for (const name of rootEntries ?? []) {
+      if (groupIds.has(name)) continue;
+      if (name.startsWith('_')) scan.reservedRoots.push(name);
+      else scan.unknownRoots.push(name);
     }
-    this.updateScanStatus({ reservedRoots, unknownRoots });
 
     const filesByGroup = new Map<string, ScannedFile[]>();
     let totalFiles = 0;
@@ -281,7 +253,7 @@ export class GalleryService {
       const discovered: ScannedFile[] = [];
       for (const filePath of groupFiles) {
         if (isIgnoredFile(filePath)) {
-          this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
+          scan.skippedFiles++;
           continue;
         }
 
@@ -320,7 +292,7 @@ export class GalleryService {
       filesByGroup.set(group.id, discovered);
     }
 
-    this.updateScanStatus({
+    Object.assign(scan, {
       totalFiles,
       filesSeen: totalFiles,
       imageFiles,
@@ -331,6 +303,7 @@ export class GalleryService {
   }
 
   private async processGroupFiles(groupId: string, files: ScannedFile[], failedPaths: Set<string>) {
+    const scan = this.scanStatus;
     const discoveredPaths = new Set(files.map((file) => file.storedPath));
     const existingFiles = await this.prisma.mediaFile.findMany({
       where: { media: { groupId } },
@@ -338,8 +311,6 @@ export class GalleryService {
         id: true,
         path: true,
         hash: true,
-        size: true,
-        modifiedAt: true,
         fileVersion: true,
         available: true,
         displayable: true,
@@ -358,6 +329,12 @@ export class GalleryService {
     const affectedMediaIds = new Set<string>();
     const failedExistingIds = new Set<string>();
 
+    const keepExisting = (file: (typeof existingFiles)[number]) => {
+      activeFileIds.add(file.id);
+      affectedMediaIds.add(file.mediaId);
+      scan.skippedFiles++;
+    };
+
     for (const file of files) {
       const existingAtPath = filesByPath.get(file.storedPath);
       const existingMain = existingAtPath ? mediaById.get(existingAtPath.mediaId) : undefined;
@@ -369,9 +346,7 @@ export class GalleryService {
       );
       try {
         if (existingAtPath?.available && existingAtPath.fileVersion === file.fileVersion && !needsDerivativeIndexing) {
-          activeFileIds.add(existingAtPath.id);
-          affectedMediaIds.add(existingAtPath.mediaId);
-          this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
+          keepExisting(existingAtPath);
           continue;
         }
 
@@ -395,15 +370,13 @@ export class GalleryService {
               available: true,
             },
           });
-          activeFileIds.add(existingAtPath.id);
-          affectedMediaIds.add(existingAtPath.mediaId);
-          this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
+          keepExisting(existingAtPath);
           continue;
         }
 
         const consumedFile = movedFile ?? existingAtPath;
         if (!consumedFile && hashMatches.some((candidate) => discoveredPaths.has(candidate.path))) {
-          this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
+          scan.skippedFiles++;
           continue;
         }
 
@@ -415,13 +388,11 @@ export class GalleryService {
           mediaId: matchingMediaId,
         });
         if (duplicate) {
-          this.updateScanStatus({ skippedFiles: this.scanStatus.skippedFiles + 1 });
+          scan.skippedFiles++;
           continue;
         }
-        this.updateScanStatus({
-          ...(!movedFile && { indexedFiles: this.scanStatus.indexedFiles + 1 }),
-          ...((movedFile || matchingMediaId) && { movedFiles: this.scanStatus.movedFiles + 1 }),
-        });
+        if (!movedFile) scan.indexedFiles++;
+        if (movedFile || matchingMediaId) scan.movedFiles++;
 
         activeFileIds.add(fileId);
         affectedMediaIds.add(mediaId);
@@ -435,8 +406,6 @@ export class GalleryService {
           id: fileId,
           path: file.storedPath,
           hash,
-          size: BigInt(file.size),
-          modifiedAt: file.modifiedAt,
           fileVersion: file.fileVersion,
           available: true,
           displayable: file.image,
@@ -452,22 +421,17 @@ export class GalleryService {
         this.addFailure(file.storedPath);
         this.logger.warn(`Gallery scan could not index ${file.storedPath}`, error);
       } finally {
-        this.updateScanStatus({
-          processedFiles: this.scanStatus.processedFiles + 1,
-          progress:
-            this.scanStatus.totalFiles > 0
-              ? Math.min(95, Math.floor(((this.scanStatus.processedFiles + 1) * 90) / this.scanStatus.totalFiles))
-              : 0,
-        });
+        scan.processedFiles++;
+        scan.progress = Math.floor((scan.processedFiles * 90) / scan.totalFiles);
       }
     }
 
-    const unavailableIds = existingFiles
-      .filter((file) => !activeFileIds.has(file.id) && !failedExistingIds.has(file.id) && !failedPaths.has(file.path))
-      .map((file) => {
-        affectedMediaIds.add(file.mediaId);
-        return file.id;
-      });
+    const unavailableIds: string[] = [];
+    for (const file of existingFiles) {
+      if (activeFileIds.has(file.id) || failedExistingIds.has(file.id) || failedPaths.has(file.path)) continue;
+      affectedMediaIds.add(file.mediaId);
+      unavailableIds.push(file.id);
+    }
     if (unavailableIds.length) {
       await this.prisma.mediaFile.updateMany({
         where: { id: { in: unavailableIds } },
@@ -475,61 +439,25 @@ export class GalleryService {
       });
     }
 
-    await this.mediaService.finalizeScannedMedia(groupId, [...affectedMediaIds]);
+    await this.mediaService.finalizeScannedMedia(groupId, affectedMediaIds);
   }
 
-  private organizationPathsEqual(first: string, second: string) {
-    const normalizedFirst = path.resolve(first);
-    const normalizedSecond = path.resolve(second);
-    return process.platform === 'win32'
-      ? normalizedFirst.toLowerCase() === normalizedSecond.toLowerCase()
-      : normalizedFirst === normalizedSecond;
-  }
-
-  private async organizationTargetState(
-    mediaId: string,
-    file: OrganizationFile,
-    sourcePath: string,
-    targetPath: string,
-    targetStoredPath: string
-  ) {
-    if (this.organizationPathsEqual(sourcePath, targetPath)) {
-      return 'same';
-    }
-
-    let stats: fs.Stats;
-    try {
-      stats = await fs.promises.lstat(targetPath);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return 'free';
-      }
-      throw error;
-    }
-
-    if (!stats.isFile() || stats.isSymbolicLink()) {
-      return 'collision';
-    }
+  private async organizationCollision(mediaId: string, move: OrganizationMove) {
+    const { file, sourcePath, targetPath, targetStoredPath } = move;
+    if (!path.relative(sourcePath, targetPath)) return false;
+    const stats = await fs.promises.lstat(targetPath).catch(ignoreMissing);
+    if (!stats) return false;
+    if (!stats.isFile() || stats.isSymbolicLink()) return true;
 
     const indexedTarget = await this.prisma.mediaFile.findFirst({
       where: { path: targetStoredPath },
       select: { mediaId: true },
     });
-    if (indexedTarget && indexedTarget.mediaId !== mediaId) {
-      return 'collision';
-    }
-    if (BigInt(stats.size) !== file.size || (await hashFile(targetPath)) !== file.hash) {
-      return 'collision';
-    }
-
-    return 'reusable';
+    if (indexedTarget && indexedTarget.mediaId !== mediaId) return true;
+    return BigInt(stats.size) !== file.size || (await hashFile(targetPath)) !== file.hash;
   }
 
-  private async planMediaOrganization(groupId: string, media: OrganizationMedia): Promise<OrganizationPlan | null> {
-    if (!media.files.length) {
-      return null;
-    }
-
+  private async planMediaOrganization(groupId: string, media: OrganizationMedia): Promise<OrganizationPlan> {
     const main = media.files.find((file) => file.path === media.path) ?? media.files.find((file) => file.displayable);
     const mainFile = main ?? media.files[0];
     const baseStem = getMediaFileStem(mainFile.originalName);
@@ -552,11 +480,10 @@ export class GalleryService {
 
     const capturedAt = media.capturedAt ?? media.createdAt;
     const directory = getUploadDirectory(groupId, capturedAt);
-    const year = String(capturedAt.getUTCFullYear());
-    const month = String(capturedAt.getUTCMonth() + 1).padStart(2, '0');
+    const segments = ['_media', ...mediaDateParts(capturedAt)];
     await fs.promises.mkdir(directory, { recursive: true });
-    const safeDirectory = await resolveStorageGroupPathAsync(groupId, '_media', year, month);
-    if (!this.organizationPathsEqual(directory, safeDirectory)) {
+    const safeDirectory = await resolveStorageGroupPathAsync(groupId, ...segments);
+    if (path.relative(directory, safeDirectory)) {
       throw new Error('Organization target directory is outside its group.');
     }
 
@@ -573,14 +500,14 @@ export class GalleryService {
         const file = media.files[index];
         const targetName = targetNames[index];
         const sourcePath = resolveStoredMediaPath(groupId, file.path);
-        const targetPath = await resolveStorageGroupPathAsync(groupId, '_media', year, month, targetName);
+        const targetPath = await resolveStorageGroupPathAsync(groupId, ...segments, targetName);
         const targetStoredPath = getStoredMediaPath(targetPath);
-        const state = await this.organizationTargetState(media.id, file, sourcePath, targetPath, targetStoredPath);
-        if (state === 'collision') {
+        const move = { file, sourcePath, targetPath, targetStoredPath, targetName };
+        if (await this.organizationCollision(media.id, move)) {
           collision = true;
           break;
         }
-        moves.push({ file, sourcePath, targetPath, targetStoredPath, targetName });
+        moves.push(move);
       }
       if (collision) {
         continue;
@@ -604,7 +531,7 @@ export class GalleryService {
         moves,
         mainMove,
         stemKey,
-        alreadyOrganized: moves.every((move) => this.organizationPathsEqual(move.sourcePath, move.targetPath)),
+        alreadyOrganized: moves.every((move) => !path.relative(move.sourcePath, move.targetPath)),
       };
     }
   }
@@ -621,84 +548,43 @@ export class GalleryService {
   }
 
   private async moveOrganizationFile(move: OrganizationMove) {
-    if (this.organizationPathsEqual(move.sourcePath, move.targetPath)) {
-      return (await this.verifyOrganizedFile(move.file, move.targetPath)).mtime;
-    }
+    const { file, sourcePath, targetPath } = move;
+    const verifyTarget = () => this.verifyOrganizedFile(file, targetPath);
+    if (!path.relative(sourcePath, targetPath)) return (await verifyTarget()).mtime;
 
-    let sourceStats: fs.Stats | null = null;
-    try {
-      sourceStats = await fs.promises.lstat(move.sourcePath);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error;
-      }
-    }
-
+    const sourceStats = await fs.promises.lstat(sourcePath).catch(ignoreMissing);
     if (sourceStats) {
       if (!sourceStats.isFile() || sourceStats.isSymbolicLink()) {
         throw new Error('Organization source is not a regular file.');
       }
-      if (BigInt(sourceStats.size) !== move.file.size || (await hashFile(move.sourcePath)) !== move.file.hash) {
+      if (BigInt(sourceStats.size) !== file.size || (await hashFile(sourcePath)) !== file.hash) {
         throw new Error('Organization source changed during the scan.');
       }
     }
 
-    let targetExists = false;
-    try {
-      await this.verifyOrganizedFile(move.file, move.targetPath);
-      targetExists = true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
-        throw error;
-      }
+    const existing = await verifyTarget().catch(ignoreMissing);
+    if (!sourceStats) {
+      if (!existing) throw new Error('Neither the organization source nor target is available.');
+      return (await verifyTarget()).mtime;
     }
 
-    if (!targetExists) {
-      if (!sourceStats) {
-        throw new Error('Neither the organization source nor target is available.');
-      }
-      await fs.promises.copyFile(move.sourcePath, move.targetPath, fs.constants.COPYFILE_EXCL);
-      try {
-        await this.verifyOrganizedFile(move.file, move.targetPath);
-      } catch (error) {
-        await fs.promises.rm(move.targetPath, { force: true });
-        throw error;
-      }
-    } else if (!sourceStats) {
-      return (await this.verifyOrganizedFile(move.file, move.targetPath)).mtime;
-    }
-
-    try {
-      await this.verifyOrganizedFile(move.file, move.sourcePath);
-    } catch (error) {
-      if (!targetExists) {
-        await fs.promises.rm(move.targetPath, { force: true });
-      }
+    const rollback = async (error: unknown): Promise<never> => {
+      if (!existing) await fs.promises.rm(targetPath, { force: true });
       throw error;
+    };
+    if (!existing) {
+      await fs.promises.copyFile(sourcePath, targetPath, fs.constants.COPYFILE_EXCL);
+      await verifyTarget().catch(rollback);
     }
-    let targetStats: fs.Stats;
+    await this.verifyOrganizedFile(file, sourcePath).catch(rollback);
+    const target = await verifyTarget().catch(rollback);
     try {
-      targetStats = await this.verifyOrganizedFile(move.file, move.targetPath);
+      await fs.promises.unlink(sourcePath);
+      return target.mtime;
     } catch (error) {
-      if (!targetExists) {
-        await fs.promises.rm(move.targetPath, { force: true });
-      }
-      throw error;
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return (await verifyTarget()).mtime;
+      return rollback(error);
     }
-
-    try {
-      await fs.promises.unlink(move.sourcePath);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-        return (await this.verifyOrganizedFile(move.file, move.targetPath)).mtime;
-      }
-      if (!targetExists) {
-        await fs.promises.rm(move.targetPath, { force: true });
-      }
-      throw error;
-    }
-
-    return targetStats.mtime;
   }
 
   private async persistOrganizedMedia(
@@ -724,7 +610,9 @@ export class GalleryService {
         await this.assets.generate({ mediaPath: mainMove.targetPath, thumbnailPath: target });
         thumbnailPath = target;
       } catch (error) {
-        this.logDerivativeFailure(mainMove.targetStoredPath, 'create derivatives', error);
+        this.logger.warn(
+          `Gallery scan could not create derivatives for ${mainMove.targetStoredPath}${formatErrorCode(error)}; indexing continued.`
+        );
       }
     }
 
@@ -752,49 +640,25 @@ export class GalleryService {
     ]);
   }
 
-  private logDerivativeFailure(filePath: string, operation: string, error: unknown) {
-    this.logger.warn(
-      `Gallery scan could not ${operation} for ${filePath}${formatErrorCode(error)}; indexing continued.`
-    );
-  }
-
   private async organizeGroupFiles(groupId: string, failedPaths: Set<string>) {
+    const scan = this.scanStatus;
     const mediaItems = await this.prisma.media.findMany({
       where: { groupId },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      select: {
-        id: true,
-        path: true,
-        thumbnailPath: true,
-        derivativeDueAt: true,
-        capturedAt: true,
-        createdAt: true,
-        files: {
-          where: { available: true },
-          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-          select: {
-            id: true,
-            originalName: true,
-            path: true,
-            hash: true,
-            size: true,
-            displayable: true,
-          },
-        },
-      },
+      select: organizationSelect,
     });
 
     let processedItems = 0;
     for (const media of mediaItems) {
       try {
         if (!media.files.length || media.files.some((file) => failedPaths.has(file.path))) {
-          this.updateScanStatus({ skippedItems: this.scanStatus.skippedItems + 1 });
+          scan.skippedItems++;
           continue;
         }
 
         const plan = await this.planMediaOrganization(groupId, media);
-        if (!plan || plan.alreadyOrganized) {
-          this.updateScanStatus({ skippedItems: this.scanStatus.skippedItems + 1 });
+        if (plan.alreadyOrganized) {
+          scan.skippedItems++;
           continue;
         }
 
@@ -803,28 +667,25 @@ export class GalleryService {
           modifiedAtByFileId.set(move.file.id, await this.moveOrganizationFile(move));
         }
         await this.persistOrganizedMedia(groupId, media, plan, modifiedAtByFileId);
-        this.updateScanStatus({
-          movedItems: this.scanStatus.movedItems + 1,
-          collisionRenamedItems: this.scanStatus.collisionRenamedItems + (plan.collisionRenamed ? 1 : 0),
-        });
+        scan.movedItems++;
+        if (plan.collisionRenamed) scan.collisionRenamedItems++;
       } catch (error) {
-        this.updateScanStatus({ failedItems: this.scanStatus.failedItems + 1 });
+        scan.failedItems++;
         this.addFailure(media.path, 'api.galleryScanOrganizeFailed');
         this.logger.warn(`Gallery scan could not organize ${media.path}`, error);
       } finally {
         processedItems += 1;
-        this.updateScanStatus({
-          progress: mediaItems.length ? Math.min(99, 95 + Math.floor((processedItems * 4) / mediaItems.length)) : 99,
-        });
+        scan.progress = 95 + Math.floor((processedItems * 4) / mediaItems.length);
       }
     }
   }
 
   private async runScan(userId: string) {
+    const scan = this.scanStatus;
     try {
       type Move = { id: string; groupId: string; path: string; deletedAt: Date | null; version: string };
       let moves: Move[] = [];
-      if (this.scanStatus.reset) {
+      if (scan.reset) {
         // Only carry forward destinations present at reset. Never adopt a later duplicate by hash.
         [moves] = await this.prisma.$transaction([
           this.prisma.$queryRaw<Move[]>`
@@ -838,7 +699,7 @@ export class GalleryService {
 
       const groups = await this.prisma.group.findMany({ select: { id: true, ownerId: true } });
       const { filesByGroup, failedPaths } = await this.discoverFiles(groups);
-      this.updateScanStatus({ phase: 'hashing' });
+      scan.phase = 'hashing';
       for (const [groupId, files] of filesByGroup) {
         await this.processGroupFiles(groupId, files, failedPaths);
       }
@@ -861,33 +722,27 @@ export class GalleryService {
           }
         });
       }
-      if (this.scanStatus.mode === 'index-and-organize') {
-        this.updateScanStatus({ phase: 'organizing', progress: 95 });
+      if (scan.mode === 'index-and-organize') {
+        scan.phase = 'organizing';
+        scan.progress = 95;
         for (const groupId of filesByGroup.keys()) {
           await this.organizeGroupFiles(groupId, failedPaths);
         }
       }
-      if (this.scanStatus.reset) {
+      if (scan.reset) {
         await this.deviceMedia.reconcileAfterIndexReset();
       }
-      this.updateScanStatus({ phase: 'reconciling', progress: 99 });
-      this.updateScanStatus({
-        status: 'completed',
-        phase: 'completed',
-        progress: 100,
-        completedAt: new Date(),
-      });
+      scan.status = 'completed';
+      scan.phase = 'completed';
+      scan.progress = 100;
     } catch (error) {
       this.logger.error('Gallery scan failed', error instanceof Error ? error.stack : String(error));
-      this.updateScanStatus({
-        status: 'failed',
-        phase: 'failed',
-        errorKey: 'api.galleryScanFailed',
-        completedAt: new Date(),
-      });
+      scan.status = 'failed';
+      scan.phase = 'failed';
+      scan.errorKey = 'api.galleryScanFailed';
     }
+    scan.completedAt = new Date();
 
-    const scan = this.scanStatus;
     try {
       const recipient = await this.prisma.user.findUnique({
         where: { id: userId, role: { in: ['owner', 'admin'] }, disabledAt: null, deletedAt: null },
@@ -942,7 +797,7 @@ export class GalleryService {
   }
 
   async findAll(query: FindGalleryImagesRequest, user: TokenPayload): Promise<GalleryImagePageResponse> {
-    const take = this.resolvePageSize(query.take);
+    const take = Math.min(Math.max(query.take ?? DEFAULT_GALLERY_PAGE_SIZE, 1), MAX_GALLERY_PAGE_SIZE);
     const { parent, where } = await this.galleryScope(query, user);
 
     // Keep the selected keys and the hydrated dates, memberships and permissions

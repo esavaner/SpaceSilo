@@ -6,8 +6,7 @@ import { storage } from '../utils/storage';
 import { parseServerList, readRefreshToken, SERVER_LIST_KEY, writeRefreshToken } from '../lib/server-storage';
 import { createId } from '../utils/common';
 import { isSameOrigin } from '../lib/home';
-import { normalizeServerUrl } from '../lib/server-url';
-import { type AuthResponse } from '@repo/shared/common';
+import { normalizeServerUrl, type AuthResponse } from '@repo/shared/common';
 
 export type ServerConnection = {
   id: string;

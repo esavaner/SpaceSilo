@@ -1,6 +1,7 @@
 import { SecondaryText } from '../layout';
 import { useState } from 'react';
-import { Button, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
+import { useModal } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 import { useTranslation } from 'react-i18next';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
@@ -15,8 +16,7 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
   const [submitted, setSubmitted] = useState(false);
   const destination = useUploadDestination({
     includeAlbums: true,
-    loggedInOnly: true,
-    personalGroupOnly: true,
+    deviceMedia: true,
   });
 
   const chooseDestination = () => {
@@ -30,30 +30,18 @@ export const DeviceMediaUploadDestinationModal = ({ onSelect }: DeviceMediaUploa
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('phone.upload.title')}>
-      <ModalTitle>{t('phone.upload.title')}</ModalTitle>
+    <FormModal
+      title={t('phone.upload.title')}
+      confirmLabel={t('continue')}
+      confirmDisabled={Boolean(destination.targetGroup) && destination.isAlbumsPending}
+      onConfirm={chooseDestination}
+    >
       <SecondaryText>{t('phone.upload.help')}</SecondaryText>
       <UploadDestinationFields
         destination={destination}
         submitted={submitted}
         groupRequired={t('phone.upload.noGroup')}
-        includeAlbums
-        showGroupSelect={false}
-        albumLabel={t('album')}
-        noAlbum={t('albums.noneSelected')}
-        noAlbumDescription={t('phone.upload.noAlbum')}
-        albumLoadFailed={t('phone.upload.loadFailed')}
-        albumMaxHeight={260}
       />
-
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={chooseDestination} disabled={Boolean(destination.targetGroup) && destination.isAlbumsPending}>
-          {t('continue')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };

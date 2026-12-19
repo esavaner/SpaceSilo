@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { buildAlbumPath } from '@repo/shared/common';
+import { buildAlbumPath, uniqueIds } from '@repo/shared/common';
 import { PrismaService } from '@/common/prisma.service';
 import {
   type AlbumBulkActionResponse,
@@ -13,7 +13,6 @@ import {
   type SearchAlbumsRequest,
   type SyncAlbumMembershipResponse,
   type TokenPayload,
-  uniqueIds,
   type UpdateAlbumRequest,
 } from '@repo/shared/server';
 import { MediaDerivativesService } from './media-derivatives.service';

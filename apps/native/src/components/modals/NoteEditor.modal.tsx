@@ -14,15 +14,12 @@ import {
   EmptyState,
   Input,
   InputInfo,
-  Modal,
-  ModalButtons,
-  ModalTitle,
   Switch,
   Textarea,
   theme,
-  useModal,
   useThemeColors,
 } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 import styled from 'styled-components/native';
 
 const NoGroups = styled.View`
@@ -61,7 +58,6 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const [pinned, setPinned] = useState(note?.pinned ?? false);
   const [color, setColor] = useState(note?.color ?? '');
   const { createNote, updateNote, isPending } = useNoteActions();
-  const { closeModal } = useModal();
 
   const handleSubmit = () => {
     if (isPending) return;
@@ -83,8 +79,12 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={isEditing ? t('notes.edit') : t('notes.create')}>
-      <ModalTitle>{isEditing ? t('notes.edit') : t('notes.create')}</ModalTitle>
+    <FormModal
+      title={isEditing ? t('notes.edit') : t('notes.create')}
+      confirmLabel={isEditing ? t('save') : t('create')}
+      loading={isPending}
+      onConfirm={handleSubmit}
+    >
       <SecondaryText>{isEditing ? t('notes.editHelp') : t('notes.createHelp')}</SecondaryText>
 
       <CompactStack>
@@ -99,7 +99,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
       </CompactStack>
 
       <CompactStack>
-        <GroupDestinationFields destination={destination} groupPlaceholder={t('groups.select')} />
+        <GroupDestinationFields destination={destination} />
         {!selectedGroup && (
           <NoGroups>
             {!isEditing && isGroupsLoading ? (
@@ -140,15 +140,6 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
           numberOfLines={10}
         />
       </CompactStack>
-
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={handleSubmit} loading={isPending}>
-          {isEditing ? t('save') : t('create')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };

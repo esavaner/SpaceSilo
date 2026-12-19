@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 
 const STORE_DIRECTORY = 'SpaceSilo';
 
-export const getAppDocumentFile = (filename: string) => {
+const getAppDocumentFile = (filename: string) => {
   const directory = new Directory(Paths.document, STORE_DIRECTORY);
   return { directory, file: new File(directory, filename) };
 };

@@ -1,5 +1,11 @@
 import type { NoteResponse } from '@repo/shared/common';
 
+export function appendToGroup<K, T>(groups: Map<K, T[]>, key: K, item: T) {
+  const group = groups.get(key);
+  if (group) group.push(item);
+  else groups.set(key, [item]);
+}
+
 export const formatDuration = (duration: number) => {
   const totalSeconds = Math.max(0, Math.round(duration));
   const seconds = String(totalSeconds % 60).padStart(2, '0');
@@ -23,8 +29,8 @@ export const formatMediaLocation = (latitude?: number | null, longitude?: number
 };
 
 export const createId = () =>
-  typeof crypto !== 'undefined' && 'randomUUID' in crypto
-    ? crypto.randomUUID()
+  typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`;
 
 function truncate(preview: string, limit: number) {

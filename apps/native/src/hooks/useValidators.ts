@@ -1,13 +1,13 @@
 import {
   emailSchema,
   fitsPasswordLimit,
+  normalizeServerUrl,
   parseServerBaseUrl,
   requiredString,
   requiredTrimmedString,
 } from '@repo/shared/common';
 import { useTranslation } from 'react-i18next';
 import { z } from 'zod';
-import { normalizeServerUrl } from '@/lib/server-url';
 
 export const useValidators = (emailPattern?: RegExp) => {
   const { t } = useTranslation();

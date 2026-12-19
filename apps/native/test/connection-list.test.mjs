@@ -6,27 +6,16 @@ import { ConnectionList } from '../src/components/ConnectionList';
 
 const context = { allServers: [] };
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => context }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('react-i18next');
 vi.mock('expo-router', () => ({
   Link: ({ href, children }) => createElement('a', { href: href.params.serverId }, children),
 }));
-vi.mock('styled-components/native', () => {
-  const styled = (component) => () => component;
-  styled.View = styled.Pressable = styled(({ children }) => children);
-  return { default: styled };
-});
+vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('@repo/shared/native/toast', () => ({}));
-vi.mock('@repo/shared/native', () => {
+vi.mock('@repo/shared/native', async () => {
   const content = ({ children }) => children;
   return {
-    theme: {
-      breakpointNumbers: {},
-      spacing: {},
-      radius: {},
-      colors: { surface: {}, text: {}, neutral: {} },
-      borderWeight: {},
-    },
-    useThemeColors: () => ({ surface: {}, text: {}, primary: {} }),
+    ...(await import('./theme.mjs')),
     Icon: new Proxy({}, { get: () => () => null }),
     Text: { S: content, L: content, H3: ({ children }) => createElement('h3', null, children) },
     Badge: ({ children }) => createElement('span', null, children),

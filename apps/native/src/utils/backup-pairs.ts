@@ -1,12 +1,13 @@
-import { sanitizeServerKey, type BackupResponse } from '@repo/shared/common';
+import {
+  backupSettings,
+  normalizeServerUrl,
+  sanitizeServerKey,
+  type BackupResponse,
+  type BackupSettings,
+} from '@repo/shared/common';
 import type { ServerConnectionWithClient as Server } from '../providers/ServerProvider';
-import { normalizeServerUrl } from '../lib/server-url';
 
 type RecordOnServer = BackupResponse & { serverId: string };
-export type BackupSettings = Pick<
-  BackupResponse,
-  'active' | 'copyFiles' | 'copyPhotos' | 'copyNotes' | 'schedule' | 'daily' | 'weekly' | 'monthly'
->;
 
 export type BackupPair = {
   source?: Server;
@@ -14,19 +15,6 @@ export type BackupPair = {
   outgoing?: RecordOnServer;
   incoming?: RecordOnServer;
 };
-
-export function backupSettings({
-  active,
-  copyFiles,
-  copyPhotos,
-  copyNotes,
-  schedule,
-  daily,
-  weekly,
-  monthly,
-}: BackupSettings) {
-  return { active, copyFiles, copyPhotos, copyNotes, schedule, daily, weekly, monthly };
-}
 
 // A confirmation can reach the receiver even if the source never gets its response.
 export function pendingEdit({ outgoing, incoming }: BackupPair) {

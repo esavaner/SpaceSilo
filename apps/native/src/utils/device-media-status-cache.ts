@@ -122,7 +122,6 @@ type StatusRecord = Pick<
 > & {
   installationId?: string;
   item: DeviceMediaItem;
-  placedAlbumIds?: string[];
   placementMappingIds?: string[];
 };
 
@@ -136,13 +135,12 @@ export const saveDeviceMediaStatusCache = (
   return writeDeviceMediaStatuses(
     serverId,
     accountId,
-    records.map(({ item, installationId, placedAlbumIds = [], placementMappingIds = [], ...result }) => ({
+    records.map(({ item, installationId, placementMappingIds = [], ...result }) => ({
       ...result,
       observation: installationId ? deviceMediaObservation(installationId, item) : null,
       assetId: item.platformAssetId,
       modificationTime: item.modificationTime,
       version: getDeviceMediaStatusVersion(item),
-      placedAlbumIds,
       placementMappingIds,
       lastVerifiedAt,
     })),
@@ -159,48 +157,17 @@ export async function cacheCommittedUpload(
 ) {
   if (!transfer.mediaId) throw new Error('sync.failed');
   const placed = transfer.placement === 'placed' && albumId;
-  await cacheVerifiedDeviceMediaItems([
+  await saveDeviceMediaStatusCache(target.serverId, target.accountId, [
     {
       installationId,
-      accountId: target.accountId,
-      serverId: target.serverId,
+      status: 'on-server',
       item: transfer.hashed.item,
       mediaId: transfer.mediaId,
       groupId: transfer.groupId,
       contentVersion: transfer.contentVersion,
       receiptId: transfer.receiptId,
       creationKey: transfer.creationKey,
-      placedAlbumIds: placed ? [placed] : [],
       placementMappingIds: placed && mappingId ? [placementKey(mappingId, placed)] : [],
     },
   ]);
-}
-
-export function cacheVerifiedDeviceMediaItems(
-  records: Array<{
-    installationId: string;
-    accountId: string;
-    item: DeviceMediaItem;
-    mediaId: string;
-    groupId?: string;
-    contentVersion?: string;
-    receiptId?: string;
-    creationKey?: string | null;
-    placedAlbumIds?: string[];
-    placementMappingIds?: string[];
-    serverId: string;
-  }>
-) {
-  const byAccount = new Map<string, { serverId: string; accountId: string; records: StatusRecord[] }>();
-  for (const { accountId, serverId, ...record } of records) {
-    const key = JSON.stringify([serverId, accountId]);
-    const group = byAccount.get(key) ?? { serverId, accountId, records: [] };
-    group.records.push({ ...record, status: 'on-server' });
-    byAccount.set(key, group);
-  }
-  return Promise.all(
-    [...byAccount.values()].map(({ serverId, accountId, records }) =>
-      saveDeviceMediaStatusCache(serverId, accountId, records)
-    )
-  );
 }

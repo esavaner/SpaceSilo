@@ -1,21 +1,20 @@
 import type { StorageUsage } from './files.dto';
-import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsInt, Matches, Max, Min } from 'class-validator';
 import { MAX_DERIVATIVE_SIZE, mediaJobActions, type MediaJobAction } from '../constants/gallery';
-import { NonEmptyString } from './validation';
+import { NonEmptyString, OriginalValue } from './validation';
 
 export class MediaSettings {
-  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
+  @OriginalValue()
   @IsBoolean()
   previewsEnabled!: boolean;
 
-  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
+  @OriginalValue()
   @IsInt()
   @Min(1)
   @Max(MAX_DERIVATIVE_SIZE)
   thumbnailMaxSize!: number;
 
-  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
+  @OriginalValue()
   @IsInt()
   @Min(1)
   @Max(MAX_DERIVATIVE_SIZE)
@@ -41,7 +40,7 @@ export type MediaJobResponse = { job: MediaJob | null };
 export type MediaStorageStats = Record<'originals' | 'thumbnails' | 'previews', StorageUsage>;
 
 export class UpdateSettingsRequest extends MediaSettings {
-  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
+  @OriginalValue()
   @IsInt()
   @Min(1)
   @Max(Number.MAX_SAFE_INTEGER)

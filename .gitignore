@@ -1,34 +1,29 @@
-# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
-
 # dependencies
 node_modules
 /apps/shared/src/prisma/generated/
 .pnp
 .pnp.js
 
-# testing
+# local data and build output
+/data/
+testing
 coverage
-
-# next.js
 .next/
 .swc/
 out/
 build
-
-# expo
-.expo
-
-# misc
-.DS_Store
-*.pem
 dist
+.expo
+*.tsbuildinfo
+.DS_Store
 
 # debug
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 
-# local env files
+# local configuration and credentials
+*.pem
 .env
 .env.*
 !.env.example
@@ -43,7 +38,3 @@ yarn-error.log*
 *.key
 *.mobileprovision
 credentials.json
-/data/
-
-testing
-*.tsbuildinfo

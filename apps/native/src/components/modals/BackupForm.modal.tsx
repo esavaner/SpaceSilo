@@ -1,37 +1,18 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import {
-  Button,
-  Checkbox,
-  Input,
-  InputInfo,
-  Modal,
-  ModalButtons,
-  ModalTitle,
-  Select,
-  Switch,
-  Text,
-  useModal,
-} from '@repo/shared/native';
+import { Checkbox, Input, InputInfo, Select, Switch, Text, useModal } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 import { toast } from '@repo/shared/native/toast';
 import { ApiError } from '@/api/_client';
 import { SecondaryText, Section, WrappingGrid } from '@/components/layout';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { backupSettings, createPair, pendingEdit, updatePair, type BackupPair } from '@/utils/backup-pairs';
+import { backupSettings, MAX_BACKUP_RETENTION } from '@repo/shared/common';
+import { createPair, pendingEdit, updatePair, type BackupPair } from '@/utils/backup-pairs';
 
 const periods = ['daily', 'weekly', 'monthly'] as const;
-const initial = {
-  schedule: '0 2 * * *',
-  copyPhotos: false,
-  copyFiles: false,
-  copyNotes: false,
-  active: true,
-  daily: 7,
-  weekly: 4,
-  monthly: 12,
-};
+const initial = { schedule: '0 2 * * *' };
 
 type Props = { servers: ServerConnectionWithClient[]; pair?: BackupPair };
 
@@ -59,7 +40,9 @@ export function BackupFormModal({ servers, pair }: Props) {
   const schedule = settings.schedule.trim();
   const scheduleError = !schedule || schedule === invalidSchedule;
   const mediaError = !settings.copyFiles && !settings.copyPhotos && !settings.copyNotes;
-  const retentionError = periods.some((key) => !/^\d+$/.test(retention[key]) || Number(retention[key]) > 365);
+  const retentionError = periods.some(
+    (key) => !/^\d+$/.test(retention[key]) || Number(retention[key]) > MAX_BACKUP_RETENTION
+  );
   const current = pair?.outgoing;
   const reducesRetention = current && !retentionError && periods.some((key) => Number(retention[key]) < current[key]);
   const needsHttps = !source?.baseUrl.startsWith('https://') || !destination?.baseUrl.startsWith('https://');
@@ -96,8 +79,14 @@ export function BackupFormModal({ servers, pair }: Props) {
   }
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={title} disableClickOutside={saving}>
-      <ModalTitle>{title}</ModalTitle>
+    <FormModal
+      title={title}
+      confirmLabel={pair ? t('save') : title}
+      loading={saving}
+      confirmDisabled={needsHttps || (reducesRetention && !acceptPruning)}
+      disableClickOutside={saving}
+      onConfirm={save}
+    >
       <SecondaryText>{t(reviewing ? 'backups.reviewHelp' : 'backups.createHelp')}</SecondaryText>
       <Select
         label={t('backups.source')}
@@ -178,14 +167,6 @@ export function BackupFormModal({ servers, pair }: Props) {
           />
         )}
       </Section>
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={saving}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={save} loading={saving} disabled={needsHttps || (reducesRetention && !acceptPruning)}>
-          {pair ? t('save') : title}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 }

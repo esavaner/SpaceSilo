@@ -15,13 +15,13 @@ const keyboardView = vi.hoisted(() => vi.fn(({ children }) => children));
 const scrollView = vi.hoisted(() => vi.fn(() => null));
 vi.mock('react-native', () => ({ Platform: platform, KeyboardAvoidingView: keyboardView, ScrollView: scrollView }));
 vi.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 24 }) }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('react-i18next');
 vi.mock('styled-components/native', () => import('./styled.mjs'));
-vi.mock('@repo/shared/native', () => ({
+vi.mock('@repo/shared/native', async () => ({
   Input: input,
   Button: button,
   Text: { H1: () => null },
-  theme: { spacing: {}, colors: { surface: {} } },
+  ...(await import('./theme.mjs')),
 }));
 
 it('forwards edits and shows validation errors on blur, clearing them after correction', async () => {

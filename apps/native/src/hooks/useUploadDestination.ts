@@ -11,8 +11,7 @@ type UseUploadDestinationOptions = {
   initialGroupId?: string;
   initialServerId?: string;
   includeAlbums: boolean;
-  loggedInOnly?: boolean;
-  personalGroupOnly?: boolean;
+  deviceMedia?: boolean;
 };
 
 export const useUploadDestination = ({
@@ -21,13 +20,12 @@ export const useUploadDestination = ({
   initialGroupId,
   initialServerId,
   includeAlbums,
-  loggedInOnly = false,
-  personalGroupOnly = false,
+  deviceMedia = false,
 }: UseUploadDestinationOptions) => {
   const { servers, filteredServers, defaultDestination } = useServerContext();
   const availableServers = folder
     ? filteredServers.filter((server) => server.id === folder.serverId)
-    : loggedInOnly
+    : deviceMedia
       ? servers.filter((server) => server.client.status === ClientStatus.LOGGED_IN)
       : servers;
   const { groups, groupErrors, isGroupsLoading } = useGroupList({ serverScope: folder ? availableServers : servers });
@@ -44,11 +42,11 @@ export const useUploadDestination = ({
       (group) =>
         group.serverId === selectedServerId &&
         canEditGroup(group) &&
-        (!personalGroupOnly || group.personal) &&
+        (!deviceMedia || group.personal) &&
         (!folder || (group.id === folder.groupId && !groupErrors.length))
     )
     .sort(compareGroups);
-  const targetGroup = personalGroupOnly
+  const targetGroup = deviceMedia
     ? (serverGroups[0] ?? null)
     : (serverGroups.find((group) => getGroupKey(group) === requestedGroupKey) ??
       serverGroups.find((group) => group.id === initialGroupId) ??
@@ -85,7 +83,9 @@ export const useUploadDestination = ({
     albums,
     albumsError,
     availableServers,
+    deviceMedia,
     groupErrors,
+    includeAlbums,
     isAlbumsPending,
     isGroupsLoading,
     requestedAlbumId,
@@ -95,6 +95,7 @@ export const useUploadDestination = ({
     selectServer,
     serverGroups,
     setRequestedAlbumId,
+    showGroupSelect: !deviceMedia && !folder,
     targetGroup,
   };
 };

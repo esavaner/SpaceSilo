@@ -1,13 +1,26 @@
 import {
   API_PREFIX_PATH,
+  normalizeServerUrl,
   readApiMessage,
   SERVER_DISABLED_MESSAGE,
   type ApiMessage,
   type UserResponse,
 } from '@repo/shared/common';
-import { normalizeServerUrl } from '../lib/server-url';
 
 const JSON_TIMEOUT_MS = 15_000;
+
+type QueryValue = string | number | boolean | null | undefined;
+
+export function buildQuery(path: string, query: Record<string, QueryValue | QueryValue[]>) {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries(query)) {
+    for (const item of Array.isArray(value) ? value : [value]) {
+      if (item != null) params.append(key, String(item));
+    }
+  }
+  const suffix = params.toString();
+  return suffix ? path + (path.includes('?') ? '&' : '?') + suffix : path;
+}
 
 export const ClientStatus = {
   LOGGED_OUT: 'logged_out',
@@ -17,10 +30,9 @@ export const ClientStatus = {
 } as const;
 
 export type ClientStatus = (typeof ClientStatus)[keyof typeof ClientStatus];
-export type UploadProgress = { loaded: number; total: number };
 export type UploadRequestOptions = {
   signal?: AbortSignal;
-  onProgress?: (progress: UploadProgress) => void;
+  onProgress?: (progress: { loaded: number; total: number }) => void;
 };
 
 export const ConnectionStatus = {
@@ -122,10 +134,8 @@ export abstract class ApiClient {
     this.onServerDisabledChange?.(disabled);
   }
 
-  protected markServerDisabledError(error: unknown) {
-    if (isServerDisabledError(error)) {
-      this.setServerDisabled(true);
-    }
+  private markServerDisabledError(error: unknown) {
+    if (isServerDisabledError(error)) this.setServerDisabled(true);
   }
 
   protected buildApiUrl(path: string) {
@@ -167,11 +177,7 @@ export abstract class ApiClient {
   }
 
   public getAuthHeaders(): Record<string, string> {
-    if (!this.accessToken) {
-      return {};
-    }
-
-    return { Authorization: `Bearer ${this.accessToken}` };
+    return this.accessToken ? { Authorization: `Bearer ${this.accessToken}` } : {};
   }
 
   protected async rawRequest<Res>(

@@ -1,8 +1,7 @@
 import type { ApiMessageKey } from '../constants/api';
 import type { StorageUsage } from './files.dto';
-import { Transform } from 'class-transformer';
 import { ArrayMaxSize, ArrayNotEmpty, IsBoolean, IsIn, IsOptional, MaxLength } from 'class-validator';
-import { OptionalBoolean, OptionalString, PageSize, QueryStrings } from './validation';
+import { OptionalBoolean, OptionalString, OriginalValue, PageSize, QueryStrings } from './validation';
 import {
   GALLERY_PAGE_SIZE,
   galleryScanModes,
@@ -13,10 +12,6 @@ import {
   type GalleryScanStatus,
   type GalleryViewMode,
 } from '../constants/gallery';
-
-export * from '../constants/gallery';
-
-/* ------------------------- Requests -------------------------- */
 
 export class FindGalleryImagesRequest {
   @QueryStrings()
@@ -57,12 +52,10 @@ export class GalleryScanRequest {
   mode?: GalleryScanMode;
 
   @IsOptional()
-  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
+  @OriginalValue()
   @IsBoolean()
   reset?: boolean;
 }
-
-/* ------------------------- Responses ------------------------- */
 
 export interface GalleryImageResponse {
   id: string;

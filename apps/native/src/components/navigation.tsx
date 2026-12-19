@@ -21,6 +21,7 @@ import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { toast } from '@repo/shared/native/toast';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useNotifications } from '@/hooks/useNotifications';
+import { Row } from './layout';
 
 export const NavigationToggleContext = createContext<{ open: boolean; toggle: () => void } | null>(null);
 
@@ -37,12 +38,6 @@ const DrawerHead = styled.View`
   justify-content: space-between;
   padding: 0 ${theme.spacing[400]};
   min-height: 64px;
-`;
-
-const Brand = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
 `;
 
 const SectionLabel = styled(Text.Label)`
@@ -290,10 +285,10 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
             </Button>
           </>
         ) : (
-          <Brand>
+          <Row>
             <Icon.Orbit size={28} color={colors.primary.inverted} aria-hidden />
             <Text.L weight={700}>{t('nav.app')}</Text.L>
-          </Brand>
+          </Row>
         )}
       </DrawerHead>
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 16 }}>

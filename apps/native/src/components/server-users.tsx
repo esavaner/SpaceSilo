@@ -14,9 +14,6 @@ import {
   Icon,
   ListRow,
   LoadingState,
-  Modal,
-  ModalButtons,
-  ModalTitle,
   Select,
   SetPasswordInput,
   Text,
@@ -24,6 +21,7 @@ import {
   useModal,
   useThemeColors,
 } from '@repo/shared/native';
+import { FormModal } from './modals/Confirm.modal';
 import { toast } from '@repo/shared/native/toast';
 import {
   hasServerWideAccess,
@@ -80,8 +78,13 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
   const submit = formSubmit(handleSubmit, create, isPending);
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('users.add')} disableClickOutside={isPending}>
-      <ModalTitle>{t('users.add')}</ModalTitle>
+    <FormModal
+      title={t('users.add')}
+      confirmLabel={t('create')}
+      loading={isPending}
+      disableClickOutside={isPending}
+      onConfirm={submit}
+    >
       <Text.S color={theme.colors.text.secondary}>{t('users.createHelp')}</Text.S>
       <FormInput
         control={control}
@@ -129,15 +132,7 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
           )}
         />
       )}
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={submit} loading={isPending}>
-          {t('create')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };
 
@@ -168,8 +163,14 @@ const DeleteUserModal = ({
   ];
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('users.delete')} disableClickOutside={isPending}>
-      <ModalTitle>{t('users.delete')}</ModalTitle>
+    <FormModal
+      title={t('users.delete')}
+      confirmLabel={t('users.delete')}
+      destructive
+      loading={isPending}
+      disableClickOutside={isPending}
+      onConfirm={() => remove()}
+    >
       <Text.S>{t('users.deleteHelp', { name: user.name || user.email })}</Text.S>
       <CompactStack>
         <Select
@@ -183,15 +184,7 @@ const DeleteUserModal = ({
           {t(personalGroupAction === 'transfer' ? 'users.transferHelp' : 'users.removeDataHelp')}
         </Text.S>
       </CompactStack>
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button variant="destructive" onPress={() => remove()} loading={isPending}>
-          {t('users.delete')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };
 

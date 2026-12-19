@@ -1,4 +1,5 @@
 import { Injectable, Logger, type OnModuleDestroy } from '@nestjs/common';
+import { SUPPORTED_IMAGE_EXTENSIONS } from '@repo/shared/common';
 import type {
   MediaJob,
   MediaSettings,
@@ -11,11 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { locks } from 'node:worker_threads';
 import { Err } from '@/common/api-message';
-import {
-  getStoredThumbnailPathForMedia,
-  resolveStoredMediaPath,
-  SUPPORTED_IMAGE_EXTENSIONS,
-} from '@/common/media-assets';
+import { getStoredThumbnailPathForMedia, resolveStoredMediaPath } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { MEDIA_SETTINGS_LOCK, MediaDerivativesService } from './media-derivatives.service';
 

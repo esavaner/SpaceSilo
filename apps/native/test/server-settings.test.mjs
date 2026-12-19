@@ -8,7 +8,7 @@ const toggle = vi.hoisted(() => vi.fn(() => null));
 let settings;
 
 vi.mock('react-native', () => ({ Platform: { OS: 'web' } }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('react-i18next');
 vi.mock('@tanstack/react-query', () => ({
   useQuery: () => ({ data: settings }),
   useQueryClient: () => ({}),

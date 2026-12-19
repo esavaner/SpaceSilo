@@ -7,7 +7,7 @@ import {
 } from '@repo/shared/common';
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query';
 
-export type GalleryFeedSource<T extends DatedItem> = {
+type GalleryFeedSource<T extends DatedItem> = {
   hasMore: boolean;
   id: string;
   items: T[];
@@ -146,6 +146,15 @@ export function galleryItemKey(item: { id: string; serverId: string; type?: stri
   return item.type === 'album' ? `${item.serverId}:album:${item.id}` : `${item.serverId}:${item.id}`;
 }
 
+export function uniqueGalleryItems(seen = new Set<string>()) {
+  return (item: Parameters<typeof galleryItemKey>[0]) => {
+    const key = galleryItemKey(item);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
+}
+
 export function galleryTileKey(item: { id: string; serverId: string; type?: string; deviceId?: string }) {
   return item.deviceId ? `device:${item.deviceId}` : galleryItemKey(item);
 }
@@ -177,7 +186,6 @@ export const mergeGalleryFeedSources = <T extends DatedItem & { serverId: string
     .map((source) => ({ id: source.id, item: source.boundary === undefined ? source.items.at(-1) : source.boundary }));
   const boundary = newestGalleryBoundary(boundaries);
   const watermark = boundary?.item;
-  const seen = new Set<string>();
   const items = sources
     .flatMap((source) => source.items)
     .sort(compareMixedItems)
@@ -187,12 +195,7 @@ export const mergeGalleryFeedSources = <T extends DatedItem & { serverId: string
         !boundary ||
         (watermark && compareMixedItems(item, watermark) <= 0)
     )
-    .filter((item) => {
-      const key = galleryItemKey(item);
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
+    .filter(uniqueGalleryItems());
   return {
     hasMore: sources.some((source) => source.hasMore),
     items,

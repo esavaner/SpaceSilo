@@ -1,4 +1,4 @@
-import { isRecord, transferChunkSize } from '@repo/shared/common';
+import { isRecord, isSha256, transferChunkSize } from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createHash, randomUUID, type Hash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -16,7 +16,6 @@ import {
 } from './backup-snapshot-store';
 
 const invalid = () => Err.Conflict('api.file.verificationFailed');
-const sha = (value: unknown): value is string => typeof value === 'string' && /^[\da-f]{64}$/.test(value);
 const emptyStats = () => ({ count: 0, sizeBytes: 0 });
 
 function categories(backup: Backup) {
@@ -134,7 +133,7 @@ class Incoming {
       size < 0 ||
       typeof mtimeMs !== 'number' ||
       !Number.isFinite(mtimeMs) ||
-      !sha(version) ||
+      !isSha256(version) ||
       typeof directory !== 'boolean' ||
       (directory && size !== 0) ||
       comparePaths(path, this.lastPath) <= 0
@@ -186,7 +185,7 @@ class Incoming {
           prior.path === entry.path &&
           prior.version === entry.version &&
           prior.size === entry.size &&
-          sha(prior.sha256)
+          isSha256(prior.sha256)
         ) {
           const retained = snapshotPath(previous, prior.path);
           const current = await storedVersion(retained).catch((error: NodeJS.ErrnoException) => {
@@ -235,7 +234,7 @@ class Incoming {
     await fs.appendFile(file, bytes);
     current.offset = next;
     if (next < entry.size) return false;
-    if (!sha(data.sha256)) throw invalid();
+    if (!isSha256(data.sha256)) throw invalid();
     this.verification = { sha256: data.sha256, hash: createHash('sha256'), offset: 0 };
     return this.verify(signal);
   }

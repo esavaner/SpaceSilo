@@ -1,20 +1,12 @@
 import type { CSSProperties } from 'react';
-import { Toaster as SonnerToaster, toast as serverToast, type ToasterProps } from 'sonner';
+import { Toaster as SonnerToaster, toast as serverToast } from 'sonner';
 import { withToastHistory } from './toast-history';
 import { Icon } from '../assets/icons';
 import { theme, useThemeColors, useThemeMode } from '../config/theme';
 
 type ToastCssProperties = CSSProperties & Record<`--${string}`, string>;
 
-export const Toaster = ({
-  closeButton,
-  icons,
-  richColors,
-  style,
-  theme: themeProp,
-  toastOptions,
-  ...rest
-}: ToasterProps) => {
+export const Toaster = ({ offset }: { offset?: number }) => {
   const colors = useThemeColors();
   const { scheme } = useThemeMode();
   const themedStyle: ToastCssProperties = {
@@ -35,42 +27,37 @@ export const Toaster = ({
     '--error-bg': colors.surface.default,
     '--error-border': colors.error.default,
     '--error-text': colors.text.default,
-    ...style,
   };
 
   return (
     <SonnerToaster
-      {...rest}
-      closeButton={closeButton}
+      position="bottom-center"
+      offset={offset}
+      mobileOffset={offset ? { bottom: offset } : undefined}
       icons={{
         success: <Icon.CircleCheckBig size={20} color={colors.success.default} aria-hidden />,
         error: <Icon.OctagonExclamationPoint size={20} color={colors.error.default} aria-hidden />,
         warning: <Icon.TriangleExclamationPoint size={20} color={colors.warning.default} aria-hidden />,
         info: <Icon.Info size={20} color={colors.info.default} aria-hidden />,
         close: <Icon.X size={14} color={colors.text.secondary} aria-hidden />,
-        ...icons,
       }}
-      richColors={richColors ?? true}
+      richColors
       style={themedStyle}
-      theme={themeProp ?? scheme}
+      theme={scheme}
       toastOptions={{
-        ...toastOptions,
         style: {
           borderRadius: theme.radius[300],
           fontFamily: theme.family.body,
-          ...toastOptions?.style,
         },
         actionButtonStyle: {
           color: colors.text.light,
           background: colors.primary.default,
           borderRadius: theme.radius[200],
-          ...toastOptions?.actionButtonStyle,
         },
         cancelButtonStyle: {
           color: colors.text.secondary,
           background: colors.surface.stronger,
           borderRadius: theme.radius[200],
-          ...toastOptions?.cancelButtonStyle,
         },
       }}
     />
@@ -79,5 +66,4 @@ export const Toaster = ({
 
 export { serverToast };
 export const toast = withToastHistory(serverToast);
-export { subscribeToasts, recordToast, type ToastMessage } from './toast-history';
-export type { ToasterProps } from 'sonner';
+export { subscribeToasts, recordToast } from './toast-history';

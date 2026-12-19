@@ -1,6 +1,6 @@
 export const DEFAULT_MIME_TYPE = 'application/octet-stream';
 
-export const MIME_TYPES: Readonly<Record<string, string>> = Object.freeze({
+const MIME_TYPES: Readonly<Record<string, string>> = Object.freeze({
   '.7z': 'application/x-7z-compressed',
   '.aac': 'audio/aac',
   '.avif': 'image/avif',
@@ -99,11 +99,15 @@ type ViewerFileKindOptions = {
   previewAvailable?: boolean;
 };
 
-export const getFileExtension = (name: string) => {
-  const path = name.split(/[?#]/, 1)[0] ?? name;
-  const basename = path.replaceAll('\\', '/').split('/').pop() ?? '';
+// Camera Roll filenames can contain literal '?' and '#'. Only strip them from URLs.
+export function filenameExtension(basename: string) {
   const dot = basename.lastIndexOf('.');
   return dot > 0 ? basename.slice(dot).toLowerCase() : '';
+}
+
+export const getFileExtension = (name: string) => {
+  const path = name.split(/[?#]/, 1)[0] ?? name;
+  return filenameExtension(path.split(/[\\/]/).pop() ?? '');
 };
 
 export const getFileMimeType = (name: string) => {

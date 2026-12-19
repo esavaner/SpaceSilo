@@ -1,18 +1,14 @@
-import { Type } from 'class-transformer';
-import {
-  ArrayNotEmpty,
-  IsArray,
-  IsEnum,
-  IsISO8601,
-  IsObject,
-  IsOptional,
-  MaxLength,
-  Matches,
-  ValidateNested,
-} from 'class-validator';
+import { ArrayNotEmpty, IsEnum, IsISO8601, IsObject, IsOptional, MaxLength, Matches } from 'class-validator';
 import { ShareKind } from '../prisma/generated/enums';
 import type { getGuestPreview } from '../constants/mime';
-import { NonEmptyString, NonNegativeInt, OptionalCount, OptionalString } from './validation';
+import {
+  NestedArray,
+  NonEmptyString,
+  NonNegativeInt,
+  OptionalCount,
+  OptionalNonEmptyString,
+  OptionalString,
+} from './validation';
 
 export class ShareSettingsRequest {
   // When editing, omit an unchanged setting or send null to remove it.
@@ -20,8 +16,7 @@ export class ShareSettingsRequest {
   @IsISO8601({ strict: true })
   expiresAt?: string | null;
 
-  @IsOptional()
-  @NonEmptyString()
+  @OptionalNonEmptyString()
   @MaxLength(72)
   password?: string | null;
 }
@@ -40,11 +35,9 @@ export class CreateShareRequest extends ShareSettingsRequest {
   @NonEmptyString()
   groupId!: string;
 
-  @IsArray()
+  @NestedArray(() => ShareTargetRequest)
   @ArrayNotEmpty()
   @IsObject({ each: true })
-  @ValidateNested({ each: true })
-  @Type(() => ShareTargetRequest)
   items!: ShareTargetRequest[];
 }
 

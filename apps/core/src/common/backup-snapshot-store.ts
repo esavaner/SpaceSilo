@@ -6,6 +6,7 @@ import { createInterface } from 'node:readline';
 import { Err } from './api-message';
 import { childPath } from './file-scope';
 import { resolveStorageNamespacePath } from './group-path';
+import { ignoreMissing } from './utils';
 
 export type SnapshotEntry = {
   path: string;
@@ -56,13 +57,7 @@ export async function* snapshotEntries(backup: Backup, id: string, start = 0): A
 
 export async function listSnapshots(backup: Backup): Promise<Snapshot[]> {
   const directory = pairDirectory(backup);
-  let names: string[];
-  try {
-    names = await fs.readdir(directory);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw error;
-  }
+  const names = (await fs.readdir(directory).catch(ignoreMissing)) ?? [];
   const snapshots: Snapshot[] = [];
   for (const id of names
     .filter((name) => snapshotId.test(name))

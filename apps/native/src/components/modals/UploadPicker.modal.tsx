@@ -1,17 +1,6 @@
 import { CompactStack, ItemDetails, SecondaryText } from '../layout';
-import {
-  Button,
-  Dropzone,
-  Icon,
-  InputInfo,
-  Modal,
-  ModalButtons,
-  ModalTitle,
-  Text,
-  theme,
-  useModal,
-  useThemeColors,
-} from '@repo/shared/native';
+import { Button, Dropzone, Icon, InputInfo, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 import { toast } from '@repo/shared/native/toast';
 import { File as ExpoFile } from 'expo-file-system';
 import { Image } from 'expo-image';
@@ -184,21 +173,14 @@ export const UploadPickerModal = ({
   };
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t(`${translationPrefix}.title`)}>
-      <ModalTitle>{t(`${translationPrefix}.title`)}</ModalTitle>
+    <FormModal
+      title={t(`${translationPrefix}.title`)}
+      confirmLabel={t(`${translationPrefix}.count`, { count: files.length })}
+      confirmDisabled={!!folder && !destination.targetGroup}
+      onConfirm={upload}
+    >
       {!folder && <SecondaryText>{t(`${translationPrefix}.help`)}</SecondaryText>}
-      <UploadDestinationFields
-        showGroupSelect={!folder}
-        destination={destination}
-        submitted={submitted}
-        groupRequired={t('groups.noWritable')}
-        groupPlaceholder={t('groups.select')}
-        includeAlbums={gallery}
-        albumLabel={gallery ? t('album') : undefined}
-        noAlbum={gallery ? t('albums.noneSelected') : undefined}
-        noAlbumDescription={gallery ? t('gallery.upload.noAlbum') : undefined}
-        albumLoadFailed={gallery ? t('gallery.upload.loadFailed') : undefined}
-      />
+      <UploadDestinationFields destination={destination} submitted={submitted} groupRequired={t('groups.noWritable')} />
 
       {!gallery ? (
         <Destination>
@@ -285,15 +267,6 @@ export const UploadPickerModal = ({
           style={{ display: 'none' }}
         />
       ) : null}
-
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={upload} disabled={!!folder && !destination.targetGroup}>
-          {t(`${translationPrefix}.count`, { count: files.length })}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };

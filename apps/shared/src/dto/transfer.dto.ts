@@ -1,7 +1,6 @@
-import { Type } from 'class-transformer';
+import { SHA256_HEX } from '../constants/common';
 import {
   ArrayNotEmpty,
-  IsArray,
   IsBoolean,
   IsDateString,
   IsIn,
@@ -10,10 +9,9 @@ import {
   Matches,
   MaxLength,
   ValidateIf,
-  ValidateNested,
 } from 'class-validator';
 import { CreateFileRequest, RemoveFileRequest } from './files.dto';
-import { NonEmptyString, NonNegativeInt } from './validation';
+import { NestedArray, NonEmptyString, NonNegativeInt } from './validation';
 
 const transferActions = ['move', 'copy'] as const;
 export type TransferAction = (typeof transferActions)[number];
@@ -38,7 +36,7 @@ class TransferSourceRequest extends TransferSessionRequest {
   fileUri!: string;
 
   @ValidateIf((_, value) => value !== undefined)
-  @Matches(/^[a-f0-9]{64}$/)
+  @Matches(SHA256_HEX)
   version?: string;
 }
 
@@ -80,7 +78,7 @@ export class PrepareTransferEntryRequest extends TransferSessionRequest {
   size!: number;
 
   @ValidateIf((_, value) => value !== null)
-  @Matches(/^[a-f0-9]{64}$/)
+  @Matches(SHA256_HEX)
   sha256!: string | null;
 }
 
@@ -89,7 +87,7 @@ export class CommitTransferRequest extends TransferSessionRequest {
   @IsIn(['rename'])
   conflict?: 'rename';
 
-  @Matches(/^[a-f0-9]{64}$/)
+  @Matches(SHA256_HEX)
   digest!: string;
 
   @IsUUID('4')
@@ -173,7 +171,7 @@ class GalleryTransferEntry {
   @MaxLength(255)
   role!: string;
 
-  @Matches(/^[a-f0-9]{64}$/)
+  @Matches(SHA256_HEX)
   sha256!: string;
 
   @NonNegativeInt()
@@ -184,7 +182,7 @@ export class CommitGalleryTransferRequest extends TransferSessionRequest {
   @NonEmptyString()
   mediaId!: string;
 
-  @Matches(/^[a-f0-9]{64}$/)
+  @Matches(SHA256_HEX)
   digest!: string;
 
   @IsUUID('4')
@@ -196,10 +194,8 @@ export class CommitGalleryTransferRequest extends TransferSessionRequest {
   @IsBoolean()
   captureDateEdited!: boolean;
 
-  @IsArray()
+  @NestedArray(() => GalleryTransferEntry)
   @ArrayNotEmpty()
-  @ValidateNested({ each: true })
-  @Type(() => GalleryTransferEntry)
   entries!: GalleryTransferEntry[];
 
   @ValidateIf((_, value) => value !== undefined)

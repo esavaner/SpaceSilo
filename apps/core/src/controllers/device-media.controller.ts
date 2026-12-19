@@ -15,8 +15,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
+import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
 import {
-  DEVICE_MEDIA_UPLOAD_CHUNK_MAX,
   DeviceMediaHashCheckRequest,
   DeviceMediaUploadChunkRequest,
   DeviceMediaUploadFinalizeRequest,

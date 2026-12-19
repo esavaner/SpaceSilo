@@ -20,7 +20,7 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
   }));
   vi.doMock('expo-router', () => ({ router: { navigate }, usePathname: () => '/gallery' }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+  vi.doMock('react-i18next');
   vi.doMock('@repo/shared/native/toast', () => ({ toast, serverToast: toast }));
   vi.doMock('../src/hooks/useToastHistory', () => ({ useToastHistory: () => ({ entries: [] }) }));
   vi.doMock('@/utils/notifications', () => ({

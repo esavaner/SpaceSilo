@@ -1,5 +1,6 @@
 import type { UploadNotificationRequest } from '@repo/shared/common';
 import type { TFunction } from 'i18next';
+import { appendToGroup } from './common';
 
 export type UploadSummaryItem = {
   progress: number;
@@ -44,11 +45,7 @@ export const getUploadSummary = (items: UploadSummaryItem[]) => {
 
 export const groupUploadBatches = <T extends { batchId: string }>(items: T[]) => {
   const batches = new Map<string, T[]>();
-  for (const item of items) {
-    const batch = batches.get(item.batchId);
-    if (batch) batch.push(item);
-    else batches.set(item.batchId, [item]);
-  }
+  for (const item of items) appendToGroup(batches, item.batchId, item);
   return batches;
 };
 

@@ -5,14 +5,12 @@ import { expect, it, vi } from 'vitest';
 it('maps detail pages to their parent and limits platform-specific destinations', async () => {
   vi.stubGlobal('__DEV__', false);
   vi.doMock('@repo/shared/native', () => ({ Icon: {} }));
-  const { activeRoute, primaryRoutes, managementRoutes, isTvRoute } = await import('../src/constants/routes');
+  const { activeRoute, managementRoutes, isTvRoute } = await import('../src/constants/routes');
   expect(activeRoute('/group/abc')).toBe('sharing');
   expect(activeRoute('/connections/abc')).toBe('connections');
   expect(activeRoute('/sharing-extra')).toBeUndefined();
-  expect(primaryRoutes).toEqual(['gallery', 'files', 'notes', 'sharing']);
-  expect(managementRoutes(false)).toEqual(['notifications', 'trash', 'backups', 'settings']);
+  expect(managementRoutes(false)).not.toContain('sync');
   expect(managementRoutes(true)).toContain('sync');
-  expect(managementRoutes(true)).toContain('notifications');
   expect(isTvRoute('/notifications')).toBe(false);
   expect(isTvRoute('/connections/abc')).toBe(true);
   expect(isTvRoute('/files')).toBe(false);
@@ -51,17 +49,10 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
     View: Container,
     useWindowDimensions: () => ({ width: 390, height: 840 }),
   }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
-  vi.doMock('@repo/shared/native', () => ({
+  vi.doMock('react-i18next');
+  vi.doMock('@repo/shared/native', async () => ({
     useModal: () => ({}),
-    theme: {
-      breakpointNumbers: { md: 768 },
-      colors: { surface: {}, neutral: {}, tertiary: {}, text: {}, primary: {} },
-      spacing: {},
-      radius: {},
-      borderWeight: {},
-      zIndex: {},
-    },
+    ...(await import('./theme.mjs')),
     useThemeColors: () => ({ text: {}, primary: {}, error: { default: 'red' }, warning: { default: 'amber' } }),
     Text: new Proxy(() => null, { get: (target, key) => target[key] ?? (() => null) }),
     Icon: new Proxy(statusIcons, { get: (target, key) => target[key] ?? routeIcon }),

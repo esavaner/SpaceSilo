@@ -142,7 +142,7 @@ export type ApiErrorResponse = ApiMessage & {
 };
 
 const knownKeys = new Set<string>([...Object.keys(apiMessageKeys), ...Object.values(apiMessageKeys)]);
-export const isApiMessageKey = (key: unknown): key is ApiMessageKey => typeof key === 'string' && knownKeys.has(key);
+const isApiMessageKey = (key: unknown): key is ApiMessageKey => typeof key === 'string' && knownKeys.has(key);
 
 // Pick only the public parameters for this message at both HTTP boundaries.
 export function readApiMessage(value: unknown): ApiMessage | undefined {

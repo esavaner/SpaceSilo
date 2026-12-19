@@ -1,9 +1,7 @@
 import { IsEmail, IsEnum, IsHexColor, IsIn, IsOptional, IsStrongPassword } from 'class-validator';
-import { NonEmptyString, OptionalBoolean, OptionalString } from './validation';
+import { NonEmptyString, OptionalBoolean, OptionalNonEmptyString, OptionalString } from './validation';
 
 import { Prisma, Role } from '../prisma/generated/client';
-
-/* ------------------------- Requests -------------------------- */
 
 export class CreateUserRequest {
   @IsEmail()
@@ -19,8 +17,7 @@ export class CreateUserRequest {
   @IsEnum(Role)
   role?: Role;
 
-  @IsOptional()
-  @NonEmptyString()
+  @OptionalNonEmptyString()
   groupId?: string;
 
   @IsOptional()
@@ -32,8 +29,7 @@ export class UpdateUserRequest {
   @IsEmail()
   email?: string;
 
-  @IsOptional()
-  @NonEmptyString()
+  @OptionalNonEmptyString()
   password?: string;
 
   @OptionalString()
@@ -80,8 +76,6 @@ export class ChangePasswordRequest {
   })
   newPassword!: string;
 }
-
-/* ------------------------- Responses ------------------------- */
 
 export interface UserSearchResponse {
   id: string;

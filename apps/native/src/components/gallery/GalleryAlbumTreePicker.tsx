@@ -1,4 +1,5 @@
 import { SecondaryText } from '../layout';
+import { appendToGroup } from '@/utils/common';
 import { type AlbumResponse } from '@repo/shared/common';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +8,7 @@ import styled from 'styled-components/native';
 
 const IDENT_COLOR = theme.colors.text.assistive;
 
-export type GalleryAlbumTreePickerProps = {
+type GalleryAlbumTreePickerProps = {
   albums: AlbumResponse[];
   label?: string;
   value?: string | null;
@@ -50,10 +51,7 @@ const MAX_VISIBLE_DEPTH = 4;
 export const groupAlbumsByParent = (albums: AlbumResponse[]) => {
   const children = new Map<string, AlbumResponse[]>();
   for (const album of albums) {
-    if (!album.parentId) continue;
-    const siblings = children.get(album.parentId);
-    if (siblings) siblings.push(album);
-    else children.set(album.parentId, [album]);
+    if (album.parentId) appendToGroup(children, album.parentId, album);
   }
   return children;
 };

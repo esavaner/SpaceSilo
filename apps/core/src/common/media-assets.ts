@@ -17,9 +17,8 @@ import {
 import { environment } from './env.validation';
 import { Err } from './api-message';
 import { assertValidGroupId, resolveStorageGroupPath } from './group-path';
+import { ignoreMissing } from './utils';
 import { isSupportedVideo, parseVideoMetadata } from './video-assets';
-
-export { isSupportedVideo, type VideoAssetMetadata } from './video-assets';
 
 const THUMBNAIL_JPEG_QUALITY = 82;
 const PREVIEW_JPEG_QUALITY = 90;
@@ -27,18 +26,12 @@ const DERIVATIVE_HASH_PREFIX_LENGTH = 16;
 const EXIFTOOL_MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
 const EXIF_PREFIX = Buffer.from('Exif\0\0');
 const HEIF_IMAGE_EXTENSIONS = new Set(['.heic', '.heif']);
-export { getMediaFileStem, SUPPORTED_IMAGE_EXTENSIONS };
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
 const RAW_PREVIEW_TAGS = ['PreviewImage', 'JpgFromRaw', 'EmbeddedImage', 'OtherImage', 'ThumbnailImage'];
 const execFileAsync = promisify(execFile);
 const MEDIA_TIMEOUT_MS = 60_000;
 // Accept local MOV/MP4 and Matroska/WebM containers only. Never follow playlists or network URLs.
 const videoInputOptions = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm'];
-
-export const getStoragePaths = () => ({
-  storagePath: environment.storagePath,
-  thumbnailsPath: path.join(environment.appDataPath, 'thumbnails'),
-});
 
 const toPortablePath = (value: string) => value.split(path.sep).join('/');
 
@@ -54,32 +47,17 @@ const relativeToRoot = (rootPath: string, filePath: string) => {
 };
 
 export async function listFilesRecursive(dirPath: string): Promise<string[]> {
-  let entries: fs.Dirent[];
-  try {
-    entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-      return [];
-    }
-    throw error;
-  }
-
   const files: string[] = [];
-  for (const entry of entries) {
-    const entryPath = path.join(dirPath, entry.name);
-    if (entry.isSymbolicLink()) {
-      continue;
-    }
-
-    if (entry.isDirectory()) {
-      for (const file of await listFilesRecursive(entryPath)) {
-        files.push(file);
-      }
-    } else if (entry.isFile()) {
-      files.push(entryPath);
+  async function visit(directory: string) {
+    const entries = await fs.promises.readdir(directory, { withFileTypes: true }).catch(ignoreMissing);
+    for (const entry of entries ?? []) {
+      if (entry.isSymbolicLink()) continue;
+      const location = path.join(directory, entry.name);
+      if (entry.isDirectory()) await visit(location);
+      else if (entry.isFile()) files.push(location);
     }
   }
-
+  await visit(dirPath);
   return files;
 }
 
@@ -125,17 +103,12 @@ export const isIgnoredFile = (filePath: string) => {
 
 // Files in the same directory with the same stem (any extension) belong to one media item.
 export function getStemKey(relativeDir: string, fileName: string) {
-  return path.posix.join(relativeDir.split(path.sep).join('/'), getMediaFileStem(fileName)).toLowerCase();
+  return path.posix.join(toPortablePath(relativeDir), getMediaFileStem(fileName)).toLowerCase();
 }
 
 export function getStemKeyForStoredFile(filePath: string, groupPath: string) {
-  const relativePath = path.relative(groupPath, filePath);
-  if (!relativePath || relativePath === '..' || relativePath.startsWith(`..${path.sep}`)) {
-    throw invalidPath();
-  }
-
-  const dir = path.dirname(relativePath);
-  return getStemKey(dir === '.' ? '' : dir, path.basename(filePath));
+  const relativePath = relativeToRoot(groupPath, filePath);
+  return getStemKey(path.posix.dirname(relativePath), path.posix.basename(relativePath));
 }
 
 export function getStemKeyForStoredPath(storedPath: string, groupId: string) {
@@ -146,11 +119,10 @@ export function getStemKeyForStoredPath(storedPath: string, groupId: string) {
   }
 
   const relativePath = portablePath.slice(prefix.length);
-  const dir = path.posix.dirname(relativePath);
-  return getStemKey(dir === '.' ? '' : dir, path.posix.basename(relativePath));
+  return getStemKey(path.posix.dirname(relativePath), path.posix.basename(relativePath));
 }
 
-export const getStoredMediaPath = (filePath: string) => relativeToRoot(getStoragePaths().storagePath, filePath);
+export const getStoredMediaPath = (filePath: string) => relativeToRoot(environment.storagePath, filePath);
 
 export function resolveStoredMediaPath(groupId: string, storedPath: string) {
   const parts = storedPath.replace(/\\/g, '/').split('/');
@@ -180,10 +152,13 @@ export const resolveStoredThumbnailPath = (storedPath: string) => resolveStoredD
 export const previewForThumbnail = (thumbnailPath: string) =>
   thumbnailPath.replace(/^thumbnails\//, 'previews/').replace(/\.jpg$/, '.preview');
 
+export const mediaDateParts = (date: Date) => [
+  String(date.getUTCFullYear()),
+  String(date.getUTCMonth() + 1).padStart(2, '0'),
+];
+
 export function getUploadDirectory(groupId: string, capturedAt: Date) {
-  const year = String(capturedAt.getUTCFullYear());
-  const month = String(capturedAt.getUTCMonth() + 1).padStart(2, '0');
-  return resolveStorageGroupPath(groupId, '_media', year, month);
+  return resolveStorageGroupPath(groupId, '_media', ...mediaDateParts(capturedAt));
 }
 
 export type DerivativeAssetPath = {
@@ -192,25 +167,26 @@ export type DerivativeAssetPath = {
   hash: string;
 };
 
-const derivedPath = (rootPath: string, asset: DerivativeAssetPath) => {
+export const getThumbnailOutputPath = (asset: DerivativeAssetPath) => {
   assertValidGroupId(asset.groupId);
   if (Number.isNaN(asset.capturedAt.getTime()) || !/^[a-f0-9]{64}$/i.test(asset.hash)) {
     throw invalidPath();
   }
 
-  const year = String(asset.capturedAt.getUTCFullYear());
-  const month = String(asset.capturedAt.getUTCMonth() + 1).padStart(2, '0');
   const hashPrefix = asset.hash.slice(0, DERIVATIVE_HASH_PREFIX_LENGTH).toLowerCase();
-  return path.join(rootPath, asset.groupId, year, month, `${hashPrefix}.jpg`);
+  return path.join(
+    environment.appDataPath,
+    'thumbnails',
+    asset.groupId,
+    ...mediaDateParts(asset.capturedAt),
+    `${hashPrefix}.jpg`
+  );
 };
-
-export const getThumbnailOutputPath = (asset: DerivativeAssetPath) =>
-  derivedPath(getStoragePaths().thumbnailsPath, asset);
 
 export const getStoredThumbnailPathForMedia = (asset: DerivativeAssetPath) =>
   relativeToRoot(environment.appDataPath, getThumbnailOutputPath(asset));
 
-export function getNormalizedDimensions(metadata: Metadata) {
+function getNormalizedDimensions(metadata: Metadata) {
   const isRotated = metadata.orientation !== undefined && [5, 6, 7, 8].includes(metadata.orientation);
   const width = isRotated ? metadata.height : metadata.width;
   const height = isRotated ? metadata.width : metadata.height;
@@ -218,11 +194,11 @@ export function getNormalizedDimensions(metadata: Metadata) {
   return { width: width ?? 0, height: height ?? 0 };
 }
 
-type ExifrOptions = { pick?: Array<string | number> };
+type ExifrOptions = { pick: Array<string | number> };
 
-async function parseExifWithExifTool(filePath: string, options?: ExifrOptions) {
-  const picked = options?.pick?.filter((tag): tag is string => typeof tag === 'string') ?? [];
-  const includesGps = options?.pick?.some((tag) => typeof tag === 'number' && tag >= 0x0001 && tag <= 0x0004);
+async function parseExifWithExifTool(filePath: string, { pick }: ExifrOptions) {
+  const picked = pick.filter((tag) => typeof tag === 'string');
+  const includesGps = pick.some((tag) => typeof tag === 'number' && tag >= 0x0001 && tag <= 0x0004);
   const tags = includesGps ? [...picked, 'GPSLatitude', 'GPSLongitude'] : picked;
   const uniqueTags = [...new Set(tags)];
   const { stdout } = await execFileAsync(
@@ -244,26 +220,15 @@ async function parseExifWithExifTool(filePath: string, options?: ExifrOptions) {
   return result;
 }
 
-export async function parseExif(source: Buffer | string, options?: ExifrOptions) {
+export async function parseExif(source: string, options: ExifrOptions) {
   let input: Buffer;
-  if (typeof source === 'string') {
-    try {
-      const { exif } = await sharp(source).metadata();
-      if (exif) {
-        input = exif.subarray(0, EXIF_PREFIX.length).equals(EXIF_PREFIX) ? exif.subarray(EXIF_PREFIX.length) : exif;
-      } else if (requiresImageDerivative(source)) {
-        return await parseExifWithExifTool(source, options);
-      } else {
-        return undefined;
-      }
-    } catch (error) {
-      if (!requiresImageDerivative(source)) {
-        throw error;
-      }
-      return await parseExifWithExifTool(source, options);
-    }
-  } else {
-    input = source;
+  try {
+    const { exif } = await sharp(source).metadata();
+    if (!exif) return requiresImageDerivative(source) ? await parseExifWithExifTool(source, options) : undefined;
+    input = exif.subarray(0, EXIF_PREFIX.length).equals(EXIF_PREFIX) ? exif.subarray(EXIF_PREFIX.length) : exif;
+  } catch (error) {
+    if (!requiresImageDerivative(source)) throw error;
+    return parseExifWithExifTool(source, options);
   }
 
   const result: unknown = await exifr.parse(input, options);
@@ -304,28 +269,17 @@ function convertHeicToJpeg(sourcePath: string) {
       workerData: { sourcePath },
       execArgv: [],
     });
-    let settled = false;
-
-    const fail = (error: unknown) => {
-      if (!settled) {
-        settled = true;
-        reject(error);
-      }
-    };
-
     worker.once('message', (message: HeicWorkerResult) => {
-      if (settled) return;
-      settled = true;
       if (message instanceof ArrayBuffer) {
         resolve(Buffer.from(message));
       } else {
         reject(new Error(message.error));
       }
     });
-    worker.once('error', fail);
+    worker.once('error', reject);
     worker.once('exit', (code) => {
       if (code !== 0) {
-        fail(new Error(`HEIC conversion worker exited with code ${code}.`));
+        reject(new Error(`HEIC conversion worker exited with code ${code}.`));
       }
     });
   });

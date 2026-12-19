@@ -125,17 +125,9 @@ async function setup(os = 'android') {
   }));
   vi.doMock('expo-router', () => ({ useIsFocused: () => true }));
   vi.doMock('expo-constants', () => ({ default: {} }));
-  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
-  vi.doMock('@repo/shared/native', () => ({
-    theme: {
-      breakpointNumbers: { sm: 768 },
-      spacing: {},
-      borderWeight: {},
-      radius: {},
-      zIndex: {},
-      colors: { primary: {}, surface: {}, text: {}, neutral: {} },
-    },
-    useThemeColors: () => ({ primary: {}, text: {} }),
+  vi.doMock('react-i18next');
+  vi.doMock('@repo/shared/native', async () => ({
+    ...(await import('./theme.mjs')),
     useModal: () => ({
       openModal: (element) => {
         modal = element;

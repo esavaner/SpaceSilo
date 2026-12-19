@@ -154,5 +154,4 @@ export const Text = Object.assign(create(theme.text.M), {
   FormLabel: create(theme.text.formLabel),
   FormPlaceholder: create(theme.text.formPlaceholder),
   FormMessage: create(theme.text.formMessage),
-  Em: create(theme.text.displayL),
 });

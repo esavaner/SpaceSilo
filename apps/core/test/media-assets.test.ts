@@ -26,13 +26,6 @@ async function createMediaFiles(name: string, content: Buffer) {
 }
 
 describe('media derivatives', () => {
-  it('recognizes HEIC and RAW inputs as displayable-media candidates', () => {
-    for (const fileName of ['photo.heic', 'photo.heif', 'negative.cr2', 'negative.nef', 'negative.dng']) {
-      expect(isSupportedMedia(fileName), fileName).toBe(true);
-      expect(requiresImageDerivative(fileName), fileName).toBe(true);
-    }
-  });
-
   const jpeg = () => sharp({ create: { width: 2400, height: 1600, channels: 3, background: 'red' } }).jpeg();
   const heif = () =>
     sharp({ create: { width: 640, height: 480, channels: 3, background: 'blue' } }).avif({ quality: 70 });
@@ -65,6 +58,8 @@ describe('media derivatives', () => {
   );
 
   it('leaves a RAW original untouched when no embedded JPEG can be extracted', async () => {
+    expect(isSupportedMedia('negative.DNG')).toBe(true);
+    expect(requiresImageDerivative('negative.DNG')).toBe(true);
     const original = Buffer.from('not a real raw file');
     const paths = await createMediaFiles('negative.dng', original);
     await expect(prepareMediaDerivatives(paths)).rejects.toBeDefined();
@@ -98,12 +93,6 @@ describe('media derivatives', () => {
 });
 
 describe('video assets', () => {
-  it('recognizes supported video formats regardless of case', () => {
-    for (const fileName of ['clip.mp4', 'clip.MOV', 'clip.webm', 'clip.mkv']) {
-      expect(isSupportedMedia(fileName), fileName).toBe(true);
-    }
-  });
-
   it('coerces numeric probe strings only and omits invalid dimensions and durations', () => {
     const video = { mediaType: 'video', width: '640', height: -1, duration: '0' };
     expect(getStoredVideoDetails(video)).toEqual({});

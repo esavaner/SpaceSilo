@@ -139,6 +139,18 @@ export function mountDevice(dir, assets) {
     sources.clear();
   });
   stubModule('expo', {
+    requireOptionalNativeModule(name) {
+      if (name !== 'SpaceSiloMediaSync') return null;
+      return {
+        async cameraRollMembers(ids) {
+          return ids.map((id) => {
+            const asset = assets[Number(id) - 1];
+            const stats = statSync(sources.get(asset.uri), { bigint: true });
+            return { ...asset, size: Number(stats.size), changeVersion: String(stats.ctimeNs) };
+          });
+        },
+      };
+    },
     requireNativeModule(name) {
       if (name !== 'SpaceSiloMediaHash') throw new Error('Unexpected benchmark module');
       return { hash };

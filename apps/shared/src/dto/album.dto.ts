@@ -1,12 +1,17 @@
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsNotEmpty, IsOptional, IsString, MaxLength } from 'class-validator';
-import { NonEmptyString, OptionalString, OptionalStrings, SearchLimit, StringArray } from './validation';
+import {
+  NonEmptyString,
+  OptionalNonEmptyString,
+  OptionalString,
+  OptionalStrings,
+  SearchLimit,
+  StringArray,
+} from './validation';
 import { DEVICE_MEDIA_CHECK_BATCH_MAX } from '../constants/device-media';
 
-export const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
+const albumChildDeletionActions = ['move-to-parent', 'delete-recursively'] as const;
 export type AlbumChildDeletionAction = (typeof albumChildDeletionActions)[number];
-
-/* ------------------------- Requests -------------------------- */
 
 export class CreateAlbumRequest {
   @NonEmptyString()
@@ -18,8 +23,7 @@ export class CreateAlbumRequest {
   @OptionalStrings()
   photoIds?: string[];
 
-  @IsOptional()
-  @NonEmptyString()
+  @OptionalNonEmptyString()
   groupId?: string;
 }
 
@@ -77,8 +81,7 @@ export class SearchAlbumsRequest {
 }
 
 export class UpdateAlbumRequest {
-  @IsOptional()
-  @NonEmptyString()
+  @OptionalNonEmptyString()
   name?: string;
 
   @OptionalString()
@@ -87,8 +90,6 @@ export class UpdateAlbumRequest {
   @OptionalStrings()
   photoIds?: string[];
 }
-
-/* ------------------------- Responses ------------------------- */
 
 export interface AlbumSearchPathItem {
   id: string;

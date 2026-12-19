@@ -8,8 +8,8 @@ it('shows just a wrapped dot in compact mode and keeps group choices readable wi
   const text = vi.fn(() => null);
   vi.doMock('styled-components/native', () => ({ default: { View: () => view } }));
   vi.doMock('../src/components/layout', () => ({ Row: ({ children }) => children }));
-  vi.doMock('@repo/shared/native', () => ({
-    theme: { spacing: {}, radius: {}, colors: { surface: {}, text: {} } },
+  vi.doMock('@repo/shared/native', async () => ({
+    ...(await import('./theme.mjs')),
     Text: { Caption: text, S: text },
   }));
   const { GroupBadge, groupOption } = await import('../src/components/GroupBadge');
@@ -17,7 +17,7 @@ it('shows just a wrapped dot in compact mode and keeps group choices readable wi
   const personal = { ...group, name: 'Personal', personal: true };
 
   await act(() => root.render(createElement(GroupBadge, { group, compact: true })));
-  expect(view).toHaveBeenCalledTimes(2);
+  expect(view.mock.calls[0][0].accessibilityLabel).toBe(group.name);
   expect(view.mock.lastCall[0].$color).toBe(group.color);
   expect(text).not.toHaveBeenCalled();
 

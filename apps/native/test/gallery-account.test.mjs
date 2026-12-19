@@ -50,7 +50,7 @@ async function setupGallery(isTV = false) {
     BackHandler: { addEventListener: () => ({ remove() {} }) },
     useWindowDimensions: () => ({ width: 390 }),
   }));
-  vi.doMock('@repo/shared/native', () => ({
+  vi.doMock('@repo/shared/native', async () => ({
     Loader({ fullPage }) {
       useEffect(() => {
         loader(fullPage);
@@ -62,15 +62,8 @@ async function setupGallery(isTV = false) {
     EmptyState: () => null,
     Select: () => null,
     Icon: { Plus: () => null },
-    theme: {
-      spacing: {},
-      radius: {},
-      borderWeight: {},
-      colors: { text: {}, surface: {}, neutral: {}, error: {} },
-      breakpointNumbers: {},
-    },
+    ...(await import('./theme.mjs')),
     outlineOffset: () => '',
-    useThemeColors: () => ({}),
     useModal: () => ({ openModal }),
     Text: Object.assign(() => null, {
       H3: () => null,

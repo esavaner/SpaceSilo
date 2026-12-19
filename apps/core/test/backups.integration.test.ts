@@ -9,25 +9,13 @@ import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, importBuilt, setupAccounts } from './core-fixture';
 
 const startCore = coreFixture();
 
 async function signIn(base: string) {
   const api = base + '/api';
-  const owner = await setupOwner(api);
-  const credentials = { email: 'admin@example.test', password: 'test-password' };
-  const created = await expectStatus(
-    201,
-    httpRequest(api + '/users', {
-      token: owner,
-      method: 'POST',
-      body: { ...credentials, role: 'admin', groupId: 'personal-admin' },
-    })
-  );
-  const { id } = await created.json();
-  const login = await expectStatus(200, httpRequest(api + '/auth/login', { method: 'POST', body: credentials }));
-  const token = (await login.json()).accessToken;
+  const { userId: id, token } = await setupAccounts(api, 'admin');
   async function send(path: string, body?: object, method = 'POST', status = method === 'POST' ? 201 : 200) {
     return (await expectStatus(status, httpRequest(api + '/backups' + path, { token, method, body }))).json();
   }

@@ -1,6 +1,7 @@
 import { compareText, GALLERY_PAGE_SIZE, type DeviceMediaStatus } from '@repo/shared/common';
 import type { CameraRollPosition, DeviceMediaItem } from '@/lib/device-media-library';
 import { galleryItemKey } from './gallery-feed-merge';
+import { appendToGroup } from './common';
 
 export type ServerPosition = {
   id: string;
@@ -44,20 +45,15 @@ export function galleryCandidates(
   const sizes = new Map<number, CameraRollPosition[]>();
   const names = new Map<string, CameraRollPosition[]>();
   const dates = new Map<number, CameraRollPosition[]>();
-  const add = <K>(map: Map<K, CameraRollPosition[]>, key: K, row: CameraRollPosition) => {
-    const group = map.get(key);
-    if (group) group.push(row);
-    else map.set(key, [row]);
-  };
   for (const row of local) {
     const item = loaded.get(row.id);
     const status = statuses[row.id];
     if (item && item.availability !== 'available') continue;
     if (status && status !== 'unchecked' && status !== 'checking') continue;
     const size = row.mainSize ?? item?.size;
-    if (size) add(sizes, size, row);
-    else if (row.time) add(dates, row.time, row);
-    if (item) add(names, item.filename.toLowerCase(), row);
+    if (size) appendToGroup(sizes, size, row);
+    else if (row.time) appendToGroup(dates, row.time, row);
+    if (item) appendToGroup(names, item.filename.toLowerCase(), row);
   }
   return (size: number | undefined, time: number, name?: string) => {
     if (size && sizes.has(size)) return sizes.get(size)!;

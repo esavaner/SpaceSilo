@@ -1,8 +1,8 @@
 import { readAppDocumentTextSync, writeAppDocumentText } from '@/lib/document-store';
 import {
-  advanceSyncDeadline,
   createDefaultSyncProfile,
   createEmptySyncRunSummary,
+  getNextSyncDeadline,
   interruptRestoredRun,
   parsePersistedSyncProfile,
   serializeSyncProfile,
@@ -133,7 +133,7 @@ export function createSyncStore(initial: SyncState, publish?: (state: SyncState)
           ...profile,
           activeRunId: null,
           pendingRequested: false,
-          nextRunAt: advanceSyncDeadline(profile.nextRunAt, Date.now(), profile.intervalMinutes).nextRunAt,
+          nextRunAt: getNextSyncDeadline(Date.now(), profile.intervalMinutes, profile.nextRunAt),
         },
         runtime: canceledRuntime(runtime),
       });

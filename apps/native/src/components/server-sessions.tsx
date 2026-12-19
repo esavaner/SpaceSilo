@@ -1,5 +1,5 @@
 import { Section } from './layout';
-import { SettingsHeading } from './settings-layout';
+import { SettingsActions, SettingsHeading } from './settings-layout';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { tApiErr } from '@/i18n/translate';
 import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -16,11 +16,6 @@ const SessionCard = styled.View`
   padding: ${theme.spacing[300]};
   background-color: ${theme.colors.surface.default};
   border-radius: ${theme.radius[400]};
-`;
-
-const SessionActions = styled.View`
-  align-items: flex-start;
-  margin-top: ${theme.spacing[200]};
 `;
 
 export function ServerSessions({ server }: { server: ServerConnectionWithClient }) {
@@ -90,7 +85,7 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
             <Text.S color={theme.colors.text.secondary}>
               {t('sessions.expires', { date: formatDate(session.expiresAt) })}
             </Text.S>
-            <SessionActions>
+            <SettingsActions>
               <Button
                 variant="destructive"
                 onPress={() => confirmRevoke(session)}
@@ -99,7 +94,7 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
               >
                 {t('sessions.revoke')}
               </Button>
-            </SessionActions>
+            </SettingsActions>
           </SessionCard>
         ))
       )}

@@ -25,6 +25,7 @@ import { memo, useMemo, useState } from 'react';
 import { UploadPickerModal } from './modals/UploadPicker.modal';
 import { FileCreateFolderModal } from './modals/FileCreateFolder.modal';
 import { GroupBadge } from './GroupBadge';
+import { WrappingRow } from './layout';
 
 const EmptyActions = styled.View`
   flex-direction: row;
@@ -93,13 +94,6 @@ const FileDetails = styled.View`
   gap: ${theme.spacing[100]};
 `;
 
-const Metadata = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-`;
-
 type FileItemDetailsProps = {
   item: Pick<FileListItem, 'name' | 'isDirectory'>;
   metadata: string;
@@ -122,12 +116,12 @@ export function FileItemDetails({ item, metadata, source, group }: FileItemDetai
       </FileIcon>
       <FileDetails pointerEvents="none">
         <Text.M weight={600}>{item.name}</Text.M>
-        <Metadata>
+        <WrappingRow>
           <Text.S numberOfLines={1} style={{ maxWidth: '100%' }} color={theme.colors.text.secondary}>
             {metadata}
           </Text.S>
           {source && <GroupBadge group={group} label={source} />}
-        </Metadata>
+        </WrappingRow>
       </FileDetails>
     </>
   );

@@ -317,7 +317,7 @@ export type GalleryAlbumItem = HydratedGalleryBase & {
 
 export type GalleryItem = GalleryPhotoItem | GalleryDevicePhotoItem | GalleryAlbumItem;
 
-export type GalleryGroup = {
+type GalleryGroup = {
   key: string;
   label: string;
   items: GalleryItem[];

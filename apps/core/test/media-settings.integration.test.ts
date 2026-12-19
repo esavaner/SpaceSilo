@@ -4,7 +4,7 @@ import { mkdir, readFile, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupOwner, importBuilt } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, setupOwner, importBuilt, uploadForm } from './core-fixture';
 
 const startCore = coreFixture();
 let fixture: Awaited<ReturnType<typeof startCore>>;
@@ -35,8 +35,7 @@ async function finish(action: MediaJobAction, total: number, failed = 0) {
 }
 
 async function upload(name: string, original: Buffer) {
-  const body = new FormData();
-  body.append('file', new Blob([new Uint8Array(original)]), name);
+  const body = uploadForm(name, original);
   const response = await expectStatus(201, httpRequest(url + '/gallery/photo', { method: 'POST', token, body }));
   const { id } = await response.json();
   return fixture.prisma.media.findUniqueOrThrow({ where: { id } });
@@ -221,12 +220,8 @@ it('shares cached file totals and moves nested content between Files and Trash',
   expect((await usage()).files).toEqual({ count: 1, bytes: 3 });
   const change = (path: string, method: string, body: object) =>
     expectStatus(method === 'POST' ? 201 : 200, httpRequest(url + path, { token, method, body }));
-  const upload = new FormData();
-  upload.append('groupId', groupId);
-  upload.append('newPath', 'nested');
-  upload.append('name', 'a.txt');
-  upload.append('conflict', 'replace');
-  upload.append('file', new Blob(['abcde']), 'a.txt');
+  const replace = { groupId, newPath: 'nested', conflict: 'replace' };
+  const upload = uploadForm('a.txt', 'abcde', { ...replace, name: 'a.txt' });
   await change('/files', 'POST', upload);
   await change('/files/copy', 'POST', { groupId, fileUri: 'nested/a.txt', newPath: 'nested', name: 'b.txt' });
   expect((await usage()).files).toEqual({ count: 2, bytes: 10 });
@@ -234,7 +229,6 @@ it('shares cached file totals and moves nested content between Files and Trash',
   upload.set('file', new Blob(['abc']), 'c.txt');
   await change('/files', 'POST', upload);
   expect((await usage()).files).toEqual({ count: 3, bytes: 13 });
-  const replace = { groupId, newPath: 'nested', conflict: 'replace' };
   await change('/files/copy', 'POST', { ...replace, fileUri: 'nested/a.txt', name: 'c.txt' });
   expect((await usage()).files).toEqual({ count: 3, bytes: 15 });
   await change('/files', 'PATCH', { ...replace, fileUri: 'nested/c.txt', name: 'b.txt' });

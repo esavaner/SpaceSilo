@@ -1,4 +1,5 @@
-import { Prisma, type FindGalleryImagesRequest, type GalleryItemType } from '@repo/shared/server';
+import type { GalleryItemType } from '@repo/shared/common';
+import { Prisma, type FindGalleryImagesRequest } from '@repo/shared/server';
 import { Err } from './api-message';
 
 export type GalleryRow = { id: string; type: GalleryItemType; date: Date; direct: boolean };

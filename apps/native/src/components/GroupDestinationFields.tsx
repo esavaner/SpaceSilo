@@ -1,24 +1,17 @@
 import { Select } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
-import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
+import { getGroupKey } from '@/hooks/useGroupList';
+import type { useGroupDestination } from '@/hooks/useGroupDestination';
+import type { useUploadDestination } from '@/hooks/useUploadDestination';
 import { groupLabel } from '@/utils/group-transfers';
 import { groupOption } from './GroupBadge';
 
 type Props = {
-  destination: {
-    availableServers: ServerConnectionWithClient[];
-    selectedServerId: string;
-    selectServer: (id: string) => void;
-    serverGroups: GroupListItem[];
-    targetGroup: GroupListItem | null;
-    selectGroup: (key: string) => void;
-  };
-  groupPlaceholder?: string;
+  destination: ReturnType<typeof useGroupDestination | typeof useUploadDestination>;
   showGroupSelect?: boolean;
 };
 
-export const GroupDestinationFields = ({ destination, groupPlaceholder, showGroupSelect = true }: Props) => {
+export const GroupDestinationFields = ({ destination, showGroupSelect = true }: Props) => {
   const { t } = useTranslation();
   const personal = t('personal');
   return (
@@ -36,7 +29,7 @@ export const GroupDestinationFields = ({ destination, groupPlaceholder, showGrou
       {showGroupSelect && destination.serverGroups.length > 0 ? (
         <Select
           label={t('belongsTo')}
-          placeholder={groupPlaceholder}
+          placeholder={t('groups.select')}
           closeLabel={t('close')}
           options={destination.serverGroups.map((group) => {
             const name = groupLabel(group, destination.serverGroups);

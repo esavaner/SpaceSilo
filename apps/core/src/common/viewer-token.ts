@@ -3,7 +3,7 @@ import type { TokenPayload } from '@repo/shared/server';
 
 export const VIEWER_TOKEN_AUDIENCE = 'spacesilo-viewer';
 
-export type ViewerTokenResource =
+type ViewerTokenResource =
   | { kind: 'file'; groupId: string; fileUri: string; trashId?: string }
   | { kind: 'media'; mediaId: string; fileId?: string };
 

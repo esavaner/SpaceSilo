@@ -46,7 +46,6 @@ type DeviceMediaSyncContextType = {
   baseline?: ReturnType<DeviceMediaBaseline['finish']> & { windows: ReturnType<DeviceMediaBaseline['windows']> };
   profile: DeviceMediaSyncProfile;
   runtime: DeviceMediaSyncRuntime;
-  restored: boolean;
   saveSettings: (settings: DeviceMediaSyncSettings) => Promise<boolean>;
   setEnabled: (enabled: boolean) => Promise<void>;
   addMapping: (
@@ -505,7 +504,6 @@ export const DeviceMediaSyncProvider = ({ children }: { children: ReactNode }) =
         baseline,
         profile,
         runtime,
-        restored,
         saveSettings,
         setEnabled,
         addMapping,

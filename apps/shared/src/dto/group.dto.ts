@@ -1,11 +1,8 @@
-import { Type } from 'class-transformer';
-import { IsArray, IsEnum, IsOptional, ValidateNested } from 'class-validator';
-import { NonEmptyString, OptionalBoolean, OptionalString } from './validation';
+import { IsEnum, IsOptional } from 'class-validator';
+import { NestedArray, NonEmptyString, OptionalBoolean, OptionalNonEmptyString, OptionalString } from './validation';
 
 import { GroupAccessLevel, type GroupInviteStatus } from '../prisma/generated/enums';
 import type { UserResponse } from './user.dto';
-
-/* ------------------------- Requests -------------------------- */
 
 export class CreateGroupRequest {
   @OptionalString()
@@ -21,15 +18,12 @@ export class CreateGroupRequest {
   color?: string;
 
   @IsOptional()
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => AddGroupMemberRequest)
+  @NestedArray(() => AddGroupMemberRequest)
   members?: AddGroupMemberRequest[];
 }
 
 export class UpdateGroupRequest {
-  @IsOptional()
-  @NonEmptyString()
+  @OptionalNonEmptyString()
   name?: string;
 
   @OptionalBoolean()
@@ -49,9 +43,7 @@ export class AddGroupMemberRequest {
 }
 
 export class AddGroupMembersRequest {
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => AddGroupMemberRequest)
+  @NestedArray(() => AddGroupMemberRequest)
   members!: AddGroupMemberRequest[];
 }
 
@@ -63,8 +55,6 @@ export class RemoveGroupMemberRequest {
 }
 
 export class TransferGroupOwnershipRequest extends RemoveGroupMemberRequest {}
-
-/* ------------------------- Responses ------------------------- */
 
 type GroupUser = Pick<UserResponse, 'id' | 'email' | 'name' | 'color'>;
 

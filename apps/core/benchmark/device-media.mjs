@@ -2,7 +2,7 @@ import { JwtService } from '@nestjs/jwt';
 import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { coreFixture, importBuilt } from '../test/core-fixture';
+import { coreFixture, httpRequest, importBuilt } from '../test/core-fixture';
 import { File as FileSource, mountDevice, readFixture } from './node-device.mjs';
 import { startDeviceMediaBaseline } from '../../native/src/lib/device-media-baseline';
 import * as library from '../../native/src/lib/device-media-library';
@@ -11,7 +11,7 @@ import {
   runDeviceMediaUploadBatch,
   transferDeviceMediaItem,
 } from '../../native/src/lib/device-media-sync-runner';
-import { cacheVerifiedDeviceMediaItems } from '../../native/src/utils/device-media-status-cache';
+import { cacheCommittedUpload } from '../../native/src/utils/device-media-status-cache';
 import { createDefaultSyncProfile } from '../../native/src/utils/device-media-sync-state';
 import { openSyncProgress } from '../../native/src/lib/device-media-sync-progress';
 
@@ -33,16 +33,8 @@ async function createTarget(app, prisma) {
   const url = (await app.getUrl()) + '/api/gallery/device-media';
   const target = { serverId: 'local', accountId: user.id, personalGroupId: group.id };
 
-  async function post(route, dto) {
-    const headers = { Authorization: 'Bearer ' + token };
-    const json = !(dto instanceof FormData || dto instanceof Blob);
-    if (json) headers['Content-Type'] = 'application/json';
-    const response = await fetch(url + route, {
-      method: 'POST',
-      headers,
-      body: json ? JSON.stringify(dto) : dto,
-      redirect: 'error',
-    });
+  async function post(route, body) {
+    const response = await httpRequest(url + route, { token, method: 'POST', body, redirect: 'error' });
     if (!response.ok)
       throw Object.assign(new Error('Local request failed with HTTP ' + response.status), { status: response.status });
     return response.json();
@@ -149,16 +141,7 @@ async function replay({ target, post }, manifests, totals, runId) {
           }
           if (transfer.outcome !== 'committed') throw new Error('Transfer did not commit');
           const { mediaId, receiptId } = transfer;
-          await cacheVerifiedDeviceMediaItems([
-            {
-              ...target,
-              installationId: shared.installationId,
-              item: transfer.hashed.item,
-              mediaId,
-              receiptId,
-              creationKey: transfer.creationKey,
-            },
-          ]);
+          await cacheCommittedUpload(target, shared.installationId, transfer);
           const outcome = {
             item,
             mediaId,

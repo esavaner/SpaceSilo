@@ -1,12 +1,9 @@
 import { Injectable, Logger, StreamableFile } from '@nestjs/common';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from '@/services/album.service';
+import { API_PREFIX_PATH, getFileMimeType, numberedFilename, uniqueIds } from '@repo/shared/common';
 import {
-  API_PREFIX_PATH,
-  getFileMimeType,
-  numberedFilename,
   Prisma,
-  uniqueIds,
   type ChangeCaptureDateRequest,
   type UploadMediaRequest,
   type GalleryImageResponse,
@@ -19,7 +16,7 @@ import { locks } from 'node:worker_threads';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Err } from '@/common/api-message';
-import { getStoredVideoDetails } from '@/common/video-assets';
+import { getStoredVideoDetails, isSupportedVideo, type VideoAssetMetadata } from '@/common/video-assets';
 import { asStoredMetadata, extractCapturedAt } from '@/common/captured-at';
 import {
   getStoredMediaPath,
@@ -32,7 +29,6 @@ import {
   mediaFileVersion,
   type DerivativeAssetPath,
   isSupportedMedia,
-  isSupportedVideo,
   parseExif,
   probeVideo,
   readImageDimensions,
@@ -40,7 +36,6 @@ import {
   resolveStoredMediaPath,
   resolveStoredThumbnailPath,
   storedComponentRole,
-  type VideoAssetMetadata,
 } from '@/common/media-assets';
 import type { Response } from 'express';
 import { formatErrorCode } from '@/common/utils';
@@ -81,7 +76,6 @@ type AttachFileInput = {
   modifiedAt: Date;
   fileVersion?: string;
   capturedAt?: Date | null;
-  role?: string;
 };
 
 type AttachFileResult = { media: MediaSummary; promoted: boolean };
@@ -192,7 +186,7 @@ export class MediaService {
   private async getPhotoOrThrow(id: string, user: TokenPayload) {
     const photo = await this.prisma.media.findUnique({
       where: { id },
-      select: { ...MEDIA_SUMMARY_SELECT, groupId: true, hash: true, deletedAt: true },
+      select: { ...MEDIA_SUMMARY_SELECT, groupId: true, deletedAt: true },
     });
     if (!photo) {
       throw Err.NotFound('api.photosErrorNotFound');
@@ -379,7 +373,7 @@ export class MediaService {
   }
 
   private async commitUpload(
-    input: Omit<AttachFileInput, 'stemKey' | 'modifiedAt' | 'role'>,
+    input: Omit<AttachFileInput, 'stemKey' | 'modifiedAt'>,
     conflict: UploadMediaRequest['conflict'],
     signal: AbortSignal
   ) {
@@ -561,7 +555,7 @@ export class MediaService {
       const { assets, fileData } = await this.prepareAttachment(input, fallbackCapturedAt);
       signal?.throwIfAborted();
       const promote = assets !== null && !existing?.thumbnailPath && !existing?.derivativeDueAt;
-      const role = input.role ?? storedComponentRole(originalName, !existing || promote);
+      const role = storedComponentRole(originalName, !existing || promote);
 
       if (existing) {
         // The main file is the first displayable one; a later displayable file only takes over from a non-displayable main.
@@ -676,7 +670,6 @@ export class MediaService {
       hash: true,
       thumbnailPath: true,
       derivativeDueAt: true,
-      createdAt: true,
       capturedAt: true,
       metadata: true,
     } satisfies Prisma.MediaSelect;
@@ -692,7 +685,7 @@ export class MediaService {
     const isMain = existing
       ? media.path === existing.path
       : media.hash === input.hash || (!media.thumbnailPath && !media.derivativeDueAt);
-    const role = input.role ?? storedComponentRole(input.originalName, isMain);
+    const role = storedComponentRole(input.originalName, isMain);
     const mediaData: Prisma.MediaUpdateInput = isMain
       ? {
           path: fileData.path,
@@ -719,13 +712,13 @@ export class MediaService {
     return { duplicate: false, fileId: file.id, mediaId: media.id };
   }
 
-  async finalizeScannedMedia(groupId: string, mediaIds: string[]) {
-    if (!mediaIds.length) {
+  async finalizeScannedMedia(groupId: string, mediaIds: ReadonlySet<string>) {
+    if (!mediaIds.size) {
       return;
     }
 
     const media = await this.prisma.media.findMany({
-      where: { groupId, id: { in: [...new Set(mediaIds)] } },
+      where: { groupId, id: { in: [...mediaIds] } },
       select: {
         id: true,
         path: true,
@@ -733,7 +726,6 @@ export class MediaService {
         thumbnailPath: true,
         derivativeDueAt: true,
         capturedAt: true,
-        stemKey: true,
         files: {
           where: { available: true },
           orderBy: [{ displayable: 'desc' }, { createdAt: 'asc' }, { id: 'asc' }],

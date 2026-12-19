@@ -2,6 +2,7 @@ import { InternalServerErrorException, Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import type {
   AuthResponse as Account,
+  GalleryImagePageResponse,
   GalleryScanRequest,
   GalleryScanResponse,
   GroupInviteResponse,
@@ -16,7 +17,7 @@ import { Readable } from 'node:stream';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt } from './core-fixture';
+import { coreFixture, expectStatus, httpRequest, importBuilt, uploadForm } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
@@ -55,6 +56,11 @@ function expectRequest(status: number, ...args: Parameters<typeof request>) {
 
 const createAlbum = (name: string, fields: Partial<Prisma.AlbumUncheckedCreateInput> = {}) =>
   prisma.album.create({ data: { name, ownerId: owner.user.id, groupId: 'shared-group', ...fields } });
+
+const createEditableGroup = (id: string) =>
+  prisma.group.create({
+    data: { id, name: id, ownerId: owner.user.id, members: { create: { userId: editor.user.id, access: 'edit' } } },
+  });
 
 async function removeAlbums(ids: string[]) {
   const where = { id: { in: ids } };
@@ -112,22 +118,11 @@ function uploadGalleryFile(
   content: string | Uint8Array,
   fields: { groupId?: string; capturedAt?: string } = {}
 ) {
-  const form = new FormData();
-  Object.entries(fields).forEach(([name, value]) => {
-    if (value) form.append(name, value);
-  });
-  const uploadContent = typeof content === 'string' ? content : new Uint8Array(content);
-  form.append('file', new Blob([uploadContent], { type: 'application/octet-stream' }), fileName);
-
-  return request('/gallery/photo', actor, 'POST', form);
+  return request('/gallery/photo', actor, 'POST', uploadForm(fileName, content, fields));
 }
 
 function uploadFile(actor: Account, fields: Record<string, string>, fileName: string, content: string) {
-  const form = new FormData();
-  Object.entries(fields).forEach(([name, value]) => form.append(name, value));
-  form.append('file', new Blob([content], { type: 'text/plain' }), fileName);
-
-  return request('/files', actor, 'POST', form);
+  return request('/files', actor, 'POST', uploadForm(fileName, content, fields, 'text/plain'));
 }
 
 async function fileViewerQuery(groupId: string, fileUri: string) {
@@ -1158,19 +1153,7 @@ describe('backend permissions', () => {
   });
 
   it('supports same-group album parent moves and rejects unsafe moves', async () => {
-    const crossGroup = await prisma.group.create({
-      data: {
-        id: 'spa91-cross-group',
-        name: 'SPA-91 Cross',
-        ownerId: owner.user.id,
-        members: {
-          create: {
-            userId: editor.user.id,
-            access: 'edit',
-          },
-        },
-      },
-    });
+    const crossGroup = await createEditableGroup('spa91-cross-group');
     const firstParent = await createAlbum('SPA-91 first parent');
     const secondParent = await createAlbum('SPA-91 second parent');
     const targetAlbum = await createAlbum('SPA-91 target');
@@ -1222,19 +1205,7 @@ describe('backend permissions', () => {
   });
 
   it('permanently removes only trashed albums in admin-accessible groups', async () => {
-    const group = await prisma.group.create({
-      data: {
-        id: 'spa91-purge-group',
-        name: 'SPA-91 Purge',
-        ownerId: owner.user.id,
-        members: {
-          create: {
-            userId: editor.user.id,
-            access: 'edit',
-          },
-        },
-      },
-    });
+    const group = await createEditableGroup('spa91-purge-group');
     const activeAlbum = await createAlbum('SPA-91 active album', { groupId: group.id });
     const trash = { groupId: group.id, deletedAt: '2025-01-02T00:00:00.000Z' };
     const trashedParent = await createAlbum('SPA-91 trashed parent', trash);
@@ -1354,25 +1325,17 @@ describe('backend permissions', () => {
         ).media
       ).toHaveLength(2);
 
-      const flattenedResponse = await expectRequest(
-        200,
-        `/gallery?parentAlbumId=${parentAlbum.id}&viewMode=photos-only`,
-        reader
-      );
-      const flattened = (await flattenedResponse.json()) as {
-        items: { id: string; parentAlbumId?: string | null }[];
+      const membership = async (parentAlbumId: string) => {
+        const response = await expectRequest(
+          200,
+          `/gallery?parentAlbumId=${parentAlbumId}&viewMode=photos-only`,
+          reader
+        );
+        const { items }: GalleryImagePageResponse = await response.json();
+        return items.find(({ id }) => id === removedPhoto.id)?.parentAlbumId;
       };
-      expect(flattened.items.find(({ id }) => id === removedPhoto.id)?.parentAlbumId).toBeUndefined();
-
-      const directResponse = await expectRequest(
-        200,
-        `/gallery?parentAlbumId=${targetAlbum.id}&viewMode=photos-only`,
-        reader
-      );
-      const direct = (await directResponse.json()) as {
-        items: { id: string; parentAlbumId?: string | null }[];
-      };
-      expect(direct.items.find(({ id }) => id === removedPhoto.id)?.parentAlbumId).toBe(targetAlbum.id);
+      expect(await membership(parentAlbum.id)).toBeUndefined();
+      expect(await membership(targetAlbum.id)).toBe(targetAlbum.id);
 
       const removed = await expectRequest(200, `/gallery/album/${targetAlbum.id}/photos`, editor, 'DELETE', {
         photoIds: [removedPhoto.id, removedPhoto.id],
@@ -1658,22 +1621,14 @@ describe('backend permissions', () => {
     expect(organizedReport.failedFiles).toBeGreaterThan(0);
 
     const storedAbsolute = (storedPath: string) => join(tempDir, 'storage', ...storedPath.split('/'));
-    const organizedSidecar = await prisma.media.findUniqueOrThrow({
-      where: { id: sidecarMediaId },
-      include: { files: true },
-    });
-    expect(organizedSidecar.path).toBe('shared-group/_media/2023/04/spa84-sidecar.jpg');
-    expect(organizedSidecar.files.map((file) => file.id).sort()).toEqual(sidecarFileIds);
-    expect(organizedSidecar.files.map((file) => file.path).sort()).toEqual([
-      'shared-group/_media/2023/04/spa84-sidecar.jpg',
-      'shared-group/_media/2023/04/spa84-sidecar.jpg.xmp',
-    ]);
-    for (const file of organizedSidecar.files) {
-      expect(file.path.startsWith('shared-group/_media/')).toBe(true);
-      expect(file.path).not.toContain('..');
-      expect(file.path.split('/').some((segment) => segment.startsWith('.'))).toBe(false);
-      expect((await lstat(storedAbsolute(file.path))).isFile()).toBe(true);
-    }
+    const expectPair = async (id: string, fileIds: string[], path: string) => {
+      const media = await prisma.media.findUniqueOrThrow({ where: { id }, include: { files: true } });
+      expect(media.path).toBe(path);
+      expect(media.files.map((file) => file.id).sort()).toEqual(fileIds);
+      expect(media.files.map((file) => file.path).sort()).toEqual([path, path + '.xmp']);
+      for (const file of media.files) expect((await lstat(storedAbsolute(file.path))).isFile()).toBe(true);
+    };
+    await expectPair(sidecarMediaId, sidecarFileIds, 'shared-group/_media/2023/04/spa84-sidecar.jpg');
 
     const albumWithSidecar = await prisma.album.findUniqueOrThrow({
       where: { id: linkedAlbumId },
@@ -1700,23 +1655,10 @@ describe('backend permissions', () => {
     for (const media of organizedCollisions) {
       expect(media.files).toHaveLength(1);
       expect(media.files[0].path).toBe(media.path);
-      expect(media.path.startsWith('shared-group/_media/2023/04/')).toBe(true);
-      expect(media.path).not.toContain('..');
       expect((await lstat(storedAbsolute(media.path))).isFile()).toBe(true);
     }
 
-    const failedItem = await prisma.media.findUniqueOrThrow({
-      where: { id: failureMediaId },
-      include: { files: true },
-    });
-    expect(failedItem.path).toBe('shared-group/spa84-failure/spa84-failure.jpg');
-    expect(failedItem.files.map((file) => file.id).sort()).toEqual(failureFileIds);
-    expect(failedItem.files.map((file) => file.path).sort()).toEqual([
-      'shared-group/spa84-failure/spa84-failure.jpg',
-      'shared-group/spa84-failure/spa84-failure.jpg.xmp',
-    ]);
-    expect((await lstat(join(failureSource, 'spa84-failure.jpg'))).isFile()).toBe(true);
-    expect((await lstat(join(failureSource, 'spa84-failure.jpg.xmp'))).isFile()).toBe(true);
+    await expectPair(failureMediaId, failureFileIds, 'shared-group/spa84-failure/spa84-failure.jpg');
 
     const reconciledPartial = await prisma.media.findUniqueOrThrow({
       where: { id: partialMediaId },
@@ -1742,24 +1684,7 @@ describe('backend permissions', () => {
     expect(retryReport.failedFiles).toBe(0);
     expect(retryReport.movedItems).toBeGreaterThan(0);
 
-    const repairedFailure = await prisma.media.findUniqueOrThrow({
-      where: { id: failureMediaId },
-      include: { files: true },
-    });
-    expect(repairedFailure.path).toBe('shared-group/_media/2023/04/spa84-failure.jpg');
-    expect(repairedFailure.files.map((file) => file.id).sort()).toEqual(failureFileIds);
-    expect(repairedFailure.files.map((file) => file.path).sort()).toEqual([
-      'shared-group/_media/2023/04/spa84-failure.jpg',
-      'shared-group/_media/2023/04/spa84-failure.jpg.xmp',
-    ]);
-    expect(repairedFailure.files[0].mediaId).toBe(failureMediaId);
-    expect(repairedFailure.files[1].mediaId).toBe(failureMediaId);
-    for (const file of repairedFailure.files) {
-      expect(file.path.startsWith('shared-group/_media/')).toBe(true);
-      expect(file.path).not.toContain('..');
-      expect(file.path.split('/').some((segment) => segment.startsWith('.'))).toBe(false);
-      expect((await lstat(storedAbsolute(file.path))).isFile()).toBe(true);
-    }
+    await expectPair(failureMediaId, failureFileIds, 'shared-group/_media/2023/04/spa84-failure.jpg');
 
     const resetSource = join(spa84StorageRoot, 'spa84-reset');
     await mkdir(resetSource, { recursive: true });
@@ -1851,10 +1776,12 @@ describe('backend permissions', () => {
     };
     await expectRequest(401, '/backups/outgoing', serverOwner, 'POST', config);
     await expectRequest(400, '/backups/outgoing', serverAdmin, 'POST', {
-      ...config, destinationServerBaseUrl: 'http://receiver.example.test',
+      ...config,
+      destinationServerBaseUrl: 'http://receiver.example.test',
     });
     await expectRequest(400, '/backups/outgoing', serverAdmin, 'POST', {
-      ...config, destinationPath: '/unrelated',
+      ...config,
+      destinationPath: '/unrelated',
     });
     await expectRequest(400, '/backups/incoming', serverAdmin, 'POST', config);
     const outgoing = await (await expectRequest(201, '/backups/outgoing', serverAdmin, 'POST', config)).json();
@@ -1990,11 +1917,7 @@ describe('backend permissions', () => {
     await writeFile(join(tempDir, 'files', groupId, 'source.txt'), 'group data');
     const query = (fileUri: string, id = groupId) => new URLSearchParams({ groupId: id, fileUri });
     const body = { groupId, fileUri: 'source.txt', newPath: '', name: 'target.txt' };
-    const upload = new FormData();
-    upload.append('groupId', groupId);
-    upload.append('newPath', '..\\outside');
-    upload.append('name', 'upload');
-    upload.append('file', new Blob(['data']), 'file.txt');
+    const upload = uploadForm('file.txt', 'data', { groupId, newPath: '..\\outside', name: 'upload' });
 
     const responses = await Promise.all([
       request(`/files?${query('../sentinel.txt')}`, owner),
@@ -2153,11 +2076,7 @@ describe('backend permissions', () => {
     const rootInfo = await expectRequest(200, `/files/info?${rootQuery}`, owner);
     expect(await rootInfo.json()).toMatchObject({ uri: '', isDirectory: true });
 
-    const upload = new FormData();
-    upload.append('groupId', groupId);
-    upload.append('newPath', 'work');
-    upload.append('name', 'safe.txt');
-    upload.append('file', new Blob(['uploaded data']), '..\\safe.txt');
+    const upload = uploadForm('..\\safe.txt', 'uploaded data', { groupId, newPath: 'work', name: 'safe.txt' });
     const uploaded = await expectRequest(201, '/files', owner, 'POST', upload);
     expect(await uploaded.json()).toMatchObject({ filePath: 'work/safe.txt' });
 

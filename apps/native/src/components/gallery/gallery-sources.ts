@@ -1,5 +1,6 @@
 import { canEditGroup, getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import type { ServerConnection } from '@/providers/ServerProvider';
+import { appendToGroup } from '@/utils/common';
 import { groupLabel, serverLabel } from '@/utils/group-transfers';
 import type { GalleryAlbumItem, GalleryItem, GalleryPhotoItem } from './GalleryBrowserGrid';
 
@@ -34,11 +35,7 @@ function prefixes(names: string[]) {
 export function gallerySources(servers: ServerConnection[], groups: GroupListItem[], items: GalleryItem[]) {
   const serverMarks = prefixes(servers.map((server) => server.label));
   const serverGroups = new Map<string, GroupListItem[]>();
-  for (const group of groups) {
-    const peers = serverGroups.get(group.serverId);
-    if (peers) peers.push(group);
-    else serverGroups.set(group.serverId, [group]);
-  }
+  for (const group of groups) appendToGroup(serverGroups, group.serverId, group);
   const sources = new Map<string, GallerySource>();
   const marks = new Set<string>();
   const add = (key: string, initials: string, label: string, group?: GroupListItem) => {

@@ -1,7 +1,13 @@
 import { IsDate, IsHexColor, IsOptional } from 'class-validator';
-import { NonEmptyString, OptionalCount, QueryStrings, PageSize, OptionalBoolean, OptionalString } from './validation';
-
-/* ------------------------- Requests -------------------------- */
+import {
+  NonEmptyString,
+  OptionalBoolean,
+  OptionalCount,
+  OptionalNonEmptyString,
+  OptionalString,
+  PageSize,
+  QueryStrings,
+} from './validation';
 
 export class FindNotesRequest {
   @QueryStrings()
@@ -41,16 +47,12 @@ export class UpdateNoteRequest extends NoteOptions {
   @IsDate()
   updatedAt!: Date;
 
-  @IsOptional()
-  @NonEmptyString()
+  @OptionalNonEmptyString()
   groupId?: string;
 
-  @IsOptional()
-  @NonEmptyString()
+  @OptionalNonEmptyString()
   content?: string;
 }
-
-/* ------------------------- Responses ------------------------- */
 
 export interface NoteResponse {
   id: string;

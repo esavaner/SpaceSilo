@@ -95,8 +95,6 @@ function planDelta(previous: DiscoveryMember[], snapshot: Snapshot) {
   const page: DeviceMediaPage = {
     items,
     permission: snapshot.permission,
-    cursor: null,
-    limit: DEVICE_MEDIA_CHECK_BATCH_MAX,
     hasMore: false,
     nextCursor: null,
   };

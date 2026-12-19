@@ -39,7 +39,6 @@ import {
   writeDeviceMediaPlacements,
 } from '../src/lib/device-media-store';
 import {
-  cacheVerifiedDeviceMediaItems,
   DEVICE_MEDIA_RECONCILIATION_INTERVAL_MS,
   acknowledgedPlacement,
   getDeviceMediaStatusVersion,
@@ -170,6 +169,18 @@ beforeEach(async () => {
 });
 
 const target = { serverId: 'server', accountId: 'account', installationId: 'installation' };
+async function cacheVerifiedDeviceMediaItems(records) {
+  const groups = Object.groupBy(records, ({ serverId, accountId }) => JSON.stringify([serverId, accountId]));
+  for (const group of Object.values(groups)) {
+    const { serverId, accountId } = group[0];
+    await saveDeviceMediaStatusCache(
+      serverId,
+      accountId,
+      group.map((record) => ({ ...record, status: 'on-server' }))
+    );
+  }
+}
+
 const loadStatus = (item, server = target.serverId, account = target.accountId) =>
   loadRoutineDeviceMediaStatusCache(server, account, [item]);
 
@@ -1869,15 +1880,12 @@ it('rejects native failures and malformed digests without poisoning a retry', as
   expect(await hashDeviceMediaItem(item)).toMatchObject({ complete: true });
 });
 
-it('requires both local Live Photo components and reports progress per item', async () => {
+it('requires both local Live Photo components and reuses the cached main photo', async () => {
   platform.OS = 'ios';
   const item = withCompanion('live-photo-video', 'one:live-photo-video');
   const [main, video] = item.components;
   bytesByUri.set(main.uri, Uint8Array.of(1, 2, 3));
-  const onProgress = vi.fn();
-  const incomplete = await hashDeviceMediaItem(item, { onProgress });
-  expect(incomplete.complete).toBe(false);
-  expect(onProgress).toHaveBeenCalledExactlyOnceWith(1);
+  expect((await hashDeviceMediaItem(item)).complete).toBe(false);
   bytesByUri.set(video.uri, Uint8Array.of(4, 5, 6, 7));
   video.inCloud = true;
   expect((await hashDeviceMediaItem(item)).componentResults[1].result.reason).toBe('in-cloud');
@@ -1919,7 +1927,7 @@ it('cancels the active native read, discards late results and skips subsequent c
 it('writes the requested byte range before returning a temporary upload chunk', () => {
   const item = photo();
   bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
-  const chunk = writeDeviceMediaChunk(item.components[0], 1, 1, 'device-upload-chunks', 'upload', 'unavailable');
+  const chunk = writeDeviceMediaChunk(item.components[0], 1, 1, 'upload');
 
   expect(chunk.temporary).toBe(true);
   expect(chunk.file.bytes).toEqual(Uint8Array.of(2));
@@ -1930,16 +1938,10 @@ it('streams complete phone photos and keeps resumed or larger transfers bounded'
   for (const uri of ['file:///camera.jpg', 'content://camera/1']) {
     const part = photo({ uri, size }).components[0];
     bytesByUri.set(uri, new Uint8Array(size + 1));
-    const prepare = (component, offset) =>
-      writeDeviceMediaChunk(
-        component,
-        offset,
-        component.size - offset,
-        'device-upload-chunks',
-        'upload',
-        'unavailable'
-      );
-    expect(prepare(part, 0)).toMatchObject({ temporary: false, direct: true, length: size });
+    const prepare = (component, offset) => writeDeviceMediaChunk(component, offset, component.size - offset, 'upload');
+    const whole = prepare(part, 0);
+    expect(whole).toMatchObject({ temporary: false, direct: true, length: size });
+    expect(whole.file.bytes).toBe(bytesByUri.get(uri));
     const bounded = { temporary: true, direct: false, length: 4 * 1024 * 1024 };
     expect(prepare(part, 1)).toMatchObject(bounded);
     expect(prepare({ ...part, size: size + 1 }, 0)).toMatchObject(bounded);
@@ -1947,45 +1949,25 @@ it('streams complete phone photos and keeps resumed or larger transfers bounded'
   }
 });
 
-it('uses a single local file directly instead of creating a temporary upload chunk', () => {
-  const item = photo();
-  bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
-  const chunk = writeDeviceMediaChunk(
-    item.components[0],
-    0,
-    item.components[0].size,
-    'device-upload-chunks',
-    'upload',
-    'unavailable'
-  );
-
-  expect(chunk.temporary).toBe(false);
-  expect(chunk.file.exists).toBe(true);
-  expect(readBytes).not.toHaveBeenCalled();
-});
-
 it('isolates accounts, merges acknowledgements, and invalidates verified status on size or timestamp changes', async () => {
   const item = photo();
   bytesByUri.set(item.uri, Uint8Array.of(1, 2, 3));
   bytesByUri.set('file:///new.jpg', Uint8Array.of(1, 2, 3));
   const result = { item, status: 'on-server', mediaId: 'media', receiptId: 'receipt' };
-  await saveDeviceMediaStatusCache('server', 'account', [
-    { ...result, placedAlbumIds: ['a'], placementMappingIds: ['m-a'] },
-  ]);
-  await saveDeviceMediaStatusCache('server', 'account', [
-    { ...result, placedAlbumIds: ['b'], placementMappingIds: ['m-b'] },
-  ]);
+  const keys = ['a', 'b', 'c'].map((album) => placementKey('m-' + album, album));
+  for (const key of keys.slice(0, 2)) {
+    await saveDeviceMediaStatusCache('server', 'account', [{ ...result, placementMappingIds: [key] }]);
+  }
   const row = { assetId: item.platformAssetId, version: getDeviceMediaStatusVersion(item), mediaId: 'media' };
-  await writeDeviceMediaPlacements('server', 'account', [row], 'c', 'm-c');
+  await writeDeviceMediaPlacements('server', 'account', [row], keys[2]);
   for (const mismatch of [{ version: 'old' }, { mediaId: 'other' }]) {
-    await writeDeviceMediaPlacements('server', 'account', [{ ...row, ...mismatch }], 'd', 'm-d');
+    await writeDeviceMediaPlacements('server', 'account', [{ ...row, ...mismatch }], placementKey('m-d', 'd'));
   }
   expect((await loadStatus(photo({ uri: 'file:///new.jpg' }))).get(item.id)).toMatchObject({
     status: 'on-server',
     mediaId: 'media',
     receiptId: 'receipt',
-    placedAlbumIds: ['a', 'b', 'c'],
-    placementMappingIds: ['m-a', 'm-b', 'm-c'],
+    placementMappingIds: keys,
     lastVerifiedAt: expect.any(Number),
   });
   expect((await loadStatus(item, 'another-server')).size).toBe(0);
@@ -2053,7 +2035,6 @@ function placedPhoto(item) {
     status: 'on-server',
     mediaId: 'media',
     receiptId: 'receipt',
-    placedAlbumIds: ['album'],
     placementMappingIds: ['mapping'],
   };
 }
@@ -2861,7 +2842,6 @@ function mappedRunner(items) {
           item,
           mediaId,
           receiptId,
-          placedAlbumIds: [mapping.targetAlbumId],
           placementMappingIds: [placementKey(mapping.id, mapping.targetAlbumId)],
         },
       ]);
@@ -2879,7 +2859,7 @@ function mappedRunner(items) {
   return { reconcile, links, syncMembership, addPhotos, uploadBatch, onScopeComplete };
 }
 
-const placementWrites = () => runAsync.mock.calls.filter(([sql]) => sql.includes('SET placedAlbumIds'));
+const placementWrites = () => runAsync.mock.calls.filter(([sql]) => sql.includes('SET placementMappingIds'));
 
 it.each([1, 205])(
   'checks each target once per page and honors unlinks across runs for %i mapped photos',
@@ -3183,13 +3163,12 @@ it('rechecks legacy companion roles before carrying forward receipts and mapping
   const current = await loadStatus(live);
   expect(current.get(live.id)).toMatchObject({
     receiptId: 'receipt',
-    placedAlbumIds: ['album'],
     placementMappingIds: ['mapping'],
   });
   db.prepare('UPDATE statuses SET version = ?').run(legacy);
   await saveDeviceMediaStatusCache('server', 'account', [{ item: live, status: 'on-server', mediaId: 'different' }]);
   const changed = await readDeviceMediaStatuses('server', 'account', ['one']);
-  expect(changed.get('one')).toMatchObject({ receiptId: null, placedAlbumIds: [], placementMappingIds: [] });
+  expect(changed.get('one')).toMatchObject({ receiptId: null, placementMappingIds: [] });
 });
 
 it('resolves lightweight companions before the cache accepts a verified result', async () => {
@@ -3504,7 +3483,6 @@ async function interruptedRun() {
   }));
   const writeDocument = vi.fn((file, value) => !!files.set(file, value));
   vi.doMock('@/lib/document-store', () => ({
-    getAppDocumentFile: () => ({ file: { exists: false } }),
     readAppDocumentTextSync: (file) => files.get(file),
     writeAppDocumentText: writeDocument,
   }));
@@ -3512,7 +3490,7 @@ async function interruptedRun() {
     storage: { get: async () => JSON.stringify([{ id: 'server', baseUrl: 'https://test.invalid' }]) },
   }));
   let sequence = 0;
-  vi.doMock('@/utils/common', () => ({ createId: () => 'run-' + sequence++ }));
+  vi.doMock('@/utils/common', async (original) => ({ ...(await original()), createId: () => 'run-' + sequence++ }));
   vi.doMock('@/utils/device-media-identity', () => ({ getDeviceMediaInstallationId: async () => 'installation' }));
   vi.doMock('@expo/metro-runtime', () => ({}));
   vi.doMock('expo-router/entry', () => ({}));
@@ -3758,10 +3736,8 @@ async function syncRoute(view) {
     if (text === 'sync.notificationsOff') view.notificationsOff = true;
     return null;
   };
-  const styled = (component) => () => component;
-  styled.View = () => Container;
-  vi.doMock('styled-components/native', () => ({ default: styled }));
-  vi.doMock('@repo/shared/native', () => ({
+  vi.doMock('styled-components/native', () => import('./styled.mjs'));
+  vi.doMock('@repo/shared/native', async () => ({
     Button: () => null,
     EmptyState: () => null,
     Modal: Container,
@@ -3770,9 +3746,8 @@ async function syncRoute(view) {
     Switch: () => null,
     Text: { H3: Text, H2: Text, H1: Text, L: Text, M: Text, S: Text },
     Icon: { CircleCheck: () => null, TriangleExclamationPoint: () => null, Info: () => null },
-    theme: { spacing: {}, radius: {}, borderWeight: {}, colors: { neutral: {}, surface: {}, text: {} } },
+    ...(await import('./theme.mjs')),
     useModal: () => ({}),
-    useThemeColors: () => ({ error: {}, success: {}, warning: {} }),
   }));
   vi.doMock('@/components/base-layout', () => ({ BaseLayout: Container }));
   vi.doMock('@/components/UploadQueue', () => ({ UploadQueue: () => null }));
@@ -4369,6 +4344,11 @@ it('reopens the foreground providers and commits the suspended upload after queu
   vi.stubEnv('EXPO_PUBLIC_DEVICE_MEDIA_BASELINE', '1');
   const { item, completed, page, profile, prior, gallery, connections, view, server, render } =
     await mountInterruptedRun();
+  expect(view.state.runtime).toMatchObject({
+    status: 'interrupted',
+    runId: prior.activeRunId,
+    startedAt: prior.lastRunAt,
+  });
   discoveryHistory(async (previous) => ({
     token: 'restored',
     permission: fullPermission,

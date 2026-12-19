@@ -23,7 +23,7 @@ export function getGalleryRowWindow(
   return { start, end, height: rowCount * rowHeight };
 }
 
-export type GalleryGroupLayout = { y?: number; gridY: number; width: number };
+type GalleryGroupLayout = { y?: number; gridY: number; width: number };
 
 type AnchorTile = { id: string; serverId: string; type: string; deviceId?: string };
 export type GalleryLayout = {
@@ -76,7 +76,7 @@ export function galleryDragOffset(start: number, translation: number, track: num
   return track > 0 && max > 0 ? Math.min(max, Math.max(0, start + (translation * max) / track)) : 0;
 }
 
-const deviceId = (tile: AnchorTile) => (tile.type === 'device-photo' ? tile.id : tile.deviceId);
+const deviceId = (tile: Omit<AnchorTile, 'serverId'>) => (tile.type === 'device-photo' ? tile.id : tile.deviceId);
 
 // The grid sets its own height. Reflow all dates in the same commit as the rows,
 // instead of combining the new rows with the previous native group positions.
@@ -171,7 +171,7 @@ export function getVisibleDeviceIds(
       0
     );
     for (const item of items.slice(start * columns, end * columns)) {
-      const id = item.type === 'device-photo' ? item.id : item.deviceId;
+      const id = deviceId(item);
       if (id) ids.push(id);
     }
   }

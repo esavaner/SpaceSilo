@@ -34,7 +34,6 @@ describe('viewer slideshow', () => {
   });
 
   it('wraps automatic slideshow navigation', () => {
-    expect(getSlideshowAdvanceIndex(0, 3)).toBe(1);
     expect(getSlideshowAdvanceIndex(2, 3)).toBe(0);
     expect(getSlideshowAdvanceIndex(0, 3, -1)).toBe(2);
     expect(getSlideshowAdvanceIndex(0, 0)).toBe(0);

@@ -1,4 +1,4 @@
-export type ToastMessage = {
+type ToastMessage = {
   tone: 'info' | 'success' | 'warning' | 'error' | 'loading';
   title: string;
   description?: string;

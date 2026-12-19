@@ -1,9 +1,8 @@
+import { SHA256_HEX } from '../constants/common';
 import type { ApiMessageKey } from '../constants/api';
-import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
-  IsArray,
   IsIn,
   IsInt,
   IsOptional,
@@ -12,9 +11,16 @@ import {
   Max,
   Matches,
   Min,
-  ValidateNested,
 } from 'class-validator';
-import { NonNegativeInt, OptionalBoolean, OptionalDate, OptionalString, uploadConflicts } from './validation';
+import {
+  NestedArray,
+  NonNegativeInt,
+  OptionalBoolean,
+  OptionalDate,
+  OptionalString,
+  OriginalValue,
+  uploadConflicts,
+} from './validation';
 import {
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   DEVICE_MEDIA_COMPONENT_MAX,
@@ -48,11 +54,9 @@ class DeviceMediaAssetId {
 }
 
 export class DeviceMediaAssetCheckRequest extends DeviceMediaAssetId {
-  @IsArray()
+  @NestedArray(() => DeviceMediaManifestComponent)
   @ArrayMinSize(1)
   @ArrayMaxSize(DEVICE_MEDIA_COMPONENT_MAX)
-  @ValidateNested({ each: true })
-  @Type(() => DeviceMediaManifestComponent)
   components!: DeviceMediaManifestComponent[];
 }
 
@@ -61,11 +65,9 @@ export class DeviceMediaHashCheckRequest {
   @Length(1, 128)
   installationId!: string;
 
-  @IsArray()
+  @NestedArray(() => DeviceMediaAssetCheckRequest)
   @ArrayMinSize(1)
   @ArrayMaxSize(DEVICE_MEDIA_CHECK_BATCH_MAX)
-  @ValidateNested({ each: true })
-  @Type(() => DeviceMediaAssetCheckRequest)
   assets!: DeviceMediaAssetCheckRequest[];
 }
 
@@ -114,11 +116,9 @@ export class DeviceMediaUploadStartRequest extends DeviceMediaAssetId {
   @Length(1, 128)
   installationId!: string;
 
-  @IsArray()
+  @NestedArray(() => DeviceMediaUploadComponentRequest)
   @ArrayMinSize(1)
   @ArrayMaxSize(DEVICE_MEDIA_COMPONENT_MAX)
-  @ValidateNested({ each: true })
-  @Type(() => DeviceMediaUploadComponentRequest)
   components!: DeviceMediaUploadComponentRequest[];
 
   @OptionalDate()
@@ -128,8 +128,7 @@ export class DeviceMediaUploadStartRequest extends DeviceMediaAssetId {
   albumId?: string;
 
   @OptionalBoolean()
-  // Implicit Boolean conversion would turn a string such as "false" into consent.
-  @Transform(({ obj, key }) => (obj as Record<string, unknown>)[key])
+  @OriginalValue()
   allowDeletionOverride?: boolean;
 }
 
@@ -141,7 +140,7 @@ export class DeviceMediaUploadChunkRequest {
 export class DeviceMediaUploadFinalizeRequest {
   // Opaque run and version identity for accounting only. Never evidence of a match.
   @IsOptional()
-  @Matches(/^[a-f0-9]{64}$/)
+  @Matches(SHA256_HEX)
   creationKey?: string;
 
   @IsOptional()
@@ -176,7 +175,7 @@ export interface DeviceMediaUploadSessionResponse {
   expiresAt: Date;
 }
 
-interface DeviceMediaUploadResult extends DeviceMediaMatch {
+export interface DeviceMediaUploadResult extends DeviceMediaMatch {
   // A committed response with null reused content or has no automatic run.
   creationKey?: string | null;
   receiptId?: string;

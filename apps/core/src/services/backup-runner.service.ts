@@ -1,5 +1,6 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
-import { readApiMessage, type ApiMessageKey, type Backup } from '@repo/shared/server';
+import { readApiMessage, type ApiMessageKey } from '@repo/shared/common';
+import type { Backup } from '@repo/shared/server';
 import { mkdir, mkdtempDisposable, opendir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { NOTE_SNAPSHOT_SELECT } from './notes.service';
@@ -11,6 +12,7 @@ import { peerCall } from '@/common/backup-peer';
 import { cleanupInterruptedRestores } from '@/common/backup-restore';
 import { runSnapshot } from '@/common/backup-snapshots';
 import { environment } from '@/common/env.validation';
+import { ignoreMissing } from '@/common/utils';
 
 const pollInterval = 30_000;
 const maxDuration = 24 * 60 * 60_000;
@@ -38,13 +40,8 @@ export class BackupRunner implements OnModuleInit, OnModuleDestroy {
 
   private async cleanupNoteExports() {
     const root = join(environment.appDataPath, 'backup-exports');
-    let directory;
-    try {
-      directory = await opendir(root);
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
-      throw error;
-    }
+    const directory = await opendir(root).catch(ignoreMissing);
+    if (!directory) return;
     for await (const entry of directory) {
       if (entry.isDirectory() && /^notes-[a-zA-Z0-9]{6}$/.test(entry.name))
         await rm(join(root, entry.name), { recursive: true, force: true });

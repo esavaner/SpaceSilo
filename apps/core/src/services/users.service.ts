@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
+import { fitsPasswordLimit } from '@repo/shared/common';
 import {
   ChangePasswordRequest,
   CreateUserRequest,
   DeleteUserRequest,
-  fitsPasswordLimit,
   Prisma,
   type Role,
   type TokenPayload,

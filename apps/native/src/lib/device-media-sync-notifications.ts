@@ -3,12 +3,9 @@ import i18n from '@/i18n';
 import type { SyncProgress } from './device-media-sync-progress';
 import type { SyncExecution } from './device-media-sync-execution';
 import { formatSyncProgress } from '../utils/device-media-sync-text';
-import { storage } from '@/utils/storage';
 
 const CHANNEL_ID = 'device-media-sync-progress';
 const NOTIFICATION_ID = 'spacesilo-device-media-sync';
-const NOTIFICATION_ID_KEY = 'deviceMediaSyncProgressNotificationId';
-const NOTIFICATION_PROGRESS_KEY = 'deviceMediaSyncProgressNotificationKey';
 const NOTIFICATION_UPDATE_INTERVAL_MS = 3_000;
 let lastBody: string | undefined;
 let service: SyncExecution | undefined;
@@ -93,22 +90,11 @@ export const requestSyncNotificationPermission = async () => {
   return loadNotifications()?.requestPermissionsAsync();
 };
 
-const clearLegacyNotification = async (Notifications: typeof import('expo-notifications')) => {
-  const notificationId = await storage.get(NOTIFICATION_ID_KEY);
-  if (!notificationId) return;
-  if (notificationId && notificationId !== NOTIFICATION_ID) {
-    await Notifications.dismissNotificationAsync(notificationId).catch(() => undefined);
-  }
-  await storage.delete(NOTIFICATION_ID_KEY);
-  await storage.delete(NOTIFICATION_PROGRESS_KEY);
-};
-
 const dismissStoredNotification = async () => {
   const Notifications = loadNotifications();
   if (!Notifications) return;
   lastBody = undefined;
   await Notifications.dismissNotificationAsync(NOTIFICATION_ID).catch(() => undefined);
-  await clearLegacyNotification(Notifications);
 };
 
 export const clearDeviceMediaSyncProgressNotification = async () => {
@@ -145,10 +131,7 @@ const flushProgressNotification = () => {
       return;
     }
     if (lastBody === body) return;
-    if (!lastBody) {
-      await prepareChannel();
-      await clearLegacyNotification(Notifications);
-    }
+    if (!lastBody) await prepareChannel();
     await Notifications.scheduleNotificationAsync({
       identifier: NOTIFICATION_ID,
       content: {

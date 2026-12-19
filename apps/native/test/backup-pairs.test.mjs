@@ -1,13 +1,6 @@
+import { backupSettings } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
-import {
-  backupPairs,
-  backupSettings,
-  createPair,
-  finishPair,
-  pendingEdit,
-  unlinkPair,
-  updatePair,
-} from '../src/utils/backup-pairs';
+import { backupPairs, createPair, finishPair, pendingEdit, unlinkPair, updatePair } from '../src/utils/backup-pairs';
 
 function fixture() {
   const server = (id) => ({

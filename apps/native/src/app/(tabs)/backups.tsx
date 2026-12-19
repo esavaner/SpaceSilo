@@ -1,3 +1,4 @@
+import { backupSettings } from '@repo/shared/common';
 import { useIsFocused } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,15 +17,7 @@ import { SummaryCard } from '@/components/SummaryCard';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import { useServerContext } from '@/providers/ServerProvider';
-import {
-  backupPairs,
-  backupSettings,
-  finishPair,
-  pendingEdit,
-  unlinkPair,
-  updatePair,
-  type BackupPair,
-} from '@/utils/backup-pairs';
+import { backupPairs, finishPair, pendingEdit, unlinkPair, updatePair, type BackupPair } from '@/utils/backup-pairs';
 import { fileSize } from '@/utils/common';
 import { getListState } from '@/utils/list-state';
 

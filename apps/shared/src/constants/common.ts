@@ -5,6 +5,9 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const uniqueIds = (ids?: readonly string[]) => [...new Set((ids ?? []).filter(Boolean))];
 
+export const SHA256_HEX = /^[a-f0-9]{64}$/;
+export const isSha256 = (value: unknown): value is string => typeof value === 'string' && SHA256_HEX.test(value);
+
 // bcrypt ignores input after the first 72 UTF-8 bytes.
 export const fitsPasswordLimit = (value: string) => new TextEncoder().encode(value).length <= 72;
 
@@ -35,10 +38,19 @@ export function parseServerBaseUrl(value: string) {
     const url = new URL(value);
     if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.hostname.startsWith('-')) return;
     if (url.username || url.password || /[?#]/.test(value)) return;
-    return url;
+    return url.href.replace(/\/+$/, '');
   } catch {
     return;
   }
+}
+
+// A bare hostname can include a numeric port. Leave other schemes intact for validation.
+export function normalizeServerUrl(value: string) {
+  const trimmed = value.trim();
+  const hasScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(trimmed);
+  if (!trimmed || (hasScheme && !/^https?:\/\//i.test(trimmed))) return trimmed;
+  const candidate = hasScheme ? trimmed : `http://${trimmed}`;
+  return parseServerBaseUrl(candidate) ?? candidate;
 }
 
 export const hasServerWideAccess = (role?: Role) => role === 'owner' || role === 'admin';

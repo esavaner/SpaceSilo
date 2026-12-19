@@ -49,17 +49,13 @@ const Container = styled.Pressable<StyledProps>`
     `}
 `;
 
-const Leading = styled.View`
+const Accessory = styled.View`
   flex-shrink: 0;
 `;
 
 const Content = styled.View`
   flex: 1;
   gap: ${theme.spacing[100]};
-`;
-
-const Trailing = styled.View`
-  flex-shrink: 0;
 `;
 
 type Props = Omit<PressableProps, 'children'> & {
@@ -119,7 +115,7 @@ export const ListRow = forwardRef<ViewInstance, Props>(
         }}
         {...interactionHandlers}
       >
-        {leading ? <Leading>{leading}</Leading> : null}
+        {leading ? <Accessory>{leading}</Accessory> : null}
         <Content>
           {typeof title === 'string' || typeof title === 'number' ? <Text.M weight={600}>{title}</Text.M> : title}
           {description ? (
@@ -130,7 +126,7 @@ export const ListRow = forwardRef<ViewInstance, Props>(
             )
           ) : null}
         </Content>
-        {trailing ? <Trailing>{trailing}</Trailing> : null}
+        {trailing ? <Accessory>{trailing}</Accessory> : null}
       </Container>
     );
   }

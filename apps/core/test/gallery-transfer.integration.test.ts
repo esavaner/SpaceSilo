@@ -10,6 +10,7 @@ const startCore = coreFixture();
 let fixture: Awaited<ReturnType<typeof startCore>>;
 let url: string;
 let access: Awaited<ReturnType<typeof setupTransferGroups>>['access'];
+let write: Awaited<ReturnType<typeof setupTransferGroups>>['write'];
 let token: string;
 let owner: string;
 let userId: string;
@@ -21,7 +22,7 @@ const capturedAt = new Date('2024-07-14T15:00:00Z');
 beforeAll(async () => {
   fixture = await startCore({ http: true });
   storage = join(fixture.tempDir, 'storage');
-  ({ url, userId, token, owner, access } = await setupTransferGroups(fixture, [groupId, target]));
+  ({ url, userId, token, owner, access, write } = await setupTransferGroups(fixture, [groupId, target]));
   for (const id of [groupId, target]) fs.mkdirSync(join(storage, id), { recursive: true });
 }, 120_000);
 
@@ -73,15 +74,7 @@ async function begin(item: Awaited<ReturnType<typeof seed>>, action = 'move', lo
         const response = await post('read', { groupId, mediaId: item.id, fileId: path, offset });
         const bytes = await response.arrayBuffer();
         expect(bytes.byteLength).toBeLessThanOrEqual(2 * 1024 * 1024);
-        const params = new URLSearchParams({ id, path, offset: String(offset) });
-        const written = await expectStatus(
-          201,
-          fetch(url + '/files/transfer/write?' + params, {
-            method: 'POST',
-            body: bytes,
-            headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/octet-stream' },
-          })
-        );
+        const written = await write(id, path, offset, bytes);
         offset = (await written.json()).offset;
       }
     }

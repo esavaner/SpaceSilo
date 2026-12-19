@@ -12,7 +12,7 @@ const servers = vi.hoisted(() =>
   }))
 );
 vi.mock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers, allServers: servers }) }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+vi.mock('react-i18next');
 vi.mock('@repo/shared/native', () => ({ useModal: () => ({ closeModal: vi.fn() }) }));
 vi.mock('@repo/shared/native/toast', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 

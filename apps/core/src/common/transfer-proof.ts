@@ -6,7 +6,7 @@ import type {
   GallerySnapshotRequest,
   TokenPayload,
   TransferManifestRequest,
-} from '@repo/shared/common';
+} from '@repo/shared/server';
 import { createPublicKey, randomUUID, sign, verify } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { Err } from './api-message';

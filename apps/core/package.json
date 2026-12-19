@@ -13,7 +13,7 @@
     "watch:debug": "node --inspect --watch build/main.js",
     "lint": "pnpm -w exec eslint apps/core/src",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "pnpm -w build:core && vitest run",
+    "test": "pnpm build && vitest run",
     "check": "pnpm lint && pnpm typecheck"
   },
   "dependencies": {

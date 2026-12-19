@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
 import { FileListItem } from '@/hooks/useFileList';
-import { Button, Modal, ModalButtons, ModalTitle, useModal } from '@repo/shared/native';
+import { FormModal } from './Confirm.modal';
 import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
 
 type FileRenameModalProps = {
@@ -16,7 +16,6 @@ type FileRenameModalProps = {
 export const FileRenameModal = ({ file }: FileRenameModalProps) => {
   const { t } = useTranslation();
   const { rename, isPending } = useFileActions();
-  const { closeModal } = useModal();
   const { groups } = useGroupList({ serverId: file.serverId });
   const group = groups.find((candidate) => candidate.serverId === file.serverId && candidate.id === file.groupId);
   const canRename = Boolean(group && canEditGroup(group));
@@ -43,17 +42,14 @@ export const FileRenameModal = ({ file }: FileRenameModalProps) => {
   );
 
   return (
-    <Modal closeLabel={t('close')} accessibilityLabel={t('files.rename')}>
-      <ModalTitle>{t('files.rename')}</ModalTitle>
+    <FormModal
+      title={t('files.rename')}
+      confirmLabel={t('rename')}
+      loading={isPending}
+      confirmDisabled={!canRename}
+      onConfirm={submit}
+    >
       <FormInput control={control} name="newName" label={t('files.newName')} {...formInputActions(submit)} />
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={submit} loading={isPending} disabled={!canRename}>
-          {t('rename')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };

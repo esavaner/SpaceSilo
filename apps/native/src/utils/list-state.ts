@@ -1,4 +1,5 @@
 import type { ServerQueryError } from '@/hooks/useServerQueries';
+import { appendToGroup } from './common';
 
 // Count visible results so a slower server never replaces rows that are already on screen.
 export function getListState(visibleCount: number, fetching: boolean, loadingMore = false) {
@@ -17,11 +18,7 @@ export function mergeServerErrors(...sources: ServerQueryError[][]) {
 
 export function idsByServer(items: { serverId: string; id: string }[]) {
   const result = new Map<string, string[]>();
-  for (const { serverId, id } of items) {
-    const ids = result.get(serverId);
-    if (ids) ids.push(id);
-    else result.set(serverId, [id]);
-  }
+  for (const { serverId, id } of items) appendToGroup(result, serverId, id);
   return result;
 }
 

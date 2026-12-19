@@ -15,7 +15,8 @@ import {
 } from 'node:crypto';
 import { request } from 'node:https';
 import type { IncomingMessage } from 'node:http';
-import { API_PREFIX_PATH, type Backup } from '@repo/shared/server';
+import { API_PREFIX_PATH } from '@repo/shared/common';
+import type { Backup } from '@repo/shared/server';
 import { Err } from './api-message';
 import { environment } from './env.validation';
 import type { PrismaService } from './prisma.service';

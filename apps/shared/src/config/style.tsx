@@ -1,10 +1,10 @@
-import { createGlobalStyle, css } from 'styled-components';
+import { createGlobalStyle } from 'styled-components';
 
 import { theme } from './theme';
 import { NoiseImage } from '../assets/images';
 import { fonts } from './fonts';
 
-export const globalStyleBase = css`
+export const GlobalStyle = createGlobalStyle`
   ${fonts}
 
   *,
@@ -70,8 +70,4 @@ export const globalStyleBase = css`
     appearance: button;
     font: inherit;
   }
-`;
-
-export const GlobalStyle = createGlobalStyle`
-	${globalStyleBase}
 `;

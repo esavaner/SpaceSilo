@@ -1,9 +1,8 @@
 import type { Backup } from '@repo/shared/server';
 import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs';
-import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, expect, it, vi } from 'vitest';
 import type { BackupCall } from '../src/common/backup-peer';
 import {
   browseSnapshots,
@@ -11,7 +10,7 @@ import {
   receiveRestore,
   restoreBackup,
 } from '../src/common/backup-restore';
-import { validateEnvironment } from '../src/common/env.validation';
+import { storageFixture } from './storage-fixture';
 import type { PrismaService } from '../src/common/prisma.service';
 
 const backup = { id: 'pair1' } as Backup;
@@ -30,22 +29,14 @@ const group = vi.fn(async ({ where }) =>
 );
 const prisma = { group: { findFirst: group } } as unknown as PrismaService;
 
-beforeEach(() => {
-  root = fs.mkdtempSync(join(tmpdir(), 'spacesilo-restore-'));
-  files = join(root, 'files');
-  photos = join(root, 'photos');
+beforeEach(({ onTestFinished }) => {
+  const fixture = storageFixture();
+  onTestFinished(fixture.remove);
+  ({ root, files, storage: photos } = fixture);
   directory = join(photos, '_backups', backup.id, snapshot);
   fs.mkdirSync(directory, { recursive: true });
   fs.writeFileSync(join(directory, 'stats.json'), JSON.stringify({ sourceCreatedAt: date, createdAt: date }));
-  validateEnvironment({
-    DATABASE_URL: 'unused',
-    FILES_PATH: files,
-    STORAGE_PATH: photos,
-    APPDATA_PATH: root,
-    JWT_SECRET: 'test-jwt-secret-that-is-at-least-32-chars',
-  });
 });
-afterEach(() => fs.rmSync(root, { force: true, recursive: true }));
 
 function entry(path: string, contents: string | Buffer | null = null) {
   const size = contents === null ? 0 : Buffer.byteLength(contents);

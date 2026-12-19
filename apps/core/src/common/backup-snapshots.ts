@@ -1,4 +1,4 @@
-import { transferChunkSize } from '@repo/shared/common';
+import { isSha256, transferChunkSize } from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -142,8 +142,7 @@ export async function runSnapshot(
       for (const [index, entry] of page.entries()) {
         const reply = plan[index];
         const sha256 = typeof reply === 'number' ? await sendFile(root, entry, reply, id, call, signal) : reply;
-        if (entry.directory ? sha256 !== null : typeof sha256 !== 'string' || !/^[\da-f]{64}$/.test(sha256))
-          throw invalid();
+        if (entry.directory ? sha256 !== null : !isSha256(sha256)) throw invalid();
         digest.update(JSON.stringify([entry.path, entry.size, sha256]));
       }
       page.length = bytes = 0;

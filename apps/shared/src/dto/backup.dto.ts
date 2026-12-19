@@ -1,3 +1,4 @@
+import { MAX_BACKUP_RETENTION } from '../constants/backup';
 import type { ApiMessageKey } from '../constants/api';
 import { IsIn, IsString, IsUrl, Max } from 'class-validator';
 import { NonEmptyString, OptionalBoolean, OptionalCount, OptionalString } from './validation';
@@ -18,15 +19,15 @@ class BackupOptions {
   copyNotes?: boolean;
 
   @OptionalCount()
-  @Max(365)
+  @Max(MAX_BACKUP_RETENTION)
   daily?: number;
 
   @OptionalCount()
-  @Max(365)
+  @Max(MAX_BACKUP_RETENTION)
   weekly?: number;
 
   @OptionalCount()
-  @Max(365)
+  @Max(MAX_BACKUP_RETENTION)
   monthly?: number;
 
   @OptionalString()
@@ -110,15 +111,12 @@ export type BackupStatsResponse = {
   totalSizeBytes: number;
 };
 
-export interface BackupResponse {
+export type BackupSettings = Required<Omit<UpdateBackupRequest, 'publicKey'>>;
+
+export interface BackupResponse extends BackupSettings {
   id: string;
   pairId: string;
   direction: BackupDirection;
-  active: boolean;
-  schedule: string;
-  copyPhotos: boolean;
-  copyFiles: boolean;
-  copyNotes: boolean;
   sourceServerLabel: string;
   sourceServerBaseUrl: string;
   sourceServerKey: string;
@@ -128,9 +126,6 @@ export interface BackupResponse {
   pending: boolean;
   unlinked: boolean;
   publicKey: string;
-  daily: number;
-  weekly: number;
-  monthly: number;
   runCount: number;
   running: boolean;
   createdAt: Date;

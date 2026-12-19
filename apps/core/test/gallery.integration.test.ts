@@ -339,7 +339,7 @@ describe('media info', () => {
 
 describe('media derivative indexing', () => {
   it('keeps a video displayable when ffmpeg cannot produce derivatives', async () => {
-    const { media } = await indexFile('clip.mp4', Buffer.from('not a real video'));
+    const { media } = await indexFile('clip.MOV', Buffer.from('not a real video'));
 
     expect(media.thumbnailPath).toBeNull();
     expect(media.metadata).toMatchObject({ mediaType: 'video' });
