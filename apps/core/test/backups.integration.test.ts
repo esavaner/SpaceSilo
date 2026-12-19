@@ -1,0 +1,311 @@
+import type { BackupBrowseResponse, BackupResponse } from '@repo/shared/server';
+import { execFileSync, fork } from 'node:child_process';
+import { once } from 'node:events';
+import { existsSync } from 'node:fs';
+import { mkdir, readFile, readdir, stat, unlink, writeFile } from 'node:fs/promises';
+import { request, type IncomingHttpHeaders } from 'node:http';
+import { createServer } from 'node:https';
+import { join } from 'node:path';
+import { getCACertificates, setDefaultCACertificates } from 'node:tls';
+import { fileURLToPath } from 'node:url';
+import { expect, it, vi } from 'vitest';
+import { coreFixture, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
+
+const startCore = coreFixture();
+
+async function signIn(base: string) {
+  const api = base + '/api';
+  const owner = await setupOwner(api);
+  const credentials = { email: 'admin@example.test', password: 'test-password' };
+  const created = await expectStatus(
+    201,
+    httpRequest(api + '/users', {
+      token: owner,
+      method: 'POST',
+      body: { ...credentials, role: 'admin', groupId: 'personal-admin' },
+    })
+  );
+  const { id } = await created.json();
+  const login = await expectStatus(200, httpRequest(api + '/auth/login', { method: 'POST', body: credentials }));
+  const token = (await login.json()).accessToken;
+  async function send(path: string, body?: object, method = 'POST', status = method === 'POST' ? 201 : 200) {
+    return (await expectStatus(status, httpRequest(api + '/backups' + path, { token, method, body }))).json();
+  }
+  return { id, send };
+}
+
+async function startReceiver(fixture: Awaited<ReturnType<typeof startCore>>, cleanup: AsyncDisposableStack) {
+  const { tempDir, prisma } = fixture;
+  await prisma.$executeRawUnsafe('CREATE DATABASE receiver');
+  const db = new URL(process.env.DATABASE_URL!);
+  db.pathname = '/receiver';
+  const storage = join(tempDir, 'receiver-storage');
+  const env = {
+    ...process.env,
+    DATABASE_URL: db.href,
+    STORAGE_PATH: storage,
+    FILES_PATH: join(tempDir, 'receiver-files'),
+    APPDATA_PATH: join(tempDir, 'receiver-data'),
+    JWT_SECRET: 'separate-receiver-runtime-secret-for-tests',
+  };
+  const shared = fileURLToPath(new URL('../../shared', import.meta.url));
+  execFileSync(process.execPath, [join(shared, 'node_modules/prisma/build/index.js'), 'migrate', 'deploy'], {
+    env,
+    cwd: shared,
+    stdio: 'pipe',
+  });
+  const receiver = fork(new URL('./backup-receiver.mjs', import.meta.url), { env, execArgv: [] });
+  cleanup.defer(async () => {
+    if (!receiver.connected) return;
+    receiver.disconnect();
+    await once(receiver, 'exit');
+  });
+  const [base] = await Promise.race([
+    once(receiver, 'message'),
+    once(receiver, 'exit').then(() => {
+      throw new Error('Receiver stopped');
+    }),
+  ]);
+  const destination = await signIn(base);
+
+  // Terminate TLS as in production. Inject dropped responses here without changing either service.
+  const key = join(tempDir, 'key.pem');
+  const cert = join(tempDir, 'cert.pem');
+  const gitOpenSSL = join(process.env.ProgramFiles ?? '', 'Git', 'usr', 'bin', 'openssl.exe');
+  execFileSync(
+    existsSync(gitOpenSSL) ? gitOpenSSL : 'openssl',
+    [
+      'req',
+      '-x509',
+      '-newkey',
+      'rsa:2048',
+      '-nodes',
+      '-days',
+      '1',
+      '-subj',
+      '/CN=localhost',
+      '-addext',
+      'subjectAltName=IP:127.0.0.1',
+      '-keyout',
+      key,
+      '-out',
+      cert,
+    ],
+    { stdio: 'pipe' }
+  );
+  const ca = await readFile(cert, 'utf8');
+  const original = getCACertificates();
+  cleanup.defer(() => setDefaultCACertificates(original));
+  const state = {
+    offline: false,
+    dropWrite: false,
+    stallWrite: false,
+    tamper: false,
+    bytes: 0,
+    ready: undefined as IncomingHttpHeaders | undefined,
+  };
+  const proxy = createServer({ cert: ca, key: await readFile(key) }, (req, res) => {
+    if (state.offline) return res.destroy();
+    const op = req.headers['x-backup-op'];
+    if (op === 'ready') state.ready = req.headers;
+    if (op === 'snapshot.write')
+      state.bytes += Number(req.headers['content-length']) - Number(req.headers['x-backup-length']);
+    const upstream = request(base + req.url, { method: req.method, headers: req.headers }, (response) => {
+      if (state.stallWrite && op === 'snapshot.write') {
+        state.stallWrite = false;
+        response.resume();
+        return;
+      }
+      if (state.tamper) response.headers['x-backup-signature'] = 'incorrect';
+      if (state.dropWrite && op === 'snapshot.write') {
+        state.dropWrite = false;
+        response.resume();
+        return res.destroy();
+      }
+      res.writeHead(response.statusCode!, response.headers);
+      response.pipe(res);
+    });
+    upstream.on('error', () => res.destroy());
+    req.pipe(upstream);
+  });
+  proxy.listen(0, '127.0.0.1');
+  await once(proxy, 'listening');
+  cleanup.defer(() => {
+    proxy.close();
+    proxy.closeAllConnections();
+  });
+  const address = proxy.address();
+  if (!address || typeof address === 'string') throw new Error('Missing test listener');
+  return {
+    ...destination,
+    state,
+    storage,
+    base,
+    url: 'https://127.0.0.1:' + address.port,
+    trust: () => setDefaultCACertificates([...original, ca]),
+  };
+}
+
+it('pairs two cores, resumes a failed HTTPS run, restores retained data and unlinks safely', async () => {
+  await using cleanup = new AsyncDisposableStack();
+  const fixture = await startCore({ http: true });
+  const { app, tempDir, prisma } = fixture;
+  const source = await signIn(await app.getUrl());
+  const destination = await startReceiver(fixture, cleanup);
+  const { state, storage } = destination;
+  const config = {
+    schedule: '0 1 1 1 *',
+    copyFiles: true,
+    copyPhotos: true,
+    copyNotes: true,
+    sourceServerLabel: 'Home',
+    sourceServerKey: 'home',
+    sourceServerBaseUrl: 'https://home.example.test',
+    destinationServerLabel: 'Archive',
+    destinationServerKey: 'archive',
+    destinationServerBaseUrl: destination.url,
+  };
+  const outgoing: BackupResponse = await source.send('/outgoing', config);
+  const target = '/' + outgoing.id;
+  const incomingConfig = { ...config, pairId: outgoing.pairId, publicKey: outgoing.publicKey };
+  const incoming: BackupResponse = await destination.send('/incoming', incomingConfig);
+  const remote = '/' + incoming.id;
+  expect(await destination.send('/incoming', incomingConfig)).toMatchObject({ id: incoming.id });
+  const confirm = { publicKey: incoming.publicKey };
+  // Unknown CA, mismatched approval and offline peer all leave the source pending.
+  await source.send(target, confirm, 'PATCH', 503);
+  destination.trust();
+  await source.send(target, { ...confirm, copyNotes: false }, 'PATCH', 503);
+  state.offline = true;
+  await source.send(target, confirm, 'PATCH', 503);
+  await source.send(target + '/trigger', {}, 'POST', 409);
+  state.offline = false;
+  state.tamper = true;
+  await source.send(target, confirm, 'PATCH', 503);
+  expect((await prisma.backup.findUniqueOrThrow({ where: { id: outgoing.id } })).pending).toBe(true);
+  state.tamper = false;
+  expect(await source.send(target, confirm, 'PATCH')).toMatchObject({ pending: false, nextRunAt: expect.any(String) });
+  expect(await source.send(target, confirm, 'PATCH')).toMatchObject({ pending: false });
+
+  const folder = join(tempDir, 'files', 'personal-admin', 'folder');
+  const photo = join(tempDir, 'storage', 'personal-admin', 'example.jpg');
+  await mkdir(folder, { recursive: true });
+  const content = Buffer.alloc(5 * 1024 * 1024, 17);
+  await writeFile(join(folder, 'large.bin'), content);
+  await writeFile(join(folder, 'small.txt'), 'original');
+  await writeFile(photo, 'original photo');
+  await writeFile(photo + '.xmp', 'sidecar');
+  const note = await prisma.note.create({
+    data: { groupId: 'personal-admin', ownerId: source.id, content: 'original note' },
+  });
+  const read = () => prisma.backup.findUniqueOrThrow({ where: { id: outgoing.id } });
+  const wait = async () =>
+    vi.waitFor(
+      async () => {
+        const row = await read();
+        expect(row.running).toBe(false);
+        return row;
+      },
+      { timeout: 15_000 }
+    );
+  const browse = (body: object = {}): Promise<BackupBrowseResponse> => source.send(target + '/browse', body);
+  const restore = (snapshot: string, path: string, notes = 'merge') =>
+    source.send(target + '/restore', { snapshot, path, notes });
+
+  state.dropWrite = true;
+  await source.send(target + '/trigger', {});
+  expect(await wait()).toMatchObject({ lastError: 'api.backup.peer', runCount: 0 });
+  expect((await browse()).snapshots).toHaveLength(0);
+  expect(state.bytes).toBeGreaterThan(0);
+  await source.send(target + '/trigger', {});
+  expect(await wait()).toMatchObject({ lastError: null, runCount: 1, lastStats: { totalCount: 5 } });
+  expect(state.bytes).toBeLessThan(content.length + 4096);
+  expect(await readdir(join(tempDir, 'appdata', 'backup-exports'))).toEqual([]);
+  const first = (await browse()).snapshots[0].id;
+  const directory = join(storage, '_backups', incoming.id);
+  const large = (snapshot: string) => join(directory, snapshot, 'files', 'personal-admin', 'folder', 'large.bin');
+  expect((await readFile(large(first))).equals(content)).toBe(true);
+  expect(await readFile(join(directory, first, 'photos', 'personal-admin', 'example.jpg.xmp'), 'utf8')).toBe('sidecar');
+  expect((await browse({ snapshot: first, path: 'files/personal-admin/folder' })).entries).toHaveLength(2);
+
+  const replay = await fetch(destination.base + '/api/backups/peer', {
+    method: 'POST',
+    headers: state.ready as Record<string, string>,
+    body: '{}',
+  });
+  expect(replay.status).toBe(403);
+  const change = { active: false, daily: 1, weekly: 0, monthly: 0 };
+  await destination.send(remote, change, 'PATCH');
+  state.offline = true;
+  await source.send(target, change, 'PATCH', 503);
+  expect((await read()).active).toBe(true);
+  state.offline = false;
+  await source.send(target + '/trigger', {});
+  expect((await wait()).lastError).toBe('api.backup.peer');
+  expect(await source.send(target, change, 'PATCH')).toMatchObject({ active: false, nextRunAt: null });
+
+  await unlink(join(folder, 'small.txt'));
+  await prisma.note.delete({ where: { id: note.id } });
+  state.bytes = 0;
+  await source.send(target + '/trigger', {});
+  expect(await wait()).toMatchObject({ runCount: 2, lastError: null });
+  const [second, previous] = (await browse()).snapshots;
+  expect(previous.id).toBe(first);
+  expect(state.bytes).toBeLessThan(512);
+  expect((await stat(large(second.id))).ino).toBe((await stat(large(first))).ino);
+  expect(await restore(first, 'files/personal-admin/folder')).toEqual({ restored: 1, skipped: 1 });
+  expect(await readFile(join(folder, 'small.txt'), 'utf8')).toBe('original');
+  expect(await restore(first, 'notes')).toEqual({ restored: 1, skipped: 0 });
+  await prisma.note.update({ where: { id: note.id }, data: { content: 'updated' } });
+  expect(await restore(first, 'notes')).toEqual({ restored: 0, skipped: 1 });
+  expect((await prisma.note.findUniqueOrThrow({ where: { id: note.id } })).content).toBe('updated');
+  expect(await restore(first, 'notes', 'replace')).toEqual({ restored: 1, skipped: 0 });
+  expect((await prisma.note.findUniqueOrThrow({ where: { id: note.id } })).content).toBe('original note');
+  await unlink(join(folder, 'large.bin'));
+  expect(await restore(first, 'files/personal-admin/folder/large.bin')).toEqual({ restored: 1, skipped: 0 });
+  expect((await readFile(join(folder, 'large.bin'))).equals(content)).toBe(true);
+
+  const { BackupRunner } = await importBuilt<typeof import('../src/services/backup-runner.service')>(
+    'services/backup-runner.service'
+  );
+  const runner = app.get(BackupRunner);
+  await prisma.backup.update({ where: { id: outgoing.id }, data: { running: true, lastStartedAt: new Date(0) } });
+  using find = vi.spyOn(prisma.backup, 'findMany').mockRejectedValueOnce(new Error('Offline'));
+  await runner.poll();
+  expect((await read()).running).toBe(true);
+  find.mockRestore();
+  await runner.poll();
+  expect(await read()).toMatchObject({ running: false, lastError: 'api.backup.interrupted' });
+
+  state.stallWrite = true;
+  await source.send(target + '/trigger', {});
+  await vi.waitFor(() => expect(state.stallWrite).toBe(false), { timeout: 5000 });
+  await source.send(target + '/trigger', {}, 'POST', 409);
+  {
+    using clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * 60 * 60_000);
+    await runner.poll();
+  }
+  expect(await wait()).toMatchObject({ lastError: 'api.backup.timeout', runCount: 2 });
+  expect((await browse()).snapshots).toHaveLength(2);
+  await destination.send(remote, { active: true }, 'PATCH');
+  await source.send(target, { active: true }, 'PATCH');
+  await prisma.backup.update({ where: { id: outgoing.id }, data: { nextRunAt: new Date(0) } });
+  await Promise.all([runner.poll(), runner.poll()]);
+  expect(await wait()).toMatchObject({ runCount: 3, lastError: null });
+  expect((await read()).nextRunAt!.getTime()).toBeGreaterThan(Date.now());
+  expect((await browse()).snapshots).toHaveLength(2);
+  expect(existsSync(large(first))).toBe(false);
+  expect(existsSync(large(second.id))).toBe(true);
+
+  await destination.send(remote, undefined, 'DELETE');
+  await source.send(target + '/browse', {}, 'POST', 503);
+  for (let i = 0; i < 2; i++) {
+    await destination.send(remote, undefined, 'DELETE');
+    await source.send(target, undefined, 'DELETE');
+  }
+  expect((await destination.send(remote + '/browse', {})).snapshots).toHaveLength(2);
+  const again = await source.send('/outgoing', config);
+  const pair = await destination.send('/incoming', { ...config, pairId: again.pairId, publicKey: again.publicKey });
+  expect(pair.id).not.toBe(incoming.id);
+  expect(existsSync(large(second.id))).toBe(true);
+}, 120_000);

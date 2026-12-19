@@ -1,6 +1,6 @@
 import type { NotificationResponse } from '@repo/shared/server';
-import { mkdir, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { coreFixture, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
 
@@ -72,12 +72,14 @@ it('records just the initiator’s final scan counts and never stores root names
 
 it('reports manual and scheduled backup outcomes only to active backup admins', async () => {
   const { app, prisma } = fixture;
-  const { BackupsService } =
-    await importBuilt<typeof import('../src/services/backups.service')>('services/backups.service');
-  const backups = app.get(BackupsService);
-  const runner = backups as unknown as { runRsync: (typeof backups)['runRsync'] };
-  using rsync = vi.spyOn(runner, 'runRsync');
-  rsync.mockResolvedValue(undefined);
+  const { BackupRunner } = await importBuilt<typeof import('../src/services/backup-runner.service')>(
+    'services/backup-runner.service'
+  );
+  const backups = app.get(BackupRunner);
+  const runner = backups as unknown as { transfer: (typeof backups)['transfer'] };
+  using transfer = vi.spyOn(runner, 'transfer');
+  const empty = { count: 0, sizeBytes: 0 };
+  transfer.mockResolvedValue({ files: empty, photos: empty, notes: empty, totalCount: 0, totalSizeBytes: 0 });
   await prisma.user.createMany({
     data: [
       { id: 'other', email: 'other@example.test', role: 'admin', password: 'unused' },
@@ -95,26 +97,22 @@ it('reports manual and scheduled backup outcomes only to active backup admins', 
       destinationServerLabel: 'Archive',
       destinationServerBaseUrl: 'https://private-archive.test',
       destinationServerKey: 'private-archive',
-      destinationPath: '/private-path/_backups/private-source',
+      pending: false,
+      publicKey: 'fixture',
       createdById: adminId,
       copyNotes: true,
     },
   });
   await post(`/backups/${id}/trigger`, admin);
-  rsync.mockRejectedValueOnce(new Error('private-rsync-error'));
+  await vi.waitFor(async () => expect(await events(admin)).toHaveLength(1));
+  transfer.mockRejectedValueOnce(new Error('private-error'));
   await prisma.backup.update({ where: { id }, data: { nextRunAt: new Date(0) } });
-  await backups['runDueBackups']();
-
-  const snapshots = rsync.mock.calls.map(([source]) => source);
-  expect(new Set(snapshots).size).toBe(2);
-  for (const snapshot of snapshots) {
-    expect(dirname(snapshot)).toBe(join(fixture.tempDir, 'appdata'));
-    await expect(stat(snapshot)).rejects.toMatchObject({ code: 'ENOENT' });
-  }
+  await backups.poll();
+  await vi.waitFor(async () => expect(await events(admin)).toHaveLength(2));
 
   const base = { kind: 'backup', destination: 'Archive', durationMs: expect.any(Number) };
   expect(await events(admin)).toEqual([
-    { ...base, error: 'api.backupsRsyncFailed' },
+    { ...base, error: 'api.backup.syncFailed' },
     { ...base, count: 0 },
   ]);
   const recipients = await prisma.notification.findMany({
@@ -128,8 +126,13 @@ it('reports manual and scheduled backup outcomes only to active backup admins', 
   using record = vi.spyOn(app.get(NotificationsService), 'record');
   record.mockRejectedValue(new Error('Cannot save activity'));
   const next = await post(`/backups/${id}/trigger`, admin);
-  expect(await next.json()).toMatchObject({ running: false, lastError: null, runCount: 2 });
-  expect(record).toHaveBeenCalledTimes(2);
+  expect(await next.json()).toMatchObject({ running: true });
+  await vi.waitFor(() => expect(record).toHaveBeenCalledTimes(2));
+  expect(await prisma.backup.findUnique({ where: { id } })).toMatchObject({
+    running: false,
+    lastError: null,
+    runCount: 2,
+  });
 
   await prisma.user.update({ where: { id: adminId }, data: { role: 'user' } });
   expect(await events(admin)).toEqual([]);

@@ -9,9 +9,6 @@ export type Environment = Readonly<{
   appDataPath: string;
   webDistPath?: string;
   corsOrigins: readonly string[];
-  rsyncBin: string;
-  backupRsyncSshPort?: string;
-  backupRsyncSshUser?: string;
 }>;
 
 export let environment: Environment;
@@ -51,14 +48,5 @@ export function validateEnvironment(env: Record<string, unknown>) {
     webDistPath:
       typeof env.WEB_DIST_PATH === 'string' && env.WEB_DIST_PATH.trim() ? env.WEB_DIST_PATH.trim() : undefined,
     corsOrigins: Object.freeze(parseCorsOrigins(env.CORS_ORIGINS)),
-    rsyncBin: typeof env.RSYNC_BIN === 'string' && env.RSYNC_BIN.trim() ? env.RSYNC_BIN.trim() : 'rsync',
-    backupRsyncSshPort:
-      typeof env.BACKUP_RSYNC_SSH_PORT === 'string' && env.BACKUP_RSYNC_SSH_PORT.trim()
-        ? env.BACKUP_RSYNC_SSH_PORT.trim()
-        : undefined,
-    backupRsyncSshUser:
-      typeof env.BACKUP_RSYNC_SSH_USER === 'string' && env.BACKUP_RSYNC_SSH_USER.trim()
-        ? env.BACKUP_RSYNC_SSH_USER.trim()
-        : undefined,
   });
 }

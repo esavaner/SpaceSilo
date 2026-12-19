@@ -256,8 +256,14 @@ CREATE TABLE "Backup" (
     "destinationServerLabel" TEXT NOT NULL,
     "destinationServerBaseUrl" TEXT NOT NULL,
     "destinationServerKey" TEXT NOT NULL,
-    "destinationPath" TEXT,
-    "remoteConfigId" TEXT,
+    "pending" BOOLEAN NOT NULL DEFAULT true,
+    "unlinked" BOOLEAN NOT NULL DEFAULT false,
+    "publicKey" TEXT NOT NULL,
+    "sealedKey" TEXT,
+    "peerKey" TEXT,
+    "daily" INTEGER NOT NULL DEFAULT 7,
+    "weekly" INTEGER NOT NULL DEFAULT 4,
+    "monthly" INTEGER NOT NULL DEFAULT 12,
     "runCount" INTEGER NOT NULL DEFAULT 0,
     "running" BOOLEAN NOT NULL DEFAULT false,
     "lastRunAt" TIMESTAMP(3),
@@ -273,6 +279,13 @@ CREATE TABLE "Backup" (
 
     CONSTRAINT "Backup_pkey" PRIMARY KEY ("id")
 );
+
+CREATE TABLE "BackupNonce" (
+    "nonce" TEXT NOT NULL,
+    "expiresAt" TIMESTAMP(3) NOT NULL,
+    CONSTRAINT "BackupNonce_pkey" PRIMARY KEY ("nonce")
+);
+CREATE INDEX "BackupNonce_expiresAt_idx" ON "BackupNonce"("expiresAt");
 
 -- CreateTable
 CREATE TABLE "GroupMember" (
@@ -412,7 +425,7 @@ CREATE INDEX "Album_parentId_capturedAt_createdAt_idx" ON "Album"("parentId", "c
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Backup_pairId_key" ON "Backup"("pairId");
-CREATE UNIQUE INDEX "Backup_incoming_key" ON "Backup"("sourceServerKey") WHERE "direction" = 'incoming';
+CREATE UNIQUE INDEX "Backup_incoming_key" ON "Backup"("sourceServerKey") WHERE "direction" = 'incoming' AND "unlinked" = false;
 CREATE UNIQUE INDEX "Backup_outgoing_key" ON "Backup"("sourceServerKey", "destinationServerKey") WHERE "direction" = 'outgoing';
 
 -- CreateIndex

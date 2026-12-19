@@ -124,8 +124,14 @@ model Backup {
   destinationServerLabel   String
   destinationServerBaseUrl String
   destinationServerKey     String
-  destinationPath          String?
-  remoteConfigId           String?
+  pending                  Boolean         @default(true)
+  unlinked                 Boolean         @default(false)
+  publicKey                String
+  sealedKey                String?
+  peerKey                  String?
+  daily                    Int             @default(7)
+  weekly                   Int             @default(4)
+  monthly                  Int             @default(12)
   runCount                 Int             @default(0)
   running                  Boolean         @default(false)
   lastRunAt                DateTime?
@@ -141,11 +147,18 @@ model Backup {
   createdById              String
   createdBy                User            @relation(fields: [createdById], references: [id])
 
-  // Each incoming configuration exclusively owns _backups/<sourceServerKey>.
-  @@unique([sourceServerKey], map: "Backup_incoming_key", where: { direction: "incoming" })
+  // Retained copies stay private under _backups/<id> even after re-pairing.
+  @@unique([sourceServerKey], map: "Backup_incoming_key", where: { direction: "incoming", unlinked: false })
   @@unique([sourceServerKey, destinationServerKey], map: "Backup_outgoing_key", where: { direction: "outgoing" })
   @@index([direction, active, nextRunAt])
   @@index([createdById, direction])
+}
+
+model BackupNonce {
+  nonce     String   @id
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }
 
 

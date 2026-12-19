@@ -1838,66 +1838,37 @@ describe('backend permissions', () => {
     expect(gallery.items.every((item) => item.groupId === 'shared-group')).toBe(true);
   });
 
-  it('uses a reserved underscore namespace for incoming backups', async () => {
+  it('only accepts private, pending HTTPS backup pairs and never exposes their keys or paths', async () => {
     const config = {
       schedule: '0 2 * * *',
       copyPhotos: true,
       sourceServerLabel: 'Source',
-      sourceServerBaseUrl: 'http://source.example.test',
+      sourceServerBaseUrl: 'https://source.example.test',
       sourceServerKey: 'source-layout',
       destinationServerLabel: 'Destination',
-      destinationServerBaseUrl: 'http://destination.example.test',
+      destinationServerBaseUrl: 'https://destination.example.test',
       destinationServerKey: 'destination-layout',
     };
-    const incoming = await expectRequest(201, '/backups/incoming', serverAdmin, 'POST', config);
-    await expectRequest(409, '/backups/incoming', serverAdmin, 'POST', {
-      ...config,
-      destinationServerKey: 'another-label-for-this-server',
+    await expectRequest(401, '/backups/outgoing', serverOwner, 'POST', config);
+    await expectRequest(400, '/backups/outgoing', serverAdmin, 'POST', {
+      ...config, destinationServerBaseUrl: 'http://receiver.example.test',
     });
     await expectRequest(400, '/backups/outgoing', serverAdmin, 'POST', {
-      ...config,
-      destinationPath: '/unrelated',
+      ...config, destinationPath: '/unrelated',
     });
-    await expectRequest(400, '/backups/outgoing', serverAdmin, 'POST', {
-      ...config,
-      destinationPath: '/storage/_backups/source-layout',
-      destinationServerBaseUrl: 'ftp://destination.example.test',
-    });
-    await expectRequest(201, '/backups/outgoing', serverAdmin, 'POST', {
-      ...config,
-      destinationPath: '/storage/_backups/source-layout',
-    });
-    const backup = (await incoming.json()) as { id: string };
-    const storedBackup = await prisma.backup.findUniqueOrThrow({ where: { id: backup.id } });
-    expect(storedBackup.destinationPath).toBe(join(tempDir, 'storage', '_backups', 'source-layout'));
-    expect((await lstat(join(tempDir, 'storage', '_backups', 'source-layout', 'photos'))).isDirectory()).toBe(true);
-
-    await prisma.backup.update({ where: { id: backup.id }, data: { lastError: 'private path' } });
-    const update = await expectRequest(200, `/backups/${backup.id}`, serverAdmin, 'PATCH', {
-      active: false,
-      sourceServerLabel: '  Renamed  ',
-    });
-    const updated = await update.json();
-    expect(updated).toMatchObject({
-      active: false,
-      sourceServerLabel: 'Renamed',
-      copyPhotos: true,
-      destinationPath: storedBackup.destinationPath,
-      lastError: 'api.backupsRsyncFailed',
-      nextRunAt: null,
-    });
-    expect(updated).not.toHaveProperty('pairSecret');
-    expect(storedBackup).not.toHaveProperty('pairSecret');
-
-    const unsafe = await expectRequest(201, '/backups/incoming', serverAdmin, 'POST', {
-      ...config,
-      sourceServerKey: '../outside',
-      destinationServerKey: 'destination-unsafe',
-    });
-    const normalizedBackup = (await unsafe.json()) as { id: string; sourceServerKey: string };
-    const normalizedRecord = await prisma.backup.findUniqueOrThrow({ where: { id: normalizedBackup.id } });
-    expect(normalizedBackup.sourceServerKey).toBe('outside');
-    expect(normalizedRecord.destinationPath).toBe(join(tempDir, 'storage', '_backups', 'outside'));
+    await expectRequest(400, '/backups/incoming', serverAdmin, 'POST', config);
+    const outgoing = await (await expectRequest(201, '/backups/outgoing', serverAdmin, 'POST', config)).json();
+    expect(outgoing).toMatchObject({ pending: true, nextRunAt: null, publicKey: expect.any(String) });
+    expect(outgoing).not.toHaveProperty('destinationPath');
+    expect(outgoing).not.toHaveProperty('sealedKey');
+    expect(outgoing).not.toHaveProperty('peerKey');
+    await expectRequest(409, '/backups/outgoing', serverAdmin, 'POST', config);
+    await expectRequest(409, `/backups/${outgoing.id}/trigger`, serverAdmin, 'POST');
+    await expectRequest(403, '/backups/peer', undefined, 'POST', {});
+    await prisma.backup.update({ where: { id: outgoing.id }, data: { lastError: 'private path' } });
+    const records = await (await expectRequest(200, '/backups', serverAdmin)).json();
+    expect(records).toContainEqual(expect.objectContaining({ id: outgoing.id, lastError: 'api.backup.syncFailed' }));
+    expect(JSON.stringify(records)).not.toContain('sealedKey');
   });
 
   it('validates request bodies and rejects non-whitelisted fields', async () => {

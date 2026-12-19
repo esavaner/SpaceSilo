@@ -56,7 +56,7 @@ it('distinguishes clean, incomplete and failed Gallery scans', () => {
 it('uses only translated backup errors and distinguishes missing counters from zero', () => {
   const event = { kind: 'backup', destination: 'Archive', durationMs: 3700 };
   expect(notificationSummary(t, { ...event, count: 0 }).details).toBe('Archive · 4 sec · 0 items');
-  expect(notificationSummary(t, { ...event, error: 'api.backupsRsyncFailed' })).toEqual({
+  expect(notificationSummary(t, { ...event, error: 'api.backup.syncFailed' })).toEqual({
     title: 'Backup failed',
     details: 'Archive · 4 sec · Backup sync failed',
     tone: 'error',

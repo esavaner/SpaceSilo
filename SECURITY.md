@@ -7,7 +7,7 @@
 - Leave `CORS_ORIGINS` empty for the bundled site. Add only trusted web origins when connecting across origins. Keep other sites off the same origin. The web app stores refresh tokens in local storage.
 - Generate a separate `JWT_SECRET` for each server. Keep database credentials, signing files and environment files outside Git. Exclude query strings from proxy logs because viewer URLs carry temporary credentials.
 - Keep the non-root user, read-only filesystem and restricted capabilities in [Compose](compose.yml). Only the application account should write to the three data directories. Follow the [filesystem requirements](README.md#files-isolation).
-- Give the admin role only to people trusted with every group's files and notes. Server backup jobs use the host's SSH access. Restrict its account to the intended destination and verify host keys. Mirroring and deleting an incoming backup can remove data. Keep an independent recovery copy.
+- Give the admin role only to people trusted with every group's files and notes. [Server backups](README.md#server-backups) require HTTPS with a trusted certificate. Pair only with a receiver whose operators can be trusted with all selected content. The receiver stores ordinary files. Keep an independent recovery copy beyond the automatic retention period.
 
 ## Reviewing changes
 
@@ -23,4 +23,4 @@ For Android, verify wrapper changes against [Gradle release checksums](https://g
 
 ## If a credential is exposed
 
-Revoke the affected session or guest link. Changing your password signs out other sessions. If the server signing secret is exposed, replace it and restart Core. This invalidates sessions and previously issued guest URLs. Rotate any exposed database or SSH credentials separately. Keep real tokens, private files and personal data out of issue reports.
+Revoke the affected session or guest link. Changing your password signs out other sessions. If the server signing secret is exposed, replace it and restart Core. This invalidates sessions and previously issued guest URLs. It also makes that server's encrypted backup keys unreadable. Unlink affected pairs on both servers and create fresh ones. The old snapshots stay on the receiver. Rotate any exposed database credentials separately. Keep real tokens, private files and personal data out of issue reports.

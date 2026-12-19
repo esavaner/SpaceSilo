@@ -1,6 +1,6 @@
 import type { ApiMessageKey } from '../constants/api';
-import { IsOptional, IsUrl } from 'class-validator';
-import { NonEmptyString, OptionalBoolean, OptionalString } from './validation';
+import { IsIn, IsString, IsUrl, Max } from 'class-validator';
+import { NonEmptyString, OptionalBoolean, OptionalCount, OptionalString } from './validation';
 
 import type { BackupDirection } from '../prisma/generated/client';
 
@@ -17,11 +17,20 @@ class BackupOptions {
   @OptionalBoolean()
   copyNotes?: boolean;
 
-  @OptionalString()
-  destinationPath?: string;
+  @OptionalCount()
+  @Max(365)
+  daily?: number;
+
+  @OptionalCount()
+  @Max(365)
+  weekly?: number;
+
+  @OptionalCount()
+  @Max(365)
+  monthly?: number;
 
   @OptionalString()
-  remoteConfigId?: string;
+  publicKey?: string;
 }
 
 export class CreateBackupRequest extends BackupOptions {
@@ -53,40 +62,53 @@ export class CreateBackupRequest extends BackupOptions {
 export class UpdateBackupRequest extends BackupOptions {
   @OptionalString()
   schedule?: string;
-
-  @OptionalString()
-  sourceServerLabel?: string;
-
-  @IsOptional()
-  @IsUrl({ require_tld: false })
-  sourceServerBaseUrl?: string;
-
-  @OptionalString()
-  sourceServerKey?: string;
-
-  @OptionalString()
-  destinationServerLabel?: string;
-
-  @IsOptional()
-  @IsUrl({ require_tld: false })
-  destinationServerBaseUrl?: string;
-
-  @OptionalString()
-  destinationServerKey?: string;
 }
 
-export interface BackupMediaStatsResponse {
+export class BrowseBackupRequest {
+  @OptionalString()
+  snapshot?: string;
+
+  @OptionalString()
+  path?: string;
+
+  @OptionalCount()
+  offset?: number;
+}
+
+export interface BackupBrowseResponse {
+  snapshots: { id: string; createdAt: string }[];
+  entries: { name: string; directory: boolean; size: number }[];
+  nextOffset?: number;
+}
+
+export class RestoreBackupRequest {
+  @NonEmptyString()
+  snapshot!: string;
+
+  @IsString()
+  path!: string;
+
+  @IsIn(['merge', 'replace'])
+  notes!: 'merge' | 'replace';
+}
+
+export interface BackupRestoreResponse {
+  restored: number;
+  skipped: number;
+}
+
+export type BackupMediaStatsResponse = {
   count: number;
   sizeBytes: number;
-}
+};
 
-export interface BackupStatsResponse {
+export type BackupStatsResponse = {
   photos: BackupMediaStatsResponse;
   files: BackupMediaStatsResponse;
   notes: BackupMediaStatsResponse;
   totalCount: number;
   totalSizeBytes: number;
-}
+};
 
 export interface BackupResponse {
   id: string;
@@ -103,8 +125,12 @@ export interface BackupResponse {
   destinationServerLabel: string;
   destinationServerBaseUrl: string;
   destinationServerKey: string;
-  destinationPath?: string | null;
-  remoteConfigId?: string | null;
+  pending: boolean;
+  unlinked: boolean;
+  publicKey: string;
+  daily: number;
+  weekly: number;
+  monthly: number;
   runCount: number;
   running: boolean;
   createdAt: Date;

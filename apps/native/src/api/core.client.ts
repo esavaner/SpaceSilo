@@ -21,7 +21,10 @@ import type {
   SyncAlbumMembershipRequest,
   SyncAlbumMembershipResponse,
   AuthResponse,
+  BackupBrowseResponse,
+  BackupRestoreResponse,
   BackupResponse,
+  BrowseBackupRequest,
   ChangePasswordRequest,
   CopyFileRequest,
   CreateAlbumRequest,
@@ -77,6 +80,7 @@ import type {
   StartMediaJobRequest,
   RemoveGroupMemberRequest,
   RemoveFileRequest,
+  RestoreBackupRequest,
   SearchFilesRequest,
   SettingsResponse,
   ServerStateResponse,
@@ -621,9 +625,14 @@ export class CoreApiClient extends ApiClient {
     createOutgoing: (dto: CreateBackupRequest) =>
       this.send<BackupResponse>('POST', `${endpoints.backups}/outgoing`, dto),
     update: (id: string, dto: UpdateBackupRequest) =>
-      this.send<BackupResponse>('PATCH', `${endpoints.backups}/${id}`, dto),
-    trigger: (id: string) => this.send<BackupResponse>('POST', `${endpoints.backups}/${id}/trigger`),
-    remove: (id: string) => this.send<BackupResponse>('DELETE', `${endpoints.backups}/${id}`),
+      this.send<BackupResponse>('PATCH', `${endpoints.backups}/${encodeURIComponent(id)}`, dto),
+    trigger: (id: string) =>
+      this.send<BackupResponse>('POST', `${endpoints.backups}/${encodeURIComponent(id)}/trigger`),
+    remove: (id: string) => this.send<{ unlinked: true }>('DELETE', `${endpoints.backups}/${encodeURIComponent(id)}`),
+    browse: (id: string, dto: BrowseBackupRequest, signal?: AbortSignal) =>
+      this.send<BackupBrowseResponse>('POST', `${endpoints.backups}/${encodeURIComponent(id)}/browse`, dto, signal),
+    restore: (id: string, dto: RestoreBackupRequest) =>
+      this.send<BackupRestoreResponse>('POST', `${endpoints.backups}/${encodeURIComponent(id)}/restore`, dto),
   };
 
   public readonly gallery = {

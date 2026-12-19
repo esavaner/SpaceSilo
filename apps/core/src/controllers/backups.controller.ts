@@ -1,5 +1,14 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post } from '@nestjs/common';
-import { type BackupResponse, CreateBackupRequest, type TokenPayload, UpdateBackupRequest } from '@repo/shared/server';
+import { Body, Controller, Delete, Get, Param, Patch, Post, Req, Res } from '@nestjs/common';
+import {
+  type BackupResponse,
+  BrowseBackupRequest,
+  CreateBackupRequest,
+  RestoreBackupRequest,
+  type TokenPayload,
+  UpdateBackupRequest,
+} from '@repo/shared/server';
+import type { Request, Response } from 'express';
+import { Auth, AuthType } from '@/decorators/auth.decorator';
 import { User } from '@/decorators/user.decorator';
 import { BackupsService } from '@/services/backups.service';
 
@@ -14,12 +23,12 @@ export class BackupsController {
 
   @Post('incoming')
   createIncoming(@Body() dto: CreateBackupRequest, @User() user: TokenPayload): Promise<BackupResponse> {
-    return this.backupsService.createIncoming(dto, user);
+    return this.backupsService.create('incoming', dto, user);
   }
 
   @Post('outgoing')
   createOutgoing(@Body() dto: CreateBackupRequest, @User() user: TokenPayload): Promise<BackupResponse> {
-    return this.backupsService.createOutgoing(dto, user);
+    return this.backupsService.create('outgoing', dto, user);
   }
 
   @Patch(':id')
@@ -36,8 +45,25 @@ export class BackupsController {
     return this.backupsService.trigger(id, user);
   }
 
+  @Post(':id/browse')
+  browse(@Param('id') id: string, @Body() dto: BrowseBackupRequest, @User() user: TokenPayload) {
+    return this.backupsService.browse(id, dto, user);
+  }
+
+  @Post(':id/restore')
+  restore(@Param('id') id: string, @Body() dto: RestoreBackupRequest, @User() user: TokenPayload) {
+    return this.backupsService.restore(id, dto, user);
+  }
+
+  // Peers authenticate with a signed, single-use request instead of a user session.
+  @Post('peer')
+  @Auth(AuthType.None)
+  peer(@Req() req: Request, @Res() res: Response) {
+    return this.backupsService.peer(req, res);
+  }
+
   @Delete(':id')
-  remove(@Param('id') id: string, @User() user: TokenPayload): Promise<BackupResponse> {
+  remove(@Param('id') id: string, @User() user: TokenPayload) {
     return this.backupsService.remove(id, user);
   }
 }

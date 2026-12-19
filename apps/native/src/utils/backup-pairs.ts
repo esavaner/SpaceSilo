@@ -1,0 +1,114 @@
+import { sanitizeServerKey, type BackupResponse } from '@repo/shared/common';
+import type { ServerConnectionWithClient as Server } from '../providers/ServerProvider';
+import { normalizeServerUrl } from '../lib/server-url';
+
+type RecordOnServer = BackupResponse & { serverId: string };
+export type BackupSettings = Pick<
+  BackupResponse,
+  'active' | 'copyFiles' | 'copyPhotos' | 'copyNotes' | 'schedule' | 'daily' | 'weekly' | 'monthly'
+>;
+
+export type BackupPair = {
+  source?: Server;
+  destination?: Server;
+  outgoing?: RecordOnServer;
+  incoming?: RecordOnServer;
+};
+
+export function backupSettings({
+  active,
+  copyFiles,
+  copyPhotos,
+  copyNotes,
+  schedule,
+  daily,
+  weekly,
+  monthly,
+}: BackupSettings) {
+  return { active, copyFiles, copyPhotos, copyNotes, schedule, daily, weekly, monthly };
+}
+
+// A confirmation can reach the receiver even if the source never gets its response.
+export function pendingEdit({ outgoing, incoming }: BackupPair) {
+  if (!incoming || incoming.unlinked || !outgoing || outgoing.pending) return false;
+  return incoming.pending || JSON.stringify(backupSettings(incoming)) !== JSON.stringify(backupSettings(outgoing));
+}
+
+// A pair ID alone is not enough to send admin commands to another connection.
+export function backupPairs(servers: Server[], records: RecordOnServer[]): BackupPair[] {
+  const incoming = new Map(
+    records.filter((item) => item.direction === 'incoming').map((item) => [`${item.serverId}:${item.pairId}`, item])
+  );
+  const serverFor = (item: RecordOnServer) => servers.find((server) => server.id === item.serverId);
+  const pairs: BackupPair[] = [];
+  for (const outgoing of records) {
+    if (outgoing.direction !== 'outgoing') continue;
+    const source = serverFor(outgoing);
+    const destination =
+      source && normalizeServerUrl(source.baseUrl) === outgoing.sourceServerBaseUrl
+        ? servers.find(
+            (server) => server !== source && normalizeServerUrl(server.baseUrl) === outgoing.destinationServerBaseUrl
+          )
+        : undefined;
+    const key = `${destination?.id}:${outgoing.pairId}`;
+    const record = destination && incoming.get(key);
+    if (
+      record &&
+      record.sourceServerBaseUrl === outgoing.sourceServerBaseUrl &&
+      record.destinationServerBaseUrl === outgoing.destinationServerBaseUrl
+    ) {
+      incoming.delete(key);
+      pairs.push({ source, destination, outgoing, incoming: record });
+    } else {
+      pairs.push({ source, destination, outgoing });
+    }
+  }
+  for (const record of incoming.values()) pairs.push({ destination: serverFor(record), incoming: record });
+  return pairs;
+}
+
+export async function finishPair(source: Server, destination: Server, outgoing: BackupResponse) {
+  const incoming = await destination.client.backups.createIncoming({
+    ...backupSettings(outgoing),
+    sourceServerLabel: outgoing.sourceServerLabel,
+    sourceServerBaseUrl: outgoing.sourceServerBaseUrl,
+    sourceServerKey: outgoing.sourceServerKey,
+    destinationServerLabel: outgoing.destinationServerLabel,
+    destinationServerBaseUrl: outgoing.destinationServerBaseUrl,
+    destinationServerKey: outgoing.destinationServerKey,
+    pairId: outgoing.pairId,
+    publicKey: outgoing.publicKey,
+  });
+  await source.client.backups.update(outgoing.id, { publicKey: incoming.publicKey });
+}
+
+export async function createPair(source: Server, destination: Server, settings: BackupSettings) {
+  const outgoing = await source.client.backups.createOutgoing({
+    ...settings,
+    sourceServerLabel: source.label,
+    sourceServerBaseUrl: source.baseUrl,
+    sourceServerKey: sanitizeServerKey(new URL(source.baseUrl).host),
+    destinationServerLabel: destination.label,
+    destinationServerBaseUrl: destination.baseUrl,
+    destinationServerKey: sanitizeServerKey(new URL(destination.baseUrl).host),
+  });
+  // Leave the source pending if either approval fails. Retrying never removes stored data.
+  await finishPair(source, destination, outgoing);
+}
+
+export async function updatePair(pair: BackupPair, settings: BackupSettings) {
+  const { source, destination, outgoing, incoming } = pair;
+  if (!source || !destination || !outgoing || !incoming || incoming.unlinked) throw new Error();
+  await destination.client.backups.update(incoming.id, settings);
+  await source.client.backups.update(outgoing.id, settings);
+}
+
+export async function unlinkPair({ source, destination, outgoing, incoming }: BackupPair) {
+  const requests = [];
+  if (source && outgoing) requests.push(source.client.backups.remove(outgoing.id));
+  if (destination && incoming && !incoming.unlinked) requests.push(destination.client.backups.remove(incoming.id));
+  const results = await Promise.allSettled(requests);
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure && results.every((result) => result.status === 'rejected')) throw failure.reason;
+  return !failure && Boolean(source && outgoing && incoming);
+}
