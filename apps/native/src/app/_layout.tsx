@@ -1,7 +1,7 @@
 import { useFonts } from 'expo-font';
 import { Stack, usePathname, useRouter, useSegments } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { Fragment, useEffect, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, StatusBar } from 'react-native';
 import 'react-native-reanimated';
@@ -145,6 +145,11 @@ export default function RootLayout() {
     InterVariable: require('../assets/fonts/Inter-Variable.ttf'),
   });
   const loaded = fontsLoaded && permissionsReady;
+  const [webMounted, setWebMounted] = useState(false);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') setWebMounted(true);
+  }, []);
 
   useEffect(() => {
     if (loaded) {
@@ -152,7 +157,9 @@ export default function RootLayout() {
     }
   }, [loaded]);
 
-  if (!loaded && Platform.OS !== 'web') {
+  // Expo registers fonts during export. The saved theme and loader's modal portal
+  // need the browser, so mount them after the exported shell has hydrated.
+  if (Platform.OS === 'web' ? !webMounted : !loaded) {
     return null;
   }
 
