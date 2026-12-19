@@ -107,10 +107,16 @@ it('rejects unsupported server URLs and normalizes a bare host with a port and p
   await edit('url', '   ');
   await enter('password');
   expect(fields['form.url'].error).toBe('form.urlRequired');
-  await edit('url', 'ftp://example.com');
-  expect(fields['form.url'].error).toBe('form.urlInvalid');
-  await edit('url', 'bad host');
-  expect(fields['form.url'].error).toBe('form.urlInvalid');
+  for (const url of [
+    'ftp://example.com',
+    'bad host',
+    'https://name:pass@example.com',
+    'host/path?key=value',
+    'host/#key',
+  ]) {
+    await edit('url', url);
+    expect(fields['form.url'].error).toBe('form.urlInvalid');
+  }
   expect(onSubmit).not.toHaveBeenCalled();
   await edit('url', ' localhost:3100/home/ ');
   await enter('password');
@@ -193,4 +199,7 @@ it('enforces password requirements during validation even with an enabled submit
   expect(schema.safeParse('password1').error.issues[0].message).toBe('password.rule.mixed-case');
   expect(schema.safeParse('Password').error.issues[0].message).toBe('password.rule.number');
   expect(schema.parse('Password1')).toBe('Password1');
+  const limit = 'Aa1b' + 'é'.repeat(34);
+  expect(schema.parse(limit)).toBe(limit);
+  expect(schema.safeParse(limit + '1').error.issues[0].message).toBe('password.rule.bytes');
 });

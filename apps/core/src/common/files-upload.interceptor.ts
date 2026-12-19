@@ -6,7 +6,9 @@ import {
   type NestInterceptor,
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { finalize, type Observable } from 'rxjs';
+import { mkdtempDisposableSync } from 'node:fs';
+import { join } from 'node:path';
+import { lastValueFrom, of } from 'rxjs';
 import { Err } from './api-message';
 import { FileScope } from './file-scope';
 import { SettingsService } from '@/services/settings.service';
@@ -15,18 +17,19 @@ import { SettingsService } from '@/services/settings.service';
 export class FilesUploadInterceptor implements NestInterceptor {
   constructor(private readonly settingsService: SettingsService) {}
 
-  async intercept(context: ExecutionContext, next: CallHandler): Promise<Observable<unknown>> {
-    const scope = new FileScope();
+  async intercept(context: ExecutionContext, next: CallHandler) {
+    using scope = new FileScope();
+    using staging = mkdtempDisposableSync(join(scope.uploads().path, 'upload-'));
     const maxBytes = this.settingsService.getMaxUploadSize();
     try {
       const Interceptor = FileInterceptor('file', {
-        dest: scope.uploads().path,
-        limits: { fileSize: maxBytes, files: 1 },
+        dest: staging.path,
+        limits: { fileSize: maxBytes, files: 1, fields: 4, fieldSize: 16 * 1024 },
       });
       const result = await new Interceptor().intercept(context, next);
-      return result.pipe(finalize(() => scope[Symbol.dispose]()));
+      // Validation can reject a completed upload before the controller receives it.
+      return of(await lastValueFrom(result));
     } catch (error) {
-      scope[Symbol.dispose]();
       if (error instanceof PayloadTooLargeException) {
         throw Err.FileTooLarge(maxBytes);
       }

@@ -1,6 +1,6 @@
 import type { NotificationResponse } from '@repo/shared/server';
-import { mkdir } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { coreFixture, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
 
@@ -87,7 +87,6 @@ it('reports manual and scheduled backup outcomes only to active backup admins', 
   const { id } = await prisma.backup.create({
     data: {
       pairId: 'private-pair',
-      pairSecret: 'private-secret',
       schedule: '0 1 * * *',
       direction: 'outgoing',
       sourceServerLabel: 'Home',
@@ -96,7 +95,7 @@ it('reports manual and scheduled backup outcomes only to active backup admins', 
       destinationServerLabel: 'Archive',
       destinationServerBaseUrl: 'https://private-archive.test',
       destinationServerKey: 'private-archive',
-      destinationPath: '/private-path',
+      destinationPath: '/private-path/_backups/private-source',
       createdById: adminId,
       copyNotes: true,
     },
@@ -105,6 +104,13 @@ it('reports manual and scheduled backup outcomes only to active backup admins', 
   rsync.mockRejectedValueOnce(new Error('private-rsync-error'));
   await prisma.backup.update({ where: { id }, data: { nextRunAt: new Date(0) } });
   await backups['runDueBackups']();
+
+  const snapshots = rsync.mock.calls.map(([source]) => source);
+  expect(new Set(snapshots).size).toBe(2);
+  for (const snapshot of snapshots) {
+    expect(dirname(snapshot)).toBe(join(fixture.tempDir, 'appdata'));
+    await expect(stat(snapshot)).rejects.toMatchObject({ code: 'ENOENT' });
+  }
 
   const base = { kind: 'backup', destination: 'Archive', durationMs: expect.any(Number) };
   expect(await events(admin)).toEqual([

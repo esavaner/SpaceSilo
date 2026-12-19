@@ -31,6 +31,9 @@ export { getMediaFileStem, SUPPORTED_IMAGE_EXTENSIONS };
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
 const RAW_PREVIEW_TAGS = ['PreviewImage', 'JpgFromRaw', 'EmbeddedImage', 'OtherImage', 'ThumbnailImage'];
 const execFileAsync = promisify(execFile);
+const MEDIA_TIMEOUT_MS = 60_000;
+// Accept local MOV/MP4 and Matroska/WebM containers only. Never follow playlists or network URLs.
+const videoInputOptions = ['-protocol_whitelist', 'file', '-format_whitelist', 'mov,mp4,m4a,3gp,3g2,mj2,matroska,webm'];
 
 export const getStoragePaths = () => ({
   storagePath: environment.storagePath,
@@ -224,8 +227,8 @@ async function parseExifWithExifTool(filePath: string, options?: ExifrOptions) {
   const uniqueTags = [...new Set(tags)];
   const { stdout } = await execFileAsync(
     'exiftool',
-    ['-j', '-n', '-q', '-q', ...uniqueTags.map((tag) => `-${tag}`), filePath],
-    { encoding: 'utf8', maxBuffer: 1024 * 1024 }
+    ['-j', '-n', '-q', '-q', ...uniqueTags.map((tag) => `-${tag}`), '--', filePath],
+    { encoding: 'utf8', timeout: MEDIA_TIMEOUT_MS }
   );
   const parsed: unknown = JSON.parse(stdout);
   const result = Array.isArray(parsed) && isRecord(parsed[0]) ? parsed[0] : null;
@@ -279,9 +282,11 @@ export async function probeVideo(filePath: string) {
       'stream=width,height,duration:format=duration',
       '-of',
       'json',
+      ...videoInputOptions,
+      '-i',
       filePath,
     ],
-    { encoding: 'utf8', maxBuffer: 1024 * 1024 }
+    { encoding: 'utf8', timeout: MEDIA_TIMEOUT_MS, killSignal: 'SIGKILL' }
   );
 
   return parseVideoMetadata(stdout);
@@ -331,8 +336,9 @@ async function extractRawPreview(filePath: string) {
 
   for (const tag of RAW_PREVIEW_TAGS) {
     try {
-      const { stdout } = await execFileAsync('exiftool', ['-b', `-${tag}`, '-q', '-q', filePath], {
+      const { stdout } = await execFileAsync('exiftool', ['-b', `-${tag}`, '-q', '-q', '--', filePath], {
         encoding: 'buffer',
+        timeout: MEDIA_TIMEOUT_MS,
         maxBuffer: EXIFTOOL_MAX_OUTPUT_BYTES,
       });
       const output = Buffer.isBuffer(stdout) ? stdout : Buffer.from(stdout);
@@ -385,6 +391,8 @@ async function createVideoFrame(sourcePath: string, targetPath: string, scale: s
       '-loglevel',
       'error',
       '-y',
+      '-nostdin',
+      ...videoInputOptions,
       '-i',
       sourcePath,
       '-map',
@@ -397,7 +405,7 @@ async function createVideoFrame(sourcePath: string, targetPath: string, scale: s
       '2',
       targetPath,
     ],
-    { maxBuffer: 1024 * 1024 }
+    { timeout: MEDIA_TIMEOUT_MS, killSignal: 'SIGKILL' }
   );
 }
 

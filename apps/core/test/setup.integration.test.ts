@@ -1,5 +1,7 @@
+import { spawnSync } from 'node:child_process';
 import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { coreFixture, expectStatus, httpRequest, type RequestOptions } from './core-fixture';
 
@@ -31,6 +33,9 @@ async function prepareWeb(dir: string) {
     writeFile(join(webDist, 'login.html'), '<html><head><title>Login</title></head><body>login</body></html>'),
     writeFile(join(webDist, '+not-found.html'), '<html><head></head><body>missing</body></html>'),
     writeFile(join(webDist, '_expo/static/app.js'), 'console.log("asset")'),
+    writeFile(join(webDist, '_expo/static/app.js.map'), '{}'),
+    writeFile(join(webDist, '.settings.json'), '{}'),
+    writeFile(join(webDist, 'font.ttf'), 'font'),
   ]);
   vi.stubEnv('WEB_DIST_PATH', webDist);
 }
@@ -53,9 +58,16 @@ describe('first-run setup', () => {
 
     const setup = await expectStatus(200, request('/setup', { headers: htmlHeaders }));
     expect(setup.headers.get('cache-control')).toBe('no-cache');
+    expect(setup.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(setup.headers.get('referrer-policy')).toBe('no-referrer');
+    expect(setup.headers.get('x-content-type-options')).toBe('nosniff');
     expect(await setup.text()).toContain('<meta name="spacesilo-home" content="unconfigured">');
 
     await expectStatus(404, request('/api/setup/status'));
+    await expectStatus(404, request('/_expo/static/app.js.map'));
+    await expectStatus(404, request('/.settings.json'));
+    const font = await expectStatus(200, request('/font.ttf'));
+    expect(font.headers.get('content-type')).toBe('font/ttf');
   });
 
   it('gates login, removes public registration, and rejects a cross-site setup request', async () => {
@@ -96,6 +108,16 @@ describe('first-run setup', () => {
     expect(await prisma.session.count()).toBe(0);
     expect(await prisma.group.count()).toBe(0);
     expect(await groupDirectories()).toEqual([]);
+  });
+
+  it('refuses to seed a development owner into a populated database', async () => {
+    await prisma.user.create({ data: { email: 'seed-check@example.test', password: 'unused', role: 'user' } });
+    const seed = fileURLToPath(new URL('../../shared/src/prisma/seed.ts', import.meta.url));
+    const result = spawnSync(process.execPath, [seed], { encoding: 'utf8' });
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('Seed only a fresh, empty development database');
+    expect(await prisma.instanceSettings.findUnique({ where: { id: 1 } })).toMatchObject({ state: 'unconfigured' });
+    expect(await prisma.user.count({ where: { role: 'owner' } })).toBe(0);
   });
 
   it('allows exactly one concurrent owner setup and returns a usable session', async () => {

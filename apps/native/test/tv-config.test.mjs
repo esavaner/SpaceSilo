@@ -16,10 +16,10 @@ describe('TV Expo config', () => {
     const config = loadConfig().expo;
 
     expect(config.orientation).toBe('default');
-    expect(config.android.permissions).toContain('android.permission.READ_MEDIA_IMAGES');
-    expect(config.android.blockedPermissions).toBeUndefined();
+    expect(config.android.blockedPermissions).toEqual(['android.permission.READ_MEDIA_AUDIO']);
     expect(config.plugins).toContain('expo-background-task');
-    expect(config.plugins.some((plugin) => Array.isArray(plugin) && plugin[0] === 'expo-media-library')).toBe(true);
+    const media = config.plugins.find((plugin) => plugin[0] === 'expo-media-library');
+    expect(media[1].granularPermissions).toEqual(['photo', 'video']);
   });
 
   it('keeps the Room constructor WorkManager calls at Android release startup', () => {

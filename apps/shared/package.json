@@ -1,5 +1,6 @@
 {
   "name": "@repo/shared",
+  "private": true,
   "version": "0.0.1",
   "type": "module",
   "exports": {
@@ -18,10 +19,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "check": "pnpm lint && pnpm typecheck",
     "db:generate": "prisma generate",
-    "db:push": "prisma db push",
-    "db:reset:dev": "prisma migrate reset --force",
     "db:seed:dev": "node --env-file-if-exists=.env src/prisma/seed.ts",
-    "reset": "pnpm db:reset:dev && pnpm db:seed:dev",
+    "reset": "prisma migrate reset && pnpm db:seed:dev",
     "db:studio": "prisma studio",
     "db:migrate": "prisma migrate dev",
     "postinstall": "prisma generate"

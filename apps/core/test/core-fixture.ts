@@ -109,7 +109,14 @@ export function coreFixture() {
   }: { http?: boolean; prepare?: (dir: string) => Promise<void> } = {}) {
     tempDir = await mkdtemp(join(tmpdir(), 'spacesilo-test-'));
     await prepare?.(tempDir);
-    container = await new PostgreSqlContainer('postgres:16')
+    // The test cleanup container has Docker socket access.
+    vi.stubEnv(
+      'RYUK_CONTAINER_IMAGE',
+      'testcontainers/ryuk:0.14.0@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0'
+    );
+    container = await new PostgreSqlContainer(
+      'postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea'
+    )
       .withDatabase('spacesilo_test')
       .withUsername('test')
       .withPassword('test')

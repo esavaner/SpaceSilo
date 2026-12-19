@@ -170,7 +170,6 @@
       "running": "Backup is already running",
       "sameServer": "Source and destination servers must be different",
       "schedule": "Schedule must be a valid cron expression",
-      "secret": "Pair secret is required",
       "source": "Source server label is required",
       "syncFailed": "Backup sync failed",
       "target": "Destination server label is required",
@@ -885,7 +884,7 @@
     "changed": "Password changed",
     "changeFailed": "Could not change the password",
     "current": "Current password",
-    "help": "Enter your current password and choose a new one.",
+    "help": "Changing your password signs you out on other devices.",
     "hide": "Hide password",
     "met": "Requirement met. {{requirement}}",
     "new": "New password",
@@ -893,6 +892,7 @@
     "show": "Show password",
     "unmet": "Requirement unmet. {{requirement}}",
     "rule": {
+      "bytes": "Up to 72 bytes",
       "length": "8 or more characters",
       "mixed-case": "Upper and lowercase letters",
       "number": "At least one number"

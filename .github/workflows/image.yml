@@ -1,0 +1,74 @@
+name: Container security
+
+on:
+  schedule:
+    - cron: '29 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the production image
+        run: |
+          docker build --pull -f apps/core/Dockerfile -t "spacesilo:$GITHUB_SHA" .
+          docker save "spacesilo:$GITHUB_SHA" -o "$RUNNER_TEMP/spacesilo.tar"
+      - name: Scan the archive without exposing the Docker socket
+        working-directory: ${{ runner.temp }}
+        env:
+          TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+        run: |
+          scan() {
+            docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
+              -v "$PWD/spacesilo.tar:/image.tar:ro" "$TRIVY" image --timeout 12m --input /image.tar "$@"
+          }
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+            scan --format cyclonedx > spacesilo.cdx.json
+          fi
+          scan --scanners vuln,secret --severity HIGH,CRITICAL --format json > scan.json
+          # Keep unfixed findings visible. Only secrets and available fixes block the build.
+          node <<'JS'
+          const { Results } = require('./scan.json');
+          const issues = Results.flatMap(result => result.Vulnerabilities ?? []);
+          const secrets = Results.flatMap(result => result.Secrets ?? []);
+          for (const { Severity, VulnerabilityID, PkgName, FixedVersion } of issues) {
+            console.log(Severity, VulnerabilityID, PkgName, FixedVersion || 'unfixed');
+          }
+          for (const { RuleID, Severity } of secrets) console.error('Secret detected', Severity, RuleID);
+          if (secrets.length || issues.some(issue => issue.FixedVersion)) process.exitCode = 1;
+          JS
+      - uses: actions/upload-artifact@v7.0.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: spacesilo-image
+          path: |
+            ${{ runner.temp }}/spacesilo.tar
+            ${{ runner.temp }}/spacesilo.cdx.json
+          if-no-files-found: error
+          retention-days: 7
+
+  attest:
+    if: github.event_name == 'workflow_dispatch'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: spacesilo-image
+      - uses: actions/attest@v4.2.2
+        with:
+          subject-path: |
+            spacesilo.tar
+            spacesilo.cdx.json

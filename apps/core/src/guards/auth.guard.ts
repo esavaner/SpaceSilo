@@ -36,7 +36,7 @@ export class AuthGuard implements CanActivate {
           if (payload.typ !== 'access' || typeof payload.sid !== 'string' || typeof payload.sub !== 'string') {
             throw new UnauthorizedException();
           }
-          request.user = { ...payload, role: await this.sessionRole(payload) };
+          request.user = { ...payload, ...(await this.sessionUser(payload)) };
           return true;
         },
       },
@@ -85,8 +85,7 @@ export class AuthGuard implements CanActivate {
 
           request.user = {
             sub: payload.sub,
-            email: payload.email,
-            role: await this.sessionRole(payload),
+            ...(await this.sessionUser(payload)),
             sid: payload.sid,
             typ: 'access',
           };
@@ -96,13 +95,13 @@ export class AuthGuard implements CanActivate {
     };
   }
 
-  private async sessionRole({ sid, sub }: Pick<TokenPayload, 'sid' | 'sub'>) {
+  private async sessionUser({ sid, sub }: Pick<TokenPayload, 'sid' | 'sub'>) {
     const session = await this.prisma.session.findFirst({
-      where: { id: sid, userId: sub, expiresAt: { gt: new Date() } },
-      select: { user: { select: { role: true } } },
+      where: { id: sid, userId: sub, expiresAt: { gt: new Date() }, user: { disabledAt: null, deletedAt: null } },
+      select: { user: { select: { role: true, email: true } } },
     });
     if (!session) throw new UnauthorizedException();
-    return session.user.role;
+    return session.user;
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

@@ -8,6 +8,14 @@ import { SetupService } from '@/services/setup.service';
 
 export function configureApp(app: INestApplication) {
   app.setGlobalPrefix(API_PREFIX);
+  app.use((_request: Request, response: Response, next: NextFunction) => {
+    response.removeHeader('X-Powered-By');
+    response.setHeader('X-Content-Type-Options', 'nosniff');
+    response.setHeader('Referrer-Policy', 'no-referrer');
+    // Static assets and cacheable media override this default explicitly.
+    response.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.useGlobalFilters(new HttpExceptionFilter());
   app.useGlobalPipes(
     new ValidationPipe({

@@ -3,6 +3,7 @@ import { UsersService } from '@/services/users.service';
 import { JwtService } from '@nestjs/jwt';
 import {
   type AuthResponse,
+  fitsPasswordLimit,
   LoginRequest,
   RefreshRequest,
   type SessionResponse,
@@ -48,8 +49,8 @@ export class AuthService {
 
   async createSession(
     { password: _password, ...user }: UserResponse & { password?: string },
-    deviceLabel?: string,
-    client: Pick<Prisma.TransactionClient, 'session'> = this.prisma
+    deviceLabel: string | undefined,
+    client: Pick<Prisma.TransactionClient, 'session'>
   ): Promise<AuthResponse> {
     const id = randomUUID();
     const now = new Date();
@@ -69,12 +70,26 @@ export class AuthService {
 
   async login(loginDto: LoginRequest, deviceLabel?: string): Promise<AuthResponse> {
     const user = await this.usersService.findByEmail(loginDto.email);
-    if (!user || user.disabledAt || user.deletedAt || !(await compare(loginDto.password, user.password))) {
+    if (
+      !user ||
+      user.disabledAt ||
+      user.deletedAt ||
+      !fitsPasswordLimit(loginDto.password) ||
+      !(await compare(loginDto.password, user.password))
+    ) {
       throw Err.Unauthorized('api.authInvalidCredentials');
     }
     this.settingsService.assertServerAvailable(user.role);
 
-    return this.createSession(user, deviceLabel);
+    // Keep bcrypt outside the transaction. A reset during comparison must invalidate this sign-in too.
+    return this.prisma.$transaction(async (tx) => {
+      const [current] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "User" WHERE id = ${user.id} AND password = ${user.password}
+          AND email = ${user.email} AND role::text = ${user.role}
+          AND "disabledAt" IS NULL AND "deletedAt" IS NULL FOR SHARE`;
+      if (!current) throw Err.Unauthorized('api.authInvalidCredentials');
+      return this.createSession(user, deviceLabel, tx);
+    });
   }
 
   async refresh(dto: RefreshRequest): Promise<AuthResponse> {

@@ -1,4 +1,5 @@
-import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import {
   ChangePasswordRequest,
   CreateUserRequest,
@@ -45,6 +46,7 @@ export class UsersController {
   }
 
   @Post('me/password')
+  @UseGuards(ThrottlerGuard)
   @HttpCode(HttpStatus.NO_CONTENT)
   changePassword(@Body() dto: ChangePasswordRequest, @User() caller: TokenPayload): Promise<void> {
     return this.usersService.changePassword(dto, caller);

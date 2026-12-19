@@ -123,6 +123,7 @@ export const getViewerFileKind = (
 
   if (UNSUPPORTED_PREVIEW_MIME_TYPES.has(resolvedMimeType) && !options.previewAvailable) return 'fallback';
   if (resolvedMimeType === 'application/pdf') return 'pdf';
+  if (resolvedMimeType === 'image/svg+xml') return 'text';
   if (resolvedMimeType.startsWith('image/')) return 'image';
   if (resolvedMimeType.startsWith('video/')) return 'video';
   if (resolvedMimeType.startsWith('audio/')) return 'audio';

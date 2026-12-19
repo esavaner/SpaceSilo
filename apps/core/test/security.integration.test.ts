@@ -205,7 +205,9 @@ beforeAll(async () => {
 
 describe('backend permissions', () => {
   it('rejects unauthenticated user management requests', async () => {
-    await expectRequest(401, '/users');
+    const response = await expectRequest(401, '/users');
+    expect(response.headers.get('x-powered-by')).toBeNull();
+    expect(response.headers.get('cache-control')).toContain('no-store');
   });
 
   it('signs access tokens with the trimmed, configured secret', () => {
@@ -471,6 +473,27 @@ describe('backend permissions', () => {
     }
   });
 
+  it('keeps uploaded documents inert on both authenticated and viewer URLs', async () => {
+    const groupId = 'shared-group';
+    for (const extension of ['html', 'svg', 'js', 'xml']) {
+      const fileUri = 'viewer-document.' + extension;
+      await writeFile(join(tempDir, 'files', groupId, fileUri), 'document');
+      const query = new URLSearchParams({ groupId, fileUri });
+      const viewer = await fileViewerQuery(groupId, fileUri);
+      for (const response of [
+        await expectRequest(200, `/files/download?${query}`, reader),
+        await expectRequest(200, `/files/download?${viewer}`),
+      ]) {
+        expect(response.headers.get('content-type')).toContain('application/octet-stream');
+        expect(response.headers.get('content-disposition')).toMatch(/^attachment;/);
+        expect(response.headers.get('content-security-policy')).toContain('sandbox');
+        expect(response.headers.get('x-content-type-options')).toBe('nosniff');
+        expect(response.headers.get('referrer-policy')).toBe('no-referrer');
+        expect(await response.text()).toBe('document');
+      }
+    }
+  });
+
   it('streams file previews with MIME types and byte ranges', async () => {
     const groupId = 'shared-group';
     const fileUri = 'viewer-sample.txt';
@@ -486,12 +509,15 @@ describe('backend permissions', () => {
     expect(full.headers.get('content-length')).toBe('10');
     expect(full.headers.get('content-disposition')).toContain('viewer-sample.txt');
     expect(full.headers.get('cache-control')).toBe('private, max-age=300');
+    expect(full.headers.get('vary')).toContain('Origin');
+    expect(full.headers.get('vary')).toContain('Authorization');
 
     const viewerQuery = await fileViewerQuery(groupId, fileUri);
     const partial = await expectRequest(206, `/files/download?${viewerQuery}`, undefined, 'GET', undefined, {
       Range: 'bytes=3-6',
     });
     expect(partial.headers.get('content-range')).toBe('bytes 3-6/10');
+    expect(partial.headers.get('cache-control')).toContain('no-store');
     expect(partial.headers.get('content-length')).toBe('4');
     expect(await partial.text()).toBe('3456');
 
@@ -507,7 +533,10 @@ describe('backend permissions', () => {
     await writeFile(join(tempDir, 'storage', groupId, 'linked-media.jpg'), 'media content');
     const mediaTokenResponse = await expectRequest(201, `/gallery/photo/${linkedMediaId}/viewer-token`, owner, 'POST');
     const { token: mediaToken } = (await mediaTokenResponse.json()) as { token: string };
+    expect(jwtService.verify(mediaToken)).not.toHaveProperty('email');
+    expect(jwtService.verify(mediaToken)).not.toHaveProperty('role');
     const media = await expectRequest(200, `/gallery/photo/${linkedMediaId}/file?viewerToken=${mediaToken}`);
+    expect(media.headers.get('cache-control')).toContain('no-store');
     expect(await media.text()).toBe('media content');
     await rm(join(tempDir, 'storage', groupId, 'linked-media.jpg'), { force: true });
   });
@@ -1810,8 +1839,7 @@ describe('backend permissions', () => {
   });
 
   it('uses a reserved underscore namespace for incoming backups', async () => {
-    const incoming = await expectRequest(201, '/backups/incoming', serverAdmin, 'POST', {
-      pairSecret: 'backup-secret',
+    const config = {
       schedule: '0 2 * * *',
       copyPhotos: true,
       sourceServerLabel: 'Source',
@@ -1820,6 +1848,24 @@ describe('backend permissions', () => {
       destinationServerLabel: 'Destination',
       destinationServerBaseUrl: 'http://destination.example.test',
       destinationServerKey: 'destination-layout',
+    };
+    const incoming = await expectRequest(201, '/backups/incoming', serverAdmin, 'POST', config);
+    await expectRequest(409, '/backups/incoming', serverAdmin, 'POST', {
+      ...config,
+      destinationServerKey: 'another-label-for-this-server',
+    });
+    await expectRequest(400, '/backups/outgoing', serverAdmin, 'POST', {
+      ...config,
+      destinationPath: '/unrelated',
+    });
+    await expectRequest(400, '/backups/outgoing', serverAdmin, 'POST', {
+      ...config,
+      destinationPath: '/storage/_backups/source-layout',
+      destinationServerBaseUrl: 'ftp://destination.example.test',
+    });
+    await expectRequest(201, '/backups/outgoing', serverAdmin, 'POST', {
+      ...config,
+      destinationPath: '/storage/_backups/source-layout',
     });
     const backup = (await incoming.json()) as { id: string };
     const storedBackup = await prisma.backup.findUniqueOrThrow({ where: { id: backup.id } });
@@ -1830,7 +1876,6 @@ describe('backend permissions', () => {
     const update = await expectRequest(200, `/backups/${backup.id}`, serverAdmin, 'PATCH', {
       active: false,
       sourceServerLabel: '  Renamed  ',
-      pairSecret: ' ',
     });
     const updated = await update.json();
     expect(updated).toMatchObject({
@@ -1842,17 +1887,11 @@ describe('backend permissions', () => {
       nextRunAt: null,
     });
     expect(updated).not.toHaveProperty('pairSecret');
-    expect((await prisma.backup.findUniqueOrThrow({ where: { id: backup.id } })).pairSecret).toBe('backup-secret');
+    expect(storedBackup).not.toHaveProperty('pairSecret');
 
     const unsafe = await expectRequest(201, '/backups/incoming', serverAdmin, 'POST', {
-      pairSecret: 'backup-secret',
-      schedule: '0 2 * * *',
-      copyPhotos: true,
-      sourceServerLabel: 'Source',
-      sourceServerBaseUrl: 'http://source.example.test',
+      ...config,
       sourceServerKey: '../outside',
-      destinationServerLabel: 'Destination',
-      destinationServerBaseUrl: 'http://destination.example.test',
       destinationServerKey: 'destination-unsafe',
     });
     const normalizedBackup = (await unsafe.json()) as { id: string; sourceServerKey: string };
@@ -1876,7 +1915,6 @@ describe('backend permissions', () => {
     });
     await expectRequest(400, '/gallery?unexpected=1', editor);
     await expectRequest(400, '/backups/incoming', owner, 'POST', {
-      pairSecret: 'secret',
       schedule: '0 * * * *',
       sourceServerLabel: 'Src',
       sourceServerBaseUrl: 'http://127.0.0.1:3100',
@@ -1913,6 +1951,7 @@ describe('backend permissions', () => {
         groupId: 'shared-group',
         content: 'secret-note-body-content',
       });
+      await expectRequest(200, '/users/search/private@example.test', editor);
       await expectRequest(401, '/users');
       await expectRequest(500, '/users', serverOwner);
 
@@ -1920,6 +1959,7 @@ describe('backend permissions', () => {
       const lines = [...stdout.mock.calls, ...stderr.mock.calls].map(([line]) => line.replace(/\d+ms$/, '<duration>'));
       expect(lines).toEqual([
         `${timestamp} POST /api/notes 201 <duration>`,
+        `${timestamp} GET /api/users/search/:query 200 <duration>`,
         `${timestamp} WARN GET /api/users 401 <duration>`,
         `${timestamp} ERROR GET /api/users 500 <duration>`,
       ]);
@@ -2122,6 +2162,16 @@ describe('backend permissions', () => {
     } finally {
       await expectRequest(200, '/settings', serverOwner, 'PATCH', originalSettings);
     }
+  });
+
+  it('removes staged files when validation rejects the upload before the controller runs', async () => {
+    const fields = { groupId: 'shared-group', newPath: '', unexpected: 'invalid' };
+    await expectStatus(400, uploadFile(owner, fields, 'invalid.txt', 'private'));
+    await expectStatus(
+      400,
+      uploadFile(owner, { ...fields, name: 'invalid', conflict: 'skip' }, 'invalid.txt', 'private')
+    );
+    expect(await readdir(join(tempDir, 'files', '_uploads'))).toEqual([]);
   });
 
   it('round-trips relative paths through folder, upload, list, search, info, download, move, copy, and remove', async () => {
@@ -2838,7 +2888,11 @@ describe('backend permissions', () => {
   });
 
   it('supports /users/me profile color updates and verified password changes', async () => {
+    for (const privileged of [serverAdmin, serverOwner]) {
+      await expectRequest(403, `/users/${privileged.user.id}`, privileged, 'PATCH', { password: 'unverified' });
+    }
     const account = await createAuthorizedAccount('profile-flow');
+    const other = await authService.login({ email: account.user.email, password: 'test-password' });
 
     const profileRes = await expectRequest(200, '/users/me', account);
     expect(await profileRes.json()).toMatchObject({ id: account.user.id, email: account.user.email, color: null });
@@ -2869,10 +2923,14 @@ describe('backend permissions', () => {
       newPassword: 'weak',
     });
 
+    await expectRequest(200, '/users/me', other);
     await expectRequest(204, '/users/me/password', account, 'POST', {
       currentPassword: 'test-password',
       newPassword: 'NewPassword1',
     });
+    await expectRequest(200, '/users/me', account);
+    await expectRequest(401, '/users/me', other);
+    await expect(authService.refresh({ refreshToken: other.refreshToken })).rejects.toMatchObject({ status: 401 });
     await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
       status: 401,
     });
@@ -3019,6 +3077,30 @@ describe('backend permissions', () => {
 });
 
 describe('session security', () => {
+  it('rejects stale sign-ins and sessions for inactive accounts', async () => {
+    const account = await createAuthorizedAccount('stale-login');
+    const email = account.user.email;
+    const before = await usersService.findByEmail(email);
+    await prisma.user.update({ where: { id: account.user.id }, data: { disabledAt: new Date() } });
+    await expectRequest(401, '/users/me', account);
+    using lookup = vi.spyOn(usersService, 'findByEmail').mockResolvedValueOnce(before);
+    await expect(authService.login({ email, password: 'test-password' })).rejects.toMatchObject({ status: 401 });
+    expect(lookup).toHaveBeenCalledOnce();
+  });
+
+  it('checks the bcrypt byte limit when setting and verifying passwords', async () => {
+    const password = 'Aa1b' + 'é'.repeat(34);
+    const email = 'password-bytes@example.test';
+    await expectRequest(400, '/users', serverOwner, 'POST', { email, password: password + '1' });
+    await expectRequest(201, '/users', serverOwner, 'POST', { email, password });
+    const account = await authService.login({ email, password });
+    await expect(authService.login({ email, password: password + '1' })).rejects.toMatchObject({ status: 401 });
+    await expectRequest(400, '/users/me/password', account, 'POST', {
+      currentPassword: password,
+      newPassword: password + '1',
+    });
+  });
+
   it('stores hashed tokens, rotates them with a sliding expiry, and revokes a reused token family', async () => {
     await expectRequest(201, '/users', serverOwner, 'POST', {
       email: 'session-family@example.test',
@@ -3061,6 +3143,7 @@ describe('session security', () => {
     const refreshedResponse = await expectRequest(200, '/auth/refresh', undefined, 'POST', {
       refreshToken: first.refreshToken,
     });
+    expect(refreshedResponse.headers.get('cache-control')).toContain('no-store');
     const refreshed = (await refreshedResponse.json()) as Account;
     expect(refreshed.refreshToken).not.toBe(first.refreshToken);
     expect(refreshed.user).not.toHaveProperty('password');

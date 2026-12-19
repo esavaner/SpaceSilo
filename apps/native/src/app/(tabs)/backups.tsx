@@ -338,7 +338,6 @@ export default function BackupsPage() {
         const basePayload = {
           ...buildPayload(selectedSourceServer, selectedDestinationServer),
           pairId: createId(),
-          pairSecret: createId(),
         } satisfies CreateBackupRequest;
 
         const incoming = await selectedDestinationServer.client.backups.createIncoming(basePayload);

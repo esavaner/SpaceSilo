@@ -60,8 +60,16 @@ export const createStreamableFile = (
   const mimeType = getFileMimeType(fileName);
   let range: ByteRange | undefined;
 
+  // Only serve passive previews inline. The text viewer reads other formats as bytes.
+  const inline =
+    disposition === 'inline' &&
+    (mimeType === 'application/pdf' ||
+      mimeType === 'text/plain' ||
+      (/^(image|video|audio)\//.test(mimeType) && mimeType !== 'image/svg+xml'));
+  if (!inline) response.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+  if (response.req.query.viewerToken) response.setHeader('Cache-Control', 'private, no-store');
   response.setHeader('Accept-Ranges', 'bytes');
-  response.setHeader('Vary', 'Authorization');
+  response.vary('Authorization');
 
   if (rangeHeader) {
     try {
@@ -85,8 +93,8 @@ export const createStreamableFile = (
   return new StreamableFile(
     typeof source === 'string' ? fs.createReadStream(source, options) : source.createReadStream(options),
     {
-      type: disposition === 'attachment' ? 'application/octet-stream' : mimeType,
-      disposition: contentDisposition(fileName, disposition),
+      type: inline ? mimeType : 'application/octet-stream',
+      disposition: contentDisposition(fileName, inline ? 'inline' : 'attachment'),
       length,
     }
   );

@@ -1,4 +1,4 @@
-const mediaPermissions = [
+const blockedTVPermissions = [
   'android.permission.READ_EXTERNAL_STORAGE',
   'android.permission.WRITE_EXTERNAL_STORAGE',
   'android.permission.READ_MEDIA_VISUAL_USER_SELECTED',
@@ -30,7 +30,7 @@ module.exports = () => {
           monochromeImage: './src/assets/images/android-icon-monochrome.png',
         },
         predictiveBackGestureEnabled: false,
-        ...(isTV ? { blockedPermissions: mediaPermissions } : { permissions: mediaPermissions }),
+        blockedPermissions: isTV ? blockedTVPermissions : ['android.permission.READ_MEDIA_AUDIO'],
         package: 'com.anonymous.expo54',
       },
       web: {
@@ -39,6 +39,7 @@ module.exports = () => {
         favicon: './src/assets/images/favicon.png',
       },
       plugins: [
+        './plugins/with-build-integrity',
         ['expo-router', { asyncRoutes: { web: 'production' } }],
         [
           'expo-build-properties',
@@ -74,6 +75,7 @@ module.exports = () => {
               [
                 'expo-media-library',
                 {
+                  granularPermissions: ['photo', 'video'],
                   photosPermission:
                     'Allow SpaceSilo to read your photos and videos and verify whether they are backed up.',
                   savePhotosPermission: false,

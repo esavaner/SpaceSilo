@@ -3,13 +3,14 @@ import {
   ChangePasswordRequest,
   CreateUserRequest,
   DeleteUserRequest,
+  fitsPasswordLimit,
   Prisma,
   type Role,
   type TokenPayload,
   UpdateProfileRequest,
   UpdateUserRequest,
 } from '@repo/shared/server';
-import { compare, genSalt, hash } from 'bcrypt';
+import { compare, hash } from 'bcrypt';
 import { rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { GroupsService } from './groups.service';
@@ -41,7 +42,8 @@ export class UsersService {
   ) {}
 
   async hashPassword(password: string) {
-    return hash(password, await genSalt());
+    if (!fitsPasswordLimit(password)) throw Err.BadRequest('api.usersPasswordTooLong');
+    return hash(password, 10);
   }
 
   async create(dto: CreateUserRequest, caller?: Pick<TokenPayload, 'role'>) {
@@ -127,9 +129,10 @@ export class UsersService {
       if (updateUserDto.role !== undefined) {
         throw Err.Forbidden('api.usersRoleChangeForbidden');
       }
-      if (updateUserDto.email !== undefined || updateUserDto.password !== undefined) {
-        throw Err.Forbidden('api.usersSelfCredentialsFlowRequired');
-      }
+    }
+
+    if (isSelf && (updateUserDto.email !== undefined || updateUserDto.password !== undefined)) {
+      throw Err.Forbidden('api.usersSelfCredentialsFlowRequired');
     }
 
     if (isSelf && updateUserDto.disabled !== undefined) {
@@ -210,13 +213,18 @@ export class UsersService {
     if (!user) {
       throw Err.NotFound('api.usersErrorNotFound');
     }
-    if (!(await compare(dto.currentPassword, user.password))) {
+    if (!fitsPasswordLimit(dto.currentPassword) || !(await compare(dto.currentPassword, user.password))) {
       throw Err.Forbidden('api.usersCurrentPasswordInvalid');
     }
 
-    await this.prisma.user.update({
-      where: { id: caller.sub },
-      data: { password: await this.hashPassword(dto.newPassword) },
+    const password = await this.hashPassword(dto.newPassword);
+    await this.prisma.$transaction(async (tx) => {
+      const changed = await tx.user.updateMany({
+        where: { id: caller.sub, password: user.password, disabledAt: null, deletedAt: null },
+        data: { password },
+      });
+      if (!changed.count) throw Err.Forbidden('api.usersCurrentPasswordInvalid');
+      await tx.session.deleteMany({ where: { userId: caller.sub, id: { not: caller.sid } } });
     });
   }
 
@@ -275,12 +283,13 @@ export class UsersService {
       }
 
       await tx.groupMember.deleteMany({ where: { userId: id } });
-      await tx.session.deleteMany({ where: { userId: id } });
-      return tx.user.update({
+      const removed = await tx.user.update({
         where: { id },
         data: { disabledAt: deletedAt, deletedAt },
         ...this.options,
       });
+      await tx.session.deleteMany({ where: { userId: id } });
+      return removed;
     });
 
     for (const group of groupsToDelete) {

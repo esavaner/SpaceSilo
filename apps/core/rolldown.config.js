@@ -14,6 +14,6 @@ export default defineConfig({
     preserveModules: true,
     preserveModulesRoot: 'src',
     keepNames: true,
-    sourcemap: true,
+    sourcemap: process.env.NODE_ENV !== 'production',
   },
 });

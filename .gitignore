@@ -29,12 +29,21 @@ yarn-debug.log*
 yarn-error.log*
 
 # local env files
-.env.local
-.env.development.local
-.env.test.local
-.env.production.local
-
 .env
+.env.*
+!.env.example
+.npmrc
+*.keystore
+*.jks
+*.p8
+*.p12
+*.pfx
+*.der
+.netrc
+*.key
+*.mobileprovision
+credentials.json
+/data/
 
 testing
 *.tsbuildinfo

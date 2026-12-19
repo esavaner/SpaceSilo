@@ -10,7 +10,7 @@
     "reset": "pnpm --filter @repo/shared reset",
     "start:core": "pnpm build:core && pnpm --filter @repo/core start",
     "clean": "node scripts/clean.mjs",
-    "clean:all": "node scripts/clean.mjs --lockfile",
+    "audit:deps": "pnpm audit && pnpm audit signatures",
     "lint": "pnpm -r --if-present lint",
     "typecheck": "pnpm -r --if-present typecheck",
     "check": "pnpm lint && pnpm typecheck"

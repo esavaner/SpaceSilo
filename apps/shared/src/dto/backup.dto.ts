@@ -29,9 +29,6 @@ export class CreateBackupRequest extends BackupOptions {
   pairId?: string;
 
   @NonEmptyString()
-  pairSecret!: string;
-
-  @NonEmptyString()
   schedule!: string;
 
   @NonEmptyString()
@@ -54,9 +51,6 @@ export class CreateBackupRequest extends BackupOptions {
 }
 
 export class UpdateBackupRequest extends BackupOptions {
-  @OptionalString()
-  pairSecret?: string;
-
   @OptionalString()
   schedule?: string;
 

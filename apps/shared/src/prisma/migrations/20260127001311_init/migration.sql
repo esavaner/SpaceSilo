@@ -244,7 +244,6 @@ CREATE TABLE "Group" (
 CREATE TABLE "Backup" (
     "id" TEXT NOT NULL,
     "pairId" TEXT NOT NULL,
-    "pairSecret" TEXT NOT NULL,
     "direction" "BackupDirection" NOT NULL,
     "active" BOOLEAN NOT NULL DEFAULT true,
     "schedule" TEXT NOT NULL,
@@ -413,6 +412,8 @@ CREATE INDEX "Album_parentId_capturedAt_createdAt_idx" ON "Album"("parentId", "c
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Backup_pairId_key" ON "Backup"("pairId");
+CREATE UNIQUE INDEX "Backup_incoming_key" ON "Backup"("sourceServerKey") WHERE "direction" = 'incoming';
+CREATE UNIQUE INDEX "Backup_outgoing_key" ON "Backup"("sourceServerKey", "destinationServerKey") WHERE "direction" = 'outgoing';
 
 -- CreateIndex
 CREATE INDEX "Backup_direction_active_nextRunAt_idx" ON "Backup"("direction", "active", "nextRunAt");

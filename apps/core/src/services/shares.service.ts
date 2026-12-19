@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import {
+  fitsPasswordLimit,
   getGuestPreview,
   numberedFilename,
   type CreateShareRequest,
@@ -76,7 +77,7 @@ const identity = ({ stats }: FileEntry) => [stats.dev, stats.ino, stats.birthtim
 async function linkSettings({ expiresAt, password }: ShareSettingsRequest) {
   const expiry = expiresAt == null ? expiresAt : new Date(expiresAt);
   if (expiry && !(expiry.getTime() > Date.now())) throw Err.BadRequest('api.share.expiry');
-  if (password && (!password.trim() || Buffer.byteLength(password) > 72)) throw Err.BadRequest('api.share.password');
+  if (password && (!password.trim() || !fitsPasswordLimit(password))) throw Err.BadRequest('api.share.password');
   return { expiresAt: expiry, passwordHash: password ? await hash(password, 10) : password };
 }
 
@@ -222,7 +223,7 @@ export class SharesService {
     const link = await this.active(id);
     if (
       link.passwordHash &&
-      (!password || Buffer.byteLength(password) > 72 || !(await compare(password, link.passwordHash)))
+      (!password || !fitsPasswordLimit(password) || !(await compare(password, link.passwordHash)))
     ) {
       throw Err.Unauthorized('api.share.password');
     }
@@ -481,7 +482,7 @@ export class SharesService {
     const file = await open(entry.path);
     try {
       const result = createStreamableFile(file, response, range, name, download ? 'attachment' : 'inline');
-      response.setHeader('Vary', 'Cookie');
+      response.vary('Cookie');
       return result;
     } catch (error) {
       await file.close();

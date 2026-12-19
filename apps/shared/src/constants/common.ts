@@ -5,6 +5,9 @@ export const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 export const uniqueIds = (ids?: readonly string[]) => [...new Set((ids ?? []).filter(Boolean))];
 
+// bcrypt ignores input after the first 72 UTF-8 bytes.
+export const fitsPasswordLimit = (value: string) => new TextEncoder().encode(value).length <= 72;
+
 // Match the database's C collation for IDs and keep page order independent of the device locale.
 export const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -25,6 +28,18 @@ export const sanitizeServerKey = (value: string) =>
     .toLowerCase()
     .replace(/[^a-z0-9.-]+/g, '-')
     .replace(/^[.-]+|[.-]+$/g, '');
+
+// Server addresses are stored and reused as the base for API requests and shared links.
+export function parseServerBaseUrl(value: string) {
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.hostname.startsWith('-')) return;
+    if (url.username || url.password || /[?#]/.test(value)) return;
+    return url;
+  } catch {
+    return;
+  }
+}
 
 export const hasServerWideAccess = (role?: Role) => role === 'owner' || role === 'admin';
 

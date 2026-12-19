@@ -11,14 +11,14 @@ The [NestJS API](apps/core/README.md) and [Expo app](apps/native/README.md) for 
 - Docker with Compose for PostgreSQL, integration tests and deployment
 - FFmpeg, ffprobe and ExifTool on `PATH` for local media processing
 
-Run commands from the repository root. Examples use PowerShell. On macOS and Linux use `pnpm` and your shell's environment syntax. Check [filesystem requirements](#files-isolation) before running core directly.
+Run commands from the repository root. Examples use PowerShell. On macOS and Linux use `pnpm` and your shell's environment syntax. Check [filesystem requirements](#files-isolation) before running core directly. See the [security guide](SECURITY.md) before running outside contributions, changing dependencies or deploying.
 
 ## Development
 
 Install dependencies and start [PostgreSQL 16](compose.dev.yml) on `127.0.0.1:5432`. Keep the seeded instance private.
 
 ```powershell
-pnpm.cmd install
+pnpm.cmd install --frozen-lockfile
 pnpm.cmd db:up
 ```
 
@@ -47,12 +47,13 @@ Open [Expo Web](http://localhost:8081) and enter `http://localhost:3100` without
 
 - Stop PostgreSQL with `pnpm.cmd db:down`. The volume persists. Skip initialization on subsequent starts.
 - Installation generates Prisma. After a schema change run `pnpm.cmd --filter @repo/shared db:generate`. Before MVP, database changes may require recreation.
-- **`pnpm.cmd reset` drops the schema at `DATABASE_URL` and reseeds it.** Use only on a disposable database.
+- **`pnpm.cmd reset` asks before dropping the schema at `DATABASE_URL` and reseeding it.** Use only on a disposable database. The seed command refuses configured instances or databases with users or groups.
 
 ## Validation
 
 ```powershell
 pnpm.cmd check
+pnpm.cmd audit:deps
 pnpm.cmd --filter @repo/core test
 pnpm.cmd --filter @repo/native test
 ```
@@ -65,7 +66,7 @@ Run one [application container](apps/core/Dockerfile) per database and storage s
 
 1. In a shell without development overrides, copy [.env.example](.env.example) to `.env`. Set `DATABASE_URL` to an external PostgreSQL instance reachable from the container.
 2. Generate a unique `JWT_SECRET` of at least 32 characters with `openssl rand -base64 48`. Changing it invalidates existing sessions and previously copied guest URLs.
-3. Create separate persistent directories and set their absolute host paths in `.env`.
+3. Create separate persistent directories and set their absolute host paths in `.env`. Give the app account read and write access to all three. Compose defaults to UID and GID 1000. Set `SPACESILO_UID` and `SPACESILO_GID` to match the host account on Linux or a NAS. Keep it unprivileged. Compose fails if any bind source is missing.
 
    | Variable       | Container path  | Contents                                         |
    | -------------- | --------------- | ------------------------------------------------ |

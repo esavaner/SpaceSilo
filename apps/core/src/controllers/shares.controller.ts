@@ -35,19 +35,16 @@ export class SharesController {
   constructor(private readonly shares: SharesService) {}
 
   @Get()
-  @Header('Cache-Control', 'no-store')
   list(@User() user: TokenPayload) {
     return this.shares.list(user);
   }
 
   @Post()
-  @Header('Cache-Control', 'no-store')
   create(@User() user: TokenPayload, @Body() dto: CreateShareRequest) {
     return this.shares.create(user, dto);
   }
 
   @Post(':id/copy')
-  @Header('Cache-Control', 'no-store')
   copy(@User() user: TokenPayload, @Param('id', ParseUUIDPipe) id: string) {
     return this.shares.copy(user, id);
   }
@@ -79,7 +76,6 @@ export class GuestSharesController {
   constructor(private readonly shares: SharesService) {}
 
   @Post(':id/open')
-  @Header('Cache-Control', 'no-store')
   @HttpCode(200)
   async open(
     @Param('id', ParseUUIDPipe) id: string,
@@ -100,7 +96,6 @@ export class GuestSharesController {
 
   @Get(':id')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
-  @Header('Cache-Control', 'no-store')
   async browse(@Param('id', ParseUUIDPipe) id: string, @Query() query: BrowseShareRequest, @Req() request: Request) {
     const link = await this.shares.authorize(id, readGrant(request));
     return this.shares.page(link, query.item, query.skip);
@@ -109,7 +104,6 @@ export class GuestSharesController {
   @Get(':id/archive')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
-  @Header('X-Content-Type-Options', 'nosniff')
   async archive(@Param('id', ParseUUIDPipe) id: string, @Query() query: ShareItemRequest, @Req() request: Request) {
     const link = await this.shares.authorize(id, readGrant(request));
     return this.shares.archive(link, query.item ?? '', request.signal);
@@ -119,7 +113,6 @@ export class GuestSharesController {
   @Get(':id/thumbnail')
   @Throttle({ default: { limit: 600, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
-  @Header('X-Content-Type-Options', 'nosniff')
   @Header('Cross-Origin-Resource-Policy', 'same-origin')
   async thumbnail(
     @Param('id', ParseUUIDPipe) id: string,
@@ -135,7 +128,6 @@ export class GuestSharesController {
   @Get([':id/preview', ':id/download'])
   @Throttle({ default: { limit: 180, ttl: 60_000 } })
   @Header('Cache-Control', 'private, no-store')
-  @Header('X-Content-Type-Options', 'nosniff')
   @Header('Content-Security-Policy', "default-src 'none'; sandbox")
   @Header('Cross-Origin-Resource-Policy', 'same-origin')
   async content(

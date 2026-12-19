@@ -1,7 +1,7 @@
 import { type INestApplication } from '@nestjs/common';
 import { API_PREFIX_PATH } from '@repo/shared/common';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
-import { extname, relative, resolve, sep } from 'node:path';
+import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { type NextFunction, type Request, type Response } from 'express';
 import { SetupService } from '@/services/setup.service';
 
@@ -14,9 +14,9 @@ const contentTypes: Record<string, string> = {
   '.jpg': 'image/jpeg',
   '.js': 'text/javascript; charset=utf-8',
   '.json': 'application/json; charset=utf-8',
-  '.map': 'application/json; charset=utf-8',
   '.png': 'image/png',
   '.svg': 'image/svg+xml',
+  '.ttf': 'font/ttf',
   '.txt': 'text/plain; charset=utf-8',
   '.webp': 'image/webp',
   '.woff': 'font/woff',
@@ -25,7 +25,7 @@ const contentTypes: Record<string, string> = {
 
 const isInside = (root: string, target: string) => {
   const relation = relative(root, target);
-  return relation === '' || (!relation.startsWith(`..${sep}`) && relation !== '..');
+  return !isAbsolute(relation) && !relation.startsWith(`..${sep}`) && relation !== '..';
 };
 
 const safePath = (root: string, pathname: string) => {
@@ -35,12 +35,13 @@ const safePath = (root: string, pathname: string) => {
   } catch {
     return undefined;
   }
-  if (decoded.includes('\0') || decoded.includes('\\') || decoded.split('/').some((part) => part === '..' || part === '.')) {
+  if (/[\0\\:]/.test(decoded) || decoded.split('/').some((part) => part.startsWith('.'))) {
     return undefined;
   }
   const candidate = resolve(root, decoded.replace(/^\/+/, ''));
   if (!isInside(root, candidate) || !existsSync(candidate)) return undefined;
-  if (lstatSync(candidate).isDirectory()) return undefined;
+  if (!lstatSync(candidate).isFile() || !Object.hasOwn(contentTypes, extname(candidate).toLowerCase()))
+    return undefined;
   const real = realpathSync(candidate);
   return isInside(root, real) ? real : undefined;
 };
@@ -73,6 +74,8 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
       return;
     }
 
+    response.setHeader('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
+
     const state = setup.currentState;
     const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
     const accept = request.headers.accept;
@@ -88,7 +91,9 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
         return;
       }
 
-      const exact = htmlCandidates(normalizedPath).map((candidate) => safePath(root, `/${candidate}`)).find(Boolean);
+      const exact = htmlCandidates(normalizedPath)
+        .map((candidate) => safePath(root, `/${candidate}`))
+        .find(Boolean);
       const notFound = safePath(root, '/+not-found.html');
       const htmlPath = exact ?? notFound;
       if (htmlPath) {
@@ -115,7 +120,7 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
       : 'public, max-age=3600';
     response.set({
       'Cache-Control': cacheControl,
-      'Content-Type': contentTypes[extname(file).toLowerCase()] ?? 'application/octet-stream',
+      'Content-Type': contentTypes[extname(file).toLowerCase()],
     });
     response.sendFile(file);
   });

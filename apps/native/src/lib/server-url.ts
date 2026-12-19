@@ -1,3 +1,5 @@
+import { parseServerBaseUrl } from '@repo/shared/common';
+
 export const normalizeServerUrl = (value: string): string => {
   const trimmed = value.trim();
   if (!trimmed) {
@@ -19,23 +21,5 @@ export const normalizeServerUrl = (value: string): string => {
 
   const candidate = explicitScheme ? trimmed : `http://${trimmed}`;
 
-  try {
-    const parsed = new URL(candidate);
-    if ((parsed.protocol !== 'http:' && parsed.protocol !== 'https:') || parsed.hostname.length === 0) {
-      return trimmed;
-    }
-
-    parsed.pathname = parsed.pathname.replace(/\/+$/, '');
-
-    const serialized = parsed.toString();
-    const suffixIndex = serialized.search(/[?#]/);
-    if (suffixIndex === -1) {
-      return serialized.replace(/\/+$/, '');
-    }
-
-    const prefix = serialized.slice(0, suffixIndex).replace(/\/+$/, '');
-    return `${prefix}${serialized.slice(suffixIndex)}`;
-  } catch {
-    return candidate;
-  }
+  return parseServerBaseUrl(candidate)?.href.replace(/\/+$/, '') ?? candidate;
 };

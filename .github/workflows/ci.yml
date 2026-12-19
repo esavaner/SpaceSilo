@@ -4,14 +4,19 @@ on:
   push:
     branches: [master]
   pull_request:
-    types: [opened, synchronize]
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
 
 jobs:
   ci:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16@sha256:ecbbbb0453093dc78b6b392958709fe7a7c631c1e860f0123ef4938c2c5246ea
         env:
           POSTGRES_USER: test
           POSTGRES_PASSWORD: test
@@ -26,12 +31,20 @@ jobs:
     env:
       DATABASE_URL: postgresql://test:test@localhost:5432/spacesilo_test
     steps:
-      - uses: actions/checkout@v7
-      - uses: pnpm/action-setup@v6
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@v7.0.1
         with:
-          node-version: 26
-          cache: pnpm
+          persist-credentials: false
+      - uses: actions/dependency-review-action@v5.0.1
+        if: github.event_name == 'pull_request'
+      - uses: actions/setup-node@v7.2.0
+        with:
+          node-version: 26.15.1
+          package-manager-cache: false
+      - run: |
+          node scripts/bootstrap-pnpm.mjs
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: pnpm audit
+      - run: pnpm audit signatures
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
       - run: pnpm typecheck

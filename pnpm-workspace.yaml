@@ -3,6 +3,27 @@
   # Docs site is parked until the base project is finished. Remove this line to re-enable it.
   - '!apps/docs'
 
+minimumReleaseAge: 10080
+minimumReleaseAgeStrict: true
+minimumReleaseAgeIgnoreMissingTime: false
+# Existing, signature-verified lock entries only. Remove after 2026-12-21 21:19 UTC.
+minimumReleaseAgeExclude:
+  - '@hookform/resolvers@7.0.16'
+  - '@testcontainers/postgresql@12.2.3'
+  - 'testcontainers@12.2.3'
+  - 'minimatch@11.0.13'
+  - 'sql-escaper@1.10.5'
+minimumReleaseAgeExcludePrune: true
+trustPolicy: no-downgrade
+trustPolicyExclude:
+  # Prisma CLI switched publishers. https://github.com/prisma/orm/issues/30850
+  - 'prisma@7.10.1'
+trustPolicyExcludePrune: true
+trustLockfile: false
+blockExoticSubdeps: true
+strictDepBuilds: true
+verifyDepsBeforeRun: error
+
 # Recheck these overrides when updating their parent packages.
 overrides:
   '@prisma/config@7.10.1>effect': 3.22.6
@@ -11,23 +32,21 @@ overrides:
   'react-native-svg@15.16.0>css-select': 7.0.0
 
 permissions:
-  '@nestjs/core':
+  '@prisma/engines@7.10.1':
     build: true
-  '@prisma/engines':
-    build: true
-  bcrypt:
+  'bcrypt@6.0.0':
     build: true
   cpu-features:
     build: false
+  expo-sqlite:
+    skills: false
   koffi:
     build: false
-  prisma:
+  'prisma@7.10.1':
     build: true
   protobufjs:
     build: false
   react-native-enriched-markdown:
     build: false
-  sharp:
-    build: true
   ssh2:
     build: false

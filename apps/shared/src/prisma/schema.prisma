@@ -1,20 +1,9 @@
-// This is your Prisma schema file,
-// learn more about it in the docs: https://pris.ly/d/prisma-schema
-
-// Looking for ways to speed up your queries, or scale easily with your serverless or edge functions?
-// Try Prisma Accelerate: https://pris.ly/cli/accelerate-init
-
 generator client {
   provider            = "prisma-client"
+  previewFeatures     = ["partialIndexes"]
   output              = "./generated"
   importFileExtension = "ts"
 }
-
-// generator prismaClassGenerator {
-//   provider = "prisma-class-generator"
-//   separateRelationFields = true
-//   dryRun = false
-// }
 
 datasource db {
   provider = "postgresql"
@@ -123,7 +112,6 @@ model Session {
 model Backup {
   id                       String          @id @default(cuid())
   pairId                   String          @unique
-  pairSecret               String
   direction                BackupDirection
   active                   Boolean         @default(true)
   schedule                 String
@@ -153,6 +141,9 @@ model Backup {
   createdById              String
   createdBy                User            @relation(fields: [createdById], references: [id])
 
+  // Each incoming configuration exclusively owns _backups/<sourceServerKey>.
+  @@unique([sourceServerKey], map: "Backup_incoming_key", where: { direction: "incoming" })
+  @@unique([sourceServerKey, destinationServerKey], map: "Backup_outgoing_key", where: { direction: "outgoing" })
   @@index([direction, active, nextRunAt])
   @@index([createdById, direction])
 }
@@ -196,7 +187,9 @@ model Media {
   @@unique([groupId, stemKey])
   @@index([groupId, deletedAt, id])
   @@index([derivativeDueAt])
-  // The initial migration also indexes active and trashed Gallery cursor keys with C collation.
+  // The initial migration applies C collation to id in both Gallery cursor indexes.
+  @@index([groupId, capturedAt, id], map: "Media_gallery_idx", where: { deletedAt: null })
+  @@index([groupId, capturedAt, id], map: "Media_gallery_trash_idx", where: { deletedAt: { not: null } })
   @@index([groupId, capturedAt, createdAt])
   @@index([ownerId, createdAt])
 }

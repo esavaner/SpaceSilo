@@ -1,21 +1,22 @@
 import { HttpException, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import {
   BackupDirection,
+  parseServerBaseUrl,
   readApiMessage,
   sanitizeServerKey,
   type ApiMessageKey,
   type BackupResponse,
   type BackupStatsResponse,
   type CreateBackupRequest,
-  type Prisma,
+  Prisma,
   type TokenPayload,
   type UpdateBackupRequest,
 } from '@repo/shared/server';
 import { CronExpressionParser } from 'cron-parser';
-import { spawn } from 'child_process';
-import * as crypto from 'crypto';
-import * as fs from 'fs';
-import * as path from 'path';
+import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import { NOTE_SNAPSHOT_SELECT } from './notes.service';
 import { NotificationsService } from './notifications.service';
 import { PrismaService } from '@/common/prisma.service';
@@ -38,7 +39,6 @@ type BackupPlan = {
 const BACKUP_SELECT = {
   id: true,
   pairId: true,
-  pairSecret: true,
   direction: true,
   active: true,
   schedule: true,
@@ -72,6 +72,13 @@ type BackupRecord = Prisma.BackupGetPayload<{
 
 const SCHEDULER_INTERVAL_MS = 30_000;
 const EMPTY_STATS: MediaStats = { count: 0, sizeBytes: 0 };
+
+function backupConflict(error: unknown): never {
+  if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+    throw Err.Conflict('api.backupsDuplicatePair');
+  }
+  throw error;
+}
 
 @Injectable()
 export class BackupsService implements OnModuleInit, OnModuleDestroy {
@@ -132,17 +139,19 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   ): Promise<BackupResponse> {
     this.assertAdmin(user);
 
-    const config = await this.prepareConfig(direction, dto);
+    const config = this.prepareConfig(direction, dto);
 
-    const created = await this.prisma.backup.create({
-      data: {
-        ...config,
-        pairId: dto.pairId?.trim() || crypto.randomUUID(),
-        direction,
-        createdById: user.sub,
-      },
-      select: BACKUP_SELECT,
-    });
+    const created = await this.prisma.backup
+      .create({
+        data: {
+          ...config,
+          pairId: dto.pairId?.trim() || randomUUID(),
+          direction,
+          createdById: user.sub,
+        },
+        select: BACKUP_SELECT,
+      })
+      .catch(backupConflict);
 
     return this.toBackupResponse(await this.refreshIfIncoming(created));
   }
@@ -151,11 +160,13 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     this.assertAdmin(user);
 
     const backup = await this.getBackupOrThrow(id);
-    const updated = await this.prisma.backup.update({
-      where: { id },
-      data: await this.prepareConfig(backup.direction, dto, backup),
-      select: BACKUP_SELECT,
-    });
+    const updated = await this.prisma.backup
+      .update({
+        where: { id },
+        data: this.prepareConfig(backup.direction, dto, backup),
+        select: BACKUP_SELECT,
+      })
+      .catch(backupConflict);
 
     return this.toBackupResponse(await this.refreshIfIncoming(updated));
   }
@@ -164,14 +175,17 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     this.assertAdmin(user);
 
     const backup = await this.getBackupOrThrow(id);
+    const incoming =
+      backup.direction === BackupDirection.incoming
+        ? resolveStorageNamespacePath('_backups', backup.sourceServerKey)
+        : undefined;
+    if (incoming && backup.destinationPath !== incoming) throw Err.BadRequest('api.filesInvalidPath');
     const deleted = await this.prisma.backup.delete({
       where: { id },
       select: BACKUP_SELECT,
     });
 
-    if (backup.direction === BackupDirection.incoming && backup.destinationPath) {
-      fs.rmSync(backup.destinationPath, { recursive: true, force: true });
-    }
+    if (incoming) await fs.promises.rm(incoming, { recursive: true, force: true });
 
     return this.toBackupResponse(deleted);
   }
@@ -254,7 +268,11 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     }
 
     try {
-      const plans = await this.buildBackupPlans(backup);
+      // Only a server-created, per-run directory can hold the private notes snapshot.
+      using notes = backup.copyNotes
+        ? fs.mkdtempDisposableSync(path.join(this.ensureDirectory(environment.appDataPath), 'backup-notes-'))
+        : undefined;
+      const plans = await this.buildBackupPlans(backup, notes?.path);
 
       for (const plan of plans) {
         await this.runRsync(plan.sourcePath, backup.destinationServerBaseUrl, plan.targetPath, plan.excludePatterns);
@@ -329,7 +347,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
-  private async buildBackupPlans(backup: BackupRecord): Promise<BackupPlan[]> {
+  private async buildBackupPlans(backup: BackupRecord, notesPath?: string): Promise<BackupPlan[]> {
     const plans: BackupPlan[] = [];
 
     const addDirectory = (key: 'photos' | 'files', root: string, excludePatterns: string[]) => {
@@ -345,8 +363,8 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     if (backup.copyPhotos) addDirectory('photos', environment.storagePath, ['_backups']);
     if (backup.copyFiles) addDirectory('files', environment.filesPath, ['_uploads', '_trash']);
 
-    if (backup.copyNotes) {
-      const snapshot = await this.prepareNotesSnapshot(backup.pairId);
+    if (notesPath) {
+      const snapshot = await this.prepareNotesSnapshot(notesPath);
       plans.push({
         key: 'notes',
         sourcePath: snapshot.rootPath,
@@ -362,17 +380,15 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     return plans;
   }
 
-  private async prepareNotesSnapshot(pairId: string) {
+  private async prepareNotesSnapshot(rootPath: string) {
     const notes = await this.prisma.note.findMany({
       where: { deletedAt: null },
       orderBy: [{ updatedAt: 'desc' }, { id: 'asc' }],
       select: NOTE_SNAPSHOT_SELECT,
     });
 
-    const rootPath = path.join(environment.appDataPath, 'backup-staging', pairId, 'notes');
     const dataPath = path.join(rootPath, 'data');
-    fs.rmSync(rootPath, { recursive: true, force: true });
-    fs.mkdirSync(dataPath, { recursive: true });
+    fs.mkdirSync(dataPath);
 
     for (const note of notes) {
       const notePath = path.join(dataPath, `${note.id}.json`);
@@ -395,7 +411,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     targetPath: string,
     excludePatterns: string[] = []
   ) {
-    const args = ['-a', '--delete'];
+    const args = ['-a', '-s', '--delete'];
 
     for (const pattern of excludePatterns) {
       args.push('--exclude', pattern);
@@ -406,11 +422,10 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       args.push('-e', `ssh -p ${sshPort}`);
     }
 
-    args.push(this.toRsyncDir(sourcePath));
-    args.push(this.buildRemoteTarget(destinationBaseUrl, targetPath));
+    args.push('--', this.toRsyncDir(sourcePath), this.buildRemoteTarget(destinationBaseUrl, targetPath));
 
     await new Promise<void>((resolve, reject) => {
-      const child = spawn(environment.rsyncBin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(environment.rsyncBin, args, { stdio: 'ignore' });
 
       child.on('error', (error: NodeJS.ErrnoException) => {
         if (error.code === 'ENOENT') {
@@ -509,6 +524,16 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       throw Err.BadRequest('api.backupsDestinationPathRequired');
     }
 
+    // rsync mirrors with --delete. Accept only the layout returned by the receiving server.
+    const portable = destinationPath.replaceAll('\\', '/');
+    if (
+      !/^(?:[A-Za-z]:)?\//.test(portable) ||
+      !portable.endsWith(`/_backups/${sourceServerKey}`) ||
+      /[\0\r\n]/.test(portable) ||
+      portable.split('/').includes('..')
+    ) {
+      throw Err.BadRequest('api.filesInvalidPath');
+    }
     return destinationPath;
   }
 
@@ -516,7 +541,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     return backup.direction === BackupDirection.incoming ? this.refreshIncomingStats(backup) : backup;
   }
 
-  private async prepareConfig(direction: BackupDirection, dto: UpdateBackupRequest, backup?: BackupRecord) {
+  private prepareConfig(direction: BackupDirection, dto: UpdateBackupRequest, backup?: BackupRecord) {
     const schedule = this.normalizeSchedule(dto.schedule ?? backup?.schedule);
     const media = backup
       ? this.normalizeMediaSelection(
@@ -535,23 +560,15 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       throw Err.BadRequest('api.backupsServersMustDiffer');
     }
 
-    const fields = backup
-      ? {
-          pairSecret: dto.pairSecret?.trim() || backup.pairSecret,
-          sourceServerLabel: dto.sourceServerLabel?.trim() || backup.sourceServerLabel,
-          destinationServerLabel: dto.destinationServerLabel?.trim() || backup.destinationServerLabel,
-          destinationPath: dto.destinationPath === undefined ? backup.destinationPath : dto.destinationPath.trim(),
-          remoteConfigId: dto.remoteConfigId === undefined ? backup.remoteConfigId : dto.remoteConfigId.trim() || null,
-        }
-      : {
-          pairSecret: requireText(dto.pairSecret, 'api.backupsPairSecretRequired'),
-          sourceServerLabel: requireText(dto.sourceServerLabel, 'api.backupsSourceLabelRequired'),
-          destinationServerLabel: requireText(dto.destinationServerLabel, 'api.backupsDestinationLabelRequired'),
-          destinationPath: dto.destinationPath?.trim() || null,
-          remoteConfigId: dto.remoteConfigId?.trim() || null,
-        };
-
-    await this.assertPairAvailable(direction, sourceServerKey, destinationServerKey, backup?.id);
+    const sourceServerLabel = requireText(
+      dto.sourceServerLabel?.trim() || backup?.sourceServerLabel,
+      'api.backupsSourceLabelRequired'
+    );
+    const destinationServerLabel = requireText(
+      dto.destinationServerLabel?.trim() || backup?.destinationServerLabel,
+      'api.backupsDestinationLabelRequired'
+    );
+    const destinationPath = dto.destinationPath?.trim() ?? backup?.destinationPath ?? null;
     const active = dto.active ?? backup?.active ?? true;
     return {
       schedule,
@@ -561,8 +578,10 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
       sourceServerKey,
       destinationServerBaseUrl,
       destinationServerKey,
-      ...fields,
-      destinationPath: this.resolveDestinationPath(direction, sourceServerKey, fields.destinationPath),
+      sourceServerLabel,
+      destinationServerLabel,
+      remoteConfigId: dto.remoteConfigId === undefined ? backup?.remoteConfigId : dto.remoteConfigId?.trim() || null,
+      destinationPath: this.resolveDestinationPath(direction, sourceServerKey, destinationPath),
       nextRunAt: active ? this.computeNextRun(schedule) : null,
     };
   }
@@ -588,15 +607,9 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
   }
 
   private normalizeUrl(value?: string) {
-    const normalized = requireText(value, 'api.backupsInvalidServerUrl');
-
-    try {
-      const url = new URL(normalized);
-      url.pathname = url.pathname.replace(/\/+$/, '') || '/';
-      return url.toString().replace(/\/$/, '');
-    } catch {
-      throw Err.BadRequest('api.backupsInvalidServerUrl');
-    }
+    const url = parseServerBaseUrl(value ?? '');
+    if (!url) throw Err.BadRequest('api.backupsInvalidServerUrl');
+    return url.href.replace(/\/+$/, '');
   }
 
   private normalizeServerKey(value?: string) {
@@ -607,27 +620,6 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     }
 
     return normalized;
-  }
-
-  private async assertPairAvailable(
-    direction: BackupDirection,
-    sourceServerKey: string,
-    destinationServerKey: string,
-    ignoreId?: string
-  ) {
-    const existing = await this.prisma.backup.findFirst({
-      where: {
-        direction,
-        sourceServerKey,
-        destinationServerKey,
-        ...(ignoreId ? { NOT: { id: ignoreId } } : {}),
-      },
-      select: { id: true },
-    });
-
-    if (existing) {
-      throw Err.Conflict('api.backupsDuplicatePair');
-    }
   }
 
   private ensureIncomingDestinationPath(sourceServerKey: string) {
@@ -719,7 +711,7 @@ export class BackupsService implements OnModuleInit, OnModuleDestroy {
     return { photos, files, notes, totalCount, totalSizeBytes };
   }
 
-  private toBackupResponse({ pairSecret: _pairSecret, lastStats, ...backup }: BackupRecord): BackupResponse {
+  private toBackupResponse({ lastStats, ...backup }: BackupRecord): BackupResponse {
     const lastError = backup.lastError ? (readApiMessage(backup.lastError)?.message ?? 'api.backupsRsyncFailed') : null;
     return { ...backup, lastError, stats: this.parseStats(lastStats) };
   }
