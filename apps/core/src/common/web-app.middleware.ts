@@ -28,7 +28,7 @@ const isInside = (root: string, target: string) => {
   return !isAbsolute(relation) && !relation.startsWith(`..${sep}`) && relation !== '..';
 };
 
-const safePath = (root: string, pathname: string) => {
+const decodeSafePath = (pathname: string) => {
   let decoded: string;
   try {
     decoded = decodeURIComponent(pathname);
@@ -38,6 +38,12 @@ const safePath = (root: string, pathname: string) => {
   if (/[\0\\:]/.test(decoded) || decoded.split('/').some((part) => part.startsWith('.'))) {
     return undefined;
   }
+  return decoded;
+};
+
+const safePath = (root: string, pathname: string) => {
+  const decoded = decodeSafePath(pathname);
+  if (!decoded) return undefined;
   const candidate = resolve(root, decoded.replace(/^\/+/, ''));
   if (!isInside(root, candidate) || !existsSync(candidate)) return undefined;
   if (!lstatSync(candidate).isFile() || !Object.hasOwn(contentTypes, extname(candidate).toLowerCase()))
@@ -46,10 +52,18 @@ const safePath = (root: string, pathname: string) => {
   return isInside(root, real) ? real : undefined;
 };
 
-const htmlCandidates = (pathname: string) => {
+const findPage = (root: string, pathname: string) => {
   const route = pathname.replace(/^\/+|\/+$/g, '');
-  if (!route) return ['index.html'];
-  return [`${route}.html`, `${route}/index.html`];
+  if (!route) return safePath(root, 'index.html');
+  const literal = safePath(root, `${route}.html`) ?? safePath(root, `${route}/index.html`);
+  if (literal) return literal;
+
+  // Expo exports one HTML file per dynamic route, with the parameter name in brackets.
+  const detail = /^\/(connections|group)\/([^/]+)$/.exec(pathname);
+  if (!detail) return undefined;
+  const id = decodeSafePath(detail[2]);
+  if (!id || /[/.%]/.test(id)) return undefined;
+  return safePath(root, detail[1] === 'connections' ? 'connections/[serverId].html' : 'group/[groupId].html');
 };
 
 export function serveWebApp(app: INestApplication, distPath: string, setup: SetupService) {
@@ -91,15 +105,12 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
         return;
       }
 
-      const exact = htmlCandidates(normalizedPath)
-        .map((candidate) => safePath(root, `/${candidate}`))
-        .find(Boolean);
-      const notFound = safePath(root, '/+not-found.html');
-      const htmlPath = exact ?? notFound;
+      const page = findPage(root, normalizedPath);
+      const htmlPath = page ?? safePath(root, '/+not-found.html');
       if (htmlPath) {
         const marker = `<meta name="spacesilo-home" content="${state}">`;
         const html = readFileSync(htmlPath, 'utf8').replace('</head>', `${marker}</head>`);
-        response.status(exact ? 200 : 404).set({
+        response.status(page ? 200 : 404).set({
           'Cache-Control': 'no-cache',
           'Content-Type': 'text/html; charset=utf-8',
         });

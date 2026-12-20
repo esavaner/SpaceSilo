@@ -26,11 +26,16 @@ const setup = (email: string, serverName: string, origin = baseUrl) =>
 
 async function prepareWeb(dir: string) {
   const webDist = join(dir, 'web');
-  await mkdir(join(webDist, '_expo/static'), { recursive: true });
+  for (const folder of ['_expo/static', 'connections', 'group']) {
+    await mkdir(join(webDist, folder), { recursive: true });
+  }
   await Promise.all([
     writeFile(join(webDist, 'index.html'), '<html><head><title>Home</title></head><body>home</body></html>'),
     writeFile(join(webDist, 'setup.html'), '<html><head><title>Setup</title></head><body>setup</body></html>'),
     writeFile(join(webDist, 'login.html'), '<html><head><title>Login</title></head><body>login</body></html>'),
+    writeFile(join(webDist, 'connections/index.html'), '<html><head></head><body>connections</body></html>'),
+    writeFile(join(webDist, 'connections/[serverId].html'), '<html><head></head><body>server</body></html>'),
+    writeFile(join(webDist, 'group/[groupId].html'), '<html><head></head><body>group</body></html>'),
     writeFile(join(webDist, '+not-found.html'), '<html><head></head><body>missing</body></html>'),
     writeFile(join(webDist, '_expo/static/app.js'), 'console.log("asset")'),
     writeFile(join(webDist, '_expo/static/app.js.map'), '{}'),
@@ -56,8 +61,10 @@ it('keeps the deployed migration in sync with the Prisma schema', () => {
 
 describe('first-run setup', () => {
   it('redirects page requests and injects the unconfigured marker without a status endpoint', async () => {
-    const home = await expectStatus(302, request('/', { headers: htmlHeaders }));
-    expect(home.headers.get('location')).toBe('/setup');
+    for (const path of ['/', '/connections/saved', '/group/family']) {
+      const page = await expectStatus(302, request(path, { headers: htmlHeaders }));
+      expect(page.headers.get('location')).toBe('/setup');
+    }
 
     const setup = await expectStatus(200, request('/setup', { headers: htmlHeaders }));
     expect(setup.headers.get('cache-control')).toBe('no-cache');
@@ -260,6 +267,45 @@ describe('first-run setup', () => {
     expect(await api404.text()).not.toContain('<html');
 
     await expectStatus(404, request('/%2e%2e%2fsecret.txt', { headers: htmlHeaders }));
+  });
+
+  it.each([
+    ['/connections/saved-1', 'server'],
+    ['/group/family%20photos/?serverId=saved-1', 'group'],
+  ])('serves the exported detail page for GET and HEAD %s', async (path, page) => {
+    const get = await expectStatus(200, request(path, { headers: htmlHeaders }));
+    expect(get.headers.get('cache-control')).toBe('no-cache');
+    const html = await get.text();
+    expect(html).toContain('<meta name="spacesilo-home" content="configured">');
+    expect(html).toContain(`<body>${page}</body>`);
+
+    const head = await expectStatus(200, request(path, { method: 'HEAD' }));
+    expect(head.headers.get('content-type')).toContain('text/html');
+    expect(await head.text()).toBe('');
+  });
+
+  it('prefers literal pages and limits detail routes to one safe page segment', async () => {
+    for (const path of ['/connections', '/connections/index']) {
+      const page = await expectStatus(200, request(path, { headers: htmlHeaders }));
+      expect(await page.text()).toContain('<body>connections</body>');
+    }
+
+    for (const path of [
+      '/unknown/id',
+      '/group',
+      '/group/a/b',
+      '/connections/a%2Fb',
+      '/group/%2Ehidden',
+      '/group/bad%ZZ',
+      '/connections/missing%2Ejs',
+    ]) {
+      const missing = await expectStatus(404, request(path, { headers: htmlHeaders }));
+      expect(await missing.text()).toContain('<body>missing</body>');
+    }
+    const asset = await expectStatus(404, request('/connections/missing.js', { headers: htmlHeaders }));
+    expect(await asset.text()).not.toContain('spacesilo-home');
+    await expectStatus(404, request('/group/family', { headers: { Accept: 'application/json' } }));
+    await expectStatus(401, request('/api/groups/family', { headers: htmlHeaders }));
   });
 
   it('rate limits setup writes', async () => {
