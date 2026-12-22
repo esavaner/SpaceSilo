@@ -9,7 +9,7 @@ import {
   theme,
   useModal,
 } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
 import { useMemo, useRef, useState } from 'react';
@@ -110,23 +110,27 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
           const server = servers.get(serverId)!;
           try {
             const result = await server.client.trash.change(request);
-            if (result.renamed) toast.info(t('trashActions.renamed', { server: server.label }));
+            if (result.renamed) toast.info('restoredWithNewName', t('trashActions.renamed', { server: server.label }));
             return result.count;
           } catch (error) {
-            toast.error(t('trashActions.failed', { server: server.label, reason: tApiErr(t, error) }));
+            toast.error('trashFailed', t('trashActions.failed', { server: server.label, reason: tApiErr(t, error) }));
             return 0;
           } finally {
             const accountId = server.client.account?.id;
             if (request.kind === 'photo' && accountId) {
               void invalidateDeviceMediaMatches(serverId, accountId, request.ids === 'all' ? 'trash' : request.ids)
                 .then((ids) => publishDeviceMediaStatuses({ serverId, accountId }, ids))
-                .catch(() => toast.error(t('phone.checkFailed')));
+                .catch(() => toast.error('phoneCheckFailed', t('phone.checkFailed')));
             }
           }
         })
       );
       const count = results.reduce((sum, result) => sum + result, 0);
-      if (count) toast.success(t(action === 'restore' ? 'trashActions.restored' : 'trashActions.purged', { count }));
+      if (count)
+        toast.success(
+          action === 'restore' ? 'restoredFromTrash' : 'permanentlyDeleted',
+          t(action === 'restore' ? 'trashActions.restored' : 'trashActions.purged', { count })
+        );
       setSelected([]);
 
       if (tasks.some((task) => task.kind === 'file')) {

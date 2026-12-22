@@ -22,7 +22,7 @@ import {
   theme,
   useThemeColors,
 } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -78,16 +78,16 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
     onSuccess: (updated) => {
       queryClient.setQueryData(queryKey, updated);
       if (server.client.account) server.client.account = { ...server.client.account, ...updated };
-      toast.success(t('profile.saved'));
+      toast.success('profileSaved', t('profile.saved'));
     },
-    onError: (mutationError) => toast.error(tApiErr(t, mutationError, 'profile.saveFailed')),
+    onError: (mutationError) => toast.error('profileSaveFailed', tApiErr(t, mutationError, 'profile.saveFailed')),
   });
 
   const { mutate: changePassword, isPending: isChangingPassword } = useMutation({
     mutationFn: (values: ChangePasswordRequest) => server.client.users.changePassword(values),
     onSuccess: () => {
       reset();
-      toast.success(t('password.changed'));
+      toast.success('passwordChanged', t('password.changed'));
     },
     onError: (mutationError) => {
       if (
@@ -97,7 +97,7 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
         setError('currentPassword', { message: t('api.user.password') }, { shouldFocus: true });
         return;
       }
-      toast.error(tApiErr(t, mutationError, 'password.changeFailed'));
+      toast.error('passwordChangeFailed', tApiErr(t, mutationError, 'password.changeFailed'));
     },
   });
 

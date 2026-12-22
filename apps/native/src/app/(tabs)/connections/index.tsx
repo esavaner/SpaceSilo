@@ -8,7 +8,7 @@ import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { useValidators } from '@/hooks/useValidators';
 import { useServerContext } from '@/providers/ServerProvider';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { router } from 'expo-router';
 import { useRef, useState } from 'react';
@@ -58,6 +58,7 @@ export default function ConnectionsPage() {
       });
 
       toast.success(
+        'connectionAdded',
         t('connections.added', {
           provider: t('connections.nas'),
           name: savedServer.label,
@@ -67,7 +68,7 @@ export default function ConnectionsPage() {
       setAdding(false);
       if (isTv) router.replace('/gallery');
     } catch (error) {
-      toast.error(tApiErr(t, error, 'connections.failed'));
+      toast.error('connectionFailed', tApiErr(t, error, 'connections.failed'));
     } finally {
       setIsSavingCoreNas(false);
     }
@@ -78,9 +79,9 @@ export default function ConnectionsPage() {
   const onRemoveCoreServer = async (serverId: string) => {
     setBusyServerId(serverId);
     try {
-      if (await removeServer(serverId)) toast.success(t('connections.removed'));
+      if (await removeServer(serverId)) toast.success('connectionRemoved', t('connections.removed'));
     } catch {
-      toast.error(t('connections.removeFailed'));
+      toast.error('connectionRemoveFailed', t('connections.removeFailed'));
     } finally {
       setBusyServerId(null);
     }

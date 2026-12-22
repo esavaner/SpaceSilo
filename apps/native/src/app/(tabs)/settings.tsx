@@ -8,7 +8,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { SLIDESHOW_DURATION_OPTIONS } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds, setSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
 import { Button, Icon, ListRow, Select, Tabs, useThemeColors, useThemeMode, type ThemeMode } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -32,7 +32,7 @@ export default function SettingsPage() {
     } catch (error) {
       console.error('Failed to save slideshow duration', error);
       setSlideshowDuration(previous);
-      toast.error(t('settings.saveFailed'));
+      toast.error('settingsSaveFailed', t('settings.saveFailed'));
     }
   };
 

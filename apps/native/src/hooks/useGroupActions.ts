@@ -1,4 +1,4 @@
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useServerClient } from '@/hooks/useServerQueries';
 import { useModal } from '@repo/shared/native';
 import { useQueryClient, useMutation } from '@tanstack/react-query';
@@ -22,9 +22,13 @@ export const useGroupActions = () => {
   const { closeModal } = useModal();
   const getServerClient = useServerClient();
 
-  const success = (message: string, description?: string) => {
+  const success = (
+    event: 'groupSaved' | 'groupAccessChanged' | 'invitationSent' | 'invitationAnswered',
+    message: string,
+    description?: string
+  ) => {
     closeModal();
-    toast.success(message, { description });
+    toast.success(event, message, { description });
     for (const resource of ['groupInvites', 'groups', 'shares', 'files', 'trash', 'notes', 'gallery', 'albums']) {
       queryClient.invalidateQueries({ queryKey: [resource] });
     }
@@ -33,10 +37,10 @@ export const useGroupActions = () => {
   const { mutate: createGroup, isPending: isCreatingGroup } = useMutation({
     mutationFn: ({ serverId, ...data }: CreateGroupRequest & { serverId: string }) =>
       getServerClient(serverId).groups.create(data),
-    onSuccess: (_, { name }) => success(t('groups.created', { name })),
+    onSuccess: (_, { name }) => success('groupSaved', t('groups.created', { name })),
     onError: (error, { name }) => {
       const message = tApiErr(t, error);
-      toast.error(message === t('genericError') ? t('groups.createFailed', { name }) : message);
+      toast.error('groupSaveFailed', message === t('genericError') ? t('groups.createFailed', { name }) : message);
     },
   });
 
@@ -44,24 +48,39 @@ export const useGroupActions = () => {
     mutationFn: ({ id, serverId, action }: InviteTarget) =>
       getServerClient(serverId).groups.respondToInvite(id, action),
     onSuccess: (_, { action, description }) =>
-      success(t(action === 'accept' ? 'invites.accepted' : 'invites.declined'), description),
+      success('invitationAnswered', t(action === 'accept' ? 'invites.accepted' : 'invites.declined'), description),
     onSettled: (_, error, { serverId }) => {
       void queryClient.invalidateQueries({ queryKey: ['notifications', serverId] });
       if (error) void queryClient.invalidateQueries({ queryKey: ['groupInvites', serverId] });
     },
     onError: (error, { action, description }) => {
-      toast.error(tApiErr(t, error, action === 'accept' ? 'invites.acceptFailed' : 'invites.declineFailed'), {
-        description,
-      });
+      toast.error(
+        'invitationFailed',
+        tApiErr(t, error, action === 'accept' ? 'invites.acceptFailed' : 'invites.declineFailed'),
+        {
+          description,
+        }
+      );
     },
   });
 
   type Change = { run: () => Promise<GroupResponse>; successKey: string; errorKey: string };
   const change = useMutation({
     mutationFn: ({ run }: Change) => run(),
-    onSuccess: (_, { successKey }) => success(t(successKey)),
+    onSuccess: (_, { successKey }) =>
+      success(
+        successKey === 'invites.sent'
+          ? 'invitationSent'
+          : successKey === 'groups.updated'
+            ? 'groupSaved'
+            : 'groupAccessChanged',
+        t(successKey)
+      ),
     onError: (error, { errorKey }) => {
-      toast.error(tApiErr(t, error, errorKey));
+      toast.error(
+        errorKey === 'invites.sendFailed' ? 'invitationFailed' : 'groupSaveFailed',
+        tApiErr(t, error, errorKey)
+      );
     },
   });
   const submit = (run: Change['run'], successKey: string, errorKey: string, options?: { onSuccess?: () => void }) =>

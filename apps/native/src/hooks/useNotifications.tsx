@@ -1,10 +1,10 @@
 import { createContext, useEffect, useRef, useState, type PropsWithChildren } from 'react';
 import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
-import { router, usePathname } from 'expo-router';
+import { usePathname } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import type { NotificationResponse } from '@repo/shared/common';
-import { serverToast, toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { notificationSummary } from '@/utils/notifications';
 import { useServerQueries } from './useServerQueries';
@@ -57,9 +57,8 @@ function useActivity() {
       );
       if (!latest) continue;
       const { title, tone } = notificationSummary(t, latest.event);
-      serverToast[tone](title, {
+      toast[tone](latest.event.kind === 'invite' ? 'serverInvitation' : 'serverScan', title, {
         description: server.label,
-        action: { label: t('details'), onClick: () => router.navigate('/notifications') },
       });
     }
     seen.current = next;
@@ -72,7 +71,7 @@ function useActivity() {
       await server.client.notifications.setRead({ read, id });
       await client.invalidateQueries({ queryKey: ['notifications', serverId] });
     } catch {
-      toast.error(t('notifications.updateFailed'), { description: server.label });
+      toast.error('readStatusFailed', t('notifications.updateFailed'), { description: server.label });
     }
   }
 

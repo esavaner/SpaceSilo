@@ -2,7 +2,7 @@ import type { TransferAction } from '@repo/shared/common';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { UploadCollisionModal } from '@/components/modals/UploadCollision.modal';
 import type { FileUploadCollision } from '@/providers/FileUploadProvider';
 import { tApiErr } from '@/i18n/translate';
@@ -73,15 +73,15 @@ export function useFileTransfer() {
       if (failed) {
         const reason = tApiErr(t, firstError, action === 'move' ? 'files.moveFailed' : 'files.copyFailed');
         if (!succeeded && request.onFailure) request.onFailure(reason);
-        else toast.error([message, reason].join(' · '));
+        else toast.error('transferFailed', [message, reason].join(' · '));
       } else if (succeeded) {
-        toast.success(message);
-      } else if (skipped) toast.info(t('files.skipped', { count: skipped }));
+        toast.success('transferFinished', message);
+      } else if (skipped) toast.info('transferSkipped', t('files.skipped', { count: skipped }));
     },
     onError: (error, { action, onFailure }) => {
       const reason = tApiErr(t, error, action === 'move' ? 'files.moveFailed' : 'files.copyFailed');
       if (onFailure) onFailure(reason);
-      else toast.error(reason);
+      else toast.error('transferFailed', reason);
     },
   });
   const prompt = collision && (

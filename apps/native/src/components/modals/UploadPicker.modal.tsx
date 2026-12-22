@@ -1,7 +1,7 @@
 import { CompactStack, InsetPanel, ItemDetails, SecondaryText } from '../layout';
 import { Button, Dropzone, Icon, InputInfo, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { File as ExpoFile } from 'expo-file-system';
 import { Image } from 'expo-image';
 import { type ChangeEvent, useEffect, useRef, useState } from 'react';
@@ -134,7 +134,7 @@ export const UploadPickerModal = ({
       });
       if (!result.canceled) addFiles(result.result);
     } catch {
-      toast.error(t(gallery ? 'gallery.upload.pickFailed' : 'files.upload.pickFailed'));
+      toast.error('uploadPickerFailed', t(gallery ? 'gallery.upload.pickFailed' : 'files.upload.pickFailed'));
     }
   };
 

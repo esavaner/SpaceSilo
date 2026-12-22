@@ -3440,8 +3440,6 @@ async function interruptedRun() {
   vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t, i18n: { language: 'en' } }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: () => queryClient }));
   vi.doMock('@repo/shared/native/toast', () => ({
-    serverToast: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() },
-    recordToast: vi.fn(),
     toast: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() },
   }));
   vi.doMock('@/i18n/translate', () => ({}));

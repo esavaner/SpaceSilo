@@ -18,7 +18,7 @@ import { ServerLogo } from '@/components/general/server-logo';
 import { useTranslation } from 'react-i18next';
 import { createContext, useState } from 'react';
 import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useNotifications } from '@/hooks/useNotifications';
 import { Row } from './layout';
@@ -343,7 +343,9 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
                   hitSlop={8}
                   checked={!server.hidden}
                   onValueChange={(visible) => {
-                    void setServerVisible(server.id, visible).catch(() => toast.error(t('nav.saveFailed')));
+                    void setServerVisible(server.id, visible).catch(() =>
+                      toast.error('visibilitySaveFailed', t('nav.saveFailed'))
+                    );
                   }}
                 />
               )}

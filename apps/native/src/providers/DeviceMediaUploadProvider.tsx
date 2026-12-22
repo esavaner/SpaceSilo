@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { isRecord, readApiMessage } from '@repo/shared/common';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { createContext, useEffect, useMemo, useRef, useState, type PropsWithChildren } from 'react';
 import { useRequiredContext } from '../hooks/useRequiredContext';
 import { createDeviceMediaRefresh, publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
@@ -167,7 +167,7 @@ function useDeviceUploadQueue() {
         })
         .catch((error) => {
           console.error('Failed to persist device media upload queue', error);
-          toast.error(t('phone.upload.saveFailed'));
+          toast.error('uploadQueueSaveFailed', t('phone.upload.saveFailed'));
           return false;
         });
     }
@@ -382,13 +382,13 @@ function useDeviceUploadQueue() {
     automatic?: DeviceMediaAutomaticUploadOptions
   ) => {
     if (!restored) {
-      if (!automatic) toast.error(t('phone.upload.saveFailed'));
+      if (!automatic) toast.error('uploadQueueSaveFailed', t('phone.upload.saveFailed'));
       return null;
     }
     const server = serversRef.current.find((candidate) => candidate.id === target.serverId);
     const accountId = server?.client.account?.id;
     if (!server || !accountId || (automatic && automatic.accountId !== accountId)) {
-      if (!automatic) toast.error(t('phone.upload.target'));
+      if (!automatic) toast.error('uploadTargetMissing', t('phone.upload.target'));
       return null;
     }
     // A failed batch can still be awaited. A suspended entry can be resumed
@@ -470,7 +470,7 @@ function useDeviceUploadQueue() {
       );
       return [...keep, ...next];
     });
-    if (!automatic) toast.info(t('phone.upload.started', { count: next.length }));
+    if (!automatic) toast.info('uploadStarted', t('phone.upload.started', { count: next.length }));
     void drainQueue();
     return batchId;
   };
@@ -599,7 +599,7 @@ function useDeviceUploadQueue() {
       .catch((error) => {
         if (canceled) return;
         console.error('Failed to restore device media upload queue', error);
-        toast.error(t('phone.upload.saveFailed'));
+        toast.error('uploadQueueSaveFailed', t('phone.upload.saveFailed'));
       });
     return () => {
       canceled = true;
@@ -658,7 +658,7 @@ function useDeviceUploadQueue() {
       batchWaiters.current.delete(batchId);
       void completion.catch((error) => {
         console.error('Failed to persist verified device media uploads', error);
-        toast.error(t('phone.upload.saveFailed'));
+        toast.error('uploadQueueSaveFailed', t('phone.upload.saveFailed'));
       });
       if (restoring || batch.some((item) => item.automatic)) return;
       const server = serversRef.current.find((candidate) => candidate.id === batch[0].serverId);

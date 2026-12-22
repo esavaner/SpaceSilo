@@ -1,5 +1,5 @@
 import { Button, Icon, useThemeColors } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -41,7 +41,9 @@ export function usePageRefresh(target?: PageRefresh, backgroundRefresh = false) 
     if (target.page === 'gallery') target.onRefreshStart?.();
     setManualRefresh(true);
     try {
-      await refreshPage(client, allServers, target, (server) => toast.error(t('connections.loadFailed', { server })));
+      await refreshPage(client, allServers, target, (server) =>
+        toast.error('refreshFailed', t('connections.loadFailed', { server }))
+      );
     } finally {
       busy.current = false;
       setManualRefresh(false);

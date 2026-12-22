@@ -309,6 +309,9 @@ it('queues Gallery moves across servers and groups, verifies again on cleanup re
 
 it('queues mixed sources, cancels individual items, refreshes both panes and never retries completed jobs', async () => {
   const state = await setupQueue();
+  const { subscribeToasts } = await import('../src/lib/toast');
+  const history = vi.fn();
+  const stop = subscribeToasts(history);
   const { source, destination, servers, invalidate, render } = state;
   const reading = Promise.withResolvers();
   source.read.mockImplementationOnce(() => reading.promise);
@@ -321,6 +324,7 @@ it('queues mixed sources, cancels individual items, refreshes both panes and nev
   };
   await act(async () => state.queue.enqueue(batch));
   expect(toast.info).toHaveBeenCalledExactlyOnceWith('transfers.started', { id: state.queue.jobs[0].batchId });
+  expect(history).not.toHaveBeenCalled();
   expect(state.queue.jobs.map(({ status }) => status)).toEqual(['relaying', 'queued', 'queued', 'queued']);
   const [first, second, , last] = state.queue.jobs;
   await act(async () => {
@@ -331,6 +335,12 @@ it('queues mixed sources, cancels individual items, refreshes both panes and nev
   expect(state.queue.jobs.map(({ status }) => status)).toEqual(['canceled', 'moved', 'skipped', 'canceled']);
   expect(toast.info).toHaveBeenLastCalledWith('files.moveSummary · files.skipped · transfers.stopped', {
     id: first.batchId,
+  });
+  stop();
+  expect(history).toHaveBeenCalledExactlyOnceWith({
+    tone: 'info',
+    title: 'files.moveSummary · files.skipped · transfers.stopped',
+    accounts: ['to:account', 'from:account'],
   });
   expect(destination.local).toHaveBeenCalledOnce();
   expect(source.complete).not.toHaveBeenCalled();

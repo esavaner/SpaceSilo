@@ -2,7 +2,7 @@ import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { Text, theme, useModal } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { destinations, type PaneTargets } from '@/hooks/file-drag';
 import type { useFileList } from '@/hooks/useFileList';
 import { useFileUpload } from '@/providers/FileUploadProvider';
@@ -36,7 +36,7 @@ export function FilePaneUpload({ pane, list }: { pane: PaneTargets; list: Return
     const files = Array.from(data.files);
     if (!files.length || !allowed) return;
     if (Array.from(data.items).some((item) => item.webkitGetAsEntry?.()?.isDirectory)) {
-      toast.error(t('files.upload.filesOnly'));
+      toast.error('uploadSelectionInvalid', t('files.upload.filesOnly'));
       return;
     }
     const { serverId, groupId, path } = targets[0];

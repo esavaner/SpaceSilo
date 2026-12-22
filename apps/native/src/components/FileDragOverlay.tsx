@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
 import styled from 'styled-components/native';
 import { Text, theme, useModal, useThemeColors } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import type { FileDrag, Preview } from '@/hooks/file-drag';
 import { useFileTransfer } from '@/hooks/useFileTransfer';
 import { crossesGroups } from '@/utils/group-transfers';
@@ -34,7 +34,7 @@ export function FileDragOverlay({ drag }: { drag: FileDrag }) {
       setPreview(next && rect ? { ...next, rect } : undefined);
     },
     drop: ({ items, targets, onSuccess }) => {
-      if (transfer.isPending) return toast.info(t('files.moving'));
+      if (transfer.isPending) return toast.info('transferBusy', t('files.moving'));
       const [target] = targets;
       if (targets.length === 1 && !crossesGroups(items, target)) {
         transfer.mutate({ action: 'move', items, target, onSuccess });
@@ -42,7 +42,7 @@ export function FileDragOverlay({ drag }: { drag: FileDrag }) {
         openModal(<FileMoveCopyModal selectedItems={items} dropTargets={targets} onSuccess={onSuccess} />);
       }
     },
-    reject: (key) => toast.error(t(key)),
+    reject: (key) => toast.error('transferRejected', t(key)),
   }));
   const { bounds, problem, rect } = preview ?? {};
   const borderColor = problem ? colors.error.default : colors.primary.default;

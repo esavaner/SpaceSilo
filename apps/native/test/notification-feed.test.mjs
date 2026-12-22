@@ -13,14 +13,13 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
   }));
   const connections = { filteredServers: servers };
   const toast = { info: vi.fn(), error: vi.fn() };
-  const navigate = vi.fn();
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => connections }));
   vi.doMock('react-native', () => ({
     AppState: { currentState: 'active', addEventListener: () => ({ remove() {} }) },
   }));
-  vi.doMock('expo-router', () => ({ router: { navigate }, usePathname: () => '/gallery' }));
+  vi.doMock('expo-router', () => ({ usePathname: () => '/gallery' }));
   vi.doMock('react-i18next');
-  vi.doMock('@repo/shared/native/toast', () => ({ toast, serverToast: toast }));
+  vi.doMock('@repo/shared/native/toast', () => ({ toast }));
   vi.doMock('../src/hooks/useToastHistory', () => ({ useToastHistory: () => ({ entries: [] }) }));
   vi.doMock('@/utils/notifications', () => ({
     notificationSummary: () => ({ title: 'Group invitation', tone: 'info' }),
@@ -49,12 +48,7 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
   await act(async () => client.invalidateQueries({ queryKey: ['notifications', '1'] }));
   await flush();
   expect(feed.unread).toBe(2);
-  expect(toast.info).toHaveBeenCalledExactlyOnceWith(
-    'Group invitation',
-    expect.objectContaining({ description: 'Work' })
-  );
-  toast.info.mock.calls[0][1].action.onClick();
-  expect(navigate).toHaveBeenCalledWith('/notifications');
+  expect(toast.info).toHaveBeenCalledExactlyOnceWith('Group invitation', { description: 'Work' });
   work.list.mockResolvedValue([{ ...invite, read: true }]);
   await act(async () => feed.setRead('1', true, invite.id));
   await flush();

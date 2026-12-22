@@ -1,7 +1,7 @@
 import { Redirect } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { LocalMessageError, tApiErr } from '@/i18n/translate';
 import { ApiError } from '@/api/_client';
 import { requestHomeSetup, SETUP_COMPLETE_KEY, useBundledHome } from '@/lib/home';
@@ -24,7 +24,7 @@ export default function SetupScreen() {
       try {
         window.sessionStorage.setItem(SETUP_COMPLETE_KEY, '1');
       } catch {
-        toast.success(t('auth.setupComplete'));
+        toast.success('setupComplete', t('auth.setupComplete'));
       }
       window.location.assign('/');
     },
@@ -33,7 +33,7 @@ export default function SetupScreen() {
         window.location.assign('/login');
         return;
       }
-      toast.error(tApiErr(t, error));
+      toast.error('setupFailed', tApiErr(t, error));
     },
   });
 

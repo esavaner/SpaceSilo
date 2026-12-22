@@ -1,4 +1,4 @@
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useServerClient } from '@/hooks/useServerQueries';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { type CreateNoteRequest, type NoteResponse, type UpdateNoteRequest } from '@repo/shared/common';
@@ -23,7 +23,7 @@ export const useNoteActions = () => {
   const success = (message: string, quiet = false) => {
     if (!quiet) {
       closeModal();
-      toast.success(message);
+      toast.success('noteSaved', message);
     }
     queryClient.invalidateQueries({ queryKey: ['notes'] });
   };
@@ -32,7 +32,7 @@ export const useNoteActions = () => {
     mutationFn: async ({ serverId, ...dto }) => getServerClient(serverId).notes.create(dto),
     onSuccess: () => success(t('notes.created')),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'notes.createFailed'));
+      toast.error('noteSaveFailed', tApiErr(t, error, 'notes.createFailed'));
     },
   });
 
@@ -40,7 +40,7 @@ export const useNoteActions = () => {
     mutationFn: async ({ id, serverId, quiet: _quiet, ...dto }) => getServerClient(serverId).notes.update(id, dto),
     onSuccess: (_note, variables) => success(t('notes.updated'), variables.quiet),
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'notes.updateFailed'));
+      toast.error('noteSaveFailed', tApiErr(t, error, 'notes.updateFailed'));
     },
   });
 
@@ -51,7 +51,7 @@ export const useNoteActions = () => {
       success(t('notes.deleted'));
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'notes.deleteFailed'));
+      toast.error('noteSaveFailed', tApiErr(t, error, 'notes.deleteFailed'));
     },
   });
 

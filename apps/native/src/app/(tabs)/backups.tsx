@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, EmptyState, Icon, LoadingState, Text, theme, useModal } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
 import { ActionRow, Panel, SecondaryText, Section, WrappingGrid, WrappingRow } from '@/components/layout';
@@ -67,7 +67,7 @@ export default function BackupsPage() {
     try {
       await action();
     } catch (error) {
-      toast.error(tApiErr(t, error, failure));
+      toast.error('backupFailed', tApiErr(t, error, failure));
     } finally {
       void queries.invalidateQueries({ queryKey: ['backups'] });
       setBusy(undefined);
@@ -103,8 +103,8 @@ export default function BackupsPage() {
           confirmLabel={t('backups.unlink')}
           onConfirm={() =>
             run(id, 'backups.unlinkFailed', async () => {
-              if (await unlinkPair(pair)) toast.success(t('backups.unlinked'));
-              else toast.info(t('backups.partialUnlink'));
+              if (await unlinkPair(pair)) toast.success('backupUnlinked', t('backups.unlinked'));
+              else toast.info('backupPartiallyUnlinked', t('backups.partialUnlink'));
             })
           }
         />
@@ -200,7 +200,7 @@ export default function BackupsPage() {
               onPress={() =>
                 run(id, 'backups.triggerFailed', async () => {
                   await source.client.backups.trigger(outgoing.id);
-                  toast.success(t('backups.triggered'), { description: source.label });
+                  toast.success('backupStarted', t('backups.triggered'), { description: source.label });
                 })
               }
             >
@@ -219,7 +219,7 @@ export default function BackupsPage() {
               onPress={() =>
                 run(id, 'backups.saveFailed', async () => {
                   await finishPair(source, destination, outgoing);
-                  toast.success(t('backups.created'));
+                  toast.success('backupSaved', t('backups.created'));
                 })
               }
               disabled={disabled}
@@ -240,7 +240,7 @@ export default function BackupsPage() {
               onPress={() =>
                 run(id, 'backups.saveFailed', async () => {
                   await updatePair(pair, { ...backupSettings(backup), active: !backup.active });
-                  toast.success(t(backup.active ? 'backups.disabled' : 'backups.enabled'));
+                  toast.success('backupToggled', t(backup.active ? 'backups.disabled' : 'backups.enabled'));
                 })
               }
             >

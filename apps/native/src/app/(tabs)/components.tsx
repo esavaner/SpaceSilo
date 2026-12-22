@@ -39,7 +39,7 @@ import {
   useThemeMode,
   type ThemeMode,
 } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import styled from 'styled-components/native';
 import { PendingGroupInvites } from '@/components/PendingGroupInvites';
 
@@ -435,14 +435,14 @@ export default function ComponentsPage() {
         <Section>
           <SectionHeader>Toast</SectionHeader>
           <Row>
-            <Button onPress={() => toast.success('Changes saved')}>Success toast</Button>
-            <Button variant="secondary" onPress={() => toast.info('A useful update')}>
+            <Button onPress={() => toast.success('demo', 'Changes saved')}>Success toast</Button>
+            <Button variant="secondary" onPress={() => toast.info('demo', 'A useful update')}>
               Info toast
             </Button>
-            <Button variant="secondary" onPress={() => toast.warning('Check this setting')}>
+            <Button variant="secondary" onPress={() => toast.warning('demo', 'Check this setting')}>
               Warning toast
             </Button>
-            <Button variant="destructive" onPress={() => toast.error('Unable to save')}>
+            <Button variant="destructive" onPress={() => toast.error('demo', 'Unable to save')}>
               Error toast
             </Button>
           </Row>

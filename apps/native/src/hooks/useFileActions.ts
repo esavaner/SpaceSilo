@@ -1,4 +1,4 @@
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useServerClient } from '@/hooks/useServerQueries';
 import { useModal } from '@repo/shared/native';
@@ -27,13 +27,13 @@ export const useFileActions = (clearSelection?: () => void) => {
     (fallbackKey: string) =>
     ({ message }: FileActionResponse, { serverId }: { serverId: string }) => {
       closeModal();
-      toast.success(translateDescriptor(t, message, fallbackKey));
+      toast.success('fileSaved', translateDescriptor(t, message, fallbackKey));
       for (const resource of ['files', 'file-search'])
         void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
     };
 
   const onError = (key: string) => (error: Error) => {
-    toast.error(tApiErr(t, error, key));
+    toast.error(key === 'files.removeFailed' ? 'trashFailed' : 'fileSaveFailed', tApiErr(t, error, key));
   };
 
   const { mutate: create, isPending: isCreatePending } = useMutation({
@@ -42,7 +42,7 @@ export const useFileActions = (clearSelection?: () => void) => {
     onSuccess: onSuccess('files.folderCreated'),
     onError: (error, { name }) => {
       const message = tApiErr(t, error);
-      toast.error(message === t('genericError') ? t('files.folderFailed', { name }) : message);
+      toast.error('fileSaveFailed', message === t('genericError') ? t('files.folderFailed', { name }) : message);
     },
   });
 
@@ -67,13 +67,16 @@ export const useFileActions = (clearSelection?: () => void) => {
       if (moved) {
         closeModal();
         clearSelection?.();
-        toast.success(t('trashActions.moved', { count: moved }));
+        toast.success('movedToTrash', t('trashActions.moved', { count: moved }));
         for (const resource of ['files', 'file-search', 'trash', 'server-file-storage'])
           queryClient.invalidateQueries({ queryKey: [resource] });
       }
       for (const [serverId, error] of failures) {
         const server = allServers.find((candidate) => candidate.id === serverId)?.label ?? serverId;
-        toast.error(t('trashActions.failed', { server, reason: tApiErr(t, error, 'files.removeFailed') }));
+        toast.error(
+          'trashFailed',
+          t('trashActions.failed', { server, reason: tApiErr(t, error, 'files.removeFailed') })
+        );
       }
     },
     onError: onError('files.removeFailed'),

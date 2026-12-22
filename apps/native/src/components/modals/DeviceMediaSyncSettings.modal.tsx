@@ -2,7 +2,7 @@ import { SecondaryText, Section } from '../layout';
 import { useState } from 'react';
 import { syncIntervals } from '@/utils/device-media-sync-text';
 import { Button, InputInfo, Modal, ModalButtons, Select, Switch, useModal } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useTranslation } from 'react-i18next';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
@@ -42,13 +42,13 @@ export const DeviceMediaSyncSettingsModal = () => {
         collisionPolicy: draftCollisionPolicy,
       });
       if (!saved) {
-        toast.error(t('sync.settings.saveFailed'));
+        toast.error('syncSettingsFailed', t('sync.settings.saveFailed'));
         return;
       }
       closeModal();
     } catch (error) {
       console.error('Failed to save device sync settings', error);
-      toast.error(t('sync.settings.saveFailed'));
+      toast.error('syncSettingsFailed', t('sync.settings.saveFailed'));
     } finally {
       setSaving(false);
     }

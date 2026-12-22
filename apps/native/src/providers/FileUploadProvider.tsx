@@ -2,7 +2,7 @@ import { createContext, useEffect, useRef, useState, type PropsWithChildren } fr
 import { useRequiredContext } from '../hooks/useRequiredContext';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { isRecord, numberedFilename, type FileUploadCheckResponse, type UploadConflict } from '@repo/shared/common';
 import { ApiError, type UploadRequestOptions } from '@/api/_client';
 import type { FileUploadSource } from '@/api/core.client';
@@ -166,7 +166,7 @@ function useFileUploadQueue() {
     if (files.length === 0) return;
     const accountId = serversRef.current.find((server) => server.id === target.serverId)?.client.account?.id;
     if (!accountId) {
-      toast.error(t('uploads.noTarget'));
+      toast.error('uploadTargetMissing', t('uploads.noTarget'));
       return;
     }
     const batchId = createId();
@@ -190,7 +190,7 @@ function useFileUploadQueue() {
       status: 'queued',
     }));
     updateItems((current) => (hasPreviousActive ? [...current, ...next] : next));
-    toast.info(t('uploads.started', { count: files.length }));
+    toast.info('uploadStarted', t('uploads.started', { count: files.length }));
     void drainQueue();
   };
 

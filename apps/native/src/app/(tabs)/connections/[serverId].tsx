@@ -15,7 +15,7 @@ import { ServerSessions } from '@/components/server-sessions';
 import { ServerSettings } from '@/components/server-settings';
 import { ServerSummary } from '@/components/server-default';
 import { useValidators } from '@/hooks/useValidators';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -93,9 +93,9 @@ export default function ConnectionDetailsPage() {
     mutationFn: (disabled: boolean) => server!.client.serverState.update({ disabled }),
     onSuccess: (state) => {
       queryClient.setQueryData(['server-state', serverId], state);
-      toast.success(t(state.disabled ? 'availability.disabled' : 'availability.enabled'));
+      toast.success('availabilityChanged', t(state.disabled ? 'availability.disabled' : 'availability.enabled'));
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'availability.saveFailed')),
+    onError: (error) => toast.error('availabilitySaveFailed', tApiErr(t, error, 'availability.saveFailed')),
   });
 
   const { data: scanStatus, isFetchedAfterMount: checkedScan } = useQuery({
@@ -129,9 +129,9 @@ export default function ConnectionDetailsPage() {
       queryClient.setQueryData<GalleryScanResponse>(['server-gallery-scan-status', serverId], result);
 
       if (result.status === 'running') {
-        toast.info(t(variables.reset ? 'scan.resetStarted' : 'scan.started'));
+        toast.info('scanStarted', t(variables.reset ? 'scan.resetStarted' : 'scan.started'));
       } else if (result.status === 'failed') {
-        toast.error(translateDescriptor(t, result.errorKey, 'scan.error'));
+        toast.error('serverScan', translateDescriptor(t, result.errorKey, 'scan.error'));
       }
 
       queryClient.invalidateQueries({ queryKey: ['server-gallery-stats', serverId] });
@@ -139,14 +139,14 @@ export default function ConnectionDetailsPage() {
       queryClient.invalidateQueries({ queryKey: ['gallery'] });
     },
     onError: (error, variables) => {
-      toast.error(tApiErr(t, error, variables.reset ? 'scan.resetFailed' : 'scan.failed'));
+      toast.error('scanStartFailed', tApiErr(t, error, variables.reset ? 'scan.resetFailed' : 'scan.failed'));
     },
   });
 
   const { mutate: logout, isPending: isLoggingOut } = useMutation({
     mutationFn: () => server!.client.logout(),
-    onSuccess: () => toast.success(t('connections.loggedOut')),
-    onError: (error) => toast.error(tApiErr(t, error, 'connections.logoutFailed')),
+    onSuccess: () => toast.success('signedOut', t('connections.loggedOut')),
+    onError: (error) => toast.error('signOutFailed', tApiErr(t, error, 'connections.logoutFailed')),
   });
 
   const { mutate: retryConnection, isPending: isReconnecting } = useReconnectServer(server);
@@ -160,11 +160,11 @@ export default function ConnectionDetailsPage() {
       }),
     onSuccess: (_, values) => {
       reset({ email: values.email, password: '' });
-      toast.success(t('connections.restored'));
+      toast.success('connectionRestored', t('connections.restored'));
     },
     onError: (error) => {
       if (isServerDisabledError(error) && server) server.client.setServerDisabled(true);
-      toast.error(tApiErr(t, error, 'connections.loginFailed'));
+      toast.error('signInFailed', tApiErr(t, error, 'connections.loginFailed'));
     },
   });
 

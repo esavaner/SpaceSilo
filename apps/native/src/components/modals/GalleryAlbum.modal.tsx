@@ -1,6 +1,6 @@
 import { CompactStack, SecondaryText } from '../layout';
 import { formatSelectionCount, invalidateGalleryQueries } from '@/utils/gallery-actions';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { useGroupDestination } from '@/hooks/useGroupDestination';
@@ -181,7 +181,7 @@ const reportSelectionFailure = (
   const itemCount = formatSelectionCount(t, result.failedPhotoIds.length, result.failedAlbumIds.length);
   if (!itemCount) return;
   const reason = [...new Set(result.errors.map((error) => tApiErr(t, error)))].join('; ');
-  toast.error(t(key, { itemCount, group, server, reason }));
+  toast.error('gallerySelectionFailed', t(key, { itemCount, group, server, reason }));
 };
 
 type GalleryCreateAlbumModalProps = {
@@ -291,6 +291,7 @@ export const GalleryCreateAlbumModal = ({
 
       const completedCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
       toast.success(
+        'albumSaved',
         completedCount
           ? t('albums.createdWithItems', { name: album.name, itemCount: completedCount })
           : parentAlbum
@@ -310,7 +311,7 @@ export const GalleryCreateAlbumModal = ({
       closeModal();
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'albums.createFailed'));
+      toast.error('albumSaveFailed', tApiErr(t, error, 'albums.createFailed'));
     },
   });
 
@@ -417,12 +418,12 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
     onSuccess: ({ updated, parentPath }) => {
       if (isRename) onRenamed?.(updated);
       else onMoved?.(updated, parentPath);
-      toast.success(t(isRename ? 'albums.renamed' : 'albums.moved', { name: updated.name }));
+      toast.success('albumSaved', t(isRename ? 'albums.renamed' : 'albums.moved', { name: updated.name }));
       closeModal();
     },
     onError: (error) => {
       const fallbackKey = isRename ? 'albums.renameFailed' : 'albums.moveFailed';
-      toast.error(tApiErr(t, error, fallbackKey));
+      toast.error('albumSaveFailed', tApiErr(t, error, fallbackKey));
     },
   });
   const title = isRename ? t('albums.rename') : t('albums.move');
@@ -547,6 +548,7 @@ export const GalleryAddToAlbumModal = ({
 
       if (completedCount) {
         toast.success(
+          'gallerySelectionSaved',
           t('albums.added', {
             itemCount: completedCount,
             albumName: destinationName,
@@ -560,7 +562,7 @@ export const GalleryAddToAlbumModal = ({
       closeModal();
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'albums.addFailed'));
+      toast.error('albumSaveFailed', tApiErr(t, error, 'albums.addFailed'));
     },
   });
 
@@ -674,7 +676,7 @@ export const GalleryTrashSelectionModal = ({
 
       const completedCount = formatSelectionCount(t, result.completedPhotoIds.length, result.completedAlbumIds.length);
       if (completedCount) {
-        toast.success(t('gallery.selectionTrashed', { itemCount: completedCount }));
+        toast.success('movedToTrash', t('gallery.selectionTrashed', { itemCount: completedCount }));
       }
 
       reportSelectionFailure(t, result, 'gallery.trashGroupFailed', groupName, server.label);
@@ -683,7 +685,7 @@ export const GalleryTrashSelectionModal = ({
       closeModal();
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'gallery.selectionFailed'));
+      toast.error('trashFailed', tApiErr(t, error, 'gallery.selectionFailed'));
     },
   });
 
@@ -722,12 +724,12 @@ export const GalleryDeleteAlbumModal = ({ server, album, onDeleted }: GalleryDel
       }),
     onSuccess: () => {
       invalidateGalleryQueries(queryClient, ['albums'], false);
-      toast.success(t('albums.trashed', { name: album.name }));
+      toast.success('movedToTrash', t('albums.trashed', { name: album.name }));
       onDeleted?.();
       closeModal();
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'albums.deleteFailed'));
+      toast.error('trashFailed', tApiErr(t, error, 'albums.deleteFailed'));
     },
   });
 

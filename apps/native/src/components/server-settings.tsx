@@ -7,7 +7,7 @@ import {
 } from '@repo/shared/common';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button, Icon, LoadingState, Switch, Text, theme } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
@@ -93,9 +93,9 @@ export function ServerSettings({ server, visible, children }: Props) {
         void queryClient.invalidateQueries({ queryKey: ['viewer-media', server.id], refetchType: 'none' });
         void queryClient.invalidateQueries({ queryKey: ['gallery'], refetchType: 'none' });
       }
-      toast.success(t('limits.saved'));
+      toast.success('limitsSaved', t('limits.saved'));
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'limits.saveFailed')),
+    onError: (error) => toast.error('limitsSaveFailed', tApiErr(t, error, 'limits.saveFailed')),
   });
 
   if (!visible) return null;

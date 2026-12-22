@@ -2,7 +2,7 @@ import { useServerContext, type ServerConnection } from '@/providers/ServerProvi
 import { ConnectionStatus } from '@/api/_client';
 import { ItemDetails, SecondaryText, WrappingRow } from '@/components/layout';
 import { Badge, Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 
@@ -65,9 +65,9 @@ export function SetDefaultServerButton({ server }: { server: ServerConnection })
   const handlePress = async () => {
     try {
       await setDefaultServer(server.id);
-      toast.success(t('connections.defaultServerSaved', { server: server.label }));
+      toast.success('defaultServerSaved', t('connections.defaultServerSaved', { server: server.label }));
     } catch {
-      toast.error(t('connections.defaultServerFailed'));
+      toast.error('defaultServerFailed', t('connections.defaultServerFailed'));
     }
   };
 

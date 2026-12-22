@@ -1,6 +1,6 @@
 import type { MediaJobAction } from '@repo/shared/common';
 import { Button, Icon, ProgressBar, Text, theme, useModal } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -35,11 +35,11 @@ export function useMediaJob(server: ServerConnectionWithClient, visible: boolean
     void queryClient.invalidateQueries({ queryKey: ['gallery'] });
     void queryClient.invalidateQueries({ queryKey: ['viewer-media', server.id] });
     if (job?.id !== id || job.status === 'failed') {
-      toast.error(t('mediaSettings.failed'));
+      toast.error('mediaJobFailed', t('mediaSettings.failed'));
     } else if (job.failed) {
-      toast.error(t('mediaSettings.issues', { failed: job.failed, total: job.total }));
+      toast.error('mediaJobFailed', t('mediaSettings.issues', { failed: job.failed, total: job.total }));
     } else {
-      toast.success(t(`mediaSettings.complete.${job.action}`));
+      toast.success('mediaJobFinished', t(`mediaSettings.complete.${job.action}`));
     }
   }, [data, job, queryClient, server.id, t]);
 
@@ -51,7 +51,7 @@ export function useMediaJob(server: ServerConnectionWithClient, visible: boolean
       void queryClient.invalidateQueries({ queryKey });
     },
     onError: (error) => {
-      toast.error(tApiErr(t, error, 'mediaSettings.failed'));
+      toast.error('mediaJobFailed', tApiErr(t, error, 'mediaSettings.failed'));
       void queryClient.invalidateQueries({ queryKey });
     },
   });

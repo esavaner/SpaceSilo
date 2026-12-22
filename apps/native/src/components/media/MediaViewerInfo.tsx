@@ -2,7 +2,7 @@ import { ItemDetails, Row, SectionHeader } from '../layout';
 import { CaptureDateEditor, type CaptureDateChange } from '../gallery/CaptureDateEditor';
 import { invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { tApiErr } from '@/i18n/translate';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { archiveDownload, fileDownload, type ViewerFile } from '../../hooks/useDownload';
 import { ViewerFileActions } from './ViewerFileActions';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -293,9 +293,9 @@ export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponen
       setEditing(false);
       void queryClient.invalidateQueries({ queryKey: mediaQueryKey });
       void invalidateGalleryQueries(queryClient);
-      toast.success(t('gallery.capture.saved', { count: 1 }));
+      toast.success('captureDateSaved', t('gallery.capture.saved', { count: 1 }));
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'gallery.capture.failed')),
+    onError: (error) => toast.error('captureDateFailed', tApiErr(t, error, 'gallery.capture.failed')),
   });
 
   return (

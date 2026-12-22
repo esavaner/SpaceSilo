@@ -7,7 +7,7 @@ import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect } from 'react';
 import { Platform } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import styled from 'styled-components/native';
 
 const Page = styled.View`
@@ -96,7 +96,7 @@ export default function ViewPage() {
     router.setParams({ serverId: next.serverId, groupId: next.groupId, fileUri: next.fileUri, mediaId: undefined });
   };
   useEffect(() => {
-    if (siblings.isError) toast.error(t('viewer.navFailed'));
+    if (siblings.isError) toast.error('viewerNavigationFailed', t('viewer.navFailed'));
   }, [siblings.isError, t]);
 
   return (

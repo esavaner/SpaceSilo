@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BackupBrowseResponse, BackupResponse } from '@repo/shared/common';
 import { Button, Checkbox, Icon, InputInfo, ListRow, Modal, ModalButtons, Text, useModal } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { CompactStack, SecondaryText, WrappingRow } from '@/components/layout';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
@@ -51,10 +51,13 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
         path: selection,
         notes: replace ? 'replace' : 'merge',
       });
-      toast.success(t('backups.snapshots.done', { restored: result.restored, skipped: result.skipped }));
+      toast.success(
+        'snapshotRestored',
+        t('backups.snapshots.done', { restored: result.restored, skipped: result.skipped })
+      );
       closeModal();
     } catch (problem) {
-      toast.error(tApiErr(t, problem, 'backups.snapshots.restoreFailed'));
+      toast.error('snapshotRestoreFailed', tApiErr(t, problem, 'backups.snapshots.restoreFailed'));
     } finally {
       // A partial restore can leave verified items in place even if a later item failed.
       for (const resource of ['files', 'file-search', 'gallery', 'notes', 'trash', 'backups']) {

@@ -16,6 +16,7 @@ Reuse controls from [`@repo/shared/native`](../../apps/shared/src/components/ind
 - On web, `editable={false}` means read-only. Add `disabled` as needed. Wrap multiline inputs in a `Pressable` if they miss taps.
 - Use `Select` for input-like triggers and `Dropdown` for custom triggers. Set desktop popover insets explicitly. Keep the `Modal` fallback on native, mobile web and browsers without anchored popovers.
 - For inline menus in scroll views, use `keyboardShouldPersistTaps="handled"`. Keep backdrop hit testing on a plain `View` with `pointerEvents="box-none"`.
+- Use the [app toast helper](../../apps/native/src/lib/toast.ts) to classify feedback for Activity. The shared Toaster uses Sonner’s tap gesture on native. On web, Sonner exposes no whole-toast click handler, so its focusable toast handles clicks, Enter and Space.
 
 ## Validation
 

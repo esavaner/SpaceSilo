@@ -1,6 +1,6 @@
 import type { ShareLinkResponse } from '@repo/shared/common';
 import { Badge, Button, Icon, Text, useModal } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -43,10 +43,10 @@ function ShareCard({ link }: { link: Link }) {
     try {
       const { path } = await client.shares.copy(link.id);
       const url = shareUrl(client.baseUrl, path);
-      if (await copyShareUrl(url)) toast.success(t('sharing.copied'));
+      if (await copyShareUrl(url)) toast.success('linkCopied', t('sharing.copied'));
       else openModal(<CopyLinkModal url={url} />);
     } catch (error) {
-      toast.error(tApiErr(t, error, 'sharing.copyFailed'));
+      toast.error('linkCopyFailed', tApiErr(t, error, 'sharing.copyFailed'));
     } finally {
       setCopying(false);
     }
@@ -63,9 +63,9 @@ function ShareCard({ link }: { link: Link }) {
           try {
             await client.shares.revoke(link.id);
             void queryClient.invalidateQueries({ queryKey: ['shares', link.serverId] });
-            toast.success(t('sharing.revoked'));
+            toast.success('linkRevoked', t('sharing.revoked'));
           } catch (error) {
-            toast.error(tApiErr(t, error, 'sharing.revokeFailed'));
+            toast.error('linkSaveFailed', tApiErr(t, error, 'sharing.revokeFailed'));
           }
         }}
       />

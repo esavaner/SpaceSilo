@@ -6,7 +6,7 @@ import { type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getListState } from '@/utils/list-state';
 import { type SessionResponse } from '@repo/shared/common';
 import { Button, EmptyState, Icon, LoadingState, Text, theme, useModal } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
@@ -38,11 +38,11 @@ export function ServerSessions({ server }: { server: ServerConnectionWithClient 
   } = useMutation({
     mutationFn: (session: SessionResponse) =>
       session.isCurrent ? server.client.logout() : server.client.auth.revokeSession(session.id),
-    onSuccess: () => {
-      toast.success(t('sessions.revoked'));
+    onSuccess: (_, session) => {
+      toast.success(session.isCurrent ? 'signedOut' : 'sessionRevoked', t('sessions.revoked'));
       void queryClient.invalidateQueries({ queryKey: ['sessions'] });
     },
-    onError: (mutationError) => toast.error(tApiErr(t, mutationError, 'sessions.revokeFailed')),
+    onError: (mutationError) => toast.error('sessionRevokeFailed', tApiErr(t, mutationError, 'sessions.revokeFailed')),
   });
 
   const confirmRevoke = (session: SessionResponse) => {

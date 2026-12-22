@@ -1,7 +1,7 @@
 import { useRouter } from 'expo-router';
 import { useMutation } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { LocalMessageError, tApiErr } from '@/i18n/translate';
 import { isSameOrigin, useBundledHome } from '@/lib/home';
 import { useServerContext } from '@/providers/ServerProvider';
@@ -28,10 +28,10 @@ export default function LoginScreen() {
       await loginAndSaveServer({ baseUrl, email: values.email, password: values.password });
       router.replace(home ? '/' : '/gallery');
     },
-    onSuccess: () => toast.success(t('auth.signedIn')),
+    onSuccess: () => toast.success('signedIn', t('auth.signedIn')),
     onError: (error) => {
       if (isServerDisabledError(error) && homeServer) homeServer.client.setServerDisabled(true);
-      toast.error(tApiErr(t, error));
+      toast.error('signInFailed', tApiErr(t, error));
     },
   });
 

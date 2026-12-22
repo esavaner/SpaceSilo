@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
 import { Platform } from 'react-native';
-import { subscribeToasts } from '@repo/shared/native/toast';
+import { subscribeToasts } from '@/lib/toast';
 import { z } from 'zod';
 import { ClientStatus } from '../api/_client';
 import { activeRoute, routeLabels } from '@/constants/routes';
@@ -16,7 +16,7 @@ const entry = z.object({
   id: z.string(),
   createdAt: z.number(),
   read: z.boolean(),
-  accounts: z.array(z.string()),
+  accounts: z.array(z.string()).min(1),
   source: z.string(),
   title: z.string(),
   description: z.string().optional(),
@@ -47,10 +47,13 @@ export function useToastHistory(pathname: string) {
   useLayoutEffect(
     () =>
       subscribeToasts((message) => {
-        // A message from a hidden connection must not follow the next account that signs in.
-        const scope = accounts.length
-          ? accounts
-          : allServers.flatMap(({ id, client }) => (client.account ? [`${id}:${client.account.id}`] : []));
+        // Queues may finish after the user has hidden one of the source accounts.
+        const scope =
+          message.accounts ??
+          (accounts.length
+            ? accounts
+            : allServers.flatMap(({ id, client }) => (client.account ? [`${id}:${client.account.id}`] : [])));
+        if (!scope.length) return;
         const item = { ...message, id: createId(), createdAt: Date.now(), read: false, accounts: scope, source };
         setHistory((previous) => [item, ...previous].slice(0, limit));
       }),
@@ -62,6 +65,7 @@ export function useToastHistory(pathname: string) {
     if (isLoading || restoreError) return;
     // An offline server may not have restored its account yet. Keep its history hidden until it reconnects.
     const saved = (key: string) =>
+      accounts.includes(key) ||
       allServers.some(({ id, client }) =>
         client.account
           ? key === `${id}:${client.account.id}`
@@ -69,15 +73,12 @@ export function useToastHistory(pathname: string) {
       );
     setHistory((previous) => {
       const retained = previous.filter((item) => item.accounts.every(saved));
-      if (accounts.length && retained.some((item) => !item.accounts.length)) {
-        return retained.map((item) => (item.accounts.length ? item : { ...item, accounts }));
-      }
       return retained.length === previous.length ? previous : retained;
     });
   }, [accounts, allServers, isLoading, restoreError]);
 
   useEffect(() => {
-    const saved = JSON.stringify(history.filter((item) => item.accounts.length));
+    const saved = JSON.stringify(history);
     // If device storage is unavailable, the in-memory log still works. Never toast about logging a toast.
     if (Platform.OS === 'web') void storage.set(storageKey, saved).catch(() => undefined);
     else writeAppDocumentText(filename, saved);

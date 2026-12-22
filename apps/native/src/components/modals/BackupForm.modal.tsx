@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Checkbox, Input, InputInfo, Select, Switch, Text, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { ApiError } from '@/api/_client';
 import { SecondaryText, Section, WrappingGrid } from '@/components/layout';
 import { tApiErr } from '@/i18n/translate';
@@ -63,13 +63,13 @@ export function BackupFormModal({ servers, pair }: Props) {
     try {
       if (pair) await updatePair(pair, payload);
       else await createPair(source, destination, payload);
-      toast.success(t(pair ? 'backups.updated' : 'backups.created'));
+      toast.success('backupSaved', t(pair ? 'backups.updated' : 'backups.created'));
     } catch (error) {
       if (error instanceof ApiError && error.responseBody?.message === 'api.backupsInvalidSchedule') {
         setInvalidSchedule(schedule);
         return;
       }
-      toast.error(tApiErr(t, error, 'backups.saveFailed'));
+      toast.error('backupFailed', tApiErr(t, error, 'backups.saveFailed'));
     } finally {
       // The first server may have accepted the change even when its peer was unavailable.
       void queries.invalidateQueries({ queryKey: ['backups'] });

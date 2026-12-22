@@ -3,7 +3,7 @@ import { createContext, useEffect, useRef, useState, type PropsWithChildren } fr
 import { useRequiredContext } from '../hooks/useRequiredContext';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useServerContext } from './ServerProvider';
 import type { FileUploadCollision } from './FileUploadProvider';
 import { useUploadCollision } from '../hooks/useUploadCollision';
@@ -151,7 +151,7 @@ function useTransferQueue() {
         if (job.kind === 'gallery' && job.action === 'move') {
           void invalidateDeviceMediaMatches(source.serverId, source.accountId, [job.mediaId])
             .then((ids) => publishDeviceMediaStatuses(source, ids))
-            .catch(() => toast.error(t('phone.checkFailed')));
+            .catch(() => toast.error('phoneCheckFailed', t('phone.checkFailed')));
         }
         // Advance even if this job was removed during an account change.
         setJobs((list) => [...list]);
@@ -195,6 +195,7 @@ function useTransferQueue() {
           }));
     setJobs((list) => [...list, ...batch]);
     toast.info(
+      'transferStarted',
       t(request.kind === 'gallery' ? 'gallery.transfer.started' : 'transfers.started', { count: items.length }),
       { id: batchId }
     );
@@ -247,7 +248,12 @@ function useTransferQueue() {
       ]
         .filter(Boolean)
         .join(' · ');
-      toast[failed.length || cleanup ? 'error' : canceled || skipped ? 'info' : 'success'](message, { id: batchId });
+      const accounts = new Set([`${destination.serverId}:${destination.accountId}`]);
+      for (const { source } of batch) accounts.add(`${source.serverId}:${source.accountId}`);
+      const options = { id: batchId, accounts: [...accounts] };
+      if (failed.length || cleanup) toast.error('transferFailed', message, options);
+      else if (canceled || skipped) toast.info(completed ? 'transferFinished' : 'transferSkipped', message, options);
+      else toast.success('transferFinished', message, options);
     }
   }, [jobs, visible, t]);
   return { jobs: visible, enqueue, cancel, retry, dismiss, collision: prompt, resolveCollision };

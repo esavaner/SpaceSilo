@@ -1,5 +1,5 @@
 import type { UploadNotificationRequest } from '@repo/shared/common';
-import { recordToast, serverToast, toast } from '@repo/shared/native/toast';
+import { recordToast, toast } from './toast';
 import type { QueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import type { ServerConnectionWithClient } from '../providers/ServerProvider';
@@ -18,16 +18,18 @@ export function notifyUpload(
   const label = t(source === 'phone' ? 'uploads.phone' : `nav.${source}`);
   const description = `${server.label} · ${label}`;
   if (batch.some((item) => !isUploadFinished(item.status))) {
-    toast[tone](message, { description });
+    toast[tone]('uploadPaused', message, { description });
     return;
   }
-  serverToast[tone](message, { description });
+  toast[tone]('serverUpload', message, { description });
 
   // Recording the summary is best effort. A connection failure must not fail the transfer.
   void server.client.notifications.upload({ batchId, source, ...outcome }).then(
     () => queryClient.invalidateQueries({ queryKey: ['notifications', server.id] }),
     () => {
-      if (server.client.account?.id === accountId) recordToast({ tone, title: message, description });
+      if (server.client.account?.id === accountId) {
+        recordToast('uploadFallback', { tone, title: message, description, accounts: [`${server.id}:${accountId}`] });
+      }
     }
   );
 }

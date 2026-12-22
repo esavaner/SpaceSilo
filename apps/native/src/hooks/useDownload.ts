@@ -1,6 +1,6 @@
 import { getFileMimeType, type DownloadArchiveRequest, type FileLookupRequest } from '@repo/shared/common';
 import { Icon } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useMutation } from '@tanstack/react-query';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -187,7 +187,7 @@ export function useDownload() {
       try {
         if (web) {
           if ((await downloadWeb(target, signal)) && !signal.aborted)
-            toast.success(t('viewer.downloaded', { name: target.name }));
+            toast.success('downloadFinished', t('viewer.downloaded', { name: target.name }));
           return;
         }
         // Keep native modules lazy without invoking Metro's async development-bundle loader.
@@ -213,7 +213,7 @@ export function useDownload() {
     onError: (error) => {
       const message = tApiErr(t, error, 'viewer.downloadFailed');
       // The Gallery viewer opens in a native Modal above the app's toast host.
-      if (web) toast.error(message);
+      if (web) toast.error('downloadFailed', message);
       else Alert.alert(t('saveShare'), message);
     },
   });

@@ -13,7 +13,8 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { ServerProvider, useServerContext } from '@/providers/ServerProvider';
 import { StartupProvider, useStartupLoader } from '@/providers/StartupProvider';
 import { Loader, ModalProvider, ThemeModeProvider, useThemeMode, type ThemeMode } from '@repo/shared/native';
-import { toast, Toaster } from '@repo/shared/native/toast';
+import { ActivityToaster } from '@/components/ActivityToaster';
+import { toast } from '@/lib/toast';
 import { storage } from '@/utils/storage';
 import { SETUP_COMPLETE_KEY, useBundledHome } from '@/lib/home';
 import { useNavigationSize } from '@/components/navigation';
@@ -55,7 +56,7 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
     try {
       if (window.sessionStorage.getItem(SETUP_COMPLETE_KEY)) {
         window.sessionStorage.removeItem(SETUP_COMPLETE_KEY);
-        toast.success(t('auth.setupComplete'));
+        toast.success('setupComplete', t('auth.setupComplete'));
       }
     } catch {
       // Session storage is optional for setup feedback.
@@ -80,7 +81,7 @@ function AppOverlays() {
     <>
       <UploadStatusBanner inset={inset} />
       <UploadCollisionHost />
-      <Toaster offset={offset} />
+      <ActivityToaster offset={offset} />
     </>
   );
 }

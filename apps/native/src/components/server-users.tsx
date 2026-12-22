@@ -22,7 +22,7 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { FormModal } from './modals/Confirm.modal';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import {
   hasServerWideAccess,
   type PersonalGroupDeleteAction,
@@ -70,10 +70,10 @@ const CreateUserModal = ({ server, onCreated }: { server: ServerConnectionWithCl
       }),
     onSuccess: () => {
       closeModal();
-      toast.success(t('users.created'));
+      toast.success('userCreated', t('users.created'));
       onCreated();
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'users.createFailed')),
+    onError: (error) => toast.error('userSaveFailed', tApiErr(t, error, 'users.createFailed')),
   });
   const submit = formSubmit(handleSubmit, create, isPending);
 
@@ -152,10 +152,10 @@ const DeleteUserModal = ({
     mutationFn: () => server.client.users.remove(user.id, { personalGroupAction }),
     onSuccess: () => {
       closeModal();
-      toast.success(t('users.deleted'));
+      toast.success('userDeleted', t('users.deleted'));
       onDeleted();
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'users.deleteFailed')),
+    onError: (error) => toast.error('userSaveFailed', tApiErr(t, error, 'users.deleteFailed')),
   });
   const actionOptions = [
     { label: t('users.transfer'), value: 'transfer' },
@@ -212,9 +212,9 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
       queryClient.setQueryData<UserResponse[]>(usersQueryKey, (current) =>
         current?.map((user) => (user.id === updated.id ? updated : user))
       );
-      toast.success(t(variables.successKey));
+      toast.success('userUpdated', t(variables.successKey));
     },
-    onError: (error) => toast.error(tApiErr(t, error, 'users.updateFailed')),
+    onError: (error) => toast.error('userSaveFailed', tApiErr(t, error, 'users.updateFailed')),
   });
   const refreshUsers = () => void queryClient.invalidateQueries({ queryKey: usersQueryKey });
 

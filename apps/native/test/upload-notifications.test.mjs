@@ -17,7 +17,9 @@ async function setupQueue() {
   vi.doMock('@/providers/ServerProvider', () => ({ useServerContext: () => ({ servers: [server] }) }));
   vi.doMock('@tanstack/react-query', () => ({ useQueryClient: () => queryClient }));
   const recordToast = vi.fn();
-  vi.doMock('@repo/shared/native/toast', () => ({ toast, serverToast: toast, recordToast }));
+  vi.doMock('@repo/shared/native/toast', () => ({ toast }));
+  const { subscribeToasts } = await import('../src/lib/toast');
+  subscribeToasts(recordToast);
   vi.doMock('react-i18next');
   const { FileUploadProvider, useFileUpload } = await import('../src/providers/FileUploadProvider');
   const root = createTestRoot();
@@ -78,6 +80,7 @@ it('logs File upload outcomes per batch, retaining the original account and ID a
   expect(upload).toHaveBeenLastCalledWith({ ...outcome, uploaded: 1, failed: 0 });
   expect(queue().items[0].status).toBe('uploaded');
   expect(recordToast).toHaveBeenCalledExactlyOnceWith({
+    accounts: ['a:alice'],
     tone: 'warning',
     title: '1 uploads.result.uploaded · 1 uploads.result.skipped',
     description: 'Home · nav.files',

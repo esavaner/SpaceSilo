@@ -49,7 +49,7 @@ import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
 import { useDeviceMediaSync } from '@/providers/DeviceMediaSyncProvider';
 import { useStartupLoader } from '@/providers/StartupProvider';
 import type { DeviceMediaSyncProfile } from '@/utils/device-media-sync-state';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { galleryDateFormatter, type GroupBy } from '@/utils/dates';
 import { useServerContext } from '@/providers/ServerProvider';
 import { useAlbumSearch, type AlbumSearchItem } from '@/hooks/useAlbumSearch';
@@ -1019,7 +1019,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     if (!accountId) return;
     void invalidateDeviceMediaMatches(serverId, accountId, mediaIds)
       .then((ids) => publishDeviceMediaStatuses({ serverId, accountId }, ids))
-      .catch(() => toast.error(t('phone.checkFailed')));
+      .catch(() => toast.error('phoneCheckFailed', t('phone.checkFailed')));
   };
 
   const runPhotoAction = async (photos: GalleryPhotoItem[], action: PhotoAction) => {
@@ -1057,6 +1057,11 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
         setSelectedPhotoIndex(null);
         invalidateGalleryQueries(queryClient);
         toast.success(
+          action.type === 'trash'
+            ? 'movedToTrash'
+            : action.type === 'capture-date'
+              ? 'captureDateSaved'
+              : 'gallerySelectionSaved',
           action.type === 'capture-date'
             ? t('gallery.capture.saved', { count })
             : t(action.type === 'trash' ? 'gallery.trashed' : 'albums.removed', { photoCount: formatPhotoCount(count) })
@@ -1068,6 +1073,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       if (failures.length) {
         const serverCount = t('count.server', { count: new Set(failures.map(({ serverId }) => serverId)).size });
         toast.error(
+          'gallerySelectionFailed',
           t('gallery.serverFailed', {
             actionFailure:
               action.type === 'capture-date'
@@ -1099,7 +1105,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const removeFromAlbum = () => {
     if (!currentAlbum || !selectedPhotos.length) return;
     if (!canRemoveFromAlbum) {
-      toast.error(t('gallery.oneGroup'));
+      toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
       return;
     }
     openModal(
@@ -1134,12 +1140,12 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
   const handleOpenCreateAlbumModal = () => {
     if (selectedItems.length > 0 && (!selectedServer || !selectedGroup || !canEditSelection)) {
-      toast.error(t('albums.createGroup'));
+      toast.error('gallerySelectionInvalid', t('albums.createGroup'));
       return;
     }
 
     if (!servers.length) {
-      toast.error(t('connections.empty'));
+      toast.error('gallerySelectionInvalid', t('connections.empty'));
     } else
       openModal(
         <GalleryCreateAlbumModal
@@ -1173,7 +1179,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     }
 
     if (!selectedServer || !selectedGroup || !canEditSelection) {
-      toast.error(t('albums.addGroup'));
+      toast.error('gallerySelectionInvalid', t('albums.addGroup'));
       return;
     }
 
@@ -1196,13 +1202,13 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
 
     if (!selectedAlbums.length) {
       if (!selectedPhotos.length) return;
-      if (!canEditSelection) toast.error(t('gallery.oneGroup'));
+      if (!canEditSelection) toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
       else void runPhotoAction(selectedPhotos, { type: 'trash' });
       return;
     }
 
     if (!selectedServer || !selectedGroup || !canTrashSelection) {
-      toast.error(t('gallery.oneGroup'));
+      toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
       return;
     }
 
@@ -1331,7 +1337,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       return;
     }
     if (!servers.length) {
-      toast.error(t('connections.empty'));
+      toast.error('gallerySelectionInvalid', t('connections.empty'));
       return;
     }
 

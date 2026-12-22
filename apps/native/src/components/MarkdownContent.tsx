@@ -1,5 +1,5 @@
 import { useThemeColors } from '@repo/shared/native';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { EnrichedMarkdownText, type TaskListItemPressEvent } from 'react-native-enriched-markdown';
 import { useTranslation } from 'react-i18next';
 import { Linking } from 'react-native';
@@ -21,13 +21,13 @@ export function MarkdownContent({
   const openLink = async (url: string) => {
     try {
       if (!(await Linking.canOpenURL(url))) {
-        toast.error(t('linkFailed'));
+        toast.error('openLinkFailed', t('linkFailed'));
         return;
       }
       await Linking.openURL(url);
     } catch (error) {
       console.error('Failed to open Markdown link', error);
-      toast.error(t('linkFailed'));
+      toast.error('openLinkFailed', t('linkFailed'));
     }
   };
 

@@ -12,7 +12,7 @@ import {
   useModal,
 } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
-import { toast } from '@repo/shared/native/toast';
+import { toast } from '@/lib/toast';
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -63,9 +63,9 @@ export function CopyLinkModal({ url }: { url: string }) {
   const { closeModal } = useModal();
   const copy = async () => {
     if (await copyShareUrl(url)) {
-      toast.success(t('sharing.copied'));
+      toast.success('linkCopied', t('sharing.copied'));
       closeModal();
-    } else toast.error(t('sharing.manualCopy'));
+    } else toast.error('linkCopyFailed', t('sharing.manualCopy'));
   };
 
   return (
@@ -113,7 +113,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
       const settings = { expiresAt, password: removePassword ? null : password || undefined };
       if ('id' in source) {
         await server.client.shares.update(source.id, { ...settings, revision: source.revision });
-        toast.success(t('sharing.updated'));
+        toast.success('linkUpdated', t('sharing.updated'));
         closeModal();
       } else {
         const result = await server.client.shares.create({
@@ -126,7 +126,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
       setPassword('');
       void queryClient.invalidateQueries({ queryKey: ['shares', serverId] });
     } catch (error) {
-      toast.error(tApiErr(t, error, current ? 'sharing.updateFailed' : 'sharing.createFailed'));
+      toast.error('linkSaveFailed', tApiErr(t, error, current ? 'sharing.updateFailed' : 'sharing.createFailed'));
     } finally {
       setBusy(false);
     }
