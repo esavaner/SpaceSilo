@@ -458,6 +458,8 @@ export class CoreApiClient extends ApiClient {
   };
 
   public readonly trash = {
+    retention: () => this.get<Api.TrashRetention>('/trash/retention'),
+    updateRetention: (dto: Api.TrashRetention) => this.send<Api.TrashRetention>('PATCH', '/trash/retention', dto),
     page: (dto: Api.TrashPageRequest) => this.send<Api.TrashPageResponse>('POST', '/trash/page', dto),
     change: (dto: Api.TrashActionRequest) => this.send<{ count: number; renamed?: number }>('PATCH', '/trash', dto),
   };

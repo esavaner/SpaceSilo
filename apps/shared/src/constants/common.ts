@@ -1,5 +1,8 @@
 import type { GroupAccessLevel, Role } from '../prisma/generated/enums';
 
+export const MAX_TRASH_RETENTION_DAYS = 3650;
+export const TRASH_DAY_MS = 86_400_000;
+
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 

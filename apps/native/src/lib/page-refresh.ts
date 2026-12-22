@@ -18,6 +18,7 @@ const serverResources = new Set([
   'server-media-job',
   'server-has-previews',
   'server-settings',
+  'trash-retention',
   'sessions',
   'users',
 ]);

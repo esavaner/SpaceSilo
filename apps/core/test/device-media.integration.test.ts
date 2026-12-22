@@ -15,13 +15,14 @@ import { syncBuiltinESMExports } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
-import { assert, beforeAll, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { assert, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { coreFixture, expectStatus, httpRequest, importBuilt, setupDevice, uploadForm } from './core-fixture';
 import { phoneCompanions } from '../../shared/test/phone-companions';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
 let deviceMedia: import('../src/services/device-media.service').DeviceMediaService;
+let purges: import('../src/services/gallery-purge.service').GalleryPurgeService;
 let deviceMediaUpload: import('../src/services/device-media-upload.service').DeviceMediaUploadService;
 let mediaService: import('../src/services/media.service').MediaService;
 let derivatives: import('../src/services/device-media-derivatives.service').DeviceMediaDerivativesService;
@@ -287,6 +288,10 @@ beforeAll(async () => {
     'services/device-media.service'
   );
   deviceMedia = app.get(DeviceMediaService);
+  const { GalleryPurgeService } = await importBuilt<typeof import('../src/services/gallery-purge.service')>(
+    'services/gallery-purge.service'
+  );
+  purges = app.get(GalleryPurgeService);
   const { DeviceMediaUploadService } = await importBuilt<typeof import('../src/services/device-media-upload.service')>(
     'services/device-media-upload.service'
   );
@@ -325,6 +330,201 @@ async function expectIndependentChecks(
   expect(await check(assets)).toEqual(results);
   expect(await check([...assets].reverse())).toEqual([...results].reverse());
 }
+
+describe('Gallery Trash expiry', () => {
+  const old = new Date(Date.now() - 10 * 86_400_000);
+  const retention = (trashRetentionDays: number | null) =>
+    prisma.instanceSettings.update({ where: { id: 1 }, data: { trashRetentionDays } });
+
+  beforeEach(async ({ onTestFinished }) => {
+    await retention(7);
+    onTestFinished(async () => {
+      await retention(null);
+    });
+  });
+
+  async function trashed(name: string) {
+    const companion = name + ' companion';
+    const media = await createMedia({ main: name, pairedVideo: companion });
+    const manifest = manifestFor(name, companion);
+    const receipt = await deviceMedia.commitReceipt({
+      userId,
+      installationId: 'expiry',
+      sourceId: 'camera',
+      assetId: name,
+      manifest,
+      mediaId: media.id,
+    });
+    await changePhoto(media.id, 'trash');
+    const target = await prisma.media.update({ where: { id: media.id }, data: { deletedAt: old } });
+    const paths = media.files
+      .sort((a, b) => a.id.localeCompare(b.id))
+      .map((file) => join(tempDir, 'storage', file.path));
+    const state = () => prisma.deviceMediaReceipt.findUniqueOrThrow({ where: { id: receipt.id } });
+    const markers = () =>
+      prisma.deviceMediaDeletionMarker.count({ where: { userId, manifestKey: receipt.manifestKey } });
+    return { target, paths, state, markers, files: media.files };
+  }
+
+  it('applies one server period to personal and shared media, preserving receipts and deletion markers', async () => {
+    const { target, paths, state, markers } = await trashed('expired');
+    await retention(null);
+    const other = await prisma.group.create({ data: { ownerId: userId, name: 'Other' } });
+    const shared = await createMedia({ groupId: other.id, main: 'other group' });
+    await prisma.media.update({ where: { id: shared.id }, data: { deletedAt: old } });
+    const album = await prisma.album.create({
+      data: {
+        ownerId: userId,
+        groupId: personalGroupId,
+        name: 'Keep',
+        deletedAt: old,
+        media: { connect: { id: target.id } },
+      },
+    });
+    await purges.run();
+    expect(paths.every((path) => fs.existsSync(path))).toBe(true);
+    expect(await prisma.media.findUnique({ where: { id: shared.id } })).toMatchObject({ deletedAt: old });
+    const page = async () => {
+      const request = httpRequest(baseUrl + '/api/trash/page', {
+        token,
+        method: 'POST',
+        body: { section: 'photos', groupIds: [personalGroupId, other.id], skip: 0 },
+      });
+      return (await (await expectStatus(201, request)).json()).items;
+    };
+    expect(await page()).not.toContainEqual(expect.objectContaining({ expiresAt: expect.anything() }));
+    await retention(14);
+    const expiresAt = new Date(old.getTime() + 14 * 86_400_000).toISOString();
+    const visible = await page();
+    expect(visible).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ id: album.id, kind: 'album' }),
+        expect.objectContaining({ id: target.id, expiresAt }),
+        expect.objectContaining({ id: shared.id, expiresAt }),
+      ])
+    );
+    expect(visible).not.toContainEqual(expect.objectContaining({ id: album.id, expiresAt: expect.anything() }));
+    await retention(7);
+    await Promise.all([purges.run(), purges.run()]);
+    expect(paths.some((path) => fs.existsSync(path))).toBe(false);
+    expect(await prisma.media.findUnique({ where: { id: target.id } })).toBeNull();
+    expect(await prisma.media.findUnique({ where: { id: shared.id } })).toBeNull();
+    expect(fs.existsSync(join(tempDir, 'storage', shared.path))).toBe(false);
+    expect(await prisma.album.findUnique({ where: { id: album.id } })).toMatchObject({ deletedAt: old });
+    expect(await state()).toMatchObject({ mediaId: target.id, state: 'purged' });
+    expect(await markers()).toBe(1);
+    await purges.run();
+    expect(await markers()).toBe(1);
+  });
+
+  it('rechecks the server policy, restore and re-trash timestamp after selecting an expired item', async () => {
+    const { target, paths, state, markers } = await trashed('restore race');
+    const stale = () => purges.purge(target, { retentionDays: 7 });
+    const lock = deviceMedia.lockReceiptOwners.bind(deviceMedia);
+    using disable = vi.spyOn(deviceMedia, 'lockReceiptOwners').mockImplementationOnce(async (ids, tx) => {
+      await retention(null);
+      return lock(ids, tx);
+    });
+    expect(await stale()).toBe(false);
+    expect(disable).toHaveBeenCalledOnce();
+    await retention(14);
+    expect(await stale()).toBe(false);
+    await retention(7);
+    const purge = purges.purge.bind(purges);
+    using restore = vi.spyOn(purges, 'purge').mockImplementationOnce(async (item, request) => {
+      await changePhoto(item.id, 'restore');
+      return purge(item, request);
+    });
+    await purges.run();
+    expect(restore).toHaveBeenCalledOnce();
+    expect(await state()).toMatchObject({ state: 'active' });
+    await changePhoto(target.id, 'trash');
+    expect(await stale()).toBe(false);
+    await purges.run();
+    expect(await state()).toMatchObject({ state: 'trashed' });
+    expect(await markers()).toBe(0);
+    expect(paths.every((path) => fs.existsSync(path))).toBe(true);
+  });
+
+  it('defers a protected version through the last cleanup operation and rejects a manual purge', async () => {
+    const { target, files, paths, state } = await trashed('protected');
+    const { mediaContentVersion } =
+      await importBuilt<typeof import('../src/common/media-assets')>('common/media-assets');
+    const protection = { mediaId: target.id, contentVersion: mediaContentVersion(files) };
+    await prisma.deviceMediaCleanupProtection.createMany({
+      data: ['a', 'b'].map((operationId) => ({ ...protection, operationId })),
+    });
+    expect(await purges.purge(target, { retentionDays: 7 })).toBe(false);
+    await expectStatus(409, galleryRequest('/photo/permanent', 'DELETE', { photoIds: [target.id] }));
+    await prisma.deviceMediaCleanupProtection.deleteMany({ where: { ...protection, operationId: 'a' } });
+    await purges.run();
+    expect(await state()).toMatchObject({ state: 'trashed' });
+    expect(paths.every((path) => fs.existsSync(path))).toBe(true);
+    await prisma.deviceMediaCleanupProtection.deleteMany({ where: protection });
+    await purges.run();
+    expect(await state()).toMatchObject({ state: 'purged' });
+  });
+
+  it('rolls back a partial move if a companion changes, continues the sweep and retries safely', async () => {
+    const { target, paths, state, markers } = await trashed('interrupted');
+    const next = await trashed('independent');
+    const originals = await Promise.all(paths.map((path) => readFile(path)));
+    const mark = deviceMedia.markPurged.bind(deviceMedia);
+    using change = vi.spyOn(deviceMedia, 'markPurged').mockImplementation(async (ids, tx) => {
+      await mark(ids, tx);
+      if (ids.includes(target.id)) await writeFile(paths[1], 'external edit');
+    });
+    await purges.run();
+    change.mockRestore();
+    expect(await readFile(paths[0])).toEqual(originals[0]);
+    expect(await readFile(paths[1], 'utf8')).toBe('external edit');
+    expect(await state()).toMatchObject({ state: 'trashed' });
+    expect(await markers()).toBe(0);
+    expect(await next.state()).toMatchObject({ state: 'purged' });
+    await purges.run();
+    expect(await readFile(paths[1], 'utf8')).toBe('external edit');
+    await writeFile(paths[1], originals[1]);
+    await purges.run();
+    expect(await state()).toMatchObject({ state: 'purged' });
+    expect(await markers()).toBe(1);
+  });
+
+  it('retries committed cleanup without touching a new file at the original name', async () => {
+    const { target, paths, state } = await trashed('retry unlink');
+    using unlink = vi.spyOn(fs.promises, 'unlink').mockRejectedValueOnce(new Error('busy'));
+    await purges.run();
+    unlink.mockRestore();
+    expect(await state()).toMatchObject({ state: 'purged' });
+    const where = { mediaId: target.id };
+    expect(await prisma.galleryPurge.findUnique({ where })).toMatchObject({ committed: true });
+    await writeFile(paths[0], 'new file');
+    await retention(null);
+    await purges.run();
+    expect(await prisma.galleryPurge.findUnique({ where })).toBeNull();
+    expect(await readFile(paths[0], 'utf8')).toBe('new file');
+    expect((await readdir(dirname(paths[0]))).some((file) => file.startsWith('.spacesilo-purge-'))).toBe(false);
+  });
+
+  it('recovers interrupted staging after expiry is disabled without overwriting a collision', async () => {
+    const { target, paths, files, state } = await trashed('uncommitted');
+    await retention(null);
+    const job = await prisma.galleryPurge.create({
+      data: { groupId: personalGroupId, mediaId: target.id, paths: files.map((file) => file.path) },
+    });
+    const staged = join(dirname(paths[0]), `.spacesilo-purge-${job.id}-0`);
+    const bytes = await readFile(paths[0]);
+    await fs.promises.rename(paths[0], staged);
+    await writeFile(paths[0], 'another file');
+    await purges.run();
+    expect(await readFile(paths[0], 'utf8')).toBe('another file');
+    expect(await readFile(staged)).toEqual(bytes);
+    await rm(paths[0]);
+    await purges.run();
+    expect(await readFile(paths[0])).toEqual(bytes);
+    expect(await state()).toMatchObject({ state: 'trashed' });
+    expect(await prisma.galleryPurge.findUnique({ where: { id: job.id } })).toBeNull();
+  });
+});
 
 describe('device media backup checks', () => {
   it('resumes a split phone set and verifies every stored byte, role and receipt on replay', async () => {

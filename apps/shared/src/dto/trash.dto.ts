@@ -1,6 +1,13 @@
 import type { GalleryImageResponse } from './gallery.dto';
 import { ArrayNotEmpty, IsIn, ValidateIf } from 'class-validator';
-import { NonNegativeInt, PageSize, StringArray } from './validation';
+import { MAX_TRASH_RETENTION_DAYS } from '../constants/common';
+import { NonNegativeInt, PageSize, StrictPositiveInt, StringArray } from './validation';
+
+export class TrashRetention {
+  @ValidateIf((_, value) => value !== null)
+  @StrictPositiveInt(MAX_TRASH_RETENTION_DAYS)
+  days!: number | null;
+}
 
 export type TrashSection = 'photos' | 'files' | 'notes';
 export type TrashKind = 'photo' | 'album' | 'file' | 'note';
@@ -41,6 +48,7 @@ export type TrashItem = {
   id: string;
   name: string;
   deletedAt: Date;
+  expiresAt?: Date;
   isDirectory: boolean;
   gallery?: GalleryImageResponse;
 };

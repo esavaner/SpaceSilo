@@ -1,10 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import { TRASH_DAY_MS } from '@repo/shared/common';
 import {
   Prisma,
   type TokenPayload,
   type TrashActionRequest,
   type TrashPageRequest,
   type TrashPageResponse,
+  type TrashRetention,
 } from '@repo/shared/server';
 import { Err } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
@@ -22,6 +24,19 @@ export class TrashService {
     private readonly media: MediaService,
     private readonly albums: AlbumService
   ) {}
+
+  async retention(db: Prisma.TransactionClient = this.prisma): Promise<TrashRetention> {
+    const { trashRetentionDays } = await db.instanceSettings.findUniqueOrThrow({
+      where: { id: 1 },
+      select: { trashRetentionDays: true },
+    });
+    return { days: trashRetentionDays };
+  }
+
+  async updateRetention({ days }: TrashRetention) {
+    await this.prisma.instanceSettings.update({ where: { id: 1 }, data: { trashRetentionDays: days } });
+    return { days };
+  }
 
   async page({ section, groupIds, skip, take }: TrashPageRequest, user: TokenPayload): Promise<TrashPageResponse> {
     const groups = await this.access.findAccessibleGroupIds(user, GroupAccess.read, groupIds);
@@ -50,6 +65,7 @@ export class TrashService {
         const items = await tx.$queryRaw<TrashPageResponse['items']>`
         SELECT * FROM (${rows}) t ORDER BY "deletedAt" DESC, kind, id DESC LIMIT ${take ?? 10} OFFSET ${skip}`;
         if (section === 'photos' && items.length) {
+          const { days } = await this.retention(tx);
           // Only hydrate the current page with the same thumbnail and media metadata as Gallery.
           const ids = (kind: 'photo' | 'album') => items.filter((item) => item.kind === kind).map((item) => item.id);
           const photos = await this.media.findGalleryPhotos(tx, ids('photo'));
@@ -57,6 +73,8 @@ export class TrashService {
           const photoTiles = new Map(photos.map((photo) => [photo.id, this.media.toGalleryImageResponse(photo)]));
           const albumTiles = new Map(albums.map((album) => [album.id, this.albums.toGalleryItemResponse(album)]));
           for (const item of items) {
+            if (days && item.kind === 'photo')
+              item.expiresAt = new Date(item.deletedAt.getTime() + days * TRASH_DAY_MS);
             item.gallery = (item.kind === 'photo' ? photoTiles : albumTiles).get(item.id);
           }
         }

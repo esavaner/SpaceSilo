@@ -604,6 +604,7 @@ export const GalleryAddToAlbumModal = ({
 
 type GalleryTrashSelectionModalProps = {
   server: ServerConnectionWithClient;
+  expiryWarning?: string;
   groupId: string;
   groupName: string;
   selectedPhotos: GalleryItem[];
@@ -645,6 +646,7 @@ const groupAlbumsForDeletion = (
 
 export const GalleryTrashSelectionModal = ({
   server,
+  expiryWarning,
   groupId,
   groupName,
   selectedPhotos,
@@ -694,7 +696,12 @@ export const GalleryTrashSelectionModal = ({
   return (
     <AlbumTrashForm
       title={t('albums.trashSelection')}
-      description={t('albums.trashHelp', { itemCount: selectionCount, group: groupName, server: server.label })}
+      description={[
+        t('albums.trashHelp', { itemCount: selectionCount, group: groupName, server: server.label }),
+        expiryWarning,
+      ]
+        .filter(Boolean)
+        .join('\n\n')}
       confirmLabel={t('trash')}
       isPending={isPending}
       loadingAlbums={isLoadingAlbums}

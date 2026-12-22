@@ -14,6 +14,7 @@ import {
 } from '@/utils/gallery-timeline';
 import { useDownload } from '@/hooks/useDownload';
 import { galleryArchive } from '@/utils/gallery-archive';
+import { serverLabel } from '@/utils/group-transfers';
 import { CaptureDateModal, type CaptureDateChange } from './CaptureDateEditor';
 import { AlbumTrail, GalleryOptions } from './GalleryBrowserHeader';
 import { gallerySelection, gallerySources } from './gallery-sources';
@@ -1195,15 +1196,44 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     );
   };
 
-  const handleTrashSelected = () => {
+  const handleTrashSelected = async () => {
     if (!selectedItems.length) {
       return;
     }
 
+    // Read each server's current policy once, even when the selection spans several groups.
+    const byServer = idsByServer(selectedPhotos);
+    const targets = galleryServers.filter((server) => byServer.has(server.id));
+    let warning: string | undefined;
+    if (targets.length) {
+      setActionPending(true);
+      try {
+        const policies = await Promise.allSettled(targets.map((server) => server.client.trash.retention()));
+        const expiring = policies.flatMap((result, index) => {
+          const server = serverLabel(targets[index], galleryServers);
+          if (result.status === 'rejected') return [t('trashExpiry.checkFailed', { server })];
+          const { days } = result.value;
+          return days ? [t('trashExpiry.source', { server, count: days })] : [];
+        });
+        if (expiring.length) warning = [...expiring, t('trashExpiry.warning')].join('\n');
+      } finally {
+        setActionPending(false);
+      }
+    }
     if (!selectedAlbums.length) {
       if (!selectedPhotos.length) return;
       if (!canEditSelection) toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
-      else void runPhotoAction(selectedPhotos, { type: 'trash' });
+      else if (warning) {
+        openModal(
+          <ConfirmModal
+            title={t('albums.trashSelection')}
+            message={warning}
+            confirmLabel={t('trash')}
+            destructive
+            onConfirm={() => runPhotoAction(selectedPhotos, { type: 'trash' })}
+          />
+        );
+      } else await runPhotoAction(selectedPhotos, { type: 'trash' });
       return;
     }
 
@@ -1215,6 +1245,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     openModal(
       <GalleryTrashSelectionModal
         server={selectedServer}
+        expiryWarning={warning}
         groupId={selectedGroup.id}
         groupName={selectedGroup.name}
         selectedPhotos={selectedPhotos}

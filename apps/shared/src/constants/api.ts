@@ -98,6 +98,8 @@ export const apiMessageKeys = {
   'api.photosFileRequired': 'api.photo.required',
   'api.photosInvalidPath': 'api.photo.path',
   'api.photosPhotosMissing': 'api.photo.missing',
+  'api.photo.cleanupPending': 'api.photo.cleanupPending',
+  'api.photo.purgeChanged': 'api.photo.purgeChanged',
   'api.photosThumbnailErrorNotFound': 'api.photo.noPreview',
   'api.photo.transferConflict': 'api.photo.transferConflict',
   'api.photo.transferIncomplete': 'api.photo.transferIncomplete',

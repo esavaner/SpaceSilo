@@ -23,7 +23,7 @@ import { ItemDetails, Row, Section, WrappingRow } from '@/components/layout';
 import { galleryColumnCount, hydrateGalleryItem } from '@/components/gallery/gallery-items';
 import { GalleryGrid, type GalleryItem, type GalleryScrollMetrics } from '@/components/gallery/GalleryBrowserGrid';
 import { groupGalleryItems } from '@/utils/gallery-feed-merge';
-import { galleryDateFormatter } from '@/utils/dates';
+import { galleryDateFormatter, shortDateFormatter } from '@/utils/dates';
 import type { MediaViewerSource } from '@/components/media/MediaViewer.types';
 import { MediaViewer } from '@/components/media/MediaViewer';
 import { TrashedNoteDetailsModal } from '@/components/modals/NoteDetails.modal';
@@ -170,6 +170,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   };
   const galleryEntries = new Map(photos.items.map((item) => [trashKey(item), item]));
   const formatGroup = useMemo(() => galleryDateFormatter('day', i18n.language), [i18n.language]);
+  const expiryDate = useMemo(() => shortDateFormatter(i18n.language), [i18n.language]);
   const galleryGroups = groupGalleryItems(
     photos.items.map((entry) => ({ ...entry, createdAt: entry.deletedAt })),
     formatGroup
@@ -180,6 +181,9 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
       if (!entry.gallery || !server) return [];
       return hydrateGalleryItem(entry.gallery, server).map((tile) => ({
         ...tile,
+        expiryLabel: entry.expiresAt
+          ? t('trashExpiry.expires', { date: expiryDate.format(new Date(entry.expiresAt)) })
+          : undefined,
         selectable: canAct(entry) && !photos.isLoading && !pending,
       }));
     }),

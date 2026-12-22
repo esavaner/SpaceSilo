@@ -507,61 +507,59 @@ export class DeviceMediaService {
     });
   }
 
-  async markPurged(mediaIds: string[]) {
+  // The caller holds the receipt owner and media locks through the permanent deletion.
+  async markPurged(mediaIds: string[], tx: Prisma.TransactionClient) {
     if (!mediaIds.length) return;
-    await this.prisma.$transaction(async (tx) => {
-      await this.lockReceiptOwners(mediaIds, tx);
-      const [receipts, media] = await Promise.all([
-        tx.deviceMediaReceipt.findMany({
-          where: { mediaId: { in: mediaIds } },
-          select: { userId: true, manifestKey: true, manifest: true },
-        }),
-        tx.media.findMany({
-          where: { id: { in: mediaIds }, group: { personal: true } },
-          select: { ownerId: true, files: { select: { role: true, hash: true } } },
-        }),
-      ]);
-      const markers = new Map<string, { userId: string; manifestKey: string; manifest: Prisma.InputJsonValue }>();
-      for (const receipt of receipts) {
-        const manifest = asManifest(receipt.manifest);
-        if (manifest) {
-          const key = `${receipt.userId}\0${receipt.manifestKey}`;
-          markers.set(key, { userId: receipt.userId, manifestKey: receipt.manifestKey, manifest });
-        }
-      }
-      for (const item of media) {
-        const manifest = normalizeManifest(item.files.map((file) => ({ role: file.role, sha256: file.hash })));
-        if (!manifest.length) continue;
-        const key = manifestKey(manifest);
-        markers.set(`${item.ownerId}\0${key}`, { userId: item.ownerId, manifestKey: key, manifest });
-      }
-
-      // Emptying Trash later must not suppress a new Personal backup of the same bytes.
-      if (markers.size) {
-        const active = await tx.deviceMediaReceipt.findMany({
-          where: {
-            state: 'active',
-            mediaId: { notIn: mediaIds },
-            userId: { in: [...new Set(Array.from(markers.values(), (marker) => marker.userId))] },
-            manifestKey: { in: Array.from(markers.values(), (marker) => marker.manifestKey) },
-          },
-          select: { userId: true, manifestKey: true },
-        });
-        for (const row of active) markers.delete(`${row.userId}\0${row.manifestKey}`);
-      }
-      for (const marker of markers.values()) {
-        await tx.deviceMediaDeletionMarker.upsert({
-          where: { userId_manifestKey: { userId: marker.userId, manifestKey: marker.manifestKey } },
-          create: { ...marker, purgedAt: new Date() },
-          update: { manifest: marker.manifest, purgedAt: new Date() },
-        });
-      }
-      await tx.deviceMediaReceipt.updateMany({
+    const [receipts, media] = await Promise.all([
+      tx.deviceMediaReceipt.findMany({
         where: { mediaId: { in: mediaIds } },
-        data: { state: 'purged', lifecycleAt: new Date() },
+        select: { userId: true, manifestKey: true, manifest: true },
+      }),
+      tx.media.findMany({
+        where: { id: { in: mediaIds }, group: { personal: true } },
+        select: { ownerId: true, files: { select: { role: true, hash: true } } },
+      }),
+    ]);
+    const markers = new Map<string, { userId: string; manifestKey: string; manifest: Prisma.InputJsonValue }>();
+    for (const receipt of receipts) {
+      const manifest = asManifest(receipt.manifest);
+      if (manifest) {
+        const key = `${receipt.userId}\0${receipt.manifestKey}`;
+        markers.set(key, { userId: receipt.userId, manifestKey: receipt.manifestKey, manifest });
+      }
+    }
+    for (const item of media) {
+      const manifest = normalizeManifest(item.files.map((file) => ({ role: file.role, sha256: file.hash })));
+      if (!manifest.length) continue;
+      const key = manifestKey(manifest);
+      markers.set(`${item.ownerId}\0${key}`, { userId: item.ownerId, manifestKey: key, manifest });
+    }
+
+    // Emptying Trash later must not suppress a new Personal backup of the same bytes.
+    if (markers.size) {
+      const active = await tx.deviceMediaReceipt.findMany({
+        where: {
+          state: 'active',
+          mediaId: { notIn: mediaIds },
+          userId: { in: [...new Set(Array.from(markers.values(), (marker) => marker.userId))] },
+          manifestKey: { in: Array.from(markers.values(), (marker) => marker.manifestKey) },
+        },
+        select: { userId: true, manifestKey: true },
       });
-      await tx.deviceMediaReceipt.updateMany({ where: { movedToId: { in: mediaIds } }, data: clearMove });
+      for (const row of active) markers.delete(`${row.userId}\0${row.manifestKey}`);
+    }
+    for (const marker of markers.values()) {
+      await tx.deviceMediaDeletionMarker.upsert({
+        where: { userId_manifestKey: { userId: marker.userId, manifestKey: marker.manifestKey } },
+        create: { ...marker, purgedAt: new Date() },
+        update: { manifest: marker.manifest, purgedAt: new Date() },
+      });
+    }
+    await tx.deviceMediaReceipt.updateMany({
+      where: { mediaId: { in: mediaIds } },
+      data: { state: 'purged', lifecycleAt: new Date() },
     });
+    await tx.deviceMediaReceipt.updateMany({ where: { movedToId: { in: mediaIds } }, data: clearMove });
   }
 
   async reconcileAfterIndexReset() {

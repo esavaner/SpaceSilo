@@ -23,6 +23,7 @@ CREATE TABLE "InstanceSettings" (
     "serverName" TEXT NOT NULL DEFAULT 'SpaceSilo',
     "disabled" BOOLEAN NOT NULL DEFAULT false,
     "maxUploadSize" BIGINT NOT NULL DEFAULT 10737418240,
+    "trashRetentionDays" INTEGER,
     "previewsEnabled" BOOLEAN NOT NULL DEFAULT true,
     "thumbnailMaxSize" INTEGER NOT NULL DEFAULT 300,
     "previewMaxSize" INTEGER NOT NULL DEFAULT 1920,
@@ -126,6 +127,26 @@ CREATE TABLE "MediaFile" (
     "mediaId" TEXT NOT NULL,
 
     CONSTRAINT "MediaFile_pkey" PRIMARY KEY ("id")
+);
+
+-- CreateTable
+CREATE TABLE "DeviceMediaCleanupProtection" (
+    "mediaId" TEXT NOT NULL,
+    "operationId" TEXT NOT NULL,
+    "contentVersion" TEXT NOT NULL,
+
+    CONSTRAINT "DeviceMediaCleanupProtection_pkey" PRIMARY KEY ("mediaId","operationId")
+);
+
+-- CreateTable
+CREATE TABLE "GalleryPurge" (
+    "id" TEXT NOT NULL,
+    "mediaId" TEXT NOT NULL,
+    "groupId" TEXT NOT NULL,
+    "paths" TEXT[],
+    "committed" BOOLEAN NOT NULL DEFAULT false,
+
+    CONSTRAINT "GalleryPurge_pkey" PRIMARY KEY ("id")
 );
 
 -- CreateTable
@@ -379,6 +400,9 @@ CREATE INDEX "MediaFile_mediaId_idx" ON "MediaFile"("mediaId");
 CREATE INDEX "MediaFile_hash_idx" ON "MediaFile"("hash");
 
 -- CreateIndex
+CREATE UNIQUE INDEX "GalleryPurge_mediaId_key" ON "GalleryPurge"("mediaId");
+
+-- CreateIndex
 CREATE INDEX "DeviceMediaReceipt_userId_installationId_sourceId_assetId_idx" ON "DeviceMediaReceipt"("userId", "installationId", "sourceId", "assetId");
 
 -- CreateIndex
@@ -436,6 +460,9 @@ CREATE INDEX "Backup_createdById_direction_idx" ON "Backup"("createdById", "dire
 
 -- CreateIndex
 CREATE INDEX "Media_groupId_deletedAt_id_idx" ON "Media"("groupId", "deletedAt", "id");
+
+-- CreateIndex
+CREATE INDEX "Media_deletedAt_id_idx" ON "Media"("deletedAt", "id") WHERE "deletedAt" IS NOT NULL;
 CREATE INDEX "Album_groupId_deletedAt_id_idx" ON "Album"("groupId", "deletedAt", "id");
 
 -- Gallery seeks within each permitted group. Empty albums fall back to their creation date.
@@ -477,6 +504,9 @@ ALTER TABLE "Media" ADD CONSTRAINT "Media_groupId_fkey" FOREIGN KEY ("groupId") 
 
 -- AddForeignKey
 ALTER TABLE "MediaFile" ADD CONSTRAINT "MediaFile_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "DeviceMediaCleanupProtection" ADD CONSTRAINT "DeviceMediaCleanupProtection_mediaId_fkey" FOREIGN KEY ("mediaId") REFERENCES "Media"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "DeviceMediaReceipt" ADD CONSTRAINT "DeviceMediaReceipt_userId_fkey" FOREIGN KEY ("userId") REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE;

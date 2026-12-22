@@ -37,6 +37,7 @@ import { BackupRunner } from './services/backup-runner.service';
 import { FilesService } from './services/files.service';
 import { FileStorageService } from './services/file-storage.service';
 import { GalleryService } from './services/gallery.service';
+import { GalleryPurgeService } from './services/gallery-purge.service';
 import { DeviceMediaService } from './services/device-media.service';
 import { DeviceMediaDerivativesService } from './services/device-media-derivatives.service';
 import { DeviceMediaUploadService } from './services/device-media-upload.service';
@@ -79,6 +80,7 @@ validateEnvironment(process.env);
     FileTransferService,
     FileStorageService,
     GalleryService,
+    GalleryPurgeService,
     GalleryTransferService,
     DeviceMediaService,
     DeviceMediaDerivativesService,

@@ -10,7 +10,11 @@ async function setupGallery(isTV = false) {
   const server = {
     id: 's',
     label: 'Home',
-    client: { account: { id: 'a', email: 'a@example.test' }, getAuthHeaders: () => ({}) },
+    client: {
+      account: { id: 'a', email: 'a@example.test' },
+      getAuthHeaders: () => ({}),
+      trash: { retention: vi.fn().mockResolvedValue({ days: null }) },
+    },
   };
   const servers = [server];
   const photo = {
@@ -446,6 +450,47 @@ function galleryAction(layout, label) {
   const menu = actions.props.children({ closeAndRun: (action) => action() });
   return Children.toArray(menu.props.children).find((child) => child.props.label === label)?.props;
 }
+
+it('warns once for multiple groups on a server with automatic expiry', async () => {
+  const { feed, grid, groups, layout, openModal, server, show } = await setupGallery();
+  groups.push({ ...groups[0], id: 'shared', name: 'Shared' });
+  feed.items.push({ ...feed.items[0], groupId: 'shared', id: 'other' });
+  server.client.trash.retention.mockResolvedValue({ days: 30 });
+  const trashMany = vi.fn().mockResolvedValue({ count: 2 });
+  server.client.photo = { trashMany };
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const photos = current()
+    .galleryGroups.flatMap((group) => group.items)
+    .filter((item) => item.type === 'photo');
+  act(() => photos.forEach(current().onToggleItemSelection));
+  await act(async () => galleryAction(layout, 'trashActions.move').onPress());
+  expect(server.client.trash.retention).toHaveBeenCalledOnce();
+  expect(trashMany).not.toHaveBeenCalled();
+  const confirmation = openModal.mock.lastCall[0].props;
+  expect(confirmation.message).toBe('trashExpiry.source\ntrashExpiry.warning');
+  await act(async () => confirmation.onConfirm());
+  expect(trashMany).toHaveBeenCalledWith({ photoIds: expect.arrayContaining(['copy', 'other']) });
+});
+
+it('keeps the warning for the available server when another expiry check fails', async () => {
+  const { feed, grid, groups, layout, openModal, server, servers, show } = await setupGallery();
+  server.client.trash.retention.mockResolvedValue({ days: 7 });
+  const retention = vi.fn().mockRejectedValue(new Error('offline'));
+  servers.push({ id: 's2', label: 'Work', client: { ...server.client, trash: { retention } } });
+  groups.push({ ...groups[0], serverId: 's2' });
+  feed.items.push({ ...feed.items[0], serverId: 's2' });
+  show();
+  const current = () => grid.mock.lastCall[0];
+  const photos = current()
+    .galleryGroups.flatMap((group) => group.items)
+    .filter((item) => item.type === 'photo');
+  act(() => photos.forEach(current().onToggleItemSelection));
+  await act(async () => galleryAction(layout, 'trashActions.move').onPress());
+  expect(openModal.mock.lastCall[0].props.message).toBe(
+    'trashExpiry.source\ntrashExpiry.checkFailed\ntrashExpiry.warning'
+  );
+});
 
 it('clears only successfully trashed photos and their device matches across servers with identical IDs', async () => {
   const { feed, grid, groups, invalidateDeviceMediaMatches, layout, server, servers, show, toast } =

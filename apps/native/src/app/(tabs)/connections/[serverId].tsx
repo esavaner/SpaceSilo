@@ -9,6 +9,7 @@ import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledEr
 import { BaseLayout } from '@/components/base-layout';
 import { formSubmit } from '@/components/FormInput';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
+import { GalleryTrashRetentionModal } from '@/components/modals/GalleryTrashRetention.modal';
 import { EmailPasswordFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
@@ -88,6 +89,11 @@ export default function ConnectionDetailsPage() {
   });
 
   const availabilityDisabled = serverState?.disabled ?? server?.client.serverDisabled ?? false;
+  const { data: retention, isError: retentionFailed } = useQuery({
+    queryKey: ['trash-retention', serverId],
+    queryFn: () => server!.client.trash.retention(),
+    enabled: canQuery && isFocused && (selectedTab === 'overview' || selectedTab === 'settings'),
+  });
 
   const { mutate: updateServerState, isPending: isUpdatingServerState } = useMutation({
     mutationFn: (disabled: boolean) => server!.client.serverState.update({ disabled }),
@@ -351,6 +357,32 @@ export default function ConnectionDetailsPage() {
             </WrappingRow>
             {scanStatus && <GalleryScanSummary key={String(scanStatus.startedAt)} scan={scanStatus} />}
           </ServerSettings>
+        )}
+        {(selectedTab === 'overview' || selectedTab === 'settings') && (
+          <Section>
+            <SettingsHeading icon={Icon.Trash} title={t('trashExpiry.title')} />
+            <WrappingRow>
+              <ItemDetails>
+                <SecondaryText>
+                  {retentionFailed
+                    ? t('limits.loadFailed')
+                    : !retention
+                      ? t('loading')
+                      : retention.days
+                        ? t('trashExpiry.summary', { count: retention.days })
+                        : t('trashExpiry.off')}
+                </SecondaryText>
+              </ItemDetails>
+              {canManageServerSettings && selectedTab === 'settings' && retention && !retentionFailed && (
+                <Button
+                  variant="secondary"
+                  onPress={() => openModal(<GalleryTrashRetentionModal current={retention.days} server={server} />)}
+                >
+                  {t('edit')}
+                </Button>
+              )}
+            </WrappingRow>
+          </Section>
         )}
         {selectedTab === 'settings' && canManageServerSettings && (
           <Section>

@@ -212,12 +212,14 @@
     },
     "photo": {
       "captureDate": "Enter a valid capture date or time shift.",
+      "cleanupPending": "This item is protected while phone storage cleanup is unresolved.",
       "exists": "A photo with this filename already exists",
       "missing": "One or more photos do not exist",
       "noPreview": "Thumbnail not found",
       "noReplace": "Replacing ordinary Gallery uploads is not available",
       "notFound": "Photo not found",
       "path": "Invalid or unsafe photo path",
+      "purgeChanged": "The item changed before it could be permanently deleted. Refresh Trash and try again.",
       "required": "File is required",
       "transferConflict": "Some files already exist in the destination or its Trash. The original was left in place.",
       "transferIncomplete": "An original or sidecar is missing or cannot be transferred. Select complete items only."
@@ -1324,6 +1326,23 @@
       "skipped": "Skipped",
       "verifying": "Verifying the copy"
     }
+  },
+  "trashExpiry": {
+    "title": "Gallery Trash expiry",
+    "off": "Off. Photos and videos stay in Trash until someone restores or permanently deletes them.",
+    "summary_one": "Photos and videos in all groups expire after one day in Trash.",
+    "summary_other": "Photos and videos in all groups expire after {{count}} days in Trash.",
+    "scope": "This applies to all personal and shared groups on {{server}}. Albums and originals on your phone are unaffected.",
+    "enable": "Automatically delete photos and videos from Trash",
+    "days": "Days to keep in Trash",
+    "invalid": "Enter a whole number from 1 to {{max}}.",
+    "help": "Time starts when an item enters Trash. Restoring it cancels expiry. If you trash it again, the full period starts over.",
+    "warning": "Permanent deletion can remove the last copy of a photo or video and its companion files, including paired videos and sidecars.",
+    "confirm": "I understand that items already in Trash may be permanently deleted at the next check.",
+    "source_one": "Photos and videos on {{server}} expire after one day in Trash.",
+    "source_other": "Photos and videos on {{server}} expire after {{count}} days in Trash.",
+    "expires": "Expires {{date}}",
+    "checkFailed": "Could not check the expiry period on {{server}}. Items in Trash may be deleted automatically."
   },
   "trashActions": {
     "confirmAll": "Permanently delete all items you can delete in the included groups, across every page? This cannot be undone.",

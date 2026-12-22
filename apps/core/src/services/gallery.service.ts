@@ -4,6 +4,7 @@ import { AlbumService } from '@/services/album.service';
 import { MediaService } from '@/services/media.service';
 import * as fs from 'fs';
 import * as path from 'path';
+import { locks } from 'node:worker_threads';
 import {
   appendToGroup,
   compareGalleryItems,
@@ -217,7 +218,8 @@ export class GalleryService {
     };
 
     setImmediate(() => {
-      void this.runScan(userId);
+      // Discovery, index reset and organization must never see a partially staged purge.
+      void locks.request('gallery-scan', () => this.runScan(userId));
     });
 
     return this.getScanStatus();

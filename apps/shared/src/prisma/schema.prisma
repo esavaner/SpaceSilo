@@ -43,6 +43,7 @@ model InstanceSettings {
   serverName        String             @default("SpaceSilo")
   disabled          Boolean            @default(false)
   maxUploadSize     BigInt             @default(10737418240)
+  trashRetentionDays Int?
   previewsEnabled   Boolean            @default(true)
   thumbnailMaxSize  Int                @default(300)
   previewMaxSize    Int                @default(1920)
@@ -196,9 +197,11 @@ model Media {
   group     Group    @relation(fields: [groupId], references: [id])
   albums    Album[]
   files     MediaFile[]
+  cleanupProtections DeviceMediaCleanupProtection[]
 
   @@unique([groupId, stemKey])
   @@index([groupId, deletedAt, id])
+  @@index([deletedAt, id], where: { deletedAt: { not: null } })
   @@index([derivativeDueAt])
   // The initial migration applies C collation to id in both Gallery cursor indexes.
   @@index([groupId, capturedAt, id], map: "Media_gallery_idx", where: { deletedAt: null })
@@ -226,6 +229,26 @@ model MediaFile {
 
   @@index([mediaId])
   @@index([hash])
+}
+
+// An unresolved phone deletion holds the entire verified item, including companions.
+// Only the cleanup operation can release its hold. There is no timeout.
+model DeviceMediaCleanupProtection {
+  mediaId        String
+  media          Media  @relation(fields: [mediaId], references: [id], onDelete: Restrict)
+  operationId    String
+  contentVersion String
+
+  @@id([mediaId, operationId])
+}
+
+// Hidden siblings are restored after rollback, or unlinked after the Media deletion commits.
+model GalleryPurge {
+  id        String   @id @default(cuid())
+  mediaId   String   @unique
+  groupId   String
+  paths     String[]
+  committed Boolean  @default(false)
 }
 
 model DeviceMediaReceipt {

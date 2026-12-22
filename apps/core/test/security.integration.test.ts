@@ -228,6 +228,26 @@ describe('backend permissions', () => {
     await expectRequest(403, '/groups/shared-group', editor, 'PATCH', { name: 'Changed' });
   });
 
+  it('only lets the server owner set retention and exposes just the period to signed-in users', async () => {
+    const url = '/trash/retention';
+    await expectRequest(401, url);
+    expect(await (await expectRequest(200, url, reader)).json()).toEqual({ days: null });
+    for (const actor of [reader, editor, outsider, owner, groupAdmin, serverAdmin]) {
+      await expectRequest(403, url, actor, 'PATCH', { days: 7 });
+    }
+    await expectRequest(400, '/groups/shared-group', owner, 'PATCH', { galleryTrashRetentionDays: 7 });
+    await expectRequest(400, url, serverOwner, 'PATCH', { days: 7, groupId: 'shared-group' });
+    for (const invalid of [0, -1, 0.5, 3651, true, '7']) {
+      await expectRequest(400, url, serverOwner, 'PATCH', { days: invalid });
+    }
+    expect(await (await expectRequest(200, url, serverOwner, 'PATCH', { days: 14 })).json()).toEqual({ days: 14 });
+    await expectRequest(400, url, serverOwner, 'PATCH', {});
+    await expectRequest(403, url, serverAdmin, 'PATCH', { days: null });
+    expect(await (await expectRequest(200, url, reader)).json()).toEqual({ days: 14 });
+    await expectRequest(200, url, serverOwner, 'PATCH', { days: null });
+    expect(await (await expectRequest(200, url, groupAdmin)).json()).toEqual({ days: null });
+  });
+
   it('validates group members during group creation', async () => {
     await expectRequest(400, '/groups', owner, 'POST', {
       id: 'invalid-members',

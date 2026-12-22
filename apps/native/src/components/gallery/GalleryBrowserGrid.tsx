@@ -282,6 +282,7 @@ type HydratedGalleryBase = GalleryImageResponse & {
 
 export type GalleryPhotoItem = HydratedGalleryBase & {
   type: 'photo';
+  expiryLabel?: string;
   imagePath: string;
   previewPath: string;
   badgeStatus?: DeviceMediaGalleryBadgeStatus;
@@ -454,6 +455,7 @@ function GalleryTileContent({
   preferred: boolean;
 }) {
   const isDevicePhoto = item.type === 'device-photo';
+  const expiryLabel = item.type === 'photo' ? item.expiryLabel : undefined;
   const [isSelected, showSelection] = useOptimistic(selected);
   const { image, retry } = useGalleryThumbnail(item);
   const isSelectable = !Platform.isTV && (isDevicePhoto || item.selectable !== false);
@@ -581,7 +583,7 @@ function GalleryTileContent({
           ref={Platform.OS === 'web' ? register : undefined}
           $album={item.type === 'album'}
           accessibilityRole="button"
-          accessibilityLabel={[photoLabel, origin, badgeLabel].filter(Boolean).join(', ')}
+          accessibilityLabel={[photoLabel, origin, badgeLabel, expiryLabel].filter(Boolean).join(', ')}
           accessibilityState={{ selected: isSelected }}
           focusable
           hasTVPreferredFocus={Platform.isTV && preferred}
@@ -641,7 +643,7 @@ function GalleryTileContent({
             </SyncBadge>
           ) : null}
 
-          {item.type === 'photo' && (mark || item.duration !== undefined) ? (
+          {item.type === 'photo' && (mark || item.duration !== undefined || expiryLabel) ? (
             <PhotoFooter pointerEvents="none">
               {item.duration !== undefined && (
                 <Badge
@@ -663,6 +665,15 @@ function GalleryTileContent({
                 </Text.Caption>
               ) : (
                 mark
+              )}
+              {expiryLabel && (
+                <Text.Caption
+                  color={theme.colors.text.light}
+                  numberOfLines={2}
+                  style={{ backgroundColor: colors.overlay, paddingHorizontal: 6 }}
+                >
+                  {expiryLabel}
+                </Text.Caption>
               )}
             </PhotoFooter>
           ) : null}
