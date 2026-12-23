@@ -6,6 +6,7 @@ struct CameraRollImage: Record {
   @Field var id: String = ""
   @Field var version: String = ""
   @Field var preview: Bool = false
+  @Field var detail: Bool = false
 }
 
 final class CameraRollImageView: ExpoView {
@@ -16,12 +17,18 @@ final class CameraRollImageView: ExpoView {
   private var request = PHInvalidImageRequestID
   private var generation = 0
   private var target = CGSize.zero
+  private var previewReady = false
   let onError = EventDispatcher()
+  let onPreviewSize = EventDispatcher()
   var asset: CameraRollImage? {
     didSet {
-      guard asset?.version != oldValue?.version || asset?.preview != oldValue?.preview else { return }
+      let changed = asset?.version != oldValue?.version || asset?.preview != oldValue?.preview
+      guard changed || asset?.detail != oldValue?.detail else { return }
       cancel()
-      image.image = nil
+      if changed {
+        previewReady = false
+        image.image = nil
+      }
       setNeedsLayout()
     }
   }
@@ -51,18 +58,20 @@ final class CameraRollImageView: ExpoView {
     image.frame = bounds
     guard let asset, let window, !bounds.isEmpty else { return }
     let scale = window.screen.scale
-    let size = CGSize(width: bounds.width * scale, height: bounds.height * scale)
+    let detail: CGFloat = asset.detail ? 3072 : 0
+    let size = CGSize(width: max(bounds.width * scale, detail), height: max(bounds.height * scale, detail))
     guard size != target else { return }
     cancel()
     target = size
     image.contentMode = asset.preview ? .scaleAspectFit : .scaleAspectFill
     guard let photo = PHAsset.fetchAssets(withLocalIdentifiers: [asset.id], options: nil).firstObject else {
+      previewReady = false
       image.image = nil
       onError()
       return
     }
     let key = asset.version as NSString
-    if let tile = Self.thumbnails.object(forKey: key) {
+    if !previewReady, let tile = Self.thumbnails.object(forKey: key) {
       image.image = tile
       if !asset.preview { return }
     }
@@ -81,9 +90,13 @@ final class CameraRollImageView: ExpoView {
           self.image.image = result
           if !asset.preview {
             Self.thumbnails.setObject(result, forKey: key)
+          } else {
+            self.previewReady = !degraded
+            self.onPreviewSize(["width": result.size.width, "height": result.size.height])
           }
         }
-        if (result == nil && !degraded) || (asset.preview && degraded && info?[PHImageResultIsInCloudKey] as? Bool == true) {
+        let cloudOnly = asset.preview && degraded && info?[PHImageResultIsInCloudKey] as? Bool == true
+        if !self.previewReady && ((result == nil && !degraded) || cloudOnly) {
           self.onError()
         }
       }

@@ -43,6 +43,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { MediaViewerInfo } from './MediaViewerInfo';
 import { mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
+import { PhotoZoomContext, requireSingleTouch, usePhotoPreview, usePhotoZoom } from './usePhotoZoom';
 
 const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024;
 const VIEWER_QUERY_STALE_TIME = 5 * 60 * 1000;
@@ -151,6 +152,7 @@ const PagerPage = styled.View`
   position: absolute;
   top: 0;
   bottom: 0;
+  overflow: hidden;
 `;
 
 const PagerViewport = styled.View`
@@ -458,6 +460,7 @@ function ViewerLoader() {
 
 function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
   const { t } = useTranslation();
+  const photo = usePhotoPreview();
   const { device, gallery, backup } = media;
   const [localFailed, setLocalFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -476,34 +479,46 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
   const error = showRemote && (!source || failed === uri);
   return (
     <ViewerStage>
-      {device && <PhoneImage key={attempt} item={device} preview onError={() => setLocalFailed(true)} />}
-      {showRemote && source && thumbnail && displayed !== uri && (
-        <ViewerStage style={{ position: 'absolute', inset: 0 }}>
-          <RemoteThumbnail
-            key={thumbnail.cacheKey}
-            source={thumbnail}
-            versioned={Boolean(gallery?.thumbnailVersion ?? gallery?.contentVersion)}
-            thumbHash={gallery?.thumbHash}
-            fit="contain"
+      <Animated.View style={[{ flex: 1 }, photo.style]} pointerEvents="none">
+        {device && (
+          <PhoneImage
+            key={attempt}
+            item={device}
+            preview
+            detail={!localFailed && photo.detail}
+            onSize={photo.onSize}
+            onError={() => setLocalFailed(true)}
           />
-        </ViewerStage>
-      )}
-      {showRemote && source && !error && (
-        <Image
-          key={cacheKey ?? uri}
-          source={source}
-          cachePolicy={gallery?.contentVersion ? 'memory-disk' : 'none'}
-          contentFit="contain"
-          allowDownscaling
-          enforceEarlyResizing
-          priority="high"
-          transition={0}
-          accessibilityLabel={media.name}
-          style={{ position: 'absolute', width: '100%', height: '100%' }}
-          onDisplay={() => setDisplayed(uri)}
-          onError={() => setFailed(uri)}
-        />
-      )}
+        )}
+        {showRemote && source && thumbnail && displayed !== uri && (
+          <ViewerStage style={{ position: 'absolute', inset: 0 }}>
+            <RemoteThumbnail
+              key={thumbnail.cacheKey}
+              source={thumbnail}
+              versioned={Boolean(gallery?.thumbnailVersion ?? gallery?.contentVersion)}
+              thumbHash={gallery?.thumbHash}
+              fit="contain"
+            />
+          </ViewerStage>
+        )}
+        {showRemote && source && !error && (
+          <Image
+            key={cacheKey ?? uri}
+            source={source}
+            cachePolicy={gallery?.contentVersion ? 'memory-disk' : 'none'}
+            contentFit="contain"
+            allowDownscaling
+            enforceEarlyResizing
+            priority="high"
+            transition={0}
+            accessibilityLabel={media.name}
+            style={{ position: 'absolute', width: '100%', height: '100%' }}
+            onLoad={photo.onLoad}
+            onDisplay={() => setDisplayed(uri)}
+            onError={() => setFailed(uri)}
+          />
+        )}
+      </Animated.View>
       {error && (
         <Centered style={{ position: 'absolute', inset: 0 }}>
           <ViewerMessage
@@ -523,6 +538,7 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
 
 function ImageRenderer({ media }: { media: ResolvedMedia }) {
   const { t } = useTranslation();
+  const photo = usePhotoPreview();
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const authorization = Platform.OS === 'web' ? undefined : media.getHeaders().Authorization;
@@ -549,19 +565,22 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
 
   return (
     <ViewerStage>
-      <Image
-        source={source}
-        cachePolicy="memory-disk"
-        contentFit="contain"
-        onLoadStart={() => setLoading(true)}
-        onLoadEnd={() => setLoading(false)}
-        onError={() => {
-          setFailed(true);
-          setLoading(false);
-        }}
-        accessibilityLabel={media.name}
-        style={{ width: '100%', height: '100%' }}
-      />
+      <Animated.View style={[{ flex: 1 }, photo.style]} pointerEvents="none">
+        <Image
+          source={source}
+          cachePolicy="memory-disk"
+          contentFit="contain"
+          onLoad={photo.onLoad}
+          onLoadStart={() => setLoading(true)}
+          onLoadEnd={() => setLoading(false)}
+          onError={() => {
+            setFailed(true);
+            setLoading(false);
+          }}
+          accessibilityLabel={media.name}
+          style={{ width: '100%', height: '100%' }}
+        />
+      </Animated.View>
       {loading && <ViewerLoader />}
     </ViewerStage>
   );
@@ -839,11 +858,19 @@ function ViewerPager({
   slideshowActive: boolean;
   onPlaybackEnd: () => void;
 }) {
-  const { width } = useWindowDimensions();
+  const window = useWindowDimensions();
+  const [{ width, height }, setViewport] = useState({ width: window.width, height: window.height });
   const position = useSharedValue(index);
   const gestureStart = useSharedValue(index);
   const targetIndexRef = useRef(index);
   const activeKey = mediaViewerSourceKey(items[index]);
+  const { stage, enabled, pinch, pan, taps, photo } = usePhotoZoom(
+    activeKey,
+    imageActive,
+    slideshowActive,
+    { width, height },
+    onImagePress
+  );
   const previousKey = useRef(activeKey);
   const local = activeKey.startsWith('device:');
   const [warm, setWarm] = useState('');
@@ -887,11 +914,12 @@ function ViewerPager({
   }));
   const hasPrevious = index > 0;
   const hasNext = index < items.length - 1;
-  const panGesture = useMemo(
+  const swipe = useMemo(
     () =>
       Gesture.Pan()
-        .enabled(interactive && (items.length > 1 || !!onSwipePastEnd) && width > 0)
+        .enabled(interactive && !photo.zoomed && (items.length > 1 || !!onSwipePastEnd) && width > 0)
         .maxPointers(1)
+        .onTouchesDown(requireSingleTouch)
         .activeOffsetX([-12, 12])
         .failOffsetY([-24, 24])
         .onStart(() => {
@@ -904,7 +932,13 @@ function ViewerPager({
           if (!hasNext && nextOffset < 0) nextOffset = Math.max(nextOffset * 0.2, -width * 0.12);
           position.value = gestureStart.value - nextOffset / width;
         })
-        .onEnd((event) => {
+        .onEnd((event, success) => {
+          // A second finger can cancel an active swipe. Recenter before the pinch moves the photo.
+          if (!success) {
+            if (local) scheduleOnRN(setDragging, false);
+            position.value = index;
+            return;
+          }
           const threshold = width * 0.2;
           let nextIndex = index;
           if (hasPrevious && (event.translationX > threshold || event.velocityX > 650)) {
@@ -923,12 +957,6 @@ function ViewerPager({
           position.value = withTiming(nextIndex, { duration: 180, easing: Easing.out(Easing.cubic) }, (finished) => {
             if (finished) scheduleOnRN(commitIndex, nextIndex);
           });
-        })
-        .onFinalize((_, success) => {
-          if (!success) {
-            if (local) scheduleOnRN(setDragging, false);
-            position.value = withTiming(index, { duration: 180, easing: Easing.out(Easing.cubic) });
-          }
         }),
     [
       commitIndex,
@@ -940,15 +968,12 @@ function ViewerPager({
       items.length,
       local,
       onSwipePastEnd,
+      photo.zoomed,
       position,
       width,
     ]
   );
-  const tapGesture = useMemo(
-    () => Gesture.Tap().enabled(imageActive).maxDistance(10).runOnJS(true).onEnd(onImagePress),
-    [imageActive, onImagePress]
-  );
-  const gesture = useMemo(() => Gesture.Race(panGesture, tapGesture), [panGesture, tapGesture]);
+  const gesture = useMemo(() => Gesture.Race(Gesture.Simultaneous(swipe, pinch, pan), taps), [swipe, pinch, pan, taps]);
 
   const track = (
     <Animated.View style={[{ width: '100%', height: '100%', overflow: 'visible' }, trackStyle]}>
@@ -967,12 +992,14 @@ function ViewerPager({
           return null;
         return (
           <PagerPage key={mediaViewerSourceKey(item)} style={{ left: itemIndex * width, width }}>
-            <ViewerPage
-              source={item}
-              localOnly={!!relativeIndex && local && !dragging}
-              slideshowActive={slideshowActive && itemIndex === index}
-              onPlaybackEnd={onPlaybackEnd}
-            />
+            <PhotoZoomContext value={relativeIndex === 0 ? photo : null}>
+              <ViewerPage
+                source={item}
+                localOnly={!!relativeIndex && local && !dragging}
+                slideshowActive={slideshowActive && itemIndex === index}
+                onPlaybackEnd={onPlaybackEnd}
+              />
+            </PhotoZoomContext>
           </PagerPage>
         );
       })}
@@ -980,9 +1007,11 @@ function ViewerPager({
   );
 
   return (
-    <PagerViewport>
-      <GestureDetector gesture={gesture} touchAction="pan-y" userSelect="none">
-        <ViewerStage collapsable={false}>{track}</ViewerStage>
+    <PagerViewport onLayout={({ nativeEvent: { layout } }) => setViewport(layout)}>
+      <GestureDetector gesture={gesture} touchAction={enabled ? 'none' : 'pan-y'} userSelect="none">
+        <ViewerStage ref={stage} collapsable={false}>
+          {track}
+        </ViewerStage>
       </GestureDetector>
     </PagerViewport>
   );

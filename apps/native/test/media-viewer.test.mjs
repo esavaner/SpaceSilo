@@ -1,14 +1,20 @@
-import { act, createElement, useLayoutEffect } from 'react';
+import { act, createElement, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { expect, it, vi } from 'vitest';
 import { createTestRoot } from './react-root.mjs';
 
-async function mountViewer({ os = 'android', isTV = os !== 'web', presentation = 'modal' } = {}) {
+async function mountViewer({ os = 'android', version, isTV = os !== 'web', presentation = 'modal' } = {}) {
   const root = createTestRoot(() => vi.resetModules());
+  let stage;
   if (os === 'web') {
     vi.stubGlobal('window', Object.assign(new EventTarget(), window));
     vi.stubGlobal('document', new EventTarget());
+    vi.stubGlobal('HTMLElement', class extends EventTarget {});
+    stage = Object.assign(new HTMLElement(), { getBoundingClientRect: () => ({ top: 20, left: 40 }) });
   }
-  const Container = ({ children }) => children;
+  const Container = ({ children, ref }) => {
+    useImperativeHandle(ref, () => stage, []);
+    return children;
+  };
   const Empty = () => null;
   const buttons = new Map();
   let remote;
@@ -18,6 +24,7 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   const query = { data: media };
   const loader = vi.fn(() => null);
   const image = vi.fn(() => null);
+  const phoneImage = vi.fn(() => null);
   const video = vi.fn(() => null);
   const player = {
     currentTime: 0,
@@ -57,7 +64,7 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   }));
   vi.doMock('styled-components/native', () => ({ default: { View: () => Container, ScrollView: () => Container } }));
   vi.doMock('react-native', () => ({
-    Platform: { OS: os, isTV },
+    Platform: { OS: os, Version: version, isTV },
     Modal: ({ children, onRequestClose }) => {
       back = onRequestClose;
       return children;
@@ -66,16 +73,21 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
     useTVEventHandler: (handler) => {
       remote = handler;
     },
-    useWindowDimensions: () => ({ width: 1200 }),
+    useWindowDimensions: () => ({ width: 1200, height: 800 }),
     BackHandler: { addEventListener: () => ({ remove() {} }) },
   }));
   const gestures = {};
   const gesture = (name) => {
+    const callbacks = { enabled: true };
+    if (name !== 'pan') gestures[name] = callbacks;
     const chain = new Proxy(
       {},
       {
         get: (_, method) => (value) => {
-          if (method === 'onEnd') gestures[name] = value;
+          if (method === 'numberOfTaps' && value === 2) gestures.doubleTap = callbacks;
+          if (method === 'activeOffsetX') gestures.swipe = callbacks;
+          if (method === 'onChange') gestures.pan = callbacks;
+          callbacks[method] = value;
           return chain;
         },
       }
@@ -83,15 +95,29 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
     return chain;
   };
   vi.doMock('react-native-gesture-handler', () => ({
-    Gesture: { Pan: () => gesture('pan'), Tap: () => gesture('tap'), Race: vi.fn() },
+    Gesture: {
+      Pan: () => gesture('pan'),
+      Pinch: () => gesture('pinch'),
+      Tap: () => gesture('tap'),
+      Race: vi.fn(),
+      Exclusive: vi.fn(),
+      Simultaneous: vi.fn(),
+    },
     GestureDetector: Container,
     GestureHandlerRootView: Container,
   }));
   vi.doMock('react-native-worklets', () => ({ scheduleOnRN: (fn, ...args) => fn(...args) }));
+  const transforms = new Set();
   vi.doMock('react-native-reanimated', () => ({
     default: { View: Container },
-    useSharedValue: (value) => ({ value }),
-    useAnimatedStyle: () => ({}),
+    useSharedValue: (value) => useRef({ value }).current,
+    useAnimatedStyle: (read) => {
+      useLayoutEffect(() => {
+        transforms.add(read);
+        return () => transforms.delete(read);
+      }, [read]);
+      return {};
+    },
     cancelAnimation: vi.fn(),
     withTiming: (value) => value,
     Easing: { out: vi.fn() },
@@ -114,6 +140,7 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
   vi.doMock('expo-image', () => ({ Image: image }));
   vi.doMock('expo-video', () => ({ VideoView: video, useVideoPlayer: () => player }));
   vi.doMock('expo', () => ({
+    requireNativeView: () => phoneImage,
     useEvent: () => null,
     useEventListener: (_, event, listener) => {
       listeners[event] = listener;
@@ -156,17 +183,116 @@ async function mountViewer({ os = 'android', isTV = os !== 'web', presentation =
     client,
     enabledQueries,
     image,
+    phoneImage,
+    stage,
     loader,
     query,
     onIndexChange,
     press,
     render,
-    tapImage: () => act(() => gestures.tap()),
-    swipeLeft: () => act(() => gestures.pan({ translationX: -600, velocityX: 0 })),
+    gestures,
+    transform: () => [...transforms].map((read) => read().transform).find((t) => t?.some((v) => 'scale' in v)),
+    tapImage: () => act(() => gestures.tap.onEnd({}, true)),
+    swipeLeft: (success = true) => act(() => gestures.swipe.onEnd({ translationX: -600, velocityX: 0 }, success)),
+    pinch: (scale, focalX = 600, focalY = 400) =>
+      act(() => {
+        const { pinch } = gestures;
+        const event = { focalX, focalY, numberOfPointers: 2 };
+        pinch.onStart({ ...event, scale: 1 });
+        pinch.onUpdate({ ...event, scale });
+        pinch.onEnd({ ...event, scale }, true);
+      }),
+    doubleTap: (x = 600, y = 400) => act(() => gestures.doubleTap.onEnd({ x, y }, true)),
   };
 }
 
 const photos = ['one', 'two', 'three'].map((mediaId) => ({ kind: 'media', serverId: 's', mediaId }));
+
+it('does not request the next page when a second finger cancels a photo swipe', async () => {
+  const viewer = await mountViewer({ isTV: false });
+  const load = vi.fn();
+  viewer.render([photos[0]], 0, load);
+  const fail = vi.fn();
+  act(() => {
+    viewer.gestures.swipe.onStart();
+    viewer.gestures.swipe.onUpdate({ translationX: -600 });
+  });
+  for (const gesture of [viewer.gestures.tap, viewer.gestures.doubleTap, viewer.gestures.swipe]) {
+    gesture.onTouchesDown({ numberOfTouches: 2 }, { fail });
+  }
+  expect(fail).toHaveBeenCalledTimes(3);
+  viewer.swipeLeft(false);
+  expect(load).not.toHaveBeenCalled();
+});
+
+it.each(['android', 'ios'])('keeps zoom local to the same phone photo on %s', async (os) => {
+  const viewer = await mountViewer({ os, version: 35, isTV: false });
+  const deviceItem = { id: 'local', platformAssetId: '23', uri: 'content://one', type: 'photo', filename: 'one.jpg' };
+  const local = { kind: 'device-media', id: 'local', uri: deviceItem.uri, deviceItem, name: deviceItem.filename };
+  viewer.render([local], 0);
+  const preview = viewer.phoneImage.mock.lastCall[0];
+  expect(preview.asset).toMatchObject({ preview: true, detail: false });
+  act(() => preview.onPreviewSize({ nativeEvent: { width: 400, height: 800 } }));
+  viewer.doubleTap(710, 300);
+  expect(viewer.transform()).toEqual([{ translateX: 0 }, { translateY: 150 }, { scale: 2.5 }]);
+  expect(viewer.phoneImage.mock.lastCall[0].asset.detail).toBe(true);
+  viewer.render([photos[0], local], 1);
+  expect(viewer.transform()[2].scale).toBe(2.5);
+  expect(viewer.enabledQueries).not.toHaveBeenCalled();
+  expect(viewer.image).not.toHaveBeenCalled();
+  viewer.doubleTap();
+  expect(viewer.transform()[2].scale).toBe(1);
+  expect(viewer.phoneImage.mock.lastCall[0].asset.detail).toBe(false);
+});
+
+it('honors a moving pinch center, ignores the lifted finger and limits magnification in Files', async () => {
+  const viewer = await mountViewer({ isTV: false, presentation: 'screen' });
+  const files = ['first', 'second'].map((name) => ({
+    kind: 'file',
+    serverId: 's',
+    groupId: 'g',
+    fileUri: name + '.jpg',
+  }));
+  viewer.render(files, 0);
+  const [first, second] = viewer.image.mock.calls.map(([props]) => props);
+  act(() => {
+    first.onLoad({ source: { width: 1200, height: 800 } });
+    second.onLoad({ source: { width: 400, height: 800 } });
+  });
+  const { pinch } = viewer.gestures;
+  act(() => {
+    pinch.onStart({ focalX: 400, focalY: 350 });
+    pinch.onUpdate({ focalX: 500, focalY: 400, numberOfPointers: 2, scale: 6 });
+    pinch.onUpdate({ focalX: 10, focalY: 15, numberOfPointers: 1, scale: 6 });
+    pinch.onEnd({}, true);
+  });
+  expect(viewer.transform()).toEqual([{ translateX: 900 }, { translateY: 250 }, { scale: 5 }]);
+  viewer.render(files, 1);
+  expect(viewer.transform()[2].scale).toBe(1);
+  expect(viewer.gestures.swipe.enabled).toBe(true);
+  viewer.doubleTap(780, 400);
+  expect(viewer.transform()).toEqual([{ translateX: 0 }, { translateY: 0 }, { scale: 2.5 }]);
+});
+
+it('zooms around the fingers and clamps a wide photo to its visible edges before restoring paging', async () => {
+  const viewer = await mountViewer({ isTV: false });
+  const load = vi.fn();
+  viewer.render([photos[0]], 0, load);
+  act(() => viewer.image.mock.lastCall[0].onLoad({ source: { width: 2400, height: 600 } }));
+  viewer.pinch(2, 900, 300);
+  expect(viewer.transform()).toEqual([{ translateX: -300 }, { translateY: 0 }, { scale: 2 }]);
+  expect(viewer.gestures.swipe.enabled).toBe(false);
+  expect(viewer.gestures.pan.enabled).toBe(true);
+  act(() => viewer.gestures.pan.onChange({ changeX: 1500, changeY: 500 }));
+  expect(viewer.transform()).toEqual([{ translateX: 600 }, { translateY: 0 }, { scale: 2 }]);
+  expect(load).not.toHaveBeenCalled();
+  expect(viewer.buttons.has('viewer.next')).toBe(true);
+  viewer.pinch(0.25);
+  expect(viewer.transform()).toEqual([{ translateX: 0 }, { translateY: 0 }, { scale: 1 }]);
+  expect(viewer.gestures.swipe.enabled).toBe(true);
+  viewer.swipeLeft();
+  expect(load).toHaveBeenCalledOnce();
+});
 
 const gallery = {
   type: 'photo',
@@ -184,6 +310,35 @@ const gallery = {
   contentVersion: 'version-1',
   thumbnailVersion: 'tile-1',
 };
+
+it('zooms a web Gallery preview under the pointer and returns to fit for a slideshow', async () => {
+  const viewer = await mountViewer({ os: 'web' });
+  viewer.render([{ ...photos[0], gallery }], 0);
+  act(() => viewer.image.mock.lastCall[0].onLoad({ source: { width: 1200, height: 800 } }));
+  const wheel = Object.assign(new Event('wheel', { cancelable: true }), {
+    clientX: 740,
+    clientY: 320,
+    deltaY: -100,
+    deltaMode: 0,
+    ctrlKey: true,
+  });
+  act(() => {
+    viewer.stage.dispatchEvent(wheel);
+  });
+  expect(wheel.defaultPrevented).toBe(true);
+  expect(viewer.transform()[0].translateX).toBeCloseTo(100 * (1 - Math.E));
+  expect(viewer.transform()[1].translateY).toBeCloseTo(100 * (Math.E - 1));
+  viewer.doubleTap();
+  expect(viewer.transform()[2].scale).toBe(1);
+  viewer.doubleTap();
+  expect(viewer.transform()[2].scale).toBe(2.5);
+  document.fullscreenElement = {};
+  act(() => viewer.buttons.get('viewer.play')());
+  expect(viewer.transform()[2].scale).toBe(1);
+  expect(viewer.gestures.pinch.enabled).toBe(false);
+  expect(viewer.gestures.doubleTap.enabled).toBe(false);
+  expect(viewer.gestures.tap.enabled).toBe(true);
+});
 
 it('renders a verified phone photo without querying the server, including when a remote neighbor exists', async () => {
   const { render, image, enabledQueries, client } = await mountViewer({ isTV: false });
@@ -287,6 +442,9 @@ it.each(['android', 'web'])('keeps native controls and honors player error event
   viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
   viewer.render([photos[0]], 0);
   expect(viewer.video.mock.lastCall[0].nativeControls).toBe(true);
+  expect(viewer.gestures.pinch.enabled).toBe(false);
+  expect(viewer.gestures.doubleTap.enabled).toBe(false);
+  expect(viewer.gestures.pan.enabled).toBe(false);
   expect(viewer.buttons.has('viewer.seekForward')).toBe(false);
   const [, notify] = viewer.player.addListener.mock.lastCall;
   // On web the event precedes the change to player.status.

@@ -6,9 +6,12 @@ import type { DeviceMediaItem } from '@/lib/device-media-library';
 import { galleryThumbnailUri } from '@/utils/gallery-feed-merge';
 import type { GalleryAlbumItem, GalleryDevicePhotoItem, GalleryPhotoItem } from './GalleryBrowserGrid';
 
+type PreviewSize = { width: number; height: number };
+
 type CameraRollProps = ViewProps & {
-  asset: { id: string; version: string; video: boolean; jpeg: boolean; preview: boolean };
+  asset: { id: string; version: string; video: boolean; jpeg: boolean; preview: boolean; detail: boolean };
   onError: () => void;
+  onPreviewSize?: (event: { nativeEvent: PreviewSize }) => void;
 };
 
 let NativeImage: ComponentType<CameraRollProps> | undefined;
@@ -20,17 +23,24 @@ export const phoneImageKey = (item: DeviceMediaItem) =>
 export function PhoneImage({
   item,
   preview = false,
+  detail = false,
+  onSize,
   onError,
 }: {
   item: DeviceMediaItem;
   preview?: boolean;
+  detail?: boolean;
+  onSize?: (size: PreviewSize) => void;
   onError: () => void;
 }) {
   const version = phoneImageKey(item);
   const id = item.platformAssetId;
   const video = item.type === 'video';
   const jpeg = /\.jpe?g$/i.test(item.filename);
-  const asset = useMemo(() => ({ id, version, video, jpeg, preview }), [id, version, video, jpeg, preview]);
+  const asset = useMemo(
+    () => ({ id, version, video, jpeg, preview, detail }),
+    [id, version, video, jpeg, preview, detail]
+  );
   const uri = item.uri!;
   const source = useMemo(() => ({ uri, cacheKey: version }), [uri, version]);
   if (Platform.OS === 'ios' || (Platform.OS === 'android' && Number(Platform.Version) >= 29)) {
@@ -43,6 +53,7 @@ export function PhoneImage({
         asset={asset}
         accessibilityLabel={preview ? item.filename : undefined}
         style={fill}
+        onPreviewSize={onSize && (({ nativeEvent }) => onSize(nativeEvent))}
         onError={onError}
       />
     );
@@ -56,6 +67,7 @@ export function PhoneImage({
       enforceEarlyResizing
       recyclingKey={version}
       contentFit={preview ? 'contain' : 'cover'}
+      onLoad={onSize && (({ source }) => onSize(source))}
       onError={onError}
       transition={0}
       style={fill}

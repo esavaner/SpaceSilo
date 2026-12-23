@@ -36,7 +36,7 @@ class SpaceSiloMediaSyncModule : Module() {
     Events("stop")
 
     View(CameraRollImageView::class) {
-      Events("onError")
+      Events("onError", "onPreviewSize")
       Prop("asset") { view: CameraRollImageView, asset: CameraRollImage? -> view.asset = asset }
       OnViewDestroys { view: CameraRollImageView -> view.asset = null }
     }

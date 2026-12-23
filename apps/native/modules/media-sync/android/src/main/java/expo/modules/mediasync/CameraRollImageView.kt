@@ -23,7 +23,8 @@ internal data class CameraRollImage(
   @Field val version: String,
   @Field val video: Boolean,
   @Field val jpeg: Boolean,
-  @Field val preview: Boolean
+  @Field val preview: Boolean,
+  @Field val detail: Boolean = false
 ) : Record
 
 // Keep just the small bitmaps for the grid-to-viewer handoff. A preview never
@@ -40,13 +41,18 @@ internal class CameraRollImageView(context: Context, appContext: AppContext) : E
 
   private val image = ImageView(context).also { addView(it) }
   private val onError by EventDispatcher<Unit>()
+  private val onPreviewSize by EventDispatcher()
+  private var previewReady = false
   private var signal: CancellationSignal? = null
   private var task: Future<*>? = null
   internal var asset: CameraRollImage? = null
     set(value) {
       if (field == value) return
+      if (field?.version != value?.version || field?.preview != value?.preview) {
+        previewReady = false
+        image.setImageDrawable(null)
+      }
       field = value
-      image.setImageDrawable(null)
       load()
     }
 
@@ -81,11 +87,12 @@ internal class CameraRollImageView(context: Context, appContext: AppContext) : E
     val item = asset ?: return
     if (!isAttachedToWindow || width == 0 || height == 0) return
     image.scaleType = if (item.preview) ImageView.ScaleType.FIT_CENTER else ImageView.ScaleType.CENTER_CROP
-    cache.get(item.version)?.get()?.let {
+    if (!previewReady) cache.get(item.version)?.get()?.let {
       image.setImageBitmap(it)
       if (!item.preview) return
     }
-    val size = Size(width, height)
+    // Keep the screen preview visible while decoding a bounded, more detailed local image.
+    val size = if (item.detail) Size(maxOf(width, 3072), maxOf(height, 3072)) else Size(width, height)
     val request = CancellationSignal()
     signal = request
     task = (if (item.preview) previews else thumbnails).submit {
@@ -99,10 +106,16 @@ internal class CameraRollImageView(context: Context, appContext: AppContext) : E
       }
       if (!request.isCanceled) post {
         if (signal !== request) return@post
-        if (bitmap == null) onError(Unit)
-        else {
-          if (!item.preview) cache.put(item.version, WeakReference(bitmap))
+        if (bitmap == null) {
+          if (!previewReady) onError(Unit)
+        } else {
           image.setImageBitmap(bitmap)
+          if (item.preview) {
+            previewReady = true
+            onPreviewSize(mapOf("width" to bitmap.width, "height" to bitmap.height))
+          } else {
+            cache.put(item.version, WeakReference(bitmap))
+          }
         }
       }
     }

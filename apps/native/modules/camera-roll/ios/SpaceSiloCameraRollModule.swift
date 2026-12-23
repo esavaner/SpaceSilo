@@ -6,7 +6,7 @@ public class SpaceSiloCameraRollModule: Module {
     Name("SpaceSiloCameraRoll")
 
     View(CameraRollImageView.self) {
-      Events("onError")
+      Events("onError", "onPreviewSize")
       Prop("asset") { (view: CameraRollImageView, asset: CameraRollImage?) in
         view.asset = asset
       }
