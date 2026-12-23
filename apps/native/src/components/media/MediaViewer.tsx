@@ -1,9 +1,9 @@
 import { ActionRow, CompactStack, Row } from '../layout';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { resolveDeviceMediaItemDetails, type DeviceMediaItem } from '@/lib/device-media-library';
-import { PhoneImage, phoneImageKey, RemoteThumbnail, useThumbnailSource } from '../gallery/GalleryImage';
+import { PhoneImage, phoneImageKey, useThumbnailSource } from '../gallery/GalleryImage';
 import type { GalleryPhotoItem } from '../gallery/GalleryBrowserGrid';
-import { useServerContext } from '@/providers/ServerProvider';
+import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { fileSize, formatDuration } from '@/utils/common';
 import { getSlideshowAdvanceIndex, getTvViewerAction } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
@@ -11,9 +11,9 @@ import { getFileMimeType, getFileExtension, getViewerFileKind, type ViewerFileKi
 import { Button, Icon, Loader, SideDrawer, Text, theme, useThemeColors } from '@repo/shared/native';
 import { fileDownload, type ViewerFile } from '../../hooks/useDownload';
 import { ViewerFileActions } from './ViewerFileActions';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useEvent, useEventListener } from 'expo';
-import { Image } from 'expo-image';
+import { Image, type ImageRef } from 'expo-image';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { VideoView, useVideoPlayer, type VideoPlayer } from 'expo-video';
 import {
@@ -219,8 +219,7 @@ const deviceFile = (uri: string) => ({
   readText: async () => (await fetch(uri)).text(),
 });
 
-const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
-  const { servers } = useServerContext();
+const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithClient[], neighbor: boolean) => {
   const gallery = source.kind === 'media' && !source.fileId ? source.gallery : undefined;
   const server =
     source.kind === 'device-media'
@@ -248,7 +247,7 @@ const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
       resolveLocalUri: async () => (await resolveDeviceMediaItemDetails(localImage)).uri,
       device: localImage,
       backup:
-        !localOnly && target && backup && authorization
+        !neighbor && target && backup && authorization
           ? { uri: target.client.photo.previewUrl(backup.mediaId), authorization }
           : undefined,
     };
@@ -277,7 +276,7 @@ const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
         device: localImage,
         localUri: localImage?.uri ?? undefined,
         resolveLocalUri: localImage ? async () => (await resolveDeviceMediaItemDetails(localImage)).uri : undefined,
-        backup: !localOnly && localImage && authorization ? { uri: previewUri, authorization } : undefined,
+        backup: !neighbor && localImage && authorization ? { uri: previewUri, authorization } : undefined,
         getHeaders: () => server.client.getAuthHeaders(),
         download: () => server.client.photo.download(id),
         readText: () => server.client.photo.downloadText(id),
@@ -285,8 +284,12 @@ const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
     }
   }
 
+  // Keep the poster on a neighboring page without requesting a token or creating a player.
+  if (neighbor && server && gallery && summary?.kind !== 'image') return { poster: gallery };
   const direct = Platform.OS === 'web' && summary?.kind === 'video' ? undefined : summary;
-  const query = useQuery({
+  const serverUnavailable = source.kind !== 'device-media' && !server;
+  if (direct || serverUnavailable) return { direct, serverUnavailable };
+  const query = {
     queryKey:
       source.kind === 'device-media'
         ? ['viewer-device', source.id, source.uri]
@@ -300,7 +303,7 @@ const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
               source.fileId,
               gallery?.version,
             ],
-    queryFn: async ({ signal }): Promise<ResolvedMedia> => {
+    queryFn: async ({ signal }: { signal: AbortSignal }): Promise<ResolvedMedia> => {
       if (source.kind === 'device-media') {
         const deviceItem = source.deviceItem ? await resolveDeviceMediaItemDetails(source.deviceItem) : null;
         const uri = deviceItem?.uri ?? source.uri;
@@ -369,18 +372,28 @@ const useResolvedMedia = (source: MediaViewerSource, localOnly = false) => {
         readText: () => server.client.photo.downloadText(source.mediaId, source.fileId),
       };
     },
-    enabled: !direct && (source.kind === 'device-media' || Boolean(server)),
-    networkMode: 'always',
+    networkMode: 'always' as const,
     staleTime: VIEWER_QUERY_STALE_TIME,
-  });
-
-  return {
-    data: direct ?? query.data,
-    isLoading: !direct && query.isLoading,
-    isError: !direct && query.isError,
-    refetch: query.refetch,
-    serverUnavailable: source.kind !== 'device-media' && !server,
   };
+  return { query };
+};
+
+const useResolvedMedia = (sources: MediaViewerSource[], neighbor = false) => {
+  const { servers } = useServerContext();
+  const requests = sources.map((source) => mediaRequest(source, servers, neighbor));
+  const results = useQueries({ queries: requests.flatMap(({ query }) => (query ? [query] : [])) });
+  let next = 0;
+  return requests.map(({ direct, query, serverUnavailable, poster }) => {
+    const result = query ? results[next++] : undefined;
+    return {
+      data: direct ?? result?.data,
+      isLoading: result?.isLoading,
+      isError: result?.isError,
+      refetch: result?.refetch,
+      serverUnavailable,
+      poster,
+    };
+  });
 };
 
 function ViewerMessage({ title, message, onRetry }: { title: string; message: string; onRetry?: () => void }) {
@@ -458,7 +471,48 @@ function ViewerLoader() {
   );
 }
 
-function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
+// Expo web puts accessibilityLabel in <img alt>. Label the wrapper instead so the
+// browser can't paint a second filename while the incoming image loads.
+const viewerImageLabel = (name: string) =>
+  Platform.OS === 'web'
+    ? { role: 'img' as const, 'aria-label': name, accessibilityLabel: '' }
+    : { accessibilityLabel: name };
+
+function ViewerPlaceholder({ cacheKey, thumbHash }: { cacheKey?: string; thumbHash?: string }) {
+  const [tile, setTile] = useState<ImageRef>();
+  useEffect(() => {
+    // Expo's cache-only read is native. A remote source here would fetch the grid tile again on web.
+    if (Platform.OS === 'web' || !cacheKey) return;
+    let active = true;
+    void Image.readFromCacheAsync(cacheKey)
+      .then((image) => {
+        if (active && image) setTile(image);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [cacheKey]);
+  if (!tile && !thumbHash) return null;
+  return (
+    <Image
+      source={tile ?? { thumbhash: thumbHash }}
+      contentFit="contain"
+      transition={0}
+      style={{ position: 'absolute', width: '100%', height: '100%' }}
+    />
+  );
+}
+
+function GalleryImageRenderer({
+  media,
+  loadPreview,
+  onPreviewDisplay,
+}: {
+  media: ResolvedMedia;
+  loadPreview: boolean;
+  onPreviewDisplay?: (key: string) => void;
+}) {
   const { t } = useTranslation();
   const photo = usePhotoPreview();
   const { device, gallery, backup } = media;
@@ -466,7 +520,7 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState<string>();
   const [displayed, setDisplayed] = useState<string>();
-  const thumbnail = useThumbnailSource(gallery);
+  const thumbnailKey = useThumbnailSource(gallery)?.cacheKey;
   const uri = device ? backup?.uri : media.previewUri;
   const authorization = device ? backup?.authorization : media.getHeaders().Authorization;
   const cacheKey =
@@ -477,6 +531,9 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
   );
   const showRemote = !device || localFailed;
   const error = showRemote && (!source || failed === uri);
+  useEffect(() => {
+    if (displayed && displayed === uri) onPreviewDisplay?.(media.key);
+  }, [displayed, uri, media.key, onPreviewDisplay]);
   return (
     <ViewerStage>
       <Animated.View style={[{ flex: 1 }, photo.style]} pointerEvents="none">
@@ -490,18 +547,10 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
             onError={() => setLocalFailed(true)}
           />
         )}
-        {showRemote && source && thumbnail && displayed !== uri && (
-          <ViewerStage style={{ position: 'absolute', inset: 0 }}>
-            <RemoteThumbnail
-              key={thumbnail.cacheKey}
-              source={thumbnail}
-              versioned={Boolean(gallery?.thumbnailVersion ?? gallery?.contentVersion)}
-              thumbHash={gallery?.thumbHash}
-              fit="contain"
-            />
-          </ViewerStage>
+        {showRemote && source && gallery && displayed !== uri && (
+          <ViewerPlaceholder key={thumbnailKey} cacheKey={thumbnailKey} thumbHash={gallery.thumbHash} />
         )}
-        {showRemote && source && !error && (
+        {showRemote && source && !error && (loadPreview || displayed === uri) && (
           <Image
             key={cacheKey ?? uri}
             source={source}
@@ -511,7 +560,7 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
             enforceEarlyResizing
             priority="high"
             transition={0}
-            accessibilityLabel={media.name}
+            {...viewerImageLabel(media.name)}
             style={{ position: 'absolute', width: '100%', height: '100%' }}
             onLoad={photo.onLoad}
             onDisplay={() => setDisplayed(uri)}
@@ -519,7 +568,7 @@ function GalleryImageRenderer({ media }: { media: ResolvedMedia }) {
           />
         )}
       </Animated.View>
-      {error && (
+      {error && loadPreview && (
         <Centered style={{ position: 'absolute', inset: 0 }}>
           <ViewerMessage
             title={t('viewer.unavailable')}
@@ -577,7 +626,7 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
             setFailed(true);
             setLoading(false);
           }}
-          accessibilityLabel={media.name}
+          {...viewerImageLabel(media.name)}
           style={{ width: '100%', height: '100%' }}
         />
       </Animated.View>
@@ -747,15 +796,19 @@ function PdfRenderer({ media }: { media: ResolvedMedia }) {
   return <iframe title={media.name} src={media.uri} style={{ width: '100%', height: '100%', border: 0 }} />;
 }
 
-type ResolvedMediaResult = ReturnType<typeof useResolvedMedia>;
+type ResolvedMediaResult = ReturnType<typeof useResolvedMedia>[number];
 
 function ViewerContent({
   resolved,
+  loadPreview = true,
+  onPreviewDisplay,
   slideshowActive,
   onPlaybackEnd,
   tv,
 }: {
   resolved: ResolvedMediaResult;
+  loadPreview?: boolean;
+  onPreviewDisplay?: (key: string) => void;
   slideshowActive: boolean;
   onPlaybackEnd: () => void;
   tv?: TvPlayback;
@@ -763,6 +816,7 @@ function ViewerContent({
   const { t } = useTranslation();
   const { data: media, isLoading, isError, refetch, serverUnavailable } = resolved;
 
+  if (resolved.poster) return <ViewerPlaceholder thumbHash={resolved.poster.thumbHash} />;
   if (serverUnavailable) {
     return (
       <Centered>
@@ -777,7 +831,7 @@ function ViewerContent({
         <ViewerMessage
           title={t('viewer.unavailable')}
           message={t('viewer.loadFailed')}
-          onRetry={() => void refetch()}
+          onRetry={refetch && (() => void refetch())}
         />
       </Centered>
     );
@@ -789,6 +843,8 @@ function ViewerContent({
         <GalleryImageRenderer
           key={media.device ? phoneImageKey(media.device) : media.gallery?.contentVersion}
           media={media}
+          loadPreview={loadPreview}
+          onPreviewDisplay={onPreviewDisplay}
         />
       ) : (
         <ImageRenderer media={media} />
@@ -820,24 +876,10 @@ function ViewerContent({
   }
 }
 
-function ViewerPage({
-  source,
-  localOnly,
-  slideshowActive,
-  onPlaybackEnd,
-}: {
-  source: MediaViewerSource;
-  localOnly: boolean;
-  slideshowActive: boolean;
-  onPlaybackEnd: () => void;
-}) {
-  const resolved = useResolvedMedia(source, localOnly);
-  return <ViewerContent resolved={resolved} slideshowActive={slideshowActive} onPlaybackEnd={onPlaybackEnd} />;
-}
-
 function ViewerPager({
   items,
   index,
+  resolved,
   onIndexChange,
   onSwipePastEnd,
   onImagePress,
@@ -849,6 +891,7 @@ function ViewerPager({
 }: {
   items: MediaViewerSource[];
   index: number;
+  resolved: ResolvedMediaResult;
   onIndexChange: (index: number) => void;
   onSwipePastEnd?: () => void;
   onImagePress: () => void;
@@ -874,7 +917,19 @@ function ViewerPager({
   const previousKey = useRef(activeKey);
   const local = activeKey.startsWith('device:');
   const [warm, setWarm] = useState('');
-  const [dragging, setDragging] = useState(false);
+  const [displayedSlide, setDisplayedSlide] = useState('');
+  const [direction, setDirection] = useState(0);
+  // Cross to React only when a different photo comes into view, not on every frame.
+  const swipeDirection = useSharedValue(0);
+  const requestDirection = useCallback(
+    (next: number) => {
+      'worklet';
+      if (swipeDirection.value === next) return;
+      swipeDirection.value = next;
+      scheduleOnRN(setDirection, next);
+    },
+    [swipeDirection]
+  );
   useEffect(() => {
     if (!local) return;
     // Let the tapped photo start decoding before either neighbor.
@@ -886,7 +941,7 @@ function ViewerPager({
 
   const commitIndex = useCallback((nextIndex: number) => {
     targetIndexRef.current = nextIndex;
-    setDragging(false);
+    setDirection(0);
     onIndexChangeRef.current(nextIndex);
   }, []);
 
@@ -922,12 +977,14 @@ function ViewerPager({
         .onTouchesDown(requireSingleTouch)
         .activeOffsetX([-12, 12])
         .failOffsetY([-24, 24])
-        .onStart(() => {
+        .onStart((event) => {
+          cancelAnimation(position);
           gestureStart.value = position.value;
-          if (local) scheduleOnRN(setDragging, true);
+          requestDirection(-Math.sign(event.translationX));
         })
         .onUpdate((event) => {
           let nextOffset = event.translationX;
+          if (Math.abs(nextOffset) > 12) requestDirection(-Math.sign(nextOffset));
           if (!hasPrevious && nextOffset > 0) nextOffset = Math.min(nextOffset * 0.2, width * 0.12);
           if (!hasNext && nextOffset < 0) nextOffset = Math.max(nextOffset * 0.2, -width * 0.12);
           position.value = gestureStart.value - nextOffset / width;
@@ -935,7 +992,7 @@ function ViewerPager({
         .onEnd((event, success) => {
           // A second finger can cancel an active swipe. Recenter before the pinch moves the photo.
           if (!success) {
-            if (local) scheduleOnRN(setDragging, false);
+            requestDirection(0);
             position.value = index;
             return;
           }
@@ -949,13 +1006,16 @@ function ViewerPager({
           }
 
           if (nextIndex === index) {
-            if (local) scheduleOnRN(setDragging, false);
+            requestDirection(0);
             position.value = withTiming(index, { duration: 180, easing: Easing.out(Easing.cubic) });
             return;
           }
 
+          requestDirection(nextIndex - index);
           position.value = withTiming(nextIndex, { duration: 180, easing: Easing.out(Easing.cubic) }, (finished) => {
-            if (finished) scheduleOnRN(commitIndex, nextIndex);
+            if (!finished) return requestDirection(0);
+            swipeDirection.value = 0;
+            scheduleOnRN(commitIndex, nextIndex);
           });
         }),
     [
@@ -966,7 +1026,8 @@ function ViewerPager({
       index,
       interactive,
       items.length,
-      local,
+      requestDirection,
+      swipeDirection,
       onSwipePastEnd,
       photo.zoomed,
       position,
@@ -975,34 +1036,35 @@ function ViewerPager({
   );
   const gesture = useMemo(() => Gesture.Race(Gesture.Simultaneous(swipe, pinch, pan), taps), [swipe, pinch, pan, taps]);
 
+  const neighbors = [index - 1, index + 1].filter((i) => {
+    const item = items[i];
+    if (!item || (item.kind === 'device-media' && item.deviceItem?.type === 'video')) return false;
+    return (
+      !local || i === index + direction || (warm === activeKey && mediaViewerSourceKey(item).startsWith('device:'))
+    );
+  });
+  const nextSlide =
+    slideshowActive && displayedSlide === activeKey && (hasNext || !onSwipePastEnd)
+      ? getSlideshowAdvanceIndex(index, items.length)
+      : undefined;
+  if (nextSlide === 0 && index > 1) neighbors.push(0);
+  const adjacent = neighbors.map((i) => items[i]);
+  const pages = [resolved, ...useResolvedMedia(adjacent, true)];
   const track = (
     <Animated.View style={[{ width: '100%', height: '100%', overflow: 'visible' }, trackStyle]}>
-      {[0, -1, 1].map((relativeIndex) => {
-        const itemIndex = index + relativeIndex;
-        const item = items[itemIndex];
-        if (!item) return null;
-        // Never start a speculative network request from a phone photo. Unmounting
-        // beyond one neighbor on either side also cancels the native image request.
-        if (
-          relativeIndex &&
-          local &&
-          !dragging &&
-          (warm !== activeKey || !mediaViewerSourceKey(item).startsWith('device:'))
-        )
-          return null;
-        return (
-          <PagerPage key={mediaViewerSourceKey(item)} style={{ left: itemIndex * width, width }}>
-            <PhotoZoomContext value={relativeIndex === 0 ? photo : null}>
-              <ViewerPage
-                source={item}
-                localOnly={!!relativeIndex && local && !dragging}
-                slideshowActive={slideshowActive && itemIndex === index}
-                onPlaybackEnd={onPlaybackEnd}
-              />
-            </PhotoZoomContext>
-          </PagerPage>
-        );
-      })}
+      {[index, ...neighbors].map((itemIndex, page) => (
+        <PagerPage key={mediaViewerSourceKey(items[itemIndex])} style={{ left: itemIndex * width, width }}>
+          <PhotoZoomContext value={page === 0 ? photo : null}>
+            <ViewerContent
+              resolved={pages[page]}
+              loadPreview={page === 0 || itemIndex === index + direction || itemIndex === nextSlide}
+              onPreviewDisplay={page === 0 && slideshowActive ? setDisplayedSlide : undefined}
+              slideshowActive={slideshowActive && page === 0}
+              onPlaybackEnd={onPlaybackEnd}
+            />
+          </PhotoZoomContext>
+        </PagerPage>
+      ))}
     </Animated.View>
   );
 
@@ -1049,7 +1111,7 @@ const MediaViewerShell = forwardRef<
   }, [originals, index, original, component]);
   const source = items[index];
   const currentKey = source ? mediaViewerSourceKey(source) : '';
-  const resolved = useResolvedMedia(source);
+  const [resolved] = useResolvedMedia([source]);
   const media = resolved.data;
   const [controlsVisible, setControlsVisible] = useState(true);
   const [controlsFocused, setControlsFocused] = useState(false);
@@ -1379,7 +1441,7 @@ const MediaViewerShell = forwardRef<
           }
         >
           <NavigationLabel pointerEvents="none">
-            <Text.S numberOfLines={1} color={Platform.isTV ? theme.colors.text.light : theme.colors.text.inverted}>
+            <Text.S numberOfLines={1} color={theme.colors.text.light}>
               {title}
             </Text.S>
           </NavigationLabel>
@@ -1440,6 +1502,7 @@ const MediaViewerShell = forwardRef<
           <ViewerPager
             items={items}
             index={index}
+            resolved={resolved}
             onIndexChange={onIndexChange}
             onSwipePastEnd={!hasNext && onLoadMore ? goNext : undefined}
             onImagePress={toggleControls}

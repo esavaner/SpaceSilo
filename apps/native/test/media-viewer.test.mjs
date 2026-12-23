@@ -1,5 +1,7 @@
 import { act, createElement, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { expect, it, vi } from 'vitest';
+import { darkColors } from '../../shared/src/config/colors';
+import { theme } from './theme.mjs';
 import { createTestRoot } from './react-root.mjs';
 
 async function mountViewer({ os = 'android', version, isTV = os !== 'web', presentation = 'modal' } = {}) {
@@ -23,7 +25,15 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
   const media = { kind: 'image', name: 'image.jpg', getHeaders: () => ({}) };
   const query = { data: media };
   const loader = vi.fn(() => null);
-  const image = vi.fn(() => null);
+  const requests = [];
+  const image = vi.fn(({ source }) => {
+    // Expo web fetches authenticated sources on mount or when their identity changes.
+    useLayoutEffect(() => {
+      if (source?.headers) requests.push(source.uri);
+    }, [source]);
+    return null;
+  });
+  image.readFromCacheAsync = vi.fn().mockResolvedValue(null);
   const phoneImage = vi.fn(() => null);
   const video = vi.fn(() => null);
   const player = {
@@ -39,9 +49,11 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
   };
   const listeners = {};
   const enabledQueries = vi.fn();
-  vi.doMock('@repo/shared/native', async () => ({
+  const smallText = vi.fn(() => null);
+  vi.doMock('@repo/shared/native', () => ({
     Loader: loader,
-    ...(await import('./theme.mjs')),
+    theme: { ...theme, colors: darkColors },
+    useThemeColors: () => darkColors,
     Icon: {
       ChevronLeft: Empty,
       ChevronRight: Empty,
@@ -60,7 +72,7 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
       });
       return null;
     },
-    Text: Object.assign(Empty, { S: Empty, H3: Empty }),
+    Text: Object.assign(Empty, { S: smallText, H3: Empty }),
   }));
   vi.doMock('styled-components/native', () => ({ default: { View: () => Container, ScrollView: () => Container } }));
   vi.doMock('react-native', () => ({
@@ -108,6 +120,7 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
   }));
   vi.doMock('react-native-worklets', () => ({ scheduleOnRN: (fn, ...args) => fn(...args) }));
   const transforms = new Set();
+  let finishAnimation;
   vi.doMock('react-native-reanimated', () => ({
     default: { View: Container },
     useSharedValue: (value) => useRef({ value }).current,
@@ -119,16 +132,21 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
       return {};
     },
     cancelAnimation: vi.fn(),
-    withTiming: (value) => value,
+    withTiming: (value, _config, finish) => {
+      finishAnimation = finish;
+      return value;
+    },
     Easing: { out: vi.fn() },
   }));
   vi.doMock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({}) }));
   vi.doMock('react-i18next');
+  const useQuery = ({ queryKey, enabled }) => {
+    if (enabled !== false) enabledQueries(queryKey);
+    return queryKey[0] === 'viewer-text' ? { isLoading: true } : query;
+  };
   vi.doMock('@tanstack/react-query', () => ({
-    useQuery: ({ queryKey, enabled }) => {
-      if (enabled !== false) enabledQueries(queryKey);
-      return queryKey[0] === 'viewer-text' ? { isLoading: true } : query;
-    },
+    useQuery,
+    useQueries: ({ queries }) => queries.map(useQuery),
     useMutation: () => ({}),
   }));
   const client = {
@@ -179,9 +197,11 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
     player,
     video,
     finishVideo: () => act(() => listeners.playToEnd()),
+    smallText,
     buttons,
     client,
     enabledQueries,
+    requests,
     image,
     phoneImage,
     stage,
@@ -191,6 +211,7 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
     press,
     render,
     gestures,
+    finishSwipe: (finished) => act(() => finishAnimation(finished)),
     transform: () => [...transforms].map((read) => read().transform).find((t) => t?.some((v) => 'scale' in v)),
     tapImage: () => act(() => gestures.tap.onEnd({}, true)),
     swipeLeft: (success = true) => act(() => gestures.swipe.onEnd({ translationX: -600, velocityX: 0 }, success)),
@@ -208,13 +229,19 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
 
 const photos = ['one', 'two', 'three'].map((mediaId) => ({ kind: 'media', serverId: 's', mediaId }));
 
+it('resolves the selected item once for the controls and page', async () => {
+  const { render, enabledQueries } = await mountViewer({ isTV: false });
+  render([photos[0]], 0);
+  expect(enabledQueries).toHaveBeenCalledExactlyOnceWith(['viewer-media', 's', 'a', 'one', undefined, undefined]);
+});
+
 it('does not request the next page when a second finger cancels a photo swipe', async () => {
   const viewer = await mountViewer({ isTV: false });
   const load = vi.fn();
   viewer.render([photos[0]], 0, load);
   const fail = vi.fn();
   act(() => {
-    viewer.gestures.swipe.onStart();
+    viewer.gestures.swipe.onStart({ translationX: -16 });
     viewer.gestures.swipe.onUpdate({ translationX: -600 });
   });
   for (const gesture of [viewer.gestures.tap, viewer.gestures.doubleTap, viewer.gestures.swipe]) {
@@ -309,7 +336,128 @@ const gallery = {
   version: 'transfer-1',
   contentVersion: 'version-1',
   thumbnailVersion: 'tile-1',
+  thumbHash: 'blur-1',
 };
+
+const serverPhotos = photos.map((photo) => ({
+  ...photo,
+  gallery: {
+    ...gallery,
+    id: photo.mediaId,
+    name: photo.mediaId + '.jpg',
+    previewPath: '/' + photo.mediaId + '/preview',
+    imagePath: '/' + photo.mediaId + '/file',
+  },
+}));
+const preview = (id) => 'https://example.test/' + id + '/preview';
+const displayPreview = (viewer, id) =>
+  act(() => viewer.image.mock.calls.find(([p]) => p.source.uri === preview(id))[0].onDisplay());
+
+it.each(['android', 'ios', 'web'])('opens only the selected remote Gallery preview on %s', async (os) => {
+  const { render, requests, enabledQueries } = await mountViewer({ os, isTV: false });
+  render(serverPhotos, 1);
+  render(
+    serverPhotos.map((item) => ({ ...item, gallery: { ...item.gallery } })),
+    1
+  );
+  expect(requests).toEqual([preview('two')]);
+  expect(enabledQueries).not.toHaveBeenCalled();
+});
+
+it('loads only the requested original when previews are disabled and the user clicks Next', async () => {
+  const viewer = await mountViewer({ os: 'web' });
+  const originals = serverPhotos.map(({ gallery, ...photo }) => ({
+    ...photo,
+    gallery: { ...gallery, previewPath: gallery.imagePath, thumbHash: undefined },
+  }));
+  viewer.render(originals, 1);
+  expect(viewer.requests).toEqual(['https://example.test/two/file']);
+  act(() => viewer.buttons.get('viewer.next')());
+  expect(viewer.onIndexChange).toHaveBeenCalledWith(2);
+  viewer.render(originals, 2);
+  expect(viewer.requests).toEqual(['https://example.test/two/file', 'https://example.test/three/file']);
+});
+
+it('starts the incoming preview during the swipe and keeps it mounted through selection and reversal', async () => {
+  const viewer = await mountViewer({ isTV: false });
+  viewer.onIndexChange.mockImplementation((index) => viewer.render(serverPhotos, index));
+  viewer.render(serverPhotos, 1);
+  displayPreview(viewer, 'two');
+  expect(viewer.requests).toEqual([preview('two')]);
+  act(() => {
+    viewer.gestures.swipe.onStart({ translationX: -16 });
+    viewer.gestures.swipe.onUpdate({ translationX: -80 });
+  });
+  expect(viewer.requests).toEqual([preview('two'), preview('three')]);
+  expect(viewer.onIndexChange).not.toHaveBeenCalled();
+  viewer.swipeLeft();
+  viewer.finishSwipe(true);
+  expect(viewer.onIndexChange).toHaveBeenCalledExactlyOnceWith(2);
+  displayPreview(viewer, 'three');
+  viewer.render(serverPhotos, 1);
+  expect(viewer.requests).toEqual([preview('two'), preview('three')]);
+});
+
+it('drops an interrupted swipe target without loading the other server neighbor from a phone photo', async () => {
+  const viewer = await mountViewer({ isTV: false, version: 35 });
+  const deviceItem = { id: 'local', uri: 'content://two', filename: 'two.jpg', type: 'photo' };
+  const pair = { ...serverPhotos[1], gallery: { ...serverPhotos[1].gallery, deviceId: 'local', deviceItem } };
+  viewer.render([serverPhotos[0], pair, serverPhotos[2]], 1);
+  expect(viewer.requests).toEqual([]);
+  act(() => viewer.gestures.swipe.onStart({ translationX: -16 }));
+  expect(viewer.requests).toEqual([preview('three')]);
+  viewer.swipeLeft();
+  viewer.finishSwipe(false);
+  expect(viewer.onIndexChange).not.toHaveBeenCalled();
+  viewer.image.mockClear();
+  viewer.render([serverPhotos[0], pair, serverPhotos[2]], 1);
+  expect(viewer.image).not.toHaveBeenCalled();
+});
+
+it('follows changes of swipe direction and cancels without turning a page', async () => {
+  const viewer = await mountViewer({ isTV: false });
+  viewer.render(serverPhotos, 1);
+  act(() => {
+    viewer.gestures.swipe.onStart({ translationX: 16 });
+    viewer.gestures.swipe.onUpdate({ translationX: 100 });
+  });
+  expect(viewer.requests).toEqual([preview('two'), preview('one')]);
+  act(() => viewer.gestures.swipe.onUpdate({ translationX: -90 }));
+  expect(viewer.requests).toEqual([preview('two'), preview('one'), preview('three')]);
+  viewer.swipeLeft(false);
+  expect(viewer.onIndexChange).not.toHaveBeenCalled();
+});
+
+it('waits for the displayed web slide before warming just the next photo', async () => {
+  const viewer = await mountViewer({ os: 'web' });
+  viewer.render(serverPhotos, 1);
+  document.fullscreenElement = {};
+  act(() => viewer.buttons.get('viewer.play')());
+  expect(viewer.requests).toEqual([preview('two')]);
+  displayPreview(viewer, 'two');
+  expect(viewer.requests).toEqual([preview('two'), preview('three')]);
+  displayPreview(viewer, 'three');
+  viewer.render(serverPhotos, 2, vi.fn());
+  expect(viewer.requests).toEqual([preview('two'), preview('three')]);
+  viewer.render(serverPhotos, 2);
+  expect(viewer.requests).toEqual([preview('two'), preview('three'), preview('one')]);
+});
+
+it.each(['web', 'android'])('leaves adjacent Gallery videos idle until selection on %s', async (os) => {
+  const viewer = await mountViewer({ os, isTV: false });
+  const items = [serverPhotos[0], clip];
+  viewer.query.data = { ...viewer.query.data, kind: 'video', name: 'clip.mp4' };
+  viewer.render(items, 0);
+  if (os === 'web') {
+    document.fullscreenElement = {};
+    act(() => viewer.buttons.get('viewer.play')());
+    displayPreview(viewer, 'one');
+  } else act(() => viewer.gestures.swipe.onUpdate({ translationX: -60 }));
+  expect(viewer.video).not.toHaveBeenCalled();
+  expect(viewer.enabledQueries).not.toHaveBeenCalled();
+  viewer.render(items, 1);
+  expect(viewer.video).toHaveBeenCalled();
+});
 
 it('zooms a web Gallery preview under the pointer and returns to fit for a slideshow', async () => {
   const viewer = await mountViewer({ os: 'web' });
@@ -340,6 +488,33 @@ it('zooms a web Gallery preview under the pointer and returns to fit for a slide
   expect(viewer.gestures.tap.enabled).toBe(true);
 });
 
+it.each(['web', 'android', 'ios'])(
+  'keeps a single light filename when navigating right in dark mode on %s',
+  async (os) => {
+    const viewer = await mountViewer({ os, isTV: false });
+    const items = [
+      { ...photos[0], gallery },
+      { ...photos[1], gallery: { ...gallery, id: 'two', name: 'two.jpg', previewPath: '/two' } },
+    ];
+    viewer.render(items, 0);
+    expect(viewer.smallText.mock.lastCall[0]).toMatchObject({ children: 'one.jpg', color: darkColors.text.light });
+    viewer.smallText.mockClear();
+    act(() => viewer.buttons.get('viewer.next')());
+    viewer.render(items, 1);
+    const [incoming] = viewer.image.mock.calls.find(([p]) => p.source.uri === 'https://example.test/two');
+    if (os === 'web') {
+      expect(incoming).toMatchObject({ accessibilityLabel: '', role: 'img', 'aria-label': 'two.jpg' });
+    } else {
+      expect(incoming.accessibilityLabel).toBe('two.jpg');
+    }
+    act(() => incoming.onDisplay());
+    expect(viewer.smallText).toHaveBeenCalled();
+    for (const [props] of viewer.smallText.mock.calls) {
+      expect(props).toMatchObject({ children: 'two.jpg', color: darkColors.text.light });
+    }
+  }
+);
+
 it('renders a verified phone photo without querying the server, including when a remote neighbor exists', async () => {
   const { render, image, enabledQueries, client } = await mountViewer({ isTV: false });
   const deviceItem = { id: 'local', uri: 'content://one', type: 'photo', modificationTime: 1 };
@@ -359,13 +534,15 @@ it('renders a verified phone photo without querying the server, including when a
   expect(client.photo.info).not.toHaveBeenCalled();
 });
 
-it.each(['android', 'web'])(
-  'starts the authorized Gallery preview directly and keeps the tile until display on %s',
+it.each(['android', 'ios', 'web'])(
+  'starts only the authorized Gallery preview and uses a local placeholder on %s',
   async (os) => {
     const { render, image, enabledQueries } = await mountViewer({ os, isTV: false });
     render([{ ...photos[0], gallery }], 0);
     const [tile, preview] = image.mock.calls.map(([props]) => props);
-    expect(tile.source).toMatchObject({ uri: 'https://example.test/thumbnail', headers: gallery.headers });
+    expect(tile.source).toEqual({ thumbhash: gallery.thumbHash });
+    expect(image).toHaveBeenCalledTimes(2);
+    if (os === 'web') expect(image.readFromCacheAsync).not.toHaveBeenCalled();
     expect(preview.source).toMatchObject({ uri: 'https://example.test/preview?v=4', headers: gallery.headers });
     expect(preview.source.cacheKey).toContain('version-1');
     expect(preview.source.cacheKey).not.toContain('transfer-1');
@@ -375,6 +552,20 @@ it.each(['android', 'web'])(
     expect(image.mock.calls.map(([{ source }]) => source.uri)).toEqual([preview.source.uri]);
   }
 );
+
+it('reuses the versioned native grid image from cache without sending a thumbnail request', async () => {
+  const { render, image } = await mountViewer({ isTV: false });
+  const tile = { width: 300, height: 200 };
+  image.readFromCacheAsync.mockResolvedValue(tile);
+  await act(async () => {
+    render([{ ...photos[0], gallery }], 0);
+  });
+  expect(image.readFromCacheAsync).toHaveBeenCalledExactlyOnceWith(
+    JSON.stringify(['thumbnail', 's', 'a', 'https://example.test/thumbnail', 'tile-1'])
+  );
+  expect(image.mock.lastCall[0].source).toBe(tile);
+  expect(image.mock.calls.flatMap(([{ source }]) => source.uri ?? [])).toEqual(['https://example.test/preview?v=4']);
+});
 
 it('uses the same block spinner for metadata, image loading and text previews', async () => {
   const { image, loader, query, render } = await mountViewer();

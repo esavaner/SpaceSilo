@@ -102,13 +102,11 @@ export function RemoteThumbnail({
   thumbHash,
   versioned,
   onError,
-  fit = 'cover',
 }: {
   source: NonNullable<ReturnType<typeof useThumbnailSource>>;
   thumbHash?: string;
   versioned: boolean;
   onError?: () => void;
-  fit?: 'cover' | 'contain';
 }) {
   const sharp = useRef(false);
   const [blur, setBlur] = useState(false);
@@ -131,14 +129,14 @@ export function RemoteThumbnail({
   return (
     <>
       {blur && thumbHash && (
-        <Image source={{ thumbhash: thumbHash }} contentFit={fit} style={{ position: 'absolute', ...fill }} />
+        <Image source={{ thumbhash: thumbHash }} contentFit="cover" style={{ position: 'absolute', ...fill }} />
       )}
       <Image
         source={source}
         cachePolicy={versioned ? 'memory-disk' : 'none'}
         allowDownscaling
         recyclingKey={source.cacheKey}
-        contentFit={fit}
+        contentFit="cover"
         transition={0}
         style={fill}
         onError={onError}
