@@ -1069,11 +1069,12 @@
     "appLanguage": "App language",
     "duration": "Slideshow duration",
     "manage": "Manage connections",
-    "saveFailed": "Could not save the slideshow duration.",
+    "saveFailed": "Could not save the viewer setting.",
     "seconds": "seconds",
+    "showOriginals": "Show original photos instead of previews",
     "theme": "Theme",
     "version": "Version",
-    "viewer": "This setting applies only to this device.",
+    "viewer": "These settings apply only to this device. Original photos may take longer to load and use more data.",
     "languages": {
       "en": "English"
     },
@@ -1450,6 +1451,7 @@
   },
   "viewer": {
     "close": "Close viewer",
+    "convertedPreview": "This photo format requires a converted preview.",
     "downloaded": "{{name}} downloaded",
     "downloadFailed": "Could not download this file.",
     "imageFailed": "This image could not be displayed.",

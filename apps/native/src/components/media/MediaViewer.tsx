@@ -42,6 +42,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { MediaViewerInfo } from './MediaViewerInfo';
+import { ShowOriginalsSwitch, useShowOriginals } from './ShowOriginalsSwitch';
 import { mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
 import { PhotoZoomContext, requireSingleTouch, usePhotoPreview, usePhotoZoom } from './usePhotoZoom';
 
@@ -58,7 +59,7 @@ type ResolvedMedia = ViewerFile & {
   previewUri?: string;
   gallery?: GalleryPhotoItem;
   device?: DeviceMediaItem;
-  backup?: { uri: string; authorization: string };
+  backup?: { uri: string; previewUri: string; authorization: string };
   readText: () => Promise<string>;
 };
 
@@ -248,7 +249,11 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
       device: localImage,
       backup:
         !neighbor && target && backup && authorization
-          ? { uri: target.client.photo.previewUrl(backup.mediaId), authorization }
+          ? {
+              uri: target.client.photo.fileUrl(backup.mediaId),
+              previewUri: target.client.photo.previewUrl(backup.mediaId),
+              authorization,
+            }
           : undefined,
     };
   } else if (server && gallery && gallery.name) {
@@ -276,7 +281,7 @@ const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithCl
         device: localImage,
         localUri: localImage?.uri ?? undefined,
         resolveLocalUri: localImage ? async () => (await resolveDeviceMediaItemDetails(localImage)).uri : undefined,
-        backup: !neighbor && localImage && authorization ? { uri: previewUri, authorization } : undefined,
+        backup: !neighbor && localImage && authorization ? { uri, previewUri, authorization } : undefined,
         getHeaders: () => server.client.getAuthHeaders(),
         download: () => server.client.photo.download(id),
         readText: () => server.client.photo.downloadText(id),
@@ -505,12 +510,19 @@ function ViewerPlaceholder({ cacheKey, thumbHash }: { cacheKey?: string; thumbHa
   );
 }
 
+// The server converts formats such as RAW that the viewer cannot open directly.
+const needsConvertedPreview = (media: ResolvedMedia) => getViewerFileKind(media.name, media.mimeType) !== 'image';
+
 function GalleryImageRenderer({
   media,
+  uri,
+  showOriginals,
   loadPreview,
   onPreviewDisplay,
 }: {
   media: ResolvedMedia;
+  uri: string;
+  showOriginals: boolean;
   loadPreview: boolean;
   onPreviewDisplay?: (key: string) => void;
 }) {
@@ -524,8 +536,8 @@ function GalleryImageRenderer({
   const [displayed, setDisplayed] = useState<string>();
   const preview = useRef<Image>(null);
   const thumbnailKey = useThumbnailSource(gallery)?.cacheKey;
-  const uri = device ? backup?.uri : media.previewUri;
   const authorization = device ? backup?.authorization : media.getHeaders().Authorization;
+  const original = showOriginals && uri === (backup ?? media).uri;
   const cacheKey =
     gallery && JSON.stringify(['preview', gallery.serverId, gallery.accountId, uri, gallery.contentVersion]);
   const source = useMemo(
@@ -564,7 +576,7 @@ function GalleryImageRenderer({
             key={attempt}
             item={device}
             preview
-            detail={!localFailed && photo.detail}
+            detail={!localFailed && (photo.detail || (showOriginals && loadPreview))}
             onSize={photo.onSize}
             onError={() => setLocalFailed(true)}
           />
@@ -579,8 +591,8 @@ function GalleryImageRenderer({
             source={source}
             cachePolicy={gallery?.contentVersion ? 'memory-disk' : 'none'}
             contentFit="contain"
-            allowDownscaling
-            enforceEarlyResizing
+            allowDownscaling={!original}
+            enforceEarlyResizing={!original}
             priority="high"
             loading="eager"
             transition={0}
@@ -609,7 +621,7 @@ function GalleryImageRenderer({
   );
 }
 
-function ImageRenderer({ media }: { media: ResolvedMedia }) {
+function ImageRenderer({ media, uri }: { media: ResolvedMedia; uri: string }) {
   const { t } = useTranslation();
   const photo = usePhotoPreview();
   const [failed, setFailed] = useState(false);
@@ -617,16 +629,11 @@ function ImageRenderer({ media }: { media: ResolvedMedia }) {
   const authorization = Platform.OS === 'web' ? undefined : media.getHeaders().Authorization;
   const source = useMemo(
     () => ({
-      uri: media.previewUri ?? media.uri,
+      uri,
       ...(authorization ? { headers: { Authorization: authorization } } : {}),
     }),
-    [authorization, media.previewUri, media.uri]
+    [authorization, uri]
   );
-
-  useEffect(() => {
-    setFailed(false);
-    setLoading(true);
-  }, [media.key]);
 
   if (failed) {
     return (
@@ -839,6 +846,7 @@ function ViewerContent({
 }) {
   const { t } = useTranslation();
   const { data: media, isLoading, isError, refetch, serverUnavailable } = resolved;
+  const showOriginals = useShowOriginals();
 
   if (resolved.poster) return <ViewerPlaceholder thumbHash={resolved.poster.thumbHash} />;
   if (serverUnavailable) {
@@ -862,17 +870,22 @@ function ViewerContent({
   }
 
   switch (media.kind) {
-    case 'image':
+    case 'image': {
+      const image = media.backup ?? media;
+      const uri = showOriginals && !needsConvertedPreview(media) ? image.uri : (image.previewUri ?? image.uri);
       return media.device || media.gallery ? (
         <GalleryImageRenderer
-          key={media.device ? phoneImageKey(media.device) : media.gallery?.contentVersion}
+          key={media.device ? phoneImageKey(media.device) : JSON.stringify([media.gallery?.contentVersion, uri])}
           media={media}
+          uri={uri}
+          showOriginals={showOriginals}
           loadPreview={loadPreview}
           onPreviewDisplay={onPreviewDisplay}
         />
       ) : (
-        <ImageRenderer media={media} />
+        <ImageRenderer key={uri} media={media} uri={uri} />
       );
+    }
     case 'video':
       return (
         <PlaybackRenderer
@@ -1573,6 +1586,11 @@ const MediaViewerShell = forwardRef<
               source={source}
               onClose={() => setInfoOpen(false)}
               currentFile={media}
+              imageSettings={
+                media?.kind === 'image' && (
+                  <ShowOriginalsSwitch previewOnly={!media.device && needsConvertedPreview(media)} />
+                )
+              }
               onSelectComponent={(fileId) => {
                 setComponent(fileId ? { key: mediaViewerSourceKey(original), fileId } : undefined);
                 setInfoOpen(false);

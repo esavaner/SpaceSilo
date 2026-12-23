@@ -4,7 +4,13 @@ import { darkColors } from '../../shared/src/config/colors';
 import { theme } from './theme.mjs';
 import { createTestRoot } from './react-root.mjs';
 
-async function mountViewer({ os = 'android', version, isTV = os !== 'web', presentation = 'modal' } = {}) {
+async function mountViewer({
+  os = 'android',
+  version,
+  isTV = os !== 'web',
+  presentation = 'modal',
+  saved = new Map(),
+} = {}) {
   const root = createTestRoot(() => vi.resetModules());
   let stage;
   if (os === 'web') {
@@ -20,6 +26,12 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
   };
   const Empty = () => null;
   const buttons = new Map();
+  const toggle = vi.fn(() => null);
+  const storage = {
+    getSync: (key) => saved.get(key) ?? null,
+    set: vi.fn(async (key, value) => saved.set(key, value)),
+  };
+  vi.doMock('@/utils/storage', () => ({ storage }));
   let remote;
   let back;
   const onClose = vi.fn();
@@ -66,7 +78,8 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
       Download: Empty,
       FileText: Empty,
     },
-    SideDrawer: Empty,
+    SideDrawer: ({ panel }) => panel,
+    Switch: toggle,
     Button({ accessibilityLabel, onPress }) {
       useLayoutEffect(() => {
         buttons.set(accessibilityLabel, onPress);
@@ -176,7 +189,9 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
     'expo-file-system',
   ])
     vi.doMock(name, () => ({}));
-  vi.doMock('../src/components/media/MediaViewerInfo', () => ({ MediaViewerInfo: Empty }));
+  vi.doMock('../src/components/media/MediaViewerInfo', () => ({
+    MediaViewerInfo: ({ imageSettings }) => imageSettings,
+  }));
   const { MediaViewer } = await import('../src/components/media/MediaViewer');
   const onIndexChange = vi.fn();
   const press = (eventType) => act(() => remote({ eventType, eventKeyAction: 1 }));
@@ -201,6 +216,8 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
     finishVideo: () => act(() => listeners.playToEnd()),
     smallText,
     buttons,
+    storage,
+    toggle,
     client,
     enabledQueries,
     requests,
@@ -352,6 +369,7 @@ const serverPhotos = photos.map((photo) => ({
   },
 }));
 const preview = (id) => 'https://example.test/' + id + '/preview';
+const original = (id) => 'https://example.test/' + id + '/file';
 const displayPreview = (viewer, id) =>
   act(() => viewer.image.mock.calls.find(([p]) => p.source.uri === preview(id))[0].onDisplay());
 
@@ -364,6 +382,85 @@ it.each(['android', 'ios', 'web'])('opens only the selected remote Gallery previ
   );
   expect(requests).toEqual([preview('two')]);
   expect(enabledQueries).not.toHaveBeenCalled();
+});
+
+it.each(['android', 'ios', 'web'])(
+  'switches the current Gallery image in place and remembers the choice on %s',
+  async (os) => {
+    const viewer = await mountViewer({ os, isTV: false });
+    viewer.render(serverPhotos, 1);
+    act(() => viewer.buttons.get('viewer.info')());
+    expect(viewer.toggle.mock.lastCall[0].checked).toBe(false);
+    await act(async () => viewer.toggle.mock.lastCall[0].onValueChange(true));
+    expect(viewer.toggle.mock.lastCall[0].checked).toBe(true);
+    expect(viewer.requests).toEqual([preview('two'), original('two')]);
+    expect(viewer.onIndexChange).not.toHaveBeenCalled();
+    expect(viewer.onClose).not.toHaveBeenCalled();
+    expect(viewer.storage.set).toHaveBeenCalledExactlyOnceWith('viewer-show-originals', 'true');
+    viewer.render(serverPhotos, null);
+    viewer.render(serverPhotos, 2);
+    expect(viewer.requests.at(-1)).toBe(original('three'));
+    act(() => viewer.buttons.get('viewer.info')());
+    await act(async () => viewer.toggle.mock.lastCall[0].onValueChange(false));
+    expect(viewer.requests.at(-1)).toBe(preview('three'));
+    expect(viewer.storage.set).toHaveBeenLastCalledWith('viewer-show-originals', 'false');
+  }
+);
+
+it('restores the device preference across accounts and keeps converted camera previews usable', async () => {
+  const saved = new Map([['viewer-show-originals', 'true']]);
+  const viewer = await mountViewer({ os: 'web', saved });
+  viewer.render(serverPhotos, 0);
+  expect(viewer.requests).toEqual([original('one')]);
+  viewer.client.account = { id: 'b' };
+  const photo = { ...serverPhotos[1], gallery: { ...serverPhotos[1].gallery, accountId: 'b' } };
+  viewer.render([photo], 0);
+  expect(viewer.requests.at(-1)).toBe(original('two'));
+  viewer.render([{ ...photo, gallery: { ...photo.gallery, name: 'two.nef' } }], 0);
+  expect(viewer.requests.at(-1)).toBe(preview('two'));
+  act(() => viewer.buttons.get('viewer.info')());
+  expect(viewer.toggle.mock.lastCall[0]).toMatchObject({ checked: true, info: 'viewer.convertedPreview' });
+  expect(viewer.storage.set).not.toHaveBeenCalled();
+});
+
+it('keeps phone images local in original mode and uses the authorized original only on local failure', async () => {
+  const viewer = await mountViewer({ isTV: false, version: 35, saved: new Map([['viewer-show-originals', 'true']]) });
+  const deviceItem = { id: 'local', uri: 'content://one', filename: 'one.jpg', type: 'photo' };
+  viewer.render([{ ...photos[0], gallery: { ...gallery, deviceId: 'local', deviceItem } }], 0);
+  expect(viewer.phoneImage.mock.lastCall[0].asset.detail).toBe(true);
+  expect(viewer.requests).toEqual([]);
+  act(() => viewer.phoneImage.mock.lastCall[0].onError());
+  expect(viewer.requests).toEqual([gallery.baseUrl + gallery.imagePath]);
+});
+
+it('switches tokenized image URLs without replacing the selected item', async () => {
+  const viewer = await mountViewer({ os: 'web' });
+  Object.assign(viewer.query.data, { uri: 'file?viewerToken=one', previewUri: 'preview?viewerToken=one' });
+  viewer.render([photos[0]], 0);
+  expect(viewer.image.mock.lastCall[0].source).toEqual({ uri: 'preview?viewerToken=one' });
+  act(() => viewer.buttons.get('viewer.info')());
+  await act(async () => viewer.toggle.mock.lastCall[0].onValueChange(true));
+  expect(viewer.image.mock.lastCall[0].source).toEqual({ uri: 'file?viewerToken=one' });
+  expect(viewer.onIndexChange).not.toHaveBeenCalled();
+});
+
+it('keeps the previous image and switch value if local storage rejects the change', async () => {
+  const viewer = await mountViewer({ os: 'web' });
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const toast = await import('@/lib/toast');
+  const notify = vi.spyOn(toast.toast, 'error').mockImplementation(() => {});
+  try {
+    viewer.storage.set.mockRejectedValueOnce(new Error('Unavailable'));
+    viewer.render(serverPhotos, 1);
+    act(() => viewer.buttons.get('viewer.info')());
+    await act(async () => viewer.toggle.mock.lastCall[0].onValueChange(true));
+    expect(viewer.toggle.mock.lastCall[0]).toMatchObject({ checked: false, disabled: false });
+    expect(viewer.requests).toEqual([preview('two')]);
+    expect(notify).toHaveBeenCalledWith('settingsSaveFailed', 'settings.saveFailed');
+  } finally {
+    error.mockRestore();
+    notify.mockRestore();
+  }
 });
 
 it('loads only the requested original when previews are disabled and the user clicks Next', async () => {

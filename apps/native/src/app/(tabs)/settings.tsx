@@ -3,6 +3,7 @@ import { SettingsContent, SettingsHeading } from '@/components/settings-layout';
 import { BaseLayout } from '@/components/base-layout';
 import { getConnectionStatus } from '@/api/_client';
 import { ServerLogo } from '@/components/general/server-logo';
+import { ShowOriginalsSwitch } from '@/components/media/ShowOriginalsSwitch';
 import { AVAILABLE_LANGUAGES, resolveAppLanguage, setAppLanguage } from '@/i18n';
 import { useServerContext } from '@/providers/ServerProvider';
 import { SLIDESHOW_DURATION_OPTIONS } from '@/utils/viewer-slideshow';
@@ -63,6 +64,7 @@ export default function SettingsPage() {
 
         <Section>
           <SettingsHeading icon={Icon.Image} title={t('nav.viewer')} />
+          <ShowOriginalsSwitch />
           <Select
             label={t('settings.duration')}
             options={SLIDESHOW_DURATION_OPTIONS.map((seconds) => ({

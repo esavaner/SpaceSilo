@@ -112,6 +112,7 @@ type MediaViewerInfoProps = {
   source: MediaViewerSource;
   onClose: () => void;
   currentFile?: ViewerFile;
+  imageSettings?: ReactNode;
   onSelectComponent?: (fileId?: string) => void;
 };
 
@@ -204,7 +205,13 @@ function DetailSection({ title, icon: SectionIcon, rows, action, children }: Det
 
 const formatExposureTime = (seconds: number) => (seconds < 1 ? `1/${Math.round(1 / seconds)} s` : `${seconds} s`);
 
-export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponent }: MediaViewerInfoProps) {
+export function MediaViewerInfo({
+  source,
+  onClose,
+  currentFile,
+  imageSettings,
+  onSelectComponent,
+}: MediaViewerInfoProps) {
   const { t, i18n } = useTranslation();
   const { servers } = useServerContext();
   const local = source.kind === 'device-media';
@@ -308,6 +315,7 @@ export function MediaViewerInfo({ source, onClose, currentFile, onSelectComponen
       </Header>
       <ScrollView keyboardShouldPersistTaps="handled">
         <Details>
+          {imageSettings}
           {isLoading && (
             <Text key="loading" color={theme.colors.text.secondary}>
               {t('viewer.loading')}
