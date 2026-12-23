@@ -1,3 +1,5 @@
+import { isIP } from 'node:net';
+
 const REQUIRED_ENV_VARS = ['DATABASE_URL', 'FILES_PATH', 'STORAGE_PATH', 'APPDATA_PATH', 'JWT_SECRET'] as const;
 const JWT_SECRET_MIN_LENGTH = 32;
 
@@ -8,6 +10,7 @@ type Environment = Readonly<{
   storagePath: string;
   appDataPath: string;
   webDistPath?: string;
+  trustedProxyIp?: string;
   corsOrigins: readonly string[];
 }>;
 
@@ -28,7 +31,20 @@ export function validateEnvironment(env: Record<string, unknown>) {
     throw new Error(`JWT_SECRET must be at least ${JWT_SECRET_MIN_LENGTH} characters long`);
   }
 
-  const origins = typeof env.CORS_ORIGINS === 'string' ? env.CORS_ORIGINS.split(',') : [];
+  const trustedProxyIp = String(env.TRUSTED_PROXY_IP ?? '').trim();
+  if (trustedProxyIp && !isIP(trustedProxyIp)) {
+    throw new Error('TRUSTED_PROXY_IP must be a single proxy IP address');
+  }
+  const origins = String(env.CORS_ORIGINS ?? '')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  for (const origin of origins) {
+    const url = URL.parse(origin);
+    if (!url || !['https:', 'http:'].includes(url.protocol) || url.origin !== origin || origin.includes('*')) {
+      throw new Error('CORS_ORIGINS must contain only explicit HTTP or HTTPS origins without a trailing slash');
+    }
+  }
   environment = Object.freeze({
     databaseUrl: env.DATABASE_URL as string,
     jwtSecret,
@@ -37,6 +53,7 @@ export function validateEnvironment(env: Record<string, unknown>) {
     appDataPath: env.APPDATA_PATH as string,
     webDistPath:
       typeof env.WEB_DIST_PATH === 'string' && env.WEB_DIST_PATH.trim() ? env.WEB_DIST_PATH.trim() : undefined,
-    corsOrigins: Object.freeze(origins.map((origin) => origin.trim()).filter(Boolean)),
+    trustedProxyIp: trustedProxyIp || undefined,
+    corsOrigins: Object.freeze(origins),
   });
 }

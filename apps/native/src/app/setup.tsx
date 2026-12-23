@@ -43,8 +43,7 @@ export default function SetupScreen() {
   return (
     <FullScreenPage>
       <OnboardingAuthForm
-        includeName
-        includeServerName
+        setup
         title={t('auth.setup')}
         submitLabel={t('auth.create')}
         submitting={isPending}

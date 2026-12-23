@@ -919,6 +919,7 @@
     "rules": "Password requirements",
     "show": "Show password",
     "unmet": "Requirement unmet. {{requirement}}",
+    "weak": "Use at least 8 characters with uppercase and lowercase letters and a number",
     "rule": {
       "bytes": "Up to 72 bytes",
       "length": "8 or more characters",

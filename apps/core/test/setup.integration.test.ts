@@ -15,7 +15,7 @@ const request = (path: string, options: RequestOptions = {}) =>
   httpRequest(baseUrl + path, { ...options, redirect: 'manual' });
 
 const htmlHeaders = { Accept: 'text/html' };
-const credentials = (email: string) => ({ email, password: 'test-password' });
+const credentials = (email: string) => ({ email, password: 'Test-password1' });
 const groupDirectories = async () => (await readdir(join(tempDir, 'files'))).filter((name) => name !== '_uploads');
 const setup = (email: string, serverName: string, origin = baseUrl) =>
   request('/api/setup', {
@@ -31,7 +31,10 @@ async function prepareWeb(dir: string) {
   }
   await Promise.all([
     writeFile(join(webDist, 'index.html'), '<html><head><title>Home</title></head><body>home</body></html>'),
-    writeFile(join(webDist, 'setup.html'), '<html><head><title>Setup</title></head><body>setup</body></html>'),
+    writeFile(
+      join(webDist, 'setup.html'),
+      '<html><head><title>Setup</title></head><body>setup<script id="_R_">abc</script></body></html>'
+    ),
     writeFile(join(webDist, 'login.html'), '<html><head><title>Login</title></head><body>login</body></html>'),
     writeFile(join(webDist, 'connections/index.html'), '<html><head></head><body>connections</body></html>'),
     writeFile(join(webDist, 'connections/[serverId].html'), '<html><head></head><body>server</body></html>'),
@@ -43,6 +46,7 @@ async function prepareWeb(dir: string) {
     writeFile(join(webDist, 'font.ttf'), 'font'),
   ]);
   vi.stubEnv('WEB_DIST_PATH', webDist);
+  vi.stubEnv('TRUSTED_PROXY_IP', '127.0.0.1');
 }
 
 beforeAll(async () => {
@@ -60,6 +64,32 @@ it('keeps the deployed migration in sync with the Prisma schema', () => {
 }, 60_000);
 
 describe('first-run setup', () => {
+  it('rejects a weak owner password before creating a user or storage', async () => {
+    const response = await expectStatus(
+      400,
+      request('/api/setup', {
+        method: 'POST',
+        headers: { 'X-Forwarded-For': '192.0.2.88' },
+        body: { email: 'owner@example.test', serverName: 'Private', password: 'weak' },
+      })
+    );
+    expect(await response.json()).toMatchObject({ message: 'api.usersPasswordWeak' });
+    expect(await prisma.user.count()).toBe(0);
+    expect(await groupDirectories()).toEqual([]);
+  });
+
+  it('uses the nearest forwarded address for rate limits behind the configured proxy', async () => {
+    const attempt = (client: string, claimed: number) =>
+      request('/api/auth/refresh', {
+        method: 'POST',
+        headers: { 'X-Forwarded-For': `192.0.2.${claimed}, ${client}` },
+        body: {},
+      });
+    for (let i = 1; i <= 10; i++) await expectStatus(400, attempt('198.51.100.1', i));
+    await expectStatus(429, attempt('198.51.100.1', 11));
+    await expectStatus(400, attempt('198.51.100.2', 12));
+  });
+
   it('redirects page requests and injects the unconfigured marker without a status endpoint', async () => {
     for (const path of ['/', '/connections/saved', '/group/family']) {
       const page = await expectStatus(302, request(path, { headers: htmlHeaders }));
@@ -69,6 +99,10 @@ describe('first-run setup', () => {
     const setup = await expectStatus(200, request('/setup', { headers: htmlHeaders }));
     expect(setup.headers.get('cache-control')).toBe('no-cache');
     expect(setup.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    expect(setup.headers.get('content-security-policy')).toContain(
+      "script-src 'self' 'sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0='"
+    );
+    await expectStatus(404, request('/setup.html'));
     expect(setup.headers.get('referrer-policy')).toBe('no-referrer');
     expect(setup.headers.get('x-content-type-options')).toBe('nosniff');
     expect(await setup.text()).toContain('<meta name="spacesilo-home" content="unconfigured">');

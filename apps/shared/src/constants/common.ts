@@ -58,7 +58,7 @@ export function normalizeServerUrl(value: string) {
   const trimmed = value.trim();
   const hasScheme = /^[a-z][a-z0-9+.-]*:(?!\d)/i.test(trimmed);
   if (!trimmed || (hasScheme && !/^https?:\/\//i.test(trimmed))) return trimmed;
-  const candidate = hasScheme ? trimmed : `http://${trimmed}`;
+  const candidate = hasScheme ? trimmed : `https://${trimmed}`;
   return parseServerBaseUrl(candidate) ?? candidate;
 }
 

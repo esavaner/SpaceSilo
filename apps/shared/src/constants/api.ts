@@ -118,6 +118,7 @@ export const apiMessageKeys = {
   'api.usersAccountStateChangeForbidden': 'api.user.selfState',
   'api.usersCurrentPasswordInvalid': 'api.user.password',
   'api.usersPasswordTooLong': 'password.rule.bytes',
+  'api.usersPasswordWeak': 'password.weak',
   'api.usersErrorNotFound': 'api.user.notFound',
   'api.usersOwnerDeleteForbidden': 'api.user.ownerDelete',
   'api.usersOwnerRoleForbidden': 'api.user.ownerRole',

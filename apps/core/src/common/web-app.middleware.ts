@@ -1,5 +1,6 @@
 import { type INestApplication } from '@nestjs/common';
 import { API_PREFIX_PATH } from '@repo/shared/common';
+import { createHash } from 'node:crypto';
 import { existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { type NextFunction, type Request, type Response } from 'express';
@@ -66,10 +67,21 @@ const findPage = (root: string, pathname: string) => {
   return safePath(root, detail[1] === 'connections' ? 'connections/[serverId].html' : 'group/[groupId].html');
 };
 
+function loadPage(file: string) {
+  const html = readFileSync(file, 'utf8');
+  // Expo emits an inline hydration script. Allow only the exact inline code in the trusted export.
+  const hashes = Array.from(html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi), ([, script]) =>
+    script ? ` 'sha256-${createHash('sha256').update(script).digest('base64')}'` : ''
+  ).join('');
+  const policy = `script-src 'self'${hashes}; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; object-src 'none'`;
+  return { html, policy };
+}
+
 export function serveWebApp(app: INestApplication, distPath: string, setup: SetupService) {
   const root = realpathSync(resolve(distPath));
   if (!statSync(root).isDirectory()) throw new Error(`WEB_DIST_PATH is not a directory: ${distPath}`);
   if (!existsSync(resolve(root, 'index.html'))) throw new Error(`WEB_DIST_PATH is missing index.html: ${distPath}`);
+  const pages = new Map<string, ReturnType<typeof loadPage>>();
 
   app.use((request: Request, response: Response, next: NextFunction) => {
     let pathname: string;
@@ -87,8 +99,6 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
       next();
       return;
     }
-
-    response.setHeader('Content-Security-Policy', "frame-ancestors 'none'; base-uri 'self'; object-src 'none'");
 
     const state = setup.currentState;
     const normalizedPath = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
@@ -109,19 +119,21 @@ export function serveWebApp(app: INestApplication, distPath: string, setup: Setu
       const htmlPath = page ?? safePath(root, '/+not-found.html');
       if (htmlPath) {
         const marker = `<meta name="spacesilo-home" content="${state}">`;
-        const html = readFileSync(htmlPath, 'utf8').replace('</head>', `${marker}</head>`);
+        const template = pages.get(htmlPath) ?? loadPage(htmlPath);
+        pages.set(htmlPath, template);
         response.status(page ? 200 : 404).set({
           'Cache-Control': 'no-cache',
+          'Content-Security-Policy': template.policy,
           'Content-Type': 'text/html; charset=utf-8',
         });
         if (request.method === 'HEAD') response.end();
-        else response.send(html);
+        else response.send(template.html.replace('</head>', `${marker}</head>`));
         return;
       }
     }
 
     const file = safePath(root, pathname);
-    if (!file) {
+    if (!file || extname(file).toLowerCase() === '.html') {
       if (isPage) response.sendStatus(404);
       else next();
       return;

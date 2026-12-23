@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { fitsPasswordLimit, hasServerWideAccess } from '@repo/shared/common';
+import { defaultPasswordRequirements, fitsPasswordLimit, hasServerWideAccess } from '@repo/shared/common';
 import {
   ChangePasswordRequest,
   CreateUserRequest,
@@ -32,6 +32,9 @@ export class UsersService {
 
   async hashPassword(password: string) {
     if (!fitsPasswordLimit(password)) throw Err.BadRequest('api.usersPasswordTooLong');
+    if (!defaultPasswordRequirements.every((rule) => rule.validate(password))) {
+      throw Err.BadRequest('api.usersPasswordWeak');
+    }
     return hash(password, 10);
   }
 

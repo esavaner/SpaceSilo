@@ -83,7 +83,7 @@ it('validates every visible login field, focuses the first error and submits cor
   expect(fields['form.email'].error).toBeUndefined();
   await enter('email');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ serverUrl: 'http://example.com', email: 'user@example.com', password: 'secret' })
+    expect.objectContaining({ serverUrl: 'https://example.com', email: 'user@example.com', password: 'secret' })
   );
 });
 
@@ -126,12 +126,12 @@ it('rejects unsupported server URLs and normalizes a bare host with a port and p
   await edit('url', ' localhost:3100/home/ ');
   await enter('password');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ serverUrl: 'http://localhost:3100/home', password: ' secret ' })
+    expect.objectContaining({ serverUrl: 'https://localhost:3100/home', password: ' secret ' })
   );
 });
 
 it('submits the hosted setup form from the optional name and validates only rendered fields', async () => {
-  const { fields, edit, enter, onSubmit } = await mountAuth({ includeName: true, includeServerName: true });
+  const { fields, edit, enter, onSubmit } = await mountAuth({ setup: true });
   await edit('server', '   ');
   await enter('name');
   expect(fields['form.server'].error).toBe('api.server.name');
@@ -141,6 +141,9 @@ it('submits the hosted setup form from the optional name and validates only rend
   await edit('server', ' Home ');
   await edit('email', 'owner@example.test');
   await edit('password', 'secret');
+  await enter('name');
+  expect(fields['form.password'].error).toBe('password.rule.length');
+  await edit('password', 'MyPassword1');
   await enter('name');
   expect(onSubmit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ serverName: 'Home' }));
 });

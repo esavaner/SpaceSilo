@@ -1,12 +1,17 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
 import { API_PREFIX, API_PREFIX_PATH, PREVIEW_TRUNCATED_HEADER } from '@repo/shared/common';
-import type { NextFunction, Request, Response } from 'express';
+import type { Express, NextFunction, Request, Response } from 'express';
 import { environment } from './env.validation';
 import { HttpExceptionFilter } from './http-exception.filter';
 import { serveWebApp } from './web-app.middleware';
 import { SetupService } from '@/services/setup.service';
 
 export function configureApp(app: INestApplication) {
+  const { corsOrigins, trustedProxyIp, webDistPath } = environment;
+  if (trustedProxyIp) {
+    const express: Express = app.getHttpAdapter().getInstance();
+    express.set('trust proxy', trustedProxyIp);
+  }
   app.setGlobalPrefix(API_PREFIX);
   app.use((_request: Request, response: Response, next: NextFunction) => {
     response.removeHeader('X-Powered-By');
@@ -27,7 +32,6 @@ export function configureApp(app: INestApplication) {
       },
     })
   );
-  const { corsOrigins, webDistPath } = environment;
   // Expo Web and core listen on separate ports. Only explicitly configured
   // development origins may send the path-scoped guest cookie across origins.
   if (!webDistPath) {
@@ -39,9 +43,7 @@ export function configureApp(app: INestApplication) {
       next();
     });
   }
-  app.enableCors({
-    origin: corsOrigins.length === 0 ? false : corsOrigins.includes('*') ? '*' : [...corsOrigins],
-  });
+  if (corsOrigins.length) app.enableCors({ origin: [...corsOrigins] });
   if (webDistPath) {
     serveWebApp(app, webDistPath, app.get(SetupService));
   }

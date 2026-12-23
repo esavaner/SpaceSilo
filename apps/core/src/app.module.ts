@@ -52,9 +52,11 @@ import { SetupService } from './services/setup.service';
 import { SettingsService } from './services/settings.service';
 import { PrismaService } from './common/prisma.service';
 import { environment, validateEnvironment } from './common/env.validation';
+import { checkStorageRoots } from './common/file-scope';
 
 if (existsSync('.env')) process.loadEnvFile();
 validateEnvironment(process.env);
+checkStorageRoots();
 
 @Module({
   imports: [

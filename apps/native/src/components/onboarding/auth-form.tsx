@@ -7,6 +7,7 @@ import styled from 'styled-components/native';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useValidators } from '@/hooks/useValidators';
+import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 
 type CredentialValues = FieldValues & {
   email: string;
@@ -72,16 +73,14 @@ export type OnboardingFormValues = {
 };
 
 export function OnboardingAuthForm({
-  includeName,
-  includeServerName,
+  setup,
   includeServerUrl,
   title,
   submitLabel,
   submitting,
   onSubmit,
 }: {
-  includeName?: boolean;
-  includeServerName?: boolean;
+  setup?: boolean;
   includeServerUrl?: boolean;
   title: string;
   submitLabel: string;
@@ -90,9 +89,11 @@ export function OnboardingAuthForm({
 }) {
   const { t } = useTranslation();
   const validators = useValidators(/^[^\s@]+@[^\s@]+\.[^\s@]+$/);
+  const { passwordSchema } = usePasswordRequirements();
   const schema = validators.credentials.extend({
     name: z.string().optional(),
-    serverName: includeServerName ? validators.serverName : z.string(),
+    password: setup ? passwordSchema : validators.credentials.shape.password,
+    serverName: setup ? validators.serverName : z.string(),
     serverUrl: includeServerUrl ? validators.serverUrl : z.string().optional(),
   });
   const { control, handleSubmit, setFocus } = useForm({
@@ -117,30 +118,30 @@ export function OnboardingAuthForm({
           {...formInputActions(submit, () => setFocus('email'))}
         />
       )}
-      {includeServerName && (
-        <FormInput
-          control={control}
-          name="serverName"
-          label={t('form.server')}
-          placeholder={t('form.serverHint')}
-          autoFocus
-          {...formInputActions(submit, () => setFocus(includeName ? 'name' : 'email'))}
-        />
-      )}
-      {includeName && (
-        <FormInput
-          control={control}
-          name="name"
-          label={t('form.name')}
-          placeholder={t('auth.name')}
-          {...formInputActions(submit, () => setFocus('email'))}
-        />
+      {setup && (
+        <>
+          <FormInput
+            control={control}
+            name="serverName"
+            label={t('form.server')}
+            placeholder={t('form.serverHint')}
+            autoFocus
+            {...formInputActions(submit, () => setFocus('name'))}
+          />
+          <FormInput
+            control={control}
+            name="name"
+            label={t('form.name')}
+            placeholder={t('auth.name')}
+            {...formInputActions(submit, () => setFocus('email'))}
+          />
+        </>
       )}
       <EmailPasswordFields
         control={control}
         submit={submit}
         focusPassword={() => setFocus('password')}
-        passwordAutoComplete={includeName ? 'new-password' : 'current-password'}
+        passwordAutoComplete={setup ? 'new-password' : 'current-password'}
       />
       <FormActions>
         <Button onPress={submit} loading={submitting}>

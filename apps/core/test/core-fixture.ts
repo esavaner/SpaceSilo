@@ -70,14 +70,14 @@ export async function expectStatus(status: number, pending: Promise<Response>) {
 }
 
 export async function setupOwner(apiUrl: string): Promise<string> {
-  const body = { email: 'owner@example.test', password: 'test-password', name: 'Owner', serverName: 'Test' };
+  const body = { email: 'owner@example.test', password: 'Test-password1', name: 'Owner', serverName: 'Test' };
   const response = await expectStatus(201, httpRequest(apiUrl + '/setup', { method: 'POST', body }));
   return (await response.json()).accessToken;
 }
 
 export async function setupAccounts(url: string, account: 'member' | 'admin') {
   const owner = await setupOwner(url);
-  const credentials = { email: account + '@example.test', password: 'test-password' };
+  const credentials = { email: account + '@example.test', password: 'Test-password1' };
   const profile = account === 'admin' ? { role: 'admin' } : { name: 'Member' };
   const created = await expectStatus(
     201,
@@ -144,6 +144,7 @@ export function coreFixture() {
     cleanup.defer(() => {
       vi.unstubAllEnvs();
     });
+    vi.stubEnv('TRUSTED_PROXY_IP', '');
     await prepare?.(tempDir);
     // The test cleanup container has Docker socket access.
     vi.stubEnv(

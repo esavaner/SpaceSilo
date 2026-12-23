@@ -54,7 +54,9 @@ Run **`pnpm.cmd dev`** in the same shell to start Core and Expo Web. Open [local
 
 ## Production
 
-1. In a clean shell, copy [.env.example](.env.example) to `.env`. Point `DATABASE_URL` at external PostgreSQL reachable from Docker. Generate a unique `JWT_SECRET` (32+ characters) with `openssl rand -base64 48`.
+Use one dedicated domain, for example **https://silo.example.com**. The [Docker image](apps/core/Dockerfile) serves the exported Expo website at `/` and Core at `/api` on port 3100. Enter the same domain in phone and TV clients. They default to HTTPS and add `/api` themselves. The bundled website uses the browser's origin.
+
+1. From a checkout in a clean shell, copy [.env.example](.env.example) to a private `.env`. Set `DATABASE_URL` for a dedicated database and role on an existing private PostgreSQL server reachable from Docker. Generate a unique `JWT_SECRET` with `openssl rand -base64 48`. Leave `CORS_ORIGINS` empty.
 2. Create separate persistent directories and set their absolute host paths. Grant read/write access to the [Compose](compose.yml) account (`SPACESILO_UID` and `SPACESILO_GID`, both default to 1000).
 
    | Variable       | Container path  | Contents                         |
@@ -63,12 +65,31 @@ Run **`pnpm.cmd dev`** in the same shell to start Core and Expo Web. Open [local
    | `STORAGE_PATH` | `/data/storage` | Originals, sidecars and backups  |
    | `APPDATA_PATH` | `/data/appdata` | Previews, thumbnails and staging |
 
-3. Run `docker compose up --build -d` to apply migrations and serve the site and `/api`. Use one container per database and storage set because Core coordinates jobs in memory.
-4. **Keep the server private until you create the owner** at `http://<host>:<WEB_PORT>` (default port 80). The first visitor can claim it. Check [proxy and access settings](SECURITY.md#before-deployment) before exposing it.
+3. Run `docker compose up --build -d`. Core applies migrations and checks storage before listening. Use one app container per database and storage set because Core coordinates jobs in memory.
+4. **Create the owner before exposing the server.** The first person to complete setup becomes the owner. Open `http://127.0.0.1:8310` on the Docker host. For a headless server such as Unraid, you can run `ssh -L 8310:127.0.0.1:8310 user@server` from your computer and open that URL locally while the tunnel is active.
+5. Configure [one HTTPS proxy host](#nginx-proxy-manager-on-unraid), check [access settings](SECURITY.md#before-deployment) and sign in at the public domain.
+
+### Nginx Proxy Manager on Unraid
+
+- **Same Docker host** — Attach the proxy to the SpaceSilo [Docker network](https://nginxproxymanager.com/advanced-config/#best-practice-use-a-docker-network) as an additional network. For example, with the default Compose project name, run `docker network connect spacesilo_default <proxy-container>`. Persist that attachment in the proxy configuration across container recreation. In **Proxy Hosts** use scheme `http`, forward hostname `spacesilo` and forward port `3100`. Keep the host binding at its default `127.0.0.1:8310`. Loopback inside another container points to that container.
+- **Proxy outside Docker** — A proxy on the same host can use `http://127.0.0.1:8310`. For a separate trusted host, set `WEB_BIND` to the server's private IP, restrict `WEB_PORT` to the proxy at the firewall and use a private, protected network. Never forward the HTTP port from the internet.
+- **Public side** — Use a valid certificate and Force SSL. Forward the whole domain with the original `Host`, without path rewrites or proxy caching. Preserve `Authorization`, `Range`, query strings and backup headers. Keep query strings out of logs. The default [Nginx Proxy Manager log format](https://github.com/NginxProxyManager/nginx-proxy-manager/blob/develop/docker/rootfs/etc/nginx/conf.d/include/log-proxy.conf) includes them.
+- **Client IPs** — Set `TRUSTED_PROXY_IP` to the fixed IP of the proxy on that network and recreate the app with `docker compose up -d`. The proxy must supply the actual client as the last `X-Forwarded-For` entry and set `X-Forwarded-Proto` itself. If the IP isn't stable and exclusive to the proxy, leave it empty. Clients will share the proxy's rate limits.
+
+Use the proxy host's **Advanced** settings to [stream large uploads](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_request_buffering) and disable request logging for this host. Allow multipart overhead above Core's file limit. This example covers the default 10 GiB limit.
+
+```nginx
+access_log off;
+client_max_body_size 11g;
+proxy_request_buffering off;
+proxy_read_timeout 600s;
+```
+
+Verify `https://silo.example.com/api/server/state` returns JSON, the domain root opens SpaceSilo, and a phone can sign in and upload through that same domain. Check proxy logs for sensitive URLs before sharing the service.
 
 ### Files isolation
 
-Use local NTFS for Windows development or case-sensitive Linux storage with procfs and `renameat2(RENAME_NOREPLACE)`. On other hosts use the Linux container. Network shares are unsupported.
+Use local NTFS for native Windows development or case-sensitive Linux storage with procfs and `renameat2(RENAME_NOREPLACE)`. Network shares are unsupported. A Linux container still needs compatible mounts. For example, Windows-backed Docker Desktop bind mounts can fail these checks. On Unraid use dedicated local storage and check `docker compose logs app` if a mount is rejected.
 
 Keep `FILES_PATH` and its ancestors under administrator control. Reserve `_uploads` and `_trash` for Core. Keep groups separate on one filesystem without [nested mounts, reparse points, links or special files](apps/core/src/common/file-scope.ts). Stop Core before reorganizing storage. See [upload recovery](apps/core/README.md#upload-recovery).
 

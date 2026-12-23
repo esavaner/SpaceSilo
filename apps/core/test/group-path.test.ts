@@ -1,8 +1,8 @@
 import { BadRequestException } from '@nestjs/common';
-import { mkdirSync, symlinkSync } from 'node:fs';
+import { mkdirSync, readdirSync, symlinkSync } from 'node:fs';
 import * as path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { FileScope } from '../src/common/file-scope';
+import { checkStorageRoots, FileScope } from '../src/common/file-scope';
 import { validateEnvironment } from '../src/common/env.validation';
 import { storageFixture } from './storage-fixture';
 import {
@@ -33,13 +33,36 @@ beforeAll(() => {
 
 afterAll(() => fixture?.remove());
 
-describe('validateEnvironment JWT_SECRET', () => {
+describe('validateEnvironment', () => {
   const base = { DATABASE_URL: 'unused', FILES_PATH: 'f', STORAGE_PATH: 's', APPDATA_PATH: 'a' };
 
   it('rejects a missing or short secret', () => {
     expect(() => validateEnvironment(base)).toThrow(/JWT_SECRET/);
     expect(() => validateEnvironment({ ...base, JWT_SECRET: '123' })).toThrow(/at least 32/);
   });
+
+  it('rejects wildcard origins and broad proxy trust', () => {
+    const env = { ...base, JWT_SECRET: 'a'.repeat(32) };
+    for (const CORS_ORIGINS of ['*', 'null', 'https://*.example.com', 'https://example.com/path']) {
+      expect(() => validateEnvironment({ ...env, CORS_ORIGINS })).toThrow(/CORS_ORIGINS/);
+    }
+    for (const TRUSTED_PROXY_IP of ['true', '1', '0.0.0.0/0', 'loopback']) {
+      expect(() => validateEnvironment({ ...env, TRUSTED_PROXY_IP })).toThrow(/TRUSTED_PROXY_IP/);
+    }
+  });
+});
+
+it('checks storage with temporary files and refuses to share one directory across mounts', () => {
+  const before = readdirSync(fixture.files);
+  checkStorageRoots();
+  expect(readdirSync(fixture.files)).toEqual(before);
+  expect(() =>
+    checkStorageRoots({
+      filesPath: fixture.files,
+      storagePath: fixture.storage,
+      appDataPath: fixture.files,
+    })
+  ).toThrow(/APPDATA_PATH/);
 });
 
 describe('fileUri', () => {

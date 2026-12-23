@@ -135,13 +135,13 @@ async function fileViewerQuery(groupId: string, fileUri: string) {
 async function createAuthorizedAccount(name: string, role?: 'admin'): Promise<Account> {
   const response = await expectRequest(201, '/users', serverOwner, 'POST', {
     email: `${name}@example.test`,
-    password: 'test-password',
+    password: 'Test-password1',
     name,
     groupId: `personal-${name}`,
     role,
   });
   const created = await response.json();
-  const account = await authService.login({ email: created.email, password: 'test-password' });
+  const account = await authService.login({ email: created.email, password: 'Test-password1' });
   expect(account.user.id).toBe(created.id);
   return account;
 }
@@ -159,7 +159,7 @@ beforeAll(async () => {
 
   const setupResponse = await expectRequest(201, '/setup', undefined, 'POST', {
     email: 'server-owner@example.test',
-    password: 'test-password',
+    password: 'Test-password1',
     name: 'Server owner',
     serverName: 'Test SpaceSilo',
   });
@@ -601,9 +601,9 @@ describe('backend permissions', () => {
       expect(await readFile(join(tempDir, 'files', groupId, fileUri), 'utf8')).toBe('available content');
 
       for (const account of [serverAdmin, reader]) {
-        await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject(
-          { status: 503, response: { message: 'api.serverDisabled' } }
-        );
+        await expect(
+          authService.login({ email: account.user.email, password: 'Test-password1' })
+        ).rejects.toMatchObject({ status: 503, response: { message: 'api.serverDisabled' } });
         await expect(authService.refresh({ refreshToken: account.refreshToken })).rejects.toMatchObject({
           status: 503,
           response: { message: 'api.serverDisabled' },
@@ -611,7 +611,7 @@ describe('backend permissions', () => {
       }
 
       await expect(
-        authService.login({ email: serverOwner.user.email, password: 'test-password' })
+        authService.login({ email: serverOwner.user.email, password: 'Test-password1' })
       ).resolves.toMatchObject({ user: { id: serverOwner.user.id, role: 'owner' } });
       await expect(authService.refresh({ refreshToken: serverOwner.refreshToken })).resolves.toMatchObject({
         user: { id: serverOwner.user.id, role: 'owner' },
@@ -1832,10 +1832,17 @@ describe('backend permissions', () => {
       });
     }
 
-    const throttled = await expectRequest(429, '/auth/login', undefined, 'POST', {
-      email: 'owner@example.test',
-      password: 'wrong-password',
-    });
+    const throttled = await expectRequest(
+      429,
+      '/auth/login',
+      undefined,
+      'POST',
+      {
+        email: 'owner@example.test',
+        password: 'wrong-password',
+      },
+      { 'X-Forwarded-For': '203.0.113.1' }
+    );
     expect(await throttled.json()).toMatchObject({
       statusCode: 429,
       message: 'api.commonTooManyRequests',
@@ -1886,7 +1893,7 @@ describe('backend permissions', () => {
 
     const unsafeUser = await expectRequest(400, '/users', serverOwner, 'POST', {
       email: 'unsafe-group@example.test',
-      password: 'test-password',
+      password: 'Test-password1',
       groupId: '..\\outside',
     });
     expect(await unsafeUser.json()).toMatchObject({ message: 'api.filesInvalidPath' });
@@ -2564,15 +2571,20 @@ describe('backend permissions', () => {
   });
 
   it('restricts user creation roles to owner, hashes passwords, and omits password from responses', async () => {
+    const weak = await expectRequest(400, '/users', serverOwner, 'POST', {
+      email: 'weak@example.test',
+      password: 'short',
+    });
+    expect(await weak.json()).toMatchObject({ message: 'api.usersPasswordWeak' });
     await expectRequest(403, '/users', reader, 'POST', {
       email: 'unexpected@example.test',
-      password: 'test-password',
+      password: 'Test-password1',
       groupId: 'unexpected',
     });
 
     const adminCreateRes = await expectRequest(201, '/users', serverAdmin, 'POST', {
       email: 'created-by-admin@example.test',
-      password: 'admin-created-password',
+      password: 'Admin-created-password1',
       name: 'Created By Admin',
       role: 'admin',
     });
@@ -2581,19 +2593,19 @@ describe('backend permissions', () => {
     expect(adminCreated).not.toHaveProperty('password');
 
     const storedAdminCreated = await prisma.user.findUniqueOrThrow({ where: { id: adminCreated.id } });
-    expect(await compare('admin-created-password', storedAdminCreated.password)).toBe(true);
+    expect(await compare('Admin-created-password1', storedAdminCreated.password)).toBe(true);
     expect(
       await prisma.group.findFirst({
         where: { ownerId: adminCreated.id, personal: true, deletedAt: null },
       })
     ).not.toBeNull();
     await expect(
-      authService.login({ email: 'created-by-admin@example.test', password: 'admin-created-password' })
+      authService.login({ email: 'created-by-admin@example.test', password: 'Admin-created-password1' })
     ).resolves.toMatchObject({ user: { id: adminCreated.id, role: 'user' } });
 
     const ownerAdminRes = await expectRequest(201, '/users', serverOwner, 'POST', {
       email: 'created-admin@example.test',
-      password: 'owner-created-password',
+      password: 'Owner-created-password1',
       role: 'admin',
     });
     const ownerCreatedAdmin = (await ownerAdminRes.json()) as Record<string, unknown> & { id: string; role: string };
@@ -2602,7 +2614,7 @@ describe('backend permissions', () => {
 
     await expectRequest(403, '/users', serverOwner, 'POST', {
       email: 'second-owner@example.test',
-      password: 'owner-created-password',
+      password: 'Owner-created-password1',
       role: 'owner',
       groupId: 'personal-second-owner',
     });
@@ -2666,14 +2678,14 @@ describe('backend permissions', () => {
     await expectRequest(403, `/users/${serverOwner.user.id}`, serverOwner, 'PATCH', { role: 'admin' });
 
     const passwordResetRes = await expectRequest(200, `/users/${outsider.user.id}`, serverAdmin, 'PATCH', {
-      password: 'rotated-by-admin-password',
+      password: 'Rotated-by-admin-password1',
     });
     expect(await passwordResetRes.json()).not.toHaveProperty('password');
 
     const storedOutsider = await prisma.user.findUniqueOrThrow({ where: { id: outsider.user.id } });
-    expect(await compare('rotated-by-admin-password', storedOutsider.password)).toBe(true);
+    expect(await compare('Rotated-by-admin-password1', storedOutsider.password)).toBe(true);
     await expect(
-      authService.login({ email: 'outsider@example.test', password: 'rotated-by-admin-password' })
+      authService.login({ email: 'outsider@example.test', password: 'Rotated-by-admin-password1' })
     ).resolves.toMatchObject({ user: { id: outsider.user.id } });
   });
 
@@ -2682,7 +2694,7 @@ describe('backend permissions', () => {
       await expectRequest(403, `/users/${privileged.user.id}`, privileged, 'PATCH', { password: 'unverified' });
     }
     const account = await createAuthorizedAccount('profile-flow');
-    const other = await authService.login({ email: account.user.email, password: 'test-password' });
+    const other = await authService.login({ email: account.user.email, password: 'Test-password1' });
 
     const profileRes = await expectRequest(200, '/users/me', account);
     expect(await profileRes.json()).toMatchObject({ id: account.user.id, email: account.user.email, color: null });
@@ -2709,19 +2721,19 @@ describe('backend permissions', () => {
       newPassword: 'NewPassword1',
     });
     await expectRequest(400, '/users/me/password', account, 'POST', {
-      currentPassword: 'test-password',
+      currentPassword: 'Test-password1',
       newPassword: 'weak',
     });
 
     await expectRequest(200, '/users/me', other);
     await expectRequest(204, '/users/me/password', account, 'POST', {
-      currentPassword: 'test-password',
+      currentPassword: 'Test-password1',
       newPassword: 'NewPassword1',
     });
     await expectRequest(200, '/users/me', account);
     await expectRequest(401, '/users/me', other);
     await expect(authService.refresh({ refreshToken: other.refreshToken })).rejects.toMatchObject({ status: 401 });
-    await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
+    await expect(authService.login({ email: account.user.email, password: 'Test-password1' })).rejects.toMatchObject({
       status: 401,
     });
     await expect(authService.login({ email: account.user.email, password: 'NewPassword1' })).resolves.toMatchObject({
@@ -2746,7 +2758,7 @@ describe('backend permissions', () => {
     expect(await prisma.session.count({ where: { userId: account.user.id } })).toBe(0);
     await expectRequest(401, '/users/me', account);
     await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken });
-    await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
+    await expect(authService.login({ email: account.user.email, password: 'Test-password1' })).rejects.toMatchObject({
       status: 401,
     });
     const disabledSearch = await request('/users/search/disable-target@example.test', serverOwner);
@@ -2756,7 +2768,7 @@ describe('backend permissions', () => {
       disabled: false,
     });
     expect(await enabled.json()).toMatchObject({ id: account.user.id, disabledAt: null });
-    await expect(authService.login({ email: account.user.email, password: 'test-password' })).resolves.toMatchObject({
+    await expect(authService.login({ email: account.user.email, password: 'Test-password1' })).resolves.toMatchObject({
       user: { id: account.user.id },
     });
   });
@@ -2820,7 +2832,7 @@ describe('backend permissions', () => {
     expect((await prisma.note.findUniqueOrThrow({ where: { id: note.id } })).ownerId).toBe(serverAdmin.user.id);
     expect(await prisma.session.count({ where: { userId: account.user.id } })).toBe(0);
     await expectRequest(401, '/users/me', account);
-    await expect(authService.login({ email: account.user.email, password: 'test-password' })).rejects.toMatchObject({
+    await expect(authService.login({ email: account.user.email, password: 'Test-password1' })).rejects.toMatchObject({
       status: 401,
     });
   });
@@ -2874,7 +2886,7 @@ describe('session security', () => {
     await prisma.user.update({ where: { id: account.user.id }, data: { disabledAt: new Date() } });
     await expectRequest(401, '/users/me', account);
     using lookup = vi.spyOn(usersService, 'findByEmail').mockResolvedValueOnce(before);
-    await expect(authService.login({ email, password: 'test-password' })).rejects.toMatchObject({ status: 401 });
+    await expect(authService.login({ email, password: 'Test-password1' })).rejects.toMatchObject({ status: 401 });
     expect(lookup).toHaveBeenCalledOnce();
   });
 
@@ -2894,11 +2906,11 @@ describe('session security', () => {
   it('stores hashed tokens, rotates them with a sliding expiry, and revokes a reused token family', async () => {
     await expectRequest(201, '/users', serverOwner, 'POST', {
       email: 'session-family@example.test',
-      password: 'test-password',
+      password: 'Test-password1',
       groupId: 'session-family',
     });
     const first = await authService.login(
-      { email: 'session-family@example.test', password: 'test-password' },
+      { email: 'session-family@example.test', password: 'Test-password1' },
       'Session test device'
     );
     const claims = jwtService.verify<{ sid: string; iat: number; exp: number; jti: string }>(first.refreshToken);
@@ -2944,7 +2956,7 @@ describe('session security', () => {
     expect(rotated.lastUsedAt.getTime()).toBeGreaterThan(previousUse.getTime());
     expect(rotated.expiresAt.getTime()).toBeGreaterThan(previousExpiry.getTime());
 
-    const other = await authService.login({ email: first.user.email, password: 'test-password' }, 'Other device');
+    const other = await authService.login({ email: first.user.email, password: 'Test-password1' }, 'Other device');
     await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: first.refreshToken });
     await expectRequest(401, `/users/${first.user.id}`, refreshed);
     await expectRequest(401, '/auth/refresh', undefined, 'POST', { refreshToken: refreshed.refreshToken });
@@ -2954,7 +2966,7 @@ describe('session security', () => {
   });
 
   it('revokes the family if the same refresh token is used concurrently', async () => {
-    const account = await authService.login({ email: 'owner@example.test', password: 'test-password' });
+    const account = await authService.login({ email: 'owner@example.test', password: 'Test-password1' });
     const responses = await Promise.all([
       request('/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken }),
       request('/auth/refresh', undefined, 'POST', { refreshToken: account.refreshToken }),
@@ -2966,10 +2978,10 @@ describe('session security', () => {
   });
 
   it('restricts session revocation to the account and immediately revokes access', async () => {
-    const credentials = { email: 'owner@example.test', password: 'test-password' };
+    const credentials = { email: 'owner@example.test', password: 'Test-password1' };
     const current = await authService.login(credentials);
     const other = await authService.login(credentials);
-    const outsiderSession = await authService.login({ email: 'editor@example.test', password: 'test-password' });
+    const outsiderSession = await authService.login({ email: 'editor@example.test', password: 'Test-password1' });
     const currentId = jwtService.verify<{ sid: string }>(current.accessToken).sid;
     const otherId = jwtService.verify<{ sid: string }>(other.accessToken).sid;
     const outsiderId = jwtService.verify<{ sid: string }>(outsiderSession.accessToken).sid;
@@ -2985,7 +2997,7 @@ describe('session security', () => {
   });
 
   it('logs out only the current session and rejects expired or legacy sessions', async () => {
-    const credentials = { email: 'reader@example.test', password: 'test-password' };
+    const credentials = { email: 'reader@example.test', password: 'Test-password1' };
     const current = await authService.login(credentials);
     const other = await authService.login(credentials);
     await expectRequest(401, '/auth/logout', undefined, 'POST');

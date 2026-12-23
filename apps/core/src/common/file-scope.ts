@@ -46,6 +46,40 @@ export function moveExclusive(source: string, target: string) {
   throw Err.Conflict('api.commonConflict');
 }
 
+// Some Docker mounts accept ordinary writes but cannot safely publish files without overwriting.
+export function checkStorageRoots({
+  filesPath,
+  storagePath,
+  appDataPath,
+}: Pick<typeof environment, 'filesPath' | 'storagePath' | 'appDataPath'> = environment) {
+  const seen = new Set<string>();
+  for (const [key, root] of Object.entries({
+    FILES_PATH: filesPath,
+    STORAGE_PATH: storagePath,
+    APPDATA_PATH: appDataPath,
+  })) {
+    fs.mkdirSync(root, { recursive: true });
+    const { dev, ino } = fs.statSync(root, { bigint: true });
+    const id = `${dev}:${ino}`;
+    if (seen.has(id)) throw new Error(`${key} must have its own data directory`);
+    seen.add(id);
+
+    using probe = fs.mkdtempDisposableSync(path.join(root, '_spacesilo-check-'));
+    const source = path.join(probe.path, 'source');
+    const target = path.join(probe.path, 'target');
+    fs.writeFileSync(source, '');
+    if (process.platform !== 'linux' || key === 'APPDATA_PATH') continue;
+    if (fs.existsSync(path.join(probe.path, 'SOURCE'))) throw new Error(`${key} requires case-sensitive storage`);
+    try {
+      if (!moveExclusive(source, target)) throw new Error('Rename failed');
+      fs.writeFileSync(source, '');
+      if (moveExclusive(source, target)) throw new Error('Existing file overwritten');
+    } catch (cause) {
+      throw new Error(`${key} requires a local filesystem supporting renameat2(RENAME_NOREPLACE)`, { cause });
+    }
+  }
+}
+
 function mountId(info: string) {
   const id = /^mnt_id:\s*(\d+)$/m.exec(info)?.[1];
   if (!id) throw invalid();
