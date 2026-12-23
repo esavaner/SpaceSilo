@@ -33,7 +33,7 @@ const Menu = styled.View`
   min-width: 150px;
   padding: ${theme.spacing[200]};
   border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.weak};
+  background-color: ${theme.colors.surface.default};
   box-shadow: 0 4px 24px ${theme.colors.shadow.base};
   ${
     Platform.OS === 'web' &&
