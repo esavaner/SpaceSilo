@@ -34,6 +34,7 @@ const LIBRARY_PAGE_SIZE = 40;
 type UseDeviceMediaGalleryOptions = {
   enabled: boolean;
   server?: ServerConnectionWithClient;
+  viewerId?: string;
   wanted?: string[];
   checks?: string[];
 };
@@ -272,6 +273,7 @@ export function useGalleryPairReservations(
 export const useDeviceMediaGallery = ({
   enabled,
   server,
+  viewerId,
   wanted,
   checks,
 }: UseDeviceMediaGalleryOptions): DeviceMediaGalleryState => {
@@ -302,6 +304,8 @@ export const useDeviceMediaGallery = ({
   const operationRef = useRef(0);
   const loadMoreInFlightRef = useRef(false);
   const itemsRef = useRef<DeviceMediaItem[]>([]);
+  const viewerIdRef = useRef(viewerId);
+  viewerIdRef.current = viewerId;
   const lastPage = useRef<DeviceMediaPage | null>(null);
   const itemIdsByAsset = useRef(new Map<string, string>());
   const nextCursorRef = useRef<string | null>(null);
@@ -394,15 +398,32 @@ export const useDeviceMediaGallery = ({
           return;
         }
 
+        // Returning from the share sheet refreshes page one. Recheck a deeper
+        // photo before replacing the list so the viewer never loses its row.
+        let rows = page.items;
+        const viewed = reset && viewerIdRef.current && itemsRef.current.find((item) => item.id === viewerIdRef.current);
+        if (viewed && page.companions && !rows.some((item) => item.id === viewed.id)) {
+          const refreshed = await listDeviceMediaPage({
+            scope: 'camera-roll',
+            cameraRollIds: [viewed.platformAssetId],
+            companions: page.companions,
+            resolveDetails: false,
+          });
+          if (!current()) return;
+          if (refreshed.permission.accessPrivileges !== page.permission.accessPrivileges) {
+            void loadPage(true);
+            return;
+          }
+          rows = appendDeviceMediaItems(rows, refreshed.items);
+        }
+
         // Retain the head for reconnect and the current neighborhood for
         // reversing. Visiting scattered years must not grow the hydrated list.
         const keep =
           direct && new Set([...direct, ...(lastPage.current?.items.map((item) => item.platformAssetId) ?? [])]);
         const previous = keep ? itemsRef.current.filter((item) => keep.has(item.platformAssetId)) : itemsRef.current;
-        const added = reset
-          ? page.items
-          : page.items.filter((item) => !itemIdsByAsset.current.has(item.platformAssetId));
-        const nextItems = reset || !page.permission.granted ? page.items : appendDeviceMediaItems(previous, added);
+        const added = reset ? rows : rows.filter((item) => !itemIdsByAsset.current.has(item.platformAssetId));
+        const nextItems = reset || !page.permission.granted ? rows : appendDeviceMediaItems(previous, added);
         // Publish phone pixels before any SQLite, file size or PhotoKit detail reads.
         setPermission(page.permission);
         // A foreground refresh must not clamp a deep viewport to page one
@@ -437,7 +458,7 @@ export const useDeviceMediaGallery = ({
           if (absent.size) setTimeline((rows) => rows?.filter((row) => !absent.has(row.assetId)));
         }
         itemsRef.current = nextItems;
-        if (!direct) lastPage.current = { ...page, items: nextItems };
+        if (!direct) lastPage.current = reset ? page : { ...page, items: nextItems };
         setItems(nextItems);
         if (reset && page.companions) {
           setIndexing(true);

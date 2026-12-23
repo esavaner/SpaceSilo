@@ -492,6 +492,45 @@ it('keeps the deep Camera Roll extent during re-enumeration and clears it when a
   expect(state.items).toEqual([]);
 });
 
+it('keeps the viewed Camera Roll photo mounted on return from sharing until the library removes it', async () => {
+  const [first, viewed] = galleryFixture(2);
+  const positions = [first, viewed].map(({ id, platformAssetId }) => ({ id, assetId: platformAssetId, time: 1 }));
+  const refresh = Promise.withResolvers();
+  const head = {
+    permission: { granted: true, accessPrivileges: 'all' },
+    items: [first],
+    companions: { access: 'all', groups: new Map() },
+    nextCursor: 'more',
+  };
+  const deep = { permission: head.permission, items: [viewed], nextCursor: null };
+  const page = vi.fn(async ({ cameraRollIds }) => (cameraRollIds ? deep : head));
+  const { root, useDeviceMediaGallery } = await mountDeviceGallery(page, async () => positions);
+  const { AppState } = await import('react-native');
+  const listener = vi.spyOn(AppState, 'addEventListener');
+  onTestFinished(() => listener.mockRestore());
+  const wanted = [viewed.platformAssetId];
+  const visible = [];
+  function Read({ viewerId }) {
+    const state = useDeviceMediaGallery({ enabled: true, wanted, viewerId });
+    if (viewerId) visible.push(state.items.some(({ id }) => id === viewerId));
+    return null;
+  }
+  await act(async () => root.render(createElement(Read)));
+  await act(async () => root.render(createElement(Read, { viewerId: viewed.id })));
+  const change = listener.mock.calls.find(([event]) => event === 'change')[1];
+  await act(async () => change('background'));
+  page.mockResolvedValueOnce(head).mockReturnValueOnce(refresh.promise);
+  await act(async () => change('active'));
+  expect(page.mock.lastCall[0].cameraRollIds).toEqual([viewed.platformAssetId]);
+  expect(visible.at(-1)).toBe(true);
+  await act(async () => refresh.resolve(deep));
+  expect(visible).not.toContain(false);
+  await act(async () => change('background'));
+  page.mockResolvedValueOnce({ ...head, companions: undefined, nextCursor: null });
+  await act(async () => change('active'));
+  expect(visible.at(-1)).toBe(false);
+});
+
 it('keeps already paged phone items open while reconnect restores a pair with a slow size read', async () => {
   const [first, second] = galleryFixture(2);
   const full = { ...second, components: [{ ...second.components[0], uri: 'content://second' }] };

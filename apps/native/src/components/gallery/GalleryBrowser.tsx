@@ -291,6 +291,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const deviceMedia = useDeviceMediaGallery({
     enabled: isFocused && showCameraRoll,
     server: deviceMediaServer,
+    viewerId: viewerKey?.startsWith('device:') ? viewerKey.slice('device:'.length) : undefined,
     wanted: activeDemand?.device,
     checks: activeDemand?.checks,
   });
@@ -653,7 +654,19 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
     (item): item is GalleryPhotoItem | GalleryDevicePhotoItem =>
       item.type === 'photo' || (item.type === 'device-photo' && Boolean(item.localUri))
   );
-  const photos = activeTimeline && viewerKey ? viewerWindow(activeTimeline, loadedPhotos, viewerKey) : loadedPhotos;
+  let photos = activeTimeline && viewerKey ? viewerWindow(activeTimeline, loadedPhotos, viewerKey) : loadedPhotos;
+  // Matching can temporarily hide the server tile after a foreground refresh.
+  // Keep the open photo only while it is still in the authorized server feed.
+  if (viewerKey && reservations.reserved.size && !viewerKey.startsWith('device:')) {
+    const serverPhoto = serverGalleryItems.find(
+      (item): item is GalleryPhotoItem =>
+        item.type === 'photo' &&
+        item.serverId === targetId &&
+        reservations.reserved.has(item.id) &&
+        galleryItemKey(item) === viewerKey
+    );
+    if (serverPhoto && !photos.some((item) => galleryItemKey(item) === viewerKey)) photos = [serverPhoto];
+  }
   const viewerPosition = viewerKey ? activeTimeline?.index.get(viewerKey) : undefined;
   useEffect(() => {
     if (viewerPosition !== undefined) requestPosition(viewerPosition);

@@ -127,11 +127,14 @@ async function setupGallery(isTV = false) {
     useGalleryFeed: () => ({ feedKey: server.client.account.id, ...feed }),
   }));
   vi.doMock('@/hooks/useDeviceMediaGallery', () => ({
-    useDeviceMediaGallery: () => ({
-      ...device,
-      mediaIds: device.statuses.one === 'on-server' ? { one: 'copy' } : device.mediaIds,
-    }),
-    useGalleryPairReservations: () => ({ pending: false }),
+    useDeviceMediaGallery: ({ viewerId }) => {
+      screen.viewerId = viewerId;
+      return {
+        ...device,
+        mediaIds: device.statuses.one === 'on-server' ? { one: 'copy' } : device.mediaIds,
+      };
+    },
+    useGalleryPairReservations: () => ({ pending: false, reserved: device.reserved ?? new Set() }),
   }));
   const groups = [{ id: 'personal', serverId: 's', name: 'Personal', personal: true, access: 'owner' }];
   const loadedGroupServers = new Set();
@@ -282,6 +285,27 @@ it('opens Camera Roll during a stalled page and keeps the viewer open through re
   expect(current().index).toBe(0);
   expect(current().items[0].gallery.deviceItem).toBe(device.items[0]);
   expect(startUploads).not.toHaveBeenCalled();
+});
+
+it('keeps an open server photo during Camera Roll matching but closes it on loss of group access', async () => {
+  const { grid, device, groups, loadedGroupServers, show, viewer } = await setupGallery();
+  const unmounted = vi.fn();
+  viewer.mockImplementation(() => {
+    useEffect(() => unmounted, []);
+    return null;
+  });
+  show();
+  act(() => grid.mock.lastCall[0].onSelectPhoto('s:copy'));
+  expect(viewer).toHaveBeenCalled();
+  device.reserved = new Set(['copy']);
+  show();
+  expect(unmounted).not.toHaveBeenCalled();
+  const { items, index } = viewer.mock.lastCall[0];
+  expect(items[index].mediaId).toBe('copy');
+  groups.length = 0;
+  loadedGroupServers.add('s');
+  show();
+  expect(unmounted).toHaveBeenCalledOnce();
 });
 
 it('keeps a single-source grid in place and offers review in Actions without adding a subheader', async () => {
@@ -686,13 +710,14 @@ const scrollEvent = (y, height) => ({
 });
 
 it('pages the camera roll inside the viewer and returns to the last viewed tile', async () => {
-  const { device, grid, show, viewer } = await setupPagedGallery();
+  const { device, grid, screen, show, viewer } = await setupPagedGallery();
   const current = () => viewer.mock.lastCall[0];
   const revealPhoto = vi.fn();
   grid.mock.lastCall[0].ref.current = { revealPhoto };
   act(() => grid.mock.lastCall[0].onSelectPhoto('device:0'));
   expect(device.loadMore).not.toHaveBeenCalled();
   act(() => current().onIndexChange(56));
+  expect(screen.viewerId).toBe('56');
   expect(device.loadMore).toHaveBeenCalledOnce();
   act(() => current().onLoadMore());
   expect(device.loadMore).toHaveBeenCalledOnce();
@@ -703,6 +728,7 @@ it('pages the camera roll inside the viewer and returns to the last viewed tile'
   expect(current().onLoadMore).toBeUndefined();
   act(() => current().onIndexChange(60));
   act(() => current().onClose());
+  expect(screen.viewerId).toBeUndefined();
   expect(revealPhoto).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: '60', serverId: 'device' }));
 });
 
