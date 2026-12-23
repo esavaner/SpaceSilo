@@ -1,8 +1,8 @@
 import { SecondaryText } from '../layout';
 import { appendToGroup, type AlbumSummary } from '@repo/shared/common';
-import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
+import { Button, EmptyState, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import styled from 'styled-components/native';
 
 const IDENT_COLOR = theme.colors.text.assistive;
@@ -143,14 +143,10 @@ const Container = styled.View`
   width: 100%;
 `;
 
-const AlbumList = styled.ScrollView<{ $maxHeight: number }>`
-  max-height: ${({ $maxHeight }) => `${$maxHeight}px`};
-  padding: ${theme.spacing[150]};
-`;
-
 const AlbumRows = styled.View`
   width: 100%;
   gap: ${theme.spacing[200]};
+  padding: ${theme.spacing[150]} 0;
 `;
 
 const AlbumRow = styled.View`
@@ -203,13 +199,17 @@ const ElbowHorizontal = styled.View`
 const AlbumDetails = styled.View`
   flex: 1;
   flex-direction: row;
+  flex-wrap: wrap;
   align-items: center;
-  gap: ${theme.spacing[200]};
+  column-gap: ${theme.spacing[200]};
+  padding: ${theme.spacing[150]} 0;
   min-width: 0;
 `;
 
 const AlbumName = styled(Text.M)`
-  flex: 1;
+  flex-grow: 1;
+  flex-shrink: 1;
+  flex-basis: 110px;
   min-width: 0;
 `;
 
@@ -217,18 +217,14 @@ const AlbumCounts = styled.View`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[100]};
-  margin-left: auto;
-  flex-shrink: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
 `;
 
 const AlbumCount = styled.View`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[100]};
-`;
-
-const Label = styled(Text.FormLabel)`
-  margin-left: ${theme.spacing[150]};
 `;
 
 export const GalleryAlbumTreePicker = ({
@@ -241,7 +237,8 @@ export const GalleryAlbumTreePicker = ({
   disabled = false,
   disabledAlbumIds = [],
   excludedAlbumIds = [],
-  maxHeight = 320,
+  emptyLabel,
+  maxHeight,
   accessibilityContext,
 }: GalleryAlbumTreePickerProps) => {
   const { t } = useTranslation();
@@ -282,124 +279,132 @@ export const GalleryAlbumTreePicker = ({
     return { description, subalbumCount, photoCount };
   };
 
-  const listMaxHeight = Math.max(0, maxHeight);
   const maxVisibleDepth = rootOption ? MAX_VISIBLE_DEPTH + 1 : MAX_VISIBLE_DEPTH;
+  const empty =
+    !rootOption && !loading && albumRows.every((row) => row.kind === 'album' && disabledIds.has(row.album.id));
+  const rows =
+    empty && emptyLabel ? (
+      <EmptyState description={emptyLabel} />
+    ) : (
+      <AlbumRows role={selectionMode ? 'radiogroup' : undefined}>
+        {treeRows.map((row) => {
+          const { depth, ancestors, branchContinues, hasNextSibling } = row;
+          const album = row.kind === 'album' ? row.album : null;
+          const albumId = album?.id ?? null;
+          const selected = selectionMode && value === albumId;
+          const rowDisabled = album ? disabledIds.has(album.id) : false;
+          const unavailable = disabled || loading || rowDisabled;
+          const iconColor =
+            selected && !unavailable ? colors.text.light : unavailable ? colors.text.disabled : undefined;
+          const label = row.kind === 'root' ? row.label : row.album.name;
+          const fullPath =
+            row.kind === 'root' ? row.label : [...ancestors, row.album].map((ancestor) => ancestor.name).join(' / ');
+          const { description, subalbumCount, photoCount } =
+            row.kind === 'root'
+              ? { description: row.description, subalbumCount: 0, photoCount: 0 }
+              : describeAlbum(row.album);
+          const descriptionColor =
+            selected && !unavailable ? colors.text.light : unavailable ? colors.text.disabled : colors.text.secondary;
+          const accessibilityLabel = [accessibilityContext ?? label, fullPath, description].filter(Boolean).join('. ');
+          const visibleDepth = Math.min(depth, maxVisibleDepth);
+          const hiddenDepth = depth - visibleDepth;
 
+          return (
+            <AlbumRow key={albumId ?? 'root'}>
+              {visibleDepth > 0 ? (
+                <TreeIndent $depth={visibleDepth}>
+                  {Array.from({ length: visibleDepth }, (_, level) => {
+                    const isElbow = level === visibleDepth - 1;
+
+                    return (
+                      <BranchLevel key={level}>
+                        {isElbow ? (
+                          <>
+                            {hasNextSibling ? <RailLine /> : <ElbowVertical />}
+                            <ElbowHorizontal />
+                          </>
+                        ) : branchContinues[level + hiddenDepth] ? (
+                          <RailLine />
+                        ) : null}
+                      </BranchLevel>
+                    );
+                  })}
+                </TreeIndent>
+              ) : null}
+
+              <Button
+                variant={selected ? 'primary' : 'secondary'}
+                onPress={() => {
+                  if (unavailable) return;
+                  onValueChange(albumId);
+                }}
+                disabled={unavailable}
+                role={selectionMode ? 'radio' : 'button'}
+                accessibilityRole={selectionMode ? 'radio' : 'button'}
+                accessibilityLabel={accessibilityLabel}
+                accessibilityHint={description}
+                accessibilityState={
+                  selectionMode
+                    ? { checked: selected, disabled: unavailable, busy: loading }
+                    : { disabled: unavailable, busy: loading }
+                }
+                aria-checked={selectionMode ? selected : undefined}
+                style={{ flex: 1 }}
+              >
+                <Icon.Folder color={iconColor} size={18} />
+                <AlbumDetails>
+                  <AlbumName
+                    color={
+                      selected && !unavailable
+                        ? colors.text.light
+                        : unavailable
+                          ? colors.text.disabled
+                          : colors.text.default
+                    }
+                    numberOfLines={2}
+                  >
+                    {label}
+                  </AlbumName>
+                  {row.kind === 'root' ? (
+                    <Text.Caption color={descriptionColor} style={{ width: '100%' }}>
+                      {description}
+                    </Text.Caption>
+                  ) : subalbumCount > 0 || photoCount > 0 ? (
+                    <AlbumCounts>
+                      {subalbumCount > 0 && (
+                        <AlbumCount>
+                          <Icon.Folder color={descriptionColor} size={14} aria-hidden />
+                          <Text.Caption color={descriptionColor}>{subalbumCount}</Text.Caption>
+                        </AlbumCount>
+                      )}
+                      {subalbumCount > 0 && photoCount > 0 && <Text.Caption color={descriptionColor}>/</Text.Caption>}
+                      {photoCount > 0 && (
+                        <AlbumCount>
+                          <Icon.FileText color={descriptionColor} size={14} aria-hidden />
+                          <Text.Caption color={descriptionColor}>{photoCount}</Text.Caption>
+                        </AlbumCount>
+                      )}
+                    </AlbumCounts>
+                  ) : null}
+                </AlbumDetails>
+                {selected ? <Icon.Check color={iconColor} size={18} /> : <View style={{ width: 18, height: 18 }} />}
+              </Button>
+            </AlbumRow>
+          );
+        })}
+        {loading ? <SecondaryText>{t('albums.loading')}</SecondaryText> : null}
+      </AlbumRows>
+    );
   return (
     <Container>
-      {label ? <Label>{label}</Label> : null}
-      <AlbumList $maxHeight={listMaxHeight} keyboardShouldPersistTaps="handled" nestedScrollEnabled bounces={false}>
-        <AlbumRows role={selectionMode ? 'radiogroup' : undefined}>
-          {treeRows.map((row) => {
-            const { depth, ancestors, branchContinues, hasNextSibling } = row;
-            const album = row.kind === 'album' ? row.album : null;
-            const albumId = album?.id ?? null;
-            const selected = selectionMode && value === albumId;
-            const rowDisabled = album ? disabledIds.has(album.id) : false;
-            const unavailable = disabled || loading || rowDisabled;
-            const iconColor =
-              selected && !unavailable ? colors.text.light : unavailable ? colors.text.disabled : undefined;
-            const label = row.kind === 'root' ? row.label : row.album.name;
-            const fullPath =
-              row.kind === 'root' ? row.label : [...ancestors, row.album].map((ancestor) => ancestor.name).join(' / ');
-            const { description, subalbumCount, photoCount } =
-              row.kind === 'root'
-                ? { description: row.description, subalbumCount: 0, photoCount: 0 }
-                : describeAlbum(row.album);
-            const descriptionColor =
-              selected && !unavailable ? colors.text.light : unavailable ? colors.text.disabled : colors.text.secondary;
-            const accessibilityLabel = [accessibilityContext ?? label, fullPath, description]
-              .filter(Boolean)
-              .join('. ');
-            const visibleDepth = Math.min(depth, maxVisibleDepth);
-            const hiddenDepth = depth - visibleDepth;
-
-            return (
-              <AlbumRow key={albumId ?? 'root'}>
-                {visibleDepth > 0 ? (
-                  <TreeIndent $depth={visibleDepth}>
-                    {Array.from({ length: visibleDepth }, (_, level) => {
-                      const isElbow = level === visibleDepth - 1;
-
-                      return (
-                        <BranchLevel key={level}>
-                          {isElbow ? (
-                            <>
-                              {hasNextSibling ? <RailLine /> : <ElbowVertical />}
-                              <ElbowHorizontal />
-                            </>
-                          ) : branchContinues[level + hiddenDepth] ? (
-                            <RailLine />
-                          ) : null}
-                        </BranchLevel>
-                      );
-                    })}
-                  </TreeIndent>
-                ) : null}
-
-                <Button
-                  variant={selected ? 'primary' : 'secondary'}
-                  onPress={() => {
-                    if (unavailable) return;
-                    onValueChange(albumId);
-                  }}
-                  disabled={unavailable}
-                  role={selectionMode ? 'radio' : 'button'}
-                  accessibilityRole={selectionMode ? 'radio' : 'button'}
-                  accessibilityLabel={accessibilityLabel}
-                  accessibilityHint={description}
-                  accessibilityState={
-                    selectionMode
-                      ? { checked: selected, disabled: unavailable, busy: loading }
-                      : { disabled: unavailable, busy: loading }
-                  }
-                  aria-checked={selectionMode ? selected : undefined}
-                  style={{ flex: 1 }}
-                >
-                  <Icon.Folder color={iconColor} size={18} />
-                  <AlbumDetails>
-                    <AlbumName
-                      color={
-                        selected && !unavailable
-                          ? colors.text.light
-                          : unavailable
-                            ? colors.text.disabled
-                            : colors.text.default
-                      }
-                      numberOfLines={1}
-                    >
-                      {label}
-                    </AlbumName>
-                    {row.kind === 'root' ? (
-                      <Text.Caption color={descriptionColor} numberOfLines={2}>
-                        {description}
-                      </Text.Caption>
-                    ) : subalbumCount > 0 || photoCount > 0 ? (
-                      <AlbumCounts>
-                        {subalbumCount > 0 && (
-                          <AlbumCount>
-                            <Icon.Folder color={descriptionColor} size={14} aria-hidden />
-                            <Text.Caption color={descriptionColor}>{subalbumCount}</Text.Caption>
-                          </AlbumCount>
-                        )}
-                        {subalbumCount > 0 && photoCount > 0 && <Text.Caption color={descriptionColor}>/</Text.Caption>}
-                        {photoCount > 0 && (
-                          <AlbumCount>
-                            <Icon.FileText color={descriptionColor} size={14} aria-hidden />
-                            <Text.Caption color={descriptionColor}>{photoCount}</Text.Caption>
-                          </AlbumCount>
-                        )}
-                      </AlbumCounts>
-                    ) : null}
-                  </AlbumDetails>
-                  {selected ? <Icon.Check color={iconColor} size={18} /> : <View style={{ width: 18, height: 18 }} />}
-                </Button>
-              </AlbumRow>
-            );
-          })}
-          {loading ? <SecondaryText>{t('albums.loading')}</SecondaryText> : null}
-        </AlbumRows>
-      </AlbumList>
+      {label ? <Text.FormLabel>{label}</Text.FormLabel> : null}
+      {maxHeight ? (
+        <ScrollView style={{ maxHeight }} keyboardShouldPersistTaps="handled" nestedScrollEnabled bounces={false}>
+          {rows}
+        </ScrollView>
+      ) : (
+        rows
+      )}
     </Container>
   );
 };

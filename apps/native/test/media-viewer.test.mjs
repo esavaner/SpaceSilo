@@ -26,6 +26,7 @@ async function mountViewer({
   };
   const Empty = () => null;
   const buttons = new Map();
+  const buttonVariants = new Map();
   const toggle = vi.fn(() => null);
   const storage = {
     getSync: (key) => saved.get(key) ?? null,
@@ -80,10 +81,14 @@ async function mountViewer({
     },
     SideDrawer: ({ panel }) => panel,
     Switch: toggle,
-    Button({ accessibilityLabel, onPress }) {
+    Button({ accessibilityLabel, onPress, variant }) {
       useLayoutEffect(() => {
         buttons.set(accessibilityLabel, onPress);
-        return () => buttons.delete(accessibilityLabel);
+        buttonVariants.set(accessibilityLabel, variant);
+        return () => {
+          buttons.delete(accessibilityLabel);
+          buttonVariants.delete(accessibilityLabel);
+        };
       });
       return null;
     },
@@ -216,6 +221,7 @@ async function mountViewer({
     finishVideo: () => act(() => listeners.playToEnd()),
     smallText,
     buttons,
+    buttonVariants,
     storage,
     toggle,
     client,
@@ -318,6 +324,14 @@ it('honors a moving pinch center, ignores the lifted finger and limits magnifica
   expect(viewer.gestures.swipe.enabled).toBe(true);
   viewer.doubleTap(780, 400);
   expect(viewer.transform()).toEqual([{ translateX: 0 }, { translateY: 0 }, { scale: 2.5 }]);
+});
+
+it('keeps navigation and toolbar controls on a contrasting surface over photos', async () => {
+  const viewer = await mountViewer({ isTV: false });
+  viewer.render(photos, 0);
+  for (const label of ['viewer.previous', 'viewer.next', 'viewer.info', 'viewer.close']) {
+    expect(viewer.buttonVariants.get(label), label).toBe('overlay');
+  }
 });
 
 it('zooms around the fingers and clamps a wide photo to its visible edges before restoring paging', async () => {

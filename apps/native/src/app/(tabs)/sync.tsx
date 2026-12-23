@@ -1,5 +1,6 @@
 import { SyncSummary } from '@/components/SyncSummary';
-import { ActionRow, ItemDetails, SecondaryText, Section, SectionHeader, WrappingGrid } from '@/components/layout';
+import { FormActions, InsetPanel, ItemDetails, SecondaryText, WrappingGrid, WrappingRow } from '@/components/layout';
+import { SettingsContent, SettingsPanel } from '@/components/settings-layout';
 import { Platform } from 'react-native';
 import { Redirect, useIsFocused } from 'expo-router';
 import {
@@ -32,39 +33,11 @@ import {
   type DeviceMediaSyncRunStatus,
 } from '@/utils/device-media-sync-state';
 
-const Page = styled.View`
-  gap: ${theme.spacing[400]};
-`;
-
-const Hero = styled.View`
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[400]};
-  background-color: ${theme.colors.surface.medium};
-`;
-
-const HeaderRow = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: ${theme.spacing[300]};
-`;
-
-const TitleBlock = styled.View`
-  flex: 1;
-  min-width: 220px;
-  gap: ${theme.spacing[100]};
-`;
-
-const Muted = styled(Text.M)`
-  color: ${theme.colors.text.secondary};
-`;
-
 const StatusCell = styled.View`
-  flex: 1;
-  min-width: 150px;
+  flex-grow: 1;
+  flex-basis: 45%;
+  min-width: 120px;
+  max-width: 100%;
   gap: ${theme.spacing[50]};
 `;
 
@@ -73,22 +46,12 @@ const MappingCard = styled.View`
   align-items: center;
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[300]};
-  background-color: ${theme.colors.surface.weak};
+  background-color: ${theme.colors.surface.default};
 `;
-
-const EmptyPanel = styled.View`
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} dashed ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[300]};
-`;
-
-const formatTimestamp = (value: number | null, never: string) => (value ? new Date(value).toLocaleString() : never);
 
 const SyncPage = () => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const colors = useThemeColors();
   const { openModal } = useModal();
   const { servers } = useServerContext();
@@ -115,19 +78,22 @@ const SyncPage = () => {
       ? profile.mappings[sync.runtime.mappingIndex - 1]?.sourceAlbumTitle
       : null;
   const configured = Boolean(profile.serverId && profile.accountId && profile.personalGroupId);
+  const notificationNotice = notificationPermission?.status === 'denied' && (
+    <PermissionNotice description={t('sync.notificationsOff')} />
+  );
   const loadingTarget = configured && !personalGroup && isGroupsFetching;
+  const formatTimestamp = (value: number | null, never: string) =>
+    value ? new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'short' }) : never;
 
   const healthIcon = (health: DeviceMediaSyncMappingHealth) => {
     if (health === 'healthy') {
-      return <Icon.Cloud color={colors.success.default} size={22} accessibilityLabel={t('sync.health.healthy')} />;
+      return <Icon.Cloud color={colors.text.success} size={22} accessibilityLabel={t('sync.health.healthy')} />;
     }
     if (health === 'attention') {
       return <Icon.CloudAlert color={colors.error.default} size={22} accessibilityLabel={t('needsAttention')} />;
     }
     if (health === 'pending') {
-      return (
-        <Icon.CloudUpload color={colors.warning.default} size={22} accessibilityLabel={t('sync.health.pending')} />
-      );
+      return <Icon.CloudUpload color={colors.text.warning} size={22} accessibilityLabel={t('sync.health.pending')} />;
     }
     return <Icon.CloudOff color={colors.text.secondary} size={22} accessibilityLabel={t('sync.health.disabled')} />;
   };
@@ -138,9 +104,7 @@ const SyncPage = () => {
       refreshing={isGroupsFetching && Boolean(personalGroup || profile.mappings.length)}
       title={t('nav.sync')}
     >
-      {notificationPermission?.status === 'denied' ? (
-        <PermissionNotice description={t('sync.notificationsOff')} />
-      ) : null}
+      {configured && notificationNotice}
       {loadingTarget && profile.mappings.length === 0 ? (
         <LoadingState label={t('loading')} />
       ) : !configured ? (
@@ -150,24 +114,21 @@ const SyncPage = () => {
           action={<Button onPress={() => openModal(<DeviceMediaSyncSettingsModal />)}>{t('sync.setup.action')}</Button>}
         />
       ) : (
-        <Page>
-          <Hero>
-            <HeaderRow>
-              <TitleBlock>
-                <Text.H2>{t('sync.title')}</Text.H2>
-                <Muted>{t('sync.help')}</Muted>
-              </TitleBlock>
-              <Switch
-                hideLabel
-                label={t('sync.enabled')}
-                checked={profile.enabled}
-                disabled={!profile.enabled && !canEnable}
-                onValueChange={(enabled) => void sync.setEnabled(enabled)}
-              />
-            </HeaderRow>
+        <SettingsContent>
+          <SettingsPanel>
+            <Switch
+              reverse
+              accessibilityLabel={t('sync.enabled')}
+              checked={profile.enabled}
+              disabled={!profile.enabled && !canEnable}
+              onValueChange={(enabled) => void sync.setEnabled(enabled)}
+            >
+              <Text.H3>{t('sync.title')}</Text.H3>
+            </Switch>
+            <SecondaryText>{t('sync.help')}</SecondaryText>
 
             <WrappingGrid>
-              <StatusCell>
+              <StatusCell style={{ flexBasis: '100%' }}>
                 <SecondaryText>{t('sync.target')}</SecondaryText>
                 <Text.M numberOfLines={2}>
                   {server?.label && personalGroup
@@ -211,16 +172,13 @@ const SyncPage = () => {
               </SecondaryText>
             ) : null}
 
-            <ActionRow>
+            <FormActions>
               <Button
                 variant="secondary"
                 disabled={profile.enabled}
                 onPress={() => openModal(<DeviceMediaSyncSettingsModal />)}
               >
                 {t('nav.settings')}
-              </Button>
-              <Button onPress={() => void sync.syncNow()} disabled={!profile.enabled || active}>
-                {t('sync.now')}
               </Button>
               <Button variant="secondary" onPress={() => openModal(<DeviceMediaSyncQueueModal />)}>
                 {t('sync.viewQueue')}
@@ -230,18 +188,18 @@ const SyncPage = () => {
                   {t('sync.cancel')}
                 </Button>
               ) : null}
-            </ActionRow>
+              <Button onPress={() => void sync.syncNow()} disabled={!profile.enabled || active}>
+                {t('sync.now')}
+              </Button>
+            </FormActions>
             {profile.enabled ? <SecondaryText>{t('sync.disableToEdit')}</SecondaryText> : null}
-          </Hero>
+          </SettingsPanel>
 
           {!active && <SyncSummary key={sync.runtime.runId} showBaseline={canEnable} />}
 
-          <Section>
-            <SectionHeader>
-              <TitleBlock>
-                <Text.H2>{t('sync.albums')}</Text.H2>
-                <SecondaryText>{t('sync.albumHelp')}</SecondaryText>
-              </TitleBlock>
+          <SettingsPanel>
+            <WrappingRow style={{ justifyContent: 'space-between' }}>
+              <Text.H3>{t('sync.albums')}</Text.H3>
               <Button
                 variant="secondary"
                 disabled={profile.enabled || !profile.personalGroupId}
@@ -249,13 +207,14 @@ const SyncPage = () => {
               >
                 {t('sync.addAlbum')}
               </Button>
-            </SectionHeader>
+            </WrappingRow>
+            {profile.mappings.length > 0 && <SecondaryText>{t('sync.albumHelp')}</SecondaryText>}
 
             {profile.mappings.length === 0 ? (
-              <EmptyPanel>
+              <InsetPanel>
                 <Text.M weight={600}>{t('sync.empty')}</Text.M>
                 <SecondaryText>{t('sync.emptyHelp')}</SecondaryText>
-              </EmptyPanel>
+              </InsetPanel>
             ) : (
               profile.mappings.map((mapping) => {
                 const health: DeviceMediaSyncMappingHealth =
@@ -290,9 +249,10 @@ const SyncPage = () => {
                 );
               })
             )}
-          </Section>
-        </Page>
+          </SettingsPanel>
+        </SettingsContent>
       )}
+      {!configured && notificationNotice}
     </BaseLayout>
   );
 };

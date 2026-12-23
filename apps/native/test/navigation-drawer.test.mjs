@@ -1,4 +1,5 @@
 import { act, createContext, createElement, Fragment, useContext, useState } from 'react';
+import { lightColors } from '../../shared/src/config/colors';
 import { createTestRoot } from './react-root.mjs';
 import { expect, it, vi } from 'vitest';
 
@@ -53,7 +54,7 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   vi.doMock('@repo/shared/native', async () => ({
     useModal: () => ({}),
     ...(await import('./theme.mjs')),
-    useThemeColors: () => ({ text: {}, primary: {}, error: { default: 'red' }, warning: { default: 'amber' } }),
+    useThemeColors: () => lightColors,
     Text: Object.assign(() => null, { Caption: () => null, L: () => null, Label: () => null }),
     Icon: new Proxy(statusIcons, { get: (target, key) => target[key] ?? routeIcon }),
     Switch: visibility,
@@ -120,9 +121,9 @@ it('keeps the native tab tree stable and opens the overlay once while photos and
   expect(button.accessibilityState.expanded).toBe(true);
   expect(badge).toBe('sync.nav.running');
   expect(items.has('Home, connections.status.offline')).toBe(true);
-  expect(statusIcons.Unplug.mock.lastCall[0].color).toBe('red');
-  expect(statusIcons.Ban.mock.lastCall[0].color).toBe('red');
-  expect(statusIcons.LogIn.mock.lastCall[0].color).toBe('amber');
+  expect(statusIcons.Unplug.mock.lastCall[0].color).toBe(lightColors.error.default);
+  expect(statusIcons.Ban.mock.lastCall[0].color).toBe(lightColors.error.default);
+  expect(statusIcons.LogIn.mock.lastCall[0].color).toBe(lightColors.text.warning);
   expect(visibility).toHaveBeenCalledOnce();
   const iconRenders = routeIcon.mock.calls.length;
   await act(async () => publishProgress('waiting'));

@@ -2,7 +2,19 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { BackupBrowseResponse, BackupResponse } from '@repo/shared/common';
-import { Button, Checkbox, Icon, InputInfo, ListRow, Modal, ModalButtons, Text, useModal } from '@repo/shared/native';
+import {
+  Button,
+  Checkbox,
+  EmptyState,
+  Icon,
+  InputInfo,
+  ListRow,
+  LoadingState,
+  Modal,
+  ModalButtons,
+  Text,
+  useModal,
+} from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { CompactStack, SecondaryText, WrappingRow } from '@/components/layout';
 import { tApiErr } from '@/i18n/translate';
@@ -100,13 +112,13 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
   }
 
   return (
-    <Modal closeLabel={t('close')} title={title}>
+    <Modal closeLabel={t('close')} title={title} size="wide">
       <Text.M weight={600}>{route}</Text.M>
       {snapshot && (
         <SecondaryText selectable>{[date(snapshot.createdAt), path].filter(Boolean).join(' · ')}</SecondaryText>
       )}
       {!canRestore && <SecondaryText>{t('backups.snapshots.readOnly')}</SecondaryText>}
-      {isPending && <SecondaryText>{t('loading')}</SecondaryText>}
+      {isPending && <LoadingState label={t('loading')} />}
       {error && (
         <CompactStack>
           <InputInfo error>{tApiErr(t, error, 'backups.snapshots.loadFailed')}</InputInfo>
@@ -119,7 +131,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
         <CompactStack>
           {snapshot ? (
             data.entries.length === 0 ? (
-              <SecondaryText>{t('backups.snapshots.emptyFolder')}</SecondaryText>
+              <EmptyState description={t('backups.snapshots.emptyFolder')} />
             ) : (
               data.entries.map(({ name, directory, size }) => {
                 const child = path ? `${path}/${name}` : name;
@@ -153,7 +165,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
               />
             ))
           ) : (
-            <SecondaryText>{t('backups.snapshots.empty')}</SecondaryText>
+            <EmptyState description={t('backups.snapshots.empty')} />
           )}
           {data.nextOffset !== undefined && (
             <WrappingRow>

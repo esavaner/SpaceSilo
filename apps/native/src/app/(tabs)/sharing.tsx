@@ -18,7 +18,6 @@ import { getListState } from '@/utils/list-state';
 
 const Content = styled.View`
   gap: ${theme.spacing[600]};
-  padding: ${theme.spacing[400]};
 `;
 
 type GroupFilter = 'all' | 'owned' | 'personal' | 'shared' | 'with-members';
@@ -117,14 +116,16 @@ export default function SharingPage() {
         />
         {showingLinks ? (
           <>
-            <ServerErrors disconnected="visible" errors={links.errors} />
-            {links.data.length ? (
-              <ShareLinkList links={links.data} />
-            ) : links.isLoading ? (
-              <LoadingState label={t('loading')} />
-            ) : (
-              !links.errors.length && <EmptyState title={t('sharing.empty')} description={t('sharing.emptyHelp')} />
-            )}
+            <ServerErrors
+              disconnected="visible"
+              errors={links.errors}
+              fallback={
+                !links.data.length &&
+                !links.isLoading && <EmptyState title={t('sharing.empty')} description={t('sharing.emptyHelp')} />
+              }
+            />
+            {links.data.length > 0 && <ShareLinkList links={links.data} />}
+            {!links.data.length && links.isLoading && <LoadingState label={t('loading')} />}
           </>
         ) : (
           <>
@@ -134,32 +135,35 @@ export default function SharingPage() {
                 <Icon.X size={16} aria-hidden />
               </Button>
             )}
-            <ServerErrors disconnected="visible" errors={groupErrors} />
             <PendingGroupInvites />
-            {visibleGroups.length ? (
-              <GroupList groups={visibleGroups} />
-            ) : listState === 'loading' ? (
-              <LoadingState label={t('loading')} />
-            ) : (
-              <EmptyState
-                description={t(filtered ? 'groups.empty' : 'groups.none')}
-                action={
-                  filtered ? (
-                    <Button
-                      variant="tertiary"
-                      onPress={() => {
-                        setQuery('');
-                        setFilter('all');
-                      }}
-                    >
-                      {t('reset')}
-                    </Button>
-                  ) : servers.length ? (
-                    <Button onPress={create}>{t('groups.create')}</Button>
-                  ) : undefined
-                }
-              />
-            )}
+            <ServerErrors
+              disconnected="visible"
+              errors={groupErrors}
+              fallback={
+                listState === 'empty' && (
+                  <EmptyState
+                    title={t(filtered ? 'groups.empty' : 'groups.none')}
+                    action={
+                      filtered ? (
+                        <Button
+                          variant="tertiary"
+                          onPress={() => {
+                            setQuery('');
+                            setFilter('all');
+                          }}
+                        >
+                          {t('reset')}
+                        </Button>
+                      ) : servers.length ? (
+                        <Button onPress={create}>{t('groups.create')}</Button>
+                      ) : undefined
+                    }
+                  />
+                )
+              }
+            />
+            {visibleGroups.length > 0 && <GroupList groups={visibleGroups} />}
+            {listState === 'loading' && <LoadingState label={t('loading')} />}
           </>
         )}
       </Content>

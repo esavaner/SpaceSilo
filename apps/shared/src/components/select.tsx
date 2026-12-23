@@ -11,6 +11,7 @@ import { pressableFocus, useNativeInteraction, webSpaceActivation } from './comp
 
 const TriggerContent = styled.View`
   min-height: 38px;
+  padding: ${theme.spacing[100]} 0;
   justify-content: center;
 `;
 const OptionContent = styled.View.attrs({ pointerEvents: 'none', 'aria-hidden': true })<{ $disabled?: boolean }>`
@@ -37,6 +38,7 @@ const SelectedValues = styled.View`
   gap: ${theme.spacing[100]};
 `;
 const SelectedValueChip = styled.View`
+  max-width: 100%;
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[200]};
@@ -222,6 +224,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                           <OptionContent $disabled={disabled}>{option.content}</OptionContent>
                         ) : (
                           <Text.Label
+                            style={{ flexShrink: 1 }}
                             pointerEvents="none"
                             aria-hidden
                             color={disabled ? theme.colors.text.disabled : theme.colors.text.default}

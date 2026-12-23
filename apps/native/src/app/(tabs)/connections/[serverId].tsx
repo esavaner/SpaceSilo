@@ -1,8 +1,8 @@
 import { GalleryScanSummary } from '@/components/gallery/GalleryScanSummary';
 import { ServerStorage } from '@/components/server-storage';
 import { useFileStorage } from '@/hooks/useFileStorage';
-import { CompactStack, ItemDetails, SecondaryText, Section, WrappingRow } from '@/components/layout';
-import { SettingsContent, SettingsHeading, SettingsSections } from '@/components/settings-layout';
+import { CompactStack, FormActions, ItemDetails, SecondaryText, WrappingRow } from '@/components/layout';
+import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
 import type { GalleryScanMode, GalleryScanResponse } from '@repo/shared/common';
 import { Button, Icon, Select, Switch, Tabs, Text, theme, useModal } from '@repo/shared/native';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
@@ -25,7 +25,6 @@ import { Platform } from 'react-native';
 import { Fragment, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useForm } from 'react-hook-form';
-import styled from 'styled-components/native';
 import { useReconnectServer } from '@/hooks/useReconnectServer';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import { ServerUsers } from '@/components/server-users';
@@ -39,12 +38,6 @@ const scanRequestByOption: Record<GalleryScanOption, { mode: GalleryScanMode; re
   'reset-index': { mode: 'index', reset: true },
   'reset-index-and-organize': { mode: 'index-and-organize', reset: true },
 };
-
-const ActionButtons = styled.View`
-  align-items: flex-start;
-  gap: ${theme.spacing[200]};
-  margin-top: ${theme.spacing[200]};
-`;
 
 export default function ConnectionDetailsPage() {
   const { t } = useTranslation();
@@ -226,31 +219,34 @@ export default function ConnectionDetailsPage() {
   const loginForm = (
     <Fragment key="login">
       <EmailPasswordFields control={control} submit={submitLogin} focusPassword={() => setFocus('password')} />
-      <ActionButtons>
+      <FormActions>
         <Button onPress={submitLogin} loading={isLoggingIn}>
           {t('connections.login')}
         </Button>
-      </ActionButtons>
+      </FormActions>
     </Fragment>
   );
   const accountPanel = (
-    <Section key="account">
+    <SettingsPanel key="account">
       <SettingsHeading icon={Icon.User} title={t('account')} />
       {server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner) ? (
-        <ActionButtons>
-          <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
-            {t('connections.logout')}
-          </Button>
-        </ActionButtons>
+        <>
+          <SecondaryText>{server.client.account?.email}</SecondaryText>
+          <FormActions>
+            <Button variant="destructive" onPress={() => logout()} loading={isLoggingOut}>
+              {t('connections.logout')}
+            </Button>
+          </FormActions>
+        </>
       ) : isServerDisabled ? (
         <Fragment key="disabled">
           <Text.S color={theme.colors.text.secondary}>{t('connections.disabledHelp')}</Text.S>
           {isOwner ? (
-            <ActionButtons>
+            <FormActions>
               <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
                 {t('connections.retry')}
               </Button>
-            </ActionButtons>
+            </FormActions>
           ) : (
             loginForm
           )}
@@ -263,14 +259,14 @@ export default function ConnectionDetailsPage() {
       ) : (
         <Fragment key="offline">
           <Text.S color={theme.colors.text.secondary}>{t('connections.offlineHelp')}</Text.S>
-          <ActionButtons>
+          <FormActions>
             <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
               {t('connections.retry')}
             </Button>
-          </ActionButtons>
+          </FormActions>
         </Fragment>
       )}
-    </Section>
+    </SettingsPanel>
   );
   const summary = (
     <WrappingRow key="summary">
@@ -299,7 +295,6 @@ export default function ConnectionDetailsPage() {
       <SettingsContent>
         {summary}
         <Tabs
-          style={{ borderWidth: 0 }}
           accessibilityLabel={t('connections.tabs')}
           items={tabItems}
           value={selectedTab}
@@ -311,36 +306,35 @@ export default function ConnectionDetailsPage() {
         {selectedTab === 'users' && canManageUsers && <ServerUsers server={server} />}
 
         {selectedTab === 'account' && (
-          <SettingsSections>
+          <>
             {!Platform.isTV && <ServerProfile server={server} />}
             {!Platform.isTV && <ServerSessions server={server} />}
             {accountPanel}
-          </SettingsSections>
+          </>
         )}
 
         {canManageServerSettings && (
           <ServerSettings key={server.id} server={server} visible={selectedTab === 'settings'}>
-            <WrappingRow>
-              <ItemDetails>
-                <Select
-                  label={t('scan.mode')}
-                  options={[
-                    { label: t('scan.index'), value: 'index' },
-                    {
-                      label: t('scan.organize'),
-                      value: 'index-and-organize',
-                    },
-                    { label: t('scan.reset'), value: 'reset-index' },
-                    {
-                      label: t('scan.rebuild'),
-                      value: 'reset-index-and-organize',
-                    },
-                  ]}
-                  value={selectedScanOption}
-                  onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
-                  closeLabel={t('close')}
-                />
-              </ItemDetails>
+            <FormActions style={{ alignItems: 'flex-end' }}>
+              <Select
+                containerStyle={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}
+                label={t('scan.mode')}
+                options={[
+                  { label: t('scan.index'), value: 'index' },
+                  {
+                    label: t('scan.organize'),
+                    value: 'index-and-organize',
+                  },
+                  { label: t('scan.reset'), value: 'reset-index' },
+                  {
+                    label: t('scan.rebuild'),
+                    value: 'reset-index-and-organize',
+                  },
+                ]}
+                value={selectedScanOption}
+                onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
+                closeLabel={t('close')}
+              />
               <Button
                 style={{ alignSelf: 'flex-end' }}
                 onPress={confirmSelectedScan}
@@ -354,12 +348,12 @@ export default function ConnectionDetailsPage() {
               >
                 {t('scan.start')}
               </Button>
-            </WrappingRow>
+            </FormActions>
             {scanStatus && <GalleryScanSummary key={String(scanStatus.startedAt)} scan={scanStatus} />}
           </ServerSettings>
         )}
         {(selectedTab === 'overview' || selectedTab === 'settings') && (
-          <Section>
+          <SettingsPanel>
             <SettingsHeading icon={Icon.Trash} title={t('trashExpiry.title')} />
             <WrappingRow>
               <ItemDetails>
@@ -382,10 +376,10 @@ export default function ConnectionDetailsPage() {
                 </Button>
               )}
             </WrappingRow>
-          </Section>
+          </SettingsPanel>
         )}
         {selectedTab === 'settings' && canManageServerSettings && (
-          <Section>
+          <SettingsPanel>
             <SettingsHeading icon={Icon.Users} title={t('availability.title')} />
             <CompactStack>
               <Switch
@@ -397,7 +391,7 @@ export default function ConnectionDetailsPage() {
               />
               <SecondaryText>{t(availabilityDisabled ? 'availability.isDisabled' : 'availability.help')}</SecondaryText>
             </CompactStack>
-          </Section>
+          </SettingsPanel>
         )}
       </SettingsContent>
     </BaseLayout>

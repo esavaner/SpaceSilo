@@ -8,13 +8,11 @@ import styled from 'styled-components/native';
 import type { useFileStorage } from '@/hooks/useFileStorage';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { fileSize } from '@/utils/common';
-import { CompactStack, ItemDetails, Row, SecondaryText, Section, WrappingGrid } from './layout';
-import { SettingsHeading } from './settings-layout';
+import { CompactStack, FormActions, InsetPanel, ItemDetails, Row, SecondaryText, WrappingGrid } from './layout';
+import { SettingsHeading, SettingsPanel } from './settings-layout';
 
-const StorageSummary = styled(Section)`
-  background-color: ${theme.colors.surface.default};
-  border-radius: ${theme.radius[400]};
-  padding: ${theme.spacing[400]};
+const StorageSummary = styled(InsetPanel)`
+  gap: ${theme.spacing[300]};
 `;
 
 const Sizes = styled(ItemDetails)`
@@ -194,7 +192,7 @@ export function ServerStorage({ server, focused, files }: Props) {
 
   return (
     <>
-      <Section>
+      <SettingsPanel>
         <SettingsHeading icon={Icon.Folder} title={t('connections.storage')} />
         {slices.length > 0 && <StoragePie slices={slices} />}
         {isError && <SecondaryText>{t('connections.galleryStatsFailed')}</SecondaryText>}
@@ -204,14 +202,16 @@ export function ServerStorage({ server, focused, files }: Props) {
         {!files.measuring && !files.loading && !totals && (
           <Fragment key="calculate">
             <SecondaryText>{t('connections.filesExcluded')}</SecondaryText>
-            <Button variant="tertiary" onPress={files.calculate}>
-              {t('connections.calculateFiles')}
-            </Button>
+            <FormActions>
+              <Button variant="secondary" onPress={files.calculate}>
+                {t('connections.calculateFiles')}
+              </Button>
+            </FormActions>
           </Fragment>
         )}
-      </Section>
+      </SettingsPanel>
       {paths.length > 0 && (
-        <Section>
+        <SettingsPanel>
           <SettingsHeading icon={Icon.DatabaseBackup} title={t('mediaSettings.storage')} />
           {paths.map((path) => (
             <PathDetails key={path.name} {...path} />
@@ -222,7 +222,7 @@ export function ServerStorage({ server, focused, files }: Props) {
               {t('connections.fileStatsHelp', { date: new Date(totals.measuredAt).toLocaleString(i18n.language) })}
             </SecondaryText>
           )}
-        </Section>
+        </SettingsPanel>
       )}
     </>
   );

@@ -1,6 +1,7 @@
-import { CompactStack, InsetPanel, ItemDetails, SecondaryText } from '../layout';
+import { ItemDetails, Row, SecondaryText } from '../layout';
 import { Button, Dropzone, Icon, InputInfo, Text, theme, useModal, useThemeColors } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
+import { FileSelection } from './FileSelection';
 import { toast } from '@/lib/toast';
 import { File as ExpoFile } from 'expo-file-system';
 import { Image } from 'expo-image';
@@ -10,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import type { FileUploadSource } from '@/api/core.client';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
+import { FolderDestination } from '../GroupDestinationFields';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
 import type { FileFolder } from '@/hooks/useFileList';
 import { useFileUpload } from '@/providers/FileUploadProvider';
@@ -33,16 +35,6 @@ type SelectedFile = {
   previewObjectUrl: boolean;
 };
 
-const SelectionItem = styled.View`
-  flex-direction: row;
-  align-items: center;
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[300]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.weak};
-`;
-
 const Preview = styled.View`
   width: ${theme.spacing[1000]};
   height: ${theme.spacing[1000]};
@@ -50,7 +42,7 @@ const Preview = styled.View`
   justify-content: center;
   overflow: hidden;
   border-radius: ${theme.radius[150]};
-  background-color: ${theme.colors.surface.medium};
+  background-color: ${theme.colors.surface.weak};
 `;
 
 const getImagePreview = (source: FileUploadSource) => {
@@ -92,6 +84,7 @@ export const UploadPickerModal = ({
   const { startUploads } = useFileUpload();
   const colors = useThemeColors();
   const [files, setFiles] = useState(() => initialFiles.map((file) => selectedFile(file, false)));
+  const hasSelection = files.length > 0;
   const [submitted, setSubmitted] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const filesRef = useRef(files);
@@ -168,84 +161,80 @@ export const UploadPickerModal = ({
   return (
     <FormModal
       title={t(`${translationPrefix}.title`)}
-      confirmLabel={t(`${translationPrefix}.count`, { count: files.length })}
+      message={folder ? undefined : t(`${translationPrefix}.help`)}
+      confirmLabel={hasSelection ? t(`${translationPrefix}.count`, { count: files.length }) : t('upload')}
       confirmDisabled={!!folder && !destination.targetGroup}
       onConfirm={upload}
     >
-      {!folder && <SecondaryText>{t(`${translationPrefix}.help`)}</SecondaryText>}
       <UploadDestinationFields destination={destination} submitted={submitted} groupRequired={t('groups.noWritable')} />
 
-      {!gallery ? (
-        <InsetPanel>
-          <Text.Label>{t('files.upload.destination')}</Text.Label>
-          <Text.S>{folder ? `${folder.label} / ${folder.path}` : t('home')}</Text.S>
-        </InsetPanel>
-      ) : null}
+      {!gallery && <FolderDestination folder={folder} />}
 
       <Dropzone
         disabled={!destination.targetGroup || destination.isGroupsLoading}
         accessibilityRole="button"
-        accessibilityLabel={t('uploads.choose')}
+        accessibilityLabel={t(hasSelection ? `${translationPrefix}.more` : 'uploads.choose')}
         onPress={() => void chooseFiles()}
         onFilesDrop={addFiles}
+        style={hasSelection ? { minHeight: 52, padding: 12 } : undefined}
       >
-        {gallery ? (
-          <Icon.Image size={28} color={colors.primary.default} aria-hidden />
+        {hasSelection ? (
+          <Row>
+            <Icon.Plus size={18} color={colors.primary.inverted} aria-hidden />
+            <Text.Button color={colors.primary.inverted} style={{ flexShrink: 1 }}>
+              {t(`${translationPrefix}.more`)}
+            </Text.Button>
+          </Row>
         ) : (
-          <Icon.FileText size={28} color={colors.primary.default} aria-hidden />
+          <>
+            {gallery ? (
+              <Icon.Image size={28} color={colors.primary.default} aria-hidden />
+            ) : (
+              <Icon.FileText size={28} color={colors.primary.default} aria-hidden />
+            )}
+            <Text.L center>{t(Platform.OS === 'web' ? `${translationPrefix}.drop` : 'uploads.choose')}</Text.L>
+            <SecondaryText center>{t(`${translationPrefix}.hint`)}</SecondaryText>
+          </>
         )}
-        <Text.L center>
-          {t(
-            files.length > 0
-              ? `${translationPrefix}.more`
-              : Platform.OS === 'web'
-                ? `${translationPrefix}.drop`
-                : 'uploads.choose'
-          )}
-        </Text.L>
-        <SecondaryText center>{t(`${translationPrefix}.hint`)}</SecondaryText>
       </Dropzone>
-      {submitted && files.length === 0 && <InputInfo error>{t('uploads.required')}</InputInfo>}
+      {submitted && !hasSelection && <InputInfo error>{t('uploads.required')}</InputInfo>}
 
-      {files.length > 0 ? (
-        <CompactStack accessibilityLabel={t(`${translationPrefix}.selected`)}>
-          {files.map((file) => (
-            <SelectionItem key={file.id}>
-              {gallery ? (
-                <Preview>
-                  {file.previewUri ? (
-                    <Image
-                      source={{ uri: file.previewUri }}
-                      contentFit="cover"
-                      cachePolicy="memory"
-                      style={{ width: '100%', height: '100%' }}
-                    />
-                  ) : (
-                    <Icon.FileText size={20} color={colors.text.secondary} aria-hidden />
-                  )}
-                </Preview>
-              ) : (
-                <Icon.FileText size={18} aria-hidden />
-              )}
-              <ItemDetails>
-                <Text.M numberOfLines={1}>{file.name}</Text.M>
-                {typeof file.size === 'number' ? (
-                  <Text.Caption color={colors.text.secondary}>{fileSize(file.size)}</Text.Caption>
-                ) : null}
-              </ItemDetails>
-              <Button
-                isIcon
-                variant="tertiary"
-                size="small"
-                accessibilityLabel={t('uploads.remove', { name: file.name })}
-                onPress={() => removeFile(file)}
-              >
-                <Icon.X size={16} aria-hidden />
-              </Button>
-            </SelectionItem>
-          ))}
-        </CompactStack>
-      ) : null}
+      <FileSelection files={files} title={t(`${translationPrefix}.selected`)}>
+        {(file) => (
+          <Row key={file.id}>
+            {gallery ? (
+              <Preview>
+                {file.previewUri ? (
+                  <Image
+                    source={{ uri: file.previewUri }}
+                    contentFit="cover"
+                    cachePolicy="memory"
+                    style={{ width: '100%', height: '100%' }}
+                  />
+                ) : (
+                  <Icon.FileText size={20} color={colors.text.secondary} aria-hidden />
+                )}
+              </Preview>
+            ) : (
+              <Icon.FileText size={18} color={colors.text.secondary} aria-hidden />
+            )}
+            <ItemDetails>
+              <Text.S numberOfLines={2}>{file.name}</Text.S>
+              {typeof file.size === 'number' ? (
+                <Text.Caption color={colors.text.secondary}>{fileSize(file.size)}</Text.Caption>
+              ) : null}
+            </ItemDetails>
+            <Button
+              isIcon
+              variant="tertiary"
+              accessibilityLabel={t('uploads.remove', { name: file.name })}
+              onPress={() => removeFile(file)}
+            >
+              <Icon.X size={16} aria-hidden />
+            </Button>
+          </Row>
+        )}
+      </FileSelection>
 
       {Platform.OS === 'web' ? (
         <input

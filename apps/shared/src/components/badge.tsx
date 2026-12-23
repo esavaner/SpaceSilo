@@ -2,7 +2,7 @@ import { Children, forwardRef, type ReactNode } from 'react';
 import { type ViewInstance, type ViewProps } from 'react-native';
 import styled from 'styled-components/native';
 import { IconProvider } from '../assets/icons';
-import { baseColors } from '../config/colors';
+import { contrastTextColor } from '../config/colors';
 import { theme, useThemeColors } from '../config/theme';
 import { TextProvider } from './text';
 
@@ -29,6 +29,7 @@ const Container = styled.View<StyledProps>`
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+  max-width: 100%;
   gap: ${theme.spacing[100]};
   border: ${theme.borderWeight[25]} solid ${({ $borderColor }) => $borderColor};
   border-radius: ${theme.radius[600]};
@@ -38,6 +39,7 @@ const Container = styled.View<StyledProps>`
 `;
 
 const BadgeText = styled.Text<{ $size: BadgeSize; $color: string }>`
+  flex-shrink: 1;
   ${({ $size }) => ($size === 'sm' ? theme.text.caption : $size === 'lg' ? theme.text.M : theme.text.S)}
   color: ${({ $color }) => $color};
 `;
@@ -46,15 +48,15 @@ export const Badge = forwardRef<ViewInstance, BadgeProps>(
   ({ children, size = 'md', variant = 'neutral', textColor, backgroundColor, style, ...props }, ref) => {
     const colors = useThemeColors();
     const neutral = variant === 'neutral';
-    const resolvedBackgroundColor = backgroundColor ?? (neutral ? colors.surface.default : colors[variant].default);
+    const resolvedBackgroundColor =
+      backgroundColor ??
+      (neutral ? colors.surface.stronger : variant === 'error' ? colors.error.base : colors[variant].default);
     const resolvedBorderColor = neutral && !backgroundColor ? colors.surface.darker : resolvedBackgroundColor;
     const resolvedTextColor =
       textColor ??
-      (neutral
+      (neutral && !backgroundColor
         ? colors.text.secondary
-        : variant === 'warning' || variant === 'success'
-          ? baseColors.base.black
-          : colors.text.light);
+        : contrastTextColor(resolvedBackgroundColor, colors.surface.weak));
 
     return (
       <Container

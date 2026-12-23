@@ -32,7 +32,6 @@ import {
 const Menu = styled.View`
   min-width: 150px;
   padding: ${theme.spacing[200]};
-  border: 1px solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
   background-color: ${theme.colors.surface.weak};
   box-shadow: 0 4px 24px ${theme.colors.shadow.base};
@@ -51,6 +50,7 @@ const DropdownOptionVisual = styled.Pressable<{
   $disabled?: boolean;
 }>`
   flex-direction: row;
+  min-height: 44px;
   align-items: center;
   gap: ${theme.spacing[400]};
   padding: ${theme.spacing[200]} ${theme.spacing[400]};

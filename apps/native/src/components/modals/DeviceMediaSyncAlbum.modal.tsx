@@ -1,6 +1,5 @@
-import { SecondaryText } from '../layout';
 import { useState } from 'react';
-import { InputInfo, Select, useModal } from '@repo/shared/native';
+import { EmptyState, InputInfo, Select, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useTranslation } from 'react-i18next';
 import { GalleryAlbumTreePicker } from '@/components/gallery/GalleryAlbumTreePicker';
@@ -29,6 +28,8 @@ export const DeviceMediaSyncAlbumModal = () => {
   const destinationBound =
     destination.selectedServer?.id === sync.profile.serverId &&
     destination.selectedServer?.client.account?.id === sync.profile.accountId;
+  const canChoose =
+    destinationBound && sourceAlbums.length > 0 && destination.albums.length > 0 && !destination.albumsError;
 
   const save = async () => {
     setSubmitted(true);
@@ -48,24 +49,21 @@ export const DeviceMediaSyncAlbumModal = () => {
   return (
     <FormModal
       title={t('sync.addAlbum')}
+      message={t('sync.album.help')}
       confirmLabel={t('sync.album.add')}
-      confirmDisabled={!destinationBound}
+      confirmDisabled={!canChoose}
       onConfirm={save}
     >
-      <SecondaryText>{t('sync.album.help')}</SecondaryText>
-      {!destinationBound ? <SecondaryText>{t('sync.album.signIn')}</SecondaryText> : null}
       {library === null ? (
-        <SecondaryText>{t('phone.accessFailed')}</SecondaryText>
+        <InputInfo error>{t('phone.accessFailed')}</InputInfo>
       ) : library && !library.permission.granted ? (
         <PermissionNotice description={t('sync.album.permission')} />
+      ) : !loadingAlbums && !sourceAlbums.length ? (
+        <EmptyState description={t('sync.album.noSource')} />
       ) : (
         <Select
           label={t('sync.album.source')}
-          error={
-            submitted && !source && !loadingAlbums
-              ? t(sourceAlbums.length ? 'sync.album.choose' : 'sync.album.noSource')
-              : undefined
-          }
+          error={submitted && !source && !loadingAlbums ? t('sync.album.choose') : undefined}
           closeLabel={t('close')}
           value={sourceAlbumId}
           onValueChange={setSourceAlbumId}
@@ -80,23 +78,25 @@ export const DeviceMediaSyncAlbumModal = () => {
           noOptionsLabel={t('sync.album.noSource')}
         />
       )}
-      <GalleryAlbumTreePicker
-        albums={destination.albums}
-        label={t('sync.album.target')}
-        value={destination.requestedAlbumId}
-        onValueChange={(albumId) => destination.setRequestedAlbumId(albumId ?? '')}
-        loading={destination.isAlbumsPending}
-        disabled={!destinationBound}
-        emptyLabel={t('sync.album.empty')}
-        maxHeight={280}
-      />
-      {!destination.isAlbumsPending &&
-        !target &&
-        (submitted ? (
-          <InputInfo error>{t(destination.albums.length ? 'sync.album.chooseTarget' : 'sync.album.empty')}</InputInfo>
-        ) : !destination.albums.length ? (
-          <SecondaryText>{t('sync.album.empty')}</SecondaryText>
-        ) : null)}
+      {!destinationBound ? (
+        <InputInfo error>{t('sync.album.signIn')}</InputInfo>
+      ) : destination.albumsError ? (
+        <InputInfo error>{t('phone.upload.loadFailed')}</InputInfo>
+      ) : !destination.isGroupsLoading && !destination.targetGroup ? (
+        <InputInfo error>{t('sync.settings.noGroup')}</InputInfo>
+      ) : (
+        <>
+          {submitted && canChoose && !target && <InputInfo error>{t('sync.album.chooseTarget')}</InputInfo>}
+          <GalleryAlbumTreePicker
+            albums={destination.albums}
+            label={t('sync.album.target')}
+            value={destination.requestedAlbumId}
+            onValueChange={(albumId) => destination.setRequestedAlbumId(albumId ?? '')}
+            loading={destination.isAlbumsPending}
+            emptyLabel={t('sync.album.empty')}
+          />
+        </>
+      )}
     </FormModal>
   );
 };

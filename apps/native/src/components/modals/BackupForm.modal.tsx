@@ -36,7 +36,16 @@ export function BackupFormModal({ servers, pair }: Props) {
   const [saving, setSaving] = useState(false);
   const source = servers.find(({ id }) => id === sourceId);
   const destination = servers.find(({ id }) => id === destinationId);
-  const options = servers.map(({ id, label, baseUrl }) => ({ value: id, label: `${label} (${baseUrl})` }));
+  const options = servers.map(({ id, label, baseUrl }) => ({
+    value: id,
+    label: `${label} (${baseUrl})`,
+    content: (
+      <>
+        <Text.S weight={600}>{label}</Text.S>
+        <SecondaryText>{baseUrl}</SecondaryText>
+      </>
+    ),
+  }));
   const schedule = settings.schedule.trim();
   const scheduleError = !schedule || schedule === invalidSchedule;
   const mediaError = !settings.copyFiles && !settings.copyPhotos && !settings.copyNotes;
@@ -80,33 +89,38 @@ export function BackupFormModal({ servers, pair }: Props) {
 
   return (
     <FormModal
+      size="wide"
       title={title}
+      message={t(reviewing ? 'backups.reviewHelp' : 'backups.createHelp')}
       confirmLabel={pair ? t('save') : title}
       loading={saving}
       confirmDisabled={needsHttps || (reducesRetention && !acceptPruning)}
       disableClickOutside={saving}
       onConfirm={save}
     >
-      <SecondaryText>{t(reviewing ? 'backups.reviewHelp' : 'backups.createHelp')}</SecondaryText>
-      <Select
-        label={t('backups.source')}
-        options={options}
-        closeLabel={t('close')}
-        disabled={Boolean(pair) || saving}
-        value={sourceId}
-        onValueChange={(id) => {
-          if (id === destinationId) setDestinationId(sourceId);
-          setSourceId(id);
-        }}
-      />
-      <Select
-        label={t('backups.destination')}
-        options={options.filter(({ value }) => value !== sourceId)}
-        closeLabel={t('close')}
-        disabled={Boolean(pair) || saving}
-        value={destinationId}
-        onValueChange={setDestinationId}
-      />
+      <WrappingGrid>
+        <Select
+          label={t('backups.source')}
+          containerStyle={{ flexGrow: 1, flexBasis: 260, minWidth: 0 }}
+          options={options}
+          closeLabel={t('close')}
+          disabled={Boolean(pair) || saving}
+          value={sourceId}
+          onValueChange={(id) => {
+            if (id === destinationId) setDestinationId(sourceId);
+            setSourceId(id);
+          }}
+        />
+        <Select
+          label={t('backups.destination')}
+          containerStyle={{ flexGrow: 1, flexBasis: 260, minWidth: 0 }}
+          options={options.filter(({ value }) => value !== sourceId)}
+          closeLabel={t('close')}
+          disabled={Boolean(pair) || saving}
+          value={destinationId}
+          onValueChange={setDestinationId}
+        />
+      </WrappingGrid>
       {needsHttps && <InputInfo error>{t('api.backup.https')}</InputInfo>}
       <Section>
         <Text.M weight={600}>{t('backups.media.title')}</Text.M>
@@ -122,6 +136,7 @@ export function BackupFormModal({ servers, pair }: Props) {
         {submitted && mediaError && <InputInfo error>{t('api.backup.media')}</InputInfo>}
       </Section>
       <Switch
+        reverse
         label={t('backups.scheduled')}
         checked={settings.active}
         disabled={saving}
@@ -148,7 +163,7 @@ export function BackupFormModal({ servers, pair }: Props) {
               label={t(`backups.retention.${key}`)}
               value={retention[key]}
               keyboardType="number-pad"
-              wrapperStyle={{ flex: 1, minWidth: 75 }}
+              wrapperStyle={{ flexGrow: 1, flexBasis: 80 }}
               disabled={saving}
               onChangeText={(value) => {
                 setRetention({ ...retention, [key]: value });

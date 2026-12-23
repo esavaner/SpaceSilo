@@ -16,20 +16,23 @@ const Layout = styled.View`
   padding: ${Platform.isTV ? `${theme.spacing[400]} ${theme.spacing[600]} ${theme.spacing[600]}` : '0px'};
 `;
 
-const Content = styled.View<{ $noMaxWidth?: boolean; $padded?: boolean; $list?: boolean }>`
+const Content = styled.View<{ $noMaxWidth?: boolean; $wide: boolean; $list?: boolean }>`
   background-color: ${BG_COLOR};
   align-self: center;
   max-width: ${({ $noMaxWidth }) => ($noMaxWidth ? 'none' : `${theme.breakpointNumbers.xl}px`)};
   width: 100%;
-  padding: ${({ $padded }) => ($padded ? `${theme.spacing[400]} ${theme.spacing[300]}` : '1px')};
-  gap: ${theme.spacing[200]};
+  padding: ${({ $noMaxWidth, $list, $wide }) => {
+    // Gallery tiles and file lists use their own edge spacing.
+    if ($noMaxWidth || $list) return $wide ? `${theme.spacing[400]} ${theme.spacing[300]}` : '1px';
+    const inset = $wide ? theme.spacing[600] : theme.spacing[400];
+    return `${inset} ${inset} ${theme.spacing[800]}`;
+  }};
+  gap: ${({ $noMaxWidth, $list }) => ($noMaxWidth || $list ? theme.spacing[200] : theme.spacing[400])};
   flex: ${({ $list }) => ($list ? '1' : '0 0 auto')};
 `;
 
 const Header = styled.View`
   z-index: ${theme.zIndex.raised};
-  border-bottom-width: ${theme.borderWeight[25]};
-  border-bottom-color: ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.weak};
 `;
 
@@ -80,7 +83,7 @@ export const BaseLayout = ({
       refreshControl={refreshControl}
       {...props}
     >
-      <Content $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
+      <Content $noMaxWidth={noMaxWidth} $wide={width >= theme.breakpointNumbers.sm}>
         {children}
       </Content>
     </Scroller>
@@ -105,7 +108,7 @@ export const BaseLayout = ({
 
       {/* RN Modal touches bubble through React ancestors; "never" would eat the first tap while typing in one. */}
       {renderList ? (
-        <Content $list $noMaxWidth={noMaxWidth} $padded={width >= theme.breakpointNumbers.sm}>
+        <Content $list $noMaxWidth={noMaxWidth} $wide={width >= theme.breakpointNumbers.sm}>
           {renderList(refreshControl)}
         </Content>
       ) : (

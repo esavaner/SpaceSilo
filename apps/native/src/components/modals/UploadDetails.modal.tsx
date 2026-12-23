@@ -1,5 +1,6 @@
 import { SummaryCard } from '../SummaryCard';
-import { Button, Modal, ModalButtons, Text, theme, useModal } from '@repo/shared/native';
+import { Button, EmptyState, Modal, ModalButtons, Text, theme, useModal } from '@repo/shared/native';
+import { CompactStack } from '../layout';
 import { useTranslation } from 'react-i18next';
 import { UploadQueue } from '@/components/UploadQueue';
 import { useDeviceMediaUpload } from '@/providers/DeviceMediaUploadProvider';
@@ -24,10 +25,10 @@ export const UploadDetailsModal = () => {
   const result = !summary.inProgress && items.length ? getUploadResult(t, items) : null;
 
   return (
-    <Modal closeLabel={t('close')} title={t('uploads.queue')}>
-      {!jobs.length && !items.length ? <Text.S>{t('uploads.empty')}</Text.S> : null}
+    <Modal size="wide" closeLabel={t('close')} title={t('uploads.queue')}>
+      {!jobs.length && !items.length ? <EmptyState description={t('uploads.empty')} /> : null}
       {jobs.length > 0 ? (
-        <>
+        <CompactStack>
           <Text.Label>{t('transfers.title')}</Text.Label>
           <UploadQueue
             items={jobs}
@@ -50,7 +51,7 @@ export const UploadDetailsModal = () => {
               </Button>
             </>
           )}
-        </>
+        </CompactStack>
       ) : null}
       {result ? (
         <SummaryCard inModal title={result.title} tone={result.tone} metrics={result.metrics}>
@@ -60,26 +61,28 @@ export const UploadDetailsModal = () => {
         <Text.S color={theme.colors.text.secondary}>{t('uploads.progress', summary)}</Text.S>
       ) : null}
       {files.items.length > 0 ? (
-        <>
+        <CompactStack>
           <Text.Label>{t('uploads.files')}</Text.Label>
           <UploadQueue
-            items={files.items}
+            items={prioritizeUploadQueue(files.items)}
+            pageSize={20}
             uploading={files.hasActiveUploads}
             onCancel={files.cancelItem}
             onRetry={files.retryItem}
           />
-        </>
+        </CompactStack>
       ) : null}
       {device.manualItems.length > 0 ? (
-        <>
+        <CompactStack>
           <Text.Label>{t('uploads.phone')}</Text.Label>
           <UploadQueue
-            items={device.manualItems}
+            items={prioritizeUploadQueue(device.manualItems)}
+            pageSize={20}
             uploading={device.hasActiveUploads}
             onCancel={device.cancelItem}
             onRetry={device.retryItem}
           />
-        </>
+        </CompactStack>
       ) : null}
       <ModalButtons>
         {hasActiveUploads ? (

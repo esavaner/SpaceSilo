@@ -1,0 +1,57 @@
+import { act, createElement } from 'react';
+import { expect, it, vi } from 'vitest';
+import { createTestRoot } from './react-root.mjs';
+
+it('explains unavailable album destinations while keeping the root and valid choices selectable', async () => {
+  const root = createTestRoot();
+  const empty = vi.fn(() => null);
+  const button = vi.fn(() => null);
+  const onValueChange = vi.fn();
+  const container = ({ children }) => children;
+  vi.doMock('react-native', () => ({ View: container, ScrollView: container }));
+  vi.doMock('react-i18next', () => ({ useTranslation: () => ({ t: (key) => key }) }));
+  vi.doMock('styled-components/native', () => ({
+    default: Object.assign((component) => () => component, { View: () => container, ScrollView: () => container }),
+  }));
+  vi.doMock('@repo/shared/native', async () => ({
+    ...(await import('./theme.mjs')),
+    EmptyState: empty,
+    Button: button,
+    Icon: { Folder: container, Check: container },
+    Text: { S: () => null, M: container, FormLabel: container, Caption: container },
+  }));
+  const { GalleryAlbumTreePicker } = await import('../src/components/gallery/GalleryAlbumTreePicker');
+  const render = async (props) => {
+    empty.mockClear();
+    button.mockClear();
+    await act(async () =>
+      root.render(
+        createElement(GalleryAlbumTreePicker, {
+          albums: [],
+          emptyLabel: 'No valid albums',
+          onValueChange,
+          ...props,
+        })
+      )
+    );
+  };
+  await render({ loading: true });
+  expect(empty).not.toHaveBeenCalled();
+  await render({});
+  expect(empty.mock.lastCall?.[0].description).toBe('No valid albums');
+  const albums = [
+    { id: 'a', name: 'A' },
+    { id: 'b', name: 'B', parentId: 'a' },
+  ];
+  await render({ albums, disabledAlbumIds: ['a'] });
+  expect(empty).toHaveBeenCalledOnce();
+  await render({ rootOption: { label: 'No parent', description: 'Top level' }, value: null });
+  expect(empty).not.toHaveBeenCalled();
+  button.mock.lastCall[0].onPress();
+  expect(onValueChange).toHaveBeenLastCalledWith(null);
+  await render({ albums, disabledAlbumIds: ['b'] });
+  expect(empty).not.toHaveBeenCalled();
+  expect(button.mock.calls[1][0].disabled).toBe(true);
+  button.mock.calls[0][0].onPress();
+  expect(onValueChange).toHaveBeenLastCalledWith('a');
+});

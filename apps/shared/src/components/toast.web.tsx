@@ -95,10 +95,10 @@ export const Toaster = ({ offset, onPress, pressLabel }: ToasterProps) => {
         offset={offset}
         mobileOffset={offset ? { bottom: offset } : undefined}
         icons={{
-          success: <Icon.CircleCheckBig size={20} color={colors.success.default} aria-hidden />,
+          success: <Icon.CircleCheckBig size={20} color={colors.text.success} aria-hidden />,
           error: <Icon.OctagonExclamationPoint size={20} color={colors.error.default} aria-hidden />,
-          warning: <Icon.TriangleExclamationPoint size={20} color={colors.warning.default} aria-hidden />,
-          info: <Icon.Info size={20} color={colors.info.default} aria-hidden />,
+          warning: <Icon.TriangleExclamationPoint size={20} color={colors.text.warning} aria-hidden />,
+          info: <Icon.Info size={20} color={colors.primary.inverted} aria-hidden />,
           close: <Icon.X size={14} color={colors.text.secondary} aria-hidden />,
         }}
         richColors

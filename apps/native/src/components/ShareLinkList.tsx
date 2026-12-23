@@ -8,7 +8,7 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { tApiErr } from '@/i18n/translate';
 import { shareUrl } from '@/lib/share-url';
 import { serverLabel } from '@/utils/group-transfers';
-import { ItemDetails, Panel, Row, Section, SecondaryText, WrappingRow } from './layout';
+import { ItemDetails, Panel, Row, Section, SecondaryText, FormActions } from './layout';
 import { CopyLinkModal, copyShareUrl, shareItemNames, ShareLinkModal } from './modals/ShareLink.modal';
 import { ConfirmModal } from './modals/Confirm.modal';
 
@@ -96,7 +96,7 @@ function ShareCard({ link }: { link: Link }) {
           .join(' · ')}
       </SecondaryText>
       {active && (
-        <WrappingRow>
+        <FormActions>
           <Button size="small" variant="secondary" onPress={copy} loading={copying}>
             <Icon.Copy size={16} aria-hidden />
             {t('sharing.copy')}
@@ -107,7 +107,7 @@ function ShareCard({ link }: { link: Link }) {
           <Button size="small" variant="tertiary" onPress={revoke}>
             {t('sharing.revoke')}
           </Button>
-        </WrappingRow>
+        </FormActions>
       )}
     </Panel>
   );

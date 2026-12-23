@@ -40,7 +40,7 @@ const InputLabel = styled(Text.FormLabel)`
 const InputContainer = styled.View`
   position: relative;
   border-radius: ${theme.radius[150]};
-  background-color: ${theme.colors.surface.weak};
+  background-color: ${theme.colors.surface.medium};
 `;
 // Absolute children without top/bottom are centered by justify-content on native and web.
 const InputField = styled.View`
@@ -76,23 +76,22 @@ const commonInputStyles = css<InputInfoProps>`
   padding: 7px ${theme.spacing[300]};
   padding-right: ${({ $hasIcon }) => ($hasIcon ? `${theme.spacing[1200]}` : `${theme.spacing[300]}`)};
   padding-left: ${({ $hasIconLeft }) => ($hasIconLeft ? `${theme.spacing[1200]}` : `${theme.spacing[300]}`)};
-  border-radius: ${theme.radius[300]};
-  background-color: ${({ $disabled }) => ($disabled ? theme.colors.disabled : theme.colors.surface.default)};
+  border-radius: ${theme.radius[200]};
+  background-color: ${({ $disabled }) => ($disabled ? theme.colors.disabled : theme.colors.surface.medium)};
   border: 1px solid
     ${({ $isError, $disabled, $isActive }) =>
       $disabled
-        ? theme.colors.text.disabled
-        : $isActive
-          ? theme.colors.neutral.active
-          : $isError
-            ? theme.colors.error.default
+        ? 'transparent'
+        : $isError
+          ? theme.colors.error.default
+          : $isActive
+            ? theme.colors.neutral.active
             : 'transparent'};
   color: ${({ $disabled }) => ($disabled ? theme.colors.text.disabled : theme.colors.text.default)};
   cursor: pointer;
 `;
 const inputStateStyles = css`
   &:hover:not(:disabled) {
-    border: 1px solid ${theme.colors.neutral.hover};
     box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};
   }
   &:active:not(:disabled),
@@ -102,13 +101,13 @@ const inputStateStyles = css`
   }
   &:disabled {
     background-color: ${theme.colors.disabled};
-    border: 1px solid ${theme.colors.text.disabled};
     color: ${theme.colors.text.disabled};
     cursor: not-allowed;
   }
 `;
 const StyledInput = styled.TextInput<InputInfoProps>`
   ${commonInputStyles}
+  ${Platform.OS === 'web' && 'cursor: text;'}
   ${Platform.OS === 'web' && inputStateStyles}
 `;
 const CustomInputWrapper = styled.View<InputInfoProps>`
@@ -120,7 +119,6 @@ const CustomInputWrapper = styled.View<InputInfoProps>`
       ? 'cursor: not-allowed;'
       : css`
           &:hover {
-            border: 1px solid ${theme.colors.neutral.hover};
             box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};
           }
           &:focus-within {
@@ -341,8 +339,13 @@ const InputIconButtonVisual = styled.Pressable<{ $isActive: boolean }>`
   color: ${theme.colors.text.secondary};
   padding: 0;
   cursor: pointer;
-  & > svg {
-    display: block;
+  ${
+    Platform.OS === 'web' &&
+    css`
+      & > svg {
+        display: block;
+      }
+    `
   }
   &:hover:not([aria-disabled='true']) {
     background-color: rgba(0, 0, 0, 0.05);

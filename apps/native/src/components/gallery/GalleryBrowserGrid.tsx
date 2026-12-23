@@ -80,15 +80,12 @@ const TileFrame = styled.View`
 `;
 
 const Tile = styled.Pressable<{
-  $album: boolean;
   onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void;
 }>`
   overflow: hidden;
   flex: 1;
   border-radius: ${IMAGE_RADIUS};
   background-color: ${theme.colors.surface.medium};
-  border-width: ${({ $album }) => ($album ? '3px' : '0px')};
-  border-color: ${theme.colors.neutral.base};
   margin: ${SPACING};
 
   &:focus-visible {
@@ -136,7 +133,12 @@ const EmptyTile = styled(TileCenter)`
   background-color: ${theme.colors.surface.stronger};
 `;
 
-const SyncBadge = styled.View`
+const TileStatus = styled.View`
+  flex-direction: row;
+  gap: ${theme.spacing[50]};
+  padding: ${theme.spacing[100]};
+  border-radius: ${theme.radius[150]};
+  background-color: ${theme.colors.surface.weak};
   position: absolute;
   top: ${theme.spacing[50]};
   right: ${theme.spacing[50]};
@@ -190,12 +192,6 @@ const GroupHeading = styled.View`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[300]};
-`;
-
-const GroupDivider = styled.View`
-  height: ${theme.borderWeight[25]};
-  flex: 1;
-  background-color: ${theme.colors.neutral.base};
 `;
 
 const Grid = styled.View`
@@ -481,14 +477,16 @@ function GalleryTileContent({
     backupStatusTone &&
     (
       {
-        healthy: [Icon.Cloud, colors.success.default],
+        healthy: [Icon.Cloud, colors.text.success],
         moved: [Icon.Users, colors.text.default],
         'local-only': [Icon.Smartphone, colors.text.muted],
-        stale: [Icon.CloudOff, colors.warning.default],
+        stale: [Icon.CloudOff, colors.text.warning],
         attention: [Icon.CloudAlert, colors.error.default],
       } as const
     )[backupStatusTone];
   const BadgeIcon = badge?.[0];
+  const hasSidecar = item.type === 'photo' && (item.sidecarCount ?? 0) > 0;
+  const mappedAlbum = item.type === 'album' && item.syncMapped;
   const itemRef = useRef(item);
   const suppressPressRef = useRef(false);
   itemRef.current = item;
@@ -581,7 +579,6 @@ function GalleryTileContent({
       >
         <Tile
           ref={Platform.OS === 'web' ? register : undefined}
-          $album={item.type === 'album'}
           accessibilityRole="button"
           accessibilityLabel={[photoLabel, origin, badgeLabel, expiryLabel].filter(Boolean).join(', ')}
           accessibilityState={{ selected: isSelected }}
@@ -618,29 +615,14 @@ function GalleryTileContent({
             </ServerBadgeOverlay>
           ) : null}
 
-          {item.type === 'photo' && (item.sidecarCount ?? 0) > 0 ? (
-            <Badge
-              style={{
-                position: 'absolute',
-                top: parseFloat(theme.spacing[200]),
-                right: parseFloat(theme.spacing[200]),
-                padding: parseFloat(theme.spacing[100]),
-              }}
-            >
-              <Icon.Paperclip size={14} aria-hidden />
-            </Badge>
-          ) : null}
-
-          {BadgeIcon && badge ? (
-            <SyncBadge>
-              <BadgeIcon color={badge[1]} size={18} aria-hidden />
-            </SyncBadge>
-          ) : null}
-
-          {item.type === 'album' && item.syncMapped ? (
-            <SyncBadge>
-              <Icon.RefreshCw color={colors.warning.default} size={18} accessibilityLabel={t('sync.mapped')} />
-            </SyncBadge>
+          {hasSidecar || BadgeIcon || mappedAlbum ? (
+            <TileStatus pointerEvents="none">
+              {hasSidecar && <Icon.Paperclip size={16} color={colors.text.secondary} aria-hidden />}
+              {BadgeIcon && badge && <BadgeIcon color={badge[1]} size={18} aria-hidden />}
+              {mappedAlbum && (
+                <Icon.RefreshCw color={colors.text.warning} size={18} accessibilityLabel={t('sync.mapped')} />
+              )}
+            </TileStatus>
           ) : null}
 
           {item.type === 'photo' && (mark || item.duration !== undefined || expiryLabel) ? (
@@ -1408,7 +1390,6 @@ export const GalleryGrid = memo(function GalleryGrid({
                 <Text weight={700} numberOfLines={1}>
                   {group.label}
                 </Text>
-                <GroupDivider />
               </GroupHeading>
             ) : null}
             <Grid

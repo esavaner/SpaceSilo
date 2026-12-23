@@ -5,7 +5,7 @@ import { useServerContext, type ServerConnectionWithClient } from '@/providers/S
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { useGroupDestination } from '@/hooks/useGroupDestination';
 import { useGroupAlbums } from '@/hooks/useGroupAlbums';
-import { GroupDestinationFields } from '../GroupDestinationFields';
+import { GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinationFields';
 import { ServerErrors } from '../ServerErrors';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -20,7 +20,6 @@ import {
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type TFunction } from 'i18next';
-import styled from 'styled-components/native';
 import {
   GalleryAlbumTreePicker,
   getAlbumAndDescendantIds,
@@ -29,10 +28,6 @@ import {
 import { tApiErr } from '@/i18n/translate';
 import { Button, Input, InputInfo, Modal, ModalButtons, Select, useModal } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
-
-const Actions = styled(ModalButtons)`
-  justify-content: flex-end;
-`;
 
 type GalleryItem = {
   id: string;
@@ -78,16 +73,26 @@ function AlbumTrashForm({
   onSubmit: (action: AlbumChildDeletionAction) => void;
 }) {
   const { t } = useTranslation();
-  const { closeModal } = useModal();
   const [action, setAction] = useState<AlbumChildDeletionAction>();
   const [submitted, setSubmitted] = useState(false);
   const disabled = loadingAlbums || Boolean(error);
 
   return (
-    <Modal closeLabel={t('close')} title={title} disableClickOutside={isPending}>
-      <SecondaryText>{description}</SecondaryText>
+    <FormModal
+      title={title}
+      message={description}
+      disableClickOutside={isPending}
+      loading={isPending}
+      confirmDisabled={disabled}
+      confirmLabel={confirmLabel}
+      destructive
+      onConfirm={() => {
+        setSubmitted(true);
+        if (action && !disabled) onSubmit(action);
+      }}
+    >
       {error ? (
-        <SecondaryText>{tApiErr(t, error, 'albums.loadFailed')}</SecondaryText>
+        <InputInfo error>{tApiErr(t, error, 'albums.loadFailed')}</InputInfo>
       ) : (
         <CompactStack>
           <Select
@@ -106,23 +111,7 @@ function AlbumTrashForm({
           <SecondaryText>{t('albums.photoSafety')}</SecondaryText>
         </CompactStack>
       )}
-      <Actions>
-        <Button variant="secondary" onPress={closeModal} disabled={isPending}>
-          {t('cancel')}
-        </Button>
-        <Button
-          variant="destructive"
-          onPress={() => {
-            setSubmitted(true);
-            if (action && !disabled) onSubmit(action);
-          }}
-          loading={isPending}
-          disabled={disabled}
-        >
-          {confirmLabel}
-        </Button>
-      </Actions>
-    </Modal>
+    </FormModal>
   );
 }
 
@@ -312,39 +301,45 @@ export const GalleryCreateAlbumModal = ({
   return (
     <FormModal
       title={createAlbumCopy.title}
+      message={createAlbumCopy.description}
       confirmLabel={parentAlbum ? t('albums.createSub') : t('albums.create')}
+      confirmDisabled={isLoadingAlbums || Boolean(albumsError)}
       loading={isPending}
       disableClickOutside={isPending}
       onConfirm={submit}
     >
-      <SecondaryText>{createAlbumCopy.description}</SecondaryText>
-
       <CompactStack>
         <ServerErrors errors={destination.groupErrors} />
-        {source ? <SecondaryText>{albumContext}</SecondaryText> : <GroupDestinationFields destination={destination} />}
-        {(!selectedGroup || !selectedServer) &&
-          (submitted && !destination.isGroupsLoading ? (
-            <InputInfo error>{t('albums.noGroups')}</InputInfo>
-          ) : (
-            <SecondaryText>{t(destination.isGroupsLoading ? 'loading' : 'albums.noGroups')}</SecondaryText>
-          ))}
+        {source ? (
+          albumContext && <SecondaryText>{albumContext}</SecondaryText>
+        ) : (
+          <GroupDestinationFields destination={destination} />
+        )}
+        {selectedGroup && !selectedServer ? (
+          <InputInfo error>{t('albums.noGroups')}</InputInfo>
+        ) : (
+          <GroupDestinationStatus
+            destination={destination}
+            submitted={submitted}
+            groupRequired={t('albums.noGroups')}
+          />
+        )}
       </CompactStack>
 
-      <CompactStack>
-        <Input
-          label={t('albums.name')}
-          value={name}
-          onChangeText={setName}
-          placeholder={parentAlbum ? t('albums.subName') : t('albums.name')}
-          error={submitted && !name.trim() ? t('albums.nameRequired') : undefined}
-          onSubmitEditing={submit}
-          autoFocus
-        />
-      </CompactStack>
+      <Input
+        label={t('albums.name')}
+        value={name}
+        onChangeText={setName}
+        placeholder={parentAlbum ? t('albums.subName') : t('albums.name')}
+        error={submitted && !name.trim() ? t('albums.nameRequired') : undefined}
+        onSubmitEditing={submit}
+        autoFocus
+      />
 
-      <CompactStack>
-        {albumsError ? (
-          <SecondaryText>{tApiErr(t, albumsError, 'albums.loadFailed')}</SecondaryText>
+      {selectedGroup &&
+        selectedServer &&
+        (albumsError ? (
+          <InputInfo error>{tApiErr(t, albumsError, 'albums.loadFailed')}</InputInfo>
         ) : (
           <GalleryAlbumTreePicker
             albums={albums}
@@ -357,13 +352,10 @@ export const GalleryCreateAlbumModal = ({
               description: t('albums.rootHelp'),
             }}
             loading={isLoadingAlbums}
-            disabled={isPending || !selectedGroup}
-            emptyLabel={t('albums.none')}
-            maxHeight={256}
+            disabled={isPending}
             accessibilityContext={albumContext}
           />
-        )}
-      </CompactStack>
+        ))}
     </FormModal>
   );
 };
@@ -433,29 +425,28 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
   return (
     <FormModal
       title={title}
+      message={description}
       confirmLabel={title}
+      confirmDisabled={!isRename && (isLoadingAlbums || Boolean(albumsError))}
       loading={isPending}
       disableClickOutside={isPending}
       onConfirm={submit}
     >
-      <SecondaryText>{description}</SecondaryText>
-
       {isRename ? (
-        <CompactStack>
-          <Input
-            label={t('albums.name')}
-            value={name}
-            onChangeText={setName}
-            placeholder={t('albums.name')}
-            error={submitted ? nameError : undefined}
-            onSubmitEditing={submit}
-            autoFocus
-          />
-        </CompactStack>
+        <Input
+          label={t('albums.name')}
+          value={name}
+          onChangeText={setName}
+          placeholder={t('albums.name')}
+          error={submitted ? nameError : undefined}
+          onSubmitEditing={submit}
+          autoFocus
+        />
       ) : (
         <CompactStack>
+          {submitted && parentError && !albumsError && <InputInfo error>{parentError}</InputInfo>}
           {albumsError ? (
-            <SecondaryText>{tApiErr(t, albumsError, 'albums.loadFailed')}</SecondaryText>
+            <InputInfo error>{tApiErr(t, albumsError, 'albums.loadFailed')}</InputInfo>
           ) : (
             <GalleryAlbumTreePicker
               albums={albums}
@@ -469,12 +460,9 @@ export const GalleryManageAlbumModal = ({ mode, server, album, onRenamed, onMove
               }}
               loading={isLoadingAlbums}
               disabled={isPending}
-              emptyLabel={t('albums.none')}
-              maxHeight={320}
               accessibilityContext={`${album.groupName} · ${server.label}`}
             />
           )}
-          {submitted && parentError && !albumsError && <InputInfo error>{parentError}</InputInfo>}
         </CompactStack>
       )}
     </FormModal>
@@ -565,7 +553,7 @@ export const GalleryAddToAlbumModal = ({
       </SecondaryText>
 
       {albumsError ? (
-        <SecondaryText>{tApiErr(t, albumsError, 'albums.loadFailed')}</SecondaryText>
+        <InputInfo error>{tApiErr(t, albumsError, 'albums.loadFailed')}</InputInfo>
       ) : (
         <GalleryAlbumTreePicker
           albums={albums}
@@ -576,16 +564,15 @@ export const GalleryAddToAlbumModal = ({
           loading={isLoadingAlbums}
           disabled={isPending}
           emptyLabel={t('albums.noDestinations')}
-          maxHeight={320}
           accessibilityContext={`${groupName} · ${server.label}`}
         />
       )}
 
-      <Actions>
+      <ModalButtons>
         <Button variant="secondary" onPress={closeModal} disabled={isPending}>
           {t('close')}
         </Button>
-      </Actions>
+      </ModalButtons>
     </Modal>
   );
 };

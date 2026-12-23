@@ -29,8 +29,6 @@ const Panel = styled.View`
 
 const Header = styled(SectionHeader)`
   padding: ${theme.spacing[300]} ${theme.spacing[400]};
-  border-bottom-width: ${theme.borderWeight[25]};
-  border-bottom-color: ${theme.colors.surface.stronger};
 `;
 
 const Details = styled.View`
@@ -57,8 +55,6 @@ const Card = styled.View`
 `;
 
 const FileFooter = styled.View`
-  border-top-width: ${theme.borderWeight[25]};
-  border-top-color: ${theme.colors.surface.stronger};
   padding-top: ${theme.spacing[200]};
 `;
 

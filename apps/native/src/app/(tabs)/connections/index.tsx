@@ -1,5 +1,5 @@
-import { ActionRow, Section } from '@/components/layout';
-import { SettingsContent, SettingsHeading } from '@/components/settings-layout';
+import { FormActions } from '@/components/layout';
+import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
 import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { AddButton } from '@/components/page-header';
 import { BaseLayout } from '@/components/base-layout';
@@ -103,13 +103,13 @@ export default function ConnectionsPage() {
     <BaseLayout
       title={t('nav.connections')}
       scrollerRef={scroller}
-      back={adding ? { onPress: () => setAdding(false) } : undefined}
+      back={adding ? { label: t('nav.backToConnections'), onPress: () => setAdding(false) } : undefined}
       refresh={{ page: 'connections' }}
       action={!isTv && !adding && <AddButton label={t('connections.add')} onPress={startAdding} />}
     >
       <SettingsContent>
         {adding ? (
-          <Section>
+          <SettingsPanel>
             <SettingsHeading icon={Icon.Plus} title={t('connections.add')} />
             <FormInput
               control={control}
@@ -123,15 +123,15 @@ export default function ConnectionsPage() {
               {...formInputActions(submit, () => setFocus('email'))}
             />
             <EmailPasswordFields control={control} submit={submit} focusPassword={() => setFocus('password')} />
-            <ActionRow style={{ justifyContent: 'flex-end' }}>
+            <FormActions>
               <Button variant="secondary" onPress={() => setAdding(false)}>
                 {t('cancel')}
               </Button>
               <Button onPress={submit} loading={isSavingCoreNas}>
-                {t('connections.addNas')}
+                {t('connections.connect')}
               </Button>
-            </ActionRow>
-          </Section>
+            </FormActions>
+          </SettingsPanel>
         ) : isTv ? (
           <Button size="large" style={{ alignSelf: 'stretch' }} onPress={startAdding}>
             <Icon.Plus size={22} aria-hidden />

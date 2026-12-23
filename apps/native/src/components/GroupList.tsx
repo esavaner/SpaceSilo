@@ -8,11 +8,9 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { groupLabel } from '@/utils/group-transfers';
 import { GroupOptionsDropdown } from './dropdowns/GroupOptions.dropdown';
 import { GroupIdentity } from './GroupIdentity';
-import { Row, Section, SecondaryText, WrappingGrid } from './layout';
+import { Row, Section, SecondaryText, useCardGrid, WrappingGrid } from './layout';
 
 const Slot = styled.View<{ $open: boolean }>`
-  flex-grow: 1;
-  flex-basis: 300px;
   max-width: 100%;
   z-index: ${({ $open }) => ($open ? theme.zIndex.raised : theme.zIndex.base)};
 `;
@@ -22,14 +20,12 @@ const Card = styled.Pressable`
   justify-content: space-between;
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
   background-color: ${theme.colors.surface.weak};
   cursor: pointer;
   &:hover,
   &:focus-visible {
-    border-color: ${theme.colors.primary.default};
-    background-color: ${theme.colors.neutral.default};
+    background-color: ${theme.colors.surface.default};
   }
 `;
 
@@ -47,14 +43,13 @@ const Membership = styled.View`
   gap: ${theme.spacing[200]};
   flex-wrap: wrap;
   padding-top: ${theme.spacing[300]};
-  border-top-width: ${theme.borderWeight[25]};
-  border-top-color: ${theme.colors.neutral.base};
 `;
 
 export function GroupList({ groups }: { groups: GroupListItem[] }) {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { servers } = useServerContext();
+  const { cardWidth, onLayout } = useCardGrid(300);
   const [openMenu, setOpenMenu] = useState<string | null>(null);
 
   return [true, false].map((personal) => {
@@ -66,7 +61,7 @@ export function GroupList({ groups }: { groups: GroupListItem[] }) {
           <Text.H3>{t(personal ? 'personal' : 'shared')}</Text.H3>
           <SecondaryText>{section.length}</SecondaryText>
         </Row>
-        <WrappingGrid>
+        <WrappingGrid onLayout={onLayout}>
           {section.map((group) => {
             const server = servers.find(({ id }) => id === group.serverId);
             const owned = group.ownerId === server?.client.account?.id;
@@ -75,7 +70,7 @@ export function GroupList({ groups }: { groups: GroupListItem[] }) {
             const count = group.memberCount;
             const subtitle = [server?.label, personal && role].filter(Boolean).join(' · ');
             return (
-              <Slot key={key} $open={openMenu === key}>
+              <Slot key={key} style={{ width: cardWidth }} $open={openMenu === key}>
                 <Link
                   href={{ pathname: '/group/[groupId]', params: { groupId: group.id, serverId: group.serverId } }}
                   asChild
@@ -89,7 +84,10 @@ export function GroupList({ groups }: { groups: GroupListItem[] }) {
                     </Row>
                     {!personal && (
                       <Membership>
-                        <Text.S weight={700} color={owned ? theme.colors.primary.default : theme.colors.text.secondary}>
+                        <Text.S
+                          weight={700}
+                          color={owned ? theme.colors.primary.inverted : theme.colors.text.secondary}
+                        >
                           {role}
                         </Text.S>
                         <Row>

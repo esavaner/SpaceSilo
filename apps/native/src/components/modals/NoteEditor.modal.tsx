@@ -1,37 +1,16 @@
 import { CompactStack, SecondaryText } from '../layout';
 import type { GroupListItem } from '@/hooks/useGroupList';
 import { useGroupDestination } from '@/hooks/useGroupDestination';
-import { GroupDestinationFields } from '../GroupDestinationFields';
+import { GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinationFields';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { useNoteActions } from '@/hooks/useNoteActions';
 import { formInputActions } from '../FormInput';
 import { useRef, useState } from 'react';
 import type { TextInputInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import {
-  Button,
-  ColorPicker,
-  EmptyState,
-  Input,
-  InputInfo,
-  Switch,
-  Textarea,
-  theme,
-  useThemeColors,
-} from '@repo/shared/native';
+import { Button, ColorPicker, Input, Switch, Textarea, theme, useThemeColors } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import styled from 'styled-components/native';
-
-const NoGroups = styled.View`
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} dashed ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[300]};
-`;
-
-const NoteTextarea = styled(Textarea)`
-  min-height: 180px;
-  padding-top: ${theme.spacing[300]};
-`;
 
 const ColorRow = styled.View`
   flex-direction: row;
@@ -50,7 +29,7 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
   const colors = useThemeColors();
   const isEditing = Boolean(note);
   const destination = useGroupDestination({ current: note, groups });
-  const { targetGroup: selectedGroup, isGroupsLoading } = destination;
+  const { targetGroup: selectedGroup } = destination;
   const [title, setTitle] = useState(note?.title ?? '');
   const [content, setContent] = useState(note?.content ?? '');
   const [submitted, setSubmitted] = useState(false);
@@ -80,42 +59,43 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
 
   return (
     <FormModal
+      size="wide"
       title={isEditing ? t('notes.edit') : t('notes.create')}
       confirmLabel={isEditing ? t('save') : t('create')}
       loading={isPending}
+      confirmDisabled={!selectedGroup}
+      disableClickOutside={isPending}
       onConfirm={handleSubmit}
     >
-      <SecondaryText>{isEditing ? t('notes.editHelp') : t('notes.createHelp')}</SecondaryText>
-
-      <CompactStack>
-        <Input
-          label={t('title')}
-          value={title}
-          onChangeText={setTitle}
-          placeholder={t('notes.title')}
-          autoFocus={!isEditing}
-          {...formInputActions(handleSubmit, () => contentRef.current?.focus())}
-        />
-      </CompactStack>
+      <Input
+        label={t('title')}
+        value={title}
+        onChangeText={setTitle}
+        placeholder={t('notes.title')}
+        autoFocus={!isEditing}
+        {...formInputActions(handleSubmit, () => contentRef.current?.focus())}
+      />
+      <Textarea
+        ref={contentRef}
+        label={t('content')}
+        required
+        error={submitted && !content.trim() ? t('api.note.empty') : undefined}
+        value={content}
+        onChangeText={setContent}
+        placeholder={t('notes.body')}
+        numberOfLines={6}
+      />
 
       <CompactStack>
         <GroupDestinationFields destination={destination} />
-        {!selectedGroup && (
-          <NoGroups>
-            {!isEditing && isGroupsLoading ? (
-              <SecondaryText>{t('loading')}</SecondaryText>
-            ) : submitted ? (
-              <InputInfo error>{t('notes.noGroups')}</InputInfo>
-            ) : (
-              <EmptyState description={t('notes.noGroups')} />
-            )}
-          </NoGroups>
+        {selectedGroup ? (
+          <SecondaryText>{isEditing ? t('notes.editHelp') : t('notes.createHelp')}</SecondaryText>
+        ) : (
+          <GroupDestinationStatus destination={destination} submitted={submitted} groupRequired={t('notes.noGroups')} />
         )}
       </CompactStack>
 
-      <CompactStack>
-        <Switch checked={pinned} onValueChange={setPinned} label={t('notes.pin')} />
-      </CompactStack>
+      <Switch reverse checked={pinned} onValueChange={setPinned} label={t('notes.pin')} />
 
       <ColorRow>
         <ColorPicker
@@ -128,18 +108,6 @@ export const NoteEditorModal = ({ groups, note }: NoteEditorModalProps) => {
           {t('notes.clearColor')}
         </Button>
       </ColorRow>
-
-      <CompactStack>
-        <NoteTextarea
-          ref={contentRef}
-          label={t('content')}
-          error={submitted && !content.trim() ? t('api.note.empty') : undefined}
-          value={content}
-          onChangeText={setContent}
-          placeholder={t('notes.body')}
-          numberOfLines={10}
-        />
-      </CompactStack>
     </FormModal>
   );
 };

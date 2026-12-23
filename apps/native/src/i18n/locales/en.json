@@ -409,7 +409,7 @@
   "connections": {
     "add": "Add a connection",
     "added": "{{provider}} connection \"{{name}}\" added",
-    "addNas": "Add Core NAS connection",
+    "connect": "Connect",
     "average": "Avg.",
     "calculateFiles": "Calculate file storage",
     "current": "Connected server",
@@ -510,7 +510,7 @@
     "readOnlyDestination": "This destination is read-only.",
     "remove": "Move selected items to Trash?",
     "removeFailed": "Could not move file to Trash",
-    "rename": "Rename item(s)",
+    "rename": "Rename item",
     "renamed": "File renamed",
     "sameDirectory": "Already in this folder",
     "renameFailed": "Error renaming file",
@@ -561,7 +561,6 @@
     "emailRequired": "Email is required",
     "name": "Display Name",
     "password": "Password",
-    "passwordHint": "••••••••",
     "passwordRequired": "Password is required",
     "server": "Server name",
     "serverHint": "My SpaceSilo",
@@ -986,7 +985,6 @@
   },
   "profile": {
     "color": "Profile color",
-    "help": "Your account details on this server.",
     "loadFailed": "Could not load the profile",
     "name": "Your name",
     "saved": "Profile updated",
@@ -1048,7 +1046,6 @@
   },
   "sessions": {
     "confirm": "Revoke session?",
-    "confirmCurrent": "This will log out this connection. Continue?",
     "confirmOther": "This will log out the selected device. Continue?",
     "created": "Signed in: {{date}}",
     "current": "This session",
@@ -1071,10 +1068,10 @@
     "manage": "Manage connections",
     "saveFailed": "Could not save the viewer setting.",
     "seconds": "seconds",
-    "showOriginals": "Show original photos instead of previews",
+    "showOriginals": "Show original photos",
     "theme": "Theme",
     "version": "Version",
-    "viewer": "These settings apply only to this device. Original photos may take longer to load and use more data.",
+    "viewer": "Originals can load more slowly and use more data than previews. Viewer settings apply only to this device.",
     "languages": {
       "en": "English"
     },
@@ -1357,6 +1354,7 @@
     "moved_other": "Moved {{count}} items to Trash.",
     "moveHelp": "These items will be hidden from everyone in the group. You can restore them from Trash.",
     "next": "Next page",
+    "noMatches": "No items in Trash match the current filters",
     "photos": "Photos",
     "previous": "Previous page",
     "preview": "Preview {{name}}",

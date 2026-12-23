@@ -17,13 +17,13 @@ import { z } from 'zod';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { FormInput } from './FormInput';
-import { CompactStack, SecondaryText, Section, WrappingGrid } from './layout';
-import { SettingsHeading } from './settings-layout';
+import { CompactStack, FormActions, SecondaryText, Section, WrappingGrid } from './layout';
+import { SettingsHeading, SettingsPanel } from './settings-layout';
 import { MediaJobControls, useMediaJob } from './server-media-settings';
 
 const Field = styled.View`
   flex-grow: 1;
-  flex-basis: 134px;
+  flex-basis: 172px;
   min-width: 0;
 `;
 
@@ -100,7 +100,7 @@ export function ServerSettings({ server, visible, children }: Props) {
 
   if (!visible) return null;
   const galleryMaintenance = (
-    <Section>
+    <SettingsPanel>
       <SettingsHeading icon={Icon.RefreshCw} title={t('mediaSettings.maintenance')} />
       {children}
       {data && (
@@ -111,7 +111,7 @@ export function ServerSettings({ server, visible, children }: Props) {
           previewsEnabled={data.previewsEnabled}
         />
       )}
-    </Section>
+    </SettingsPanel>
   );
   if (isError || !data) {
     return (
@@ -141,78 +141,81 @@ export function ServerSettings({ server, visible, children }: Props) {
 
   return (
     <>
-      <Section>
-        <SettingsHeading icon={Icon.Settings} title={t('limits.general')} />
-        <WrappingGrid>
-          <Field>
-            <FormInput
-              control={control}
-              name="serverName"
-              label={t('form.server')}
-              placeholder={t('form.serverHint')}
-              disabled={isSaving}
-            />
-          </Field>
-          <Field>
-            <FormInput
-              control={control}
-              name="maxUploadSizeMb"
-              label={t('limits.upload')}
-              keyboardType="number-pad"
-              disabled={isSaving}
-            />
-          </Field>
-        </WrappingGrid>
-        <SecondaryText>{t('limits.uploadHelp')}</SecondaryText>
-      </Section>
-      <Section>
-        <SettingsHeading icon={Icon.Image} title={t('mediaSettings.title')} />
-        <CompactStack>
-          <Controller
-            control={control}
-            name="previewsEnabled"
-            render={({ field }) => (
-              <Switch
-                reverse
-                label={t('mediaSettings.enable')}
-                checked={field.value}
-                disabled={mediaBusy}
-                onValueChange={field.onChange}
+      <SettingsPanel>
+        <Section>
+          <SettingsHeading icon={Icon.Settings} title={t('limits.general')} />
+          <WrappingGrid>
+            <Field>
+              <FormInput
+                control={control}
+                name="serverName"
+                label={t('form.server')}
+                placeholder={t('form.serverHint')}
+                disabled={isSaving}
               />
-            )}
-          />
-          <SecondaryText>{t('mediaSettings.enableHelp')}</SecondaryText>
-        </CompactStack>
-        <WrappingGrid>
-          <Field>
-            <FormInput
+            </Field>
+            <Field>
+              <FormInput
+                control={control}
+                name="maxUploadSizeMb"
+                label={t('limits.upload')}
+                keyboardType="number-pad"
+                disabled={isSaving}
+              />
+            </Field>
+          </WrappingGrid>
+          <SecondaryText>{t('limits.uploadHelp')}</SecondaryText>
+        </Section>
+        <Section>
+          <SettingsHeading icon={Icon.Image} title={t('mediaSettings.title')} />
+          <CompactStack>
+            <Controller
               control={control}
-              name="thumbnailMaxSize"
-              label={t('mediaSettings.thumbnailSize')}
-              keyboardType="number-pad"
-              disabled={mediaBusy}
+              name="previewsEnabled"
+              render={({ field }) => (
+                <Switch
+                  reverse
+                  label={t('mediaSettings.enable')}
+                  checked={field.value}
+                  disabled={mediaBusy}
+                  onValueChange={field.onChange}
+                />
+              )}
             />
-          </Field>
-          <Field>
-            <FormInput
-              control={control}
-              name="previewMaxSize"
-              label={t('mediaSettings.previewSize')}
-              keyboardType="number-pad"
-              disabled={mediaBusy}
-            />
-          </Field>
-        </WrappingGrid>
-        <SecondaryText>{t('mediaSettings.sizeHelp')}</SecondaryText>
-        <Button
-          style={{ alignSelf: 'stretch' }}
-          onPress={() => void apply()}
-          disabled={!isDirty || isSaving || Boolean(maintenance.busy && mediaChanged)}
-          loading={isSaving}
-        >
-          {t('limits.apply')}
-        </Button>
-      </Section>
+            <SecondaryText>{t('mediaSettings.enableHelp')}</SecondaryText>
+          </CompactStack>
+          <WrappingGrid>
+            <Field>
+              <FormInput
+                control={control}
+                name="thumbnailMaxSize"
+                label={t('mediaSettings.thumbnailSize')}
+                keyboardType="number-pad"
+                disabled={mediaBusy}
+              />
+            </Field>
+            <Field>
+              <FormInput
+                control={control}
+                name="previewMaxSize"
+                label={t('mediaSettings.previewSize')}
+                keyboardType="number-pad"
+                disabled={mediaBusy}
+              />
+            </Field>
+          </WrappingGrid>
+          <SecondaryText>{t('mediaSettings.sizeHelp')}</SecondaryText>
+        </Section>
+        <FormActions>
+          <Button
+            onPress={() => void apply()}
+            disabled={!isDirty || isSaving || Boolean(maintenance.busy && mediaChanged)}
+            loading={isSaving}
+          >
+            {t('limits.apply')}
+          </Button>
+        </FormActions>
+      </SettingsPanel>
       {galleryMaintenance}
     </>
   );

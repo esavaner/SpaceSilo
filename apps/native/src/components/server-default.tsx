@@ -40,7 +40,7 @@ export function ServerSummary({
             >
               {server.label}
             </Name>
-            {isDefault && <Icon.Star size={heading ? 20 : 16} color={colors.primary.default} aria-hidden />}
+            {isDefault && <Icon.Star size={heading ? 20 : 16} color={colors.primary.inverted} aria-hidden />}
           </NameRow>
           <Badge
             style={{ alignSelf: 'center' }}

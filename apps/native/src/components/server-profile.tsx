@@ -1,5 +1,5 @@
-import { CompactStack, Section } from './layout';
-import { SettingsActions, SettingsHeading, SettingsSections } from './settings-layout';
+import { FormActions, ItemDetails, Row, WrappingGrid } from './layout';
+import { SettingsHeading, SettingsPanel } from './settings-layout';
 import { formInputActions, formSubmit } from './FormInput';
 import { requiredString, type ChangePasswordRequest } from '@repo/shared/common';
 import { ApiError } from '@/api/_client';
@@ -26,14 +26,6 @@ import { toast } from '@/lib/toast';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import styled from 'styled-components/native';
-
-const ProfilePreview = styled.View`
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: ${theme.spacing[300]};
-`;
 
 export function ServerProfile({ server }: { server: ServerConnectionWithClient }) {
   const { t } = useTranslation();
@@ -102,76 +94,83 @@ export function ServerProfile({ server }: { server: ServerConnectionWithClient }
   });
 
   const submitPassword = formSubmit(handleSubmit, changePassword, isChangingPassword);
-  const submitProfile = () => {
-    if (!isSaving) save();
-  };
   const trimmedName = name.trim();
+  const changed = trimmedName !== (profile?.name ?? '') || color !== (profile?.color ?? defaultColor);
+  const submitProfile = () => {
+    if (changed && !isSaving) save();
+  };
 
   return (
-    <Section>
-      <SettingsHeading icon={Icon.User} title={t('profile.title')} />
-      <Text.S color={theme.colors.text.secondary}>{t('profile.help')}</Text.S>
-      {!userId || isPending ? (
-        <LoadingState label={t('loading')} />
-      ) : isError ? (
-        <Text.S>{tApiErr(t, error, 'profile.loadFailed')}</Text.S>
-      ) : profile ? (
-        <SettingsSections>
-          <CompactStack>
-            <Input label={t('form.email')} value={profile.email} editable={false} />
-            <Input
-              label={t('name')}
-              placeholder={t('profile.name')}
-              value={name}
-              onChangeText={setName}
-              {...formInputActions(submitProfile)}
-            />
-            <ProfilePreview>
-              <Avatar alt={trimmedName || profile.email} size="lg" color={color} />
+    <>
+      <SettingsPanel>
+        <SettingsHeading icon={Icon.User} title={t('profile.title')} />
+        {!userId || isPending ? (
+          <LoadingState label={t('loading')} />
+        ) : isError ? (
+          <Text.S>{tApiErr(t, error, 'profile.loadFailed')}</Text.S>
+        ) : profile ? (
+          <>
+            <Row>
+              <Avatar alt={trimmedName || profile.email} size="md" color={color} />
+              <ItemDetails>
+                <Text.FormLabel>{t('form.email')}</Text.FormLabel>
+                <Text.M selectable>{profile.email}</Text.M>
+              </ItemDetails>
+            </Row>
+            <WrappingGrid>
+              <Input
+                wrapperStyle={{ flexGrow: 1, flexBasis: 210, minWidth: 0 }}
+                label={t('name')}
+                placeholder={t('profile.name')}
+                value={name}
+                onChangeText={setName}
+                {...formInputActions(submitProfile)}
+              />
               <ColorPicker label={t('profile.color')} closeLabel={t('close')} value={color} onValueChange={setColor} />
-            </ProfilePreview>
-            <SettingsActions>
-              <Button onPress={submitProfile} loading={isSaving}>
+            </WrappingGrid>
+            <FormActions>
+              <Button onPress={submitProfile} disabled={!changed} loading={isSaving}>
                 {t('save')}
               </Button>
-            </SettingsActions>
-          </CompactStack>
-
-          <Section>
-            <SettingsHeading icon={Icon.EyeOff} title={t('password.change')} />
-            <Text.S color={theme.colors.text.secondary}>{t('password.help')}</Text.S>
-            <PasswordInput
-              label={t('password.current')}
-              ref={currentPassword.field.ref}
-              value={currentPassword.field.value}
-              onChangeText={currentPassword.field.onChange}
-              onBlur={currentPassword.field.onBlur}
-              error={currentPassword.fieldState.error?.message}
-              {...formInputActions(submitPassword, () => setFocus('newPassword'))}
-              autoComplete="current-password"
-              showPasswordLabel={t('password.show')}
-              hidePasswordLabel={t('password.hide')}
-            />
-            <SetPasswordInput
-              label={t('password.new')}
-              ref={newPassword.field.ref}
-              value={newPassword.field.value}
-              onChangeText={newPassword.field.onChange}
-              onBlur={newPassword.field.onBlur}
-              {...passwordProps}
-              error={newPassword.fieldState.error?.message}
-              {...formInputActions(submitPassword)}
-            />
-            <SettingsActions>
-              <Button onPress={submitPassword} loading={isChangingPassword}>
-                {t('password.change')}
-              </Button>
-            </SettingsActions>
-          </Section>
-        </SettingsSections>
-      ) : (
-        <Text.S>{t('profile.loadFailed')}</Text.S>
+            </FormActions>
+          </>
+        ) : (
+          <Text.S>{t('profile.loadFailed')}</Text.S>
+        )}
+      </SettingsPanel>
+      {userId && !isPending && !isError && profile && (
+        <SettingsPanel>
+          <SettingsHeading icon={Icon.EyeOff} title={t('password.change')} />
+          <Text.S color={theme.colors.text.secondary}>{t('password.help')}</Text.S>
+          <PasswordInput
+            label={t('password.current')}
+            ref={currentPassword.field.ref}
+            value={currentPassword.field.value}
+            onChangeText={currentPassword.field.onChange}
+            onBlur={currentPassword.field.onBlur}
+            error={currentPassword.fieldState.error?.message}
+            {...formInputActions(submitPassword, () => setFocus('newPassword'))}
+            autoComplete="current-password"
+            showPasswordLabel={t('password.show')}
+            hidePasswordLabel={t('password.hide')}
+          />
+          <SetPasswordInput
+            label={t('password.new')}
+            ref={newPassword.field.ref}
+            value={newPassword.field.value}
+            onChangeText={newPassword.field.onChange}
+            onBlur={newPassword.field.onBlur}
+            {...passwordProps}
+            error={newPassword.fieldState.error?.message}
+            {...formInputActions(submitPassword)}
+          />
+          <FormActions>
+            <Button onPress={submitPassword} loading={isChangingPassword}>
+              {t('password.change')}
+            </Button>
+          </FormActions>
+        </SettingsPanel>
       )}
-    </Section>
+    </>
   );
 }

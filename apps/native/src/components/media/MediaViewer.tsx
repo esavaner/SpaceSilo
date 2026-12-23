@@ -99,9 +99,8 @@ const TopControls = styled.View`
 
 const NavigationLabel = styled.View`
   min-width: 0;
-  flex-grow: ${Platform.isTV ? 0 : 1};
   flex-shrink: 1;
-  background-color: ${Platform.isTV ? theme.colors.overlay : 'transparent'};
+  background-color: ${theme.baseColors.base.black80};
   border-radius: ${theme.radius[200]};
   margin-right: ${theme.spacing[300]};
   padding: ${theme.spacing[100]} ${theme.spacing[300]};
@@ -138,7 +137,7 @@ const TvTime = styled.View`
   bottom: ${theme.spacing[600]};
   border-radius: ${theme.radius[200]};
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
-  background-color: ${theme.colors.overlay};
+  background-color: ${theme.baseColors.base.black80};
 `;
 
 const Centered = styled.View`
@@ -168,8 +167,6 @@ const ViewerCard = styled.View`
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[400]};
   border-radius: ${theme.radius[300]};
-  border-width: ${theme.borderWeight[25]};
-  border-color: ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.default};
 `;
 
@@ -757,8 +754,8 @@ function PlaybackRenderer({
     <PlayerShell $audio={audio}>
       {audio ? (
         <AudioDetails>
-          <Icon.Music color={colors.text.inverted} size={42} aria-hidden />
-          <Text.H3 color={theme.colors.text.inverted} center>
+          <Icon.Music color={colors.text.light} size={42} aria-hidden />
+          <Text.H3 color={theme.colors.text.light} center>
             {media.name}
           </Text.H3>
         </AudioDetails>
@@ -1389,8 +1386,6 @@ const MediaViewerShell = forwardRef<
           <Button
             isIcon
             variant="tertiary"
-            size="small"
-            style={[!canPrevious && { opacity: 0.5 }]}
             disabled={!canPrevious}
             focusable={Platform.isTV ? controlsFocused : undefined}
             onPress={() => navigate(-1)}
@@ -1404,8 +1399,6 @@ const MediaViewerShell = forwardRef<
           <Button
             isIcon
             variant="tertiary"
-            size="small"
-            style={[!canNext && { opacity: 0.5 }]}
             disabled={!canNext}
             focusable={Platform.isTV ? controlsFocused : undefined}
             onPress={() => navigate(1)}
@@ -1418,7 +1411,6 @@ const MediaViewerShell = forwardRef<
         {tvVideo && (
           <>
             <Button
-              size="small"
               variant="tertiary"
               focusable={controlsFocused}
               onPress={() => seek(-10)}
@@ -1428,7 +1420,6 @@ const MediaViewerShell = forwardRef<
             </Button>
             <Button
               isIcon
-              size="small"
               variant="tertiary"
               focusable={controlsFocused}
               hasTVPreferredFocus={controlsFocused}
@@ -1438,7 +1429,6 @@ const MediaViewerShell = forwardRef<
               {playing ? <Icon.Pause size={22} aria-hidden /> : <Icon.Play size={22} aria-hidden />}
             </Button>
             <Button
-              size="small"
               variant="tertiary"
               focusable={controlsFocused}
               onPress={() => seek(10)}
@@ -1452,7 +1442,6 @@ const MediaViewerShell = forwardRef<
           <Button
             isIcon={!Platform.isTV}
             variant="tertiary"
-            size="small"
             focusable={Platform.isTV ? controlsFocused : undefined}
             onPress={slideshowActive ? stopSlideshow : startSlideshow}
             accessibilityLabel={t(slideshowActive ? 'viewer.pause' : 'viewer.play')}
@@ -1488,7 +1477,6 @@ const MediaViewerShell = forwardRef<
               <Button
                 isIcon
                 variant="tertiary"
-                size="small"
                 onPress={() => {
                   stopSlideshow();
                   setInfoOpen(true);
@@ -1499,13 +1487,7 @@ const MediaViewerShell = forwardRef<
                 <Icon.Info size={18} aria-hidden />
               </Button>
               {onClose ? (
-                <Button
-                  isIcon
-                  variant="tertiary"
-                  size="small"
-                  onPress={closeViewer}
-                  accessibilityLabel={t('viewer.close')}
-                >
+                <Button isIcon variant="tertiary" onPress={closeViewer} accessibilityLabel={t('viewer.close')}>
                   <Icon.X size={18} aria-hidden />
                 </Button>
               ) : null}

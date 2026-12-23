@@ -60,7 +60,7 @@ export default function LoginScreen() {
         <FullScreenPageContent>
           <Text.H1>{t('auth.failed')}</Text.H1>
           <Text.M>{t('auth.retryHelp')}</Text.M>
-          <Button onPress={retry} loading={isRetrying}>
+          <Button style={{ alignSelf: 'flex-end' }} onPress={retry} loading={isRetrying}>
             {t('retry')}
           </Button>
         </FullScreenPageContent>

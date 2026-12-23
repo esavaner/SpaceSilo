@@ -1,7 +1,5 @@
 import type { TransferAction } from '@repo/shared/common';
 import { useRef, useState, type ReactNode } from 'react';
-import { Platform, useWindowDimensions } from 'react-native';
-import styled from 'styled-components/native';
 import {
   Button,
   Icon,
@@ -26,15 +24,8 @@ import {
   type GroupLocation,
 } from '@/utils/group-transfers';
 import { GroupBadge } from './GroupBadge';
-import { CompactStack, Row, Section, WrappingGrid, WrappingRow } from './layout';
+import { CompactStack, InsetPanel, Row, SecondaryText, Section, WrappingGrid, WrappingRow } from './layout';
 import { ServerErrors } from './ServerErrors';
-
-const Sources = styled.View`
-  gap: ${theme.spacing[200]};
-  padding: ${theme.spacing[300]};
-  border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.default};
-`;
 
 const fieldStyle = { flexGrow: 1, flexShrink: 1, flexBasis: 210, minWidth: 0 };
 
@@ -59,8 +50,6 @@ type Props = {
 export function GroupTransferModal({ items, groupList, target, onSelect, onSubmit, files, children }: Props) {
   const { t } = useTranslation();
   const colors = useThemeColors();
-  const { width } = useWindowDimensions();
-  const desktop = Platform.OS === 'web' && width > theme.breakpointNumbers.sm;
   const { closeModal, isClosing } = useModal();
   const submitting = useRef(false);
   const { servers, filteredServers } = useServerContext();
@@ -153,9 +142,11 @@ export function GroupTransferModal({ items, groupList, target, onSelect, onSubmi
         </Row>
         <WrappingRow>
           <Text.Label color={theme.colors.text.secondary}>{t('transfers.sources')}</Text.Label>
-          {servers.length > 1 && <Text.S color={theme.colors.text.secondary}>{serverNames.get(item.serverId)}</Text.S>}
+          {servers.length > 1 && (
+            <SecondaryText style={{ maxWidth: '100%' }}>{serverNames.get(item.serverId)}</SecondaryText>
+          )}
           <GroupBadge group={group} label={group ? groupLabel(group, groups) : item.groupId} wrap />
-          {path ? <Text.S color={theme.colors.text.secondary}>/{path}</Text.S> : null}
+          {path ? <SecondaryText style={{ maxWidth: '100%' }}>/{path}</SecondaryText> : null}
         </WrappingRow>
       </CompactStack>
     );
@@ -180,20 +171,16 @@ export function GroupTransferModal({ items, groupList, target, onSelect, onSubmi
     .filter(Boolean)
     .join('\n');
   return (
-    <Modal
-      closeLabel={t('close')}
-      title={t('files.moveCopy')}
-      style={desktop ? { width: 640, maxWidth: '100%' } : undefined}
-    >
+    <Modal size="wide" closeLabel={t('close')} title={t('files.moveCopy')}>
       <ServerErrors errors={groupErrors} />
-      <Sources>
+      <InsetPanel style={{ gap: 8 }}>
         {locations}
         {error?.source && (
           <Text.S role="alert" color={theme.colors.error.default}>
             {error.source}
           </Text.S>
         )}
-      </Sources>
+      </InsetPanel>
       <Section>
         <Row>
           <Icon.FolderInput size={20} color={colors.primary.inverted} aria-hidden />
@@ -241,14 +228,16 @@ export function GroupTransferModal({ items, groupList, target, onSelect, onSubmi
       </Section>
       {note ? <InfoNote details={details ? { label: t('details'), text: details } : undefined}>{note}</InfoNote> : null}
       {files?.pending && <Text.S role="status">{t('transfers.status.local')}</Text.S>}
-      <ModalButtons style={{ gap: 8, marginTop: 0, justifyContent: desktop ? 'flex-end' : 'center' }}>
+      <ModalButtons>
         <Button variant="tertiary" onPress={closeModal}>
           {t(files?.pending ? 'close' : 'cancel')}
         </Button>
-        <Button variant="secondary" onPress={() => submit('copy')}>
+        <Button variant="secondary" disabled={files?.pending} onPress={() => submit('copy')}>
           {t('files.copyHere')}
         </Button>
-        <Button onPress={() => submit('move')}>{t('files.moveHere')}</Button>
+        <Button disabled={files?.pending} onPress={() => submit('move')}>
+          {t('files.moveHere')}
+        </Button>
       </ModalButtons>
     </Modal>
   );

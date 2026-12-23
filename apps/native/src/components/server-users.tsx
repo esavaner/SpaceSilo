@@ -1,5 +1,6 @@
 import { ItemActionsDropdown } from './dropdowns/ItemActions.dropdown';
-import { CompactStack, Row, Section, WrappingRow } from './layout';
+import { SettingsHeading, SettingsPanel } from './settings-layout';
+import { CompactStack, InsetPanel, SecondaryText, WrappingRow } from './layout';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
 import { tApiErr } from '@/i18n/translate';
@@ -10,7 +11,6 @@ import {
   Avatar,
   Badge,
   Button,
-  EmptyState,
   Icon,
   ListRow,
   LoadingState,
@@ -228,7 +228,10 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
     : users;
   const showEmpty = !isPending && !isError && !visibleUsers.some((user) => user.role !== 'owner');
   const addUser = (
-    <Button onPress={() => openModal(<CreateUserModal server={server} onCreated={refreshUsers} />)}>
+    <Button
+      style={{ marginLeft: 'auto' }}
+      onPress={() => openModal(<CreateUserModal server={server} onCreated={refreshUsers} />)}
+    >
       <Icon.Plus size={18} aria-hidden />
       {t('users.add')}
     </Button>
@@ -280,18 +283,19 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
   };
 
   return (
-    <Section>
+    <SettingsPanel>
       <WrappingRow style={{ justifyContent: 'space-between' }}>
-        <Row>
-          <Text.H3>{t('users.accounts')}</Text.H3>
-          {!isPending && !isError && <Badge>{visibleUsers.length}</Badge>}
-        </Row>
-        {!isPending && !showEmpty && addUser}
+        <SettingsHeading
+          icon={Icon.Users}
+          title={t('users.accounts')}
+          count={isPending || isError ? undefined : visibleUsers.length}
+        />
+        {!isPending && addUser}
       </WrappingRow>
       {isError && (
         <WrappingRow>
           <Text.S color={theme.colors.error.default}>{t('users.loadFailed')}</Text.S>
-          <Button size="small" variant="secondary" onPress={refreshUsers}>
+          <Button style={{ marginLeft: 'auto' }} size="small" variant="secondary" onPress={refreshUsers}>
             {t('retry')}
           </Button>
         </WrappingRow>
@@ -302,7 +306,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
 
         return (
           <ListRow
-            bordered={false}
+            padded={false}
             key={user.id}
             leading={<Avatar alt={displayName} color={user.color ?? colors.primary.default} size="md" />}
             title={
@@ -324,7 +328,12 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
         );
       })}
       {isPending && <LoadingState label={t('loading')} />}
-      {showEmpty && <EmptyState title={t('users.empty')} description={t('users.emptyHelp')} action={addUser} />}
-    </Section>
+      {showEmpty && (
+        <InsetPanel>
+          <Text.M weight={600}>{t('users.empty')}</Text.M>
+          <SecondaryText>{t('users.emptyHelp')}</SecondaryText>
+        </InsetPanel>
+      )}
+    </SettingsPanel>
   );
 }

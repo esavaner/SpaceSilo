@@ -14,8 +14,7 @@ const Banner = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[200]} ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.error.default};
-  background-color: ${theme.colors.error.default};
+  background-color: ${theme.colors.error.base};
 `;
 
 const Message = styled(Text)`
@@ -37,7 +36,7 @@ function RetryBanner({
     <Banner accessibilityRole="alert">
       <Icon.TriangleExclamationPoint color={colors.text.light} size={18} aria-hidden />
       <Message color={colors.text.light}>{message}</Message>
-      <Button variant="tertiary" size="small" onPress={retry} loading={pending}>
+      <Button variant="secondary" size="small" onPress={retry} loading={pending}>
         {t('retry')}
       </Button>
       {onDismiss && (

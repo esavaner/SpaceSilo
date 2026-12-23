@@ -1,5 +1,5 @@
 import { backupSettings } from '@repo/shared/common';
-import { useIsFocused } from 'expo-router';
+import { router, useIsFocused } from 'expo-router';
 import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
@@ -7,7 +7,15 @@ import { Badge, Button, EmptyState, Icon, LoadingState, Text, theme, useModal } 
 import { toast } from '@/lib/toast';
 import styled from 'styled-components/native';
 import { BaseLayout } from '@/components/base-layout';
-import { ActionRow, Panel, SecondaryText, Section, WrappingGrid, WrappingRow } from '@/components/layout';
+import {
+  FormActions,
+  Panel,
+  SecondaryText,
+  Section,
+  useCardGrid,
+  WrappingGrid,
+  WrappingRow,
+} from '@/components/layout';
 import { BackupFormModal } from '@/components/modals/BackupForm.modal';
 import { BackupSnapshotsModal } from '@/components/modals/BackupSnapshots.modal';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
@@ -29,20 +37,16 @@ import {
 import { fileSize } from '@/utils/common';
 import { getListState } from '@/utils/list-state';
 
-const Content = styled(Section)`
-  padding: ${theme.spacing[200]} ${theme.spacing[300]} ${theme.spacing[800]};
-`;
 const Card = styled(Panel)`
-  flex-grow: 1;
-  flex-basis: 400px;
   max-width: 100%;
+  border-radius: ${theme.radius[400]};
   gap: ${theme.spacing[300]};
-  background-color: ${theme.colors.surface.medium};
 `;
 
 export default function BackupsPage() {
   const { i18n, t } = useTranslation();
   const { openModal } = useModal();
+  const { cardWidth, onLayout } = useCardGrid(400);
   const queries = useQueryClient();
   const { filteredServers } = useServerContext();
   const servers = filteredServers.filter((server) => server.client.account?.role === 'admin');
@@ -123,7 +127,7 @@ export default function BackupsPage() {
       );
 
     return (
-      <Card key={id}>
+      <Card key={id} style={{ width: cardWidth }}>
         <Section>
           <Text.H3>{route}</Text.H3>
           <SecondaryText selectable>{t('backups.identifier', { id: backup.pairId })}</SecondaryText>
@@ -205,7 +209,7 @@ export default function BackupsPage() {
           !editable && <SecondaryText>{t('backups.missingTarget')}</SecondaryText>
         )}
 
-        <ActionRow>
+        <FormActions>
           {ready && (
             <Button
               disabled={disabled}
@@ -264,7 +268,7 @@ export default function BackupsPage() {
               {t('backups.unlink')}
             </Button>
           )}
-        </ActionRow>
+        </FormActions>
       </Card>
     );
   }
@@ -274,26 +278,35 @@ export default function BackupsPage() {
       title={t('nav.backups')}
       refresh={{ page: 'backups', serverIds: servers.map((server) => server.id) }}
       refreshing={state === 'refreshing'}
-      subheader={<ServerErrors disconnected="backups" errors={errors} />}
       action={canCreate && <AddButton label={t('backups.create')} onPress={() => form()} disabled={Boolean(busy)} />}
     >
-      <Content>
-        <SecondaryText>{t('backups.help')}</SecondaryText>
-        {state === 'loading' ? (
-          <LoadingState label={t('loading')} />
-        ) : state === 'empty' ? (
-          <EmptyState
-            title={t(canCreate ? 'backups.empty' : 'backups.needServers')}
-            description={t(canCreate ? 'backups.createHelp' : 'backups.serversHelp')}
-            action={canCreate && <Button onPress={() => form()}>{t('backups.create')}</Button>}
-          />
-        ) : (
-          <>
-            {!canCreate && <SecondaryText>{t('backups.serversHelp')}</SecondaryText>}
-            <WrappingGrid>{pairs.map(card)}</WrappingGrid>
-          </>
-        )}
-      </Content>
+      <ServerErrors
+        disconnected="backups"
+        errors={errors}
+        fallback={
+          state === 'empty' && (
+            <EmptyState
+              title={t(canCreate ? 'backups.empty' : 'backups.needServers')}
+              description={t(canCreate ? 'backups.createHelp' : 'backups.serversHelp')}
+              action={
+                canCreate ? (
+                  <Button onPress={() => form()}>{t('backups.create')}</Button>
+                ) : (
+                  <Button onPress={() => router.push('/connections')}>{t('settings.manage')}</Button>
+                )
+              }
+            />
+          )
+        }
+      />
+      {state === 'loading' && <LoadingState label={t('loading')} />}
+      {pairs.length > 0 && (
+        <>
+          <SecondaryText>{t('backups.help')}</SecondaryText>
+          {!canCreate && <SecondaryText>{t('backups.serversHelp')}</SecondaryText>}
+          <WrappingGrid onLayout={onLayout}>{pairs.map(card)}</WrappingGrid>
+        </>
+      )}
     </BaseLayout>
   );
 }

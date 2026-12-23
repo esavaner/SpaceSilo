@@ -86,7 +86,9 @@ async function setup() {
   vi.doMock('@repo/shared/native/toast', () => ({ toast }));
   vi.doMock('../src/components/layout', () => ({
     CompactStack: container,
+    InsetPanel: container,
     Row: container,
+    SecondaryText: capture,
     Section: container,
     WrappingGrid: container,
     WrappingRow: container,

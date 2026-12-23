@@ -1,9 +1,9 @@
-import { Children, type KeyboardEventHandler, type MouseEventHandler, type ReactNode } from 'react';
+import { Children, useContext, type KeyboardEventHandler, type MouseEventHandler, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, type GestureResponderEvent, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { IconProvider } from '../assets/icons';
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
-import { pressableFocus, useNativeInteraction } from './component-utils';
+import { ModalRegion, pressableFocus, useNativeInteraction } from './component-utils';
 import { TextProvider } from './text';
 
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'destructive' | 'link';
@@ -104,6 +104,7 @@ type StyledProps = {
   $disabled?: boolean;
   $isActive?: boolean;
   $center?: boolean;
+  $sheetAction?: boolean;
   children?: ReactNode;
   style?: PressableProps['style'];
 } & Omit<PressableProps, 'children' | 'style'> &
@@ -139,7 +140,7 @@ const StyledButton = styled.Pressable<StyledProps>`
   ${({ $variant }) => styles[$variant].default}
 
   ${({ $size }) => $size === 'small' && smallTextStyles}
-  ${({ $size, $isIcon }) =>
+  ${({ $size, $isIcon, $sheetAction }) =>
     $isIcon
       ? css`
           width: ${sizes[$size].height};
@@ -149,7 +150,9 @@ const StyledButton = styled.Pressable<StyledProps>`
         `
       : css`
           min-height: ${sizes[$size].height};
+          max-width: 100%;
           padding: 0 ${sizes[$size].padding};
+          ${$sheetAction && 'min-height: 44px;'}
         `}
 
   ${({ $disabled, $variant }) =>
@@ -184,7 +187,7 @@ const StyledButton = styled.Pressable<StyledProps>`
       }
     `}
 
-  &:focus-visible {
+ &:focus-visible {
     outline: 2px solid ${theme.colors.neutral.active};
     ${outlineOffset('2px')}
   }
@@ -194,6 +197,8 @@ const StyledButton = styled.Pressable<StyledProps>`
 
 const ButtonText = styled.Text<{ $color: string; $size: Size; $underline?: boolean }>`
   ${theme.text.button}
+  flex-shrink: 1;
+  text-align: center;
   color: ${({ $color }) => $color};
   ${({ $size }) => $size === 'small' && smallTextStyles}
   ${({ $underline }) => $underline && 'text-decoration-line: underline;'}
@@ -243,6 +248,7 @@ export const Button = ({
 }: Props) => {
   const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
   const colors = useThemeColors();
+  const region = useContext(ModalRegion);
   const textColor = disabled
     ? colors.text.disabled
     : styles[variant].textColor === 'primary'
@@ -279,6 +285,7 @@ export const Button = ({
       $disabled={!!disabled}
       $isActive={isActive}
       $center={center}
+      $sheetAction={region === 'sheetActions'}
       disabled={unavailable}
       onPress={handlePress}
       onKeyDown={Platform.OS === 'web' ? onKeyDown : undefined}

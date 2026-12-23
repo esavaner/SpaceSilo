@@ -125,5 +125,6 @@ export const useGroupList = ({
     isFetchingGroupsOn: (id: string) => sources.some((source) => source.serverId === id && source.isFetching),
     isGroupIncluded,
     handleToggleIncludedGroup,
+    resetGroupFilter: () => setExcludedGroupKeys([]),
   };
 };

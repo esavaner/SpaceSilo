@@ -9,13 +9,13 @@ const Page = styled.View`
   flex-shrink: 0;
   justify-content: center;
   align-items: center;
-  padding: ${theme.spacing[600]};
+  padding: ${theme.spacing[400]};
   background-color: ${theme.colors.surface.default};
 `;
 
 const Content = styled.View`
   width: 100%;
-  max-width: 520px;
+  max-width: 480px;
   gap: ${theme.spacing[300]};
 `;
 

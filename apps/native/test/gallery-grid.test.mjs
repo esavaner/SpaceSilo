@@ -50,7 +50,7 @@ async function mountGrid(os = 'android') {
       minHeight = style?.minHeight ?? 0;
     } else if (onLayout) headings.push(onLayout);
     useLayoutEffect(() => {
-      if (pointerEvents !== 'none' || !Array.isArray(children)) return;
+      if (pointerEvents !== 'none' || style?.top == null || !Array.isArray(children)) return;
       const cells = children.map(({ props }) => [style.top + props.style.top, props.style.start]);
       for (const cell of cells) placeholders.add(cell);
       return () => {

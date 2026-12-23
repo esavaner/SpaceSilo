@@ -52,14 +52,11 @@ const tileKey = (tile: GalleryItem) => {
 };
 
 const TrashSection = styled(Section)`
-  padding: ${theme.spacing[300]} ${theme.spacing[200]};
   gap: ${theme.spacing[100]};
 `;
 
 const SectionHeading = styled(WrappingRow)`
   padding-bottom: ${theme.spacing[200]};
-  border-bottom-width: ${theme.borderWeight[25]};
-  border-bottom-color: ${theme.colors.neutral.base};
 `;
 
 const ItemRow = styled(Row)<{ $selected: boolean }>`
@@ -85,6 +82,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
   const { filteredServers } = useServerContext();
   const { groups, includedGroups, groupErrors, isGroupsFetching, isGroupIncluded, handleToggleIncludedGroup } =
     groupList;
+  const filtered = includedGroups.length < groups.length;
   const columns = galleryColumnCount(useWindowDimensions().width);
   const photos = useTrashSection('photos', includedGroups, enabled, columns * 2);
   const files = useTrashSection('files', includedGroups, enabled);
@@ -274,8 +272,25 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
           : undefined
       }
     >
-      <ServerErrors disconnected="visible" errors={errors} />
-      {!counts.length && !refreshing && !errors.length && <EmptyState title={t('gallery.emptyTrash')} />}
+      <ServerErrors
+        disconnected="visible"
+        errors={errors}
+        fallback={
+          !counts.length &&
+          !refreshing && (
+            <EmptyState
+              title={t(filtered ? 'trashActions.noMatches' : 'gallery.emptyTrash')}
+              action={
+                filtered && (
+                  <Button variant="tertiary" onPress={groupList.resetGroupFilter}>
+                    {t('reset')}
+                  </Button>
+                )
+              }
+            />
+          )
+        }
+      />
       {sections.map(({ section, items, counts, pagination, total, isLoading }) => {
         if (!total) return null;
         const restoreScope = counts.filter((entry) => canAct(entry));

@@ -48,9 +48,7 @@ export const PageOptionsSection = styled.View`
 `;
 
 export const PageOptionsSeparator = styled.View`
-  height: ${theme.borderWeight[25]};
-  margin-bottom: ${theme.spacing[200]};
-  background-color: ${theme.colors.neutral.base};
+  height: ${theme.spacing[200]};
 `;
 
 const PageOptionsLabel = styled(Text.S)`

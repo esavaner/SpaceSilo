@@ -21,14 +21,14 @@ type Props = {
 };
 
 const FolderPicker = styled.View`
-  border: ${theme.borderWeight[25]} solid ${theme.colors.surface.stronger};
+  background-color: ${theme.colors.surface.weak};
   border-radius: ${theme.radius[200]};
 `;
 
 const FolderPath = styled.View`
+  min-height: ${theme.spacing[1200]};
+  justify-content: center;
   padding: ${theme.spacing[200]};
-  border-bottom-width: ${theme.borderWeight[25]};
-  border-bottom-color: ${theme.colors.surface.stronger};
 `;
 
 const Folders = styled.ScrollView`
@@ -165,17 +165,17 @@ export const FileMoveCopyModal = ({ path, selectedItems, dropTargets, onSuccess 
           contentContainerStyle={{ padding: 6 }}
         >
           <ServerErrors errors={serverErrors} />
-          {!isLoading && !serverErrors.length && !folders.length ? (
-            <Text.S center color={theme.colors.text.secondary}>
-              {t('files.noFolders')}
+          {!serverErrors.length && !folders.length && !hasMore ? (
+            <Text.S center role="status" style={{ padding: 12 }} color={theme.colors.text.secondary}>
+              {t(isLoading ? 'loading' : unavailable ? 'files.unavailable' : 'files.noFolders')}
             </Text.S>
           ) : null}
           {folders.map((item) => (
             <ListRow
-              bordered={false}
+              padded={false}
               style={{ paddingHorizontal: 8, minHeight: 44 }}
               leading={<Icon.Folder size={20} color={colors.primary.inverted} aria-hidden />}
-              title={<Text>{item.name}</Text>}
+              title={<Text numberOfLines={2}>{item.name}</Text>}
               trailing={<Icon.ChevronRight size={16} color={colors.text.secondary} aria-hidden />}
               key={getFileKey(item)}
               onPress={() => {
@@ -184,9 +184,8 @@ export const FileMoveCopyModal = ({ path, selectedItems, dropTargets, onSuccess 
               }}
             />
           ))}
-          {isLoading ? <Text.S>{t('loading')}</Text.S> : null}
           {hasMore ? (
-            <Button variant="secondary" onPress={loadMore}>
+            <Button center variant="secondary" loading={isLoading} onPress={loadMore}>
               {t('files.moreFolders')}
             </Button>
           ) : null}

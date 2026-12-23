@@ -6,7 +6,7 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { ActionRow, CompactStack, SecondaryText, Section } from './layout';
+import { FormActions, CompactStack, SecondaryText, Section } from './layout';
 import { ConfirmModal } from './modals/Confirm.modal';
 
 export function useMediaJob(server: ServerConnectionWithClient, visible: boolean) {
@@ -87,13 +87,13 @@ export function MediaJobControls({ server, maintenance, disabled, previewsEnable
   return (
     <Section>
       {isError && <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>}
-      <ActionRow>
-        <Button variant="tertiary" disabled={busy || disabled || isError} onPress={() => start.mutate('thumbnails')}>
+      <FormActions>
+        <Button variant="secondary" disabled={busy || disabled || isError} onPress={() => start.mutate('thumbnails')}>
           <Icon.RefreshCw size={17} aria-hidden />
           {t('mediaSettings.action.thumbnails')}
         </Button>
         <Button
-          variant="tertiary"
+          variant="secondary"
           disabled={busy || disabled || isError || !previewsEnabled}
           onPress={() => start.mutate('previews')}
         >
@@ -109,7 +109,7 @@ export function MediaJobControls({ server, maintenance, disabled, previewsEnable
             {t('mediaSettings.action.clearPreviews')}
           </Button>
         )}
-      </ActionRow>
+      </FormActions>
       {job && (
         <CompactStack>
           <Text.M weight={600}>

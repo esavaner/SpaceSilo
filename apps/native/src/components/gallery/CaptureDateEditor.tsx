@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button, Input, InputInfo, Modal, ModalButtons, useModal } from '@repo/shared/native';
 import { captureOffsetMinutes, formatCaptureDate, parseCaptureDate } from '../../utils/capture-date';
-import { CompactStack, Row, SecondaryText } from '../layout';
+import { CompactStack, WrappingRow, SecondaryText } from '../layout';
 
 export type CaptureDateChange = { capturedAt: string } | { offsetMinutes: number };
 type Props = {
@@ -15,7 +15,8 @@ export function CaptureDateEditor({
   onSave,
   onCancel,
   pending,
-}: Props & { onCancel: () => void; pending?: boolean }) {
+  modalTitle,
+}: Props & { onCancel: () => void; pending?: boolean; modalTitle?: string }) {
   const { t } = useTranslation();
   const [date, setDate] = useState(() => (initialDate ? formatCaptureDate(initialDate) : ''));
   const [earlier, setEarlier] = useState(false);
@@ -31,7 +32,7 @@ export function CaptureDateEditor({
     } else if (offsetMinutes) onSave({ offsetMinutes });
   };
 
-  return (
+  const fields = (
     <CompactStack>
       {initialDate ? (
         <Input
@@ -46,8 +47,9 @@ export function CaptureDateEditor({
         />
       ) : (
         <>
-          <Row>
+          <WrappingRow>
             <Button
+              style={{ flexGrow: 1 }}
               variant={earlier ? 'primary' : 'secondary'}
               accessibilityState={{ selected: earlier }}
               onPress={() => setEarlier(true)}
@@ -55,18 +57,19 @@ export function CaptureDateEditor({
               {t('gallery.capture.earlier')}
             </Button>
             <Button
+              style={{ flexGrow: 1 }}
               variant={!earlier ? 'primary' : 'secondary'}
               accessibilityState={{ selected: !earlier }}
               onPress={() => setEarlier(false)}
             >
               {t('gallery.capture.later')}
             </Button>
-          </Row>
-          <Row>
+          </WrappingRow>
+          <WrappingRow>
             {(['days', 'hours', 'minutes'] as const).map((unit) => (
               <Input
                 key={unit}
-                wrapperStyle={{ flex: 1 }}
+                wrapperStyle={{ flexGrow: 1, flexBasis: 80 }}
                 keyboardType="number-pad"
                 label={t(`gallery.capture.${unit}`)}
                 placeholder="0"
@@ -74,19 +77,32 @@ export function CaptureDateEditor({
                 onChangeText={(value) => setOffset((current) => ({ ...current, [unit]: value }))}
               />
             ))}
-          </Row>
+          </WrappingRow>
           {submitted && !offsetMinutes && <InputInfo error>{t('gallery.capture.invalidOffset')}</InputInfo>}
         </>
       )}
       <SecondaryText>{t('gallery.capture.help')}</SecondaryText>
-      <ModalButtons>
-        <Button variant="secondary" onPress={onCancel} disabled={pending}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={save} loading={pending}>
-          {t('save')}
-        </Button>
-      </ModalButtons>
+    </CompactStack>
+  );
+  const actions = (
+    <ModalButtons>
+      <Button variant="secondary" onPress={onCancel} disabled={pending}>
+        {t('cancel')}
+      </Button>
+      <Button onPress={save} loading={pending}>
+        {t('save')}
+      </Button>
+    </ModalButtons>
+  );
+  return modalTitle ? (
+    <Modal closeLabel={t('close')} title={modalTitle}>
+      {fields}
+      {actions}
+    </Modal>
+  ) : (
+    <CompactStack>
+      {fields}
+      {actions}
     </CompactStack>
   );
 }
@@ -96,15 +112,14 @@ export function CaptureDateModal({ initialDate, count, onSave }: Props & { count
   const { closeModal } = useModal();
   const title = initialDate ? t('gallery.capture.edit') : t('gallery.capture.shift', { count });
   return (
-    <Modal closeLabel={t('close')} title={title}>
-      <CaptureDateEditor
-        initialDate={initialDate}
-        onCancel={closeModal}
-        onSave={(change) => {
-          onSave(change);
-          closeModal();
-        }}
-      />
-    </Modal>
+    <CaptureDateEditor
+      modalTitle={title}
+      initialDate={initialDate}
+      onCancel={closeModal}
+      onSave={(change) => {
+        onSave(change);
+        closeModal();
+      }}
+    />
   );
 }

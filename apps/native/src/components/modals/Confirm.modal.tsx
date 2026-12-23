@@ -1,9 +1,10 @@
 import { SecondaryText } from '../layout';
 import { Button, Modal, ModalButtons, useModal } from '@repo/shared/native';
-import { useState, type ReactNode } from 'react';
+import { useState, type ComponentProps, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 type Props = {
+  size?: ComponentProps<typeof Modal>['size'];
   title: string;
   message?: string;
   children?: ReactNode;
@@ -14,6 +15,7 @@ type Props = {
 };
 
 export const FormModal = ({
+  size,
   title,
   message,
   children,
@@ -28,7 +30,7 @@ export const FormModal = ({
   const { closeModal } = useModal();
 
   return (
-    <Modal closeLabel={t('close')} title={title} disableClickOutside={disableClickOutside}>
+    <Modal size={size} closeLabel={t('close')} title={title} disableClickOutside={disableClickOutside}>
       {message ? <SecondaryText>{message}</SecondaryText> : null}
       {children}
       <ModalButtons>

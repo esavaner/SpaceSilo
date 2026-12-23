@@ -1,31 +1,26 @@
-import { Text, theme, useThemeColors, type LucideIcon } from '@repo/shared/native';
+import { Badge, Text, theme, useThemeColors, type LucideIcon } from '@repo/shared/native';
 import styled from 'styled-components/native';
-import { ItemDetails, Row } from './layout';
+import { Panel, Row } from './layout';
 
-export const SettingsSections = styled.View`
-  gap: ${theme.spacing[800]};
+export const SettingsPanel = styled(Panel)`
+  border-radius: ${theme.radius[400]};
+  gap: ${theme.spacing[400]};
 `;
 
-export const SettingsActions = styled.View`
-  align-items: flex-start;
-  margin-top: ${theme.spacing[200]};
-`;
-
-export const SettingsContent = styled(SettingsSections)`
+export const SettingsContent = styled.View`
+  gap: ${theme.spacing[400]};
   width: 100%;
   max-width: ${theme.breakpointNumbers.sm}px;
   align-self: center;
-  padding: ${theme.spacing[200]} ${theme.spacing[400]} ${theme.spacing[800]};
 `;
 
-export function SettingsHeading({ icon: Icon, title }: { icon: LucideIcon; title: string }) {
+export function SettingsHeading({ icon: Icon, title, count }: { icon: LucideIcon; title: string; count?: number }) {
   const colors = useThemeColors();
   return (
-    <Row>
+    <Row style={{ flexShrink: 1 }}>
       <Icon size={21} color={colors.primary.inverted} aria-hidden />
-      <ItemDetails>
-        <Text.H3>{title}</Text.H3>
-      </ItemDetails>
+      <Text.H3 style={{ flexShrink: 1 }}>{title}</Text.H3>
+      {count != null && <Badge style={{ alignSelf: 'center' }}>{count}</Badge>}
     </Row>
   );
 }

@@ -26,7 +26,8 @@ it('ignores stale collision answers and cancels pending prompts on unmount', asy
   await expect(answer).resolves.toBe('cancel');
 });
 
-it('shows transfer controls in the upload queue and keeps simultaneous collision choices separate', async () => {
+async function setupQueue() {
+  vi.resetModules();
   const root = createTestRoot();
   const buttons = new Map();
   const container = ({ children }) => children;
@@ -62,6 +63,7 @@ it('shows transfer controls in the upload queue and keeps simultaneous collision
     Icon: new Proxy({}, { get: () => empty }),
     Modal: container,
     ModalButtons: container,
+    EmptyState: ({ description }) => text({ children: description }),
     Text: { S: text, Label: text, M: text, Caption: text },
     ProgressBar: progress,
     Button: (props) => {
@@ -83,6 +85,11 @@ it('shows transfer controls in the upload queue and keeps simultaneous collision
     labels.length = 0;
     await act(async () => root.render(createElement(UploadDetailsModal)));
   };
+  return { buttons, files, job, labels, progress, render, transfers };
+}
+
+it('shows transfer controls in the upload queue and keeps simultaneous collision choices separate', async () => {
+  const { buttons, files, job, labels, progress, render, transfers } = await setupQueue();
   await render();
   expect(progress.mock.lastCall[0]).toMatchObject({ value: 36, label: 'transfers.itemProgress' });
   buttons.get('cancel').onPress();
@@ -106,4 +113,28 @@ it('shows transfer controls in the upload queue and keeps simultaneous collision
   expect(labels).toContain('Server A /file.txt → Server B /new/file (1).txt');
   buttons.get('transfers.retryCleanup').onPress();
   expect(transfers.retry).toHaveBeenCalledWith(job.id);
+});
+
+it('keeps ongoing uploads visible in a long queue and updates the page as items clear', async () => {
+  const { buttons, files, labels, render, transfers } = await setupQueue();
+  transfers.jobs = [];
+  files.items = Array.from({ length: 20 }, (_, id) => ({ id, name: `done-${id}`, status: 'uploaded', progress: 100 }));
+  files.items.push({ id: 20, name: 'active', status: 'uploading', progress: 10 });
+  files.hasActiveUploads = true;
+  await render();
+  expect(labels).toContain('active');
+  expect(labels).not.toContain('done-19');
+  labels.length = 0;
+  await act(async () => buttons.get('uploads.next').onPress());
+  expect(labels).toContain('done-19');
+  expect(labels).not.toContain('active');
+
+  files.items = files.items.slice(-1);
+  await render();
+  expect(labels).toContain('active');
+  expect(buttons.has('uploads.next')).toBe(false);
+  files.items = [];
+  files.hasActiveUploads = false;
+  await render();
+  expect(labels).toContain('uploads.empty');
 });

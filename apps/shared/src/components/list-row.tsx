@@ -7,7 +7,7 @@ import { Text } from './text';
 
 type StyledProps = {
   $active: boolean;
-  $bordered: boolean;
+  $padded: boolean;
   $disabled: boolean;
   $pressable: boolean;
   $selected: boolean;
@@ -17,12 +17,10 @@ const Container = styled.Pressable<StyledProps>`
   flex-direction: row;
   align-items: center;
   gap: ${theme.spacing[300]};
-  padding: ${({ $bordered }) => ($bordered ? theme.spacing[400] : '0px')};
-  border-width: ${({ $bordered }) => ($bordered ? theme.borderWeight[25] : '0px')};
-  border-color: ${({ $selected }) => ($selected ? theme.colors.primary.inverted : theme.colors.neutral.base)};
+  padding: ${({ $padded }) => ($padded ? theme.spacing[400] : '0px')};
   border-radius: ${theme.radius[200]};
-  background-color: ${({ $bordered, $selected }) =>
-    !$bordered ? 'transparent' : $selected ? theme.colors.surface.stronger : theme.colors.surface.medium};
+  background-color: ${({ $padded, $selected }) =>
+    $selected ? theme.colors.secondary.default : $padded ? theme.colors.surface.weak : 'transparent'};
 
   ${({ $disabled, $pressable }) =>
     $pressable &&
@@ -59,7 +57,7 @@ const Content = styled.View`
 `;
 
 type Props = Omit<PressableProps, 'children'> & {
-  bordered?: boolean;
+  padded?: boolean;
   description?: ReactNode;
   leading?: ReactNode;
   selected?: boolean;
@@ -73,7 +71,7 @@ export const ListRow = forwardRef<ViewInstance, Props>(
       accessibilityState,
       accessibilityRole,
       accessible,
-      bordered = true,
+      padded = true,
       description,
       disabled,
       focusable,
@@ -99,7 +97,7 @@ export const ListRow = forwardRef<ViewInstance, Props>(
         {...rest}
         ref={ref}
         $active={isActive}
-        $bordered={bordered}
+        $padded={padded}
         $disabled={!!disabled}
         $pressable={interactive}
         $selected={selected}

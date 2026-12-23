@@ -48,6 +48,7 @@ export function GalleryTrashRetentionModal({
       onConfirm={() => mutate(next)}
     >
       <Switch
+        reverse
         label={t('trashExpiry.enable')}
         checked={enabled}
         disabled={isPending}

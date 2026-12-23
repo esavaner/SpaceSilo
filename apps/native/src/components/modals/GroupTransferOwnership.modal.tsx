@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { EmptyState, Select, Text, theme } from '@repo/shared/native';
+import { EmptyState, Select } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useGroupActions } from '@/hooks/useGroupActions';
 import type { GroupDetail } from '@/hooks/useGroupList';
@@ -36,6 +36,7 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
   return (
     <FormModal
       title={t('groups.transfer')}
+      message={t('groups.transferHelp')}
       confirmLabel={t('groups.transfer')}
       destructive
       loading={isPending}
@@ -45,7 +46,6 @@ export const GroupTransferOwnershipModal = ({ group }: Props) => {
       <Row>
         <GroupIdentity group={group} subtitle={`#${group.id}`} />
       </Row>
-      <Text.S color={theme.colors.text.secondary}>{t('groups.transferHelp')}</Text.S>
       {candidates.length === 0 ? (
         <EmptyState description={t('groups.noCandidates')} />
       ) : (

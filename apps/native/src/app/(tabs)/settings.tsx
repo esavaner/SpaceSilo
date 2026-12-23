@@ -1,5 +1,5 @@
-import { SecondaryText, Section } from '@/components/layout';
-import { SettingsContent, SettingsHeading } from '@/components/settings-layout';
+import { CompactStack, FormActions, SecondaryText } from '@/components/layout';
+import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
 import { BaseLayout } from '@/components/base-layout';
 import { getConnectionStatus } from '@/api/_client';
 import { ServerLogo } from '@/components/general/server-logo';
@@ -8,7 +8,17 @@ import { AVAILABLE_LANGUAGES, resolveAppLanguage, setAppLanguage } from '@/i18n'
 import { useServerContext } from '@/providers/ServerProvider';
 import { SLIDESHOW_DURATION_OPTIONS } from '@/utils/viewer-slideshow';
 import { getSlideshowDurationSeconds, setSlideshowDurationSeconds } from '@/utils/viewer-slideshow-settings';
-import { Button, Icon, ListRow, Select, Tabs, useThemeColors, useThemeMode, type ThemeMode } from '@repo/shared/native';
+import {
+  Button,
+  Icon,
+  ListRow,
+  Select,
+  Tabs,
+  Text,
+  useThemeColors,
+  useThemeMode,
+  type ThemeMode,
+} from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
@@ -44,15 +54,17 @@ export default function SettingsPage() {
   return (
     <BaseLayout title={t('nav.settings')} refresh={{ page: 'connections' }}>
       <SettingsContent>
-        <Section>
+        <SettingsPanel>
           <SettingsHeading icon={Icon.Settings} title={t('settings.appearance')} />
-          <Tabs
-            style={{ borderWidth: 0 }}
-            accessibilityLabel={t('settings.theme')}
-            items={THEME_MODES.map((value) => ({ value, label: t(`settings.mode.${value}`) }))}
-            value={mode}
-            onValueChange={(value) => setMode(value as ThemeMode)}
-          />
+          <CompactStack>
+            <Text.FormLabel>{t('settings.theme')}</Text.FormLabel>
+            <Tabs
+              accessibilityLabel={t('settings.theme')}
+              items={THEME_MODES.map((value) => ({ value, label: t(`settings.mode.${value}`) }))}
+              value={mode}
+              onValueChange={(value) => setMode(value as ThemeMode)}
+            />
+          </CompactStack>
           <Select
             label={t('settings.appLanguage')}
             options={AVAILABLE_LANGUAGES.map((value) => ({ value, label: t(`settings.languages.${value}`) }))}
@@ -60,11 +72,14 @@ export default function SettingsPage() {
             onValueChange={(value) => void setAppLanguage(resolveAppLanguage(value))}
             closeLabel={t('close')}
           />
-        </Section>
+        </SettingsPanel>
 
-        <Section>
+        <SettingsPanel>
           <SettingsHeading icon={Icon.Image} title={t('nav.viewer')} />
-          <ShowOriginalsSwitch />
+          <CompactStack>
+            <ShowOriginalsSwitch reverse />
+            <SecondaryText>{t('settings.viewer')}</SecondaryText>
+          </CompactStack>
           <Select
             label={t('settings.duration')}
             options={SLIDESHOW_DURATION_OPTIONS.map((seconds) => ({
@@ -75,14 +90,14 @@ export default function SettingsPage() {
             onValueChange={(value) => void handleSlideshowDurationChange(value)}
             closeLabel={t('close')}
           />
-          <SecondaryText>{t('settings.viewer')}</SecondaryText>
-        </Section>
+        </SettingsPanel>
 
-        <Section>
+        <SettingsPanel>
           <SettingsHeading icon={Icon.DatabaseBackup} title={t('limits.title')} />
+          {allServers.length === 0 && <SecondaryText>{t('connections.empty')}</SecondaryText>}
           {allServers.map((server) => (
             <ListRow
-              bordered={false}
+              padded={false}
               key={server.id}
               accessibilityRole="link"
               leading={<ServerLogo />}
@@ -92,16 +107,18 @@ export default function SettingsPage() {
               onPress={() => router.push({ pathname: '/connections/[serverId]', params: { serverId: server.id } })}
             />
           ))}
-          <Button variant="tertiary" onPress={() => router.push('/connections')}>
-            <Icon.Settings size={18} aria-hidden />
-            {t('settings.manage')}
-          </Button>
-        </Section>
+          <FormActions>
+            <Button variant="secondary" onPress={() => router.push('/connections')}>
+              <Icon.Settings size={18} aria-hidden />
+              {t('settings.manage')}
+            </Button>
+          </FormActions>
+        </SettingsPanel>
 
-        <Section>
+        <SettingsPanel>
           <SettingsHeading icon={Icon.Info} title={t('settings.about')} />
           <SecondaryText>{`${t('settings.version')} ${Constants.expoConfig?.version ?? '—'}`}</SecondaryText>
-        </Section>
+        </SettingsPanel>
       </SettingsContent>
     </BaseLayout>
   );

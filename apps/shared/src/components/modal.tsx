@@ -19,10 +19,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import styled, { css } from 'styled-components/native';
 import { Icon } from '../assets/icons';
 import { ModalContext } from '../context/modal-provider';
-import { theme } from '../config/theme';
+import { theme, useThemeMode } from '../config/theme';
 import { Button } from './button';
 import { Text } from './text';
-import { useWebScrollLock } from './component-utils';
+import { ModalRegion, useWebScrollLock } from './component-utils';
 import { ModalBackdrop } from './modal-backdrop';
 
 type StyledProps = {
@@ -37,41 +37,41 @@ const ModalCard = styled.View<StyledProps>`
   flex-shrink: 1;
   max-height: 100%;
   background-color: ${theme.colors.surface.weak};
-  border-radius: ${theme.radius[300]};
+  width: 100%;
+  border-radius: ${theme.radius[400]};
   overflow: hidden;
 
-  ${
-    Platform.OS === 'web' &&
-    css`
-      color-scheme: light;
-    `
-  }
-
   ${({ $drawer }) =>
-    $drawer
-      ? css`
-          width: 100%;
-          border-radius: ${theme.radius[600]} ${theme.radius[600]} 0 0;
-        `
-      : css`
-          width: auto;
-        `}
+    $drawer &&
+    css`
+      border-bottom-left-radius: 0;
+      border-bottom-right-radius: 0;
+    `}
 `;
 
-const ModalBody = styled.ScrollView`
+const Header = styled.View`
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: ${theme.spacing[200]};
+`;
+
+const ModalBody = styled.ScrollView<{ $scheme: 'dark' | 'light' }>`
   flex-grow: 0;
+  flex-shrink: 1;
   ${
     Platform.OS === 'web' &&
-    css`
-      scrollbar-color: rgba(0, 0, 0, 0.2) transparent;
-      &::-webkit-scrollbar-track {
-        background: transparent;
-      }
+    css<{ $scheme: 'dark' | 'light' }>`
+      color-scheme: ${({ $scheme }) => $scheme};
+      scrollbar-color: ${theme.colors.surface.darker} transparent;
+      overscroll-behavior: contain;
     `
   }
 `;
 
 type ModalProps = ViewProps & {
+  /** Use for editors, multi-column forms and detailed lists. */
+  size?: 'standard' | 'wide';
   /** Visible heading and default accessible name. */
   title?: string;
   closeOverride?: () => void;
@@ -85,6 +85,7 @@ type ModalProps = ViewProps & {
 
 export const Modal = ({
   children,
+  size,
   title,
   style,
   closeOverride,
@@ -99,7 +100,8 @@ export const Modal = ({
 }: ModalProps) => {
   const context = useContext(ModalContext);
   useWebScrollLock();
-  const { width } = useWindowDimensions();
+  const { width, height } = useWindowDimensions();
+  const { scheme } = useThemeMode();
   const insets = useSafeAreaInsets();
   const progress = useSharedValue(0);
   const onClosedRef = useRef(closeOverride ?? context?.completeClose);
@@ -107,15 +109,20 @@ export const Modal = ({
   const [cardHeight, setCardHeight] = useState(0);
   const [locallyClosing, setLocallyClosing] = useState(false);
   const isClosing = closeOverride ? locallyClosing || !!closing : !!context?.isClosing;
-  const drawer = Platform.OS !== 'web' || width <= theme.breakpointNumbers.sm;
-  const maxWidth = drawer ? width : Math.min(840, Math.max(0, width - insets.left - insets.right - 32));
+  const [availableHeight, setAvailableHeight] = useState(height);
+  const [footerHeight, setFooterHeight] = useState(0);
+  const drawer = width < 600;
+  const compact = availableHeight < 420;
+  const gutter = drawer ? 16 : 24;
+  const verticalGap = compact ? 8 : 16;
+  const bottom = verticalGap + (drawer && availableHeight >= height - 1 ? insets.bottom : 0);
   const childArray = Children.toArray(children);
   const label = accessibilityLabel || ariaLabel || title;
   const buttons = childArray.filter((child) => isValidElement(child) && child.type === ModalButtons);
   const body = childArray.filter((child) => !isValidElement(child) || child.type !== ModalButtons);
   const horizontalPadding = {
-    paddingLeft: 24 + (drawer ? insets.left : 0),
-    paddingRight: 24 + (drawer ? insets.right : 0),
+    paddingLeft: gutter + (drawer ? insets.left : 0),
+    paddingRight: gutter + (drawer ? insets.right : 0),
   };
   const cardStyle = useAnimatedStyle(() =>
     drawer
@@ -150,46 +157,42 @@ export const Modal = ({
     throw new Error('Modal requires a ModalProvider or closeOverride.');
   }
 
+  // On very short windows (landscape keyboard or several rows of actions),
+  // let the actions scroll with the fields so neither can crowd the other out.
+  const pinned = availableHeight - footerHeight >= 160;
+  const footer = buttons.length > 0 && (
+    <View
+      onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
+      style={{ ...horizontalPadding, paddingTop: verticalGap, paddingBottom: bottom }}
+    >
+      <ModalRegion.Provider value={drawer ? 'sheetActions' : 'actions'}>{buttons}</ModalRegion.Provider>
+    </View>
+  );
   const content = (
     <>
-      {title != null && (
-        <View style={{ ...horizontalPadding, paddingTop: 24, paddingBottom: 16, flexShrink: 0 }}>
-          <ModalTitle>{title}</ModalTitle>
+      <Header style={{ ...horizontalPadding, paddingVertical: compact ? 4 : 12 }}>
+        {title != null && <ModalTitle numberOfLines={compact ? 2 : 3}>{title}</ModalTitle>}
+        <Button
+          isIcon
+          variant="tertiary"
+          accessibilityLabel={closeLabel}
+          onPress={handleClose}
+          disabled={isClosing}
+          hitSlop={4}
+          style={{ marginRight: -8 }}
+        >
+          <Icon.X size={20} aria-hidden />
+        </Button>
+      </Header>
+      <ModalBody $scheme={scheme} keyboardShouldPersistTaps="handled" bounces={false}>
+        <View
+          style={{ ...horizontalPadding, paddingTop: 4, paddingBottom: footer ? verticalGap / 2 : bottom, gap: 16 }}
+        >
+          <ModalRegion.Provider value="body">{body}</ModalRegion.Provider>
         </View>
-      )}
-      <ModalBody
-        contentContainerStyle={{
-          ...horizontalPadding,
-          paddingTop: title != null ? 0 : 24,
-          paddingBottom: buttons.length ? 16 : 24 + (drawer ? insets.bottom : 0),
-          gap: 16,
-        }}
-        keyboardShouldPersistTaps="handled"
-        bounces={false}
-      >
-        {body}
+        {!pinned && footer}
       </ModalBody>
-      {buttons.length > 0 && (
-        <View style={{ ...horizontalPadding, paddingBottom: 24 + (drawer ? insets.bottom : 0), flexShrink: 0 }}>
-          {buttons}
-        </View>
-      )}
-      <Button
-        isIcon
-        variant="tertiary"
-        size="small"
-        accessibilityLabel={closeLabel}
-        onPress={handleClose}
-        disabled={isClosing}
-        style={{
-          position: 'absolute',
-          top: 12,
-          right: 12 + (drawer ? insets.right : 0),
-          zIndex: theme.zIndex.raised,
-        }}
-      >
-        <Icon.X aria-hidden />
-      </Button>
+      {pinned && footer}
     </>
   );
 
@@ -205,7 +208,8 @@ export const Modal = ({
       accessibilityLabel={label}
       aria-labelledby={labelledBy}
     >
-      <Wrapper behavior={Platform.OS === 'ios' ? 'padding' : Platform.OS === 'android' ? 'height' : undefined}>
+      {/* Padding keeps the Android dialog above the keyboard even with edge-to-edge system bars. */}
+      <Wrapper behavior={Platform.OS === 'web' ? undefined : 'padding'}>
         <ModalBackdrop progress={progress} onPress={disableClickOutside ? undefined : handleClose} />
         <View
           pointerEvents="box-none"
@@ -213,20 +217,20 @@ export const Modal = ({
             flex: 1,
             alignItems: 'center',
             justifyContent: drawer ? 'flex-end' : 'center',
-            paddingTop: insets.top + 48,
-            paddingBottom: drawer ? 0 : insets.bottom + 48,
+            paddingTop: insets.top + (compact ? 8 : 24),
+            paddingBottom: drawer ? 0 : insets.bottom + (compact ? 8 : 24),
             paddingLeft: drawer ? 0 : insets.left + 16,
             paddingRight: drawer ? 0 : insets.right + 16,
           }}
+          onLayout={(event) => setAvailableHeight(event.nativeEvent.layout.height)}
         >
           <Animated.View
             style={[
               {
                 flexShrink: 1,
                 maxHeight: '100%',
-                width: drawer ? '100%' : undefined,
-                maxWidth,
-                minWidth: drawer ? undefined : Math.min(300, maxWidth),
+                width: '100%',
+                maxWidth: drawer ? undefined : size === 'wide' ? 680 : 480,
               },
               cardStyle,
             ]}
@@ -254,19 +258,18 @@ export const Modal = ({
   );
 };
 
-const ModalTitle = styled(Text.H2)`
-  margin-right: ${theme.spacing[800]};
+const ModalTitle = styled(Text.H3)`
+  flex: 1;
+  align-self: center;
 `;
 
-export const ModalError = styled(Text.M).attrs({ role: 'alert' })`
+export const ModalError = styled(Text.FormMessage).attrs({ role: 'alert' })`
   color: ${theme.colors.text.error};
-  margin: ${theme.spacing[200]} auto;
 `;
 
 export const ModalButtons = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
-  gap: ${theme.spacing[400]};
-  margin-top: ${theme.spacing[400]};
-  justify-content: center;
+  gap: ${theme.spacing[200]};
+  justify-content: flex-end;
 `;

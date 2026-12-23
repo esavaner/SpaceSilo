@@ -79,7 +79,7 @@ import {
   useThemeColors,
 } from '@repo/shared/native';
 import { useQueryClient } from '@tanstack/react-query';
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   NativeScrollEvent,
@@ -1636,9 +1636,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       scrollerRef={galleryScrollViewRef}
       noMaxWidth
     >
-      <ServerErrors disconnected="visible" errors={serverErrors} />
+      <ServerErrors key="errors" disconnected="visible" errors={serverErrors} />
       {showCameraRoll && !devicePending ? (
-        <>
+        <Fragment key="camera-roll">
           {deviceMedia.capability === 'expo-go' ? (
             <CompactStack>
               <Text.H3>{t('phone.expoGo.title')}</Text.H3>
@@ -1647,7 +1647,9 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
           ) : deviceMedia.capability === 'unsupported' ? (
             <SecondaryText>{t('phone.unsupported')}</SecondaryText>
           ) : deviceMedia.permission && !deviceMedia.permission.granted ? (
-            <PermissionNotice description={t('phone.permission.settingsHelp')} />
+            <CompactStack style={{ marginHorizontal: 12, marginTop: 12 }}>
+              <PermissionNotice description={t('phone.permission.settingsHelp')} />
+            </CompactStack>
           ) : deviceMedia.permission?.granted ? (
             <>
               {deviceMedia.permission.status === 'limited' ? (
@@ -1683,14 +1685,15 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
               {t(deviceMedia.error === 'load' ? 'phone.loadFailed' : 'phone.accessFailed')}
             </Text.S>
           ) : null}
-        </>
+        </Fragment>
       ) : null}
 
       {listState === 'loading' && !starting ? (
-        <LoadingState label={t(devicePending ? 'phone.loading' : 'gallery.loading')} />
+        <LoadingState key="loading" label={t(devicePending ? 'phone.loading' : 'gallery.loading')} />
       ) : listState === 'empty' ? (
         <EmptyState
-          description={currentAlbum ? t('albums.empty') : t('gallery.empty')}
+          key="empty"
+          title={currentAlbum ? t('albums.empty') : t('gallery.empty')}
           action={
             !isTv && (
               <Button
@@ -1709,6 +1712,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       ) : null}
 
       <GalleryGrid
+        key="gallery"
         ref={galleryGridRef}
         scrubberRef={scrubberRef}
         onTouchStart={startTouch}

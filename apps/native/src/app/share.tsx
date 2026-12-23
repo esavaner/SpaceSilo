@@ -6,7 +6,7 @@ import styled from 'styled-components/native';
 import { PREVIEW_TRUNCATED_HEADER, type GuestItem, type GuestPage } from '@repo/shared/common';
 import { guestApiBase } from '@/lib/share-url';
 import { Button, Icon, ListRow, LoadingState, PasswordInput, Text, theme } from '@repo/shared/native';
-import { ItemDetails, Panel, Row, Section, SecondaryText, SectionHeader } from '@/components/layout';
+import { FormActions, ItemDetails, Panel, Row, Section, SecondaryText, SectionHeader } from '@/components/layout';
 import { galleryColumnCount } from '@/components/gallery/gallery-items';
 
 const Screen = styled.ScrollView`
@@ -277,14 +277,20 @@ function SharedContent({ fragment }: { fragment: string }) {
             maxLength={72}
           />
           {!!error && <Text.S role="alert">{t(error)}</Text.S>}
-          <Button loading={busy} disabled={!password} onPress={submit}>
-            {t('continue')}
-          </Button>
+          <FormActions>
+            <Button loading={busy} disabled={!password} onPress={submit}>
+              {t('continue')}
+            </Button>
+          </FormActions>
         </Unlock>
       ) : error ? (
         <Unlock>
           <Text role="alert">{t(error)}</Text>
-          {secret && <Button onPress={() => void load('', false, '')}>{t('retry')}</Button>}
+          {secret && (
+            <FormActions>
+              <Button onPress={() => void load('', false, '')}>{t('retry')}</Button>
+            </FormActions>
+          )}
         </Unlock>
       ) : page && base ? (
         <Section>

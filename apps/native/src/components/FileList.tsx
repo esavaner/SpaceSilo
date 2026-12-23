@@ -247,7 +247,7 @@ export const FileList = ({ list, selection, onHome, refreshControl }: FileListPr
           <LoadingState label={t('loading')} />
         ) : !serverErrors.length ? (
           <EmptyState
-            description={t('files.empty')}
+            title={t('files.empty')}
             action={
               canAdd && (
                 <EmptyActions>

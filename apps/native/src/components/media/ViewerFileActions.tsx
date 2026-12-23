@@ -22,8 +22,7 @@ export function ViewerFileActions({ media, onSelect, iconOnly, onDownload }: Pro
   const button = (
     <Button
       isIcon={iconOnly}
-      size={iconOnly ? 'small' : undefined}
-      variant="tertiary"
+      variant={'tertiary'}
       style={iconOnly ? undefined : footerButton}
       accessibilityLabel={label}
       onPress={() => {

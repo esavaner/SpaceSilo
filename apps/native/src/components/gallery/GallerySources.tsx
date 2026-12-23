@@ -1,4 +1,5 @@
-import { Button, Icon, Modal, Text, theme, useModal, type LucideIcon } from '@repo/shared/native';
+import { Button, Icon, Modal, ModalButtons, Text, theme, useModal, type LucideIcon } from '@repo/shared/native';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { FlatList, Platform, ScrollView } from 'react-native';
 import styled from 'styled-components/native';
@@ -19,10 +20,8 @@ const Entry = styled(Row)<{ $muted: boolean }>`
   opacity: ${({ $muted }) => ($muted ? 0.6 : 1)};
 `;
 
-const SourceSection = styled(CompactStack)`
-  padding-top: ${theme.spacing[300]};
-  border-top-width: ${theme.borderWeight[25]};
-  border-color: ${theme.colors.neutral.base};
+const SourceSection = styled(CompactStack)<{ $spaced: boolean }>`
+  padding-top: ${({ $spaced }) => ($spaced ? theme.spacing[300] : 0)};
 `;
 
 const Preview = styled.View`
@@ -61,6 +60,29 @@ function Previews({ items }: { items: SelectedSource['items'] }) {
       keyExtractor={(item) => item.id}
       renderItem={({ item }) => <SelectionThumbnail item={item} />}
     />
+  );
+}
+
+function SelectionNames({ items }: { items: SelectedSource['items'] }) {
+  const { t } = useTranslation();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      {items.length > 3 && (
+        <Button
+          size="small"
+          variant="tertiary"
+          accessibilityState={{ expanded }}
+          onPress={() => setExpanded(!expanded)}
+        >
+          {t('details')}
+          {expanded ? <Icon.ChevronUp size={16} aria-hidden /> : <Icon.ChevronDown size={16} aria-hidden />}
+        </Button>
+      )}
+      {(items.length <= 3 || expanded) && (
+        <SecondaryText>{items.map((item) => item.name ?? item.id).join(', ')}</SecondaryText>
+      )}
+    </>
   );
 }
 
@@ -136,24 +158,13 @@ export function GallerySelectionReview({
   const hasAlbums = selected.some((source) => source.albums.length);
   const ordered = [...selected].sort((a, b) => reviewOrder(a) - reviewOrder(b));
   return (
-    <Modal closeLabel={t('close')} title={t('gallery.review.title')}>
+    <Modal closeLabel={t('close')} title={t('gallery.review.title')} size="wide">
       {mixed && <SecondaryText>{t(hasAlbums ? 'gallery.review.mixedAlbums' : 'gallery.review.mixed')}</SecondaryText>}
-      {archiveAction && (
-        <Button
-          onPress={() => {
-            closeModal();
-            archiveAction.onPress();
-          }}
-        >
-          <archiveAction.icon size={18} aria-hidden />
-          {archiveAction.label}
-        </Button>
-      )}
-      {ordered.map((source) => {
+      {ordered.map((source, index) => {
         const { key, group, items, photos, albums, incomplete } = source;
         const access = group ? t(`files.access.${group.access}`) : t('gallery.review.unknown');
         return (
-          <SourceSection key={key}>
+          <SourceSection key={key} $spaced={index > 0}>
             <WrappingRow>
               <TitleDetails style={{ flexBasis: 185 }}>
                 <SourceName source={source} />
@@ -196,17 +207,17 @@ export function GallerySelectionReview({
               ({ problem, affected }) =>
                 affected.length > 0 && (
                   <CompactStack key={problem}>
-                    <Row>
-                      <TitleDetails>
+                    <WrappingRow>
+                      <TitleDetails style={{ flexBasis: 185 }}>
                         <Text.S weight={600}>{problem}</Text.S>
-                        <SecondaryText>{affected.map((item) => item.name ?? item.id).join(', ')}</SecondaryText>
+                        <SelectionNames items={affected} />
                       </TitleDetails>
                       {affected.length < items.length && (
                         <Button size="small" variant="tertiary" onPress={() => deselect(affected)}>
                           {t('gallery.review.deselect')}
                         </Button>
                       )}
-                    </Row>
+                    </WrappingRow>
                     <Previews items={affected} />
                   </CompactStack>
                 )
@@ -214,6 +225,19 @@ export function GallerySelectionReview({
           </SourceSection>
         );
       })}
+      {archiveAction && (
+        <ModalButtons>
+          <Button
+            onPress={() => {
+              closeModal();
+              archiveAction.onPress();
+            }}
+          >
+            <archiveAction.icon size={18} aria-hidden />
+            {archiveAction.label}
+          </Button>
+        </ModalButtons>
+      )}
     </Modal>
   );
 }

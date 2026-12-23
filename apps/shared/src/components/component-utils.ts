@@ -1,6 +1,8 @@
 import type { KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Platform, type PressableProps, type KeyDownEvent } from 'react-native';
-import { useEffect, useState } from 'react';
+import { createContext, useEffect, useState } from 'react';
+
+export const ModalRegion = createContext<'body' | 'sheetActions' | 'actions' | null>(null);
 
 // Web Pressable assigns tabIndex=0 even when focusable is false. TV uses focusable for D-pad navigation.
 export const pressableFocus = (

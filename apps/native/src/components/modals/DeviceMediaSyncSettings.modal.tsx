@@ -1,7 +1,8 @@
-import { SecondaryText, Section } from '../layout';
+import { CompactStack, InsetPanel, SecondaryText, Section } from '../layout';
+import { FormModal } from './Confirm.modal';
 import { useState } from 'react';
 import { syncIntervals } from '@/utils/device-media-sync-text';
-import { Button, InputInfo, Modal, ModalButtons, Select, Switch, useModal } from '@repo/shared/native';
+import { InputInfo, Select, Switch, Text, useModal } from '@repo/shared/native';
 import { toast } from '@/lib/toast';
 import { useTranslation } from 'react-i18next';
 import { UploadDestinationFields } from '@/components/UploadDestinationFields';
@@ -55,10 +56,23 @@ export const DeviceMediaSyncSettingsModal = () => {
   };
 
   return (
-    <Modal closeLabel={t('close')} title={t('nav.settings')}>
-      <SecondaryText>{t('sync.settings.help')}</SecondaryText>
-      <SecondaryText>{t('sync.settings.accountHelp')}</SecondaryText>
-      <Section>
+    <FormModal
+      title={t(sync.profile.serverId ? 'nav.settings' : 'sync.setup.title')}
+      message={t('sync.settings.help')}
+      confirmLabel={t('save')}
+      loading={saving}
+      disableClickOutside={saving}
+      onConfirm={save}
+    >
+      <CompactStack>
+        {destination.availableServers.length === 1 && destination.selectedServer && destination.targetGroup && (
+          <InsetPanel>
+            <SecondaryText>{t('sync.target')}</SecondaryText>
+            <Text.M>
+              {t('sync.targetValue', { server: destination.selectedServer.label, group: destination.targetGroup.name })}
+            </Text.M>
+          </InsetPanel>
+        )}
         <UploadDestinationFields
           destination={destination}
           submitted={submitted}
@@ -67,6 +81,9 @@ export const DeviceMediaSyncSettingsModal = () => {
         {submitted && destination.targetGroup && !destination.selectedServer?.client.account?.id && (
           <InputInfo error>{t('sync.signIn')}</InputInfo>
         )}
+        {sync.profile.serverId ? <SecondaryText>{t('sync.settings.accountHelp')}</SecondaryText> : null}
+      </CompactStack>
+      <Section>
         <Select
           label={t('sync.settings.interval')}
           closeLabel={t('close')}
@@ -84,17 +101,14 @@ export const DeviceMediaSyncSettingsModal = () => {
             { value: 'skip', label: t('skip') },
           ]}
         />
-        <Switch checked={draftWifiOnly} onValueChange={setDraftWifiOnly} label={t('sync.settings.wifi')} />
-        <Switch checked={draftChargingOnly} onValueChange={setDraftChargingOnly} label={t('sync.settings.charging')} />
+        <Switch reverse checked={draftWifiOnly} onValueChange={setDraftWifiOnly} label={t('sync.settings.wifi')} />
+        <Switch
+          reverse
+          checked={draftChargingOnly}
+          onValueChange={setDraftChargingOnly}
+          label={t('sync.settings.charging')}
+        />
       </Section>
-      <ModalButtons>
-        <Button variant="secondary" onPress={closeModal}>
-          {t('cancel')}
-        </Button>
-        <Button onPress={() => void save()} loading={saving}>
-          {t('save')}
-        </Button>
-      </ModalButtons>
-    </Modal>
+    </FormModal>
   );
 };

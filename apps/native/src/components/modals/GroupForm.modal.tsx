@@ -14,12 +14,6 @@ import { FormInput, formInputActions, formSubmit } from '../FormInput';
 import { GroupInviteFields, inviteMembers, type Invitee } from '../GroupInviteFields';
 import { Section, WrappingRow } from '../layout';
 
-const Membership = styled(Section)`
-  border-top-width: ${theme.borderWeight[25]};
-  border-top-color: ${theme.colors.neutral.base};
-  padding-top: ${theme.spacing[400]};
-`;
-
 const Swatch = styled.Pressable`
   align-items: center;
   justify-content: center;
@@ -82,7 +76,6 @@ export function GroupFormModal({ group }: { group?: Pick<GroupDetail, 'id' | 'se
       onConfirm={submit}
     >
       <Section>
-        {!group && <Text.H3>{t('groups.info')}</Text.H3>}
         {group || (servers.length === 1 && server) ? (
           <Text.S color={theme.colors.text.secondary}>
             {server?.label ?? t('connections.empty')}
@@ -152,8 +145,8 @@ export function GroupFormModal({ group }: { group?: Pick<GroupDetail, 'id' | 'se
         />
       </Section>
       {!group && server && (
-        <Membership>
-          <Text.H3>{t('groups.membership')}</Text.H3>
+        <Section>
+          <Text.M weight={600}>{t('groups.membership')}</Text.M>
           <GroupInviteFields
             key={serverId}
             serverId={serverId}
@@ -162,7 +155,7 @@ export function GroupFormModal({ group }: { group?: Pick<GroupDetail, 'id' | 'se
             onChange={setSelected}
             disabled={isPending}
           />
-        </Membership>
+        </Section>
       )}
     </FormModal>
   );

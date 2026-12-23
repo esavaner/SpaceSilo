@@ -19,12 +19,10 @@ const List = styled.View`
   padding: 0 ${theme.spacing[300]};
 `;
 
-const Entry = styled.View<{ $divider: boolean }>`
+const Entry = styled.View`
   flex-direction: row;
   gap: ${theme.spacing[300]};
   padding: ${theme.spacing[300]} 0;
-  border-top-width: ${({ $divider }) => ($divider ? theme.borderWeight[25] : '0px')};
-  border-top-color: ${theme.colors.neutral.base};
 `;
 
 const icons = { invite: Icon.Users, scan: Icon.Image, backup: Icon.DatabaseBackup, upload: Icon.CloudUpload };
@@ -82,7 +80,7 @@ export default function NotificationsPage() {
                 )}
               </Row>
               <List>
-                {entries.map((item, index) => {
+                {entries.map((item) => {
                   const { id, read, createdAt } = item;
                   const EventIcon = 'event' in item ? icons[item.event.kind] : toastIcons[item.tone];
                   const { title, details, tone } =
@@ -98,7 +96,7 @@ export default function NotificationsPage() {
                         : colors.primary.inverted;
                   return (
                     <SwipeToRead key={id} read={read} onRead={() => mark(true, id)}>
-                      <Entry $divider={index > 0}>
+                      <Entry>
                         <EventIcon size={20} color={color} aria-hidden />
                         <ItemDetails>
                           <Text.M weight={read ? 500 : 700}>{title}</Text.M>

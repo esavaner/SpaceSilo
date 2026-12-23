@@ -3717,7 +3717,7 @@ async function syncRoute(view) {
   vi.doMock('styled-components/native', () => import('./styled.mjs'));
   vi.doMock('@repo/shared/native', async () => ({
     Button: () => null,
-    EmptyState: () => null,
+    EmptyState: ({ description }) => Text({ children: description }),
     Modal: Container,
     ModalButtons: Container,
     Switch: () => null,

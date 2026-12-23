@@ -1,7 +1,8 @@
-import { SecondaryText } from './layout';
-import { EmptyState, InputInfo, Select } from '@repo/shared/native';
+import { InsetPanel, SecondaryText } from './layout';
+import { EmptyState, InputInfo, Select, Text } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { getGroupKey } from '@/hooks/useGroupList';
+import type { FileFolder } from '@/hooks/useFileList';
 import type { useGroupDestination } from '@/hooks/useGroupDestination';
 import type { useUploadDestination } from '@/hooks/useUploadDestination';
 import { groupLabel } from '@/utils/group-transfers';
@@ -44,6 +45,16 @@ export const GroupDestinationFields = ({ destination, showGroupSelect = true }: 
     </>
   );
 };
+
+export function FolderDestination({ folder }: { folder?: FileFolder }) {
+  const { t } = useTranslation();
+  return (
+    <InsetPanel>
+      <Text.Label>{t('files.upload.destination')}</Text.Label>
+      <Text.S>{[folder?.label, folder?.path].filter(Boolean).join(' / ') || t('home')}</Text.S>
+    </InsetPanel>
+  );
+}
 
 export function GroupDestinationStatus({
   destination,

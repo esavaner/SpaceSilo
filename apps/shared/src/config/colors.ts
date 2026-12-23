@@ -20,12 +20,13 @@ export const baseColors = {
   brown: {
     50: '#fdfbf9',
     100: '#f7f3f0',
-    200: '#efede9',
-    300: '#e8ddd6',
-    400: '#c4b8b1',
+    200: '#f0efeb',
+    300: '#e6dfda',
+    400: '#c8beb8',
     500: '#a99b93',
     600: '#8c7e76',
     700: '#6b5d55',
+    750: '#50443e',
     800: '#3f2c26',
     900: '#2f2520',
   },
@@ -138,10 +139,10 @@ export const lightColors = {
   },
   surface: {
     weak: baseColors.base.white,
-    default: baseColors.brown[100],
-    medium: baseColors.brown[200],
-    stronger: baseColors.brown[300],
-    darker: baseColors.brown[400],
+    default: baseColors.brown[200],
+    medium: baseColors.brown[300],
+    stronger: baseColors.brown[400],
+    darker: baseColors.brown[500],
     brandPrimary: baseColors.blue[500],
     gradient: {
       start: baseColors.blue[500],
@@ -156,16 +157,18 @@ export const lightColors = {
     inverted: baseColors.blue[500],
   },
   secondary: {
-    default: baseColors.base.white,
-    base: baseColors.yellow[400],
-    hover: baseColors.yellow[400],
-    active: baseColors.yellow[500],
+    default: 'transparent',
+    base: baseColors.blue[500],
+    hover: baseColors.blue[200],
+    active: baseColors.blue[300],
   },
   tertiary: {
     default: baseColors.base.white,
     hover: baseColors.slate[100],
     active: baseColors.slate[300],
   },
+  switchOff: baseColors.grey[500],
+  activeBadge: { background: baseColors.base.white, text: baseColors.blue[600] },
   disabled: baseColors.slate[100],
   neutral: {
     default: baseColors.brown[50],
@@ -191,12 +194,13 @@ export const lightColors = {
   text: {
     default: baseColors.brown[900],
     success: baseColors.green[700],
+    warning: baseColors.yellow[800],
     error: baseColors.red[600],
     inverted: baseColors.base.white,
-    secondary: baseColors.brown[700],
-    assistive: baseColors.brown[600],
+    secondary: baseColors.brown[750],
+    assistive: baseColors.brown[700],
     disabled: baseColors.slate[600],
-    muted: baseColors.slate[500],
+    muted: baseColors.slate[600],
     light: baseColors.base.white,
   },
 };
@@ -214,9 +218,9 @@ export const darkColors: ThemeColors = {
   surface: {
     weak: baseColors.grey[900],
     default: baseColors.grey[930],
-    medium: baseColors.grey[950],
-    stronger: baseColors.grey[800],
-    darker: baseColors.grey[700],
+    medium: baseColors.grey[800],
+    stronger: baseColors.grey[700],
+    darker: baseColors.grey[600],
     brandPrimary: baseColors.blue[500],
     gradient: {
       start: baseColors.blue[700],
@@ -231,16 +235,17 @@ export const darkColors: ThemeColors = {
     inverted: baseColors.blue[400],
   },
   secondary: {
-    default: baseColors.grey[900],
-    base: baseColors.yellow[500],
-    hover: baseColors.yellow[600],
-    active: baseColors.yellow[700],
+    default: 'transparent',
+    base: baseColors.blue[500],
+    hover: baseColors.blue[600],
+    active: baseColors.blue[700],
   },
   tertiary: {
     default: baseColors.grey[900],
     hover: baseColors.slate[800],
     active: baseColors.slate[700],
   },
+  switchOff: baseColors.brown[600],
   disabled: baseColors.slate[800],
   neutral: {
     default: baseColors.brown[900],
@@ -266,12 +271,26 @@ export const darkColors: ThemeColors = {
   text: {
     default: baseColors.brown[50],
     success: baseColors.green[500],
+    warning: baseColors.yellow[500],
     error: baseColors.red[400],
     inverted: baseColors.grey[900],
-    secondary: baseColors.brown[300],
+    secondary: baseColors.brown[200],
     assistive: baseColors.brown[400],
     disabled: baseColors.slate[500],
     muted: baseColors.slate[400],
     light: baseColors.base.white,
   },
 };
+
+export function contrastTextColor(hex: string, backdrop: string = baseColors.base.white) {
+  const alpha = hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1;
+  function linear(offset: number) {
+    const channel = parseInt(hex.slice(offset, offset + 2), 16);
+    const behind = parseInt(backdrop.slice(offset, offset + 2), 16);
+    const srgb = (channel * alpha + behind * (1 - alpha)) / 255;
+    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+  }
+  const luminance = 0.2126 * linear(1) + 0.7152 * linear(3) + 0.0722 * linear(5);
+  // This is where black and white have equal WCAG contrast.
+  return luminance < Math.sqrt(0.05 * 1.05) - 0.05 ? baseColors.base.white : baseColors.base.black;
+}

@@ -1,6 +1,5 @@
 import type { GroupAccessLevel, UserSearchResponse } from '@repo/shared/common';
 import { Avatar, Button, DropdownMenu, Icon, Input, ListRow, useThemeColors } from '@repo/shared/native';
-import { useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useUserSearch } from '@/hooks/useUserSearch';
 import { GroupMember } from './GroupMember';
@@ -19,7 +18,6 @@ type Props = {
 
 export function GroupInviteFields({ serverId, excluded, selected, onChange, disabled }: Props) {
   const { t } = useTranslation();
-  const { height } = useWindowDimensions();
   const colors = useThemeColors();
   const { query, results, isSearchLoading, searchError, searchUsers } = useUserSearch(serverId);
   const available = results.filter(
@@ -53,7 +51,7 @@ export function GroupInviteFields({ serverId, excluded, selected, onChange, disa
             nativeID={menuId}
             role={isMobile ? undefined : 'dialog'}
             accessibilityLabel={t('invites.search')}
-            style={isMobile ? { minHeight: height * 0.62 } : { padding: 8, minWidth: 280 }}
+            style={isMobile ? undefined : { padding: 8, minWidth: 280 }}
           >
             <Input
               autoFocus
@@ -75,11 +73,11 @@ export function GroupInviteFields({ serverId, excluded, selected, onChange, disa
             {available.map((user) => (
               <ListRow
                 key={user.id}
-                bordered={false}
+                padded={false}
                 leading={<Avatar size="sm" alt={user.name || user.email} accessible={false} />}
                 title={user.name || user.email}
                 description={user.name ? user.email : undefined}
-                trailing={<Icon.Plus color={colors.primary.default} size={20} aria-hidden />}
+                trailing={<Icon.Plus color={colors.primary.inverted} size={20} aria-hidden />}
                 disabled={disabled}
                 onPress={() => {
                   onChange([...selected, { ...user, access: 'edit' }]);

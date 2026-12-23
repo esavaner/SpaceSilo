@@ -1,6 +1,7 @@
 import { forwardRef } from 'react';
 import { Image, Platform, type PressableProps, type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
+import { contrastTextColor } from '../config/colors';
 import { outlineOffset, theme } from '../config/theme';
 import { Text } from './text';
 import { pressableFocus, useNativeInteraction } from './component-utils';
@@ -65,6 +66,7 @@ export const Avatar = forwardRef<ViewInstance, Props>(
     ref
   ) => {
     const { isActive, ...interactionHandlers } = useNativeInteraction({ onFocus, onBlur, onPressIn, onPressOut });
+    const initialsColor = color ? contrastTextColor(color) : undefined;
     const isInteractive = !!onPress || !!rest.onLongPress;
 
     return (
@@ -86,11 +88,15 @@ export const Avatar = forwardRef<ViewInstance, Props>(
         {src ? (
           <Image source={{ uri: src }} alt="" style={{ width: '100%', height: '100%' }} />
         ) : size === 'lg' ? (
-          <Text.H1 role="presentation">{getInitials(alt)}</Text.H1>
+          <Text.H1 color={initialsColor} role="presentation">
+            {getInitials(alt)}
+          </Text.H1>
         ) : size === 'md' ? (
-          <Text.H3 role="presentation">{getInitials(alt)}</Text.H3>
+          <Text.H3 color={initialsColor} role="presentation">
+            {getInitials(alt)}
+          </Text.H3>
         ) : (
-          <Text>{getInitials(alt)}</Text>
+          <Text color={initialsColor}>{getInitials(alt)}</Text>
         )}
       </Container>
     );

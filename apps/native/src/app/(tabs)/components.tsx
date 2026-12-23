@@ -34,6 +34,7 @@ import {
   Switch,
   Tabs,
   baseColors,
+  contrastTextColor,
   theme,
   useModal,
   useThemeMode,
@@ -77,19 +78,6 @@ function colorEntries(palette: Palette, prefix = ''): [string, string][] {
   });
 }
 
-function swatchTextColor(hex: string, backdrop: string) {
-  const alpha = hex.length === 9 ? parseInt(hex.slice(7), 16) / 255 : 1;
-  const [red, green, blue] = [1, 3, 5].map((offset) => {
-    const channel = parseInt(hex.slice(offset, offset + 2), 16);
-    const behind = parseInt(backdrop.slice(offset, offset + 2), 16);
-    const srgb = (channel * alpha + behind * (1 - alpha)) / 255;
-    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  });
-  const luminance = 0.2126 * red + 0.7152 * green + 0.0722 * blue;
-  // This is where black and white have equal WCAG contrast.
-  return luminance < Math.sqrt(0.05 * 1.05) - 0.05 ? baseColors.base.white : baseColors.base.black;
-}
-
 function ColorPreview({
   palette,
   backdrop,
@@ -104,7 +92,7 @@ function ColorPreview({
       {withGroupTitle && typeof value !== 'string' && <Text.Label role="heading">{group}</Text.Label>}
       <SwatchGrid>
         {colorEntries({ [group]: value }).map(([token, hex]) => {
-          const color = swatchTextColor(hex, backdrop);
+          const color = contrastTextColor(hex, backdrop);
           return (
             <Swatch key={token} aria-hidden style={{ backgroundColor: hex }}>
               <Text.Caption color={color}>{token}</Text.Caption>
@@ -146,31 +134,46 @@ export default function ComponentsPage() {
     })),
   ];
 
-  const openExample = (example: 'standard' | 'long' | 'locked') =>
+  const openExample = (example: 'standard' | 'long' | 'locked' | 'empty') =>
     openModal(
-      <Modal title="Example dialog" closeLabel="Close example" disableClickOutside={example === 'locked'}>
-        <Text.M>
-          {example === 'locked'
-            ? 'Backdrop taps are disabled. Close with the button, Escape, or Android Back.'
-            : 'Only this content scrolls. The title and buttons stay visible.'}
-        </Text.M>
-        <Input label="Modal value" placeholder="Check keyboard and focus" />
-        <ModalError>Example validation error.</ModalError>
+      <Modal
+        title={example === 'empty' ? 'Choose a destination' : 'Example dialog'}
+        size={example === 'long' ? 'wide' : undefined}
+        closeLabel="Close example"
+        disableClickOutside={example === 'locked'}
+      >
+        {example === 'empty' ? (
+          <EmptyState description="No writable folders are available." />
+        ) : (
+          <>
+            <Text.M>
+              {example === 'locked'
+                ? 'Backdrop taps are disabled. Close with the button, Escape, or Android Back.'
+                : 'Resize the window or open the keyboard to check the scrolling area and actions.'}
+            </Text.M>
+            <Input label="Modal value" placeholder="Check keyboard and focus" />
+            <ModalError>Example validation error.</ModalError>
+          </>
+        )}
         {example === 'long' &&
           Array.from({ length: 30 }, (_, index) => <Text.M key={index}>Modal row {index + 1}</Text.M>)}
         <ModalButtons>
           <Button variant="secondary" onPress={closeModal}>
             Cancel
           </Button>
-          <Button onPress={closeModal}>Done</Button>
-          <Button
-            onPress={() => {
-              setShowFullPageLoader(true);
-              closeModal();
-            }}
-          >
-            Close dialog while loading
+          <Button disabled={example === 'empty'} onPress={closeModal}>
+            Done
           </Button>
+          {example !== 'empty' && (
+            <Button
+              onPress={() => {
+                setShowFullPageLoader(true);
+                closeModal();
+              }}
+            >
+              Close dialog while loading
+            </Button>
+          )}
           {example === 'standard' && (
             <Button
               onPress={() => {
@@ -270,9 +273,7 @@ export default function ComponentsPage() {
             <Badge size="md">Medium</Badge>
             <Badge size="lg">Large</Badge>
           </Row>
-          <Badge textColor={baseColors.base.white} backgroundColor="#ef8354">
-            Custom color
-          </Badge>
+          <Badge backgroundColor="#ef8354">Custom color</Badge>
           <Row style={{ alignItems: 'center' }}>
             <GroupBadge group={{ name: 'Group', color: baseColors.teal[500] }} />
             <GroupBadge group={{ name: 'Compact group', color: baseColors.teal[500] }} compact />
@@ -517,6 +518,7 @@ export default function ComponentsPage() {
           <SectionHeader>Modal</SectionHeader>
           <Row>
             <Button onPress={() => openExample('standard')}>Open modal</Button>
+            <Button onPress={() => openExample('empty')}>Open empty modal</Button>
             <Button onPress={() => openExample('long')}>Open long modal</Button>
             <Button onPress={() => openExample('locked')}>Open modal no backdrop</Button>
           </Row>

@@ -1,9 +1,11 @@
 import { useTranslation } from 'react-i18next';
 import { useFileActions } from '@/hooks/useFileActions';
-import { Pagination, Text, usePagination } from '@repo/shared/native';
+import { Icon, Text, useThemeColors } from '@repo/shared/native';
 import { getFileKey, type FileListItem } from '@/hooks/useFileList';
 import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
 import { FormModal } from './Confirm.modal';
+import { FileSelection } from './FileSelection';
+import { Row } from '../layout';
 
 type FileRemoveModalProps = {
   files: FileListItem[];
@@ -12,11 +14,11 @@ type FileRemoveModalProps = {
 
 export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
   const { t } = useTranslation();
+  const colors = useThemeColors();
   const { remove, isPending } = useFileActions(onSuccess);
   const { groups } = useGroupList({
     serverId: files.every((file) => file.serverId === files[0].serverId) ? files[0]?.serverId : undefined,
   });
-  const { currentItems, currentPage, totalCount, itemsPerPage, paginate } = usePagination(files, 5);
   const canRemove =
     files.length > 0 &&
     files.every((file) => {
@@ -38,20 +40,20 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
         remove(files.map(({ uri, groupId, serverId }) => ({ fileUri: uri, groupId, serverId })));
       }}
     >
-      {totalCount > 1 && <Text.S>{t('gallery.selected', { itemCount: totalCount })}</Text.S>}
-      {currentItems.map((file) => (
-        <Text key={getFileKey(file)} numberOfLines={1}>
-          {file.name}
-        </Text>
-      ))}
-      <Pagination
-        variant="simple"
-        currentPage={currentPage}
-        totalCount={totalCount}
-        perPage={itemsPerPage}
-        paginate={paginate}
-        labels={{ previous: t('trashActions.previous'), next: t('trashActions.next'), jump: t('trashActions.jump') }}
-      />
+      <FileSelection
+        files={files}
+        title={files.length > 1 ? t('gallery.selected', { itemCount: files.length }) : undefined}
+      >
+        {(file) => {
+          const ItemIcon = file.isDirectory ? Icon.Folder : Icon.FileText;
+          return (
+            <Row key={getFileKey(file)}>
+              <ItemIcon size={18} color={colors.text.secondary} aria-hidden />
+              <Text.S style={{ flex: 1 }}>{file.name}</Text.S>
+            </Row>
+          );
+        }}
+      </FileSelection>
     </FormModal>
   );
 };

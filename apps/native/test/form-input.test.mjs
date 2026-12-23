@@ -19,6 +19,7 @@ vi.mock('react-i18next');
 vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('@repo/shared/native', async () => ({
   Input: input,
+  PasswordInput: input,
   Button: button,
   Text: { H1: () => null },
   ...(await import('./theme.mjs')),
@@ -61,6 +62,10 @@ async function mountAuth({ OS = 'web', isTV = false, ...props } = {}) {
 
 it('validates every visible login field, focuses the first error and submits corrected values with Enter', async () => {
   const { fields, focus, onSubmit, edit, enter, submit } = await mountAuth({ includeServerUrl: true });
+  expect(fields['form.password']).toMatchObject({
+    showPasswordLabel: 'password.show',
+    hidePasswordLabel: 'password.hide',
+  });
   expect(submit.disabled).toBeFalsy();
   await act(async () => submit.onPress());
   expect(onSubmit).not.toHaveBeenCalled();

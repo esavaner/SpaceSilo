@@ -1,5 +1,5 @@
 import { noteTitle } from '@/utils/common';
-import { ActionRow, WrappingRow } from '../layout';
+import { CompactStack, SecondaryText, WrappingRow } from '../layout';
 import { GroupBadge } from '../GroupBadge';
 import { MarkdownContent } from '@/components/MarkdownContent';
 import { type GroupListItem } from '@/hooks/useGroupList';
@@ -50,7 +50,7 @@ export function TrashedNoteDetailsModal({ server, noteId, groups, group }: Trash
   });
   if (!data) {
     return (
-      <Modal closeLabel={t('close')} accessibilityLabel={t('nav.notes')}>
+      <Modal closeLabel={t('close')} title={t('nav.notes')} size="wide">
         {error ? <ModalError>{tApiErr(t, error)}</ModalError> : <LoadingState label={t('loading')} />}
       </Modal>
     );
@@ -65,18 +65,11 @@ export function TrashedNoteDetailsModal({ server, noteId, groups, group }: Trash
   );
 }
 
-const NoteContent = styled.ScrollView`
-  max-height: 320px;
-  padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
-  border-radius: ${theme.radius[300]};
-  background-color: ${theme.colors.surface.medium};
-`;
-
 const ColorSwatch = styled.View`
   width: 12px;
   height: 12px;
   border-radius: ${theme.radius.full};
+  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
 `;
 
 const formatDate = (value: Date | string, language: string) => new Date(value).toLocaleString(language);
@@ -114,36 +107,47 @@ export const NoteDetailsModal = ({ note, groups, group, serverLabel, canEdit = f
   };
 
   return (
-    <Modal closeLabel={t('close')} title={title}>
-      <WrappingRow accessible accessibilityLabel={t('notes.sharedVia', { group: groupName, server: serverLabel })}>
-        <GroupBadge group={group} label={groupName} />
-        <Badge>{serverLabel}</Badge>
-      </WrappingRow>
-      <ActionRow>
-        <Badge>{t('notes.updatedAt', { value: formatDate(currentNote.updatedAt, i18n.language) })}</Badge>
-        <Badge>{t('notes.createdAt', { value: formatDate(currentNote.createdAt, i18n.language) })}</Badge>
+    <Modal closeLabel={t('close')} title={title} size="wide">
+      <WrappingRow>
+        <WrappingRow
+          accessible
+          accessibilityLabel={t('notes.sharedVia', { group: groupName, server: serverLabel })}
+          style={{ maxWidth: '100%' }}
+        >
+          <GroupBadge group={group} label={groupName} wrap />
+          <SecondaryText style={{ flexShrink: 1 }}>{serverLabel}</SecondaryText>
+        </WrappingRow>
         {currentNote.pinned ? <Badge>{t('notes.pinned')}</Badge> : null}
         {currentNote.color ? (
-          <Badge accessibilityLabel={t('notes.colorLabel', { value: currentNote.color })}>
-            <ColorSwatch aria-hidden style={{ backgroundColor: currentNote.color }} />
-          </Badge>
+          <ColorSwatch
+            accessible
+            accessibilityLabel={t('notes.colorLabel', { value: currentNote.color })}
+            style={{ backgroundColor: currentNote.color }}
+          />
         ) : null}
-      </ActionRow>
-      <NoteContent style={currentNote.color ? { borderColor: currentNote.color } : undefined}>
-        <MarkdownContent
-          markdown={currentNote.content}
-          enableTaskListItemToggle={canEdit && !isPending}
-          onTaskListItemPress={canEdit ? handleTaskPress : undefined}
-        />
-      </NoteContent>
+      </WrappingRow>
+      <MarkdownContent
+        markdown={currentNote.content}
+        enableTaskListItemToggle={canEdit && !isPending}
+        onTaskListItemPress={canEdit ? handleTaskPress : undefined}
+      />
+      <CompactStack>
+        <SecondaryText>
+          {t('notes.updatedAt', { value: formatDate(currentNote.updatedAt, i18n.language) })}
+        </SecondaryText>
+        <SecondaryText>
+          {t('notes.createdAt', { value: formatDate(currentNote.createdAt, i18n.language) })}
+        </SecondaryText>
+      </CompactStack>
       {canEdit ? (
-        <ModalButtons style={{ justifyContent: 'flex-end' }}>
-          <Button variant="tertiary" onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}>
-            <Icon.Pencil size={18} />
-            {t('edit')}
-          </Button>
-          <Button variant="destructive" onPress={() => openModal(<NoteDeleteModal note={currentNote} />)}>
+        <ModalButtons>
+          <Button variant="secondary" onPress={() => openModal(<NoteDeleteModal note={currentNote} />)}>
+            <Icon.Trash size={18} aria-hidden />
             {t('trashActions.move')}
+          </Button>
+          <Button onPress={() => openModal(<NoteEditorModal note={currentNote} groups={groups} />)}>
+            <Icon.Pencil size={18} aria-hidden />
+            {t('edit')}
           </Button>
         </ModalButtons>
       ) : null}

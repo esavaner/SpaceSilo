@@ -43,7 +43,7 @@ const Pane = styled.View<{ $split: boolean; $active: boolean }>`
   min-height: 0;
   overflow: hidden;
   border-top-width: ${({ $split }) => ($split ? theme.borderWeight[50] : '0px')};
-  border-top-color: ${({ $active }) => ($active ? theme.colors.primary.default : theme.colors.neutral.base)};
+  border-top-color: ${({ $active }) => ($active ? theme.colors.primary.default : 'transparent')};
 `;
 
 const Controls = styled.View`

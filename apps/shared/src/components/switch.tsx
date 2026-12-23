@@ -38,24 +38,15 @@ const Track = styled.View<StyledProps>`
   width: 44px;
   height: 24px;
   justify-content: center;
-  border-width: ${theme.borderWeight[25]};
   border-radius: ${theme.radius.full};
-  border-color: ${({ $checked, $disabled, $error }) =>
-    $disabled
-      ? theme.colors.text.disabled
-      : $error
-        ? theme.colors.error.default
-        : $checked
-          ? theme.colors.primary.inverted
-          : theme.colors.neutral.active};
   background-color: ${({ $checked, $disabled, $error }) =>
     $disabled
       ? theme.colors.disabled
       : $checked
         ? theme.colors.primary.default
         : $error
-          ? theme.colors.error.default
-          : theme.colors.surface.stronger};
+          ? theme.colors.error.base
+          : theme.colors.switchOff};
   ${({ $active, $disabled }) =>
     $active && !$disabled
       ? css`
@@ -66,7 +57,7 @@ const Track = styled.View<StyledProps>`
 
 const Thumb = styled.View<Pick<StyledProps, '$checked' | '$disabled'>>`
   position: absolute;
-  left: ${({ $checked }) => ($checked ? '21px' : '2px')};
+  left: ${({ $checked }) => ($checked ? '23px' : '3px')};
   width: 18px;
   height: 18px;
   border-radius: ${theme.radius.full};

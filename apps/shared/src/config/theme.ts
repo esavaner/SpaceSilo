@@ -6,10 +6,8 @@ import { baseColors, lightColors, type ThemeColors } from './colors';
 // Leaves are placeholders resolved against the nearest ThemeProvider at render time, so styles follow live theme changes.
 export const themeTokens = createTheme({ colors: lightColors });
 
-const family = {
-  title: Platform.OS === 'web' ? 'Lora, serif' : 'Lora',
-  body: Platform.OS === 'web' ? 'Lato, sans-serif' : 'Lato',
-} as const;
+// Registered by the app's root layout on every platform.
+const family = { title: 'InterVariable', body: 'InterVariable' } as const;
 
 const fontSize = {
   xs: '0.75rem',

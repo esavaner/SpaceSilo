@@ -1,4 +1,6 @@
 import { Text, theme } from '@repo/shared/native';
+import { useState } from 'react';
+import type { LayoutChangeEvent } from 'react-native';
 import styled from 'styled-components/native';
 
 export const SecondaryText = styled(Text.S)`
@@ -27,6 +29,17 @@ export const WrappingGrid = styled.View`
   gap: ${theme.spacing[300]};
 `;
 
+// Measure the grid itself so the navigation drawer and scrollbars are accounted for.
+// Fixed tracks keep an incomplete final row aligned with the previous rows.
+export function useCardGrid(minWidth: number) {
+  const [width, setWidth] = useState(0);
+  const gap = parseFloat(theme.spacing[300]);
+  const columns = Math.floor((width + gap) / (minWidth + gap));
+  const cardWidth = columns > 1 ? Math.floor((width + gap) / columns) - gap : ('100%' as const);
+  const onLayout = (event: LayoutChangeEvent) => setWidth(event.nativeEvent.layout.width);
+  return { cardWidth, onLayout };
+}
+
 export const WrappingRow = styled.View`
   flex-direction: row;
   flex-wrap: wrap;
@@ -44,10 +57,14 @@ export const ActionRow = styled.View`
   gap: ${theme.spacing[200]};
 `;
 
+export const FormActions = styled(ActionRow)`
+  justify-content: flex-end;
+`;
+
 export const Panel = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
+  background-color: ${theme.colors.surface.default};
   border-radius: ${theme.radius[200]};
 `;
 
@@ -55,7 +72,7 @@ export const InsetPanel = styled.View`
   gap: ${theme.spacing[100]};
   padding: ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.medium};
+  background-color: ${theme.colors.surface.default};
 `;
 
 export const ItemDetails = styled.View`

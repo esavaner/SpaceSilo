@@ -23,7 +23,6 @@ const QueueItemContainer = styled.View`
   gap: ${theme.spacing[200]};
   padding: ${theme.spacing[300]};
   border-radius: ${theme.radius[200]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   background-color: ${theme.colors.surface.weak};
 `;
 
@@ -55,7 +54,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
   const items = props.items.slice(pageStart, pageEnd);
 
   const statusColor = (status: string) => {
-    if (['uploaded', 'moved', 'copied'].includes(status)) return colors.success.default;
+    if (['uploaded', 'moved', 'copied'].includes(status)) return colors.text.success;
     if (status === 'failed') return colors.error.default;
     return colors.text.secondary;
   };

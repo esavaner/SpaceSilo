@@ -26,9 +26,12 @@ vi.mock('@/i18n/translate', () => ({}));
 vi.mock('styled-components/native', () => import('./styled.mjs'));
 vi.mock('../src/components/layout', () => {
   const Stack = ({ children }) => children;
-  return { CompactStack: Stack, Section: Stack, WrappingGrid: Stack, SecondaryText: () => null };
+  return { FormActions: Stack, CompactStack: Stack, Section: Stack, WrappingGrid: Stack, SecondaryText: () => null };
 });
-vi.mock('../src/components/settings-layout', () => ({ SettingsHeading: () => null }));
+vi.mock('../src/components/settings-layout', () => ({
+  SettingsPanel: ({ children }) => children,
+  SettingsHeading: () => null,
+}));
 vi.mock('../src/components/server-media-settings', () => ({
   useMediaJob: () => ({ busy: false }),
   MediaJobControls: () => null,

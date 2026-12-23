@@ -1,6 +1,7 @@
+import { FormActions, Panel } from '@/components/layout';
 import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
-import { Button, Text, theme } from '@repo/shared/native';
-import { useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
+import { Button, PasswordInput, Text, theme } from '@repo/shared/native';
+import { useController, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -24,6 +25,7 @@ export function EmailPasswordFields<T extends CredentialValues>({
   passwordAutoComplete?: 'current-password' | 'new-password';
 }) {
   const { t } = useTranslation();
+  const { field, fieldState } = useController({ control, name: 'password' as Path<T> });
   return (
     <>
       <FormInput
@@ -37,12 +39,15 @@ export function EmailPasswordFields<T extends CredentialValues>({
         autoComplete="email"
         {...formInputActions(submit, focusPassword)}
       />
-      <FormInput
-        control={control}
-        name={'password' as Path<T>}
+      <PasswordInput
+        ref={field.ref}
+        value={field.value}
+        onChangeText={field.onChange}
+        onBlur={field.onBlur}
+        error={fieldState.error?.message}
         label={t('form.password')}
-        placeholder={t('form.passwordHint')}
-        secureTextEntry
+        showPasswordLabel={t('password.show')}
+        hidePasswordLabel={t('password.hide')}
         autoComplete={passwordAutoComplete}
         {...formInputActions(submit)}
       />
@@ -50,10 +55,12 @@ export function EmailPasswordFields<T extends CredentialValues>({
   );
 }
 
-const Form = styled.View`
+const Form = styled(Panel)`
+  background-color: ${theme.colors.surface.weak};
   width: 100%;
-  max-width: 420px;
-  gap: ${theme.spacing[300]};
+  max-width: 480px;
+  align-self: center;
+  gap: ${theme.spacing[400]};
 `;
 
 export type OnboardingFormValues = {
@@ -135,9 +142,11 @@ export function OnboardingAuthForm({
         focusPassword={() => setFocus('password')}
         passwordAutoComplete={includeName ? 'new-password' : 'current-password'}
       />
-      <Button onPress={submit} loading={submitting}>
-        {submitLabel}
-      </Button>
+      <FormActions>
+        <Button onPress={submit} loading={submitting}>
+          {submitLabel}
+        </Button>
+      </FormActions>
     </Form>
   );
 }

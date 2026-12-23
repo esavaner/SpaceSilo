@@ -5,13 +5,11 @@ import { useTranslation } from 'react-i18next';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useFileActions } from '@/hooks/useFileActions';
-import { Text } from '@repo/shared/native';
 import { FormModal } from './Confirm.modal';
 import { useUploadDestination } from '@/hooks/useUploadDestination';
 import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
-import { SecondaryText } from '../layout';
 import type { FileFolder, FileListItem } from '@/hooks/useFileList';
-import { GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinationFields';
+import { FolderDestination, GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinationFields';
 
 function useFileNameForm(name: string, requiredMessage: string) {
   return useForm({
@@ -43,21 +41,13 @@ export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
   return (
     <FormModal
       title={t('files.createFolder')}
+      message={folder ? undefined : t('files.folderHelp')}
       confirmLabel={t('create')}
       loading={isPending}
       confirmDisabled={!!folder && !targetGroup}
       onConfirm={submit}
     >
-      {folder ? (
-        <Text.S>
-          {folder.label} / {folder.path}
-        </Text.S>
-      ) : (
-        <>
-          <SecondaryText>{t('files.folderHelp')}</SecondaryText>
-          <GroupDestinationFields destination={destination} />
-        </>
-      )}
+      {folder ? <FolderDestination folder={folder} /> : <GroupDestinationFields destination={destination} />}
       <GroupDestinationStatus
         destination={destination}
         submitted={isSubmitted}

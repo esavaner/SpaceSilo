@@ -10,7 +10,7 @@ const Bar = styled.View`
   flex-direction: row;
   align-items: center;
   min-height: ${Platform.isTV ? '72px' : '60px'};
-  padding: ${theme.spacing[150]} ${Platform.isTV ? theme.spacing[800] : theme.spacing[300]};
+  padding: ${theme.spacing[150]} ${Platform.isTV ? theme.spacing[800] : theme.spacing[400]};
   gap: ${Platform.isTV ? theme.spacing[200] : theme.spacing[100]};
 `;
 

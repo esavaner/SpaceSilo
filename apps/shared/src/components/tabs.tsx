@@ -15,9 +15,8 @@ const Container = styled.View`
   width: 100%;
   gap: ${theme.spacing[100]};
   padding: ${theme.spacing[100]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.default};
+  background-color: ${theme.colors.surface.medium};
 `;
 
 const TabButton = styled.Pressable<StyledProps>`
@@ -38,8 +37,8 @@ const TabButton = styled.Pressable<StyledProps>`
         cursor: not-allowed;
       }
 
-      &:hover:not([aria-disabled='true']) {
-        background-color: ${theme.colors.surface.darker};
+      &:hover:not([aria-disabled='true']):not([aria-selected='true']) {
+        background-color: ${theme.colors.surface.weak};
       }
     `
   }
@@ -50,9 +49,9 @@ const TabButton = styled.Pressable<StyledProps>`
   }
 
   ${({ $active, $disabled, $selected }) =>
-    ($active || $selected) && !$disabled
+    !$disabled && ($active || $selected)
       ? css`
-          background-color: ${theme.colors.surface.stronger};
+          background-color: ${$selected ? theme.colors.primary.default : theme.colors.surface.stronger};
         `
       : ''}
 `;
@@ -91,7 +90,9 @@ const Tab = ({ item, onValueChange, selected, tabIndex }: TabProps) => {
     >
       <Text.S
         weight={selected ? 700 : 500}
-        color={item.disabled ? theme.colors.text.disabled : theme.colors.text.default}
+        color={
+          item.disabled ? theme.colors.text.disabled : selected ? theme.colors.text.light : theme.colors.text.default
+        }
         center
       >
         {item.label}

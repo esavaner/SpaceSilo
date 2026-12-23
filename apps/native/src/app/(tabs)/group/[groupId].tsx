@@ -17,7 +17,6 @@ import { useGroupActions } from '@/hooks/useGroupActions';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 
 const Content = styled.View`
-  padding: ${theme.spacing[400]};
   gap: ${theme.spacing[600]};
   width: 100%;
   max-width: 1080px;
@@ -36,9 +35,8 @@ const Panel = styled(Section)`
   flex-basis: 320px;
   max-width: 100%;
   padding: ${theme.spacing[400]};
-  border: ${theme.borderWeight[25]} solid ${theme.colors.neutral.base};
   border-radius: ${theme.radius[400]};
-  background-color: ${theme.colors.surface.weak};
+  background-color: ${theme.colors.surface.default};
 `;
 
 const InfoRow = ({ label, value }: { label: string; value: string }) => (

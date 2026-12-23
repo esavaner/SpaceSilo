@@ -4,34 +4,31 @@ import styled from 'styled-components/native';
 import { Button, Icon, theme, useThemeColors } from '@repo/shared/native';
 import { ConnectionStatus, getConnectionStatus } from '@/api/_client';
 import { type ServerConnection, useServerContext } from '@/providers/ServerProvider';
-import { Row, Section } from './layout';
+import { Panel, Row, Section } from './layout';
 import { SettingsHeading } from './settings-layout';
 import { ServerSummary, SetDefaultServerButton } from './server-default';
 
 const CardLink = styled.Pressable`
-  gap: ${theme.spacing[300]};
-  padding: ${theme.spacing[300]};
-  border-radius: ${theme.radius[400]};
-  background-color: ${theme.colors.surface.default};
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[200]};
+  padding: ${theme.spacing[400]};
   cursor: pointer;
   &:hover,
   &:focus-visible {
-    background-color: ${theme.colors.surface.stronger};
+    background-color: ${theme.colors.surface.default};
   }
 `;
 
-const CardSlot = styled.View`
-  position: relative;
+const CardSlot = styled(Panel)`
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
 `;
 
 const CardActions = styled(Row)`
-  position: absolute;
-  left: ${theme.spacing[300]};
-  bottom: ${theme.spacing[300]};
-`;
-
-const CardTrail = styled(Row)`
-  min-height: ${theme.spacing[1000]};
+  margin: 0 ${theme.spacing[300]};
+  padding-bottom: ${theme.spacing[200]};
   justify-content: flex-end;
 `;
 
@@ -59,21 +56,19 @@ function ConnectionCard({
           accessibilityLabel={`${name}, ${t(`connections.status.${status}`)}, ${server.baseUrl}`}
           android_ripple={{ color: colors.surface.stronger }}
         >
-          <Row>
-            <ServerSummary server={server} status={status} />
-          </Row>
-          <CardTrail>
-            <Icon.ChevronRight size={20} color={colors.text.secondary} aria-hidden />
-          </CardTrail>
+          <ServerSummary server={server} status={status} />
+          <Icon.ChevronRight size={20} color={colors.text.secondary} aria-hidden />
         </CardLink>
       </Link>
-      <CardActions pointerEvents="box-none">
+      <CardActions>
         <Button
           variant="destructive"
           accessibilityLabel={t('connections.removeNamed', { name: server.label })}
+          title={t('connections.removeNamed', { name: server.label })}
           onPress={() => onRemove(server.id, server.label)}
           loading={busyServerId === server.id}
         >
+          <Icon.Unplug size={16} aria-hidden />
           {t('remove')}
         </Button>
         {!isDefault && <SetDefaultServerButton server={server} />}

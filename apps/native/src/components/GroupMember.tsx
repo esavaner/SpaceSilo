@@ -20,8 +20,6 @@ const Member = styled(WrappingRow)`
   width: 100%;
   row-gap: ${theme.spacing[100]};
   padding-top: ${theme.spacing[300]};
-  border-top-width: ${theme.borderWeight[25]};
-  border-top-color: ${theme.colors.neutral.base};
   justify-content: space-between;
 `;
 

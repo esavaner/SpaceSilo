@@ -74,9 +74,7 @@ const TvItem = styled(MenuItem)`
 const BottomBar = styled.View`
   flex-direction: row;
   align-items: stretch;
-  border-top-width: ${theme.borderWeight[25]};
-  border-top-color: ${theme.colors.neutral.base};
-  background-color: ${theme.colors.surface.weak};
+  background-color: ${theme.colors.surface.default};
   padding: ${theme.spacing[100]};
 `;
 
@@ -144,7 +142,20 @@ const ServerTarget = styled.Pressable`
   }
 `;
 
-function SyncBadge() {
+function NavigationBadge({ active, children }: { active: boolean; children: string | number }) {
+  const colors = useThemeColors();
+  return (
+    <Badge
+      style={{ marginLeft: 'auto', alignSelf: 'center' }}
+      backgroundColor={active ? colors.activeBadge.background : undefined}
+      textColor={active ? colors.activeBadge.text : undefined}
+    >
+      {children}
+    </Badge>
+  );
+}
+
+function SyncBadge({ active }: { active: boolean }) {
   const { t } = useTranslation();
   const { profile, runtime } = useDeviceMediaSync();
   if (!profile.enabled) return null;
@@ -152,7 +163,7 @@ function SyncBadge() {
   const quiet = runtime.status === 'idle' || runtime.status === 'complete';
   if (quiet && !delayed) return null;
   const status = quiet ? 'delayed' : runtime.status;
-  return <Badge>{t(`sync.nav.${status}`)}</Badge>;
+  return <NavigationBadge active={active}>{t(`sync.nav.${status}`)}</NavigationBadge>;
 }
 
 type NavigationRouteProps = { route: AppRoute; active: boolean; onClose?: () => void; unread?: number };
@@ -187,8 +198,8 @@ function NavigationRoute({ route, active, onClose, unread }: NavigationRouteProp
       <Label weight={active || focused ? 700 : 500} color={color}>
         {label}
       </Label>
-      {unread ? <Badge style={{ marginLeft: 'auto', alignSelf: 'center' }}>{unread}</Badge> : null}
-      {route === routes.sync && <SyncBadge />}
+      {unread ? <NavigationBadge active={active}>{unread}</NavigationBadge> : null}
+      {route === routes.sync && <SyncBadge active={active} />}
     </Item>
   );
 }
@@ -331,7 +342,7 @@ export function Navigation({ onClose }: { onClose?: () => void }) {
                   <StatusIcon
                     style={{ marginLeft: 'auto' }}
                     size={20}
-                    color={status === ConnectionStatus.SIGNED_OUT ? colors.warning.default : colors.error.default}
+                    color={status === ConnectionStatus.SIGNED_OUT ? colors.text.warning : colors.error.default}
                     aria-hidden
                   />
                 )}
