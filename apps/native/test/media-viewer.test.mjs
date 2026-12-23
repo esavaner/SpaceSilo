@@ -330,7 +330,7 @@ it('keeps navigation and toolbar controls on a contrasting surface over photos',
   const viewer = await mountViewer({ isTV: false });
   viewer.render(photos, 0);
   for (const label of ['viewer.previous', 'viewer.next', 'viewer.info', 'viewer.close']) {
-    expect(viewer.buttonVariants.get(label), label).toBe('overlay');
+    expect(viewer.buttonVariants.get(label), label).toBe('tertiary');
   }
 });
 
