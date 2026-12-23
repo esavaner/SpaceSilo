@@ -108,23 +108,28 @@ it('reports manual and scheduled backup outcomes only to active backup admins', 
       copyNotes: true,
     },
   });
+  // Each admin's notification is written independently in the background.
+  const waitForRecipients = (expected: string[]) =>
+    vi.waitFor(async () => {
+      const recipients = await prisma.notification.findMany({
+        where: { key: { startsWith: 'backup:' } },
+        select: { userId: true },
+      });
+      expect(recipients.map(({ userId }) => userId).sort()).toEqual(expected.toSorted());
+    });
+
   await post(`/backups/${id}/trigger`, admin);
-  await vi.waitFor(async () => expect(await events(admin)).toHaveLength(1));
+  await waitForRecipients([adminId, 'other']);
   transfer.mockRejectedValueOnce(new Error('private-error'));
   await prisma.backup.update({ where: { id }, data: { nextRunAt: new Date(0) } });
   await backups.poll();
-  await vi.waitFor(async () => expect(await events(admin)).toHaveLength(2));
+  await waitForRecipients([adminId, adminId, 'other', 'other']);
 
   const base = { kind: 'backup', destination: 'Archive', durationMs: expect.any(Number) };
   expect(await events(admin)).toEqual([
     { ...base, error: 'api.backup.syncFailed' },
     { ...base, count: 0 },
   ]);
-  const recipients = await prisma.notification.findMany({
-    where: { key: { startsWith: 'backup:' } },
-    select: { userId: true },
-  });
-  expect(recipients.map(({ userId }) => userId).sort()).toEqual([adminId, adminId, 'other', 'other'].sort());
   const { NotificationsService } = await importBuilt<typeof import('../src/services/notifications.service')>(
     'services/notifications.service'
   );
