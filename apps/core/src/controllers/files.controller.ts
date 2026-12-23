@@ -120,7 +120,6 @@ export class FilesController {
 
   @Get('/download')
   @Auth(AuthType.Bearer, AuthType.Viewer)
-  @Header('Cache-Control', 'private, max-age=300')
   download(
     @Query() dto: ViewerDownloadFileRequest,
     @User() user: TokenPayload,

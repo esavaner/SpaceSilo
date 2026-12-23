@@ -3,7 +3,6 @@ import {
   Controller,
   Delete,
   Get,
-  Header,
   Headers,
   Param,
   Patch,
@@ -25,8 +24,6 @@ import {
 import { User } from '@/decorators/user.decorator';
 import type { Request, Response } from 'express';
 import { Auth, AuthType } from '@/decorators/auth.decorator';
-
-const GALLERY_CACHE_CONTROL_HEADER = 'private, max-age=31536000, immutable';
 
 @Controller('gallery/photo')
 export class MediaController {
@@ -85,7 +82,6 @@ export class MediaController {
 
   @Get([':id/file', ':id/components/:fileId/file'])
   @Auth(AuthType.Bearer, AuthType.Viewer)
-  @Header('Cache-Control', GALLERY_CACHE_CONTROL_HEADER)
   findImage(
     @Param('id') id: string,
     @Param('fileId') fileId: string | undefined,

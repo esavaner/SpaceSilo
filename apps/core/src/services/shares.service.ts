@@ -31,6 +31,7 @@ import { streamArchive } from '@/common/archive';
 import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
 import { listChildren } from '@/common/file-operations';
+import { listingVersion } from '@/common/file-manifest';
 import { FileScope, type FileEntry } from '@/common/file-scope';
 import { fileUri } from '@/common/group-path';
 import { requiresImageDerivative, resolveStoredThumbnailPath } from '@/common/media-assets';
@@ -77,7 +78,13 @@ const secretFor = (id: string) =>
     .update('guest-link:' + id)
     .digest('base64url');
 const linkUrl = (id: string): ShareUrlResponse => ({ path: '/share#' + id + '.' + secretFor(id) });
-const identity = ({ stats }: FileEntry) => [stats.dev, stats.ino, stats.birthtimeMs].join(':');
+
+// Folders include future children. Individual selections grant only the version chosen.
+function sharedIdentity({ stats }: FileEntry, expected?: string | null) {
+  const identity = stats.isDirectory() ? [stats.dev, stats.ino, stats.birthtimeMs].join(':') : listingVersion(stats);
+  if (expected !== undefined && expected !== identity) throw unavailable();
+  return identity;
+}
 
 async function linkSettings({ expiresAt, password }: ShareSettingsRequest) {
   const expiry = expiresAt == null ? expiresAt : new Date(expiresAt);
@@ -96,19 +103,15 @@ function fileEntry(scope: FileScope, link: Target, item: string) {
     throw unavailable();
   }
   let entry = scope.entry(groupId, target);
-  if (
-    entry.stats.isDirectory() !== (kind === 'folder') ||
-    (link.fileIdentity && identity(entry) !== link.fileIdentity)
-  ) {
-    throw unavailable();
-  }
+  if (entry.stats.isDirectory() !== (kind === 'folder')) throw unavailable();
+  const fileIdentity = sharedIdentity(entry, link.fileIdentity);
   if (item) {
     for (const name of item.split('/')) {
       if (!entry.stats.isDirectory()) throw unavailable();
       entry = scope.child(entry, name);
     }
   }
-  return { entry, name: posix.basename(item || target) };
+  return { entry, name: posix.basename(item || target), fileIdentity };
 }
 
 @Injectable()
@@ -286,7 +289,7 @@ export class SharesService {
     return album;
   }
 
-  private async mediaEntry(scope: FileScope, { target, groupId, kind }: Target, item: string) {
+  private async mediaEntry(scope: FileScope, { target, groupId, kind, fileIdentity }: Target, item: string) {
     if ((kind === 'album') !== !!item) throw unavailable();
     const media = await this.prisma.media.findFirst({
       where: {
@@ -295,26 +298,37 @@ export class SharesService {
         deletedAt: null,
         ...(kind === 'album' && { albums: { some: { id: target, groupId, deletedAt: null } } }),
       },
-      select: { path: true, thumbnailPath: true },
+      select: {
+        path: true,
+        hash: true,
+        thumbnailPath: true,
+        files: {
+          where: { available: true, role: 'main' },
+          select: { path: true, hash: true, size: true },
+        },
+      },
     });
     if (!media || !media.path.startsWith(groupId + '/')) throw unavailable();
     const uri = media.path.slice(groupId.length + 1);
     if (!uri || fileUri(groupId, uri) !== uri) throw unavailable();
+    const main = media.files.find((file) => file.path === media.path && file.hash === media.hash);
+    if (!main) throw unavailable();
     const entry = scope.entry(groupId, uri);
-    if (!entry.stats.isFile()) throw unavailable();
-    return { entry, name: posix.basename(uri), thumbnailPath: media.thumbnailPath };
+    if (!entry.stats.isFile() || BigInt(entry.stats.size) !== main.size) throw unavailable();
+    return {
+      entry,
+      name: posix.basename(uri),
+      thumbnailPath: media.thumbnailPath,
+      fileIdentity: kind === 'media' ? sharedIdentity(entry, fileIdentity) : null,
+    };
   }
 
   private async describe(link: Target) {
     if (link.kind === 'album') return this.album(link);
-    if (link.kind === 'media') {
-      using scope = new FileScope(environment.storagePath);
-      const { name } = await this.mediaEntry(scope, link, '');
-      return { name };
-    }
-    using scope = new FileScope();
-    const { entry, name } = fileEntry(scope, link, '');
-    return { name, fileIdentity: identity(entry) };
+    using scope = new FileScope(link.kind === 'media' ? environment.storagePath : environment.filesPath);
+    const { name, fileIdentity } =
+      link.kind === 'media' ? await this.mediaEntry(scope, link, '') : fileEntry(scope, link, '');
+    return { name, fileIdentity };
   }
 
   private async selectionPage(link: Link, skip: number, limit = pageSize): Promise<GuestPage> {
@@ -356,7 +370,12 @@ export class SharesService {
       if (child) throw unavailable();
       const { name } = await this.album(root);
       const media = await this.prisma.media.findMany({
-        where: { groupId, deletedAt: null, albums: { some: { id: target, groupId, deletedAt: null } } },
+        where: {
+          groupId,
+          deletedAt: null,
+          albums: { some: { id: target, groupId, deletedAt: null } },
+          files: { some: { available: true, role: 'main' } },
+        },
         select: { id: true, path: true },
         orderBy: [{ capturedAt: 'desc' }, { id: 'asc' }],
         skip,

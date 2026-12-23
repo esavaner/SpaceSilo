@@ -176,6 +176,7 @@ it('edits the index only and restricts a component stream and viewer token to th
   const component = base + '/components/' + sidecar.id;
   const bytes = await expectStatus(206, httpRequest(component + '/file', { token, headers: { Range: 'bytes=0-5' } }));
   expect(await bytes.text()).toBe('spring');
+  expect(bytes.headers.get('cache-control')).toContain('no-store');
   expect(bytes.headers.get('content-disposition')).toContain('spring.jpg.xmp');
   const { token: ticket } = await (
     await expectStatus(201, httpRequest(component + '/viewer-token', { method: 'POST', token }))
@@ -184,6 +185,8 @@ it('edits the index only and restricts a component stream and viewer token to th
   expect(await (await expectStatus(200, httpRequest(component + url, {}))).text()).toBe('spring metadata');
   await expectStatus(401, httpRequest(base + url, {}));
   await expectStatus(401, httpRequest(base + '/components/' + main.id + url, {}));
+  await writeFile(join(storage, sidecar.path), 'changed metadata');
+  await expectStatus(404, httpRequest(component + url, {}));
   const other = await (await expectStatus(201, upload('another.bin', 'separate'))).json();
   await expectStatus(
     404,

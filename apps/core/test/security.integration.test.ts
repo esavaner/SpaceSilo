@@ -519,7 +519,7 @@ describe('backend permissions', () => {
     expect(full.headers.get('accept-ranges')).toBe('bytes');
     expect(full.headers.get('content-length')).toBe('10');
     expect(full.headers.get('content-disposition')).toContain('viewer-sample.txt');
-    expect(full.headers.get('cache-control')).toBe('private, max-age=300');
+    expect(full.headers.get('cache-control')).toContain('no-store');
     expect(full.headers.get('vary')).toContain('Origin');
     expect(full.headers.get('vary')).toContain('Authorization');
 
@@ -550,6 +550,19 @@ describe('backend permissions', () => {
     expect(media.headers.get('cache-control')).toContain('no-store');
     expect(await media.text()).toBe('media content');
     await rm(join(tempDir, 'storage', groupId, 'linked-media.jpg'), { force: true });
+  });
+
+  it('binds a viewer URL to the file that was opened', async () => {
+    const groupId = 'shared-group';
+    const fileUri = 'viewer-replaced.txt';
+    const file = join(tempDir, 'files', groupId, fileUri);
+    await writeFile(file, 'old');
+    const query = await fileViewerQuery(groupId, fileUri);
+    await rename(file, file + '.old');
+    await writeFile(file, 'new');
+    await expectRequest(404, `/files/download?${query}`);
+    const fresh = await fileViewerQuery(groupId, fileUri);
+    expect(await (await expectRequest(200, `/files/download?${fresh}`)).text()).toBe('new');
   });
 
   it('lets only the owner control availability while preserving owner recovery access', async () => {

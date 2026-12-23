@@ -5,7 +5,7 @@ import { Request } from 'express';
 import { JwtService } from '@nestjs/jwt';
 import { type TokenPayload } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
-import { VIEWER_TOKEN_AUDIENCE, type ViewerTokenPayload } from '@/common/viewer-token';
+import { VIEWER_TOKEN_AUDIENCE, type ViewerTokenPayload, type ViewerUser } from '@/common/viewer-token';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -43,7 +43,7 @@ export class AuthGuard implements CanActivate {
       [AuthType.None]: { canActivate: () => true },
       [AuthType.Viewer]: {
         canActivate: async (context: ExecutionContext): Promise<boolean> => {
-          const request = context.switchToHttp().getRequest<Request & { user?: TokenPayload }>();
+          const request = context.switchToHttp().getRequest<Request & { user?: ViewerUser }>();
           const tokenValue = request.query.viewerToken;
           const token = typeof tokenValue === 'string' ? tokenValue : undefined;
           if (!token) {
@@ -76,6 +76,7 @@ export class AuthGuard implements CanActivate {
 
           if (
             payload.typ !== 'viewer' ||
+            typeof payload.version !== 'string' ||
             typeof payload.sid !== 'string' ||
             typeof payload.sub !== 'string' ||
             (!matchesFile && !matchesMedia)
@@ -88,6 +89,7 @@ export class AuthGuard implements CanActivate {
             ...(await this.sessionUser(payload)),
             sid: payload.sid,
             typ: 'access',
+            viewerVersion: payload.version,
           };
           return true;
         },

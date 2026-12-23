@@ -158,8 +158,13 @@ it('serves Gallery previews, enforcing live album membership and Trash on every 
   await sharp({ create: { width: 800, height: 600, channels: 3, background: 'blue' } })
     .png()
     .toFile(join(storage, 'test.png'));
+  const path = groupId + '/test.png';
+  const size = fs.statSync(join(storage, 'test.png')).size;
   const media = await db.media.create({
-    data: { ownerId, groupId, path: groupId + '/test.png', url: '', stemKey: 'test', hash: 'test' },
+    data: {
+      ownerId, groupId, path, url: '', stemKey: 'test', hash: 'test',
+      files: { create: { path, originalName: 'test.png', size, hash: 'test', displayable: true } },
+    },
   });
   const album = await db.album.create({
     data: { ownerId, groupId, name: 'Test album', media: { connect: { id: media.id } } },
@@ -175,6 +180,14 @@ it('serves Gallery previews, enforcing live album membership and Trash on every 
   const image = await expectStatus(200, photo.get(cookie, '/preview'));
   expect(image.headers.get('content-type')).toBe('image/jpeg');
   const preview = () => collection.get(albumCookie, '/preview?item=' + media.id);
+  await expectStatus(200, preview());
+  const where = { mediaId: media.id };
+  await db.mediaFile.updateMany({ where, data: { available: false } });
+  await expectStatus(404, photo.get(cookie, '/download'));
+  await expectStatus(404, thumbnail());
+  await db.mediaFile.updateMany({ where, data: { available: true, role: 'sidecar:xmp' } });
+  await expectStatus(404, preview());
+  await db.mediaFile.updateMany({ where, data: { role: 'main' } });
   await expectStatus(200, preview());
   await db.album.update({ where: { id: album.id }, data: { media: { set: [] } } });
   await expectStatus(404, preview());

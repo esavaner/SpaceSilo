@@ -41,6 +41,9 @@ beforeAll(async () => {
         stemKey: name,
         url: '',
         hash: name,
+        files: {
+          create: { path: group + '/' + name, originalName: name, hash: name, size: name.length, displayable: true },
+        },
         ...(i === 0 && { albums: { connect: { id: album.id } } }),
       },
     });
@@ -207,6 +210,24 @@ it('pages a large selection and stops copying when the last shared file disappea
   renameSync(join(root, 'batch'), join(root, 'moved-batch'));
   await expectStatus(404, copy());
   await get('', 404);
+});
+
+it('drops changed originals from a selection without changing the other item keys', async () => {
+  const name = 'selected.txt';
+  writeFileSync(join(root, name), 'selected');
+  const { get } = await open([
+    { kind: 'file', target: name },
+    { kind: 'media', target: mediaIds[2] },
+    files[1],
+  ]);
+  writeFileSync(join(root, name), 'new private content');
+  const photo = join(root, '..', '..', 'storage', groupId, 'photo2.jpg');
+  renameSync(photo, photo + '.old');
+  writeFileSync(photo, 'different!');
+  await get('/preview?item=0', 404);
+  await get('/download?item=1', 404);
+  expect((await (await get('')).json()).items.map((entry: { item: string }) => entry.item)).toEqual(['2']);
+  expect(Object.keys(await zip(await get('/archive')))).toEqual(['draft1.txt']);
 });
 
 it('keeps duplicate names distinct without including unshared parent paths', async () => {

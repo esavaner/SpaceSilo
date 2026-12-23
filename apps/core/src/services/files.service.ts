@@ -56,7 +56,7 @@ import { PrismaService } from '@/common/prisma.service';
 import { assertValidGroupId, fileUri } from '@/common/group-path';
 import type { Response } from 'express';
 import { createStreamableFile } from '@/common/stream-file';
-import { signViewerToken } from '@/common/viewer-token';
+import { assertViewerVersion, signViewerToken, type ViewerUser } from '@/common/viewer-token';
 import { SettingsService } from './settings.service';
 
 const extensionOf = (name: string) => getFileExtension(name).slice(1);
@@ -356,19 +356,13 @@ export class FilesService {
     };
   }
 
-  async download(dto: FileLookupRequest, user: TokenPayload, response: Response, range?: string) {
+  async download(dto: FileLookupRequest, user: ViewerUser, response: Response, range?: string) {
     await this.assertGroupAccess(dto.groupId, user);
     using scope = new FileScope();
     const { entry, uri } = await this.readTarget(scope, dto);
     if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
-    if (dto.trashId) response.setHeader('Cache-Control', 'private, no-store');
-    const handle = await fs.promises.open(entry.path, 'r');
-    try {
-      return createStreamableFile(handle, response, range, path.posix.basename(uri));
-    } catch (error) {
-      await handle.close();
-      throw error;
-    }
+    assertViewerVersion(user, entry.stats);
+    return await createStreamableFile(entry.path, response, range, path.posix.basename(uri));
   }
 
   async createViewerToken(dto: FileLookupRequest, user: TokenPayload): Promise<ViewerTokenResponse> {
@@ -377,7 +371,7 @@ export class FilesService {
     const { entry } = await this.readTarget(scope, dto);
     if (!entry.stats.isFile()) throw Err.NotFound('api.filesFileErrorNotFound');
     return {
-      token: signViewerToken(this.jwtService, user, {
+      token: signViewerToken(this.jwtService, user, entry.stats, {
         kind: 'file',
         groupId: dto.groupId,
         fileUri: dto.fileUri,
