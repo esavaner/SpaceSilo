@@ -1,24 +1,20 @@
-import { skipToken, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
 import { useServerContext } from '@/providers/ServerProvider';
+import { useDebouncedServerSearch } from './useServerQueries';
 
 export const useUserSearch = (serverId: string) => {
-  const [query, setQuery] = useState('');
   const { allServers } = useServerContext();
-
-  const server = allServers.find((item) => item.id === serverId);
-  const normalizedQuery = query.trim();
-
-  const { data, error, isLoading } = useQuery({
-    queryKey: ['users', server?.id, normalizedQuery],
-    queryFn: server && normalizedQuery ? () => server.client.users.search(normalizedQuery) : skipToken,
+  const { query, results, errors, isLoading, setQuery } = useDebouncedServerSearch({
+    resource: 'users',
+    servers: allServers.filter((server) => server.id === serverId),
+    delay: 300,
+    queryFn: (server, query) => server.client.users.search(query),
   });
 
   return {
     isSearchLoading: isLoading,
     query,
-    searchError: error,
-    results: normalizedQuery.length > 0 ? (data ?? []) : [],
+    searchError: errors[0]?.error,
+    results,
     searchUsers: setQuery,
   };
 };

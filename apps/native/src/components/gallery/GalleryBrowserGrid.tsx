@@ -761,11 +761,6 @@ function GalleryTileContent({
 
 const GalleryTile = memo(GalleryTileContent, sameGalleryTileProps);
 
-// While the handle owns the gesture, skip per-tile gestures and badges.
-function SeekImage({ item }: { item: GalleryItem }) {
-  return useGalleryThumbnail(item, true).image;
-}
-
 export const GalleryGrid = memo(function GalleryGrid({
   getItemKey = galleryTileKey,
   onTouchStart,
@@ -1431,7 +1426,9 @@ export const GalleryGrid = memo(function GalleryGrid({
               {window && window.start > 0 ? <View style={{ width: '100%', height: window.start * rowHeight }} /> : null}
               {visibleItems.map((slot) => {
                 const item = resolveTile(slot);
-                if (!item || seeking)
+                // Shrink the window while scrubbing, but keep loaded tiles mounted.
+                // Remounting a web image restarts its authenticated thumbnail fetch.
+                if (!item)
                   return (
                     <View
                       key={galleryTileKey(slot)}
@@ -1445,9 +1442,7 @@ export const GalleryGrid = memo(function GalleryGrid({
                           backgroundColor: placeholderColor,
                           borderRadius: parseFloat(IMAGE_RADIUS),
                         }}
-                      >
-                        {item && <SeekImage item={item} />}
-                      </View>
+                      />
                     </View>
                   );
                 const itemKey = getItemKey(item);

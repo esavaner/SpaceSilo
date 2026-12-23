@@ -1,6 +1,14 @@
 import { backupSettings } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
-import { backupPairs, createPair, finishPair, pendingEdit, unlinkPair, updatePair } from '../src/utils/backup-pairs';
+import {
+  backupPairs,
+  createPair,
+  finishPair,
+  pendingEdit,
+  runningBackupServerIds,
+  unlinkPair,
+  updatePair,
+} from '../src/utils/backup-pairs';
 
 function fixture() {
   const server = (id) => ({
@@ -103,4 +111,23 @@ it('offers review if the receiver approved a change but the source lost the conf
   expect(pendingEdit(pair)).toBe(true);
   pair.incoming.unlinked = true;
   expect(pendingEdit(pair)).toBe(false);
+});
+
+it('polls both sides of running pairs once and leaves unrelated backups alone', () => {
+  const { source, destination, outgoing, incoming } = fixture();
+  const idle = { ...destination, id: 'idle', baseUrl: 'https://idle.example.test' };
+  const pairs = backupPairs(
+    [source, destination, idle],
+    [
+      { ...outgoing, running: true },
+      { ...outgoing, pairId: 'other', running: true },
+      incoming,
+      { ...incoming, serverId: idle.id },
+    ]
+  );
+  expect([...runningBackupServerIds(pairs)]).toEqual(['home', 'archive']);
+  expect([...runningBackupServerIds([{ destination: idle, incoming: { ...incoming, running: true } }])]).toEqual([
+    'idle',
+  ]);
+  expect([...runningBackupServerIds([{ source, destination, outgoing, incoming }])]).toEqual([]);
 });

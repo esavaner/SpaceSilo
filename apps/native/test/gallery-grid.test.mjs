@@ -548,6 +548,25 @@ it('retains the active long press while auto-scrolling beyond overscan, then rel
   expect(images.has('content://0')).toBe(false);
 });
 
+it.each(['web', 'android', 'ios'])('keeps visible thumbnails mounted across date handle release on %s', async (os) => {
+  const { render, scroll, images, counts, props } = await mountGrid(os);
+  const items = Array.from({ length: 120 }, (_, i) => remote(String(i)));
+  render(items);
+  const first = images.get('https://test/0').source;
+  act(() => props.ref.current.setScrubbing(true));
+  expect(images.get('https://test/0').source).toBe(first);
+  scroll(1800);
+  const held = new Map(images);
+  expect(held.has('https://test/54')).toBe(true);
+  const { mounts, loads } = counts;
+  act(() => props.ref.current.setScrubbing(false));
+  // Only the extra overscan rows should start requests on release.
+  const extra = images.size - held.size;
+  expect(counts.mounts - mounts).toBe(extra);
+  expect(counts.loads - loads).toBe(extra);
+  for (const [uri, image] of held) expect(images.get(uri).source).toBe(image.source);
+});
+
 it('reveals cached images without a JS load event on rapid reversal and warm reopen', async () => {
   const { render, scroll, images, counts, props } = await mountGrid();
   const items = Array.from({ length: 120 }, (_, i) => [local, remote, pair][i % 3](String(i)));

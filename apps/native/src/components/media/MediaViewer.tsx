@@ -498,6 +498,7 @@ function ViewerPlaceholder({ cacheKey, thumbHash }: { cacheKey?: string; thumbHa
     <Image
       source={tile ?? { thumbhash: thumbHash }}
       contentFit="contain"
+      loading="eager"
       transition={0}
       style={{ position: 'absolute', width: '100%', height: '100%' }}
     />
@@ -519,7 +520,9 @@ function GalleryImageRenderer({
   const [localFailed, setLocalFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const [failed, setFailed] = useState<string>();
+  const [loaded, setLoaded] = useState<string>();
   const [displayed, setDisplayed] = useState<string>();
+  const preview = useRef<Image>(null);
   const thumbnailKey = useThumbnailSource(gallery)?.cacheKey;
   const uri = device ? backup?.uri : media.previewUri;
   const authorization = device ? backup?.authorization : media.getHeaders().Authorization;
@@ -531,6 +534,25 @@ function GalleryImageRenderer({
   );
   const showRemote = !device || localFailed;
   const error = showRemote && (!source || failed === uri);
+  const onDisplay = () => {
+    // Keep an already downloaded neighbor mounted if we swipe away during decode.
+    setLoaded(uri);
+    // On web Expo fires onDisplay before paint. Keep the ThumbHash underneath
+    // until the browser has decoded this image, even on a slow first frame.
+    const image = preview.current?.nativeViewRef.current;
+    if (Platform.OS === 'web' && image instanceof HTMLImageElement && image.decode) {
+      void image.decode().then(
+        () => {
+          if (preview.current?.nativeViewRef.current === image) setDisplayed(uri);
+        },
+        () => {
+          if (preview.current?.nativeViewRef.current === image) setFailed(uri);
+        }
+      );
+    } else {
+      setDisplayed(uri);
+    }
+  };
   useEffect(() => {
     if (displayed && displayed === uri) onPreviewDisplay?.(media.key);
   }, [displayed, uri, media.key, onPreviewDisplay]);
@@ -550,20 +572,22 @@ function GalleryImageRenderer({
         {showRemote && source && gallery && displayed !== uri && (
           <ViewerPlaceholder key={thumbnailKey} cacheKey={thumbnailKey} thumbHash={gallery.thumbHash} />
         )}
-        {showRemote && source && !error && (loadPreview || displayed === uri) && (
+        {showRemote && source && !error && (loadPreview || loaded === uri) && (
           <Image
             key={cacheKey ?? uri}
+            ref={preview}
             source={source}
             cachePolicy={gallery?.contentVersion ? 'memory-disk' : 'none'}
             contentFit="contain"
             allowDownscaling
             enforceEarlyResizing
             priority="high"
+            loading="eager"
             transition={0}
             {...viewerImageLabel(media.name)}
             style={{ position: 'absolute', width: '100%', height: '100%' }}
             onLoad={photo.onLoad}
-            onDisplay={() => setDisplayed(uri)}
+            onDisplay={onDisplay}
             onError={() => setFailed(uri)}
           />
         )}

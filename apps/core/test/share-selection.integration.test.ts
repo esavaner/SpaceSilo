@@ -100,6 +100,17 @@ it('allows credentialed guest requests only from configured Expo origins', async
   ).toBe(false);
 });
 
+it('lists a bounded sample of names with the total and all item kinds while guests see the full selection', async () => {
+  const items = [...files, { kind: 'folder', target: 'folder' }];
+  const { id, page } = await open(items);
+  const response = await expectStatus(200, httpRequest(team.url + '/shares', { token: team.token }));
+  const summary = (await response.json()).find((link: { id: string }) => link.id === id);
+  expect(summary.itemCount).toBe(items.length);
+  expect(summary.itemKinds.sort()).toEqual(['file', 'folder']);
+  expect(summary.items).toEqual(items.slice(0, 4).map(({ kind, target }) => ({ kind, name: target })));
+  expect(page.items).toHaveLength(items.length);
+});
+
 it('creates one link for five files and never resolves unselected siblings or replacements', async () => {
   const { page, get, id } = await open(files);
   expect(page).not.toHaveProperty('permission');

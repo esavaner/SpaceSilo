@@ -259,4 +259,12 @@ it('seeks to deep mixed pages without walking the earlier rows in a crowded date
     expect(rows).toBeGreaterThan(0);
     expect(rows).toBeLessThan(1500);
   }
+
+  // Reading sizes may touch each file once for visibility and once for its
+  // size. A mismatched ID collation forces a table scan for every photo.
+  const before = await reads();
+  const timeline = await gallery.timeline({ ...query, includeMainSizes: true }, owner);
+  const photos = timeline.find((row) => row.type === 'photo')!;
+  expect(photos.mainSizes).toHaveLength(12000);
+  expect((await reads()) - before).toBeLessThan(20 * photos.ids.length);
 }, 30000);

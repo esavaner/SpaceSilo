@@ -1,6 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException, StreamableFile } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
-import { fitsPasswordLimit, getGuestPreview, createArchiveNamer, PREVIEW_TRUNCATED_HEADER } from '@repo/shared/common';
+import {
+  appendToGroup,
+  fitsPasswordLimit,
+  getGuestPreview,
+  createArchiveNamer,
+  PREVIEW_TRUNCATED_HEADER,
+} from '@repo/shared/common';
 import type {
   CreateShareRequest,
   GuestItem,
@@ -40,6 +46,7 @@ const live = () => ({ revokedAt: null, OR: [{ expiresAt: null }, { expiresAt: { 
 export const grantSeconds = 600;
 
 const orderedItems = { orderBy: { position: 'asc' } } as const;
+const sampleSize = 4;
 // Streaming one image must not fetch the entire selection. The first two
 // positions distinguish a single shared folder from an indexed selection.
 function contentItems(item: string) {
@@ -125,11 +132,27 @@ export class SharesService {
     const links = await this.prisma.shareLink.findMany({
       where: this.owned(user),
       orderBy: { createdAt: 'desc' },
-      include: { group: { select: { name: true } }, items: orderedItems },
+      include: {
+        group: { select: { name: true } },
+        items: { ...orderedItems, where: { position: { lt: sampleSize } }, select: { name: true, kind: true } },
+        _count: { select: { items: true } },
+      },
     });
+    // The edit dialog explains each kind of content, even when it falls outside the sample.
+    const truncated = links.filter((link) => link._count.items > sampleSize).map((link) => link.id);
+    const kinds = new Map<string, ShareLinkResponse['itemKinds']>();
+    if (truncated.length) {
+      const rows = await this.prisma.shareLinkItem.groupBy({
+        by: ['linkId', 'kind'],
+        where: { linkId: { in: truncated } },
+      });
+      for (const { linkId, kind } of rows) appendToGroup(kinds, linkId, kind);
+    }
     return links.map((link) => ({
       id: link.id,
-      items: link.items.map(({ name, kind }) => ({ name, kind })),
+      itemCount: link._count.items,
+      itemKinds: kinds.get(link.id) ?? [...new Set(link.items.map(({ kind }) => kind))],
+      items: link.items,
       groupId: link.groupId,
       groupName: link.group.name,
       passwordProtected: !!link.passwordHash,

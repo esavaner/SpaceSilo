@@ -54,6 +54,73 @@ it('keeps the head usable during indexing and aborts outdated direct reads on re
   expect(feed.items.map((row) => row.id)).toEqual(['head']);
 });
 
+it('polls only pending thumbnails in a deep window and stops after they are ready', async () => {
+  const { render } = createQueryRoot({ fakeTimers: true });
+  const photo = (id) => ({ id, type: 'photo', groupId: 'g', createdAt: new Date(2) });
+  const rows = Array.from({ length: 60 }, (_, i) => photo(String(i)));
+  const findAll = vi.fn(async ({ itemIds }) => {
+    if (!itemIds) return { items: [photo('head')], hasMore: true, nextCursor: 'forward' };
+    if (itemIds.length === 1)
+      return { items: [{ ...photo('0'), thumbnailPath: '/ready', thumbnailVersion: 'new' }], hasMore: false };
+    return { items: [{ ...rows[0], thumbnailPending: true }, ...rows.slice(1)], hasMore: false };
+  });
+  const timeline = vi.fn(async () => []);
+  const server = { id: 's', client: { account: { id: 'a' }, gallery: { findAll, timeline } } };
+  let feed;
+  function Read() {
+    feed = useGalleryFeed({
+      servers: [server],
+      getRequest: () => ({ parentAlbumId: 'album' }),
+      indexed: true,
+      wanted: new Map([['s', [rows]]]),
+    });
+    return null;
+  }
+  await act(async () => render(createElement(Read)));
+  await act(async () => vi.advanceTimersByTimeAsync(20));
+  await act(async () => vi.advanceTimersByTimeAsync(20));
+  expect(feed.items).toHaveLength(61);
+  expect(feed.items[1].thumbnailPending).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(2100));
+  expect(findAll.mock.lastCall[0]).toEqual({ parentAlbumId: 'album', itemIds: ['0'], take: 2 });
+  expect(feed.items[1]).toMatchObject({ thumbnailPath: '/ready', thumbnailVersion: 'new', thumbnailPending: false });
+  expect(feed.items.map((row) => row.id)).toEqual(['head', ...rows.map((row) => row.id)]);
+  await act(async () => vi.advanceTimersByTimeAsync(6000));
+  expect(findAll).toHaveBeenCalledTimes(3);
+  expect(timeline).toHaveBeenCalledOnce();
+});
+
+it('abandons pending-thumbnail reads after scrolling away from a window', async () => {
+  const { render, client } = createQueryRoot({ fakeTimers: true });
+  const late = Promise.withResolvers();
+  const pending = { id: 'old', type: 'photo', groupId: 'group', thumbnailPending: true };
+  const findAll = vi
+    .fn()
+    .mockResolvedValueOnce({ items: [], hasMore: true, nextCursor: 'more' })
+    .mockResolvedValueOnce({ items: [pending], hasMore: false })
+    .mockReturnValueOnce(late.promise);
+  const server = { id: 's', client: { account: { id: 'a' }, gallery: { findAll, timeline: async () => [] } } };
+  function Read({ show }) {
+    useGalleryFeed({
+      servers: [server],
+      indexed: true,
+      getRequest: () => ({}),
+      wanted: show ? new Map([['s', [[pending]]]]) : undefined,
+    });
+    return null;
+  }
+  await act(async () => render(createElement(Read, { show: true })));
+  await act(async () => vi.advanceTimersByTimeAsync(20));
+  await act(async () => vi.advanceTimersByTimeAsync(20));
+  await act(async () => vi.advanceTimersByTimeAsync(2100));
+  expect(findAll).toHaveBeenCalledTimes(3);
+  const signal = findAll.mock.lastCall[1];
+  await act(async () => render(createElement(Read, { show: false })));
+  expect(signal.aborted).toBe(true);
+  await act(async () => late.resolve({ items: [], hasMore: false }));
+  expect(client.getQueryData(['gallery', 's', 'a', {}, 'window', ['old']]).items).toEqual([pending]);
+});
+
 it('cancels the obsolete page request when the logged-in account changes', async () => {
   const { render: mountView } = createQueryRoot();
   const findAll = vi.fn(() => new Promise(() => {}));

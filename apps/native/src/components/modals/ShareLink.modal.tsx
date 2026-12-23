@@ -32,6 +32,10 @@ type ShareTarget = {
     }
 );
 
+export function shareItemNames(items: { name: string }[], count: number) {
+  return items.map(({ name }) => name).join(', ') + (count > items.length ? '…' : '');
+}
+
 export const FileShareModal = ({ files }: { files: FileListItem[] }) => (
   <ShareLinkModal
     source={{
@@ -92,6 +96,8 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
   const queryClient = useQueryClient();
   const { serverId, items, groupId } = source;
   const current = 'id' in source ? source : undefined;
+  const count = current?.itemCount ?? items.length;
+  const kinds = current?.itemKinds ?? items.map(({ kind }) => kind);
   const title = t(current ? 'sharing.edit' : 'sharing.create');
   const server = servers.find(({ id }) => id === serverId);
   const [days, setDays] = useState(current ? (current.expiresAt ? 'keep' : '0') : '7');
@@ -144,15 +150,13 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
     >
       <Section>
         <Text weight={700} numberOfLines={2}>
-          {items.length > 1 ? `${items.length} ${t('count.items', { count: items.length })}` : items[0].name}
+          {count > 1 ? `${count} ${t('count.items', { count })}` : items[0].name}
         </Text>
-        {items.length > 1 && (
-          <SecondaryText numberOfLines={3}>{items.map(({ name }) => name).join(', ')}</SecondaryText>
-        )}
+        {count > 1 && <SecondaryText numberOfLines={3}>{shareItemNames(items, count)}</SecondaryText>}
         <SecondaryText>{[server?.label, current?.groupName].filter(Boolean).join(' · ')}</SecondaryText>
-        {items.some(({ kind }) => kind === 'folder') && <SecondaryText>{t('sharing.folderHelp')}</SecondaryText>}
-        {items.some(({ kind }) => kind === 'album') && <SecondaryText>{t('sharing.albumHelp')}</SecondaryText>}
-        {items.some(({ kind }) => kind === 'media') && <SecondaryText>{t('sharing.mediaHelp')}</SecondaryText>}
+        {kinds.includes('folder') && <SecondaryText>{t('sharing.folderHelp')}</SecondaryText>}
+        {kinds.includes('album') && <SecondaryText>{t('sharing.albumHelp')}</SecondaryText>}
+        {kinds.includes('media') && <SecondaryText>{t('sharing.mediaHelp')}</SecondaryText>}
         <SecondaryText>{t('sharing.downloadHelp')}</SecondaryText>
         <Select
           label={t('sharing.expires')}

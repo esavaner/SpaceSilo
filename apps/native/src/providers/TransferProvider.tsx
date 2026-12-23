@@ -57,6 +57,7 @@ function useTransferQueue() {
   const query = useQueryClient();
   const { collision, requestCollision, resolveCollision } = useUploadCollision<TransferCollision>();
   const notified = useRef(new Set<string>());
+  const refreshes = useRef(new Map<string, { kind: TransferJob['kind']; servers: Set<string> }>());
   const [jobs, setJobs] = useState<TransferJob[]>([]);
   const running = useRef<{ id: string; controller: AbortController; canceled: boolean } | null>(null);
   const patch = (id: string, value: Partial<TransferProgress & { batchId: string }>) =>
@@ -77,6 +78,17 @@ function useTransferQueue() {
       const current = jobs.find((job) => job.id === running.current?.id);
       if (!current || !resolve(current.source) || !resolve(current.destination)) running.current.controller.abort();
       return;
+    }
+    for (const [batchId, batch] of refreshes.current) {
+      if (jobs.some((job) => job.batchId === batchId && active(job) && belongs(job))) continue;
+      refreshes.current.delete(batchId);
+      const resources =
+        batch.kind === 'gallery'
+          ? ['gallery', 'albums', 'album-search', 'server-gallery-stats', 'media-info', 'trash']
+          : ['files', 'file-search', 'server-file-storage', 'trash'];
+      for (const serverId of batch.servers) {
+        for (const resource of resources) void query.invalidateQueries({ queryKey: [resource, serverId] });
+      }
     }
     const job = jobs.find((job) => job.status === 'queued' && belongs(job));
     if (!job) return;
@@ -140,14 +152,10 @@ function useTransferQueue() {
       })
       .finally(() => {
         running.current = null;
-        // A dropped response can hide a completed change on either server.
-        const resources =
-          job.kind === 'gallery'
-            ? ['gallery', 'albums', 'album-search', 'server-gallery-stats', 'media-info', 'trash']
-            : ['files', 'file-search', 'server-file-storage', 'trash'];
-        for (const serverId of new Set([source.serverId, destination.serverId])) {
-          for (const resource of resources) void query.invalidateQueries({ queryKey: [resource, serverId] });
-        }
+        // Even a dropped response can hide a change. Keep both servers until the batch settles.
+        const batch = refreshes.current.get(job.batchId) ?? { kind: job.kind, servers: new Set<string>() };
+        batch.servers.add(source.serverId).add(destination.serverId);
+        refreshes.current.set(job.batchId, batch);
         if (job.kind === 'gallery' && job.action === 'move') {
           void invalidateDeviceMediaMatches(source.serverId, source.accountId, [job.mediaId])
             .then((ids) => publishDeviceMediaStatuses(source, ids))

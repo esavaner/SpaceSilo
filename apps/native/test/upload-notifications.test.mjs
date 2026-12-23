@@ -9,6 +9,8 @@ async function setupQueue() {
   const client = {
     account: { id: 'alice' },
     files: { checkUpload: async () => ({ collision: false }), createFile },
+    photo: { uploadFile: vi.fn(async (_groupId, file) => ({ id: file.name })) },
+    album: { addPhotos: vi.fn(async (id, { photoIds }) => ({ id, groupId: 'private', photoIds })) },
     notifications: { upload },
   };
   const server = { id: 'a', label: 'Home', client };
@@ -32,6 +34,80 @@ async function setupQueue() {
   const target = { serverId: server.id, groupId: 'private', path: 'private', kind: 'file' };
   return { client, createFile, queryClient, queue: () => queue, recordToast, server, target, toast, upload };
 }
+
+it('places successful uploads together, deduplicates photos and places only new successes on retry', async () => {
+  const { client, queryClient, queue, target, upload } = await setupQueue();
+  const files = ['first', 'second', 'third', 'third'].map((name) => ({ name }));
+  client.photo.uploadFile.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => queue().startUploads(files, { ...target, kind: 'gallery', albumId: 'album' }));
+  expect(client.album.addPhotos).toHaveBeenCalledExactlyOnceWith('album', { photoIds: ['second', 'third'] });
+  for (const resource of ['gallery', 'album-search', 'albums']) {
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith({ queryKey: [resource, target.serverId] });
+  }
+  expect(upload).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ uploaded: 3, failed: 1, albumWarning: false })
+  );
+  client.album.addPhotos.mockRejectedValueOnce(new Error('unavailable'));
+  await act(async () => queue().retryItem(queue().items[0].id));
+  expect(client.album.addPhotos).toHaveBeenCalledTimes(2);
+  expect(client.album.addPhotos).toHaveBeenLastCalledWith('album', { photoIds: ['first'] });
+  expect(queue().items.map((item) => Boolean(item.warning))).toEqual([true, false, false, false]);
+  expect(upload).toHaveBeenLastCalledWith(expect.objectContaining({ uploaded: 4, failed: 0, albumWarning: true }));
+});
+
+it('places completed chunks before the rest of a long upload finishes', async () => {
+  const { client, queue, target, upload } = await setupQueue();
+  const last = Promise.withResolvers();
+  const files = Array.from({ length: 101 }, (_, i) => ({ name: String(i) }));
+  client.photo.uploadFile.mockImplementation(async (_groupId, file) =>
+    file.name === '100' ? last.promise : { id: file.name }
+  );
+  await act(async () => queue().startUploads(files, { ...target, kind: 'gallery', albumId: 'album' }));
+  expect(client.album.addPhotos).toHaveBeenCalledExactlyOnceWith('album', {
+    photoIds: files.slice(0, 100).map((file) => file.name),
+  });
+  expect(upload).not.toHaveBeenCalled();
+  await act(async () => last.resolve({ id: '100' }));
+  expect(client.album.addPhotos).toHaveBeenCalledTimes(2);
+  expect(client.album.addPhotos).toHaveBeenLastCalledWith('album', { photoIds: ['100'] });
+  expect(upload).toHaveBeenCalledOnce();
+});
+
+it('places already uploaded photos after cancellation and waits for placement before reporting the batch', async () => {
+  const { client, queue, target, upload } = await setupQueue();
+  const placement = Promise.withResolvers();
+  client.album.addPhotos.mockImplementationOnce(() => placement.promise);
+  client.photo.uploadFile.mockImplementation(async (_groupId, file, _name, { signal }) => {
+    if (file.name === 'last') {
+      await new Promise((_, reject) => signal.addEventListener('abort', () => reject(signal.reason)));
+    }
+    return { id: file.name };
+  });
+  const files = ['first', 'second', 'last', 'skipped'].map((name) => ({ name }));
+  await act(async () => queue().startUploads(files, { ...target, kind: 'gallery', albumId: 'album' }));
+  expect(client.album.addPhotos).not.toHaveBeenCalled();
+  await act(async () => queue().cancelRemaining());
+  expect(upload).not.toHaveBeenCalled();
+  expect(client.album.addPhotos).toHaveBeenCalledExactlyOnceWith('album', { photoIds: ['first', 'second'] });
+  await act(async () => placement.resolve({ id: 'album', groupId: 'private', photoIds: ['first'] }));
+  expect(queue().items.map((item) => Boolean(item.warning))).toEqual([false, true, false, false]);
+  expect(upload).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ uploaded: 2, canceled: 2, albumWarning: true })
+  );
+});
+
+it('never sends pending photo IDs to a replacement account', async () => {
+  const { client, queue, target, upload } = await setupQueue();
+  client.photo.uploadFile.mockImplementationOnce(async () => {
+    client.account = { id: 'bob' };
+    return { id: 'private' };
+  });
+  await act(async () => queue().startUploads([{ name: 'first' }], { ...target, kind: 'gallery', albumId: 'album' }));
+  expect(client.album.addPhotos).not.toHaveBeenCalled();
+  expect(upload).not.toHaveBeenCalled();
+  expect(queue().items[0]).toMatchObject({ status: 'uploaded', warning: expect.any(String) });
+  expect(queue().hasActiveUploads).toBe(false);
+});
 
 it('does not send a file under a different account after a filename conflict', async () => {
   const { client, createFile, queue, target, upload } = await setupQueue();

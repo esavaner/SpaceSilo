@@ -72,7 +72,7 @@ export function GroupList({ groups }: { groups: GroupListItem[] }) {
             const owned = group.ownerId === server?.client.account?.id;
             const key = getGroupKey(group);
             const role = owned ? t('groups.yours') : t(`files.access.${group.access}`);
-            const count = group.members.filter((member) => member.userId !== group.ownerId).length;
+            const count = group.memberCount;
             const subtitle = [server?.label, personal && role].filter(Boolean).join(' · ');
             return (
               <Slot key={key} $open={openMenu === key}>

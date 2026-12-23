@@ -63,3 +63,8 @@ export interface NotificationResponse {
   read: boolean;
   event: NotificationEvent;
 }
+
+export interface NotificationFeedResponse {
+  revision: string;
+  items: NotificationResponse[];
+}

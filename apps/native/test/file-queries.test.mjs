@@ -254,6 +254,18 @@ it('prefers writable personal groups for new folders and preserves the server an
   client.clear();
 });
 
+it('reuses the album picker cache for uploads only in the same account and group', () => {
+  const client = cachedClient();
+  const album = { id: 'holiday', groupId: 'personal', photoCount: 9, subalbumCount: 0 };
+  client.setQueryData(['groups', 'a'], [{ serverId: 'a', id: 'personal', access: 'owner' }]);
+  client.setQueryData(['albums', 'a', 'personal', 'other'], [{ ...album, id: 'unrelated' }]);
+  const destination = () => capture(client, () => useUploadDestination({ includeAlbums: true, initialServerId: 'a' }));
+  expect(destination().albums).toEqual([]);
+  client.setQueryData(['albums', 'a', 'personal', 'user'], [album]);
+  expect(destination().albums).toEqual([album]);
+  client.clear();
+});
+
 it('preselects a hidden default for new items and uploads and keeps overrides local', async () => {
   const client = cachedClient();
   const root = createTestRoot(() => {

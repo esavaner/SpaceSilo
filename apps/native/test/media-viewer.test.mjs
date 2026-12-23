@@ -11,6 +11,7 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
     vi.stubGlobal('window', Object.assign(new EventTarget(), window));
     vi.stubGlobal('document', new EventTarget());
     vi.stubGlobal('HTMLElement', class extends EventTarget {});
+    vi.stubGlobal('HTMLImageElement', class extends HTMLElement {});
     stage = Object.assign(new HTMLElement(), { getBoundingClientRect: () => ({ top: 20, left: 40 }) });
   }
   const Container = ({ children, ref }) => {
@@ -26,7 +27,8 @@ async function mountViewer({ os = 'android', version, isTV = os !== 'web', prese
   const query = { data: media };
   const loader = vi.fn(() => null);
   const requests = [];
-  const image = vi.fn(({ source }) => {
+  const image = vi.fn(({ source, ref }) => {
+    useImperativeHandle(ref, () => ({ nativeViewRef: { current: os === 'web' ? new HTMLImageElement() : null } }), []);
     // Expo web fetches authenticated sources on mount or when their identity changes.
     useLayoutEffect(() => {
       if (source?.headers) requests.push(source.uri);
@@ -552,6 +554,37 @@ it.each(['android', 'ios', 'web'])(
     expect(image.mock.calls.map(([{ source }]) => source.uri)).toEqual([preview.source.uri]);
   }
 );
+
+it('keeps the web ThumbHash until the browser has decoded the preview', async () => {
+  const { render, image, requests } = await mountViewer({ os: 'web' });
+  const decoded = Promise.withResolvers();
+  HTMLImageElement.prototype.decode = () => decoded.promise;
+  const items = [serverPhotos[0]];
+  render(items, 0);
+  const [tile, photo] = image.mock.calls.map(([props]) => props);
+  act(() => photo.onDisplay());
+  image.mockClear();
+  render(items, 0);
+  expect(image.mock.calls.map(([{ source }]) => source)).toContainEqual(tile.source);
+  expect(tile.loading).toBe('eager');
+  expect(photo.loading).toBe('eager');
+  image.mockClear();
+  await act(async () => decoded.resolve());
+  expect(image.mock.calls.map(([{ source }]) => source)).toEqual([photo.source]);
+  expect(requests).toEqual([preview('one')]);
+});
+
+it('retains a downloaded web preview during a quick reversal while decoding', async () => {
+  const viewer = await mountViewer({ os: 'web' });
+  const decoded = Promise.withResolvers();
+  HTMLImageElement.prototype.decode = () => decoded.promise;
+  viewer.render(serverPhotos, 0);
+  displayPreview(viewer, 'one');
+  viewer.render(serverPhotos, 1);
+  viewer.render(serverPhotos, 0);
+  await act(async () => decoded.resolve());
+  expect(viewer.requests).toEqual([preview('one'), preview('two')]);
+});
 
 it('reuses the versioned native grid image from cache without sending a thumbnail request', async () => {
   const { render, image } = await mountViewer({ isTV: false });

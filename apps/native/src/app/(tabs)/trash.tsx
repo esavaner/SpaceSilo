@@ -36,9 +36,15 @@ import { tApiErr } from '@/i18n/translate';
 import { publishDeviceMediaStatuses } from '@/lib/device-media-refresh';
 import { invalidateDeviceMediaMatches } from '@/lib/device-media-store';
 import { useServerContext } from '@/providers/ServerProvider';
-import { invalidateGalleryQueries } from '@/utils/gallery-actions';
 import { mergeServerErrors } from '@/utils/list-state';
-import { trashKey, trashRequests, trashViewer, type TrashCount, type TrashEntry } from '@/utils/trash';
+import {
+  trashKey,
+  trashRefreshKeys,
+  trashRequests,
+  trashViewer,
+  type TrashCount,
+  type TrashEntry,
+} from '@/utils/trash';
 
 const tileKey = (tile: GalleryItem) => {
   if (tile.type === 'device-photo') return tile.id;
@@ -133,14 +139,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
         );
       setSelected([]);
 
-      if (tasks.some((task) => task.kind === 'file')) {
-        void client.invalidateQueries({ queryKey: ['files'] });
-        void client.invalidateQueries({ queryKey: ['server-file-storage'] });
-        void client.invalidateQueries({ queryKey: ['file-search'] });
-      }
-      if (tasks.some((task) => task.kind === 'note')) void client.invalidateQueries({ queryKey: ['notes'] });
-      if (tasks.some((task) => task.kind === 'photo' || task.kind === 'album')) await invalidateGalleryQueries(client);
-      else await client.invalidateQueries({ queryKey: ['trash'] });
+      await Promise.all(trashRefreshKeys(tasks).map((queryKey) => client.invalidateQueries({ queryKey })));
     } finally {
       setPending(false);
     }
@@ -168,24 +167,27 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
         : [...current, item]
     );
   };
-  const galleryEntries = new Map(photos.items.map((item) => [trashKey(item), item]));
+  const galleryItems = photos.items.map((entry) => {
+    const server = servers.get(entry.serverId);
+    const tile = entry.gallery && server ? hydrateGalleryItem(entry.gallery, server)[0] : undefined;
+    return { ...entry, createdAt: entry.deletedAt, tile };
+  });
+  const galleryEntries = new Map(galleryItems.map((item) => [trashKey(item), item]));
   const formatGroup = useMemo(() => galleryDateFormatter('day', i18n.language), [i18n.language]);
   const expiryDate = useMemo(() => shortDateFormatter(i18n.language), [i18n.language]);
-  const galleryGroups = groupGalleryItems(
-    photos.items.map((entry) => ({ ...entry, createdAt: entry.deletedAt })),
-    formatGroup
-  ).map((group) => ({
+  const galleryGroups = groupGalleryItems(galleryItems, formatGroup).map((group) => ({
     ...group,
     items: group.items.flatMap((entry) => {
-      const server = servers.get(entry.serverId);
-      if (!entry.gallery || !server) return [];
-      return hydrateGalleryItem(entry.gallery, server).map((tile) => ({
-        ...tile,
-        expiryLabel: entry.expiresAt
-          ? t('trashExpiry.expires', { date: expiryDate.format(new Date(entry.expiresAt)) })
-          : undefined,
-        selectable: canAct(entry) && !photos.isLoading && !pending,
-      }));
+      if (!entry.tile) return [];
+      return [
+        {
+          ...entry.tile,
+          expiryLabel: entry.expiresAt
+            ? t('trashExpiry.expires', { date: expiryDate.format(new Date(entry.expiresAt)) })
+            : undefined,
+          selectable: canAct(entry) && !photos.isLoading && !pending,
+        },
+      ];
     }),
   }));
   const toggleTile = (tile: GalleryItem) => {
@@ -332,7 +334,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                 onOpenAlbum={toggleTile}
                 onSelectPhoto={(key) => {
                   const entry = galleryEntries.get(key);
-                  if (entry && !isLoading) setPreview(trashViewer(items, entry));
+                  if (entry && !isLoading) setPreview(trashViewer(galleryItems, entry));
                 }}
                 onToggleItemSelection={toggleTile}
                 onItemFocus={setFocusedTile}

@@ -16,7 +16,7 @@ const post = (path: string, token: string, body?: object) =>
 
 async function events(token: string) {
   const response = await expectStatus(200, httpRequest(url + '/notifications', { token }));
-  const rows: NotificationResponse[] = await response.json();
+  const rows: NotificationResponse[] = (await response.json()).items;
   return rows.map(({ event }) => event);
 }
 
@@ -53,7 +53,13 @@ it('records just the initiator’s final scan counts and never stores root names
     'services/device-media.service'
   );
   using reconcile = vi.spyOn(app.get(DeviceMediaService), 'reconcileAfterIndexReset');
-  reconcile.mockRejectedValueOnce(new Error('private-error'));
+  const status = async () =>
+    (await expectStatus(200, httpRequest(url + '/gallery/scan/status', { token: owner }))).json();
+  let running;
+  reconcile.mockImplementationOnce(async () => {
+    running = await status();
+    throw new Error('private-error');
+  });
   await post('/gallery/scan', owner, { reset: true });
   await vi.waitFor(
     async () => {
@@ -64,6 +70,8 @@ it('records just the initiator’s final scan counts and never stores root names
     },
     { timeout: 5000 }
   );
+  expect(running).toMatchObject({ status: 'running', unknownRoots: [] });
+  expect(await status()).toMatchObject({ status: 'failed', unknownRoots: ['private-unrecognized-directory'] });
   expect(await events(admin)).toEqual([]);
 });
 

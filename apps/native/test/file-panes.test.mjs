@@ -21,8 +21,8 @@ async function setup(os = 'android') {
     }
   );
   const groups = [
-    { id: 'one', name: 'One' },
-    { id: 'two', name: 'Two' },
+    { id: 'one', name: 'One', ownerId: 'user', access: 'owner', memberCount: 0 },
+    { id: 'two', name: 'Two', ownerId: 'user', access: 'owner', memberCount: 0 },
   ];
   const servers = ['a', 'b'].map((id) => ({
     id,

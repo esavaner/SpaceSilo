@@ -5,6 +5,7 @@ import {
   AddGroupMembersRequest,
   CreateGroupRequest,
   type GroupInviteResponse,
+  type GroupListResponse,
   type GroupResponse,
   GroupUserRequest,
   UpdateGroupRequest,
@@ -64,13 +65,13 @@ export class GroupsController {
   }
 
   @Get()
-  findUserGroups(@User() user: TokenPayload): Promise<GroupResponse[]> {
+  findUserGroups(@User() user: TokenPayload): Promise<GroupListResponse[]> {
     return this.groupsService.findUserGroups(user);
   }
 
   @Get('/all')
   @Roles('admin', 'owner')
-  findAll(@User() user: TokenPayload): Promise<GroupResponse[]> {
+  findAll(@User() user: TokenPayload): Promise<GroupListResponse[]> {
     return this.groupsService.findAll(user);
   }
 

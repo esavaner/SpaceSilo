@@ -4,8 +4,11 @@ import { createQueryRoot } from './query-root.mjs';
 
 it('keeps unread counts and toast delivery scoped to each visible account and retries only the failing server', async () => {
   const invite = { id: 'invite:1', createdAt: 1, read: false, event: { kind: 'invite' } };
-  const home = { list: vi.fn(async () => [invite]), setRead: vi.fn() };
-  const work = { list: vi.fn(async () => []).mockRejectedValueOnce(new Error('Offline')), setRead: vi.fn() };
+  const home = { list: vi.fn(async () => ({ revision: 'home', items: [invite] })), setRead: vi.fn() };
+  const work = {
+    list: vi.fn(async () => ({ revision: 'empty', items: [] })).mockRejectedValueOnce(new Error('Offline')),
+    setRead: vi.fn(),
+  };
   const servers = [home, work].map((notifications, index) => ({
     id: String(index),
     label: index ? 'Work' : 'Home',
@@ -44,12 +47,18 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
   expect(work.list).toHaveBeenCalledTimes(2);
   expect(feed.errors).toEqual([]);
 
-  work.list.mockResolvedValue([invite]);
+  work.list.mockResolvedValue({ revision: 'added', items: [invite] });
   await act(async () => client.invalidateQueries({ queryKey: ['notifications', '1'] }));
   await flush();
   expect(feed.unread).toBe(2);
   expect(toast.info).toHaveBeenCalledExactlyOnceWith('Group invitation', { description: 'Work' });
-  work.list.mockResolvedValue([{ ...invite, read: true }]);
+  work.list.mockResolvedValueOnce(undefined);
+  await act(async () => client.invalidateQueries({ queryKey: ['notifications', '1'] }));
+  await flush();
+  expect(work.list).toHaveBeenLastCalledWith('added');
+  expect(feed.unread).toBe(2);
+  expect(toast.info).toHaveBeenCalledOnce();
+  work.list.mockResolvedValue({ revision: 'read', items: [{ ...invite, read: true }] });
   await act(async () => feed.setRead('1', true, invite.id));
   await flush();
   expect(work.setRead).toHaveBeenCalledExactlyOnceWith({ id: invite.id, read: true });
@@ -59,9 +68,10 @@ it('keeps unread counts and toast delivery scoped to each visible account and re
 
   connections.filteredServers = [servers[1]];
   servers[1].client.account = { id: 'bob' };
-  work.list.mockResolvedValue([{ ...invite, createdAt: 2 }]);
+  work.list.mockResolvedValue({ revision: 'bob', items: [{ ...invite, createdAt: 2 }] });
   await render();
   await flush();
   expect(feed.data).toEqual([{ ...invite, serverId: '1', createdAt: 2 }]);
+  expect(work.list).toHaveBeenLastCalledWith(undefined);
   expect(toast.info).toHaveBeenCalledOnce();
 });

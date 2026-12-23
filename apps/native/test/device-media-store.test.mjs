@@ -2823,7 +2823,7 @@ function mappedRunner(items) {
   }));
   const addPhotos = vi.fn(async (id, { photoIds }) => {
     for (const photoId of photoIds) links.add(photoId);
-    return { id, groupId: 'group', photoIds: [...links] };
+    return { id, groupId: 'group', deletedAt: null, photoIds };
   });
   const uploadBatch = vi.fn(async (batch, { mapping }) => {
     const results = batch.map((item) => ({
@@ -3491,6 +3491,7 @@ async function interruptedRun() {
     notifications,
     notificationStatus,
     reconnect,
+    queryClient,
     gallery,
     album,
     sync,
@@ -3951,6 +3952,51 @@ async function mountDisabledSync() {
   return fixture;
 }
 
+it('refreshes Gallery on manual settlement without replaying restored or unchanged batches', async () => {
+  const { view, server, gallery, item, completed, reopen, queryClient } = await mountDisabledSync();
+  server.client.notifications = { upload: vi.fn(async () => {}) };
+  const refreshes = () =>
+    queryClient.invalidateQueries.mock.calls.filter(([{ queryKey }]) => queryKey[0] === 'gallery');
+  const commit = Promise.withResolvers();
+  gallery.startDeviceMediaUpload
+    .mockResolvedValueOnce({ outcome: 'committed', mediaId: 'existing', receiptId: 'existing-receipt' })
+    .mockReturnValueOnce(commit.promise);
+  await act(async () => {
+    view.uploads.startUploads([completed, item], { serverId: target.serverId });
+  });
+  await advance(5000);
+  expect(view.uploads.manualItems[0].status).toBe('uploaded');
+  expect(refreshes()).toHaveLength(0);
+  commit.resolve({ outcome: 'committed', mediaId: 'new', receiptId: 'new-receipt' });
+  await advance(20);
+  expect(refreshes()).toEqual([[{ queryKey: ['gallery', target.serverId, target.accountId] }]]);
+  await reopen();
+  await advance(5000);
+  expect(refreshes()).toHaveLength(1);
+  await act(async () => view.state.setEnabled(true));
+  await advance(20);
+  expect(view.state.runtime.status).toBe('complete');
+  expect(refreshes()).toHaveLength(1);
+});
+
+it('keeps an automatic batch local until the whole backup ends, including cancellation', async () => {
+  const { item, page, render, view, queryClient } = await mountInterruptedRun({ fresh: true });
+  const next = Promise.withResolvers();
+  page.mockResolvedValueOnce({ items: [item], permission: fullPermission, hasMore: true, nextCursor: 'next' });
+  page.mockReturnValueOnce(next.promise);
+  await render();
+  await advance(5000);
+  expect(view.uploads.items[0].status).toBe('uploaded');
+  expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+  await act(async () => view.state.cancelRun());
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['gallery', target.serverId, target.accountId],
+  });
+  await act(async () => next.resolve({ items: [], permission: fullPermission, hasMore: false }));
+  await advance(60_000);
+  expect(queryClient.invalidateQueries).toHaveBeenCalledTimes(3);
+});
+
 it('logs one phone upload summary, excluding automatic batches and settled rows restored on launch', async () => {
   const { view, server, gallery, item, completed, reopen } = await mountDisabledSync();
   const upload = vi.fn(async () => {});
@@ -3983,13 +4029,34 @@ it('logs one phone upload summary, excluding automatic batches and settled rows 
 });
 
 it('starts backup without prompting for photos or notifications again', async () => {
-  const { view, media, notifications, page } = await mountDisabledSync();
+  const { view, media, notifications, page, queryClient } = await mountDisabledSync();
   await act(async () => view.state.setEnabled(true));
   await advance(10);
   expect(media.requestPermissionsAsync).not.toHaveBeenCalled();
   expect(notifications).not.toHaveBeenCalled();
   expect(page).toHaveBeenCalled();
   expect(view.state.runtime.status).toBe('complete');
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['gallery', target.serverId, target.accountId],
+  });
+});
+
+it('refreshes on resume after a headless run without invalidating Gallery on every app switch', async () => {
+  const { view, files, key, profile, queryClient } = await mountDisabledSync();
+  const { AppState } = await import('react-native');
+  const listener = vi.spyOn(AppState, 'addEventListener');
+  onTestFinished(() => listener.mockRestore());
+  await act(async () => view.state.setEnabled(true));
+  await advance(10);
+  const resume = listener.mock.lastCall[1];
+  queryClient.invalidateQueries.mockClear();
+  await act(async () => resume('active'));
+  expect(queryClient.invalidateQueries).not.toHaveBeenCalled();
+  files.set(key, JSON.stringify({ ...profile(), lastRunAt: Date.now() }));
+  await act(async () => resume('active'));
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['gallery', target.serverId, target.accountId],
+  });
 });
 
 it('waits after denial and resumes the same backup once on return from settings', async () => {
@@ -4262,13 +4329,16 @@ it('rechecks after Wi-Fi loss during verification only when charging also resume
 });
 
 it('samples a missed Wi-Fi return and reconciles a lost finalize reply without repeating the mutation', async () => {
-  const { gallery, view, render, setWifi } = await mountInterruptedRun({ fresh: true });
+  const { gallery, view, render, setWifi, queryClient } = await mountInterruptedRun({ fresh: true });
   gallery.finalizeDeviceMediaUpload.mockReturnValueOnce(new Promise(() => {}));
   await render();
   expect(view.uploads.items[0].checkpoint.bytesReceived).toBe(3);
   await act(async () => setWifi(false));
   await advance(2000);
   expect(view.status).toBe('sync.status.waiting');
+  expect(queryClient.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ['gallery', target.serverId, target.accountId],
+  });
   gallery.startDeviceMediaUpload.mockResolvedValueOnce({ outcome: 'committed', mediaId: 'media', receiptId: 'found' });
   setWifi(true, false);
   await advance(28000);

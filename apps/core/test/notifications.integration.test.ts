@@ -12,7 +12,7 @@ let userId: string;
 const request = (token: string, method: string, path: string, body?: object, status = 200) =>
   expectStatus(status, httpRequest(url + path, { token, method, body }));
 const list = async (token: string): Promise<NotificationResponse[]> =>
-  (await request(token, 'GET', '/notifications')).json();
+  (await (await request(token, 'GET', '/notifications')).json()).items;
 const setRead = (token: string, read: boolean, id?: string) =>
   request(token, 'PATCH', '/notifications', { read, id }, 204);
 const upload = (token: string, body: object, status = 204) =>
@@ -46,6 +46,20 @@ it('requires a session and accepts only summary data for the caller', async () =
   await upload(member, { ...batch, failed: -1 }, 400);
   await request(member, 'PATCH', '/notifications', { read: false }, 400);
   expect(await list(member)).toEqual([]);
+});
+
+it('skips unchanged history bodies and rechecks the caller, read state and outcome on every poll', async () => {
+  await upload(member, batch);
+  const { revision, items } = await (await request(member, 'GET', '/notifications')).json();
+  expect(revision).toBeTruthy();
+  const path = '/notifications?revision=' + revision;
+  expect(await (await request(member, 'GET', path, undefined, 204)).text()).toBe('');
+  await request('', 'GET', path, undefined, 401);
+  expect(await (await request(owner, 'GET', path)).json()).toMatchObject({ items: [] });
+  await setRead(member, true, items[0].id);
+  expect(await (await request(member, 'GET', path)).json()).toMatchObject({ items: [{ read: true }] });
+  await upload(member, { ...batch, uploaded: 5 });
+  expect(await (await request(member, 'GET', path)).json()).toMatchObject({ items: [{ event: { uploaded: 5 } }] });
 });
 
 it('deduplicates uploads per account, preserves reads on replay and updates changed retry totals in place', async () => {

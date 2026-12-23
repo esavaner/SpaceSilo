@@ -2,6 +2,7 @@ import { IsEnum, IsOptional } from 'class-validator';
 import { NestedArray, NonEmptyString, OptionalBoolean, OptionalNonEmptyString, OptionalString } from './validation';
 
 import { GroupAccessLevel, type GroupInviteStatus } from '../prisma/generated/enums';
+import type { GroupAccessRequirement } from '../constants/common';
 import type { UserResponse } from './user.dto';
 
 class GroupOptions {
@@ -69,6 +70,11 @@ export interface GroupResponse {
   albumIds?: string[];
   photoIds?: string[];
 }
+
+export type GroupListResponse = Pick<GroupResponse, 'id' | 'name' | 'ownerId' | 'personal' | 'color'> & {
+  access: GroupAccessRequirement;
+  memberCount: number;
+};
 
 export interface GroupInviteResponse {
   id: string;

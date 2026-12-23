@@ -86,10 +86,11 @@ export function galleryPageQuery(query: FindGalleryImagesRequest, groups: string
   // Only a mixed phone feed needs original byte counts. Keep them aligned
   // with IDs even for albums and incomplete bundles without a main file.
   if (!limit) {
+    // The cursor uses C ordering, but MediaFile.mediaId is indexed with the database default.
     const sizes = query.includeMainSizes
       ? Prisma.sql`, array_agg(CASE WHEN type = 'photo' THEN (
           SELECT f.size::float8 FROM "MediaFile" f
-          WHERE f."mediaId" = page.id AND f.role = 'main' AND f.available LIMIT 1
+          WHERE f."mediaId" = page.id COLLATE "default" AND f.role = 'main' AND f.available LIMIT 1
         ) END) AS "mainSizes"`
       : Prisma.empty;
     return Prisma.sql`${tree}

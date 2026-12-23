@@ -561,7 +561,7 @@ describe('native gallery row window', () => {
   });
 });
 
-it('coalesces 100 commits, settlement and simultaneous uploads, isolating switched accounts and inactive feeds', async () => {
+it('refreshes changed feeds at checkpoints and settlement, isolating switched accounts and inactive feeds', async () => {
   vi.useFakeTimers();
   const client = new QueryClient();
   const target = { serverId: 'server', accountId: 'one' };
@@ -570,19 +570,23 @@ it('coalesces 100 commits, settlement and simultaneous uploads, isolating switch
   const invalidate = vi.spyOn(client, 'invalidateQueries');
   let count = 0;
   const fetch = vi.fn(async () => ({ count, cover: count }));
-  const observe = (resource: string, id = 'server', owner = 'one') =>
+  const observe = (resource: string, id = 'server', owner = 'one', ...suffix: unknown[]) =>
     new QueryObserver(client, {
-      queryKey: resource === 'gallery' ? [resource, id, owner] : [resource, id],
+      queryKey: resource === 'gallery' ? [resource, id, owner, ...suffix] : [resource, id],
       queryFn: fetch,
       initialData: { count: 0, cover: 0 },
       staleTime: Infinity,
     }).subscribe(() => {});
   const closed = observe('gallery');
+  const timeline = observe('gallery', 'server', 'one', {}, 'timeline');
+  const block = observe('gallery', 'server', 'one', {}, 'window', ['photo']);
   const albums = observe('albums');
   const other = observe('gallery', 'other');
   const switched = observe('gallery', 'server', 'two');
   onTestFinished(() => {
     closed();
+    timeline();
+    block();
     albums();
     other();
     switched();
@@ -590,25 +594,28 @@ it('coalesces 100 commits, settlement and simultaneous uploads, isolating switch
     client.clear();
     vi.useRealTimers();
   });
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 59; i++) {
     count++;
     refresh.schedule(target);
-    await vi.advanceTimersByTimeAsync(10);
+    await vi.advanceTimersByTimeAsync(1000);
   }
+  expect(fetch).not.toHaveBeenCalled();
   refresh.schedule(target);
-  await vi.advanceTimersByTimeAsync(500);
+  await vi.advanceTimersByTimeAsync(1000);
+  refresh.flush(target);
   expect(invalidate).toHaveBeenCalledTimes(3);
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(client.getQueryData(['albums', 'server'])).toEqual({ count: 100, cover: 100 });
+  expect(fetch).toHaveBeenCalledTimes(4);
+  expect(client.getQueryData(['albums', 'server'])).toEqual({ count: 59, cover: 59 });
   expect(client.getQueryData(['gallery', 'other', 'one'])).toEqual({ count: 0, cover: 0 });
   expect(client.getQueryData(['gallery', 'server', 'two'])).toEqual({ count: 0, cover: 0 });
   closed();
   refresh.schedule(target);
-  await vi.advanceTimersByTimeAsync(1500);
-  expect(fetch).toHaveBeenCalledTimes(3);
+  refresh.flush(target);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(fetch).toHaveBeenCalledTimes(7);
   expect(client.getQueryState(['gallery', 'server', 'one'])?.isInvalidated).toBe(true);
   refresh.schedule(target);
   account = 'two';
-  await vi.advanceTimersByTimeAsync(1500);
+  await vi.advanceTimersByTimeAsync(60_000);
   expect(invalidate).toHaveBeenCalledTimes(6);
 });

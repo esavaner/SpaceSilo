@@ -4,7 +4,7 @@ import {
   hasGroupAccess,
   hasServerWideAccess,
   hasGroupOwnerAccess,
-  type GroupAccessRequirement,
+  type GroupListResponse,
   type GroupResponse,
   type UserResponse,
 } from '@repo/shared/common';
@@ -16,9 +16,7 @@ export const groupAccessOptions = (t: TFunction) =>
   (['admin', 'edit', 'read'] as const).map((value) => ({ label: t(`files.access.${value}`), value }));
 
 export type GroupDetail = GroupResponse & { serverId: string };
-export type GroupListItem = GroupDetail & {
-  access: GroupAccessRequirement;
-};
+export type GroupListItem = GroupListResponse & { serverId: string };
 
 export const getGroupKey = (group: { serverId: string } & ({ id: string } | { groupId: string })) =>
   `${group.serverId}:${'groupId' in group ? group.groupId : group.id}`;
@@ -83,10 +81,7 @@ export const useGroupList = ({
           groups: groups.map((group) => group.id),
         });
       }
-      return groups.map((group) => ({
-        ...group,
-        access: getGroupAccess(group, account),
-      }));
+      return groups;
     },
   });
 

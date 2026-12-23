@@ -282,6 +282,8 @@ it('queues Gallery moves across servers and groups, verifies again on cleanup re
   const items = [photo, local, { ...local, mediaId: 'duplicate' }, { ...local, groupId: 'same' }];
   await act(async () => state.queue.enqueue({ kind: 'gallery', action: 'move', target, labels: new Map(), items }));
   expect(state.queue.jobs.map(({ status }) => status)).toEqual(['failed', 'moved', 'skipped', 'skipped']);
+  expect(invalidate).toHaveBeenCalledTimes(12);
+  invalidate.mockClear();
   const [first] = state.queue.jobs;
   expect(first.filePath).toBe(receipt.filePath);
   expect(source.read.mock.calls.map(([request]) => request.fileId)).toEqual(['image', 'metadata']);
@@ -333,6 +335,8 @@ it('queues mixed sources, cancels individual items, refreshes both panes and nev
     reading.resolve(new Blob(['ab']));
   });
   expect(state.queue.jobs.map(({ status }) => status)).toEqual(['canceled', 'moved', 'skipped', 'canceled']);
+  expect(invalidate).toHaveBeenCalledTimes(8);
+  invalidate.mockClear();
   expect(toast.info).toHaveBeenLastCalledWith('files.moveSummary · files.skipped · transfers.stopped', {
     id: first.batchId,
   });

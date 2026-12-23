@@ -1,10 +1,11 @@
 import { Injectable } from '@nestjs/common';
-import { hasServerWideAccess } from '@repo/shared/common';
+import { hasGroupOwnerAccess, hasServerWideAccess } from '@repo/shared/common';
 import {
   GroupMemberRequest,
   AddGroupMembersRequest,
   CreateGroupRequest,
   type GroupInviteResponse,
+  type GroupListResponse,
   GroupInviteStatus,
   type GroupResponse,
   GroupUserRequest,
@@ -12,7 +13,7 @@ import {
   type Prisma,
   type TokenPayload,
 } from '@repo/shared/server';
-import { PrismaService, USER_PROFILE_SELECT } from '@/common/prisma.service';
+import { PrismaService } from '@/common/prisma.service';
 import * as fs from 'fs';
 import { Err } from '@/common/api-message';
 import { checkFileGroup, createFileGroup } from '@/common/file-operations';
@@ -30,14 +31,16 @@ const pendingInvite = (inviterId: string, member: GroupMemberRequest) => ({
 
 @Injectable()
 export class GroupsService {
+  private readonly profile = { select: { id: true, email: true, name: true, color: true } };
+
   private readonly options = {
-    include: { members: { include: { user: { select: USER_PROFILE_SELECT } } } },
+    include: { members: { include: { user: this.profile } } },
   };
 
   private readonly inviteOptions = {
     include: {
       group: { select: { id: true, name: true, ownerId: true, personal: true, color: true } },
-      inviter: { select: { id: true, email: true, name: true, color: true } },
+      inviter: this.profile,
     },
   };
 
@@ -121,19 +124,32 @@ export class GroupsService {
     if (!hasServerWideAccess(user.role)) {
       throw Err.Unauthorized('api.groupsResourceAccessDenied');
     }
-    return this.prisma.group.findMany({
-      where: { deletedAt: null },
-      ...this.options,
-    });
+    return this.list(user, { deletedAt: null });
   }
 
   async findUserGroups(user: TokenPayload) {
-    return this.prisma.group.findMany({
-      where: {
-        deletedAt: null,
-        OR: [{ members: { some: { userId: user.sub } } }, { ownerId: user.sub }],
+    return this.list(user, {
+      deletedAt: null,
+      OR: [{ members: { some: { userId: user.sub } } }, { ownerId: user.sub }],
+    });
+  }
+
+  private async list(user: TokenPayload, where: Prisma.GroupWhereInput): Promise<GroupListResponse[]> {
+    const groups = await this.prisma.group.findMany({
+      where,
+      select: {
+        id: true,
+        name: true,
+        ownerId: true,
+        personal: true,
+        color: true,
+        members: { where: { userId: user.sub }, select: { access: true } },
+        _count: { select: { members: true } },
       },
-      ...this.options,
+    });
+    return groups.flatMap(({ members, _count, ...group }) => {
+      const access = hasGroupOwnerAccess(user.role, user.sub, group.ownerId) ? GroupAccess.owner : members[0]?.access;
+      return access ? [{ ...group, access, memberCount: _count.members }] : [];
     });
   }
 

@@ -200,7 +200,11 @@ export class GalleryService {
   }
 
   getScanStatus(): GalleryScanResponse {
-    return structuredClone(this.scanStatus);
+    const scan = this.scanStatus;
+    // Progress polls need only counters. Keep the report for the final response.
+    return structuredClone(
+      scan.status === 'running' ? { ...scan, failures: [], reservedRoots: [], unknownRoots: [] } : scan
+    );
   }
 
   scan(userId: string, dto: GalleryScanRequest = {}): GalleryScanResponse {

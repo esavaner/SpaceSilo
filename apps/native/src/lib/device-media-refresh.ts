@@ -37,30 +37,35 @@ export async function observeServerMedia(
   }
 }
 
-// A fixed window bounds refetches during a long run without starving the final update.
+// Each invalidation reloads the full timeline as well as visible pages. Publish local
+// statuses per commit, then refresh Core at settlement or once a minute on long runs.
 export function createDeviceMediaRefresh(
   client: QueryClient,
   currentAccount: (serverId: string) => string | undefined
 ) {
   const pending = new Map<string, ReturnType<typeof setTimeout>>();
+  function flush({ serverId, accountId }: Target, force = false) {
+    const key = JSON.stringify([serverId, accountId]);
+    if (!pending.has(key) && !force) return;
+    clearTimeout(pending.get(key));
+    pending.delete(key);
+    if (currentAccount(serverId) !== accountId) return;
+    void client.invalidateQueries({ queryKey: ['gallery', serverId, accountId] });
+    for (const resource of ['albums', 'album-search']) {
+      void client.invalidateQueries({ queryKey: [resource, serverId] });
+    }
+  }
   function schedule({ serverId, accountId }: Target) {
     const key = JSON.stringify([serverId, accountId]);
-    if (pending.has(key)) return;
-    pending.set(
-      key,
-      setTimeout(() => {
-        pending.delete(key);
-        if (currentAccount(serverId) !== accountId) return;
-        void client.invalidateQueries({ queryKey: ['gallery', serverId, accountId] });
-        for (const resource of ['albums', 'album-search']) {
-          void client.invalidateQueries({ queryKey: [resource, serverId] });
-        }
-      }, 1500)
-    );
+    if (!pending.has(key))
+      pending.set(
+        key,
+        setTimeout(() => flush({ serverId, accountId }), 60_000)
+      );
   }
   function clear() {
     for (const timer of pending.values()) clearTimeout(timer);
     pending.clear();
   }
-  return { schedule, clear };
+  return { schedule, flush, clear };
 }

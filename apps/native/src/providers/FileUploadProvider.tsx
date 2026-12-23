@@ -3,7 +3,13 @@ import { useRequiredContext } from '../hooks/useRequiredContext';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from '@/lib/toast';
-import { isRecord, numberedFilename, type FileUploadCheckResponse, type UploadConflict } from '@repo/shared/common';
+import {
+  isRecord,
+  numberedFilename,
+  uniqueIds,
+  type FileUploadCheckResponse,
+  type UploadConflict,
+} from '@repo/shared/common';
 import { ApiError, type UploadRequestOptions } from '@/api/_client';
 import type { FileUploadSource } from '@/api/core.client';
 import { LocalMessageError, tApiErr } from '@/i18n/translate';
@@ -36,7 +42,11 @@ export type FileUploadItem = {
   status: FileUploadStatus;
   error?: string;
   warning?: string;
+  pendingPhotoId?: string;
 };
+
+const isActive = (item: FileUploadItem) => !!item.pendingPhotoId || !isUploadFinished(item.status);
+const ALBUM_BATCH_SIZE = 100;
 
 export type FileUploadCollision = FileUploadCheckResponse & {
   id: string;
@@ -113,15 +123,7 @@ function useFileUploadQueue() {
       try {
         if (gallery) {
           const photo = await client.photo.uploadFile(groupId, source, name, options, conflict);
-          let warning: string | undefined;
-          if (albumId) {
-            try {
-              await getClient(item).album.addPhotos(albumId, { photoIds: [photo.id] });
-            } catch (error) {
-              warning = tApiErr(t, error, 'gallery.upload.placeFailed');
-            }
-          }
-          updateItem(id, { status: 'uploaded', progress: 100, warning });
+          updateItem(id, { status: 'uploaded', progress: 100, pendingPhotoId: albumId ? photo.id : undefined });
         } else {
           const result = await client.files.createFile({ ...check, conflict }, source, name, options);
           updateItem(id, { name: result.file.name, status: result.skipped ? 'skipped' : 'uploaded', progress: 100 });
@@ -139,8 +141,31 @@ function useFileUploadQueue() {
     }
   };
 
+  const placeUploads = async (item: FileUploadItem, albumId: string) => {
+    const pending = itemsRef.current.flatMap((entry) =>
+      entry.batchId === item.batchId && entry.pendingPhotoId ? [entry.pendingPhotoId] : []
+    );
+    if (!pending.length) return;
+    let placed = new Set<string>();
+    let warning = t('gallery.upload.placeFailed');
+    try {
+      const result = await getClient(item).album.addPhotos(albumId, { photoIds: uniqueIds(pending) });
+      placed = new Set(result.photoIds);
+    } catch (error) {
+      warning = tApiErr(t, error, 'gallery.upload.placeFailed');
+    }
+    updateItems((current) =>
+      current.map((entry) =>
+        entry.batchId === item.batchId && entry.pendingPhotoId
+          ? { ...entry, warning: placed.has(entry.pendingPhotoId) ? undefined : warning, pendingPhotoId: undefined }
+          : entry
+      )
+    );
+  };
+
   const drainQueue = async () => {
     if (active.current) return;
+    let chunkSize = 0;
     while (true) {
       const next = itemsRef.current.find((item) => item.status === 'queued');
       if (!next) return;
@@ -157,6 +182,17 @@ function useFileUploadQueue() {
             : { status: 'failed', error: tApiErr(t, error, 'uploads.failed') }
         );
       } finally {
+        // Commit bounded chunks during long runs, including the last partial chunk on cancellation.
+        if (next.target.albumId) {
+          chunkSize++;
+          if (
+            chunkSize >= ALBUM_BATCH_SIZE ||
+            itemsRef.current.find((item) => item.status === 'queued')?.batchId !== next.batchId
+          ) {
+            chunkSize = 0;
+            await placeUploads(next, next.target.albumId);
+          }
+        }
         active.current = null;
       }
     }
@@ -170,7 +206,7 @@ function useFileUploadQueue() {
       return;
     }
     const batchId = createId();
-    const hasPreviousActive = itemsRef.current.some((item) => !isUploadFinished(item.status));
+    const hasPreviousActive = itemsRef.current.some(isActive);
     const orderedFiles =
       target.kind === 'gallery'
         ? [...files].sort(
@@ -225,7 +261,7 @@ function useFileUploadQueue() {
     const batches = groupUploadBatches(items);
 
     batches.forEach((batch, batchId) => {
-      if (notifiedBatches.current.has(batchId) || batch.some((item) => !isUploadFinished(item.status))) return;
+      if (notifiedBatches.current.has(batchId) || batch.some(isActive)) return;
       notifiedBatches.current.add(batchId);
       const { serverId, kind } = batch[0].target;
       if (batch.some((item) => item.status === 'uploaded')) {
@@ -235,7 +271,7 @@ function useFileUploadQueue() {
       }
       if (kind === 'gallery') {
         for (const resource of ['gallery', 'albums', 'album-search'])
-          void queryClient.invalidateQueries({ queryKey: [resource] });
+          void queryClient.invalidateQueries({ queryKey: [resource, serverId] });
       }
       const server = serversRef.current.find((candidate) => candidate.id === serverId);
       notifyUpload(t, queryClient, server, kind === 'file' ? 'files' : 'gallery', batch);
@@ -244,7 +280,7 @@ function useFileUploadQueue() {
 
   useEffect(() => () => active.current?.controller.abort(), []);
 
-  const hasActiveUploads = items.some((item) => !isUploadFinished(item.status));
+  const hasActiveUploads = items.some(isActive);
 
   return {
     items,

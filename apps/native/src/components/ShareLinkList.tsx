@@ -9,7 +9,7 @@ import { tApiErr } from '@/i18n/translate';
 import { shareUrl } from '@/lib/share-url';
 import { serverLabel } from '@/utils/group-transfers';
 import { ItemDetails, Panel, Row, Section, SecondaryText, WrappingRow } from './layout';
-import { CopyLinkModal, copyShareUrl, ShareLinkModal } from './modals/ShareLink.modal';
+import { CopyLinkModal, copyShareUrl, shareItemNames, ShareLinkModal } from './modals/ShareLink.modal';
 import { ConfirmModal } from './modals/Confirm.modal';
 
 type Link = ShareLinkResponse & { serverId: string };
@@ -32,8 +32,8 @@ function ShareCard({ link }: { link: Link }) {
       ? t(expired ? 'sharing.expiredAt' : 'sharing.until', { date: date(link.expiresAt) })
       : t('sharing.noExpiry');
   const first = link.items[0];
-  const multiple = link.items.length > 1;
-  const name = multiple ? `${link.items.length} ${t('count.items', { count: link.items.length })}` : first.name;
+  const multiple = link.itemCount > 1;
+  const name = multiple ? `${link.itemCount} ${t('count.items', { count: link.itemCount })}` : first.name;
   const KindIcon = multiple
     ? Icon.Copy
     : { folder: Icon.Folder, file: Icon.FileText, media: Icon.Image, album: Icon.Image }[first.kind];
@@ -85,7 +85,7 @@ function ShareCard({ link }: { link: Link }) {
         </ItemDetails>
         <Badge>{`${link.views} ${t(link.views === 1 ? 'sharing.viewCount' : 'sharing.views')}`}</Badge>
       </Row>
-      {multiple && <SecondaryText numberOfLines={2}>{link.items.map(({ name }) => name).join(', ')}</SecondaryText>}
+      {multiple && <SecondaryText numberOfLines={2}>{shareItemNames(link.items, link.itemCount)}</SecondaryText>}
       <SecondaryText>
         {[
           link.passwordProtected && t('sharing.protected'),

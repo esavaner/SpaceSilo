@@ -56,7 +56,14 @@ it('limits management to the creator with current edit access and rechecks acces
   const cookie = grant(opened);
   expect(await opened.json()).toMatchObject({ name: 'public', items: [{ item: 'child', preview: 'folder' }] });
   const list = await (await expectStatus(200, manage('GET'))).json();
-  expect(list[0]).toMatchObject({ id: link.id, passwordProtected: true, views: 1 });
+  expect(list[0]).toMatchObject({
+    id: link.id,
+    passwordProtected: true,
+    views: 1,
+    itemCount: 1,
+    itemKinds: ['folder'],
+    items: [{ name: 'public', kind: 'folder' }],
+  });
   expect(JSON.stringify(list)).not.toContain(stored.passwordHash);
   expect(await (await manage('POST', '/' + link.id + '/copy')).json()).toEqual({ path: link.path });
   await expectStatus(404, manage('DELETE', '/' + link.id, undefined, team.owner));

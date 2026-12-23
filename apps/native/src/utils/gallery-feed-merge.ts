@@ -98,22 +98,20 @@ export async function refreshPendingThumbnails(
   isCurrent: () => boolean,
   load: (itemIds: string[]) => Promise<GalleryImagePageResponse>
 ) {
-  type Feed = InfiniteData<GalleryImagePageResponse>;
-  const pages = client.getQueryData<Feed>(key)?.pages;
-  if (!pages) return;
-  for (const [index, page] of pages.entries()) {
-    const itemIds = page.items.filter((item) => item.thumbnailPending).map((item) => item.id);
+  type Feed = InfiniteData<GalleryImagePageResponse> | GalleryImagePageResponse;
+  const pages = (feed?: Feed) => (feed && 'pages' in feed ? feed.pages : feed ? [feed] : []);
+  for (const [index, page] of pages(client.getQueryData<Feed>(key)).entries()) {
+    const itemIds = [...new Set(page.items.filter((item) => item.thumbnailPending).map((item) => item.id))];
     if (!itemIds.length) continue;
-    if (!isCurrent() || client.getQueryData<Feed>(key)?.pages[index] !== page) return;
+    if (!isCurrent() || pages(client.getQueryData<Feed>(key))[index] !== page) return;
     const result = await load(itemIds).catch(() => null);
     if (!result || !isCurrent()) return;
     const updated = updateGalleryThumbnails(page, result.items);
     if (updated === page) continue;
-    client.setQueryData<Feed>(key, (feed) =>
-      feed?.pages[index] === page
-        ? { ...feed, pages: feed.pages.map((old, i) => (i === index ? updated : old)) }
-        : undefined
-    );
+    client.setQueryData<Feed>(key, (feed) => {
+      if (!feed || pages(feed)[index] !== page) return;
+      return 'pages' in feed ? { ...feed, pages: feed.pages.map((old, i) => (i === index ? updated : old)) } : updated;
+    });
   }
 }
 

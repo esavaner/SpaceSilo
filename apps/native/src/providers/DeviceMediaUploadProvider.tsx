@@ -304,9 +304,9 @@ function useDeviceUploadQueue() {
         return;
       }
       if (transfer.outcome === 'committed') {
+        refresh.schedule(item);
         await cacheCommittedUpload(item, installationId, transfer, item.albumId, item.automatic?.mappingId);
         publishDeviceMediaStatuses(item, [transfer.hashed.item.platformAssetId]);
-        refresh.schedule(item);
       }
       updateItem(id, {
         status: transfer.outcome === 'committed' ? 'uploaded' : 'skipped',
@@ -509,9 +509,15 @@ function useDeviceUploadQueue() {
   const cancelRemaining = () => cancelMatching((item) => !item.automatic);
   const cancelAutomatic = () => cancelMatching((item) => !!item.automatic);
   const cancelMapping = (mappingId: string) => cancelMatching((item) => item.automatic?.mappingId === mappingId);
+  const releaseRun = () => {
+    if (activeRun.current) refresh.flush(activeRun.current.profile);
+    activeRun.current = null;
+  };
   const cancelRun = (runId: string) => {
-    if (activeRun.current?.runId === runId) activeRun.current = null;
+    const run = activeRun.current;
+    if (run?.runId === runId) activeRun.current = null;
     cancelMatching((item) => item.automatic?.runId === runId);
+    if (run?.runId === runId) refresh.flush(run.profile);
   };
 
   const resumeRun = async (run: SyncRun, rediscover: boolean) => {
@@ -640,6 +646,10 @@ function useDeviceUploadQueue() {
         batch.some((item) => !isUploadFinished(item.status) && item.status !== 'suspended')
       )
         return;
+      const target = batch[0];
+      // If the finalize reply was lost, Core may already have committed.
+      if (!restoring && batch.some((item) => item.sessionId && item.status !== 'uploaded' && item.status !== 'skipped'))
+        refresh.schedule(target);
       const completion = queueWrite.current
         .then(async (persisted) => {
           if (!persisted) throw new LocalMessageError('phone.upload.saveFailed');
@@ -651,7 +661,9 @@ function useDeviceUploadQueue() {
           return batch;
         })
         .finally(() => {
-          refresh.schedule(batch[0]);
+          // Automatic batches are just parts of a single run. Flush once on release.
+          if (!restoring && (!target.automatic || target.automatic.runId !== activeRun.current?.runId))
+            refresh.flush(target);
         });
       settledBatches.current.set(batchId, completion);
       batchWaiters.current.get(batchId)?.forEach((resolve) => resolve(completion));
@@ -680,7 +692,7 @@ function useDeviceUploadQueue() {
   return {
     items,
     manualItems,
-    refreshGallery: refresh.schedule,
+    galleryRefresh: refresh,
     restored,
     collision,
     hasActiveUploads,
@@ -691,9 +703,7 @@ function useDeviceUploadQueue() {
     cancelMapping,
     cancelAutomatic,
     prepareUploads,
-    releaseRun: () => {
-      activeRun.current = null;
-    },
+    releaseRun,
     retryItem,
     resolveCollision,
   };

@@ -421,7 +421,8 @@ export class CoreApiClient extends ApiClient {
   };
 
   public readonly notifications = {
-    list: () => this.get<Api.NotificationResponse[]>(endpoints.notifications),
+    list: (revision?: string) =>
+      this.get<Api.NotificationFeedResponse | undefined>(buildQuery(endpoints.notifications, { revision })),
     setRead: (dto: Api.SetNotificationReadRequest) => this.send<void>('PATCH', endpoints.notifications, dto),
     upload: (dto: Api.UploadNotificationRequest) => this.send<void>('POST', `${endpoints.notifications}/upload`, dto),
   };
@@ -451,8 +452,8 @@ export class CoreApiClient extends ApiClient {
     leave: (id: string) => this.send<Api.GroupResponse>('POST', `${endpoints.groups}/${encodeURIComponent(id)}/leave`),
     transferOwnership: (id: string, dto: Api.GroupUserRequest) =>
       this.send<Api.GroupResponse>('POST', `${endpoints.groups}/${encodeURIComponent(id)}/transfer_ownership`, dto),
-    findUserGroups: () => this.get<Api.GroupResponse[]>(endpoints.groups),
-    findAll: () => this.get<Api.GroupResponse[]>(`${endpoints.groups}/all`),
+    findUserGroups: () => this.get<Api.GroupListResponse[]>(endpoints.groups),
+    findAll: () => this.get<Api.GroupListResponse[]>(`${endpoints.groups}/all`),
     findOne: (id: string) => this.get<Api.GroupResponse>(`${endpoints.groups}/${id}`),
     remove: (id: string) => this.send<Api.GroupResponse>('DELETE', `${endpoints.groups}/${id}`),
   };
@@ -550,7 +551,7 @@ export class CoreApiClient extends ApiClient {
 
   public readonly album = {
     create: (dto: Api.CreateAlbumRequest) => this.send<Api.AlbumResponse>('POST', endpoints.album, dto),
-    findAll: (dto?: Api.FindAlbumsRequest) => this.get<Api.AlbumResponse[]>(buildQuery(endpoints.album, { ...dto })),
+    findAll: (dto?: Api.FindAlbumsRequest) => this.get<Api.AlbumSummary[]>(buildQuery(endpoints.album, { ...dto })),
     syncMembership: (id: string, dto: Api.SyncAlbumMembershipRequest, signal?: AbortSignal) =>
       this.send<Api.SyncAlbumMembershipResponse>(
         'POST',
@@ -561,7 +562,7 @@ export class CoreApiClient extends ApiClient {
     search: (query: string, groupId?: string) =>
       this.get<Api.AlbumSearchResponse[]>(buildQuery(`${endpoints.album}/search`, { query, groupId })),
     addPhotos: (id: string, dto: Api.PhotoSelectionRequest, signal?: AbortSignal) =>
-      this.send<Api.AlbumResponse>('POST', `${endpoints.album}/${id}/photos`, dto, signal),
+      this.send<Api.AlbumPlacementResponse>('POST', `${endpoints.album}/${id}/photos`, dto, signal),
     removePhotos: (id: string, dto: Api.PhotoSelectionRequest) =>
       this.send<Api.AlbumResponse>('DELETE', `${endpoints.album}/${encodeURIComponent(id)}/photos`, dto),
     update: (id: string, dto: Api.UpdateAlbumRequest) =>

@@ -1,6 +1,6 @@
 import { backupSettings } from '@repo/shared/common';
 import { useIsFocused } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQueryClient } from '@tanstack/react-query';
 import { Badge, Button, EmptyState, Icon, LoadingState, Text, theme, useModal } from '@repo/shared/native';
@@ -17,7 +17,15 @@ import { SummaryCard } from '@/components/SummaryCard';
 import { useServerQueries } from '@/hooks/useServerQueries';
 import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import { useServerContext } from '@/providers/ServerProvider';
-import { backupPairs, finishPair, pendingEdit, unlinkPair, updatePair, type BackupPair } from '@/utils/backup-pairs';
+import {
+  backupPairs,
+  finishPair,
+  pendingEdit,
+  runningBackupServerIds,
+  unlinkPair,
+  updatePair,
+  type BackupPair,
+} from '@/utils/backup-pairs';
 import { fileSize } from '@/utils/common';
 import { getListState } from '@/utils/list-state';
 
@@ -48,37 +56,41 @@ export default function BackupsPage() {
   });
   const pairs = backupPairs(servers, data);
   const state = getListState(pairs.length, isFetching);
-  const running = data.some((backup) => backup.running);
+  const runningServers = runningBackupServerIds(pairs);
+  const running = runningServers.size > 0;
   const canCreate = servers.length >= 2;
 
+  const refreshRunning = useEffectEvent(() => {
+    for (const id of runningServers)
+      void queries.invalidateQueries({ queryKey: ['backups', id] }, { cancelRefetch: false });
+  });
   useEffect(() => {
     if (!focused || !running) return;
-    const poll = setInterval(() => {
-      void queries.invalidateQueries({ queryKey: ['backups'] }, { cancelRefetch: false });
-    }, 5000);
+    const poll = setInterval(refreshRunning, 5000);
     return () => clearInterval(poll);
-  }, [queries, focused, running]);
+  }, [focused, running]);
 
   const form = (pair?: BackupPair) => openModal(<BackupFormModal servers={servers} pair={pair} />);
   const date = (value?: Date | null) => (value ? new Date(value).toLocaleString(i18n.language) : t('never'));
-  const run = async (id: string, failure: string, action: () => Promise<void>) => {
-    if (busy) return;
-    setBusy(id);
-    try {
-      await action();
-    } catch (error) {
-      toast.error('backupFailed', tApiErr(t, error, failure));
-    } finally {
-      void queries.invalidateQueries({ queryKey: ['backups'] });
-      setBusy(undefined);
-    }
-  };
-
   function card(pair: BackupPair) {
     const { outgoing, incoming, source, destination } = pair;
     const backup = incoming?.unlinked ? incoming : (outgoing ?? incoming);
     if (!backup) return null;
     const id = `${backup.serverId}:${backup.id}`;
+    const run = async (failure: string, action: () => Promise<void>) => {
+      if (busy) return;
+      setBusy(id);
+      try {
+        await action();
+      } catch (error) {
+        toast.error('backupFailed', tApiErr(t, error, failure));
+      } finally {
+        for (const server of [source, destination]) {
+          if (server) void queries.invalidateQueries({ queryKey: ['backups', server.id] });
+        }
+        setBusy(undefined);
+      }
+    };
     const route = t('backups.route', { source: backup.sourceServerLabel, destination: backup.destinationServerLabel });
     const retained = incoming?.unlinked;
     const pending = !retained && (outgoing?.pending || incoming?.pending || pendingEdit(pair));
@@ -102,7 +114,7 @@ export default function BackupsPage() {
           message={t('backups.unlinkHelp', { route })}
           confirmLabel={t('backups.unlink')}
           onConfirm={() =>
-            run(id, 'backups.unlinkFailed', async () => {
+            run('backups.unlinkFailed', async () => {
               if (await unlinkPair(pair)) toast.success('backupUnlinked', t('backups.unlinked'));
               else toast.info('backupPartiallyUnlinked', t('backups.partialUnlink'));
             })
@@ -198,7 +210,7 @@ export default function BackupsPage() {
             <Button
               disabled={disabled}
               onPress={() =>
-                run(id, 'backups.triggerFailed', async () => {
+                run('backups.triggerFailed', async () => {
                   await source.client.backups.trigger(outgoing.id);
                   toast.success('backupStarted', t('backups.triggered'), { description: source.label });
                 })
@@ -217,7 +229,7 @@ export default function BackupsPage() {
           {pending && outgoing?.pending && source && destination && (
             <Button
               onPress={() =>
-                run(id, 'backups.saveFailed', async () => {
+                run('backups.saveFailed', async () => {
                   await finishPair(source, destination, outgoing);
                   toast.success('backupSaved', t('backups.created'));
                 })
@@ -238,7 +250,7 @@ export default function BackupsPage() {
               variant="tertiary"
               disabled={disabled}
               onPress={() =>
-                run(id, 'backups.saveFailed', async () => {
+                run('backups.saveFailed', async () => {
                   await updatePair(pair, { ...backupSettings(backup), active: !backup.active });
                   toast.success('backupToggled', t(backup.active ? 'backups.disabled' : 'backups.enabled'));
                 })

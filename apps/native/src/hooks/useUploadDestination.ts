@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { ClientStatus } from '@/api/_client';
+import { useGroupAlbums } from '@/hooks/useGroupAlbums';
 import { canEditGroup, compareGroups, getGroupKey, useGroupList } from '@/hooks/useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
 import type { FileFolder } from './useFileList';
@@ -52,15 +52,7 @@ export const useUploadDestination = ({
       serverGroups.find((group) => group.id === initialGroupId) ??
       serverGroups[0] ??
       null);
-  const {
-    data: albums = [],
-    isPending: isAlbumsPending,
-    error: albumsError,
-  } = useQuery({
-    queryKey: ['upload-destination-albums', selectedServerId, targetGroup?.id],
-    queryFn: () => selectedServer!.client.album.findAll({ groupId: targetGroup!.id }),
-    enabled: includeAlbums && Boolean(selectedServer && targetGroup),
-  });
+  const { albums, albumsError, isAlbumsPending } = useGroupAlbums(selectedServer, targetGroup?.id, includeAlbums);
 
   useEffect(() => {
     if (requestedAlbumId && !isAlbumsPending && !albums.some((album) => album.id === requestedAlbumId)) {

@@ -16,6 +16,16 @@ export type BackupPair = {
   incoming?: RecordOnServer;
 };
 
+export function runningBackupServerIds(pairs: BackupPair[]) {
+  const ids = new Set<string>();
+  for (const { outgoing, incoming, source, destination } of pairs) {
+    if (!outgoing?.running && !incoming?.running) continue;
+    if (source) ids.add(source.id);
+    if (destination) ids.add(destination.id);
+  }
+  return ids;
+}
+
 // A confirmation can reach the receiver even if the source never gets its response.
 export function pendingEdit({ outgoing, incoming }: BackupPair) {
   if (!incoming || incoming.unlinked || !outgoing || outgoing.pending) return false;

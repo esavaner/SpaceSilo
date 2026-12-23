@@ -81,6 +81,22 @@ export interface AlbumSearchResponse extends AlbumSearchPathItem {
   path: AlbumSearchPathItem[];
 }
 
+export interface AlbumSummary extends AlbumSearchPathItem {
+  groupId: string;
+  parentId: string | null;
+  createdAt: Date;
+  capturedAt: Date | null;
+  photoCount: number;
+  subalbumCount: number;
+}
+
+export interface AlbumPlacementResponse {
+  id: string;
+  groupId: string;
+  deletedAt: Date | null;
+  photoIds: string[];
+}
+
 export interface AlbumResponse extends AlbumSearchPathItem {
   capturedAt?: Date | null;
   createdAt: Date;

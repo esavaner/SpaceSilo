@@ -70,7 +70,7 @@ export default function SharingPage() {
       case 'shared':
         return !group.personal;
       case 'with-members':
-        return group.members.some((member) => member.userId !== group.ownerId);
+        return group.memberCount > 0;
       default:
         return true;
     }

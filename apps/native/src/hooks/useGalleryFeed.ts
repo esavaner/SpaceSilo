@@ -1,5 +1,5 @@
 import { InfiniteQueryObserver, useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from 'react';
 import {
   GALLERY_PAGE_SIZE,
   type FindGalleryImagesRequest,
@@ -49,6 +49,8 @@ const initialFeed = (feedKey: string): FeedState => ({
 });
 
 type GalleryPage = GalleryImagePageResponse & { boundary?: GalleryImageResponse };
+
+const hasPendingThumbnails = (page?: GalleryImagePageResponse) => page?.items.some((item) => item.thumbnailPending);
 
 function galleryQuery(server: ServerConnectionWithClient, request: GalleryFeedRequest, enabled: boolean) {
   return {
@@ -120,40 +122,6 @@ export const useGalleryFeed = ({
   useEffect(() => {
     store.observers.forEach((observer, index) => observer.setOptions(queries[index]));
   }, [store, queries]);
-
-  // Refresh only pending IDs, scoped to the same account and page. A late response
-  // cannot replace a page refreshed by upload, navigation or an account change.
-  const pages = useRef({ requests, queries });
-  pages.current = { requests, queries };
-  const pending =
-    enabled &&
-    results.some((result) => result.data?.pages.some((page) => page.items.some((item) => item.thumbnailPending)));
-  useEffect(() => {
-    if (!pending) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    let timer: ReturnType<typeof setTimeout>;
-    const refresh = async () => {
-      const { requests, queries } = pages.current;
-      for (const [index, { server, request }] of requests.entries()) {
-        if (signal.aborted) return;
-        const key = queries[index].queryKey;
-        await refreshPendingThumbnails(
-          client,
-          key,
-          () => !signal.aborted && server.client.account?.id === key[2],
-          // The same ID can identify both a photo and an album.
-          (itemIds) => fetchPage(server, { ...request, itemIds, take: itemIds.length * 2 }, signal)
-        );
-      }
-      if (!signal.aborted) timer = setTimeout(refresh, 2000);
-    };
-    timer = setTimeout(refresh, 1500);
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [client, feedKey, pending]);
 
   // Changing the selection leaves the query snapshot intact. Avoid rebuilding
   // and sorting every loaded page on each tile crossed by the pointer.
@@ -242,21 +210,57 @@ export const useGalleryFeed = ({
           rows.filter((row) => !loaded.has(galleryItemKey({ ...row, serverId: server.id }))).map((row) => row.id)
         ),
       ];
-      return itemIds.length ? [{ server, request, itemIds, key: queries[i].queryKey }] : [];
+      const key = [...queries[i].queryKey, 'window', itemIds] as const;
+      return itemIds.length ? [{ server, request, itemIds, key }] : [];
     });
   });
   const windows = useQueries({
     queries: slices.map(({ server, request, itemIds, key }) => ({
-      queryKey: [...key, 'window', itemIds],
+      queryKey: key,
       queryFn: ({ signal }: { signal: AbortSignal }) =>
         fetchPage(server, { ...request, itemIds, take: itemIds.length * 2 }, signal),
       enabled,
       networkMode: 'always' as const,
       gcTime: 30000,
-      refetchInterval: (query: { state: { data?: GalleryImagePageResponse } }) =>
-        query.state.data?.items.some((item) => item.thumbnailPending) ? 2000 : false,
     })),
   });
+
+  // Both the head and deep windows need only pending IDs. Stop a poll when
+  // its account, filters or requested window changes.
+  const pending = [
+    ...requests.flatMap(({ server, request }, i) =>
+      results[i].data?.pages.some(hasPendingThumbnails) ? [{ server, request, key: queries[i].queryKey }] : []
+    ),
+    ...slices.filter((_, i) => hasPendingThumbnails(windows[i].data)),
+  ];
+  const pendingKey = enabled && pending.length ? JSON.stringify([feedKey, slices.map(({ itemIds }) => itemIds)]) : '';
+  const poll = useEffectEvent(async (signal: AbortSignal) => {
+    for (const { server, request, key } of pending) {
+      if (signal.aborted) return;
+      await refreshPendingThumbnails(
+        client,
+        key,
+        () => !signal.aborted && server.client.account?.id === key[2],
+        // The same ID can identify both a photo and an album.
+        (itemIds) => fetchPage(server, { ...request, itemIds, take: itemIds.length * 2 }, signal)
+      );
+    }
+  });
+  useEffect(() => {
+    if (!pendingKey) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const refresh = async () => {
+      await poll(controller.signal);
+      if (!controller.signal.aborted) timer = setTimeout(refresh, 2000);
+    };
+    timer = setTimeout(refresh, 1500);
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [pendingKey]);
+
   const windowItems = windows
     .flatMap(({ data }, i) => data?.items.map((item) => ({ ...item, serverId: slices[i].server.id })) ?? [])
     .filter(uniqueGalleryItems(new Set(items.map(galleryItemKey))));

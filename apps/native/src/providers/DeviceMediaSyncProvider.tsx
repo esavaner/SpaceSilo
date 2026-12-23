@@ -88,9 +88,13 @@ function useSyncState() {
   );
 
   const restoreRun = useCallback(() => {
+    const previous = store.profile;
     store.restore();
     rediscoverRun.current = store.profile.activeRunId;
-  }, [store]);
+    // A headless runtime can commit items without changing an active run's profile.
+    if (previous.activeRunId || store.profile.activeRunId || previous.lastRunAt !== store.profile.lastRunAt)
+      uploads.galleryRefresh.flush(store.profile, true);
+  }, [store, uploads.galleryRefresh]);
 
   const boundServer = useCallback(() => {
     const current = store.profile;
@@ -164,7 +168,7 @@ function useSyncState() {
           return measurement;
         },
         onStatusesUpdated: (ids) => publishDeviceMediaStatuses(current, ids),
-        onPlacementChanged: () => uploads.refreshGallery(current),
+        onPlacementChanged: () => uploads.galleryRefresh.schedule(current),
         prepareUploads: async (run) => {
           if (!scheduled && execution) {
             const extended =
@@ -419,9 +423,7 @@ function useSyncState() {
       if (state === 'active') {
         constraints.reset();
         sampleActiveRun();
-        // A separate headless runtime may have committed while this one was suspended.
         if (!running.current) restoreRun();
-        uploads.refreshGallery(store.profile);
       }
       if (state === 'active' && syncDue(store.profile)) {
         void runRef.current();

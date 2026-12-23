@@ -3,8 +3,10 @@ import { buildAlbumPath, uniqueIds } from '@repo/shared/common';
 import { PrismaService } from '@/common/prisma.service';
 import {
   type AlbumBulkActionResponse,
+  type AlbumPlacementResponse,
   type AlbumResponse,
   type AlbumSearchResponse,
+  type AlbumSummary,
   type CreateAlbumRequest,
   type DeleteAlbumRequest,
   type FindAlbumsRequest,
@@ -305,11 +307,17 @@ export class AlbumService {
       await this.refreshAlbumCapturedAtCascade(album.id);
     }
 
-    return this.findOne(album.id, user);
+    if (action === 'disconnect') return this.findOne(album.id, user);
+    const placement = await this.albumMembership(album.id, album.groupId, photoIds);
+    if (!placement) throw Err.NotFound('api.albumsErrorNotFound');
+    return placement;
   }
 
-  async syncMembership(id: string, photoIds: string[], user: TokenPayload): Promise<SyncAlbumMembershipResponse> {
-    const groupId = await this.groupAccess.resolveGroupId(user, undefined, GroupAccess.edit);
+  private async albumMembership(
+    id: string,
+    groupId: string,
+    photoIds: string[]
+  ): Promise<AlbumPlacementResponse | null> {
     const album = await this.prisma.album.findFirst({
       where: { id, groupId, deletedAt: null },
       select: {
@@ -319,10 +327,16 @@ export class AlbumService {
           : {}),
       },
     });
-    return { available: Boolean(album), photoIds: album?.media?.map((media) => media.id) ?? [] };
+    return album ? { id, groupId, deletedAt: null, photoIds: album.media?.map((media) => media.id) ?? [] } : null;
   }
 
-  async findAll(query: FindAlbumsRequest, user: TokenPayload) {
+  async syncMembership(id: string, photoIds: string[], user: TokenPayload): Promise<SyncAlbumMembershipResponse> {
+    const groupId = await this.groupAccess.resolveGroupId(user, undefined, GroupAccess.edit);
+    const album = await this.albumMembership(id, groupId, photoIds);
+    return { available: Boolean(album), photoIds: album?.photoIds ?? [] };
+  }
+
+  async findAll(query: FindAlbumsRequest, user: TokenPayload): Promise<AlbumSummary[]> {
     if (query.parentId) {
       await this.findAccessibleAlbumOrThrow(query.parentId, user, GroupAccess.read);
     }
@@ -338,10 +352,21 @@ export class AlbumService {
       orderBy: query.trash
         ? [{ deletedAt: 'desc' }, { createdAt: 'desc' }, { name: 'asc' }]
         : [{ capturedAt: 'desc' }, { createdAt: 'desc' }, { name: 'asc' }],
-      select: ALBUM_RESPONSE_SELECT,
+      select: {
+        ...ALBUM_SEARCH_SELECT,
+        capturedAt: true,
+        createdAt: true,
+        _count: {
+          select: { media: { where: { deletedAt: null } }, subalbums: { where: { deletedAt: null } } },
+        },
+      },
     });
 
-    return albums.map((album) => this.mapAlbumResponse(album));
+    return albums.map(({ _count, ...album }) => ({
+      ...album,
+      photoCount: _count.media,
+      subalbumCount: _count.subalbums,
+    }));
   }
 
   async search(query: SearchAlbumsRequest, user: TokenPayload): Promise<AlbumSearchResponse[]> {

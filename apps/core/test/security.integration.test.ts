@@ -224,6 +224,33 @@ describe('backend permissions', () => {
     await expectRequest(401, '/groups/shared-group', outsider);
   });
 
+  it('lists group access and counts without exposing member profiles until opening the group', async () => {
+    const shared = async (account: Account, path = '/groups') => {
+      const groups = await (await expectRequest(200, path, account)).json();
+      return groups.find(({ id }: { id: string }) => id === 'shared-group');
+    };
+    for (const [actor, access] of [
+      [reader, 'read'],
+      [editor, 'edit'],
+      [groupAdmin, 'admin'],
+      [owner, 'owner'],
+    ] as const) {
+      const group = await shared(actor);
+      expect(group).toMatchObject({ name: 'Shared', ownerId: owner.user.id, access, memberCount: 3 });
+      expect(group).not.toHaveProperty('members');
+    }
+    expect(await shared(outsider)).toBeUndefined();
+    const all = await shared(serverAdmin, '/groups/all');
+    expect(all).toMatchObject({ access: 'owner', memberCount: 3 });
+    expect(all).not.toHaveProperty('members');
+
+    const detail = await (await expectRequest(200, '/groups/shared-group', owner)).json();
+    expect(detail.members).toHaveLength(3);
+    const member = detail.members.find(({ userId }: { userId: string }) => userId === editor.user.id);
+    expect(member.user).toMatchObject({ id: editor.user.id, email: editor.user.email });
+    expect(member.user).not.toHaveProperty('settings');
+  });
+
   it('rejects group changes by a non-owner member', async () => {
     await expectRequest(403, '/groups/shared-group', editor, 'PATCH', { name: 'Changed' });
   });
@@ -876,6 +903,44 @@ describe('backend permissions', () => {
       expect(await prisma.media.count({ where: { id: { in: photoIds }, deletedAt: null } })).toBe(0);
     } finally {
       await prisma.media.deleteMany({ where: { id: { in: photoIds } } });
+    }
+  });
+
+  it('lists only album summaries and confirms only requested photo memberships', async () => {
+    const album = await createAlbum('Picker');
+    const child = await createAlbum('Child', { parentId: album.id });
+    const deletedAt = new Date();
+    const trashedChild = await createAlbum('Hidden', { parentId: album.id, deletedAt });
+    const albums = { connect: { id: album.id } };
+    const existing = await createGalleryMedia('picker-existing', { albums });
+    const removed = await createGalleryMedia('picker-removed', { albums, deletedAt });
+    const added = await createGalleryMedia('picker-added');
+    try {
+      const path = `/gallery/album/${album.id}/photos`;
+      const body = { photoIds: [added.id, added.id] };
+      await expectRequest(403, path, reader, 'POST', body);
+      const response = await expectRequest(201, path, editor, 'POST', body);
+      expect(await response.json()).toEqual({
+        id: album.id,
+        groupId: album.groupId,
+        deletedAt: null,
+        photoIds: [added.id],
+      });
+      const list = await expectRequest(200, '/gallery/album?groupId=shared-group', reader);
+      const summaries: { id: string }[] = await list.json();
+      expect(summaries.find(({ id }) => id === album.id)).toEqual({
+        id: album.id,
+        name: album.name,
+        groupId: album.groupId,
+        parentId: null,
+        createdAt: album.createdAt.toISOString(),
+        capturedAt: expect.any(String),
+        photoCount: 2,
+        subalbumCount: 1,
+      });
+    } finally {
+      await removeAlbums([album.id, child.id, trashedChild.id]);
+      await prisma.media.deleteMany({ where: { id: { in: [existing.id, removed.id, added.id] } } });
     }
   });
 

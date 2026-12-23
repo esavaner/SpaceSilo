@@ -37,7 +37,7 @@ const palette = [
   baseColors.slate[600],
 ];
 
-export function GroupFormModal({ group }: { group?: GroupDetail }) {
+export function GroupFormModal({ group }: { group?: Pick<GroupDetail, 'id' | 'serverId' | 'name' | 'color'> }) {
   const { t } = useTranslation();
   const { servers, defaultDestination } = useServerContext();
   const { createGroup, updateGroup, isPending } = useGroupActions();

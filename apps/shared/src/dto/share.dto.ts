@@ -68,6 +68,9 @@ export class BrowseShareRequest extends ShareItemRequest {
 
 export type ShareLinkResponse = {
   groupId: string;
+  itemCount: number;
+  itemKinds: ShareKind[];
+  // A short sample in selection order, for the link list and settings.
   items: { kind: ShareKind; name: string }[];
   id: string;
   groupName: string;

@@ -3,7 +3,7 @@ import { AppState } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { usePathname } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import type { NotificationResponse } from '@repo/shared/common';
+import type { NotificationFeedResponse, NotificationResponse } from '@repo/shared/common';
 import { toast } from '@/lib/toast';
 import { useServerContext } from '@/providers/ServerProvider';
 import { notificationSummary } from '@/utils/notifications';
@@ -21,14 +21,25 @@ function useActivity() {
   const pathname = usePathname();
   const viewing = pathname === '/notifications';
   const local = useToastHistory(pathname);
-  const { data, errors, sources, isLoading } = useServerQueries<NotificationResponse>({
+  const {
+    data: feeds,
+    errors,
+    sources,
+    isLoading,
+  } = useServerQueries<NotificationFeedResponse>({
     resource: 'notifications',
     servers: filteredServers,
     params: (server) => [server.client.account?.id],
-    queryFn: (server) => server.client.notifications.list(),
+    queryFn: async (server) => {
+      const key = ['notifications', server.id, server.client.account?.id];
+      const cached = client.getQueryData<NotificationFeedResponse[]>(key);
+      const feed = await server.client.notifications.list(cached?.[0]?.revision);
+      return feed ? [feed] : (cached ?? []);
+    },
     enabled: active,
     refetchInterval: 60_000,
   });
+  const data = feeds.flatMap(({ items, serverId }) => items.map((item) => ({ ...item, serverId })));
 
   useEffect(() => {
     const subscription = AppState.addEventListener('change', (state) => setActive(state === 'active'));
@@ -44,7 +55,7 @@ function useActivity() {
   useEffect(() => {
     const next = new Map<string, Set<string>>();
     for (const [index, server] of filteredServers.entries()) {
-      const entries = sources[index].pages[0];
+      const entries = sources[index].pages[0]?.[0]?.items;
       if (!entries) continue;
       const account = `${server.id}:${server.client.account?.id}`;
       const previous = seen.current.get(account);

@@ -90,12 +90,14 @@ export const useDebouncedServerSearch = <T extends object>({
   params,
   queryFn,
   enabled = true,
+  delay = 1000,
 }: {
   resource: string;
   servers: ServerConnectionWithClient[];
   params?: UseServerQueriesOptions<T>['params'];
   queryFn: (server: ServerConnectionWithClient, query: string) => Promise<T[]>;
   enabled?: boolean;
+  delay?: number;
 }) => {
   const [input, setInput] = useState('');
   const [query, setQuery] = useState('');
@@ -106,9 +108,9 @@ export const useDebouncedServerSearch = <T extends object>({
       setQuery('');
       return;
     }
-    const timeout = setTimeout(() => setQuery(normalizedInput), 1000);
+    const timeout = setTimeout(() => setQuery(normalizedInput), delay);
     return () => clearTimeout(timeout);
-  }, [normalizedInput]);
+  }, [normalizedInput, delay]);
 
   const active = enabled && Boolean(query) && normalizedInput === query;
   const { data, errors, refetch, isLoading } = useServerQueries({

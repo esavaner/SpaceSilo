@@ -4,9 +4,10 @@ import { toast } from '@/lib/toast';
 import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { useGroupDestination } from '@/hooks/useGroupDestination';
+import { useGroupAlbums } from '@/hooks/useGroupAlbums';
 import { GroupDestinationFields } from '../GroupDestinationFields';
 import { ServerErrors } from '../ServerErrors';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   appendToGroup,
   buildAlbumPath,
@@ -14,6 +15,7 @@ import {
   type AlbumChildDeletionAction,
   type AlbumResponse,
   type AlbumSearchPathItem,
+  type AlbumSummary,
 } from '@repo/shared/common';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -57,20 +59,6 @@ type GallerySelectionTask = {
   albumIds?: string[];
   run: () => Promise<unknown>;
 };
-
-function useGroupAlbums(server: ServerConnectionWithClient | null, groupId?: string, enabled = true) {
-  const canLoad = enabled && !!server && groupId !== undefined;
-  const {
-    data: albums = [],
-    isPending,
-    error: albumsError,
-  } = useQuery({
-    queryKey: ['albums', server?.id, groupId],
-    queryFn: () => server!.client.album.findAll({ groupId }),
-    enabled: canLoad,
-  });
-  return { albums, albumsError, isLoadingAlbums: canLoad && isPending };
-}
 
 function AlbumTrashForm({
   title,
@@ -614,7 +602,7 @@ type GalleryTrashSelectionModalProps = {
 
 const groupAlbumsForDeletion = (
   selectedAlbums: SelectedAlbum[],
-  albums: AlbumResponse[],
+  albums: AlbumSummary[],
   childAction: AlbumChildDeletionAction
 ) => {
   if (childAction === 'move-to-parent') {

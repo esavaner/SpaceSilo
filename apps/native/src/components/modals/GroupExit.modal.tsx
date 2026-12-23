@@ -7,7 +7,7 @@ import { FormModal } from './Confirm.modal';
 
 type Props = {
   action: 'leave' | 'remove';
-  group: GroupDetail;
+  group: Pick<GroupDetail, 'id' | 'serverId' | 'name' | 'color' | 'personal'>;
   onSuccess?: () => void;
 };
 

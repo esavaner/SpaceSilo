@@ -1,5 +1,5 @@
 import { SecondaryText } from '../layout';
-import { appendToGroup, type AlbumResponse } from '@repo/shared/common';
+import { appendToGroup, type AlbumSummary } from '@repo/shared/common';
 import { Button, Icon, Text, theme, useThemeColors } from '@repo/shared/native';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -8,7 +8,7 @@ import styled from 'styled-components/native';
 const IDENT_COLOR = theme.colors.text.assistive;
 
 type GalleryAlbumTreePickerProps = {
-  albums: AlbumResponse[];
+  albums: AlbumSummary[];
   label?: string;
   value?: string | null;
   onValueChange: (albumId: string | null) => void;
@@ -27,7 +27,7 @@ type GalleryAlbumTreePickerProps = {
 
 type AlbumTreeRowBase = {
   depth: number;
-  ancestors: AlbumResponse[];
+  ancestors: AlbumSummary[];
   branchContinues: readonly boolean[];
   hasNextSibling: boolean;
 };
@@ -36,7 +36,7 @@ type AlbumTreeRow = AlbumTreeRowBase &
   (
     | {
         kind: 'album';
-        album: AlbumResponse;
+        album: AlbumSummary;
       }
     | {
         kind: 'root';
@@ -47,15 +47,15 @@ type AlbumTreeRow = AlbumTreeRowBase &
 
 const MAX_VISIBLE_DEPTH = 4;
 
-export const groupAlbumsByParent = (albums: AlbumResponse[]) => {
-  const children = new Map<string, AlbumResponse[]>();
+export const groupAlbumsByParent = (albums: AlbumSummary[]) => {
+  const children = new Map<string, AlbumSummary[]>();
   for (const album of albums) {
     if (album.parentId) appendToGroup(children, album.parentId, album);
   }
   return children;
 };
 
-export const getAlbumAndDescendantIds = (children: Map<string, AlbumResponse[]>, ids: readonly string[]) => {
+export const getAlbumAndDescendantIds = (children: Map<string, AlbumSummary[]>, ids: readonly string[]) => {
   const expanded = new Set(ids);
   // Set iteration visits newly added children and stops at already seen IDs, even in a cycle.
   for (const id of expanded) {
@@ -64,7 +64,7 @@ export const getAlbumAndDescendantIds = (children: Map<string, AlbumResponse[]>,
   return expanded;
 };
 
-const compareAlbums = (left: AlbumResponse, right: AlbumResponse) => {
+const compareAlbums = (left: AlbumSummary, right: AlbumSummary) => {
   const leftDate = new Date(left.capturedAt ?? left.createdAt).getTime();
   const rightDate = new Date(right.capturedAt ?? right.createdAt).getTime();
   const dateDifference = rightDate - leftDate;
@@ -77,8 +77,8 @@ const compareAlbums = (left: AlbumResponse, right: AlbumResponse) => {
 };
 
 const buildAlbumRows = (
-  albums: AlbumResponse[],
-  albumsByParent: Map<string, AlbumResponse[]>,
+  albums: AlbumSummary[],
+  albumsByParent: Map<string, AlbumSummary[]>,
   excluded: Set<string>,
   rootDepth: number
 ) => {
@@ -90,9 +90,9 @@ const buildAlbumRows = (
   }
 
   const appendAlbum = (
-    album: AlbumResponse,
+    album: AlbumSummary,
     depth: number,
-    ancestors: AlbumResponse[],
+    ancestors: AlbumSummary[],
     branchContinues: readonly boolean[],
     siblingIndex: number,
     siblingCount: number
@@ -271,9 +271,7 @@ export const GalleryAlbumTreePicker = ({
     return `${count} ${t(`count.${nounKey}`)}`;
   };
 
-  const describeAlbum = (album: AlbumResponse) => {
-    const subalbumCount = album.subalbumCount ?? album.subalbumIds?.length ?? 0;
-    const photoCount = album.photoCount ?? album.photoIds?.length ?? 0;
+  const describeAlbum = ({ subalbumCount, photoCount }: AlbumSummary) => {
     const description = [
       subalbumCount && formatCount(subalbumCount, 'album'),
       photoCount && formatCount(photoCount, 'photo'),
@@ -281,7 +279,7 @@ export const GalleryAlbumTreePicker = ({
       .filter(Boolean)
       .join(' / ');
 
-    return { description: description || '', subalbumCount, photoCount };
+    return { description, subalbumCount, photoCount };
   };
 
   const listMaxHeight = Math.max(0, maxHeight);
