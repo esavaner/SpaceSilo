@@ -563,7 +563,7 @@ export default function ComponentsPage() {
           <ColorPreview palette={colors} backdrop={colors.surface.medium} withGroupTitle />
         </Section>
       </BaseLayout>
-      {showFullPageLoader && <Loader fullPage onRequestClose={() => setShowFullPageLoader(false)} />}
+      {showFullPageLoader && <Loader fullPage title="SpaceSilo" onRequestClose={() => setShowFullPageLoader(false)} />}
     </>
   );
 }

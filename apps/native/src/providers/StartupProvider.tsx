@@ -12,7 +12,7 @@ export function StartupProvider({ children }: { children: ReactNode }) {
   return (
     <StartupContext.Provider value={starting ? finish : undefined}>
       {children}
-      {starting && <Loader fullPage accessibilityLabel={t('loading')} />}
+      {starting && <Loader fullPage title={t('nav.app')} accessibilityLabel={t('loading')} />}
     </StartupContext.Provider>
   );
 }

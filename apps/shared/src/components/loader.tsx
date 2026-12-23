@@ -1,8 +1,11 @@
-import { ActivityIndicator, Modal, Platform, type ViewProps } from 'react-native';
+import { useId } from 'react';
+import { ActivityIndicator, Modal, Platform, StyleSheet, type ViewProps } from 'react-native';
+import Svg, { Circle, Defs, LinearGradient, Rect, Stop } from 'react-native-svg';
 import styled, { css } from 'styled-components/native';
-import { NoiseImage, ShapesAnimationImage } from '../assets/images';
+import { Icon } from '../assets/icons';
 import { theme, useThemeColors } from '../config/theme';
 import { useWebScrollLock } from './component-utils';
+import { Text } from './text';
 
 const InlineWrapper = styled.View`
   align-self: flex-start;
@@ -22,77 +25,69 @@ const BlockWrapper = styled.View`
 `;
 
 const FullPageWrapper = styled.View`
-  position: absolute;
   overflow: hidden;
-  top: 0;
-  left: 0;
-  z-index: ${theme.zIndex.fullPageLoader};
-  min-height: 100%;
-  width: 100%;
   align-items: center;
   justify-content: center;
-  flex-direction: column;
   padding: ${theme.spacing[600]};
-  gap: ${theme.spacing[400]};
-  background-color: ${theme.colors.surface.brandPrimary};
-
-  ${
-    Platform.OS === 'web' &&
-    css`
-      position: fixed;
-      min-height: 100svh;
-      background-blend-mode: normal, overlay, normal;
-      background: radial-gradient(
-          85.49% 39.87% at 50% 50%,
-          ${theme.colors.surface.gradient.start} 0%,
-          ${theme.colors.surface.gradient.end} 100%
-        )
-        #fbf8f3;
-
-      &::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background-image: url('${NoiseImage}');
-        background-repeat: repeat;
-        opacity: 0.05;
-        pointer-events: none;
-        z-index: ${theme.zIndex.bg};
-      }
-
-      &::after {
-        content: '';
-        position: absolute;
-        inset: -100px;
-        background-image: url('${ShapesAnimationImage}');
-        background-repeat: no-repeat;
-        background-position: center;
-        background-size: cover;
-        pointer-events: none;
-        transform: rotate(-15deg);
-        z-index: ${theme.zIndex.bg};
-      }
-    `
-  }
+  gap: ${theme.spacing[600]};
+  background-color: ${theme.colors.surface.gradient.start};
 `;
 
-const LogoContainer = styled.View`
+const OrbitBackdrop = styled.View`
   align-items: center;
   justify-content: center;
-  padding: ${theme.spacing[300]};
-  border-radius: ${theme.radius[200]};
-  background-color: ${theme.colors.surface.weak};
+`;
+
+function LoaderBackdrop() {
+  const { surface, primary, text, base } = useThemeColors();
+  const gradientId = useId().replace(/:/g, '');
+
+  return (
+    <OrbitBackdrop style={StyleSheet.absoluteFill} pointerEvents="none" aria-hidden>
+      <Svg width="100%" height="100%" style={StyleSheet.absoluteFill} aria-hidden>
+        <Defs>
+          <LinearGradient id={gradientId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <Stop offset="0%" stopColor={surface.gradient.end} />
+            <Stop offset="42%" stopColor={surface.gradient.start} />
+            <Stop offset="100%" stopColor={primary.active} />
+          </LinearGradient>
+        </Defs>
+        <Rect width="100%" height="100%" fill={`url(#${gradientId})`} />
+      </Svg>
+      <Svg width={720} height={720} viewBox="-360 -360 720 720" style={{ flexShrink: 0 }} aria-hidden>
+        {[150, 228, 336].map((radius) => (
+          <Circle
+            key={radius}
+            r={radius}
+            fill={primary.active}
+            fillOpacity={0.06}
+            stroke={text.light}
+            strokeOpacity={0.16}
+          />
+        ))}
+        <Circle cx={90} cy={-120} r={5} fill={text.light} />
+        <Circle cx={-180} cy={140} r={7} fill={base.blue[200]} opacity={0.8} />
+        <Circle cx={-120} cy={-314} r={4} fill={base.blue[300]} />
+      </Svg>
+    </OrbitBackdrop>
+  );
+}
+
+const Brand = styled.View`
+  flex-direction: row;
+  align-items: center;
+  gap: ${theme.spacing[300]};
 `;
 
 type Props = ViewProps & {
   size?: number;
   color?: string;
   onRequestClose?: () => void;
-} & ({ block?: boolean; fullPage?: false } | { block?: false; fullPage: true });
+} & ({ block?: boolean; fullPage?: false; title?: never } | { block?: false; fullPage: true; title?: string });
 
-export const Loader = ({ block, fullPage, size, color: colorProp, onRequestClose, ...rest }: Props) => {
+export const Loader = ({ block, fullPage, title, size, color: colorProp, onRequestClose, ...rest }: Props) => {
   const colors = useThemeColors();
-  const color = colorProp ?? colors.primary.inverted;
+  const color = colorProp ?? (fullPage ? colors.text.light : colors.primary.inverted);
   useWebScrollLock(!!fullPage);
 
   const props = {
@@ -103,7 +98,7 @@ export const Loader = ({ block, fullPage, size, color: colorProp, onRequestClose
     ...rest,
   };
 
-  const indicator = <ActivityIndicator aria-hidden size={size ?? (fullPage ? 40 : block ? 28 : 18)} color={color} />;
+  const indicator = <ActivityIndicator aria-hidden size={size ?? (fullPage || block ? 28 : 18)} color={color} />;
 
   if (fullPage) {
     return (
@@ -113,10 +108,26 @@ export const Loader = ({ block, fullPage, size, color: colorProp, onRequestClose
         transparent
         statusBarTranslucent
         navigationBarTranslucent
+        supportedOrientations={['portrait', 'portrait-upside-down', 'landscape']}
         onRequestClose={onRequestClose ?? (() => {})}
       >
-        <FullPageWrapper {...props}>
-          <LogoContainer>{indicator}</LogoContainer>
+        <FullPageWrapper {...props} style={[props.style, StyleSheet.absoluteFill]}>
+          <LoaderBackdrop />
+          <Brand aria-hidden>
+            <Icon.Orbit size={40} color={color} aria-hidden />
+            {title && (
+              <Text.H2
+                color={colors.text.light}
+                weight={700}
+                numberOfLines={1}
+                adjustsFontSizeToFit
+                style={{ flexShrink: 1 }}
+              >
+                {title}
+              </Text.H2>
+            )}
+          </Brand>
+          {indicator}
         </FullPageWrapper>
       </Modal>
     );

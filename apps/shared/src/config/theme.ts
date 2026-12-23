@@ -90,11 +90,9 @@ export const theme = {
     formMessage: body(fontSize.sm, 1.4, '0.25px'),
   },
   zIndex: {
-    fullPageLoader: 10000,
     banner: 100,
     raised: 10,
     base: 0,
-    bg: -1000,
   },
   colors: themeTokens.colors,
   baseColors,

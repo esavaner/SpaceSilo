@@ -70,7 +70,7 @@ function BundledHomeGate({ children }: { children: ReactNode }) {
   // The index redirects to Gallery, which signals when its first results are ready.
   const starting = useStartupLoader(ready && route !== '/' && route !== '/gallery');
   if (ready) return children;
-  return starting ? null : <Loader fullPage accessibilityLabel={t('loading')} />;
+  return starting ? null : <Loader fullPage title={t('nav.app')} accessibilityLabel={t('loading')} />;
 }
 
 function AppOverlays() {
