@@ -27,7 +27,9 @@ jobs:
           TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
         run: |
           scan() {
-            docker run --rm --cap-drop=ALL --security-opt=no-new-privileges \
+            # docker save creates a private archive owned by the runner.
+            docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+              --cap-drop=ALL --security-opt=no-new-privileges \
               -v "$PWD/spacesilo.tar:/image.tar:ro" "$TRIVY" image --timeout 12m --input /image.tar "$@"
           }
           if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then

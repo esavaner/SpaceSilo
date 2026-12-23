@@ -11,7 +11,8 @@
 ## Reviewing changes
 
 - Review install scripts, lockfile changes and CI permissions before running unfamiliar code. Use a disposable environment without personal data or credentials. The test cleanup container has Docker socket access.
-- Review [pnpm settings](pnpm-workspace.yaml) for new build permissions, publisher changes, overrides and release-age exceptions. Run `pnpm.cmd audit:deps` and `pnpm.cmd install --frozen-lockfile`.
+- Review [pnpm settings](pnpm-workspace.yaml) for new build permissions, publisher changes and overrides. We use pnpm's default one-day release delay. A stale dependency tree triggers a warning. Run `pnpm.cmd install --frozen-lockfile` to sync it.
+- [CI](.github/workflows/ci.yml) verifies registry signatures, installs from the lockfile and runs checks and tests. Pull requests also block new high or critical dependency findings. The full audit runs weekly and on manual CI runs. Run `pnpm.cmd audit:deps` locally to check advisories and signatures.
 - The [image scan](.github/workflows/image.yml) reports high and critical findings. Secrets and fixable vulnerabilities block the build. Review unfixed issues too. Use `docker compose build --no-cache` to refresh Debian packages and the [restricted FFmpeg build](apps/core/Dockerfile). Test migrations and media processing.
 - Check Android wrapper changes against [Gradle checksums](https://gradle.org/release-checksums/) and review dependency verification metadata. For iOS CI, run `pnpm --filter @repo/native ios:lock` on macOS and review the resulting `apps/native/Podfile.lock` before committing it.
 

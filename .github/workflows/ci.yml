@@ -4,6 +4,7 @@ on:
   push:
     branches: [master]
   pull_request:
+  workflow_dispatch:
   schedule:
     - cron: '17 5 * * 1'
 
@@ -20,6 +21,8 @@ jobs:
           persist-credentials: false
       - uses: actions/dependency-review-action@v5.0.1
         if: github.event_name == 'pull_request'
+        with:
+          fail-on-severity: high
       - uses: actions/setup-node@v7.2.0
         with:
           node-version: 26.15.1
@@ -27,8 +30,9 @@ jobs:
       - run: |
           node scripts/bootstrap-pnpm.mjs
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - run: pnpm audit
       - run: pnpm audit signatures
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
       - run: pnpm test
+      - run: pnpm audit
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'

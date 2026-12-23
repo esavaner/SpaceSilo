@@ -39,7 +39,7 @@ Run **`pnpm.cmd dev`** in the same shell to start Core and Expo Web. Open [local
 
 - `pnpm.cmd db:down` keeps the data. To restart, restore the variables, run `pnpm.cmd db:up` then `pnpm.cmd dev`. Reuse `JWT_SECRET` to [preserve sessions and backup pairs](SECURITY.md#if-a-credential-is-exposed).
 - If Expo's origin changes, update `CORS_ORIGINS` and restart the API. See [phone and TV builds](apps/native/README.md).
-- Installation generates Prisma. After schema edits run `pnpm.cmd --filter @repo/shared db:generate`. **`pnpm.cmd reset` drops and reseeds the schema at `DATABASE_URL`.** Use only on a disposable database.
+- Installation generates Prisma. After schema edits run `pnpm.cmd --filter @repo/shared db:generate`. **`pnpm.cmd reset` drops and reseeds the schema at `DATABASE_URL` without confirmation.** Use only on a disposable database.
 
 ## Validation
 
