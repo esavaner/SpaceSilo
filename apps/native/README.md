@@ -1,22 +1,24 @@
 # Expo app
 
-Follow [local setup](../../README.md#development). If [Core](../core/README.md) is already running, start Expo Web with `pnpm.cmd --filter @repo/native dev`. For devices, run Core separately and use the commands below from the root.
+[Set up Core](../../README.md#development) first. Run commands from the root. If Core is already running, `pnpm.cmd --filter @repo/native dev` starts Expo Web alone.
 
-## Native photo-library testing
+## Phone builds
 
-Use a development build for full Android photo access and [native modules](modules/). Rebuild after native dependency or config plugin changes. Connect to `http://<computer-LAN-IP>:3100`.
+Start Core with `pnpm.cmd --filter @repo/core dev`. Connect the phone to `http://<computer-LAN-IP>:3100` on a private network.
 
 | Task                                 | Command                                  |
 | ------------------------------------ | ---------------------------------------- |
-| Android                              | `pnpm.cmd --filter @repo/native android` |
-| iOS on macOS                         | `pnpm --filter @repo/native ios`         |
+| Build Android                        | `pnpm.cmd --filter @repo/native android` |
+| Build iOS on macOS                   | `pnpm --filter @repo/native ios`         |
 | Restart Metro for an installed build | `pnpm.cmd --filter @repo/native client`  |
 
-On Windows use JDK 17 or 21, Android SDK Platform 37 and Build-Tools 37.0.0. For a repeatedly dirty `build.ninja`, use Ninja 1.12+ in the active CMake toolchain and clear the affected module's generated `android/.cxx` cache.
+Full Android photo access and [native modules](modules) require a development build. Rebuild after changing native code, dependencies or config plugins.
 
-## Android TV / Google TV
+On Windows use JDK 17 or 21, Android SDK Platform 37 and Build-Tools 37.0.0. If `build.ninja` stays dirty, use Ninja 1.12+ in the active CMake toolchain and clear the affected module's generated `android/.cxx` cache.
 
-Stop Metro before switching targets. [Expo](app.config.js) selects TV with `EXPO_TV=1`. A clean prebuild **replaces the generated Android project**.
+## Android TV
+
+Stop Metro before switching targets. **Clean prebuild replaces the generated Android project.**
 
 ```powershell
 $env:EXPO_TV = '1'
@@ -24,9 +26,9 @@ pnpm.cmd --filter @repo/native prebuild:android:tv
 pnpm.cmd --filter @repo/native android
 ```
 
-For later TV runs keep `EXPO_TV=1` and use `pnpm.cmd --filter @repo/native tv`. See [TV checks](../../docs/agents/tv-refinement.md).
+For later [TV runs](../../docs/agents/tv-refinement.md), keep `EXPO_TV=1` and use `pnpm.cmd --filter @repo/native tv`.
 
-Switch back to phone builds in the same shell.
+### Switch back to phone builds
 
 ```powershell
 Remove-Item Env:EXPO_TV
@@ -37,6 +39,7 @@ pnpm.cmd --filter @repo/native android
 ## Localization and errors
 
 - In [en.json](src/i18n/locales/en.json), alphabetize shared words first, then feature groups (`notes.created`). Use camelCase except for runtime values and plural suffixes.
-- Register backend messages in the [API catalog](../shared/src/constants/api.ts). Validate public parameters in `readApiMessage`. Use [tApiErr](src/i18n/translate.ts) for API errors and `LocalMessageError` for client validation. Never expose exception text, paths or secrets.
-- Let [server queries](src/hooks/useServerQueries.ts) throw. Key by `[resource, serverId, ...params]`. Keep successful results beside [ServerErrors](src/components/ServerErrors.tsx) and retry only failures. Use `disconnected="visible"` for visible connections. Hide errors for stale searches.
-- After mutations invalidate affected queries. Use [the app toast helper](src/lib/toast.ts) once per batch, name failed servers and skip background success messages. Set the event’s [device history switch](src/constants/toast-history.ts) to `true` for outcomes worth revisiting. Leave routine feedback, progress and results already in server Activity off.
+- Compose counts as `${count} ${t('files')}`. Reserve interpolation for sentences with named parameters.
+- Register backend keys in the [API catalog](../shared/src/constants/api.ts) and validate public parameters in `readApiMessage`. Use [`tApiErr` for API errors and `LocalMessageError` for client validation](src/i18n/translate.ts). Never expose exceptions, paths or secrets.
+- Let [server queries](src/hooks/useServerQueries.ts) throw. Key by `[resource, serverId, ...params]`. Keep successes visible beside [ServerErrors](src/components/ServerErrors.tsx), retry only failures and hide stale search errors. Use `disconnected="visible"` for visible connections.
+- Invalidate affected queries after mutations. Use the [app toast helper](src/lib/toast.ts) once per batch. Name failed servers and skip background successes. Enable [device history](src/constants/toast-history.ts) only for outcomes worth revisiting that server Activity doesn't already record.

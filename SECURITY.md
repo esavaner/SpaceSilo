@@ -1,24 +1,58 @@
 # SpaceSilo security
 
-## Before deployment
+Follow [production setup](README.md#production) and create the owner privately with a unique password. Keep PostgreSQL, storage and the app's HTTP port off the public internet.
 
-- Follow [production setup](README.md#production). Create the owner privately before enabling public access. The first person to complete setup can claim the server. Use a unique owner password. Keep PostgreSQL, the app's HTTP port and all storage private.
-- Terminate HTTPS at a trusted proxy, preserve `Host` and proxy the whole site at `/`. Only [trust forwarded headers](https://expressjs.com/en/guide/behind-proxies/) from a dedicated proxy IP. Never trust a shared Docker gateway. Only use explicit `http://` client URLs for private development.
-- Keep the web origin exclusive to SpaceSilo. Scripts on that origin can read refresh tokens in `localStorage`. Keep the bundled web export read-only. Leave `CORS_ORIGINS` empty unless another trusted website needs API access. List exact origins separated by commas, without paths, trailing slashes or wildcards.
-- Keep secrets, signing files and credentials out of Git and issue reports. Exclude query strings from proxy logs because viewer URLs carry temporary credentials.
-- Preserve [Compose](compose.yml) restrictions and [file isolation](README.md#files-isolation). Only the app account should write to the three data directories.
-- Admins can [back up](apps/core/README.md#server-backups) data across all groups. Pair only with receivers you trust with unencrypted files and notes. Restrict `STORAGE_PATH/_backups` to Core and keep an independent recovery copy.
+## Storage
+
+Set absolute host paths in `.env`. Only the [Compose](compose.yml) account (`SPACESILO_UID` and `SPACESILO_GID`, both default to 1000) should write to these directories.
+
+| Variable       | Container path  | Contents                         |
+| -------------- | --------------- | -------------------------------- |
+| `FILES_PATH`   | `/data/files`   | Group files, uploads and Trash   |
+| `STORAGE_PATH` | `/data/storage` | Originals, sidecars and backups  |
+| `APPDATA_PATH` | `/data/appdata` | Previews, thumbnails and staging |
+
+Use local NTFS for native Windows development or case-sensitive Linux storage with procfs and `renameat2(RENAME_NOREPLACE)`. Network shares are unsupported. Windows-backed Docker mounts can fail [Core's startup checks](apps/core/src/common/file-scope.ts).
+
+Keep `FILES_PATH` and its ancestors under administrator control. Reserve `_uploads` and `_trash` for Core. Keep groups separate on one filesystem without nested mounts, reparse points, links or special files. Stop Core before reorganizing storage.
+
+Admins can [back up](apps/core/README.md#server-backups) all groups. Receivers can read the files and notes. Pair only with trusted servers and keep a separate [recovery copy](README.md#server-backups).
+
+## HTTPS proxy
+
+Serve the whole domain over HTTPS with a valid certificate. Keep the web export read-only and the origin exclusive to SpaceSilo. Scripts on it can read refresh tokens in `localStorage`. For a separate trusted web client, set `CORS_ORIGINS` to comma-separated exact origins without paths, trailing slashes or wildcards.
+
+| Proxy location              | Upstream                                                                                            |
+| --------------------------- | --------------------------------------------------------------------------------------------------- |
+| Same Docker network         | `http://spacesilo:3100`                                                                             |
+| Directly on the Docker host | `http://127.0.0.1:8310`                                                                             |
+| Separate trusted host       | Set `WEB_BIND` to the server's private IP. Restrict `WEB_PORT` to the proxy on a protected network. |
+
+- Preserve `Host`, `Authorization`, `Range`, `X-Backup-*` and query strings. Disable path rewrites and caching. Exclude query strings from logs because viewer URLs carry temporary credentials.
+- Set `TRUSTED_PROXY_IP` only for a fixed IP exclusive to the proxy. The proxy must set `X-Forwarded-Proto` and supply the client IP last in `X-Forwarded-For`. For shared gateways leave it empty. Clients then share rate limits.
+- After changing `.env`, run `docker compose up -d`. Verify the home page, JSON at `/api/server/state`, phone sign-in and an upload. Check logs for sensitive URLs.
+
+### Nginx Proxy Manager on Unraid
+
+On the same host, [attach the proxy](https://nginxproxymanager.com/advanced-config/#best-practice-use-a-docker-network) to the app network. For the default project name, run `docker network connect spacesilo_default <proxy-container>` and persist the attachment in the proxy configuration. In **Proxy Hosts**, forward to `http`, host `spacesilo`, port `3100`. Enable **Force SSL**.
+
+In **Advanced**, disable request logging and stream uploads. Allow multipart overhead above Core's file limit (10 GiB by default).
+
+```nginx
+access_log off;
+client_max_body_size 11g;
+proxy_request_buffering off;
+proxy_read_timeout 600s;
+```
 
 ## Reviewing changes
 
-- Review install scripts, lockfile changes and CI permissions before running unfamiliar code. Use a disposable environment without personal data or credentials. The test cleanup container has Docker socket access.
-- Review [pnpm settings](pnpm-workspace.yaml) for new build permissions, publisher changes and overrides. We use pnpm's default one-day release delay. A stale dependency tree triggers a warning. Run `pnpm.cmd install --frozen-lockfile` to sync it.
-- [CI](.github/workflows/ci.yml) verifies registry signatures, installs from the lockfile and runs checks and tests. Pull requests also block new high or critical dependency findings. The full audit runs weekly and on manual CI runs. Run `pnpm.cmd audit:deps` locally to check advisories and signatures.
-- The [image scan](.github/workflows/image.yml) reports high and critical findings. Secrets and fixable vulnerabilities block the build. Review unfixed issues too. Use `docker compose build --no-cache` to refresh Debian packages and the [restricted FFmpeg build](apps/core/Dockerfile). Test migrations and media processing.
-- Check Android wrapper changes against [Gradle checksums](https://gradle.org/release-checksums/) and review dependency verification metadata. For iOS CI, run `pnpm --filter @repo/native ios:lock` on macOS and review the resulting `apps/native/Podfile.lock` before committing it.
+- Keep credentials and signing files out of Git and reports. Review install scripts, lockfile changes, [pnpm permissions and overrides](pnpm-workspace.yaml) and [CI permissions](.github/workflows/ci.yml). Run unfamiliar code in isolation. Test cleanup has Docker socket access.
+- Run `pnpm.cmd audit:deps` for advisories and registry signatures. Review [image findings](.github/workflows/image.yml), including unfixed issues. Rebuild with `docker compose build --no-cache` to refresh system packages, then test migrations and media processing.
+- Check Android wrapper changes against [Gradle checksums](https://gradle.org/release-checksums/) and review dependency verification metadata. For iOS dependency changes, run `pnpm --filter @repo/native ios:lock` on macOS and review `apps/native/Podfile.lock`.
 
 ## If a credential is exposed
 
-Revoke affected sessions or guest links. A password change ends other sessions. Rotate exposed database credentials separately.
+Revoke affected sessions or guest links. Changing a password ends other sessions. Rotate exposed database credentials separately.
 
-If `JWT_SECRET` leaks, replace it and restart Core. This invalidates sessions and guest URLs and makes backup keys unreadable. Unlink affected pairs on both servers and create new ones. Old snapshots stay on the receiver.
+If `JWT_SECRET` leaks, replace it and restart Core. Sessions and guest URLs become invalid and backup keys become unreadable. Unlink affected pairs on both servers and pair again. Old snapshots stay on the receiver.
