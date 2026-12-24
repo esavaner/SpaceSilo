@@ -1,5 +1,5 @@
 import { type INestApplication, ValidationPipe } from '@nestjs/common';
-import { API_PREFIX, API_PREFIX_PATH, PREVIEW_TRUNCATED_HEADER } from '@repo/shared/common';
+import { API_PREFIX, GUEST_API_PATH, PREVIEW_TRUNCATED_HEADER } from '@repo/shared/common';
 import type { Express, NextFunction, Request, Response } from 'express';
 import { environment } from './env.validation';
 import { HttpExceptionFilter } from './http-exception.filter';
@@ -35,7 +35,7 @@ export function configureApp(app: INestApplication) {
   // Expo Web and core listen on separate ports. Only explicitly configured
   // development origins may send the path-scoped guest cookie across origins.
   if (!webDistPath) {
-    app.use(API_PREFIX_PATH + '/guest', (req: Request, res: Response, next: NextFunction) => {
+    app.use(GUEST_API_PATH, (req: Request, res: Response, next: NextFunction) => {
       if (req.headers.origin && corsOrigins.includes(req.headers.origin)) {
         res.setHeader('Access-Control-Allow-Credentials', 'true');
         res.setHeader('Access-Control-Expose-Headers', PREVIEW_TRUNCATED_HEADER);

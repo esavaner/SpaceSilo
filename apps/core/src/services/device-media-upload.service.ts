@@ -11,6 +11,7 @@ import {
   DEVICE_MEDIA_UPLOAD_SESSION_HOURS,
   DEFAULT_MIME_TYPE,
   componentExtensions,
+  isSupportedVideo,
   totalFileSize,
   type DeviceMediaPlacementStatus,
   type ApiMessageKey,
@@ -36,11 +37,10 @@ import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
 import { ignoreMissing } from '@/common/utils';
 import { getStemKey, getUploadDirectory, hashFile, mediaContentVersion } from '@/common/media-assets';
-import { isSupportedVideo } from '@/common/video-assets';
 import { extractCapturedAt } from '@/common/captured-at';
 import { resolveStorageGroupPath } from '@/common/group-path';
 import { PrismaService } from '@/common/prisma.service';
-import { GroupAccess, GroupAccessService } from './group-access.service';
+import { GroupAccessService } from './group-access.service';
 import { SettingsService } from './settings.service';
 import { deletionMarker, DeviceMediaService, manifestKey, normalizeManifest } from './device-media.service';
 import { AlbumService } from './album.service';
@@ -363,23 +363,20 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
     if (!Number.isSafeInteger(totalSize) || totalSize > this.settings.getMaxUploadSize()) {
       throw Err.BadRequest('api.deviceMediaUploadLimit');
     }
-    const personalGroupId = await this.groupAccess.resolveGroupId(user, undefined, GroupAccess.edit);
+    const personalGroupId = await this.groupAccess.resolveGroupId(user);
 
     const key = manifestKey(normalizeManifest(dto.components));
+    const identity = {
+      installationId: dto.installationId,
+      sourceId: dto.sourceId,
+      assetId: dto.assetId,
+      manifestKey: key,
+      allowDeletionOverride: dto.allowDeletionOverride ?? false,
+    };
     const session = await this.prisma.deviceMediaUploadSession.findFirst({
       where: {
         userId: user.sub,
-        OR: [
-          { clientUploadId: dto.clientUploadId },
-          {
-            installationId: dto.installationId,
-            sourceId: dto.sourceId,
-            assetId: dto.assetId,
-            manifestKey: key,
-            allowDeletionOverride: dto.allowDeletionOverride ?? false,
-            status: { in: RESUMABLE_STATUSES },
-          },
-        ],
+        OR: [{ clientUploadId: dto.clientUploadId }, { ...identity, status: { in: RESUMABLE_STATUSES } }],
       },
       include: { components: true },
     });
@@ -405,7 +402,6 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
           data: {
             expiresAt: this.sessionExpiry(),
             status: 'open',
-            allowDeletionOverride: dto.allowDeletionOverride ?? false,
             components: {
               updateMany: {
                 where: {},
@@ -430,14 +426,10 @@ export class DeviceMediaUploadService implements OnApplicationBootstrap, OnModul
       data: {
         userId: user.sub,
         clientUploadId: dto.clientUploadId,
-        installationId: dto.installationId,
-        sourceId: dto.sourceId,
-        assetId: dto.assetId,
-        manifestKey: key,
+        ...identity,
         capturedAt: dto.capturedAt,
         albumId: dto.albumId,
         personalGroupId,
-        allowDeletionOverride: dto.allowDeletionOverride ?? false,
         expiresAt: this.sessionExpiry(),
         components: {
           create: dto.components.map((component, position) => ({

@@ -1,4 +1,4 @@
-import { forwardRef, useId, useImperativeHandle, useRef, useState, type ReactElement } from 'react';
+import { forwardRef, useImperativeHandle, useRef, useState, type ReactElement } from 'react';
 import { Platform, StyleSheet, View, type ViewInstance, type PressableProps, type ViewProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { focusOutline, theme, useThemeColors } from '../config/theme';
@@ -7,7 +7,7 @@ import { getFieldA11y, Input, type InputProps } from './input';
 import { Icon } from '../assets/icons';
 import { OverflowFade } from './overflow-fade';
 import { DropdownMenu, DropdownOption } from './dropdown';
-import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
+import { useControlId, useNativeInteraction, usePressableInteraction, webSpaceActivation } from './component-utils';
 
 const TriggerContent = styled.View`
   min-height: 38px;
@@ -121,25 +121,22 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
     ref
   ) => {
     const disabled = disabledProp || editable === false;
-    const generatedId = useId();
+    const selectId = useControlId('select', id || rest.nativeID);
     const triggerRef = useRef<ViewInstance>(null);
     useImperativeHandle(ref, () => triggerRef.current!, []);
     const colors = useThemeColors();
-    const selectId = id || rest.nativeID || `select-${generatedId.replace(/:/g, '')}`;
     const { describedBy, accessibilityHint } = getFieldA11y(selectId, { info: rest.info, error, disabled });
     const [search, setSearch] = useState('');
     const [internalValues, setInternalValues] = useState(() => asValues(defaultValue));
-    const { isActive: isTriggerActive, ...triggerInteractionHandlers } = useNativeInteraction(rest);
+    const interaction = usePressableInteraction(!disabled, rest);
     const selectedValues = value === undefined ? internalValues : asValues(value);
     const selectedOptions = selectedValues
       .map((entry) => options.find((option) => option.value === entry))
       .filter((entry) => entry !== undefined);
     const selection = selectedOptions.map((option) => option.label).join(', ') || placeholder;
     const triggerLabel = rest['aria-label'] ?? rest.accessibilityLabel ?? label;
-    const filteredOptions =
-      !searchable || !search.trim()
-        ? options
-        : options.filter((option) => option.label.toLowerCase().includes(search.trim().toLowerCase()));
+    const query = searchable && search.trim().toLowerCase();
+    const filteredOptions = query ? options.filter((option) => option.label.toLowerCase().includes(query)) : options;
 
     const selectOption = (option: SelectOption) => {
       const nextValues = multiple
@@ -182,7 +179,6 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                 <Trigger
                   style={StyleSheet.absoluteFill}
                   ref={triggerRef}
-                  $active={isTriggerActive}
                   role="combobox"
                   accessibilityLabel={
                     Platform.OS === 'web' ? [triggerLabel, selection].filter(Boolean).join(', ') : triggerLabel
@@ -198,8 +194,7 @@ export const Select = forwardRef<ViewInstance, SelectProps>(
                   aria-required={rest.required || undefined}
                   aria-describedby={describedBy}
                   disabled={disabled}
-                  {...pressableFocus(!disabled, rest)}
-                  {...triggerInteractionHandlers}
+                  {...interaction}
                   {...webSpaceActivation}
                   onPress={(event) => {
                     event.stopPropagation();

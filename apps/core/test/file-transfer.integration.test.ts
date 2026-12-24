@@ -5,6 +5,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
   coreFixture,
+  expectJson,
   expectStatus,
   httpRequest,
   importBuilt,
@@ -53,15 +54,16 @@ async function begin(fileUri: string, action = 'move') {
 it('refuses to start work on an identical replacement that arrived while an item was queued', async () => {
   const fileUri = 'queued';
   fs.writeFileSync(join(source, fileUri), 'same');
-  const listing = await expectStatus(
-    201,
-    httpRequest(team.url + '/files/all', {
-      token: team.token,
-      method: 'POST',
-      body: { items: [{ groupId }] },
-    })
-  );
-  const { version } = (await listing.json()).find((entry: { uri: string }) => entry.uri === fileUri);
+  const { version } = (
+    await expectJson(
+      201,
+      httpRequest(team.url + '/files/all', {
+        token: team.token,
+        method: 'POST',
+        body: { items: [{ groupId }] },
+      })
+    )
+  ).find((entry: { uri: string }) => entry.uri === fileUri);
   expect(version).toMatch(/^[a-f0-9]{64}$/);
   const { id, publicKey } = await start(fileUri);
   const request = { id, publicKey, action: 'move', groupId, fileUri, version };
@@ -263,8 +265,7 @@ it('reserves the source against concurrent edits and rechecks access after hashi
 });
 
 it('cleans abandoned private staging without touching active sessions, ordinary uploads or published files', async () => {
-  const { purgeExpiredTransfers } =
-    await importBuilt<typeof import('../src/common/transfer-staging')>('common/transfer-staging');
+  const { purgeExpiredTransfers } = await importBuilt('common/transfer-staging');
   const uploads = join(fixture.tempDir, 'files', '_uploads');
   fs.writeFileSync(join(source, 'abandoned'), 'valid');
   const abandoned = await begin('abandoned', 'copy');

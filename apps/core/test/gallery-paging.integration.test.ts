@@ -1,6 +1,6 @@
 import type { GalleryImagePageResponse, TokenPayload } from '@repo/shared/server';
 import { beforeAll, expect, it } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
+import { coreFixture, expectJson, expectStatus, httpRequest, importBuilt, setupOwner } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
@@ -19,8 +19,7 @@ beforeAll(async () => {
   const user = await prisma.user.findFirstOrThrow();
   owner = { sub: user.id, role: user.role, email: user.email, sid: 'test', typ: 'access' };
   groupId = (await prisma.group.findFirstOrThrow()).id;
-  const { GalleryService } =
-    await importBuilt<typeof import('../src/services/gallery.service')>('services/gallery.service');
+  const { GalleryService } = await importBuilt('services/gallery.service');
   gallery = fixture.app.get(GalleryService);
 }, 180000);
 
@@ -38,8 +37,10 @@ const photo = (id: string, group = groupId, capturedAt = date) =>
     },
   });
 const page = async (params: Record<string, string>) => {
-  const response = await expectStatus(200, httpRequest(api + '/gallery?' + new URLSearchParams(params), { token }));
-  return (await response.json()) as GalleryImagePageResponse;
+  return (await expectJson(
+    200,
+    httpRequest(api + '/gallery?' + new URLSearchParams(params), { token })
+  )) as GalleryImagePageResponse;
 };
 const group = async (name: string) => (await prisma.group.create({ data: { name, ownerId: owner.sub } })).id;
 
@@ -71,8 +72,9 @@ it('seeks through tied mixed pages including empty albums and identical IDs, ind
   for (const query of ['cursor=bad', 'cursor=', 'cursor=999999999999999999:album:a', 'skip=1']) {
     await expectStatus(400, httpRequest(api + '/gallery?' + query, { token }));
   }
-  const invalid = await expectStatus(400, httpRequest(api + '/gallery?trash=maybe', { token }));
-  expect(await invalid.json()).toMatchObject({ message: 'api.commonFieldMustBeBoolean' });
+  expect(await expectJson(400, httpRequest(api + '/gallery?trash=maybe', { token }))).toMatchObject({
+    message: 'api.commonFieldMustBeBoolean',
+  });
 });
 
 it('keeps the original position when a boundary changes and reconciles edits from the head', async () => {
@@ -179,11 +181,10 @@ it('indexes dates across years and reads only the requested deep IDs in the sele
   await photo('first', id);
   await photo('deep', id, old);
   await photo('private', await group('Excluded'), old);
-  const response = await expectStatus(
+  const [scope] = await expectJson(
     200,
     httpRequest(api + '/gallery/timeline?trash=false&includeMainSizes=false&groupIds=' + id, { token })
   );
-  const [scope] = await response.json();
   expect(Object.keys(scope).sort()).toEqual(['dates', 'groupId', 'ids', 'type']);
   expect(scope.ids).toHaveLength(2);
   expect(scope.dates[scope.ids.indexOf('deep')]).toBe(+old);

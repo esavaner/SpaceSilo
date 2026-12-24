@@ -6,6 +6,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
   coreFixture,
+  expectJson,
   expectStatus,
   httpRequest,
   setupTransferGroups,
@@ -114,11 +115,10 @@ it('allows credentialed guest requests only from configured Expo origins', async
 it('rejects the entire selection if an entry changed while the share dialog was open', async () => {
   const target = 'pending.txt';
   writeFileSync(join(root, target), 'selected');
-  const listing = await expectStatus(
+  const entries = await expectJson(
     201,
     httpRequest(team.url + '/files/all', { method: 'POST', token: team.token, body: { items: [{ groupId }] } })
   );
-  const entries = await listing.json();
   const version = (path: string) => entries.find(({ uri }: { uri: string }) => uri === path).version;
   const file = { kind: 'file', target, version: version(target) };
   const folder = { kind: 'folder', target: 'folder', version: version('folder') };
@@ -137,8 +137,9 @@ it('rejects the entire selection if an entry changed while the share dialog was 
 it('lists a bounded sample of names with the total and all item kinds while guests see the full selection', async () => {
   const items = [...files, { kind: 'folder', target: 'folder' }];
   const { id, page } = await open(items);
-  const response = await expectStatus(200, httpRequest(team.url + '/shares', { token: team.token }));
-  const summary = (await response.json()).find((link: { id: string }) => link.id === id);
+  const summary = (await expectJson(200, httpRequest(team.url + '/shares', { token: team.token }))).find(
+    (link: { id: string }) => link.id === id
+  );
   expect(summary.itemCount).toBe(items.length);
   expect(summary.itemKinds.sort()).toEqual(['file', 'folder']);
   expect(summary.items).toEqual(items.slice(0, 4).map(({ kind, target }) => ({ kind, name: target })));
@@ -209,11 +210,10 @@ it('keeps children inside the chosen folder even with a valid grant', async () =
 
 it('limits public albums to member photos and videos even when a standalone sidecar is indexed as main', async () => {
   const body = uploadForm('unpaired.jpg.xmp', 'private metadata', { groupId });
-  const response = await expectStatus(
+  const { id } = await expectJson(
     201,
     httpRequest(team.url + '/gallery/photo', { method: 'POST', token: team.token, body })
   );
-  const { id } = await response.json();
   await db.album.update({ where: { id: albumId }, data: { media: { connect: { id } } } });
   const album = await open([
     { kind: 'album', target: albumId },

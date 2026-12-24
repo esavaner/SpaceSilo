@@ -10,7 +10,7 @@ import { childPath, moveExclusive } from '@/common/file-scope';
 import { hashFile, mediaFileVersion, resolveStoredMediaPath } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { DeviceMediaService } from './device-media.service';
-import { GroupAccess, GroupAccessService } from './group-access.service';
+import { GroupAccessService } from './group-access.service';
 import { MediaDerivativesService } from './media-derivatives.service';
 
 const PAGE = 100;
@@ -151,7 +151,7 @@ export class GalleryPurgeService implements OnApplicationBootstrap, OnModuleDest
   async purge({ id, groupId, deletedAt }: Target, request: Request) {
     if (!deletedAt) return false;
     const automatic = 'retentionDays' in request;
-    const group = automatic ? { deletedAt: null } : this.access.accessibleGroupFilter(request.user, GroupAccess.admin);
+    const group = automatic ? { deletedAt: null } : this.access.accessibleGroupFilter(request.user, 'admin');
     const where = { id, groupId, deletedAt, group };
     const candidate = await this.prisma.media.findFirst({
       where,

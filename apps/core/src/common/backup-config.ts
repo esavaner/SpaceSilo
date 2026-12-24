@@ -1,4 +1,5 @@
 import {
+  isNonNegativeSafeInteger,
   backupSettings,
   hasBackupMedia,
   isRecord,
@@ -60,7 +61,7 @@ export function backupConfig(dto: CreateBackupRequest) {
 
 export function backupStats(value: unknown): BackupStatsResponse {
   function count(n: unknown) {
-    if (typeof n !== 'number' || !Number.isSafeInteger(n) || n < 0) throw Err.BadRequest('api.backup.syncFailed');
+    if (!isNonNegativeSafeInteger(n)) throw Err.BadRequest('api.backup.syncFailed');
     return n;
   }
   function stats(item: unknown) {

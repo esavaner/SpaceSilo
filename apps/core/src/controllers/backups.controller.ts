@@ -7,7 +7,7 @@ import {
   UpdateBackupRequest,
 } from '@repo/shared/server';
 import type { Request, Response } from 'express';
-import { Auth, AuthType } from '@/decorators/auth.decorator';
+import { Auth } from '@/decorators/auth.decorator';
 import { User } from '@/decorators/user.decorator';
 import { BackupsService } from '@/services/backups.service';
 
@@ -52,7 +52,7 @@ export class BackupsController {
 
   // Peers authenticate with a signed, single-use request instead of a user session.
   @Post('peer')
-  @Auth(AuthType.None)
+  @Auth('public')
   peer(@Req() req: Request, @Res() res: Response) {
     return this.backupsService.peer(req, res);
   }

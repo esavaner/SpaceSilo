@@ -1,4 +1,4 @@
-import { API_PREFIX_PATH, CORE_PORT } from '@repo/shared/common';
+import { CORE_PORT, guestApiPath } from '@repo/shared/common';
 import Constants from 'expo-constants';
 
 const defaultCorePort = String(CORE_PORT);
@@ -27,7 +27,7 @@ export function shareUrl(core: string, path: string, web = expoOrigin()) {
 }
 
 export function guestApiBase(id: string, search: string, web = expoOrigin()) {
-  const path = API_PREFIX_PATH + '/guest/' + id;
+  const path = guestApiPath(id);
   if (!web) return path;
   const server = new URL(web);
   const port = new URLSearchParams(search).get('corePort') ?? defaultCorePort;

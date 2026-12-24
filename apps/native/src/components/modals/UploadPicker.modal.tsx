@@ -227,7 +227,7 @@ export const UploadPickerModal = ({
             <Button
               isIcon
               variant="tertiary"
-              accessibilityLabel={t('uploads.remove', { name: file.name })}
+              accessibilityLabel={t('removeNamed', { name: file.name })}
               onPress={() => removeFile(file)}
             >
               <Icon.X size={16} aria-hidden />

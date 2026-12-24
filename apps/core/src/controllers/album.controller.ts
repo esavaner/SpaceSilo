@@ -1,3 +1,4 @@
+import { ALBUM_PATH } from '@repo/shared/common';
 import { User } from '@/decorators/user.decorator';
 import { Body, Controller, Delete, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import {
@@ -13,7 +14,7 @@ import {
 } from '@repo/shared/server';
 import { AlbumService } from '@/services/album.service';
 
-@Controller('gallery/album')
+@Controller(ALBUM_PATH)
 export class AlbumController {
   constructor(private readonly albumService: AlbumService) {}
 

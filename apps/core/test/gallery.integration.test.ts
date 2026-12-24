@@ -113,10 +113,9 @@ beforeAll(async () => {
   const fixture = await startCore();
   ({ prisma, tempDir } = fixture);
   const { app } = fixture;
-  const { MediaService } = await importBuilt<typeof import('../src/services/media.service')>('services/media.service');
+  const { MediaService } = await importBuilt('services/media.service');
   mediaService = app.get(MediaService);
-  const { GalleryService } =
-    await importBuilt<typeof import('../src/services/gallery.service')>('services/gallery.service');
+  const { GalleryService } = await importBuilt('services/gallery.service');
   gallery = app.get(GalleryService);
 
   const owner = await prisma.user.create({

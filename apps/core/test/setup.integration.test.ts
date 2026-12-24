@@ -3,7 +3,7 @@ import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, prismaCli, type RequestOptions } from './core-fixture';
+import { coreFixture, expectJson, expectStatus, httpRequest, prismaCli, type RequestOptions } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
@@ -53,9 +53,8 @@ beforeAll(async () => {
   ({ prisma, tempDir, baseUrl } = await startCore(prepareWeb));
 }, 120_000);
 
-async function login(email: string) {
-  const response = await expectStatus(200, request('/api/auth/login', { method: 'POST', body: credentials(email) }));
-  return ((await response.json()) as { accessToken: string }).accessToken;
+async function login(email: string): Promise<string> {
+  return (await expectJson(200, request('/api/auth/login', { method: 'POST', body: credentials(email) }))).accessToken;
 }
 
 it('keeps the deployed migration in sync with the Prisma schema', () => {
@@ -65,15 +64,16 @@ it('keeps the deployed migration in sync with the Prisma schema', () => {
 
 describe('first-run setup', () => {
   it('rejects a weak owner password before creating a user or storage', async () => {
-    const response = await expectStatus(
-      400,
-      request('/api/setup', {
-        method: 'POST',
-        headers: { 'X-Forwarded-For': '192.0.2.88' },
-        body: { email: 'owner@example.test', serverName: 'Private', password: 'weak' },
-      })
-    );
-    expect(await response.json()).toMatchObject({ message: 'api.usersPasswordWeak' });
+    expect(
+      await expectJson(
+        400,
+        request('/api/setup', {
+          method: 'POST',
+          headers: { 'X-Forwarded-For': '192.0.2.88' },
+          body: { email: 'owner@example.test', serverName: 'Private', password: 'weak' },
+        })
+      )
+    ).toMatchObject({ message: 'api.usersPasswordWeak' });
     expect(await prisma.user.count()).toBe(0);
     expect(await groupDirectories()).toEqual([]);
   });
@@ -115,14 +115,15 @@ describe('first-run setup', () => {
   });
 
   it('gates login, removes public registration, and rejects a cross-site setup request', async () => {
-    const login = await expectStatus(
-      409,
-      request('/api/auth/login', {
-        method: 'POST',
-        body: credentials('owner@example.test'),
-      })
-    );
-    expect(await login.json()).toMatchObject({ message: 'setup.required' });
+    expect(
+      await expectJson(
+        409,
+        request('/api/auth/login', {
+          method: 'POST',
+          body: credentials('owner@example.test'),
+        })
+      )
+    ).toMatchObject({ message: 'setup.required' });
 
     await expectStatus(
       404,
@@ -133,8 +134,9 @@ describe('first-run setup', () => {
     );
 
     await expectStatus(400, setup('owner@example.test', '   '));
-    const crossSite = await expectStatus(403, setup('owner@example.test', 'Family SpaceSilo', 'https://evil.example'));
-    expect(await crossSite.json()).toMatchObject({ message: 'setup.originNotAllowed' });
+    expect(
+      await expectJson(403, setup('owner@example.test', 'Family SpaceSilo', 'https://evil.example'))
+    ).toMatchObject({ message: 'setup.originNotAllowed' });
   });
 
   it('rolls back a failed setup transaction and cleans its group directory', async () => {
@@ -146,8 +148,9 @@ describe('first-run setup', () => {
       },
     });
 
-    const failed = await expectStatus(409, setup('duplicate@example.test', 'Family SpaceSilo'));
-    expect(await failed.json()).toMatchObject({ message: 'api.authUserAlreadyExists' });
+    expect(await expectJson(409, setup('duplicate@example.test', 'Family SpaceSilo'))).toMatchObject({
+      message: 'api.authUserAlreadyExists',
+    });
     expect(await prisma.instanceSettings.findUnique({ where: { id: 1 } })).toMatchObject({ state: 'unconfigured' });
     expect(await prisma.session.count()).toBe(0);
     expect(await prisma.group.count()).toBe(0);
@@ -192,8 +195,10 @@ describe('first-run setup', () => {
     const group = await prisma.group.findFirstOrThrow({ where: { ownerId: auth.user.id, personal: true } });
     expect(await groupDirectories()).toEqual([group.id]);
 
-    const serverState = await expectStatus(200, request('/api/server/state'));
-    expect(await serverState.json()).toEqual({ disabled: false, serverName: 'Family SpaceSilo' });
+    expect(await expectJson(200, request('/api/server/state'))).toEqual({
+      disabled: false,
+      serverName: 'Family SpaceSilo',
+    });
   });
 
   it('allows the owner to read and update server settings while rejecting admins and users', async () => {
@@ -216,7 +221,7 @@ describe('first-run setup', () => {
     const admin = await createUser('admin@example.test', 'admin');
     const user = await createUser('user@example.test', 'user');
 
-    const initial = await (await expectStatus(200, settings())).json();
+    const initial = await expectJson(200, settings());
     expect(initial).toEqual({
       maxUploadSize: 10737418240,
       serverName: 'Family SpaceSilo',
@@ -243,8 +248,7 @@ describe('first-run setup', () => {
       expectStatus(200, request('/api/server/state', { method: 'PATCH', token, body: { disabled } }));
     await setDisabled(true);
     expect(await (await settings()).json()).toEqual(initial);
-    const updated = await expectStatus(200, settings({ ...changes, serverName: '  Shared Silo  ' }));
-    expect(await updated.json()).toEqual(changes);
+    expect(await expectJson(200, settings({ ...changes, serverName: '  Shared Silo  ' }))).toEqual(changes);
     expect(await prisma.instanceSettings.findUniqueOrThrow({ where: { id: 1 } })).toMatchObject({
       ...changes,
       disabled: true,
@@ -283,8 +287,9 @@ describe('first-run setup', () => {
   });
 
   it('rejects later setup and serves configured pages and assets safely', async () => {
-    const second = await expectStatus(409, setup('later@example.test', 'Another SpaceSilo'));
-    expect(await second.json()).toMatchObject({ message: 'setup.alreadyConfigured' });
+    expect(await expectJson(409, setup('later@example.test', 'Another SpaceSilo'))).toMatchObject({
+      message: 'setup.alreadyConfigured',
+    });
 
     const setupPage = await expectStatus(302, request('/setup', { headers: htmlHeaders }));
     expect(setupPage.headers.get('location')).toBe('/');
@@ -346,7 +351,6 @@ describe('first-run setup', () => {
     const attempt = () => setup('limited@example.test', 'Limited SpaceSilo');
 
     for (let index = 0; index < 4; index += 1) await expectStatus(409, attempt());
-    const throttled = await expectStatus(429, attempt());
-    expect(await throttled.json()).toMatchObject({ message: 'api.commonTooManyRequests' });
+    expect(await expectJson(429, attempt())).toMatchObject({ message: 'api.commonTooManyRequests' });
   });
 });

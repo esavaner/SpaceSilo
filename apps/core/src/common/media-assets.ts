@@ -11,21 +11,22 @@ import {
   isRecord,
   getMediaFileStem,
   RAW_IMAGE_EXTENSIONS,
-  SUPPORTED_IMAGE_EXTENSIONS,
+  HEIF_IMAGE_EXTENSIONS,
+  isSupportedImage,
+  isSupportedVideo,
   type MediaSettings,
 } from '@repo/shared/common';
 import { environment } from './env.validation';
 import { Err } from './api-message';
 import { assertValidGroupId, resolveStorageGroupPath } from './group-path';
 import { ignoreMissing } from './utils';
-import { isSupportedVideo, parseVideoMetadata } from './video-assets';
+import { parseVideoMetadata } from './video-assets';
 
 const THUMBNAIL_JPEG_QUALITY = 82;
 const PREVIEW_JPEG_QUALITY = 90;
 const DERIVATIVE_HASH_PREFIX_LENGTH = 16;
 const EXIFTOOL_MAX_OUTPUT_BYTES = 128 * 1024 * 1024;
 const EXIF_PREFIX = Buffer.from('Exif\0\0');
-const HEIF_IMAGE_EXTENSIONS = new Set(['.heic', '.heif']);
 const IGNORED_FILE_NAMES = new Set(['thumbs.db', 'desktop.ini']);
 const RAW_PREVIEW_TAGS = ['PreviewImage', 'JpgFromRaw', 'EmbeddedImage', 'OtherImage', 'ThumbnailImage'];
 const execFileAsync = promisify(execFile);
@@ -94,14 +95,10 @@ export async function verifiedMediaVersion(
   if (mediaFileVersion(await fs.promises.stat(pinnedPath, { bigint: true })) === version) return version;
 }
 
-export const isSupportedImage = (filePath: string) =>
-  SUPPORTED_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
-
-export const isSupportedMedia = (filePath: string) => isSupportedImage(filePath) || isSupportedVideo(filePath);
-
-export const requiresImageDerivative = (filePath: string) =>
-  HEIF_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase()) ||
-  RAW_IMAGE_EXTENSIONS.has(path.extname(filePath).toLowerCase());
+export function requiresImageDerivative(filePath: string) {
+  const extension = path.extname(filePath).toLowerCase();
+  return HEIF_IMAGE_EXTENSIONS.has(extension) || RAW_IMAGE_EXTENSIONS.has(extension);
+}
 
 export const isIgnoredFile = (filePath: string) => {
   const name = path.basename(filePath).toLowerCase();

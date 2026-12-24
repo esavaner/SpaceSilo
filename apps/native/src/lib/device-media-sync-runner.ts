@@ -1,4 +1,5 @@
 import {
+  isNonNegativeSafeInteger,
   DEVICE_MEDIA_CHECK_BATCH_MAX,
   totalFileSize,
   type DeviceMediaResolvedStatus,
@@ -214,7 +215,7 @@ export async function transferDeviceMediaItem(options: DeviceMediaTransferOption
     const expected = request.components[serverComponent.position];
     if (!localComponent || !expected) throw new LocalMessageError('phone.upload.missing');
     let offset = serverComponent.bytesReceived;
-    if (!Number.isSafeInteger(offset) || offset < 0 || offset > expected.size) throw new DeviceMediaUnavailable();
+    if (!isNonNegativeSafeInteger(offset) || offset > expected.size) throw new DeviceMediaUnavailable();
     options.baseline?.observeOffset(serverComponent.id, offset, expected.size);
     while (offset < expected.size) {
       const control = await controlTransfer(options);

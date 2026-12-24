@@ -2,7 +2,7 @@ import { Body, Controller, Get, Post, Query } from '@nestjs/common';
 import { GalleryService } from '@/services/gallery.service';
 import { User } from '@/decorators/user.decorator';
 import { FindGalleryImagesRequest, GalleryScanRequest, type TokenPayload } from '@repo/shared/server';
-import { Roles } from '@/decorators/roles.decorator';
+import { Roles } from '@/decorators/auth.decorator';
 
 @Controller('gallery')
 export class GalleryController {

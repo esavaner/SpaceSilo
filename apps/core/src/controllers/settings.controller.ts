@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Patch, Post } from '@nestjs/common';
 import { StartMediaJobRequest, type SettingsResponse, UpdateSettingsRequest } from '@repo/shared/server';
-import { Roles } from '@/decorators/roles.decorator';
+import { Roles } from '@/decorators/auth.decorator';
 import { MediaJobsService } from '@/services/media-jobs.service';
 import { SettingsService } from '@/services/settings.service';
 

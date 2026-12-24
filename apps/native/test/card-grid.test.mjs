@@ -4,10 +4,7 @@ import { createTestRoot } from './react-root.mjs';
 import { useCardGrid } from '../src/components/layout';
 
 vi.mock('styled-components/native');
-vi.mock('@repo/shared/native', async () => {
-  const { theme } = await import('./theme.mjs');
-  return { theme: { ...theme, spacing: { 300: '12px' } }, Text: {} };
-});
+vi.mock('@repo/shared/native', async () => ({ ...(await import('./theme.mjs')), Text: {} }));
 
 it('fits cards to the available pane as the drawer, scrollbar and screen size change', async () => {
   const root = createTestRoot();

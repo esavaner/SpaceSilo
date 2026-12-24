@@ -291,30 +291,13 @@ export const useGalleryFeed = ({
     setState({ ...state, targetCount: items.length + GALLERY_PAGE_SIZE, remaining: PAGE_LIMIT });
   };
 
-  const errors: ServerQueryError[] = feeds.flatMap((feed) =>
-    feed.error
-      ? [
-          {
-            resource: 'gallery',
-            serverId: feed.server.id,
-            label: feed.server.label,
-            error: feed.error,
-            refetch: feed.retry,
-          },
-        ]
-      : []
-  );
-  for (const [i, result] of [...indexes, ...windows].entries()) {
-    if (!result.error) continue;
-    const server = i < indexes.length ? servers[i] : slices[i - indexes.length].server;
-    errors.push({
-      resource: 'gallery',
-      serverId: server.id,
-      label: server.label,
-      error: result.error,
-      refetch: () => void result.refetch(),
-    });
-  }
+  const errors: ServerQueryError[] = [];
+  const report = (server: ServerConnectionWithClient, error: Error | null, refetch: () => void) => {
+    if (error) errors.push({ resource: 'gallery', serverId: server.id, label: server.label, error, refetch });
+  };
+  feeds.forEach(({ server, error, retry }) => report(server, error, retry));
+  indexes.forEach((result, i) => report(servers[i], result.error, () => void result.refetch()));
+  windows.forEach((result, i) => report(slices[i].server, result.error, () => void result.refetch()));
 
   return {
     feedKey,

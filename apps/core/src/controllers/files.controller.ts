@@ -32,7 +32,7 @@ import {
 import { FilesService } from '@/services/files.service';
 import { User } from '@/decorators/user.decorator';
 import type { Request, Response } from 'express';
-import { Auth, AuthType } from '@/decorators/auth.decorator';
+import { Auth } from '@/decorators/auth.decorator';
 import { FilesUploadInterceptor } from '@/common/files-upload.interceptor';
 
 @Controller('files')
@@ -111,7 +111,7 @@ export class FilesController {
   }
 
   @Get('/download')
-  @Auth(AuthType.Bearer, AuthType.Viewer)
+  @Auth('bearer-or-viewer')
   download(
     @Query() dto: ViewerDownloadFileRequest,
     @User() user: TokenPayload,

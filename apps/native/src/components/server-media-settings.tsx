@@ -88,18 +88,17 @@ export function MediaJobControls({ server, maintenance, disabled, previewsEnable
     <Section>
       {isError && <Text.S color={theme.colors.error.default}>{t('limits.loadFailed')}</Text.S>}
       <FormActions>
-        <Button variant="secondary" disabled={busy || disabled || isError} onPress={() => start.mutate('thumbnails')}>
-          <Icon.RefreshCw size={17} aria-hidden />
-          {t('mediaSettings.action.thumbnails')}
-        </Button>
-        <Button
-          variant="secondary"
-          disabled={busy || disabled || isError || !previewsEnabled}
-          onPress={() => start.mutate('previews')}
-        >
-          <Icon.RefreshCw size={17} aria-hidden />
-          {t('mediaSettings.action.previews')}
-        </Button>
+        {(['thumbnails', 'previews'] as const).map((action) => (
+          <Button
+            key={action}
+            variant="secondary"
+            disabled={busy || disabled || isError || (action === 'previews' && !previewsEnabled)}
+            onPress={() => start.mutate(action)}
+          >
+            <Icon.RefreshCw size={17} aria-hidden />
+            {t(`mediaSettings.action.${action}`)}
+          </Button>
+        ))}
         {!previewsEnabled && (
           <Button
             variant="destructive"

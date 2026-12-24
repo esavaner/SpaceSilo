@@ -6,7 +6,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useFileActions } from '@/hooks/useFileActions';
 import { FormModal } from './Confirm.modal';
-import { useUploadDestination } from '@/hooks/useUploadDestination';
+import { useGroupDestination } from '@/hooks/useGroupDestination';
 import { canEditGroup, useGroupList } from '@/hooks/useGroupList';
 import type { FileFolder, FileListItem } from '@/hooks/useFileList';
 import { FolderDestination, GroupDestinationFields, GroupDestinationStatus } from '../GroupDestinationFields';
@@ -21,7 +21,7 @@ function useFileNameForm(name: string, requiredMessage: string) {
 export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
   const { t } = useTranslation();
   const { create, isPending } = useFileActions();
-  const destination = useUploadDestination({ folder, includeAlbums: false });
+  const destination = useGroupDestination({ folder });
   const { targetGroup, isGroupsLoading } = destination;
   const {
     control,
@@ -61,9 +61,8 @@ export function FileCreateFolderModal({ folder }: { folder?: FileFolder }) {
 export function FileRenameModal({ file }: { file: FileListItem }) {
   const { t } = useTranslation();
   const { rename, isPending } = useFileActions();
-  const { groups } = useGroupList({ serverId: file.serverId });
-  const group = groups.find((candidate) => candidate.serverId === file.serverId && candidate.id === file.groupId);
-  const canRename = Boolean(group && canEditGroup(group));
+  const { findGroup } = useGroupList({ serverId: file.serverId });
+  const canRename = canEditGroup(findGroup(file));
   const { handleSubmit, control } = useFileNameForm(file.name, t('files.nameRequired'));
   const submit = formSubmit(
     handleSubmit,

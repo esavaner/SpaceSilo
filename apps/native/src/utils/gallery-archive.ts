@@ -1,6 +1,11 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
-import { createArchiveNamer, transferChunkSize, type GalleryArchiveEntry } from '@repo/shared/common';
+import {
+  isNonNegativeSafeInteger,
+  createArchiveNamer,
+  transferChunkSize,
+  type GalleryArchiveEntry,
+} from '@repo/shared/common';
 // Use the worker-free entry point. Newer builds with dynamic codec imports fail to parse in Hermes.
 import { ZipWriter } from '@zip.js/zip.js/index-native.cjs';
 import type { SelectedSource } from '../components/gallery/gallery-sources';
@@ -73,7 +78,7 @@ export function galleryArchive(selected: SelectedSource[], servers: ServerConnec
           if (manifest.length !== items.length) throw new Error('Incomplete manifest');
           for (const mediaId of items) {
             const entry = byId.get(mediaId);
-            if (!entry || !Number.isSafeInteger(entry.size) || entry.size < 0) throw new Error('Invalid entry');
+            if (!entry || !isNonNegativeSafeInteger(entry.size)) throw new Error('Invalid entry');
             // Never interpret a server-provided name as a path.
             if (!entry.name || /[\\/:\0]/.test(entry.name) || /^[. ]+$/.test(entry.name))
               throw new Error('Invalid archive name');

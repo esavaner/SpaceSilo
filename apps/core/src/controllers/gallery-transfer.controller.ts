@@ -8,10 +8,11 @@ import {
   type TokenPayload,
 } from '@repo/shared/server';
 import type { Request } from 'express';
+import { GALLERY_TRANSFER_PATH } from '@repo/shared/common';
 import { User } from '@/decorators/user.decorator';
 import { GalleryTransferService } from '@/services/gallery-transfer.service';
 
-@Controller('gallery/transfer')
+@Controller(GALLERY_TRANSFER_PATH)
 export class GalleryTransferController {
   constructor(private readonly transfers: GalleryTransferService) {}
 

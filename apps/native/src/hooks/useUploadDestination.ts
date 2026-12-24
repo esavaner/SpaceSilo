@@ -1,57 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ClientStatus } from '@/api/_client';
 import { useGroupAlbums } from '@/hooks/useGroupAlbums';
-import { canEditGroup, compareGroups, getGroupKey, useGroupList } from '@/hooks/useGroupList';
-import { useServerContext } from '@/providers/ServerProvider';
-import type { FileFolder } from './useFileList';
+import { useGroupDestination, type DestinationOptions } from './useGroupDestination';
 
-type UseUploadDestinationOptions = {
-  folder?: FileFolder;
-  initialAlbumId?: string;
-  initialGroupId?: string;
-  initialServerId?: string;
-  includeAlbums: boolean;
-  deviceMedia?: boolean;
-};
+type Options = DestinationOptions & { initialAlbumId?: string; includeAlbums: boolean };
 
-export const useUploadDestination = ({
-  folder,
-  initialAlbumId,
-  initialGroupId,
-  initialServerId,
-  includeAlbums,
-  deviceMedia = false,
-}: UseUploadDestinationOptions) => {
-  const { servers, filteredServers, defaultDestination } = useServerContext();
-  const availableServers = folder
-    ? filteredServers.filter((server) => server.id === folder.serverId)
-    : deviceMedia
-      ? servers.filter((server) => server.client.status === ClientStatus.LOGGED_IN)
-      : servers;
-  const { groups, groupErrors, isGroupsLoading } = useGroupList({ serverScope: folder ? availableServers : servers });
-  const fallback = folder?.serverId ?? defaultDestination?.id ?? availableServers[0]?.id ?? '';
-  const [requestedServerId, setRequestedServerId] = useState(initialServerId ?? fallback);
-  const [requestedGroupKey, setRequestedGroupKey] = useState('');
+export function useUploadDestination({ initialAlbumId, includeAlbums, ...options }: Options) {
+  const destination = useGroupDestination(options);
+  const { selectedServer, targetGroup } = destination;
   const [requestedAlbumId, setRequestedAlbumId] = useState(initialAlbumId ?? '');
-  const selectedServerId = availableServers.some((server) => server.id === requestedServerId)
-    ? requestedServerId
-    : fallback;
-  const selectedServer = availableServers.find((server) => server.id === selectedServerId) ?? null;
-  const serverGroups = groups
-    .filter(
-      (group) =>
-        group.serverId === selectedServerId &&
-        canEditGroup(group) &&
-        (!deviceMedia || group.personal) &&
-        (!folder || (group.id === folder.groupId && !groupErrors.length))
-    )
-    .sort(compareGroups);
-  const targetGroup = deviceMedia
-    ? (serverGroups[0] ?? null)
-    : (serverGroups.find((group) => getGroupKey(group) === requestedGroupKey) ??
-      serverGroups.find((group) => group.id === initialGroupId) ??
-      serverGroups[0] ??
-      null);
   const { albums, albumsError, isAlbumsPending } = useGroupAlbums(selectedServer, targetGroup?.id, includeAlbums);
 
   useEffect(() => {
@@ -60,34 +16,24 @@ export const useUploadDestination = ({
     }
   }, [albums, isAlbumsPending, requestedAlbumId]);
 
-  const selectServer = (serverId: string) => {
-    setRequestedServerId(serverId);
-    setRequestedGroupKey('');
-    setRequestedAlbumId('');
-  };
-
-  const selectGroup = (groupKey: string) => {
-    setRequestedGroupKey(groupKey);
-    setRequestedAlbumId('');
-  };
-
   return {
+    ...destination,
     albums,
     albumsError,
-    availableServers,
-    deviceMedia,
-    groupErrors,
+    deviceMedia: options.deviceMedia,
     includeAlbums,
     isAlbumsPending,
-    isGroupsLoading,
     requestedAlbumId,
-    selectedServer,
-    selectedServerId,
-    selectGroup,
-    selectServer,
-    serverGroups,
+    selectServer(serverId: string) {
+      destination.selectServer(serverId);
+      destination.selectGroup('');
+      setRequestedAlbumId('');
+    },
+    selectGroup(groupKey: string) {
+      destination.selectGroup(groupKey);
+      setRequestedAlbumId('');
+    },
     setRequestedAlbumId,
-    showGroupSelect: !deviceMedia && !folder,
-    targetGroup,
+    showGroupSelect: !options.deviceMedia && !options.folder,
   };
-};
+}

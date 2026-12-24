@@ -154,6 +154,10 @@ it('resumes acknowledged bytes, reconciles a lost publication reply and retries 
     ['folder/a', 2],
   ]);
   expect(source.complete).not.toHaveBeenCalled();
+  const invalid = new ApiError(409, JSON.stringify({ statusCode: 409, message: 'api.file.verificationFailed' }));
+  destination.commit.mockRejectedValueOnce(invalid);
+  await expect(run()).rejects.toBe(invalid);
+  expect(destination.write).toHaveBeenCalledTimes(2);
   source.complete.mockRejectedValueOnce(offline);
   await expect(run()).rejects.toThrow('offline');
   expect(update).toHaveBeenLastCalledWith({ status: 'cleaning', progress: 100, filePath: receipt.filePath });
@@ -164,8 +168,8 @@ it('resumes acknowledged bytes, reconciles a lost publication reply and retries 
   expect(source.complete).toHaveBeenLastCalledWith({ ticket: 'ticket', signature: 'proof' }, expect.any(AbortSignal));
   expect(source.snapshot).toHaveBeenCalledOnce();
   expect(destination.start).toHaveBeenCalledOnce();
-  expect(destination.write).toHaveBeenCalledTimes(2);
-  expect(destination.commit).toHaveBeenCalledTimes(4);
+  expect(destination.write).toHaveBeenCalledTimes(3);
+  expect(destination.commit).toHaveBeenCalledTimes(5);
   expect(check).toHaveBeenCalledOnce();
   expect(update).toHaveBeenLastCalledWith({ status: 'moved' });
 });

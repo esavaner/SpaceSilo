@@ -1,4 +1,4 @@
-import type { CreateShareRequest, ShareLinkResponse } from '@repo/shared/common';
+import { MAX_PASSWORD_BYTES, type CreateShareRequest, type ShareLinkResponse } from '@repo/shared/common';
 import {
   Button,
   Checkbox,
@@ -181,7 +181,7 @@ export function ShareLinkModal({ source }: { source: ShareTarget }) {
           onChangeText={setPassword}
           showPasswordLabel={t('password.show')}
           hidePasswordLabel={t('password.hide')}
-          maxLength={72}
+          maxLength={MAX_PASSWORD_BYTES}
         />
         {current?.passwordProtected && (
           <Checkbox checked={removePassword} onValueChange={setRemovePassword} label={t('sharing.removePassword')} />

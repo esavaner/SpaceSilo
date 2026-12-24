@@ -14,7 +14,7 @@ import { compare, hash } from 'bcrypt';
 import { rm } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { GroupsService } from './groups.service';
-import { PrismaService, USER_PROFILE_SELECT } from '@/common/prisma.service';
+import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 import { checkFileGroup, purgeFileGroup } from '@/common/file-operations';
 import { resolveStorageGroupPath } from '@/common/group-path';
@@ -22,7 +22,18 @@ import { resolveStorageGroupPath } from '@/common/group-path';
 @Injectable()
 export class UsersService {
   private readonly options = {
-    select: { ...USER_PROFILE_SELECT, disabledAt: true, deletedAt: true },
+    select: {
+      id: true,
+      name: true,
+      color: true,
+      email: true,
+      role: true,
+      settings: true,
+      createdAt: true,
+      updatedAt: true,
+      disabledAt: true,
+      deletedAt: true,
+    },
   };
 
   constructor(
@@ -107,69 +118,43 @@ export class UsersService {
     });
   }
 
-  async update(id: string, updateUserDto: UpdateUserRequest, caller: TokenPayload) {
+  async update(id: string, dto: UpdateUserRequest, caller: TokenPayload) {
     const isSelf = caller.sub === id;
+    const { disabled, settings, password, ...data } = dto;
+    const { email, role } = data;
 
-    if (caller.role === 'user') {
-      if (!isSelf) {
-        throw Err.Forbidden('api.usersAccessDenied');
-      }
-      if (updateUserDto.role !== undefined) {
-        throw Err.Forbidden('api.usersRoleChangeForbidden');
-      }
-    }
-
-    if (isSelf && (updateUserDto.email !== undefined || updateUserDto.password !== undefined)) {
+    if (caller.role === 'user' && !isSelf) throw Err.Forbidden('api.usersAccessDenied');
+    if (caller.role === 'user' && role !== undefined) throw Err.Forbidden('api.usersRoleChangeForbidden');
+    if (isSelf && (email !== undefined || password !== undefined)) {
       throw Err.Forbidden('api.usersSelfCredentialsFlowRequired');
     }
+    if (isSelf && disabled !== undefined) throw Err.Forbidden('api.usersAccountStateChangeForbidden');
+    if (role !== undefined && caller.role !== 'owner') throw Err.Forbidden('api.usersRoleChangeForbidden');
+    if (role === 'owner') throw Err.Forbidden('api.usersOwnerRoleForbidden');
 
-    if (isSelf && updateUserDto.disabled !== undefined) {
-      throw Err.Forbidden('api.usersAccountStateChangeForbidden');
-    }
-
-    if (updateUserDto.role !== undefined) {
-      if (caller.role !== 'owner') {
-        throw Err.Forbidden('api.usersRoleChangeForbidden');
-      }
-      if (updateUserDto.role === 'owner') {
-        throw Err.Forbidden('api.usersOwnerRoleForbidden');
-      }
-    }
-
-    const target = await this.prisma.user.findUnique({
-      where: { id },
-      select: { id: true, email: true, role: true, deletedAt: true },
-    });
-    if (!target || target.deletedAt) {
-      throw Err.NotFound('api.usersErrorNotFound');
-    }
-
+    const target = await this.findOne(id, caller);
     if (caller.role === 'admin' && !isSelf && target.role !== 'user') {
       throw Err.Forbidden('api.usersAccessDenied');
     }
 
-    if (target.role === 'owner' && (updateUserDto.role !== undefined || updateUserDto.disabled !== undefined)) {
+    if (target.role === 'owner' && (role !== undefined || disabled !== undefined)) {
       throw Err.Forbidden('api.usersOwnerStateChangeForbidden');
     }
 
-    if (updateUserDto.email !== undefined && updateUserDto.email !== target.email) {
-      const existing = await this.findByEmail(updateUserDto.email);
-      if (existing && existing.id !== id) {
-        throw Err.Conflict('api.authUserAlreadyExists');
-      }
+    if (email !== undefined && email !== target.email) {
+      const existing = await this.findByEmail(email);
+      if (existing && existing.id !== id) throw Err.Conflict('api.authUserAlreadyExists');
     }
 
-    const { disabled, settings, password, ...data } = updateUserDto;
     const hashedPassword = password !== undefined ? await this.hashPassword(password) : undefined;
-    const shouldRevokeSessions =
-      disabled !== undefined || updateUserDto.role !== undefined || hashedPassword !== undefined;
+    const shouldRevokeSessions = disabled !== undefined || role !== undefined || hashedPassword !== undefined;
 
     return this.prisma.$transaction(async (tx) => {
       const user = await tx.user.update({
         where: { id },
         data: {
           ...data,
-          ...(hashedPassword !== undefined ? { password: hashedPassword } : {}),
+          password: hashedPassword,
           ...(disabled !== undefined ? { disabledAt: disabled ? new Date() : null } : {}),
           settings: settings === null ? Prisma.DbNull : settings,
         },
@@ -217,13 +202,7 @@ export class UsersService {
   }
 
   async remove(id: string, dto: DeleteUserRequest, caller: TokenPayload) {
-    const target = await this.prisma.user.findUnique({
-      where: { id },
-      select: { id: true, role: true, deletedAt: true },
-    });
-    if (!target || target.deletedAt) {
-      throw Err.NotFound('api.usersErrorNotFound');
-    }
+    const target = await this.findOne(id, caller);
     if (target.role === 'owner') {
       throw Err.Forbidden('api.usersOwnerDeleteForbidden');
     }

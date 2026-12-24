@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { fitsPasswordLimit } from '../constants/common';
+import { fitsPasswordLimit, MAX_PASSWORD_BYTES } from '../constants/common';
 
 export const requiredString = (message: string) => z.string(message).min(1, message);
 export const nonBlankString = (message: string) => z.string(message).regex(/\S/, message);
@@ -35,8 +35,8 @@ export const defaultPasswordRequirements: PasswordRequirement[] = [
   },
   {
     id: 'bytes',
-    label: 'Up to 72 bytes',
-    errorMessage: 'Password must be at most 72 bytes',
+    label: `Up to ${MAX_PASSWORD_BYTES} bytes`,
+    errorMessage: `Password must be at most ${MAX_PASSWORD_BYTES} bytes`,
     validate: fitsPasswordLimit,
   },
 ];

@@ -104,7 +104,7 @@ export type GalleryArchiveEntry = {
   modifiedAt: Date | null;
 };
 
-export class FindAllFilesItemRequest {
+class FindAllFilesItemRequest {
   @NonEmptyString()
   groupId!: string;
 
@@ -176,7 +176,7 @@ export interface FileResponse extends FileEntryResponse {
   md5: string;
 }
 
-export interface FileInfoGroupResponse {
+interface FileInfoGroupResponse {
   id: string;
   name: string;
   personal?: boolean | null;

@@ -1,10 +1,7 @@
-import { SetMetadata } from "@nestjs/common";
+import { SetMetadata } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import type { Role } from '@repo/shared/server';
 
-export enum AuthType {
-  Bearer,
-  None,
-  Viewer,
-}
-
-export const Auth = (...authTypes: AuthType[]) =>
-  SetMetadata("authType", authTypes);
+// Routes require a bearer token unless explicitly marked otherwise.
+export const Auth = Reflector.createDecorator<'public' | 'bearer-or-viewer'>();
+export const Roles = (...roles: Role[]) => SetMetadata('roles', roles);

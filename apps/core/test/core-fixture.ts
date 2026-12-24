@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 import { JwtService } from '@nestjs/jwt';
 import { NestFactory } from '@nestjs/core';
-import { transferChunkSize, type TransferEntry } from '@repo/shared/common';
+import { transferChunkSize, type AuthResponse, type TransferEntry, type UserResponse } from '@repo/shared/common';
 import { PostgreSqlContainer } from '@testcontainers/postgresql';
 import { execFileSync } from 'node:child_process';
 import { mkdtempDisposable } from 'node:fs/promises';
@@ -22,7 +22,29 @@ export function prismaCli(...args: string[]) {
 }
 
 // Load the core build so Nest gets the same decorator metadata and provider identities as production.
-export function importBuilt<T>(path: string): Promise<T> {
+type BuiltModules = {
+  'app.module': typeof import('../src/app.module');
+  'common/app-logger': typeof import('../src/common/app-logger');
+  'common/configure-app': typeof import('../src/common/configure-app');
+  'common/media-assets': typeof import('../src/common/media-assets');
+  'common/prisma.service': typeof import('../src/common/prisma.service');
+  'common/transfer-staging': typeof import('../src/common/transfer-staging');
+  'services/auth.service': typeof import('../src/services/auth.service');
+  'services/backup-runner.service': typeof import('../src/services/backup-runner.service');
+  'services/device-media-derivatives.service': typeof import('../src/services/device-media-derivatives.service');
+  'services/device-media-upload.service': typeof import('../src/services/device-media-upload.service');
+  'services/device-media.service': typeof import('../src/services/device-media.service');
+  'services/file-storage.service': typeof import('../src/services/file-storage.service');
+  'services/gallery-purge.service': typeof import('../src/services/gallery-purge.service');
+  'services/gallery.service': typeof import('../src/services/gallery.service');
+  'services/media-derivatives.service': typeof import('../src/services/media-derivatives.service');
+  'services/media.service': typeof import('../src/services/media.service');
+  'services/notifications.service': typeof import('../src/services/notifications.service');
+  'services/settings.service': typeof import('../src/services/settings.service');
+  'services/users.service': typeof import('../src/services/users.service');
+};
+
+export function importBuilt<K extends keyof BuiltModules>(path: K): Promise<BuiltModules[K]> {
   return import(fileURLToPath(new URL(`../build/${path}.js`, import.meta.url)));
 }
 
@@ -69,27 +91,28 @@ export async function expectStatus(status: number, pending: Promise<Response>) {
   return response;
 }
 
+export async function expectJson(status: number, pending: Promise<Response>) {
+  return (await expectStatus(status, pending)).json();
+}
+
 export async function setupOwner(apiUrl: string): Promise<string> {
   const body = { email: 'owner@example.test', password: 'Test-password1', name: 'Owner', serverName: 'Test' };
-  const response = await expectStatus(201, httpRequest(apiUrl + '/setup', { method: 'POST', body }));
-  return (await response.json()).accessToken;
+  return (await expectJson(201, httpRequest(apiUrl + '/setup', { method: 'POST', body }))).accessToken;
 }
 
 export async function setupAccounts(url: string, account: 'member' | 'admin') {
   const owner = await setupOwner(url);
   const credentials = { email: account + '@example.test', password: 'Test-password1' };
   const profile = account === 'admin' ? { role: 'admin' } : { name: 'Member' };
-  const created = await expectStatus(
+  const body = { ...credentials, ...profile, groupId: 'personal-' + account };
+  const { id: userId }: UserResponse = await expectJson(
     201,
-    httpRequest(url + '/users', {
-      token: owner,
-      method: 'POST',
-      body: { ...credentials, ...profile, groupId: 'personal-' + account },
-    })
+    httpRequest(url + '/users', { token: owner, method: 'POST', body })
   );
-  const userId: string = (await created.json()).id;
-  const login = await expectStatus(200, httpRequest(url + '/auth/login', { method: 'POST', body: credentials }));
-  const token: string = (await login.json()).accessToken;
+  const { accessToken: token }: AuthResponse = await expectJson(
+    200,
+    httpRequest(url + '/auth/login', { method: 'POST', body: credentials })
+  );
   return { owner, userId, token };
 }
 
@@ -194,13 +217,13 @@ export function coreFixture() {
 
     prismaCli('migrate', 'deploy');
 
-    const { AppModule } = await importBuilt<typeof import('../src/app.module')>('app.module');
-    const { PrismaService } = await importBuilt<typeof import('../src/common/prisma.service')>('common/prisma.service');
+    const { AppModule } = await importBuilt('app.module');
+    const { PrismaService } = await importBuilt('common/prisma.service');
     const app = await NestFactory.create(AppModule, { logger: false, abortOnError: false });
     const prisma = app.get(PrismaService);
     cleanup.defer(() => prisma.$disconnect());
     cleanup.defer(() => app.close());
-    const { configureApp } = await importBuilt<typeof import('../src/common/configure-app')>('common/configure-app');
+    const { configureApp } = await importBuilt('common/configure-app');
     configureApp(app);
     await app.listen(0, '127.0.0.1');
     const baseUrl = await app.getUrl();

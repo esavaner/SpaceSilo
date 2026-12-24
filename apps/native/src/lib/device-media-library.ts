@@ -6,6 +6,7 @@ import type {
 } from 'expo-media-library/legacy';
 import { File } from 'expo-file-system';
 import {
+  isNonNegativeSafeInteger,
   appendToGroup,
   compareText,
   componentExtensions,
@@ -18,7 +19,7 @@ import {
   isSha256,
   RAW_IMAGE_EXTENSIONS,
   storedComponentRole,
-  SUPPORTED_IMAGE_EXTENSIONS,
+  isSupportedImage,
   SUPPORTED_VIDEO_EXTENSIONS,
 } from '@repo/shared/common';
 import { Platform } from 'react-native';
@@ -383,7 +384,7 @@ function groupDeviceMediaAssets(assets: DeviceMediaAsset[]): DeviceMediaItem[] {
   for (const group of groups.values()) {
     // Pick the same owner and upload positions regardless of which page we read first.
     group.sort((a, b) => compareText(a.identity, b.identity));
-    const images = group.filter((asset) => SUPPORTED_IMAGE_EXTENSIONS.has(filenameExtension(asset.filename)));
+    const images = group.filter((asset) => isSupportedImage(asset.filename));
     const photos = images.filter((asset) => companionRole(asset) !== 'raw');
     const originals = photos.length
       ? photos
@@ -917,7 +918,7 @@ async function inspectHashSource(asset: DeviceMediaAsset, requireTimestamp = fal
   if (Platform.OS === 'android' && asset.uri?.startsWith('content://')) {
     try {
       const size = await mediaHashModule().contentSize(asset.uri, asset.modificationTime);
-      if (size !== null && Number.isSafeInteger(size) && size >= 0) return { size, availability: 'available' as const };
+      if (isNonNegativeSafeInteger(size)) return { size, availability: 'available' as const };
     } catch {
       return { size: null, availability: 'unavailable' as const };
     }

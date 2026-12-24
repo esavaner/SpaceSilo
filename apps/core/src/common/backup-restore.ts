@@ -1,4 +1,4 @@
-import { isRecord, isSha256, transferChunkSize } from '@repo/shared/common';
+import { isNonNegativeSafeInteger, isRecord, isSha256, transferChunkSize } from '@repo/shared/common';
 import type {
   Backup,
   BackupBrowseResponse,
@@ -99,14 +99,7 @@ export async function receiveRestore(backup: Backup, op: string, data: unknown):
   }
   if (!isRecord(data)) throw invalid();
   const { snapshot, path, offset } = data;
-  if (
-    typeof snapshot !== 'string' ||
-    typeof path !== 'string' ||
-    typeof offset !== 'number' ||
-    !Number.isSafeInteger(offset) ||
-    offset < 0
-  )
-    throw invalid();
+  if (typeof snapshot !== 'string' || typeof path !== 'string' || !isNonNegativeSafeInteger(offset)) throw invalid();
   snapshotDirectory(backup, snapshot);
   checkPath(path);
   if (op === 'restore.chunk') return readChunk(backup, snapshot, path, offset);
@@ -142,8 +135,7 @@ async function page(call: BackupCall, snapshot: string, path: string, offset: nu
     if (
       !entry.path ||
       !selected(entry.path, path, recursive) ||
-      !Number.isSafeInteger(entry.size) ||
-      entry.size < 0 ||
+      !isNonNegativeSafeInteger(entry.size) ||
       !Number.isFinite(entry.mtimeMs) ||
       !Number.isFinite(new Date(entry.mtimeMs).getTime()) ||
       (entry.sha256 !== null && !isSha256(entry.sha256))

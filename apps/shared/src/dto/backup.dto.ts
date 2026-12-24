@@ -98,7 +98,7 @@ export interface BackupRestoreResponse {
   skipped: number;
 }
 
-export type BackupMediaStatsResponse = {
+type BackupMediaStatsResponse = {
   count: number;
   sizeBytes: number;
 };
@@ -113,19 +113,11 @@ export type BackupStatsResponse = {
 
 export type BackupSettings = Required<Omit<UpdateBackupRequest, 'publicKey'>>;
 
-export interface BackupResponse extends BackupSettings {
+export interface BackupResponse extends Required<CreateBackupRequest> {
   id: string;
-  pairId: string;
   direction: BackupDirection;
-  sourceServerLabel: string;
-  sourceServerBaseUrl: string;
-  sourceServerKey: string;
-  destinationServerLabel: string;
-  destinationServerBaseUrl: string;
-  destinationServerKey: string;
   pending: boolean;
   unlinked: boolean;
-  publicKey: string;
   runCount: number;
   running: boolean;
   createdAt: Date;

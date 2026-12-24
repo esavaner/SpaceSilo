@@ -1,7 +1,7 @@
 import { FormActions, Panel } from '@/components/layout';
 import { FormInput, formInputActions, formInputProps, formSubmit } from '@/components/FormInput';
 import { Button, PasswordInput, Text, theme } from '@repo/shared/native';
-import { useController, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
+import { Controller, useForm, type Control, type FieldValues, type Path } from 'react-hook-form';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -10,25 +10,40 @@ import { useValidators } from '@/hooks/useValidators';
 import { usePasswordRequirements } from '@/hooks/usePasswordRequirements';
 
 type CredentialValues = FieldValues & {
+  serverUrl?: string;
   email: string;
   password: string;
 };
 
-export function EmailPasswordFields<T extends CredentialValues>({
+export function CredentialFields<T extends CredentialValues>({
   control,
   submit,
-  focusPassword,
+  setFocus,
+  includeServerUrl,
   passwordAutoComplete,
 }: {
   control: Control<T>;
   submit: () => void;
-  focusPassword: () => void;
+  setFocus: (field: 'email' | 'password') => void;
+  includeServerUrl?: boolean;
   passwordAutoComplete?: 'current-password' | 'new-password';
 }) {
   const { t } = useTranslation();
-  const password = useController({ control, name: 'password' as Path<T> });
   return (
     <>
+      {includeServerUrl && (
+        <FormInput
+          control={control}
+          name={'serverUrl' as Path<T>}
+          label={t('form.url')}
+          placeholder={t('form.urlHint')}
+          keyboardType="url"
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoFocus
+          {...formInputActions(submit, () => setFocus('email'))}
+        />
+      )}
       <FormInput
         control={control}
         name={'email' as Path<T>}
@@ -38,15 +53,21 @@ export function EmailPasswordFields<T extends CredentialValues>({
         autoCapitalize="none"
         autoCorrect={false}
         autoComplete="email"
-        {...formInputActions(submit, focusPassword)}
+        {...formInputActions(submit, () => setFocus('password'))}
       />
-      <PasswordInput
-        {...formInputProps(password)}
-        label={t('form.password')}
-        showPasswordLabel={t('password.show')}
-        hidePasswordLabel={t('password.hide')}
-        autoComplete={passwordAutoComplete}
-        {...formInputActions(submit)}
+      <Controller
+        control={control}
+        name={'password' as Path<T>}
+        render={(password) => (
+          <PasswordInput
+            {...formInputProps(password)}
+            label={t('form.password')}
+            showPasswordLabel={t('password.show')}
+            hidePasswordLabel={t('password.hide')}
+            autoComplete={passwordAutoComplete}
+            {...formInputActions(submit)}
+          />
+        )}
       />
     </>
   );
@@ -101,19 +122,6 @@ export function OnboardingAuthForm({
   return (
     <Form>
       <Text.H1>{title}</Text.H1>
-      {includeServerUrl && (
-        <FormInput
-          control={control}
-          name="serverUrl"
-          label={t('form.url')}
-          placeholder={t('form.urlHint')}
-          keyboardType="url"
-          autoCapitalize="none"
-          autoCorrect={false}
-          autoFocus
-          {...formInputActions(submit, () => setFocus('email'))}
-        />
-      )}
       {setup && (
         <>
           <FormInput
@@ -133,10 +141,11 @@ export function OnboardingAuthForm({
           />
         </>
       )}
-      <EmailPasswordFields
+      <CredentialFields
         control={control}
         submit={submit}
-        focusPassword={() => setFocus('password')}
+        setFocus={setFocus}
+        includeServerUrl={includeServerUrl}
         passwordAutoComplete={setup ? 'new-password' : 'current-password'}
       />
       <FormActions>

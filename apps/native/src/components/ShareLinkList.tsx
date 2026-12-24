@@ -29,7 +29,7 @@ function ShareCard({ link }: { link: Link }) {
   const status = link.revokedAt
     ? t('sharing.revokedAt', { date: date(link.revokedAt) })
     : link.expiresAt
-      ? t(expired ? 'sharing.expiredAt' : 'sharing.until', { date: date(link.expiresAt) })
+      ? t(expired ? 'sharing.expiredAt' : 'expires', { date: date(link.expiresAt) })
       : t('sharing.noExpiry');
   const first = link.items[0];
   const multiple = link.itemCount > 1;

@@ -7,7 +7,7 @@ import { useNoteActions } from '@/hooks/useNoteActions';
 import { type NoteListItem } from '@/hooks/useNoteList';
 import { tApiErr } from '@/i18n/translate';
 import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
-import { setMarkdownTaskChecked } from '@repo/shared/common';
+import { setMarkdownTaskChecked } from '@/utils/markdown';
 import {
   Badge,
   Button,

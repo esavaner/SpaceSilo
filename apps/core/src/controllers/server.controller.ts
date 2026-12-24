@@ -1,7 +1,6 @@
 import { Body, Controller, Get, Patch } from '@nestjs/common';
 import { UpdateServerStateRequest, type ServerStateResponse } from '@repo/shared/server';
-import { Auth, AuthType } from '@/decorators/auth.decorator';
-import { Roles } from '@/decorators/roles.decorator';
+import { Auth, Roles } from '@/decorators/auth.decorator';
 import { SettingsService } from '@/services/settings.service';
 
 @Controller('server')
@@ -9,7 +8,7 @@ export class ServerController {
   constructor(private readonly settingsService: SettingsService) {}
 
   @Get('state')
-  @Auth(AuthType.None)
+  @Auth('public')
   getState(): ServerStateResponse {
     return this.settingsService.getServerState();
   }

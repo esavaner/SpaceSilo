@@ -52,7 +52,7 @@ import { environment } from '@/common/env.validation';
 import { readTransferChunk } from '@/common/transfer-proof';
 import { FileStorageService } from './file-storage.service';
 import { GroupsService } from './groups.service';
-import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
+import { GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { Err } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
 import { assertValidGroupId, fileUri } from '@/common/group-path';
@@ -100,11 +100,7 @@ export class FilesService {
     return this.usage.refresh(await this.groupAccess.findAccessibleGroupIds(user));
   }
 
-  private async assertGroupAccess(
-    groupId: string,
-    user: TokenPayload,
-    required: GroupAccessRequirement = GroupAccess.read
-  ) {
+  private async assertGroupAccess(groupId: string, user: TokenPayload, required: GroupAccessRequirement = 'read') {
     assertValidGroupId(groupId);
     return this.groupAccess.assert(user, groupId, required);
   }
@@ -205,7 +201,7 @@ export class FilesService {
     }
 
     // FilesUploadInterceptor disposes the staging directory on success, skip or failure.
-    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
+    await this.assertGroupAccess(dto.groupId, user, 'edit');
     const name = dto.name;
     this.assertValidName(name);
 
@@ -241,7 +237,7 @@ export class FilesService {
   }
 
   async checkUpload(dto: CheckFileRequest, user: TokenPayload): Promise<FileUploadCheckResponse> {
-    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
+    await this.assertGroupAccess(dto.groupId, user, 'edit');
     this.assertValidName(dto.name);
     fileUri(dto.groupId, dto.newPath, dto.name);
     using scope = new FileScope();
@@ -261,7 +257,7 @@ export class FilesService {
   }
 
   async createFolder(dto: CreateEntryRequest, user: TokenPayload): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
+    await this.assertGroupAccess(dto.groupId, user, 'edit');
     this.assertValidName(dto.name);
     const folderDir = fileUri(dto.groupId, dto.newPath, dto.name);
     using scope = new FileScope();
@@ -299,7 +295,7 @@ export class FilesService {
     }
 
     const limit = dto.limit ?? 50;
-    const groupIds = await this.groupAccess.findAccessibleGroupIds(user, GroupAccess.read, dto.groupIds);
+    const groupIds = await this.groupAccess.findAccessibleGroupIds(user, 'read', dto.groupIds);
     const results: FileSearchResponse[] = [];
 
     for (const groupId of groupIds) {
@@ -468,7 +464,7 @@ export class FilesService {
     user: TokenPayload,
     verifiedMove?: { trashId: string; revision: string; digest: string; signal: AbortSignal }
   ): Promise<FileActionResponse> {
-    await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
+    await this.assertGroupAccess(dto.groupId, user, 'edit');
     const originalPath = fileUri(dto.groupId, dto.fileUri);
     if (!originalPath) throw Err.BadRequest('api.filesInvalidPath');
     const id = verifiedMove?.trashId ?? randomUUID();
@@ -504,7 +500,7 @@ export class FilesService {
         const current = await fileManifest(entry, verifiedMove.signal);
         if (current.revision !== verifiedMove.revision || current.digest !== verifiedMove.digest)
           throw Err.Conflict('api.file.sourceChanged');
-        await this.assertGroupAccess(dto.groupId, user, GroupAccess.edit);
+        await this.assertGroupAccess(dto.groupId, user, 'edit');
         verifiedMove.signal.throwIfAborted();
       }
       await this.prisma.trashedFile.create({

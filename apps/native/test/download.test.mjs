@@ -41,7 +41,6 @@ vi.mock('@/providers/ServerProvider', () => ({
   useServerContext: () => ({ servers: [{ id: 's', client: { files } }] }),
 }));
 vi.mock('@repo/shared/native', async () => ({
-  Icon: { Download: vi.fn(), Share: vi.fn(), Info: vi.fn() },
   useModal: () => ({}),
   Text: {
     S: ({ children }) => {

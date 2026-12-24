@@ -689,7 +689,7 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
   const selectedCurrentAlbumPhotos = currentAlbum
     ? selectedPhotos.filter((photo) => photo.parentAlbumId === currentAlbum.id)
     : [];
-  const canEditAlbum = Boolean(currentAlbumGroup && canEditGroup(currentAlbumGroup));
+  const canEditAlbum = canEditGroup(currentAlbumGroup);
   const canCreateAlbum = currentAlbum
     ? canEditAlbum
     : groups.some(canEditGroup) || servers.some((server) => server.hidden);
@@ -1101,52 +1101,33 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       ]
     : [];
 
-  const handleOpenCreateAlbumModal = () => {
-    if (selectedItems.length > 0 && (!selectedServer || !selectedGroup || !canEditSelection)) {
-      toast.error('gallerySelectionInvalid', t('albums.createGroup'));
-      return;
-    }
+  const selectionProps = { selectedPhotos, selectedAlbums, onCompleted: handleSelectionActionCompleted };
+  const selectedDestination =
+    selectedServer && selectedGroup && canEditSelection
+      ? { server: selectedServer, groupId: selectedGroup.id, groupName: selectedGroup.name }
+      : undefined;
 
-    if (!servers.length) {
+  const handleOpenCreateAlbumModal = () => {
+    if (selectedItems.length && !selectedDestination) {
+      toast.error('gallerySelectionInvalid', t('albums.createGroup'));
+    } else if (!servers.length) {
       toast.error('gallerySelectionInvalid', t('connections.empty'));
-    } else
-      openModal(
-        <GalleryCreateAlbumModal
-          groups={groups}
-          parentAlbum={currentAlbum}
-          selectedPhotos={selectedPhotos}
-          selectedAlbums={selectedAlbums}
-          onCompleted={handleSelectionActionCompleted}
-        />
-      );
+    } else {
+      openModal(<GalleryCreateAlbumModal groups={groups} parentAlbum={currentAlbum} {...selectionProps} />);
+    }
   };
 
   const handleOpenAddToAlbumModal = () => {
-    if (!selectedItems.length) {
-      return;
-    }
-
-    if (!selectedServer || !selectedGroup || !canEditSelection) {
+    if (!selectedItems.length) return;
+    if (!selectedDestination) {
       toast.error('gallerySelectionInvalid', t('albums.addGroup'));
       return;
     }
-
-    openModal(
-      <GalleryAddToAlbumModal
-        server={selectedServer}
-        groupId={selectedGroup.id}
-        groupName={selectedGroup.name}
-        selectedPhotos={selectedPhotos}
-        selectedAlbums={selectedAlbums}
-        onCompleted={handleSelectionActionCompleted}
-      />
-    );
+    openModal(<GalleryAddToAlbumModal {...selectedDestination} {...selectionProps} />);
   };
 
   const handleTrashSelected = async () => {
-    if (!selectedItems.length) {
-      return;
-    }
+    if (!selectedItems.length) return;
 
     // Read each server's current policy once, even when the selection spans several groups.
     const byServer = idsByServer(selectedPhotos);
@@ -1184,21 +1165,19 @@ const GalleryContent = memo(function GalleryContent({ syncProfile }: GalleryCont
       return;
     }
 
-    if (!selectedServer || !selectedGroup || !canTrashSelection) {
+    if (!selectedDestination || !canTrashSelection) {
       toast.error('gallerySelectionInvalid', t('gallery.oneGroup'));
       return;
     }
 
     openModal(
       <GalleryTrashSelectionModal
-        server={selectedServer}
+        {...selectedDestination}
         expiryWarning={warning}
-        groupId={selectedGroup.id}
-        groupName={selectedGroup.name}
         selectedPhotos={selectedPhotos}
         selectedAlbums={selectedAlbums}
         onCompleted={(result) => {
-          invalidateMatches(selectedServer.id, result.completedPhotoIds);
+          invalidateMatches(selectedDestination.server.id, result.completedPhotoIds);
           handleSelectionActionCompleted(result);
         }}
       />

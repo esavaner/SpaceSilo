@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { expect, it, vi } from 'vitest';
-import { type CoreFixture, coreFixture, expectStatus, httpRequest, importBuilt, setupAccounts } from './core-fixture';
+import { type CoreFixture, coreFixture, expectJson, httpRequest, importBuilt, setupAccounts } from './core-fixture';
 
 const startCore = coreFixture();
 
@@ -17,7 +17,7 @@ async function signIn(base: string) {
   const api = base + '/api';
   const { userId: id, token } = await setupAccounts(api, 'admin');
   async function send(path: string, body?: object, method = 'POST', status = method === 'POST' ? 201 : 200) {
-    return (await expectStatus(status, httpRequest(api + '/backups' + path, { token, method, body }))).json();
+    return expectJson(status, httpRequest(api + '/backups' + path, { token, method, body }));
   }
   return { id, send };
 }
@@ -253,9 +253,7 @@ it('pairs two cores, resumes a failed HTTPS run, restores retained data and unli
   expect(await restore(first, 'files/personal-admin/folder/large.bin')).toEqual({ restored: 1, skipped: 0 });
   expect((await readFile(join(folder, 'large.bin'))).equals(content)).toBe(true);
 
-  const { BackupRunner } = await importBuilt<typeof import('../src/services/backup-runner.service')>(
-    'services/backup-runner.service'
-  );
+  const { BackupRunner } = await importBuilt('services/backup-runner.service');
   const runner = app.get(BackupRunner);
   await prisma.backup.update({ where: { id: outgoing.id }, data: { running: true, lastStartedAt: new Date(0) } });
   using find = vi.spyOn(prisma.backup, 'findMany').mockRejectedValueOnce(new Error('Offline'));

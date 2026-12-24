@@ -1,10 +1,10 @@
 import { forwardRef } from 'react';
-import { Image, Platform, type PressableProps, type ViewInstance } from 'react-native';
+import { Image, type PressableProps, type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { contrastTextColor } from '../config/colors';
 import { focusOutline, theme } from '../config/theme';
 import { Text } from './text';
-import { pressableFocus, useNativeInteraction } from './component-utils';
+import { usePressableInteraction } from './component-utils';
 
 type Props = PressableProps & {
   src?: string;
@@ -25,7 +25,6 @@ const Container = styled.Pressable<{ $size: keyof typeof dimensions; $color?: st
   background-color: ${({ $color }) => $color ?? theme.colors.surface.stronger};
   ${({ $active }) =>
     $active &&
-    Platform.OS !== 'web' &&
     css`
       box-shadow: 0 0 0 2px ${theme.colors.neutral.active};
     `}
@@ -56,10 +55,10 @@ export const Avatar = forwardRef<ViewInstance, Props>(
     },
     ref
   ) => {
-    const { isActive, ...interactionHandlers } = useNativeInteraction(rest);
     const Initials = size === 'lg' ? Text.H1 : size === 'md' ? Text.H3 : Text;
     const initialsColor = color ? contrastTextColor(color) : undefined;
     const isInteractive = !!onPress || !!rest.onLongPress;
+    const interaction = usePressableInteraction(isInteractive && !disabled, rest);
 
     return (
       <Container
@@ -67,15 +66,13 @@ export const Avatar = forwardRef<ViewInstance, Props>(
         ref={ref}
         $size={size}
         $color={color}
-        $active={isActive}
         onPress={onPress}
         disabled={disabled}
         accessible={accessible ?? (isInteractive || !!alt)}
         accessibilityLabel={accessibilityLabel ?? alt}
         accessibilityRole={accessibilityRole ?? (isInteractive ? 'button' : alt ? 'image' : undefined)}
         accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
-        {...pressableFocus(isInteractive && !disabled, rest)}
-        {...interactionHandlers}
+        {...interaction}
       >
         {src ? (
           <Image source={{ uri: src }} alt="" style={{ width: '100%', height: '100%' }} />

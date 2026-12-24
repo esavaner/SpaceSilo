@@ -1,7 +1,7 @@
 import { act, createElement, useImperativeHandle, useLayoutEffect, useRef } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { darkColors } from '../../shared/src/config/colors';
-import { theme } from './theme.mjs';
+import { Icon, theme } from './theme.mjs';
 import { createTestRoot } from './react-root.mjs';
 
 afterEach(() => vi.useRealTimers());
@@ -70,16 +70,7 @@ async function mountViewer({
     Loader: loader,
     theme: { ...theme, colors: darkColors },
     useThemeColors: () => darkColors,
-    Icon: {
-      ChevronLeft: Empty,
-      ChevronRight: Empty,
-      Play: Empty,
-      Pause: Empty,
-      Info: Empty,
-      Share: Empty,
-      Download: Empty,
-      FileText: Empty,
-    },
+    Icon,
     SideDrawer: ({ panel }) => panel,
     Switch: toggle,
     Button({ accessibilityLabel, onPress }) {

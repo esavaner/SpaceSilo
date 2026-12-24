@@ -81,7 +81,7 @@ export interface DeviceMediaHashCheckResponse {
   results: DeviceMediaHashCheckResult[];
 }
 
-export class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
+class DeviceMediaUploadComponentRequest extends DeviceMediaManifestComponent {
   @IsString()
   @Length(1, DEVICE_MEDIA_FILENAME_MAX)
   @Matches(DEVICE_MEDIA_FILENAME)
@@ -139,7 +139,7 @@ export class DeviceMediaUploadFinalizeRequest {
   collisionVersion?: string;
 }
 
-export interface DeviceMediaUploadCollisionResponse {
+interface DeviceMediaUploadCollisionResponse {
   mediaId: string;
   name: string;
   suggestedName: string;
@@ -147,7 +147,7 @@ export interface DeviceMediaUploadCollisionResponse {
   canReplace: boolean;
 }
 
-export interface DeviceMediaUploadComponentResponse {
+interface DeviceMediaUploadComponentResponse {
   id: string;
   position: number;
   role: string;

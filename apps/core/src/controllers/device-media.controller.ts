@@ -15,7 +15,7 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Request } from 'express';
-import { DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
+import { DEVICE_MEDIA_PATH, DEVICE_MEDIA_UPLOAD_CHUNK_MAX } from '@repo/shared/common';
 import {
   DeviceMediaHashCheckRequest,
   DeviceMediaUploadChunkRequest,
@@ -42,7 +42,7 @@ class ChunkInterceptor extends FileInterceptor('chunk', {
   }
 }
 
-@Controller('gallery/device-media')
+@Controller(DEVICE_MEDIA_PATH)
 export class DeviceMediaController {
   constructor(
     private readonly deviceMedia: DeviceMediaService,

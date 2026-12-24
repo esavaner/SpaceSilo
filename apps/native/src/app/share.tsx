@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { Platform, useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { PREVIEW_TRUNCATED_HEADER, type GuestItem, type GuestPage } from '@repo/shared/common';
+import { MAX_PASSWORD_BYTES, PREVIEW_TRUNCATED_HEADER, type GuestItem, type GuestPage } from '@repo/shared/common';
 import { guestApiBase } from '@/lib/share-url';
 import { Button, Icon, ListRow, LoadingState, PasswordInput, Text, theme } from '@repo/shared/native';
 import { FormActions, ItemDetails, Panel, Row, Section, SecondaryText, SectionHeader } from '@/components/layout';
@@ -274,7 +274,7 @@ function SharedContent({ fragment }: { fragment: string }) {
             onSubmitEditing={submit}
             showPasswordLabel={t('password.show')}
             hidePasswordLabel={t('password.hide')}
-            maxLength={72}
+            maxLength={MAX_PASSWORD_BYTES}
           />
           {!!error && <Text.S role="alert">{t(error)}</Text.S>}
           <FormActions>
@@ -305,7 +305,7 @@ function SharedContent({ fragment }: { fragment: string }) {
                 }
               >
                 <Icon.ArrowLeft size={16} aria-hidden />
-                {t('sharing.back')}
+                {t('back')}
               </Button>
             </Row>
           )}

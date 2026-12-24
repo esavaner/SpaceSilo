@@ -35,7 +35,7 @@ import {
 } from '@/common/transfer-staging';
 import { FilesService } from './files.service';
 import { FileStorageService } from './file-storage.service';
-import { GroupAccess, GroupAccessService } from './group-access.service';
+import { GroupAccessService } from './group-access.service';
 import { SettingsService } from './settings.service';
 
 const audience = 'spacesilo-file-transfer';
@@ -65,7 +65,7 @@ export class FileTransferService implements OnModuleInit, OnModuleDestroy {
 
   private check(user: TokenPayload, groupId: string, action: TransferAction = 'move') {
     assertValidGroupId(groupId);
-    return this.access.assert(user, groupId, action === 'copy' ? GroupAccess.read : GroupAccess.edit);
+    return this.access.assert(user, groupId, action === 'copy' ? 'read' : 'edit');
   }
 
   private limit(size: number) {

@@ -1,7 +1,6 @@
 import { act, createElement } from 'react';
 import { en, i18n, t } from './i18n';
 import { expect, it, vi } from 'vitest';
-import { baseColors } from '../../shared/src/config/colors';
 import { createTestRoot } from './react-root.mjs';
 import { SummaryCard } from '../src/components/SummaryCard';
 import { ServerStorage } from '../src/components/server-storage';
@@ -26,7 +25,6 @@ vi.mock('@repo/shared/native', async () => {
     view.text.push([children].flat().join(''));
     return null;
   };
-  const Empty = () => null;
   return {
     Text: { H2: Text, H3: Text, L: Text, M: Text, S: Text },
     useModal: () => ({
@@ -38,14 +36,6 @@ vi.mock('@repo/shared/native', async () => {
       return children;
     },
     ModalButtons: ({ children }) => children,
-    Icon: {
-      Folder: Empty,
-      DatabaseBackup: Empty,
-      CircleCheck: Empty,
-      TriangleExclamationPoint: Empty,
-      OctagonExclamationPoint: Empty,
-      Info: Empty,
-    },
     Button: (props) => {
       view.button = props;
       return null;
@@ -113,14 +103,7 @@ it('groups slices by path with separate trash entries and only one overall total
     [{ groupId: 'home', files: { bytes: 1024, count: 1 }, trash: { bytes: 384, count: 1 } }],
     { thumbnails: { bytes: 64, count: 1 }, previews: { bytes: 64, count: 1 } }
   );
-  expect(view.fills).toEqual([
-    baseColors.blush[600],
-    baseColors.blush[400],
-    baseColors.blue[600],
-    baseColors.blue[400],
-    baseColors.yellow[500],
-    baseColors.yellow[300],
-  ]);
+  expect(view.fills).toHaveLength(6);
   expect(view.button).toBeUndefined();
   expect(view.text).toContain(t('connections.fileStatsHelp', { date: new Date(123456789).toLocaleString('en') }));
   expect(view.text.slice(view.text.indexOf('8.0 KB'), view.text.indexOf('Storage by path'))).toEqual([

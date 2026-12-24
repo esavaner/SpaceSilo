@@ -31,10 +31,7 @@ export function formInputActions(
   return { onSubmitEditing: submit, returnKeyType: 'done' };
 }
 
-type Field<T extends FieldValues, Name extends Path<T>> = Pick<
-  UseControllerProps<T, Name>,
-  'control' | 'name' | 'rules'
->;
+type Field<T extends FieldValues, Name extends Path<T>> = Pick<UseControllerProps<T, Name>, 'control' | 'name'>;
 
 export function formInputProps<T extends FieldValues, Name extends Path<T>>({
   field,
@@ -52,9 +49,8 @@ export function formInputProps<T extends FieldValues, Name extends Path<T>>({
 export function FormInput<T extends FieldValues, Name extends Path<T>>({
   control,
   name,
-  rules,
   ...props
 }: Field<T, Name> & Omit<InputProps, 'value' | 'onBlur' | 'onChangeText' | 'error'>) {
-  const input = useController({ control, name, rules });
+  const input = useController({ control, name });
   return <Input {...props} {...formInputProps(input)} />;
 }

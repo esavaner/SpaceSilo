@@ -3,14 +3,14 @@ import { ServerStorage } from '@/components/server-storage';
 import { useFileStorage } from '@/hooks/useFileStorage';
 import { CompactStack, FormActions, ItemDetails, SecondaryText, WrappingRow } from '@/components/layout';
 import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
-import { hasServerWideAccess, type GalleryScanMode, type GalleryScanResponse } from '@repo/shared/common';
-import { Button, Icon, Select, Switch, Tabs, Text, theme, useModal } from '@repo/shared/native';
+import { hasServerWideAccess, type GalleryScanRequest } from '@repo/shared/common';
+import { Button, Icon, Select, Switch, Tabs, useModal } from '@repo/shared/native';
 import { ClientStatus, ConnectionStatus, getConnectionStatus, isServerDisabledError } from '@/api/_client';
 import { BaseLayout } from '@/components/base-layout';
 import { formSubmit } from '@/components/FormInput';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
 import { GalleryTrashRetentionModal } from '@/components/modals/GalleryTrashRetention.modal';
-import { EmailPasswordFields } from '@/components/onboarding/auth-form';
+import { CredentialFields } from '@/components/onboarding/auth-form';
 import { ServerProfile } from '@/components/server-profile';
 import { ServerSessions } from '@/components/server-sessions';
 import { ServerSettings } from '@/components/server-settings';
@@ -30,14 +30,30 @@ import { tApiErr, translateDescriptor } from '@/i18n/translate';
 import { ServerUsers } from '@/components/server-users';
 
 type LoginForm = { email: string; password: string };
-type GalleryScanOption = 'index' | 'index-and-organize' | 'reset-index' | 'reset-index-and-organize';
-
-const scanRequestByOption: Record<GalleryScanOption, { mode: GalleryScanMode; reset: boolean }> = {
-  index: { mode: 'index', reset: false },
-  'index-and-organize': { mode: 'index-and-organize', reset: false },
-  'reset-index': { mode: 'index', reset: true },
-  'reset-index-and-organize': { mode: 'index-and-organize', reset: true },
-};
+const scanOptions = [
+  { value: 'index', label: 'scan.index', request: { mode: 'index', reset: false } },
+  {
+    value: 'index-and-organize',
+    label: 'scan.organize',
+    request: { mode: 'index-and-organize', reset: false },
+    confirm: 'scan.confirmOrganize',
+    help: 'scan.organizeHelp',
+  },
+  {
+    value: 'reset-index',
+    label: 'scan.reset',
+    request: { mode: 'index', reset: true },
+    confirm: 'scan.confirmReset',
+    help: 'scan.resetHelp',
+  },
+  {
+    value: 'reset-index-and-organize',
+    label: 'scan.rebuild',
+    request: { mode: 'index-and-organize', reset: true },
+    confirm: 'scan.confirmRebuild',
+    help: 'scan.rebuildHelp',
+  },
+] as const;
 
 export default function ConnectionDetailsPage() {
   const { t } = useTranslation();
@@ -47,9 +63,9 @@ export default function ConnectionDetailsPage() {
   const isFocused = useIsFocused();
   const { serverId } = useLocalSearchParams<{ serverId: string }>();
   const { allServers, loginAndSaveServer } = useServerContext();
-  const [selectedScanOption, setSelectedScanOption] = useState<GalleryScanOption>('index');
+  const [selectedScanOption, setSelectedScanOption] = useState('index');
   const [activeTab, setActiveTab] = useState('overview');
-  const selectedScanRequest = scanRequestByOption[selectedScanOption];
+  const scan = scanOptions.find(({ value }) => value === selectedScanOption) ?? scanOptions[0];
 
   const server = allServers.find((item) => item.id === serverId);
   const connectionStatus = server
@@ -122,10 +138,9 @@ export default function ConnectionDetailsPage() {
 
   const { mutate: triggerScan, isPending: isScanning } = useMutation({
     mutationKey: ['server-gallery-scan', serverId],
-    mutationFn: ({ mode, reset }: { mode: GalleryScanMode; reset: boolean }) =>
-      server!.client.gallery.scan({ mode, reset }),
-    onSuccess: (result: GalleryScanResponse, variables) => {
-      queryClient.setQueryData<GalleryScanResponse>(['server-gallery-scan-status', serverId], result);
+    mutationFn: (request: GalleryScanRequest) => server!.client.gallery.scan(request),
+    onSuccess: (result, variables) => {
+      queryClient.setQueryData(['server-gallery-scan-status', serverId], result);
 
       if (result.status === 'running') {
         toast.info('scanStarted', t(variables.reset ? 'scan.resetStarted' : 'scan.started'));
@@ -168,27 +183,14 @@ export default function ConnectionDetailsPage() {
   });
 
   const confirmSelectedScan = () => {
-    const { mode, reset } = selectedScanRequest;
-
-    if (!reset && mode === 'index') {
-      triggerScan({ mode, reset });
-      return;
-    }
-
-    const title = t(
-      reset ? (mode === 'index-and-organize' ? 'scan.confirmRebuild' : 'scan.confirmReset') : 'scan.confirmOrganize'
-    );
-    const message = t(
-      reset ? (mode === 'index-and-organize' ? 'scan.rebuildHelp' : 'scan.resetHelp') : 'scan.organizeHelp'
-    );
-
+    if (!('confirm' in scan)) return triggerScan(scan.request);
     openModal(
       <ConfirmModal
-        title={title}
-        message={message}
+        title={t(scan.confirm)}
+        message={t(scan.help)}
         confirmLabel={t('continue')}
         destructive
-        onConfirm={() => triggerScan({ mode, reset })}
+        onConfirm={() => triggerScan(scan.request)}
       />
     );
   };
@@ -216,20 +218,17 @@ export default function ConnectionDetailsPage() {
   }
 
   const submitLogin = formSubmit(handleSubmit, login, isLoggingIn);
-  const loginForm = (
-    <Fragment key="login">
-      <EmailPasswordFields control={control} submit={submitLogin} focusPassword={() => setFocus('password')} />
-      <FormActions>
-        <Button onPress={submitLogin} loading={isLoggingIn}>
-          {t('connections.login')}
-        </Button>
-      </FormActions>
-    </Fragment>
-  );
+  const signedOut = connectionStatus === ConnectionStatus.SIGNED_OUT;
+  const needsLogin = isServerDisabled ? !isOwner : signedOut;
+  const help = isServerDisabled
+    ? 'connections.disabledHelp'
+    : signedOut
+      ? 'connections.signedOutHelp'
+      : 'connections.offlineHelp';
   const accountPanel = (
     <SettingsPanel key="account">
       <SettingsHeading icon={Icon.User} title={t('account')} />
-      {server.client.status === ClientStatus.LOGGED_IN && (!isServerDisabled || isOwner) ? (
+      {canQuery ? (
         <>
           <SecondaryText>{server.client.account?.email}</SecondaryText>
           <FormActions>
@@ -238,31 +237,20 @@ export default function ConnectionDetailsPage() {
             </Button>
           </FormActions>
         </>
-      ) : isServerDisabled ? (
-        <Fragment key="disabled">
-          <Text.S color={theme.colors.text.secondary}>{t('connections.disabledHelp')}</Text.S>
-          {isOwner ? (
-            <FormActions>
+      ) : (
+        <Fragment key={help}>
+          <SecondaryText>{t(help)}</SecondaryText>
+          {needsLogin && <CredentialFields control={control} submit={submitLogin} setFocus={setFocus} />}
+          <FormActions>
+            {needsLogin ? (
+              <Button onPress={submitLogin} loading={isLoggingIn}>
+                {t('connections.login')}
+              </Button>
+            ) : (
               <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
                 {t('connections.retry')}
               </Button>
-            </FormActions>
-          ) : (
-            loginForm
-          )}
-        </Fragment>
-      ) : connectionStatus === ConnectionStatus.SIGNED_OUT ? (
-        <Fragment key="signed-out">
-          <Text.S color={theme.colors.text.secondary}>{t('connections.signedOutHelp')}</Text.S>
-          {loginForm}
-        </Fragment>
-      ) : (
-        <Fragment key="offline">
-          <Text.S color={theme.colors.text.secondary}>{t('connections.offlineHelp')}</Text.S>
-          <FormActions>
-            <Button variant="secondary" onPress={() => retryConnection()} loading={isReconnecting}>
-              {t('connections.retry')}
-            </Button>
+            )}
           </FormActions>
         </Fragment>
       )}
@@ -319,20 +307,9 @@ export default function ConnectionDetailsPage() {
               <Select
                 containerStyle={{ flexGrow: 1, flexBasis: 240, minWidth: 0 }}
                 label={t('scan.mode')}
-                options={[
-                  { label: t('scan.index'), value: 'index' },
-                  {
-                    label: t('scan.organize'),
-                    value: 'index-and-organize',
-                  },
-                  { label: t('scan.reset'), value: 'reset-index' },
-                  {
-                    label: t('scan.rebuild'),
-                    value: 'reset-index-and-organize',
-                  },
-                ]}
-                value={selectedScanOption}
-                onValueChange={(value) => setSelectedScanOption(value as GalleryScanOption)}
+                options={scanOptions.map(({ value, label }) => ({ value, label: t(label) }))}
+                value={scan.value}
+                onValueChange={setSelectedScanOption}
                 closeLabel={t('close')}
               />
               <Button
@@ -340,11 +317,7 @@ export default function ConnectionDetailsPage() {
                 onPress={confirmSelectedScan}
                 loading={isScanning}
                 disabled={isScanRunning}
-                variant={
-                  selectedScanRequest.reset || selectedScanRequest.mode === 'index-and-organize'
-                    ? 'destructive'
-                    : undefined
-                }
+                variant={'confirm' in scan ? 'destructive' : undefined}
               >
                 {t('scan.start')}
               </Button>

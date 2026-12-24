@@ -2,6 +2,9 @@ import { compareText } from './common';
 
 export const transferChunkSize = 2 * 1024 * 1024;
 
+// API paths use forward slashes and an empty string for the root.
+export const childFileUri = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
+
 export const totalFileSize = (files: readonly { size: number | null }[]) =>
   files.reduce((total, file) => total + (file.size ?? 0), 0);
 

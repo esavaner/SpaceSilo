@@ -4,12 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import {
-  isSupportedMedia,
-  parseExif,
-  prepareMediaDerivatives,
-  requiresImageDerivative,
-} from '../src/common/media-assets';
+import { isSupportedMedia } from '@repo/shared/common';
+import { parseExif, prepareMediaDerivatives, requiresImageDerivative } from '../src/common/media-assets';
 import { getStoredVideoDetails, parseVideoMetadata } from '../src/common/video-assets';
 
 async function createMediaFiles(name: string, content: Buffer) {

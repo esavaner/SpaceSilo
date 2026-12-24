@@ -63,8 +63,8 @@ function ConnectionCard({
       <CardActions>
         <Button
           variant="destructive"
-          accessibilityLabel={t('connections.removeNamed', { name: server.label })}
-          title={t('connections.removeNamed', { name: server.label })}
+          accessibilityLabel={t('removeNamed', { name: server.label })}
+          title={t('removeNamed', { name: server.label })}
           onPress={() => onRemove(server.id, server.label)}
           loading={busyServerId === server.id}
         >

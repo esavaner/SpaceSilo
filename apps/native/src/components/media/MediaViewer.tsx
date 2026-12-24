@@ -43,7 +43,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import styled from 'styled-components/native';
 import { MediaViewerInfo } from './MediaViewerInfo';
 import { ShowOriginalsSwitch, useShowOriginals } from './ShowOriginalsSwitch';
-import { mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
+import { mediaViewerServer, mediaViewerSourceKey, type MediaViewerSource } from './MediaViewer.types';
 import { PhotoZoomContext, requireSingleTouch, usePhotoPreview, usePhotoZoom } from './usePhotoZoom';
 
 const MAX_TEXT_PREVIEW_SIZE = 2 * 1024 * 1024;
@@ -125,10 +125,7 @@ const BottomControls = styled.View`
 
 const TvContentFocusTarget = styled.View`
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
 `;
 
 const TvTime = styled.View`
@@ -219,14 +216,7 @@ const deviceFile = (uri: string) => ({
 
 const mediaRequest = (source: MediaViewerSource, servers: ServerConnectionWithClient[], neighbor: boolean) => {
   const gallery = source.kind === 'media' && !source.fileId ? source.gallery : undefined;
-  const server =
-    source.kind === 'device-media'
-      ? undefined
-      : servers.find(
-          (item) =>
-            item.id === source.serverId &&
-            (source.kind !== 'media' || !source.gallery || item.client.account?.id === source.gallery.accountId)
-        );
+  const server = mediaViewerServer(source, servers);
   const key = mediaViewerSourceKey(source);
   const device = source.kind === 'device-media' ? source.deviceItem : gallery?.deviceItem;
   const localImage = device?.uri && device.type !== 'video' ? device : undefined;

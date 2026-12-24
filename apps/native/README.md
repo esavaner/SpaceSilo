@@ -12,7 +12,7 @@ Start Core with `pnpm.cmd --filter @repo/core dev`. Connect the phone to `http:/
 | Build iOS on macOS                   | `pnpm --filter @repo/native ios`         |
 | Restart Metro for an installed build | `pnpm.cmd --filter @repo/native client`  |
 
-Full Android photo access and [native modules](modules) require a development build. Rebuild after changing native code, dependencies or config plugins.
+Full Android photo access requires a development build. Rebuild after changing native code, dependencies or config plugins. The [media-sync package](modules/media-sync) includes Camera Roll, media hashing and backup execution. After changing pods, [refresh the iOS lock](../../SECURITY.md#reviewing-changes) on macOS before building.
 
 On Windows use JDK 17 or 21, Android SDK Platform 37 and Build-Tools 37.0.0. If `build.ninja` stays dirty, use Ninja 1.12+ in the active CMake toolchain and clear the affected module's generated `android/.cxx` cache.
 

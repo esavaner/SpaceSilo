@@ -1,9 +1,11 @@
 import type { TFunction } from 'i18next';
+import type { GroupLocation } from '@/utils/group-transfers';
 import { type ServerConnectionWithClient, useServerContext } from '@/providers/ServerProvider';
 import {
   hasGroupAccess,
   hasServerWideAccess,
-  hasGroupOwnerAccess,
+  effectiveGroupAccess,
+  GroupAccessLevel,
   type GroupListResponse,
   type GroupResponse,
   type UserResponse,
@@ -13,7 +15,7 @@ import { useServerQueries } from './useServerQueries';
 import { observeServerMedia } from '../lib/device-media-refresh';
 
 export const groupAccessOptions = (t: TFunction) =>
-  (['admin', 'edit', 'read'] as const).map((value) => ({ label: t(`files.access.${value}`), value }));
+  Object.values(GroupAccessLevel).map((value) => ({ label: t(`files.access.${value}`), value }));
 
 export type GroupDetail = GroupResponse & { serverId: string };
 export type GroupListItem = GroupListResponse & { serverId: string };
@@ -22,11 +24,12 @@ export const getGroupKey = (group: { serverId: string } & ({ id: string } | { gr
   `${group.serverId}:${'groupId' in group ? group.groupId : group.id}`;
 
 export const getGroupAccess = (group: GroupResponse, account: UserResponse | undefined): GroupListItem['access'] => {
-  if (hasGroupOwnerAccess(account?.role, account?.id, group.ownerId)) return 'owner';
-  return group.members.find((member) => member.userId === account?.id)?.access ?? 'read';
+  const membership = group.members.find((member) => member.userId === account?.id);
+  return effectiveGroupAccess(account?.role, account?.id, group.ownerId, membership?.access) ?? 'read';
 };
 
-export const canEditGroup = (group: Pick<GroupListItem, 'access'>) => hasGroupAccess(group.access, 'edit');
+export const canEditGroup = (group: Pick<GroupListItem, 'access'> | undefined) =>
+  !!group && hasGroupAccess(group.access, 'edit');
 
 // Server admins can also see other users' personal groups.
 export const isOwnPersonalGroup = (group: GroupListItem | undefined, accountId: string | undefined) =>
@@ -110,6 +113,8 @@ export const useGroupList = ({
 
   return {
     groups: groupList,
+    findGroup: ({ serverId, groupId }: GroupLocation) =>
+      groupList.find((group) => group.serverId === serverId && group.id === groupId),
     // Missing groups are meaningful only once this account has a complete list.
     loadedGroupServers: new Set(
       sources.filter((source) => source.pages[0] !== undefined).map((source) => source.serverId)

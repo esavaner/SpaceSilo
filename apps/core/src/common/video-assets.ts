@@ -1,6 +1,4 @@
-import * as path from 'node:path';
-
-import { isRecord, SUPPORTED_VIDEO_EXTENSIONS } from '@repo/shared/common';
+import { isRecord } from '@repo/shared/common';
 
 export type VideoAssetMetadata = {
   mediaType: 'video';
@@ -8,9 +6,6 @@ export type VideoAssetMetadata = {
   width?: number;
   height?: number;
 };
-
-export const isSupportedVideo = (filePath: string) =>
-  SUPPORTED_VIDEO_EXTENSIONS.has(path.extname(filePath).toLowerCase());
 
 const duration = (value: unknown) =>
   typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;

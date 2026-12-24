@@ -1,4 +1,4 @@
-import type { TransferAction } from '@repo/shared/common';
+import { childFileUri, type TransferAction } from '@repo/shared/common';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
@@ -57,7 +57,7 @@ export function useFileTransfer() {
           id: uri,
           name,
           kind: 'file',
-          canReplace: check.canReplace && uri !== (path ? path + '/' + name : name),
+          canReplace: check.canReplace && uri !== childFileUri(path, name),
         });
       });
     },

@@ -25,6 +25,11 @@
       .light { background: #f7f3f0; color: #2f2520 }
       .dark { background: #0f0f0f; color: #fdfbf9 }
       strong { font-size: 20px; display: flex; align-items: center; width: 100%; gap: 8px; min-height: 42px }
+      strong::before, .samples span { background: var(--symbol) center / contain no-repeat; aspect-ratio: 1 }
+      strong::before { content: ""; width: 28px }
+      .samples span { width: 48px }
+      .samples span:first-of-type { width: 16px }
+      .samples span:last-of-type { width: 88px }
       footer { margin-top: 16px }
       @media (max-width: 940px) {
         body { max-width: 610px; padding: 26px 5vw }
@@ -46,19 +51,9 @@
       <article>
         <a href="nimbru.png"><img class="logo" src="nimbru.png" alt="Nimbru logo" /></a>
         <p>Say it NIM-broo. The sound comes from “nimbus.” A sleeping cat curls into a cloud. The icon is a little more compact than the cat beside the name.</p>
-        <div class="samples" aria-label="Nimbru symbol in light and dark themes">
-          <div class="light">
-            <strong><img src="nimbru-mark.png" width="28" alt="" />Nimbru</strong>
-            <img src="nimbru-mark.png" width="16" alt="" />
-            <img src="nimbru-mark.png" width="48" alt="" />
-            <img src="nimbru-mark.png" width="88" alt="" />
-          </div>
-          <div class="dark">
-            <strong><img src="nimbru-mark.png" width="28" alt="" />Nimbru</strong>
-            <img src="nimbru-mark.png" width="16" alt="" />
-            <img src="nimbru-mark.png" width="48" alt="" />
-            <img src="nimbru-mark.png" width="88" alt="" />
-          </div>
+        <div class="samples" style="--symbol: url('nimbru-mark.png')" aria-label="Nimbru symbol in light and dark themes">
+          <div class="light"><strong>Nimbru</strong><span></span><span></span><span></span></div>
+          <div class="dark"><strong>Nimbru</strong><span></span><span></span><span></span></div>
         </div>
         <footer>
           <a href="nimbru.png" download>Full logo</a>
@@ -68,19 +63,9 @@
       <article>
         <a href="kuferek.png"><img class="logo" src="kuferek.png" alt="Kuferek logo" /></a>
         <p>Say it koo-FEH-rek. <a href="https://sjp.pl/kuferek" lang="pl">Kuferek</a> is Polish for a small chest. A keyhole sits inside a paper-cut tulip, like a detail on a family keepsake.</p>
-        <div class="samples" aria-label="Kuferek symbol in light and dark themes">
-          <div class="light">
-            <strong><img src="kuferek-mark.png" width="28" alt="" />Kuferek</strong>
-            <img src="kuferek-mark.png" width="16" alt="" />
-            <img src="kuferek-mark.png" width="48" alt="" />
-            <img src="kuferek-mark.png" width="88" alt="" />
-          </div>
-          <div class="dark">
-            <strong><img src="kuferek-mark.png" width="28" alt="" />Kuferek</strong>
-            <img src="kuferek-mark.png" width="16" alt="" />
-            <img src="kuferek-mark.png" width="48" alt="" />
-            <img src="kuferek-mark.png" width="88" alt="" />
-          </div>
+        <div class="samples" style="--symbol: url('kuferek-mark.png')" aria-label="Kuferek symbol in light and dark themes">
+          <div class="light"><strong>Kuferek</strong><span></span><span></span><span></span></div>
+          <div class="dark"><strong>Kuferek</strong><span></span><span></span><span></span></div>
         </div>
         <footer>
           <a href="kuferek.png" download>Full logo</a>
@@ -90,19 +75,9 @@
       <article>
         <a href="orrilo.png"><img class="logo" src="orrilo.png" alt="Orrilo logo" /></a>
         <p>Say it OR-ih-loh. Two arcs share one orbit, just as different servers share one view. The O echoes the orbit icon in the current navigation.</p>
-        <div class="samples" aria-label="Orrilo symbol in light and dark themes">
-          <div class="light">
-            <strong><img src="orrilo-mark.png" width="28" alt="" />Orrilo</strong>
-            <img src="orrilo-mark.png" width="16" alt="" />
-            <img src="orrilo-mark.png" width="48" alt="" />
-            <img src="orrilo-mark.png" width="88" alt="" />
-          </div>
-          <div class="dark">
-            <strong><img src="orrilo-mark.png" width="28" alt="" />Orrilo</strong>
-            <img src="orrilo-mark.png" width="16" alt="" />
-            <img src="orrilo-mark.png" width="48" alt="" />
-            <img src="orrilo-mark.png" width="88" alt="" />
-          </div>
+        <div class="samples" style="--symbol: url('orrilo-mark.png')" aria-label="Orrilo symbol in light and dark themes">
+          <div class="light"><strong>Orrilo</strong><span></span><span></span><span></span></div>
+          <div class="dark"><strong>Orrilo</strong><span></span><span></span><span></span></div>
         </div>
         <footer>
           <a href="orrilo.png" download>Full logo</a>
@@ -113,19 +88,9 @@
       <article>
         <a href="sameshelf.png"><img class="logo" src="sameshelf.png" alt="SameShelf logo" /></a>
         <p>The shelf curves into a smile. Three different volumes sit together, just as photos, files and notes can sit side by side even when they live on different servers.</p>
-        <div class="samples" aria-label="SameShelf symbol in light and dark themes">
-          <div class="light">
-            <strong><img src="sameshelf-mark.png" width="28" alt="" />SameShelf</strong>
-            <img src="sameshelf-mark.png" width="16" alt="" />
-            <img src="sameshelf-mark.png" width="48" alt="" />
-            <img src="sameshelf-mark.png" width="88" alt="" />
-          </div>
-          <div class="dark">
-            <strong><img src="sameshelf-mark.png" width="28" alt="" />SameShelf</strong>
-            <img src="sameshelf-mark.png" width="16" alt="" />
-            <img src="sameshelf-mark.png" width="48" alt="" />
-            <img src="sameshelf-mark.png" width="88" alt="" />
-          </div>
+        <div class="samples" style="--symbol: url('sameshelf-mark.png')" aria-label="SameShelf symbol in light and dark themes">
+          <div class="light"><strong>SameShelf</strong><span></span><span></span><span></span></div>
+          <div class="dark"><strong>SameShelf</strong><span></span><span></span><span></span></div>
         </div>
         <footer>
           <a href="sameshelf.png" download>Full logo</a>
@@ -135,19 +100,9 @@
       <article>
         <a href="filebraid.png"><img class="logo" src="filebraid.png" alt="Filebraid logo" /></a>
         <p>Two ribbons cross to form an F. Like two servers in a single library, each keeps its own identity. The violet and mint stand out best in dark mode.</p>
-        <div class="samples" aria-label="Filebraid symbol in light and dark themes">
-          <div class="light">
-            <strong><img src="filebraid-mark.png" width="28" alt="" />Filebraid</strong>
-            <img src="filebraid-mark.png" width="16" alt="" />
-            <img src="filebraid-mark.png" width="48" alt="" />
-            <img src="filebraid-mark.png" width="88" alt="" />
-          </div>
-          <div class="dark">
-            <strong><img src="filebraid-mark.png" width="28" alt="" />Filebraid</strong>
-            <img src="filebraid-mark.png" width="16" alt="" />
-            <img src="filebraid-mark.png" width="48" alt="" />
-            <img src="filebraid-mark.png" width="88" alt="" />
-          </div>
+        <div class="samples" style="--symbol: url('filebraid-mark.png')" aria-label="Filebraid symbol in light and dark themes">
+          <div class="light"><strong>Filebraid</strong><span></span><span></span><span></span></div>
+          <div class="dark"><strong>Filebraid</strong><span></span><span></span><span></span></div>
         </div>
         <footer>
           <a href="filebraid.png" download>Full logo</a>
@@ -157,19 +112,9 @@
       <article>
         <a href="oakchest.png"><img class="logo" src="oakchest.png" alt="Oakchest logo" /></a>
         <p>An archive drawer doubles as an acorn. It suggests a family collection that grows over time. The green cap would need a lighter shade for dark mode.</p>
-        <div class="samples" aria-label="Oakchest symbol in light and dark themes">
-          <div class="light">
-            <strong><img src="oakchest-mark.png" width="28" alt="" />Oakchest</strong>
-            <img src="oakchest-mark.png" width="16" alt="" />
-            <img src="oakchest-mark.png" width="48" alt="" />
-            <img src="oakchest-mark.png" width="88" alt="" />
-          </div>
-          <div class="dark">
-            <strong><img src="oakchest-mark.png" width="28" alt="" />Oakchest</strong>
-            <img src="oakchest-mark.png" width="16" alt="" />
-            <img src="oakchest-mark.png" width="48" alt="" />
-            <img src="oakchest-mark.png" width="88" alt="" />
-          </div>
+        <div class="samples" style="--symbol: url('oakchest-mark.png')" aria-label="Oakchest symbol in light and dark themes">
+          <div class="light"><strong>Oakchest</strong><span></span><span></span><span></span></div>
+          <div class="dark"><strong>Oakchest</strong><span></span><span></span><span></span></div>
         </div>
         <footer>
           <a href="oakchest.png" download>Full logo</a>
@@ -180,19 +125,9 @@
       <article>
         <a href="folderhouse.png"><img class="logo" src="folderhouse.png" alt="Folderhouse logo" /></a>
         <p>The folder frames a home with a light on. It gives a family a familiar way to picture a server they own.</p>
-        <div class="samples" aria-label="Folderhouse symbol in light and dark themes">
-          <div class="light">
-            <strong><img src="folderhouse-mark.png" width="28" alt="" />Folderhouse</strong>
-            <img src="folderhouse-mark.png" width="16" alt="" />
-            <img src="folderhouse-mark.png" width="48" alt="" />
-            <img src="folderhouse-mark.png" width="88" alt="" />
-          </div>
-          <div class="dark">
-            <strong><img src="folderhouse-mark.png" width="28" alt="" />Folderhouse</strong>
-            <img src="folderhouse-mark.png" width="16" alt="" />
-            <img src="folderhouse-mark.png" width="48" alt="" />
-            <img src="folderhouse-mark.png" width="88" alt="" />
-          </div>
+        <div class="samples" style="--symbol: url('folderhouse-mark.png')" aria-label="Folderhouse symbol in light and dark themes">
+          <div class="light"><strong>Folderhouse</strong><span></span><span></span><span></span></div>
+          <div class="dark"><strong>Folderhouse</strong><span></span><span></span><span></span></div>
         </div>
         <footer>
           <a href="folderhouse.png" download>Full logo</a>
@@ -202,19 +137,9 @@
       <article>
         <a href="gatherdrive.png"><img class="logo" src="gatherdrive.png" alt="GatherDrive logo" /></a>
         <p>The stack of prints echoes Gallery, the first screen you see. It suggests photos from several places coming together.</p>
-        <div class="samples" aria-label="GatherDrive symbol in light and dark themes">
-          <div class="light">
-            <strong><img src="gatherdrive-mark.png" width="28" alt="" />GatherDrive</strong>
-            <img src="gatherdrive-mark.png" width="16" alt="" />
-            <img src="gatherdrive-mark.png" width="48" alt="" />
-            <img src="gatherdrive-mark.png" width="88" alt="" />
-          </div>
-          <div class="dark">
-            <strong><img src="gatherdrive-mark.png" width="28" alt="" />GatherDrive</strong>
-            <img src="gatherdrive-mark.png" width="16" alt="" />
-            <img src="gatherdrive-mark.png" width="48" alt="" />
-            <img src="gatherdrive-mark.png" width="88" alt="" />
-          </div>
+        <div class="samples" style="--symbol: url('gatherdrive-mark.png')" aria-label="GatherDrive symbol in light and dark themes">
+          <div class="light"><strong>GatherDrive</strong><span></span><span></span><span></span></div>
+          <div class="dark"><strong>GatherDrive</strong><span></span><span></span><span></span></div>
         </div>
         <footer>
           <a href="gatherdrive.png" download>Full logo</a>
@@ -224,19 +149,9 @@
       <article>
         <a href="foldfinch.png"><img class="logo" src="foldfinch.png" alt="Foldfinch logo" /></a>
         <p>A folder becomes the wing of a goldfinch. The bird is easy to remember, though its dark head needs more contrast in dark mode.</p>
-        <div class="samples" aria-label="Foldfinch symbol in light and dark themes">
-          <div class="light">
-            <strong><img src="foldfinch-mark.png" width="28" alt="" />Foldfinch</strong>
-            <img src="foldfinch-mark.png" width="16" alt="" />
-            <img src="foldfinch-mark.png" width="48" alt="" />
-            <img src="foldfinch-mark.png" width="88" alt="" />
-          </div>
-          <div class="dark">
-            <strong><img src="foldfinch-mark.png" width="28" alt="" />Foldfinch</strong>
-            <img src="foldfinch-mark.png" width="16" alt="" />
-            <img src="foldfinch-mark.png" width="48" alt="" />
-            <img src="foldfinch-mark.png" width="88" alt="" />
-          </div>
+        <div class="samples" style="--symbol: url('foldfinch-mark.png')" aria-label="Foldfinch symbol in light and dark themes">
+          <div class="light"><strong>Foldfinch</strong><span></span><span></span><span></span></div>
+          <div class="dark"><strong>Foldfinch</strong><span></span><span></span><span></span></div>
         </div>
         <footer>
           <a href="foldfinch.png" download>Full logo</a>

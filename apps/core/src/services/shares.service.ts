@@ -8,6 +8,7 @@ import {
   PREVIEW_TRUNCATED_HEADER,
   SUPPORTED_IMAGE_EXTENSIONS,
   SUPPORTED_VIDEO_EXTENSIONS,
+  isSupportedMedia,
 } from '@repo/shared/common';
 import type {
   CreateShareRequest,
@@ -36,12 +37,7 @@ import { listChildren } from '@/common/file-operations';
 import { fileIdentity, listingVersion } from '@/common/file-manifest';
 import { FileScope, type FileEntry } from '@/common/file-scope';
 import { fileUri } from '@/common/group-path';
-import {
-  isSupportedMedia,
-  matchesThumbnail,
-  requiresImageDerivative,
-  verifiedMediaVersion,
-} from '@/common/media-assets';
+import { matchesThumbnail, requiresImageDerivative, verifiedMediaVersion } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
 import { createStreamableFile } from '@/common/stream-file';
 import { GroupAccessService } from './group-access.service';

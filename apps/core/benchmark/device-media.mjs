@@ -1,5 +1,6 @@
 import { existsSync, openAsBlob, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { totalFileSize } from '@repo/shared/common';
 import { expect, it, vi } from 'vitest';
 import { coreFixture, httpRequest, importBuilt, setupDevice } from '../test/core-fixture';
 import { File as FileSource, mountDevice, readFixture } from './node-device.mjs';
@@ -233,7 +234,7 @@ async function verify({ post }, prisma, tempDir, files, manifests) {
 it('backs up local originals and repeats unchanged', async () => {
   const files = readFixture();
   const videos = files.filter(({ asset }) => asset.mediaType === 'video').length;
-  const bytes = files.reduce((total, file) => total + file.size, 0);
+  const bytes = totalFileSize(files);
   report('Fixture', { photos: files.length - videos, videos, bytes });
   const fixture = await startCore();
   const { app, prisma, tempDir } = fixture;

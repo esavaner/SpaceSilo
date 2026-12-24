@@ -12,6 +12,7 @@ import {
   numberedFilename,
   uniqueIds,
   type ApiMessageKey,
+  isSupportedMedia,
 } from '@repo/shared/common';
 import {
   type FindGalleryImagesRequest,
@@ -35,13 +36,12 @@ import {
   mediaDateParts,
   mediaFileVersion,
   isIgnoredFile,
-  isSupportedMedia,
   listFilesRecursive,
   resolveStoredMediaPath,
 } from '@/common/media-assets';
 import { environment } from '@/common/env.validation';
 import { formatErrorCode, ignoreMissing } from '@/common/utils';
-import { GroupAccess, GroupAccessService } from './group-access.service';
+import { GroupAccessService } from './group-access.service';
 import { resolveStorageGroupPathAsync } from '@/common/group-path';
 import { galleryCursor, galleryPageQuery, type GalleryRow } from '@/common/gallery-page';
 import { Err } from '@/common/api-message';
@@ -743,7 +743,7 @@ export class GalleryService {
   ) {
     const parent =
       query.parentAlbumId && !query.trash
-        ? await this.albumService.findAccessibleAlbumOrThrow(query.parentAlbumId, user, GroupAccess.read)
+        ? await this.albumService.findAccessibleAlbumOrThrow(query.parentAlbumId, user, 'read')
         : null;
     const included = uniqueIds(query.groupIds);
     const excluded = uniqueIds(query.excludedGroupIds);

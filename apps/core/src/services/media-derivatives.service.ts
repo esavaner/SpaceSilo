@@ -1,5 +1,5 @@
 import { Injectable, Logger, NotFoundException, StreamableFile } from '@nestjs/common';
-import { API_PREFIX_PATH, getFileMimeType, mediaPath } from '@repo/shared/common';
+import { API_PREFIX_PATH, getFileMimeType, isSupportedImage, mediaPath } from '@repo/shared/common';
 import type { MediaSettings, Prisma } from '@repo/shared/server';
 import { hash } from 'node:crypto';
 import { open, readFile, rename, rm, stat } from 'node:fs/promises';
@@ -7,7 +7,6 @@ import { locks } from 'node:worker_threads';
 import sharp from 'sharp';
 import { rgbaToThumbHash } from 'thumbhash';
 import {
-  isSupportedImage,
   prepareMediaDerivatives,
   previewForThumbnail,
   resolveStoredDerivativePath,

@@ -6,7 +6,6 @@ export * from './constants/common';
 export * from './constants/device-media';
 export * from './constants/files';
 export * from './constants/gallery';
-export * from './constants/markdown';
 export * from './constants/mime';
 export * from './config/validators';
 export type * from './dto';

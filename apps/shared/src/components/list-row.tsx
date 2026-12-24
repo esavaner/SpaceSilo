@@ -2,7 +2,7 @@ import { forwardRef, type ReactNode } from 'react';
 import { type ViewInstance, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { focusOutline, theme } from '../config/theme';
-import { pressableFocus, useNativeInteraction } from './component-utils';
+import { usePressableInteraction } from './component-utils';
 import { Text } from './text';
 
 type StyledProps = {
@@ -80,14 +80,12 @@ export const ListRow = forwardRef<ViewInstance, Props>(
     },
     ref
   ) => {
-    const { isActive, ...interactionHandlers } = useNativeInteraction(rest);
-
     const interactive = !!onPress || !!rest.onLongPress;
+    const interaction = usePressableInteraction(interactive && !disabled, rest);
     return (
       <Container
         {...rest}
         ref={ref}
-        $active={isActive}
         $padded={padded}
         $disabled={!!disabled}
         $pressable={interactive}
@@ -96,13 +94,12 @@ export const ListRow = forwardRef<ViewInstance, Props>(
         accessible={accessible ?? interactive}
         accessibilityRole={accessibilityRole ?? (interactive ? 'button' : undefined)}
         onPress={onPress}
-        {...pressableFocus(interactive && !disabled, rest)}
         accessibilityState={{
           ...accessibilityState,
           disabled: !!disabled,
           selected: selected || accessibilityState?.selected,
         }}
-        {...interactionHandlers}
+        {...interaction}
       >
         {leading ? <Accessory>{leading}</Accessory> : null}
         <Content>

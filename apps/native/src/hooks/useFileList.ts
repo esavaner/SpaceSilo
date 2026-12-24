@@ -5,12 +5,11 @@ import { useServerContext } from '@/providers/ServerProvider';
 import { type FileSort } from '@repo/shared/common';
 import { FILE_PAGE_SIZE, getFileKey, mergeFilePages, type FileListItem } from '@/utils/file-pages';
 import { getListState, mergeServerErrors, sortedGroupIds } from '@/utils/list-state';
-import { groupLabel } from '../utils/group-transfers';
+import { groupLabel, type GroupLocation } from '../utils/group-transfers';
 
 export { getFileKey, type FileListItem };
 
-type FileSource = Pick<FileListItem, 'serverId' | 'groupId'>;
-export type FileFolder = FileSource & { path: string; label?: string };
+export type FileFolder = GroupLocation & { path: string; label?: string };
 export type FileView = {
   folder?: FileFolder;
   comparator?: FileSort;
@@ -32,6 +31,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const queryServers = scope ? filteredServers.filter((server) => server.id === scope) : filteredServers;
   const {
     groups,
+    findGroup,
     groupErrors,
     excludedGroupKeys,
     refetchGroups,
@@ -50,10 +50,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
   const [selectedKeys, setSelectedKeys] = useState(() => new Set<string>());
   const [comparator, setComparator] = useState<FileSort>(initial?.comparator ?? { sort: 'name', order: 1 });
 
-  const findGroup = ({ serverId, groupId }: FileSource) =>
-    groups.find((item) => item.serverId === serverId && item.id === groupId);
-
-  const sourceLabel = (source: FileSource, badge = false) => {
+  const sourceLabel = (source: GroupLocation, badge = false) => {
     const server = servers.find((item) => item.id === source.serverId);
     const group = findGroup(source);
     if (!server || !group) return;
@@ -134,7 +131,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     setFolder((current) => (current && (newPath || directoriesOnly) ? { ...current, path: newPath } : undefined));
   };
 
-  const openFolder = (item: FileSource & { uri: string }) =>
+  const openFolder = (item: GroupLocation & { uri: string }) =>
     setFolder({ serverId: item.serverId, groupId: item.groupId, path: item.uri, label: sourceLabel(item) });
 
   const handleSelectItem = useCallback((item: FileListItem) => {
@@ -181,7 +178,7 @@ export const useFileList = ({ enabled = true, initial, onFileSelect, directories
     setFolder,
     findGroup,
     sourceLabel,
-    sourceBadge: (source: FileSource) => sourceLabel(source, true),
+    sourceBadge: (source: GroupLocation) => sourceLabel(source, true),
     unavailable,
     view: { folder, comparator, excludedGroupKeys },
     groupIdsByServer,

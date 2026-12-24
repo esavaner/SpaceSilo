@@ -950,8 +950,7 @@ it('sends only the multipart fields for the chosen file or gallery destination o
   const client = loginClient();
   await client.waitForLogin();
   const file = new File(['image'], 'photo.jpg');
-  const fields = vi.spyOn(client, 'postFormDataWithProgress').mockImplementation(async (path, body) => {
-    const data = body();
+  const fields = vi.spyOn(client, 'rawFormDataRequest').mockImplementation(async (path, data) => {
     expect(data.get('file').name).toBe(file.name);
     data.delete('file');
     return { path, fields: Object.fromEntries(data) };

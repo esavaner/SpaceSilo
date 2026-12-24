@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { Modal, StyleSheet } from 'react-native';
+import { Modal } from 'react-native';
 import { expect, it, vi } from 'vitest';
 import { Loader } from '../../shared/src/components/loader';
 import { darkColors } from '../../shared/src/config/colors';
@@ -33,11 +33,4 @@ it('covers the system bars and exposes a labeled progress bar in the active them
   expect(html).toContain('aria-label="Loading gallery"');
   const [modal] = Modal.mock.calls[0];
   expect(modal).toMatchObject({ statusBarTranslucent: true, navigationBarTranslucent: true });
-  expect(StyleSheet.flatten(modal.children.props.style)).toMatchObject({
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-  });
 });

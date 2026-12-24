@@ -67,11 +67,11 @@ export interface GroupResponse {
   personal?: boolean | null;
   color?: string | null;
   members: GroupMemberResponse[];
-  albumIds?: string[];
-  photoIds?: string[];
 }
 
-export type GroupListResponse = Pick<GroupResponse, 'id' | 'name' | 'ownerId' | 'personal' | 'color'> & {
+type GroupSummary = Pick<GroupResponse, 'id' | 'name' | 'ownerId' | 'personal' | 'color'>;
+
+export type GroupListResponse = GroupSummary & {
   access: GroupAccessRequirement;
   memberCount: number;
 };
@@ -85,6 +85,6 @@ export interface GroupInviteResponse {
   status: GroupInviteStatus;
   createdAt: Date;
   updatedAt: Date;
-  group: Pick<GroupResponse, 'id' | 'name' | 'ownerId' | 'color' | 'personal'>;
+  group: GroupSummary;
   inviter: GroupUser;
 }

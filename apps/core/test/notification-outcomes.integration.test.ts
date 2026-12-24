@@ -2,7 +2,15 @@ import type { NotificationResponse } from '@repo/shared/server';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { type CoreFixture, coreFixture, expectStatus, httpRequest, importBuilt, setupAccounts } from './core-fixture';
+import {
+  type CoreFixture,
+  coreFixture,
+  expectJson,
+  expectStatus,
+  httpRequest,
+  importBuilt,
+  setupAccounts,
+} from './core-fixture';
 
 const startCore = coreFixture();
 let fixture: CoreFixture;
@@ -15,8 +23,7 @@ const post = (path: string, token: string, body?: object) =>
   expectStatus(201, httpRequest(url + path, { method: 'POST', token, body }));
 
 async function events(token: string) {
-  const response = await expectStatus(200, httpRequest(url + '/notifications', { token }));
-  const rows: NotificationResponse[] = (await response.json()).items;
+  const rows: NotificationResponse[] = (await expectJson(200, httpRequest(url + '/notifications', { token }))).items;
   return rows.map(({ event }) => event);
 }
 
@@ -49,12 +56,9 @@ it('records just the initiator’s final scan counts and never stores root names
     { timeout: 5000 }
   );
 
-  const { DeviceMediaService } = await importBuilt<typeof import('../src/services/device-media.service')>(
-    'services/device-media.service'
-  );
+  const { DeviceMediaService } = await importBuilt('services/device-media.service');
   using reconcile = vi.spyOn(app.get(DeviceMediaService), 'reconcileAfterIndexReset');
-  const status = async () =>
-    (await expectStatus(200, httpRequest(url + '/gallery/scan/status', { token: owner }))).json();
+  const status = () => expectJson(200, httpRequest(url + '/gallery/scan/status', { token: owner }));
   let running;
   reconcile.mockImplementationOnce(async () => {
     running = await status();
@@ -77,9 +81,7 @@ it('records just the initiator’s final scan counts and never stores root names
 
 it('reports manual and scheduled backup outcomes only to active backup admins', async () => {
   const { app, prisma } = fixture;
-  const { BackupRunner } = await importBuilt<typeof import('../src/services/backup-runner.service')>(
-    'services/backup-runner.service'
-  );
+  const { BackupRunner } = await importBuilt('services/backup-runner.service');
   const backups = app.get(BackupRunner);
   const runner = backups as unknown as { transfer: (typeof backups)['transfer'] };
   using transfer = vi.spyOn(runner, 'transfer');
@@ -130,9 +132,7 @@ it('reports manual and scheduled backup outcomes only to active backup admins', 
     { ...base, error: 'api.backup.syncFailed' },
     { ...base, count: 0 },
   ]);
-  const { NotificationsService } = await importBuilt<typeof import('../src/services/notifications.service')>(
-    'services/notifications.service'
-  );
+  const { NotificationsService } = await importBuilt('services/notifications.service');
   using record = vi.spyOn(app.get(NotificationsService), 'record');
   record.mockRejectedValue(new Error('Cannot save activity'));
   const next = await post(`/backups/${id}/trigger`, admin);

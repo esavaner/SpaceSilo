@@ -13,8 +13,8 @@ import {
 import { outlineOffset, theme, useThemeColors } from '../config/theme';
 import { Text } from './text';
 import { Icon } from '../assets/icons';
-import { forwardRef, type JSX, type ReactNode, useId, useRef } from 'react';
-import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
+import { forwardRef, type JSX, type ReactNode, useRef } from 'react';
+import { useControlId, useNativeInteraction, usePressableInteraction, webSpaceActivation } from './component-utils';
 
 type InputInfoProps = {
   $isError?: boolean;
@@ -47,20 +47,10 @@ const InputField = styled.View`
   position: relative;
   justify-content: center;
 `;
-const IconSlot = styled.View.attrs({ pointerEvents: 'none' })<{ $left?: boolean }>`
+const iconStyles = css`
   position: absolute;
   z-index: ${theme.zIndex.raised};
   color: ${theme.colors.text.secondary};
-
-  ${({ $left }) =>
-    $left
-      ? css`
-          left: ${theme.spacing[300]};
-        `
-      : css`
-          right: ${theme.spacing[300]};
-        `}
-
   ${
     Platform.OS === 'web' &&
     css`
@@ -69,6 +59,10 @@ const IconSlot = styled.View.attrs({ pointerEvents: 'none' })<{ $left?: boolean 
       }
     `
   }
+`;
+const IconSlot = styled.View.attrs({ pointerEvents: 'none' })<{ $left?: boolean }>`
+  ${iconStyles}
+  ${({ $left }) => `${$left ? 'left' : 'right'}: ${theme.spacing[300]};`}
 `;
 const commonInputStyles = css<InputInfoProps>`
   ${theme.text.formPlaceholder}
@@ -239,11 +233,10 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
     },
     ref
   ) => {
-    const generatedId = useId();
+    const inputId = useControlId('input', id || nativeID);
     const colors = useThemeColors();
     const inputRef = useRef<TextInputInstance>(null);
     const { isActive, ...interactionHandlers } = useNativeInteraction(props);
-    const inputId = id || nativeID || `input-${generatedId.replace(/:/g, '')}`;
     const labelId = `${inputId}-label`;
     const isDisabled = !!disabled || editable === false;
     const { messages, describedBy, accessibilityHint } = getFieldA11y(inputId, {
@@ -251,9 +244,13 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
       error,
       disabled: isDisabled,
     });
-    const isError = !!error;
-    const hasIcon = !!icon || !!iconComponent;
-    const hasLeftIcon = !!leftIcon;
+    const fieldProps = {
+      nativeID: inputId,
+      $isError: !!error,
+      $hasIcon: !!icon || !!iconComponent,
+      $hasIconLeft: !!leftIcon,
+      $disabled: isDisabled,
+    };
     const handleWrapperPress = (event: GestureResponderEvent) => {
       if (!customInput && !isDisabled) inputRef.current?.focus();
       (wrapperOnPress ?? onPress)?.(event);
@@ -264,7 +261,7 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
         : { onPress: handleWrapperPress, disabled: isDisabled, accessible: false, focusable: false };
 
     const inputProps = {
-      nativeID: inputId,
+      ...fieldProps,
       ref: (node: TextInputInstance | null) => {
         inputRef.current = node;
         if (typeof ref === 'function') {
@@ -285,12 +282,8 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
       accessibilityHint,
       'aria-labelledby': !hideLabel && label && !props.accessibilityLabel && !props['aria-label'] ? labelId : undefined,
       'aria-describedby': describedBy,
-      'aria-invalid': isError || undefined,
+      'aria-invalid': !!error || undefined,
       'aria-required': required || undefined,
-      $isError: isError,
-      $hasIcon: hasIcon,
-      $hasIconLeft: hasLeftIcon,
-      $disabled: isDisabled,
       $isActive: isActive,
       ...props,
       ...interactionHandlers,
@@ -309,13 +302,9 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
             {leftIcon && <IconSlot $left>{leftIcon}</IconSlot>}
             {customInput ? (
               <CustomInputWrapper
-                nativeID={inputId}
+                {...fieldProps}
                 // Expo widens TextStyle.cursor to string on web, though TextStyle extends ViewStyle.
                 style={props.style as ViewProps['style']}
-                $isError={isError}
-                $hasIcon={hasIcon}
-                $hasIconLeft={hasLeftIcon}
-                $disabled={isDisabled}
               >
                 {customInput}
               </CustomInputWrapper>
@@ -337,22 +326,12 @@ export const Input = forwardRef<TextInputInstance, InputProps>(
 
 Input.displayName = 'Input';
 
-const InputIconButtonVisual = styled.Pressable<{ $isActive: boolean }>`
-  position: absolute;
-  z-index: ${theme.zIndex.raised};
+const InputIconButtonVisual = styled.Pressable<{ $active: boolean }>`
+  ${iconStyles}
   border-radius: ${theme.radius[100]};
   right: ${theme.spacing[400]};
-  color: ${theme.colors.text.secondary};
   padding: 0;
   cursor: pointer;
-  ${
-    Platform.OS === 'web' &&
-    css`
-      & > svg {
-        display: block;
-      }
-    `
-  }
   &:hover:not([aria-disabled='true']) {
     background-color: rgba(0, 0, 0, 0.05);
   }
@@ -365,9 +344,8 @@ const InputIconButtonVisual = styled.Pressable<{ $isActive: boolean }>`
     outline: 2px solid ${theme.colors.neutral.active};
     border-radius: ${theme.radius[100]};
   }
-  ${({ $isActive }) =>
-    $isActive &&
-    Platform.OS !== 'web' &&
+  ${({ $active }) =>
+    $active &&
     css`
       border: 2px solid ${theme.colors.neutral.active};
       border-radius: ${theme.radius[100]};
@@ -376,19 +354,17 @@ const InputIconButtonVisual = styled.Pressable<{ $isActive: boolean }>`
 
 export const InputIconButton = forwardRef<ViewInstance, PressableProps>(
   ({ accessibilityRole, accessibilityState, disabled, role, ...rest }, ref) => {
-    const { isActive, ...interactionHandlers } = useNativeInteraction(rest);
+    const interaction = usePressableInteraction(!disabled, rest);
 
     return (
       <InputIconButtonVisual
         {...rest}
         ref={ref}
-        $isActive={isActive}
         accessibilityRole={accessibilityRole ?? 'button'}
         accessibilityState={{ ...accessibilityState, disabled: !!disabled }}
         disabled={disabled}
-        {...pressableFocus(!disabled, rest)}
         role={role ?? 'button'}
-        {...interactionHandlers}
+        {...interaction}
         {...webSpaceActivation}
       />
     );

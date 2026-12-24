@@ -1,11 +1,10 @@
 import type { TransferAction, CheckFileRequest, TransferSession, TransferSnapshot } from '@repo/shared/common';
 import type { CoreApiClient } from '../api/core.client';
-import { ApiError } from '../api/_client';
 import { LocalMessageError } from '../i18n/translate';
 import { fileSize } from './common';
 import type { FileListItem } from './file-pages';
 import { alreadyHere, isFileCollision, type MoveTarget } from './file-transfers';
-import { checkTransfer, finishTransfer, relayEntries, type UpdateTransfer } from './transfer-relay';
+import { checkTransfer, TransferRelay, type UpdateTransfer } from './transfer-relay';
 
 type Endpoint = CoreApiClient['fileTransfer'];
 type Source = Pick<FileListItem, 'name' | 'serverId' | 'groupId' | 'uri' | 'version' | 'isDirectory'>;
@@ -16,8 +15,7 @@ type CheckCollision = (request: CheckFileRequest) => Promise<'rename' | 'skip' |
 export function fileTransferTask(item: Source, target: MoveTarget, action: TransferAction) {
   let session: TransferSession | undefined;
   let snapshot: TransferSnapshot | undefined;
-  let staged = false;
-  let copied = false;
+  const relay = new TransferRelay();
   let conflict: 'rename' | undefined;
   return async (
     source: Endpoint,
@@ -81,38 +79,30 @@ export function fileTransferTask(item: Source, target: MoveTarget, action: Trans
     }
     const { entries, challenge, digest, ticket } = snapshot;
     if (action === 'move' && !ticket) throw new LocalMessageError('api.file.verificationFailed');
-    if (!staged) {
-      await relayEntries(entries, {
-        id,
-        destination,
-        signal,
-        update,
-        read: (path, offset) =>
-          source.read(
-            {
-              groupId: item.groupId,
-              action,
-              fileUri: path ? item.uri + '/' + path : item.uri,
-              offset,
-            },
-            signal
-          ),
-      });
-      staged = true;
-    }
+    await relay.stage(entries, {
+      id,
+      destination,
+      signal,
+      update,
+      read: (path, offset) =>
+        source.read(
+          {
+            groupId: item.groupId,
+            action,
+            fileUri: path ? item.uri + '/' + path : item.uri,
+            offset,
+          },
+          signal
+        ),
+    });
     checkTransfer(signal);
     const receipt = await publish('verifying', () =>
       destination.commit({ id, digest, challenge, conflict }, signal)
-    ).catch((error) => {
-      if (!copied && error instanceof ApiError && error.responseBody?.message === 'api.file.verificationFailed')
-        staged = false;
-      throw error;
-    });
+    ).catch(relay.onCommitError);
     if (!receipt) return;
     if (receipt.digest !== digest) throw new LocalMessageError('api.file.verificationFailed');
-    copied = true;
     snapshot.entries = [];
-    await finishTransfer(source, receipt, action === 'move' ? ticket : undefined, signal, update);
+    await relay.finish(source, receipt, action === 'move' ? ticket : undefined, signal, update);
     snapshot = undefined;
   };
 }

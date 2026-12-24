@@ -67,8 +67,8 @@ export class FileStorageService {
     return { groupId, files, trash, measuredAt: Date.now() };
   }
 
-  hasSnapshot(groupId?: string) {
-    return groupId === undefined ? this.snapshots.size > 0 : !!this.snapshots.get(groupId)?.data;
+  hasSnapshot() {
+    return this.snapshots.size > 0;
   }
 
   // Apply known changes without a new walk. Folder moves and concurrent scans have no reliable delta.

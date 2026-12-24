@@ -67,7 +67,6 @@ async function setup() {
       fields[props.label] = props;
       return props.options.find((option) => option.value === props.value)?.content ?? null;
     },
-    Icon: { Folder: empty, FolderInput: empty, ChevronRight: empty, Cloud: empty },
     InfoNote: note,
     ListRow: folderRow,
     EmptyState: empty,

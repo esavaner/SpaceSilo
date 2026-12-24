@@ -1,4 +1,4 @@
-import type { GroupAccessLevel, UserSearchResponse } from '@repo/shared/common';
+import type { GroupAccessLevel, GroupAccessRequirement, UserSearchResponse } from '@repo/shared/common';
 import {
   Avatar,
   Badge,
@@ -32,7 +32,7 @@ const Person = styled(Row)`
 
 type Props = {
   user: Pick<UserSearchResponse, 'name' | 'email'>;
-  access: GroupAccessLevel | 'owner';
+  access: GroupAccessRequirement;
   disabled?: boolean;
   onChange?: (access: GroupAccessLevel) => void;
   onRemove?: () => void;
@@ -95,7 +95,7 @@ export function GroupMember({ user, access, disabled, onChange, onRemove, inviti
               isIcon
               variant="tertiary"
               disabled={disabled}
-              accessibilityLabel={t('groups.removeMember', { name })}
+              accessibilityLabel={t('removeNamed', { name })}
               onPress={onRemove}
             >
               {inviting ? (

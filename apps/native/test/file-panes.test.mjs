@@ -130,7 +130,6 @@ async function setup(os = 'android') {
         modal = element;
       },
     }),
-    Icon: new Proxy({}, { get: () => empty }),
     Text: Object.assign(() => null, { S: empty, Caption: empty }),
     Checkbox: empty,
     EmptyState: empty,

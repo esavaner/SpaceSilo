@@ -43,7 +43,7 @@ import {
   layoutGalleryGroups,
   type GalleryLayout,
 } from '@/utils/gallery-window';
-import { getDeviceMediaGalleryStatusTone, type DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
+import type { DeviceMediaGalleryBadgeStatus } from '@/utils/device-media-status';
 
 const IMAGE_RADIUS = theme.radius[100];
 const SPACING = '1px';
@@ -122,10 +122,7 @@ const FocusInner = styled.View`
 
 const TileCenter = styled.View`
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
   align-items: center;
   justify-content: center;
 `;
@@ -344,34 +341,30 @@ const AUTO_SCROLL_EDGE_PX = 72;
 const AUTO_SCROLL_MAX_PX_PER_SECOND = 720;
 const AUTO_SCROLL_FRAME_DELTA_MS = 32;
 
-const getSupportsHoverSelection = () => {
-  if (Platform.OS !== 'web' || typeof window === 'undefined') {
-    return false;
-  }
-
-  return window.matchMedia('(hover: hover) and (pointer: fine)').matches;
-};
-
 function useSupportsHoverSelection() {
-  const [supportsHoverSelection, setSupportsHoverSelection] = useState(getSupportsHoverSelection);
-
+  const [query] = useState(() =>
+    Platform.OS === 'web' && typeof window !== 'undefined'
+      ? window.matchMedia('(hover: hover) and (pointer: fine)')
+      : null
+  );
+  const [matches, setMatches] = useState(query?.matches ?? false);
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') {
-      return;
-    }
-
-    const mediaQuery = window.matchMedia('(hover: hover) and (pointer: fine)');
-    const update = () => setSupportsHoverSelection(mediaQuery.matches);
-
+    if (!query) return;
+    const update = () => setMatches(query.matches);
     update();
-    mediaQuery.addEventListener('change', update);
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, [query]);
+  return matches;
+}
 
-    return () => {
-      mediaQuery.removeEventListener('change', update);
-    };
-  }, []);
-
-  return supportsHoverSelection;
+function backupBadge(status: DeviceMediaGalleryBadgeStatus | undefined, colors: ReturnType<typeof useThemeColors>) {
+  if (!status) return [] as const;
+  if (status === 'on-server') return [Icon.Cloud, colors.text.success] as const;
+  if (status === 'moved') return [Icon.Users, colors.text.default] as const;
+  if (status === 'local-only') return [Icon.Smartphone, colors.text.muted] as const;
+  if (status === 'stale') return [Icon.CloudOff, colors.text.warning] as const;
+  return [Icon.CloudAlert, colors.error.default] as const;
 }
 
 export function useGalleryThumbnail(item: GalleryItem, compact = false) {
@@ -417,6 +410,7 @@ function GalleryTileContent({
   itemKey,
   sourceLabel,
   sourceMark,
+  supportsHoverSelection,
   sourceColor,
   columnCount,
   pinned,
@@ -436,6 +430,7 @@ function GalleryTileContent({
   itemKey: string;
   sourceLabel?: string;
   sourceMark?: string;
+  supportsHoverSelection: boolean;
   sourceColor?: string | null;
   columnCount: number;
   pinned?: { top: number; start: number };
@@ -456,11 +451,9 @@ function GalleryTileContent({
   const [isSelected, showSelection] = useOptimistic(selected);
   const { image, retry } = useGalleryThumbnail(item);
   const isSelectable = !Platform.isTV && (isDevicePhoto || item.selectable !== false);
-  const supportsHoverSelection = useSupportsHoverSelection();
   const [focused, setFocused] = useState(false);
   const [hovered, setHovered] = useState(false);
   const backupStatus = item.type === 'album' ? undefined : item.badgeStatus;
-  const backupStatusTone = backupStatus ? getDeviceMediaGalleryStatusTone(backupStatus) : null;
 
   const { t } = useTranslation();
   const colors = useThemeColors();
@@ -474,18 +467,7 @@ function GalleryTileContent({
       : backupStatus
         ? t(`phone.status.${backupStatus}`)
         : undefined;
-  const badge =
-    backupStatusTone &&
-    (
-      {
-        healthy: [Icon.Cloud, colors.text.success],
-        moved: [Icon.Users, colors.text.default],
-        'local-only': [Icon.Smartphone, colors.text.muted],
-        stale: [Icon.CloudOff, colors.text.warning],
-        attention: [Icon.CloudAlert, colors.error.default],
-      } as const
-    )[backupStatusTone];
-  const BadgeIcon = badge?.[0];
+  const [BadgeIcon, badgeColor] = backupBadge(backupStatus, colors);
   const hasSidecar = item.type === 'photo' && (item.sidecarCount ?? 0) > 0;
   const mappedAlbum = item.type === 'album' && item.syncMapped;
   const itemRef = useRef(item);
@@ -549,13 +531,19 @@ function GalleryTileContent({
     }
   };
 
-  const selectionAccessibilityLabel = isSelected
-    ? item.type === 'album'
-      ? t('gallery.deselectAlbum', { name: item.name })
-      : t('gallery.deselectPhoto')
-    : item.type === 'album'
-      ? t('gallery.selectAlbum', { name: item.name })
-      : t('gallery.selectPhoto');
+  const selectionAccessibilityLabel =
+    item.type === 'album'
+      ? t(isSelected ? 'gallery.deselectAlbum' : 'gallery.selectAlbum', { name: item.name })
+      : t(isSelected ? 'gallery.deselectPhoto' : 'gallery.selectPhoto');
+  const footerLabel = (label: string) => (
+    <Text.Caption
+      color={theme.colors.text.light}
+      numberOfLines={2}
+      style={{ backgroundColor: colors.overlay, paddingHorizontal: 6 }}
+    >
+      {label}
+    </Text.Caption>
+  );
 
   return (
     <GestureDetector gesture={selectionGesture} touchAction="pan-y" userSelect="auto">
@@ -619,7 +607,7 @@ function GalleryTileContent({
           {hasSidecar || BadgeIcon || mappedAlbum ? (
             <TileStatus pointerEvents="none">
               {hasSidecar && <Icon.Paperclip size={16} color={colors.text.secondary} aria-hidden />}
-              {BadgeIcon && badge && <BadgeIcon color={badge[1]} size={18} aria-hidden />}
+              {BadgeIcon && <BadgeIcon color={badgeColor} size={18} aria-hidden />}
               {mappedAlbum && (
                 <Icon.RefreshCw color={colors.text.warning} size={18} accessibilityLabel={t('sync.mapped')} />
               )}
@@ -638,26 +626,8 @@ function GalleryTileContent({
                   {formatDuration(item.duration)}
                 </Badge>
               )}
-              {showOrigin ? (
-                <Text.Caption
-                  color={theme.colors.text.light}
-                  numberOfLines={2}
-                  style={{ backgroundColor: colors.overlay, paddingHorizontal: 6 }}
-                >
-                  {origin}
-                </Text.Caption>
-              ) : (
-                mark
-              )}
-              {expiryLabel && (
-                <Text.Caption
-                  color={theme.colors.text.light}
-                  numberOfLines={2}
-                  style={{ backgroundColor: colors.overlay, paddingHorizontal: 6 }}
-                >
-                  {expiryLabel}
-                </Text.Caption>
-              )}
+              {showOrigin ? footerLabel(origin) : mark}
+              {expiryLabel && footerLabel(expiryLabel)}
             </PhotoFooter>
           ) : null}
 
@@ -790,6 +760,7 @@ export const GalleryGrid = memo(function GalleryGrid({
   onItemFocus: (itemKey: string) => void;
   preferredItemKey?: string | null;
 }) {
+  const supportsHoverSelection = useSupportsHoverSelection();
   const galleryGroups = timeline?.groups ?? loadedGroups;
   const resolveTile = (item: GalleryItem | TimelinePosition) =>
     'time' in item ? loadedTiles?.get(galleryTileKey(item)) : item;
@@ -1427,6 +1398,7 @@ export const GalleryGrid = memo(function GalleryGrid({
                     key={itemKey}
                     item={item}
                     itemKey={itemKey}
+                    supportsHoverSelection={supportsHoverSelection}
                     sourceLabel={source?.label}
                     sourceMark={showSourceMarks ? source?.mark : undefined}
                     sourceColor={source?.group?.personal ? undefined : source?.group?.color}

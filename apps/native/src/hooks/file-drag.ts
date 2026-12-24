@@ -3,6 +3,7 @@ import type { FlatList, ViewInstance } from 'react-native';
 import { getFileKey, type FileFolder, type FileListItem, type useFileList } from './useFileList';
 import type { FileSearchItem } from './useFileSearch';
 import { canEditGroup, getGroupKey } from './useGroupList';
+import type { GroupLocation } from '../utils/group-transfers';
 import { moveProblem, type MoveTarget } from '../utils/file-transfers';
 
 type List = ReturnType<typeof useFileList>;
@@ -75,9 +76,9 @@ export function createEdgeScroll() {
   };
 }
 
-function availableGroup(list: List, { serverId, groupId }: Pick<FileFolder, 'serverId' | 'groupId'>) {
-  if (list.unavailable || list.serverErrors.some((error) => error.serverId === serverId)) return;
-  return list.groups.find((group) => group.serverId === serverId && group.id === groupId);
+function availableGroup(list: List, source: GroupLocation) {
+  if (list.unavailable || list.serverErrors.some((error) => error.serverId === source.serverId)) return;
+  return list.findGroup(source);
 }
 
 export function destinations(list: List, folder?: FileFolder): MoveTarget[] {
@@ -161,7 +162,7 @@ export function startFileMove(
     const current = drag.panes.get(pane)?.list;
     for (const item of sources) {
       const group = current && availableGroup(current, item);
-      if (!group || !canEditGroup(group)) return 'files.editRequired';
+      if (!canEditGroup(group)) return 'files.editRequired';
     }
     if (!hit) return;
     if (!targets.length) return 'files.destinationUnavailable';

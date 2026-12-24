@@ -1,6 +1,6 @@
 import type { AlbumSearchPathItem } from '../dto/album.dto';
 import { compareText, type DatedItem } from './common';
-import { filenameExtension, RAW_IMAGE_EXTENSIONS } from './mime';
+import { fileBasename, getFileExtension, HEIF_IMAGE_EXTENSIONS, RAW_IMAGE_EXTENSIONS } from './mime';
 
 export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
   '.jpg',
@@ -11,22 +11,25 @@ export const SUPPORTED_IMAGE_EXTENSIONS = new Set([
   '.tif',
   '.tiff',
   '.avif',
-  '.heic',
-  '.heif',
+  ...HEIF_IMAGE_EXTENSIONS,
   ...RAW_IMAGE_EXTENSIONS,
 ]);
 export const SUPPORTED_VIDEO_EXTENSIONS = new Set(['.mp4', '.mov', '.webm', '.mkv']);
 
+export const isSupportedImage = (path: string) => SUPPORTED_IMAGE_EXTENSIONS.has(getFileExtension(path));
+export const isSupportedVideo = (path: string) => SUPPORTED_VIDEO_EXTENSIONS.has(getFileExtension(path));
+export const isSupportedMedia = (path: string) => {
+  const extension = getFileExtension(path);
+  return SUPPORTED_IMAGE_EXTENSIONS.has(extension) || SUPPORTED_VIDEO_EXTENSIONS.has(extension);
+};
+
 // Use the literal basename. A '#' or '?' can be part of a filename here.
 export function getMediaFileStem(filename: string) {
-  const name = filename.split(/[\\/]/).pop() ?? filename;
+  const name = fileBasename(filename);
   const dot = name.lastIndexOf('.');
   const stem = dot > 0 ? name.slice(0, dot) : name;
-  const extension = filenameExtension(stem);
   // IMG.jpg.xmp belongs to IMG.jpg, but IMG.edit.xmp belongs to IMG.edit.jpg.
-  return SUPPORTED_IMAGE_EXTENSIONS.has(extension) || SUPPORTED_VIDEO_EXTENSIONS.has(extension)
-    ? stem.slice(0, -extension.length)
-    : stem;
+  return isSupportedMedia(stem) ? stem.slice(0, stem.lastIndexOf('.')) : stem;
 }
 
 export function buildAlbumPath(

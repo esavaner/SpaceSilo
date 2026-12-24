@@ -1,16 +1,14 @@
-import { Children, forwardRef, type ReactNode } from 'react';
-import { type ViewInstance, type ViewProps } from 'react-native';
+import { forwardRef } from 'react';
+import type { ViewInstance, ViewProps } from 'react-native';
 import styled from 'styled-components/native';
-import { IconProvider } from '../assets/icons';
 import { contrastTextColor } from '../config/colors';
 import { theme, useThemeColors } from '../config/theme';
-import { TextProvider } from './text';
+import { labelContent } from './label-content';
 
 export type BadgeSize = 'sm' | 'md' | 'lg';
 export type BadgeVariant = 'neutral' | 'success' | 'warning' | 'error' | 'info';
 
-export type BadgeProps = Omit<ViewProps, 'children'> & {
-  children?: ReactNode;
+export type BadgeProps = ViewProps & {
   size?: BadgeSize;
   variant?: BadgeVariant;
   textColor?: string;
@@ -45,7 +43,7 @@ const BadgeText = styled.Text<{ $size: BadgeSize; $color: string }>`
 `;
 
 export const Badge = forwardRef<ViewInstance, BadgeProps>(
-  ({ children, size = 'md', variant = 'neutral', textColor, backgroundColor, style, ...props }, ref) => {
+  ({ children, size = 'md', variant = 'neutral', textColor, backgroundColor, ...props }, ref) => {
     const colors = useThemeColors();
     const neutral = variant === 'neutral';
     const resolvedBackgroundColor =
@@ -62,24 +60,15 @@ export const Badge = forwardRef<ViewInstance, BadgeProps>(
       <Container
         {...props}
         ref={ref}
-        style={style}
         $size={size}
         $backgroundColor={resolvedBackgroundColor}
         $borderColor={resolvedBorderColor}
       >
-        <TextProvider color={resolvedTextColor}>
-          <IconProvider color={resolvedTextColor}>
-            {Children.map(children, (child) =>
-              typeof child === 'string' || typeof child === 'number' ? (
-                <BadgeText $size={size} $color={resolvedTextColor}>
-                  {child}
-                </BadgeText>
-              ) : (
-                child
-              )
-            )}
-          </IconProvider>
-        </TextProvider>
+        {labelContent(resolvedTextColor, children, (text) => (
+          <BadgeText $size={size} $color={resolvedTextColor}>
+            {text}
+          </BadgeText>
+        ))}
       </Container>
     );
   }

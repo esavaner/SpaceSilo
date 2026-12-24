@@ -3,7 +3,7 @@ import type { Prisma } from '@repo/shared/server';
 import { lstat } from 'node:fs/promises';
 import { asStoredMetadata } from '@/common/captured-at';
 import { getStoredThumbnailPathForMedia, hashFile, probeVideo, resolveStoredMediaPath } from '@/common/media-assets';
-import { isSupportedVideo } from '@/common/video-assets';
+import { isSupportedVideo } from '@repo/shared/common';
 import { MediaDerivativesService } from './media-derivatives.service';
 import { PrismaService } from '@/common/prisma.service';
 

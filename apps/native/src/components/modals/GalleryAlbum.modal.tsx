@@ -8,7 +8,7 @@ import {
   type GallerySelectionTask,
 } from '@/utils/gallery-actions';
 import { toast } from '@/lib/toast';
-import { useServerContext, type ServerConnectionWithClient } from '@/providers/ServerProvider';
+import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import { getGroupKey, type GroupListItem } from '@/hooks/useGroupList';
 import { useGroupDestination } from '@/hooks/useGroupDestination';
 import { useGroupAlbums } from '@/hooks/useGroupAlbums';
@@ -142,7 +142,6 @@ export const GalleryCreateAlbumModal = ({
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [submitted, setSubmitted] = useState(false);
-  const { servers } = useServerContext();
   const sources = [...selectedPhotos, ...selectedAlbums];
   if (parentAlbum) sources.push(parentAlbum);
   const source = sources[0];
@@ -155,7 +154,7 @@ export const GalleryCreateAlbumModal = ({
         }
       : undefined
   );
-  const { targetGroup: selectedGroup } = destination;
+  const { targetGroup: selectedGroup, selectedServer } = destination;
   const [selectedParentId, setSelectedParentId] = useState<string | null>(parentAlbum?.id ?? null);
   const selectionCount = formatSelectionCount(t, selectedPhotos.length, selectedAlbums.length);
   const createAlbumCopy = selectionCount
@@ -174,8 +173,6 @@ export const GalleryCreateAlbumModal = ({
           title: t('albums.create'),
           description: t('albums.createHelp'),
         };
-
-  const selectedServer = servers.find((server) => server.id === selectedGroup?.serverId) ?? null;
 
   const { albums, albumsError, isLoadingAlbums } = useGroupAlbums(selectedServer, selectedGroup?.id);
 

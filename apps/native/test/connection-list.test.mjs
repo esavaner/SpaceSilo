@@ -16,7 +16,6 @@ vi.mock('@repo/shared/native', async () => {
   const content = ({ children }) => children;
   return {
     ...(await import('./theme.mjs')),
-    Icon: new Proxy({}, { get: () => () => null }),
     Text: { S: content, L: content, H3: ({ children }) => createElement('h3', null, children) },
     Badge: ({ children }) => createElement('span', null, children),
     Button: ({ children, accessibilityLabel, isIcon }) => (isIcon ? accessibilityLabel : children),

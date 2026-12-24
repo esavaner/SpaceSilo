@@ -1,4 +1,4 @@
-import { setMarkdownTaskChecked } from '@repo/shared/common';
+import { setMarkdownTaskChecked } from '../src/utils/markdown';
 import { describe, expect, it } from 'vitest';
 
 describe('Markdown task updates', () => {
@@ -10,7 +10,7 @@ describe('Markdown task updates', () => {
   });
 
   it('skips task-like text inside fenced code blocks', () => {
-    const markdown = '```md\n- [ ] example\n```\n> - [ ] real task';
-    expect(setMarkdownTaskChecked(markdown, 0, true)).toBe('```md\n- [ ] example\n```\n> - [x] real task');
+    const code = '````md\r\n```\r\n- [ ] example\r\n````\r\n';
+    expect(setMarkdownTaskChecked(code + '> - [ ] real task\r\n', 0, true)).toBe(code + '> - [x] real task\r\n');
   });
 });

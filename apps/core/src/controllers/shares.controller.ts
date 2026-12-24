@@ -16,7 +16,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
-import { API_PREFIX_PATH } from '@repo/shared/common';
+import { guestApiPath } from '@repo/shared/common';
 import {
   BrowseShareRequest,
   CreateShareRequest,
@@ -26,7 +26,7 @@ import {
   type TokenPayload,
 } from '@repo/shared/server';
 import type { Request, Response } from 'express';
-import { Auth, AuthType } from '@/decorators/auth.decorator';
+import { Auth } from '@/decorators/auth.decorator';
 import { User } from '@/decorators/user.decorator';
 import { grantSeconds, SharesService } from '@/services/shares.service';
 
@@ -69,7 +69,7 @@ const readGrant = (request: Request) =>
     .find((part) => part.startsWith(grantCookie + '='))
     ?.slice(grantCookie.length + 1) ?? '';
 
-@Auth(AuthType.None)
+@Auth('public')
 @UseGuards(ThrottlerGuard)
 @Controller('guest')
 export class GuestSharesController {
@@ -85,7 +85,7 @@ export class GuestSharesController {
   ) {
     const { page, grant } = await this.shares.open(id, dto);
     response.cookie(grantCookie, grant, {
-      path: API_PREFIX_PATH + '/guest/' + id,
+      path: guestApiPath(id),
       maxAge: grantSeconds * 1000,
       httpOnly: true,
       sameSite: 'strict',

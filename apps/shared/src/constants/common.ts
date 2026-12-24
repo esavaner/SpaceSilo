@@ -6,6 +6,9 @@ export const TRASH_DAY_MS = 86_400_000;
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+export const isNonNegativeSafeInteger = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
 export const uniqueIds = (ids?: readonly string[]) => [...new Set((ids ?? []).filter(Boolean))];
 
 export function appendToGroup<K, T>(groups: Map<K, T[]>, key: K, item: T) {
@@ -18,7 +21,8 @@ export const SHA256_HEX = /^[a-f0-9]{64}$/;
 export const isSha256 = (value: unknown): value is string => typeof value === 'string' && SHA256_HEX.test(value);
 
 // bcrypt ignores input after the first 72 UTF-8 bytes.
-export const fitsPasswordLimit = (value: string) => new TextEncoder().encode(value).length <= 72;
+export const MAX_PASSWORD_BYTES = 72;
+export const fitsPasswordLimit = (value: string) => new TextEncoder().encode(value).length <= MAX_PASSWORD_BYTES;
 
 // Match the database's C collation for IDs and keep page order independent of the device locale.
 export const compareText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
@@ -64,11 +68,15 @@ export function normalizeServerUrl(value: string) {
 
 export const hasServerWideAccess = (role?: Role) => role === 'owner' || role === 'admin';
 
-export const hasGroupOwnerAccess = (role: Role | undefined, userId: string | undefined, ownerId: string) =>
-  hasServerWideAccess(role) || userId === ownerId;
-
 export type GroupAccessRequirement = GroupAccessLevel | 'owner';
 const accessRank: Record<GroupAccessRequirement, number> = { read: 1, edit: 2, admin: 3, owner: 4 };
+
+export const effectiveGroupAccess = (
+  role: Role | undefined,
+  userId: string | undefined,
+  ownerId: string,
+  membership: GroupAccessLevel | undefined
+): GroupAccessRequirement | undefined => (hasServerWideAccess(role) || userId === ownerId ? 'owner' : membership);
 
 export const hasGroupAccess = (access: GroupAccessRequirement, required: GroupAccessRequirement) =>
   accessRank[access] >= accessRank[required];

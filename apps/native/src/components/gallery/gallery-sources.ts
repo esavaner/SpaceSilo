@@ -98,7 +98,7 @@ export function gallerySelection(items: GalleryItem[], sources: Map<string, Gall
   const mixed = selected.length > 1;
   const hasAlbums = selected.some((source) => source.albums.length);
   const incomplete = selected.some((source) => source.incomplete.length);
-  const editable = selected.length > 0 && selected.every((source) => source.group && canEditGroup(source.group));
+  const editable = selected.length > 0 && selected.every((source) => canEditGroup(source.group));
   return {
     selected,
     group,

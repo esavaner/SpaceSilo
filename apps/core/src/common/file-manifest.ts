@@ -1,4 +1,4 @@
-import { compareText, type TransferEntry, type TransferManifest } from '@repo/shared/common';
+import { childFileUri, compareText, type TransferEntry, type TransferManifest } from '@repo/shared/common';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { Err } from './api-message';
@@ -36,7 +36,7 @@ export async function fileManifest(root: FileEntry, signal?: AbortSignal): Promi
         await using handles = new AsyncDisposableStack();
         const child = await holdChild(handles, entry, name, { required: true });
         if (!child) throw Err.Conflict('api.file.sourceChanged');
-        await visit(child, path ? path + '/' + name : name);
+        await visit(child, childFileUri(path, name));
       }
     }
     if (fileVersion(await fs.promises.stat(entry.path)) !== version) throw Err.Conflict('api.file.sourceChanged');

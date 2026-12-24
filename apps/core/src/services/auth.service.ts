@@ -7,7 +7,6 @@ import {
   LoginRequest,
   RefreshRequest,
   type SessionResponse,
-  TokenClaims,
   TokenPayload,
   type Prisma,
   type UserResponse,
@@ -31,11 +30,11 @@ export class AuthService {
     private readonly settingsService: SettingsService
   ) {}
 
-  private signTokens({ email, sub, role }: TokenClaims, sid: string, now: Date) {
-    const claims = { email, sub, role, sid, iat: Math.floor(now.getTime() / 1000) };
+  private signTokens({ email, id: sub, role }: UserResponse, sid: string, now: Date) {
+    const claims = { email, sub, role, sid, iat: Math.floor(now.getTime() / 1000) } satisfies Omit<TokenPayload, 'typ'>;
 
     return {
-      accessToken: this.jwtService.sign({ ...claims, typ: 'access' }, { expiresIn: '30m' }),
+      accessToken: this.jwtService.sign({ ...claims, typ: 'access' }),
       refreshToken: this.jwtService.sign(
         { ...claims, typ: 'refresh', jti: randomUUID() },
         { expiresIn: REFRESH_LIFETIME_SECONDS }
@@ -54,7 +53,7 @@ export class AuthService {
   ): Promise<AuthResponse> {
     const id = randomUUID();
     const now = new Date();
-    const tokens = this.signTokens({ email: user.email, sub: user.id, role: user.role }, id, now);
+    const tokens = this.signTokens(user, id, now);
     await client.session.create({
       data: {
         id,
@@ -130,17 +129,17 @@ export class AuthService {
     this.settingsService.assertServerAvailable(session.user.role);
 
     const { password: _password, ...user } = session.user;
-    const tokens = this.signTokens({ email: user.email, sub: user.id, role: user.role }, session.id, now);
+    const tokens = this.signTokens(user, session.id, now);
     const updated = await this.prisma.session.updateMany({
       where: { id: session.id, userId: user.id, tokenHash, expiresAt: { gt: now } },
       data: { tokenHash: hashToken(tokens.refreshToken), lastUsedAt: now, expiresAt: this.expiresAt(now) },
     });
 
     if (updated.count !== 1) {
-      const current = await this.prisma.session.findUnique({ where: { id: session.id } });
-      if (current && current.userId === user.id && current.tokenHash !== tokenHash) {
-        await this.prisma.session.deleteMany({ where: { id: session.id, userId: user.id } });
-      }
+      // Reusing a token after a concurrent rotation revokes the whole session.
+      await this.prisma.session.deleteMany({
+        where: { id: session.id, userId: user.id, tokenHash: { not: tokenHash } },
+      });
       throw Err.Unauthorized('api.authInvalidRefreshToken');
     }
 

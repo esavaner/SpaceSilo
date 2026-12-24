@@ -31,7 +31,7 @@ import { startStaging, withStaging, type TransferStaging } from '@/common/transf
 import { AlbumService } from './album.service';
 import { DeviceMediaDerivativesService } from './device-media-derivatives.service';
 import { DeviceMediaService } from './device-media.service';
-import { GroupAccess, GroupAccessService } from './group-access.service';
+import { GroupAccessService } from './group-access.service';
 import { MediaService } from './media.service';
 import { SettingsService } from './settings.service';
 
@@ -52,7 +52,7 @@ export class GalleryTransferService {
   ) {}
 
   async start(dto: StartGalleryTransferRequest, user: TokenPayload) {
-    await this.access.assert(user, dto.groupId, GroupAccess.edit);
+    await this.access.assert(user, dto.groupId, 'edit');
     return { ...startStaging({ ...dto, kind: 'gallery' }, user.sub), maxBytes: this.settings.getMaxUploadSize() };
   }
 
@@ -66,7 +66,7 @@ export class GalleryTransferService {
     if (dto.destinationGroupId) {
       if (dto.groupId === dto.destinationGroupId) throw Err.Conflict('api.commonConflict');
       await this.access.assertTransfer(user, dto.groupId, dto.destinationGroupId);
-    } else await this.access.assert(user, dto.groupId, GroupAccess.edit);
+    } else await this.access.assert(user, dto.groupId, 'edit');
     const item = await this.activeMedia(dto.groupId, dto.mediaId);
     if (item.updatedAt.toISOString() !== dto.version) throw changed();
     const { manifest, digest, revision } = describeMedia(item);
@@ -74,7 +74,7 @@ export class GalleryTransferService {
   }
 
   async read(dto: ReadGalleryChunkRequest, user: TokenPayload) {
-    await this.access.assert(user, dto.groupId, GroupAccess.edit);
+    await this.access.assert(user, dto.groupId, 'edit');
     const file = await this.prisma.mediaFile.findFirst({
       where: {
         id: dto.fileId,
@@ -94,7 +94,7 @@ export class GalleryTransferService {
     if (dto.localGroupId) {
       if (dto.localGroupId === groupId) throw Err.Conflict('api.commonConflict');
       await this.access.assertTransfer(user, dto.localGroupId, groupId);
-    } else await this.access.assert(user, groupId, GroupAccess.edit);
+    } else await this.access.assert(user, groupId, 'edit');
     const max = this.settings.getMaxUploadSize();
     if (dto.entries.some((entry) => entry.size > max)) throw Err.FileTooLarge(max);
   }
@@ -188,7 +188,7 @@ export class GalleryTransferService {
   async complete(dto: CompleteTransferRequest, user: TokenPayload, signal: AbortSignal) {
     const ticket = verifyTransfer<GallerySnapshotRequest>(this.jwt, audience, dto, user);
     const { mediaId: id, groupId, revision, destinationGroupId } = ticket;
-    await this.access.assert(user, groupId, GroupAccess.edit);
+    await this.access.assert(user, groupId, 'edit');
     const item = await this.prisma.media.findFirst({ where: { groupId, id }, include });
     if (!item) throw changed();
     if (item.deletedAt) return { moved: true };
@@ -211,7 +211,7 @@ export class GalleryTransferService {
       await tx.$queryRaw`SELECT id FROM "Media" WHERE id IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
       await tx.$queryRaw`SELECT id FROM "MediaFile" WHERE "mediaId" IN (${Prisma.join(ids)}) ORDER BY id FOR UPDATE`;
       const rows = await tx.media.findMany({
-        where: { id: { in: ids }, deletedAt: null, group: this.access.accessibleGroupFilter(user, GroupAccess.edit) },
+        where: { id: { in: ids }, deletedAt: null, group: this.access.accessibleGroupFilter(user, 'edit') },
         include,
       });
       const current = rows.find((row) => row.id === id && row.groupId === groupId);

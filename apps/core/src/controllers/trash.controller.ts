@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Patch, Post } from '@nestjs/common';
 import { type TokenPayload, TrashActionRequest, TrashPageRequest, TrashRetention } from '@repo/shared/server';
-import { Roles } from '@/decorators/roles.decorator';
+import { Roles } from '@/decorators/auth.decorator';
 import { User } from '@/decorators/user.decorator';
 import { TrashService } from '@/services/trash.service';
 

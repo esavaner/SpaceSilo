@@ -1,3 +1,4 @@
+import type { ServerConnectionWithClient } from '@/providers/ServerProvider';
 import type { DeviceMediaItem } from '@/lib/device-media-library';
 import type { GalleryPhotoItem } from '../gallery/GalleryBrowserGrid';
 
@@ -37,3 +38,12 @@ export const mediaViewerSourceKey = (source: MediaViewerSource) =>
         ? `device:${source.gallery.deviceId}`
         : `${source.serverId}:${source.mediaId}${source.fileId ? ':' + source.fileId : ''}`
       : `device:${source.id}`;
+
+export function mediaViewerServer(source: MediaViewerSource, servers: ServerConnectionWithClient[]) {
+  if (source.kind === 'device-media') return;
+  return servers.find(
+    (server) =>
+      server.id === source.serverId &&
+      (source.kind !== 'media' || !source.gallery || server.client.account?.id === source.gallery.accountId)
+  );
+}

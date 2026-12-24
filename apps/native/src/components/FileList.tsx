@@ -56,10 +56,7 @@ const FileEntry = styled.View<{ $selected: boolean; $menuOpen: boolean }>`
 
 const FileTarget = styled.Pressable`
   position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
+  inset: 0;
   border-radius: ${theme.radius[300]};
   cursor: pointer;
   &:active {
@@ -183,12 +180,7 @@ const FileRow = memo(function FileRow({
         group={group}
       />
       {!selecting && (
-        <FileOptionsDropdown
-          file={item}
-          path={path}
-          canEdit={Boolean(group && canEditGroup(group))}
-          onOpenChange={setMenuOpen}
-        />
+        <FileOptionsDropdown file={item} path={path} canEdit={canEditGroup(group)} onOpenChange={setMenuOpen} />
       )}
     </FileEntry>
   );

@@ -74,6 +74,7 @@ const MIME_TYPES: Readonly<Record<string, string>> = Object.freeze({
 });
 
 const RAW_MIME_TYPE = 'image/x-raw';
+export const HEIF_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set(['.heic', '.heif']);
 export const RAW_IMAGE_EXTENSIONS: ReadonlySet<string> = new Set([
   '.arw',
   '.cr2',
@@ -91,7 +92,7 @@ const TEXT_APPLICATION_MIME_TYPES = new Set([
   'application/xml',
   'application/yaml',
 ]);
-const UNSUPPORTED_PREVIEW_MIME_TYPES = new Set(['image/heic', 'image/heif', 'image/x-raw']);
+const UNSUPPORTED_PREVIEW_MIME_TYPES = new Set(['image/heic', 'image/heif', RAW_MIME_TYPE]);
 const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown']);
 
 export type ViewerFileKind = 'image' | 'video' | 'audio' | 'pdf' | 'markdown' | 'text' | 'fallback';
@@ -105,7 +106,8 @@ export function filenameExtension(basename: string) {
   return dot > 0 ? basename.slice(dot).toLowerCase() : '';
 }
 
-export const getFileExtension = (name: string) => filenameExtension(name.split(/[\\/]/).pop() ?? '');
+export const fileBasename = (path: string) => path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1);
+export const getFileExtension = (path: string) => filenameExtension(fileBasename(path));
 
 export const getFileMimeType = (name: string) => {
   const extension = getFileExtension(name);

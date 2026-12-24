@@ -5,8 +5,6 @@ import { JwtModule } from '@nestjs/jwt';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import { AuthGuard } from './guards/auth.guard';
-import { RolesGuard } from './guards/roles.guard';
-import { ServerAvailabilityGuard } from './guards/server-availability.guard';
 import { AlbumController } from './controllers/album.controller';
 import { GalleryController } from './controllers/gallery.controller';
 import { GalleryTransferController } from './controllers/gallery-transfer.controller';
@@ -68,8 +66,6 @@ checkStorageRoots();
   ],
   providers: [
     { provide: APP_GUARD, useClass: AuthGuard },
-    { provide: APP_GUARD, useClass: RolesGuard },
-    { provide: APP_GUARD, useClass: ServerAvailabilityGuard },
     PrismaService,
     MediaService,
     MediaDerivativesService,

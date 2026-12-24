@@ -1,7 +1,12 @@
-import { createContext, useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createContext, useEffect, useId, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { Platform, type PressableProps, type KeyDownEvent } from 'react-native';
 
 export const ModalRegion = createContext<'body' | 'sheetActions' | 'actions' | null>(null);
+
+export const useControlId = (prefix: string, id?: string) => {
+  const generated = useId();
+  return id || `${prefix}-${generated.replace(/:/g, '')}`;
+};
 
 // Web Pressable assigns tabIndex=0 even when focusable is false. TV uses focusable for D-pad navigation.
 export const pressableFocus = (
@@ -110,4 +115,12 @@ export const useNativeInteraction = ({ onFocus, onBlur, onPressIn, onPressOut }:
   } satisfies Handlers;
 
   return { isActive: focused || pressed, ...handlers };
+};
+
+export const usePressableInteraction = (
+  enabled: boolean,
+  props: Handlers & Pick<PressableProps, 'focusable' | 'tabIndex'>
+) => {
+  const { isActive, ...handlers } = useNativeInteraction(props);
+  return { $active: isActive, ...pressableFocus(enabled, props), ...handlers };
 };

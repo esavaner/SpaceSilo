@@ -30,7 +30,6 @@ vi.mock('@repo/shared/native', async () => {
   return {
     useModal: () => ({ openModal }),
     ...(await import('./theme.mjs')),
-    Icon: { Smartphone: stub, Users: stub, Plus: stub, User: stub, Trash: stub, CircleCheck: stub, Pause: stub },
     Avatar: stub,
     Badge: stub,
     Text: {

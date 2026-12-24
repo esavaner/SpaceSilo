@@ -72,7 +72,7 @@ export const GroupOptionsDropdown = ({ group, onOpenChange, onExit }: Props) => 
 
   return (
     <ItemActionsDropdown
-      label={t('groups.actions', { name: group.name })}
+      label={t('actionsFor', { name: group.name })}
       items={[
         ...items,
         {

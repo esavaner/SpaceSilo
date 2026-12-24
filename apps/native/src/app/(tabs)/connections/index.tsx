@@ -1,11 +1,11 @@
 import { FormActions } from '@/components/layout';
 import { SettingsContent, SettingsHeading, SettingsPanel } from '@/components/settings-layout';
-import { FormInput, formInputActions, formSubmit } from '@/components/FormInput';
+import { formSubmit } from '@/components/FormInput';
 import { AddButton } from '@/components/page-header';
 import { BaseLayout } from '@/components/base-layout';
 import { ConnectionList } from '@/components/ConnectionList';
 import { ConfirmModal } from '@/components/modals/Confirm.modal';
-import { EmailPasswordFields } from '@/components/onboarding/auth-form';
+import { CredentialFields } from '@/components/onboarding/auth-form';
 import { useValidators } from '@/hooks/useValidators';
 import { useServerContext } from '@/providers/ServerProvider';
 import { toast } from '@/lib/toast';
@@ -111,18 +111,7 @@ export default function ConnectionsPage() {
         {adding ? (
           <SettingsPanel>
             <SettingsHeading icon={Icon.Plus} title={t('connections.add')} />
-            <FormInput
-              control={control}
-              name="serverUrl"
-              label={t('form.url')}
-              placeholder={t('form.urlHint')}
-              autoFocus
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="url"
-              {...formInputActions(submit, () => setFocus('email'))}
-            />
-            <EmailPasswordFields control={control} submit={submit} focusPassword={() => setFocus('password')} />
+            <CredentialFields control={control} submit={submit} includeServerUrl setFocus={setFocus} />
             <FormActions>
               <Button variant="secondary" onPress={() => setAdding(false)}>
                 {t('cancel')}

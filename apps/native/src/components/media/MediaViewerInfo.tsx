@@ -21,7 +21,7 @@ import { Fragment, type ReactNode, useState } from 'react';
 import { Platform, ScrollView } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import styled from 'styled-components/native';
-import { type MediaViewerSource } from './MediaViewer.types';
+import { mediaViewerServer, type MediaViewerSource } from './MediaViewer.types';
 
 const Panel = styled.View`
   flex: 1;
@@ -212,13 +212,7 @@ export function MediaViewerInfo({
   const { t, i18n } = useTranslation();
   const { servers } = useServerContext();
   const local = source.kind === 'device-media';
-  const server = local
-    ? undefined
-    : servers.find(
-        (item) =>
-          item.id === source.serverId &&
-          (source.kind !== 'media' || !source.gallery || item.client.account?.id === source.gallery.accountId)
-      );
+  const server = mediaViewerServer(source, servers);
   const [selectedFileId, setSelectedFileId] = useState(source.kind === 'media' ? source.fileId : undefined);
   const [editing, setEditing] = useState(false);
   const queryClient = useQueryClient();
@@ -230,39 +224,27 @@ export function MediaViewerInfo({
     enabled: Boolean(phone && phone.size === null),
     networkMode: 'always',
   });
+  const lookup =
+    source.kind === 'file' ? { groupId: source.groupId, fileUri: source.fileUri, trashId: source.trashId } : undefined;
+  const serverId = local ? '' : source.serverId;
   const fileQuery = useQuery({
-    queryKey: [
-      'file-info',
-      local ? '' : source.serverId,
-      source.kind === 'file' ? source.groupId : '',
-      source.kind === 'file' ? source.fileUri : '',
-      source.kind === 'file' ? source.trashId : undefined,
-    ],
-    queryFn: () =>
-      server!.client.files.info({
-        groupId: source.kind === 'file' ? source.groupId : '',
-        fileUri: source.kind === 'file' ? source.fileUri : '',
-        trashId: source.kind === 'file' ? source.trashId : undefined,
-      }),
-    enabled: Boolean(server) && source.kind === 'file',
+    queryKey: ['file-info', serverId, lookup?.groupId, lookup?.fileUri, lookup?.trashId],
+    queryFn: () => server!.client.files.info(lookup!),
+    enabled: Boolean(server && lookup),
   });
-  const mediaQueryKey = [
-    'media-info',
-    local ? '' : source.serverId,
-    server?.client.account?.id,
-    source.kind === 'media' ? source.mediaId : '',
-  ];
+  const mediaId = source.kind === 'media' ? source.mediaId : '';
+  const mediaQueryKey = ['media-info', serverId, server?.client.account?.id, mediaId];
   const mediaQuery = useQuery({
     queryKey: mediaQueryKey,
-    queryFn: ({ signal }) => server!.client.photo.info(source.kind === 'media' ? source.mediaId : '', signal),
+    queryFn: ({ signal }) => server!.client.photo.info(mediaId, signal),
     enabled: Boolean(server) && source.kind === 'media',
   });
-  const isLoading = local ? false : source.kind === 'file' ? fileQuery.isLoading : mediaQuery.isLoading;
-  const isError = local ? false : source.kind === 'file' ? fileQuery.isError : mediaQuery.isError;
+  const query = local ? undefined : lookup ? fileQuery : mediaQuery;
+  const { isLoading, isError } = query ?? {};
   const formatDate = (value?: Date | string | null) =>
     value ? new Date(value).toLocaleString(i18n.language, { dateStyle: 'medium', timeStyle: 'medium' }) : null;
 
-  const file = source.kind === 'file' ? fileQuery.data : undefined;
+  const file = lookup && fileQuery.data;
   const media = source.kind === 'media' ? mediaQuery.data : undefined;
   const mediaFiles = media?.files ?? [];
   const selectedFile = mediaFiles.find((item) => item.id === selectedFileId) ?? mediaFiles[0];
@@ -270,10 +252,10 @@ export function MediaViewerInfo({
   let download: ViewerFile | undefined;
   if (local) {
     download = currentFile;
-  } else if (server && source.kind === 'file' && file) {
-    const { groupId, fileUri, trashId } = source;
+  } else if (server && lookup && file) {
+    const { groupId, fileUri, trashId } = lookup;
     if (!file.isDirectory) {
-      download = fileDownload(server.client, { groupId, fileUri, trashId }, file);
+      download = fileDownload(server.client, lookup, file);
     } else if (!trashId) {
       download = archiveDownload(server.client, { groupId, source: 'files', items: [fileUri] }, file.name);
     }

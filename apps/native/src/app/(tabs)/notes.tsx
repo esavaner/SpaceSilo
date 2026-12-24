@@ -107,7 +107,7 @@ export default function NotesPage() {
         groups={groups}
         group={group}
         serverLabel={serverLabel}
-        canEdit={Boolean(group && canEditGroup(group))}
+        canEdit={canEditGroup(group)}
       />
     );
   };
@@ -167,7 +167,7 @@ export default function NotesPage() {
         <WrappingGrid onLayout={onLayout}>
           {visibleNotes.map((note) => {
             const group = groupLookup.get(getGroupKey(note));
-            const canEdit = Boolean(group && canEditGroup(group));
+            const canEdit = canEditGroup(group);
             const title = noteTitle(note, t('notes.untitled'), 72);
             const hasTitle = Boolean(note.title?.trim());
             const showGroup = !isOwnPersonalGroup(group, serverLookup.get(note.serverId)?.client.account?.id);

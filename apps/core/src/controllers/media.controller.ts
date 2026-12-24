@@ -24,7 +24,7 @@ import {
 } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
 import type { Request, Response } from 'express';
-import { Auth, AuthType } from '@/decorators/auth.decorator';
+import { Auth } from '@/decorators/auth.decorator';
 
 @Controller(PHOTO_PATH)
 export class MediaController {
@@ -82,7 +82,7 @@ export class MediaController {
   }
 
   @Get([':id/file', ':id/components/:fileId/file'])
-  @Auth(AuthType.Bearer, AuthType.Viewer)
+  @Auth('bearer-or-viewer')
   findImage(
     @Param('id') id: string,
     @Param('fileId') fileId: string | undefined,
@@ -99,7 +99,7 @@ export class MediaController {
   }
 
   @Get(':id/preview')
-  @Auth(AuthType.Bearer, AuthType.Viewer)
+  @Auth('bearer-or-viewer')
   async findPreview(
     @Param('id') id: string,
     @User() user: TokenPayload,

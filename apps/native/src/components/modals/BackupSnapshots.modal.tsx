@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { BackupBrowseResponse, BackupResponse } from '@repo/shared/common';
+import { childFileUri, type BackupBrowseResponse, type BackupResponse } from '@repo/shared/common';
 import {
   Button,
   Checkbox,
@@ -134,7 +134,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
               <EmptyState description={t('backups.snapshots.emptyFolder')} />
             ) : (
               data.entries.map(({ name, directory, size }) => {
-                const child = path ? `${path}/${name}` : name;
+                const child = childFileUri(path, name);
                 const open = directory
                   ? () => setHistory([...history, { snapshot, path: child, offset: 0 }])
                   : canRestore
@@ -173,7 +173,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
                 variant="secondary"
                 onPress={() => setHistory([...history, { snapshot, path, offset: data.nextOffset! }])}
               >
-                {t('backups.snapshots.next')}
+                {t('nextPage')}
               </Button>
             </WrappingRow>
           )}
@@ -183,7 +183,7 @@ export function BackupSnapshotsModal({ server, backup, canRestore }: Props) {
         {history.length > 1 ? (
           <Button variant="secondary" onPress={() => setHistory(history.slice(0, -1))}>
             <Icon.ChevronLeft size={18} aria-hidden />
-            {t('backups.snapshots.back')}
+            {t('back')}
           </Button>
         ) : (
           <Button variant="secondary" onPress={closeModal}>

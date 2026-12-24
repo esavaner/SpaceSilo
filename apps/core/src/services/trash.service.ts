@@ -12,7 +12,7 @@ import { Err } from '@/common/api-message';
 import { PrismaService } from '@/common/prisma.service';
 import { AlbumService } from './album.service';
 import { FilesService } from './files.service';
-import { GroupAccess, GroupAccessService } from './group-access.service';
+import { GroupAccessService } from './group-access.service';
 import { MediaService } from './media.service';
 
 @Injectable()
@@ -39,7 +39,7 @@ export class TrashService {
   }
 
   async page({ section, groupIds, skip, take }: TrashPageRequest, user: TokenPayload): Promise<TrashPageResponse> {
-    const groups = await this.access.findAccessibleGroupIds(user, GroupAccess.read, groupIds);
+    const groups = await this.access.findAccessibleGroupIds(user, 'read', groupIds);
     if (!groups.length) return { items: [], counts: [] };
 
     // Page albums and photos together, including ties at a bulk deletion timestamp.
@@ -86,7 +86,7 @@ export class TrashService {
 
   async change({ action, groupIds, kind, ids }: TrashActionRequest, user: TokenPayload) {
     const restore = action === 'restore';
-    const required = restore || kind === 'file' ? GroupAccess.edit : GroupAccess.admin;
+    const required = restore || kind === 'file' ? 'edit' : 'admin';
     const allowed = new Set(await this.access.findAccessibleGroupIds(user, required, groupIds));
     if (groupIds.some((id) => !allowed.has(id))) throw Err.Forbidden('api.groupsAccessDenied');
 

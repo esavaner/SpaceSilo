@@ -266,7 +266,7 @@ export function ServerUsers({ server }: { server: ServerConnectionWithClient }) 
 
     return (
       <ItemActionsDropdown
-        label={t('users.actions', { name: user.name || user.email })}
+        label={t('actionsFor', { name: user.name || user.email })}
         disabled={isUpdating}
         items={actions}
       />

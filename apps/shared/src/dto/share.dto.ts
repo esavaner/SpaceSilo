@@ -1,5 +1,6 @@
 import { ArrayNotEmpty, IsEnum, IsISO8601, IsObject, IsOptional, MaxLength, Matches } from 'class-validator';
 import { ShareKind } from '../prisma/generated/enums';
+import { MAX_PASSWORD_BYTES } from '../constants/common';
 import type { getGuestPreview } from '../constants/mime';
 import {
   IfProvided,
@@ -18,7 +19,7 @@ export class ShareSettingsRequest {
   expiresAt?: string | null;
 
   @OptionalNonEmptyString()
-  @MaxLength(72)
+  @MaxLength(MAX_PASSWORD_BYTES)
   password?: string | null;
 }
 
@@ -58,7 +59,7 @@ export class OpenShareRequest {
   secret!: string;
 
   @OptionalString()
-  @MaxLength(72)
+  @MaxLength(MAX_PASSWORD_BYTES)
   password?: string;
 }
 

@@ -8,6 +8,8 @@ import {
   numberedFilename,
   storedComponentRole,
   uniqueIds,
+  isSupportedMedia,
+  isSupportedVideo,
 } from '@repo/shared/common';
 import {
   Prisma,
@@ -25,7 +27,7 @@ import * as path from 'path';
 import { Err } from '@/common/api-message';
 import { environment } from '@/common/env.validation';
 import { FileScope } from '@/common/file-scope';
-import { getStoredVideoDetails, isSupportedVideo, type VideoAssetMetadata } from '@/common/video-assets';
+import { getStoredVideoDetails, type VideoAssetMetadata } from '@/common/video-assets';
 import { asStoredMetadata, extractCapturedAt } from '@/common/captured-at';
 import {
   getStoredMediaPath,
@@ -38,7 +40,6 @@ import {
   mediaContentVersion,
   mediaFileVersion,
   type DerivativeAssetPath,
-  isSupportedMedia,
   parseExif,
   probeVideo,
   readImageDimensions,
@@ -50,7 +51,7 @@ import {
 import type { Response } from 'express';
 import { formatErrorCode } from '@/common/utils';
 import { createStreamableFile } from '@/common/stream-file';
-import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
+import { GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 import { resolveStorageGroupPath } from '@/common/group-path';
 import { JwtService } from '@nestjs/jwt';
 import { assertViewerVersion, signViewerToken, type ViewerUser } from '@/common/viewer-token';
@@ -91,11 +92,7 @@ type AttachFileInput = {
 
 type AttachFileResult = { media: MediaSummary; promoted: boolean };
 
-type ManifestFileInput = {
-  filePath: string;
-  originalName: string;
-  hash: string;
-  size: number;
+type ManifestFileInput = Pick<AttachFileInput, 'filePath' | 'originalName' | 'hash' | 'size'> & {
   role: string;
   modifiedAt?: Date;
 };
@@ -146,7 +143,7 @@ export class MediaService {
     ) {
       throw Err.BadRequest('api.photosCaptureDate');
     }
-    const photos = await this.ensurePhotos(dto.photoIds, user, { deletedAt: null }, GroupAccess.edit);
+    const photos = await this.ensurePhotos(dto.photoIds, user, { deletedAt: null }, 'edit');
     const ids = photos.map((photo) => photo.id);
     if (!ids.length) throw Err.BadRequest('api.photosPhotosMissing');
 
@@ -214,7 +211,7 @@ export class MediaService {
       throw Err.NotFound('api.photosErrorNotFound');
     }
 
-    const { access } = await this.groupAccess.assert(user, photo.groupId);
+    const access = await this.groupAccess.assert(user, photo.groupId);
     return { ...photo, access };
   }
 
@@ -248,7 +245,7 @@ export class MediaService {
   ): Promise<MediaBulkActionResponse> {
     const scope = ids === 'all' ? 'all' : 'selected';
     const state: Prisma.MediaWhereInput = { deletedAt: action === 'trash' ? null : { not: null } };
-    const required = action === 'delete-permanently' ? GroupAccess.admin : GroupAccess.edit;
+    const required = action === 'delete-permanently' ? 'admin' : 'edit';
     const where = {
       ...state,
       group: this.groupAccess.accessibleGroupFilter(user, required),
@@ -335,7 +332,7 @@ export class MediaService {
       throw Err.BadRequest('api.photosFileRequired');
     }
 
-    const groupId = await this.groupAccess.resolveGroupId(user, dto.groupId, GroupAccess.edit);
+    const groupId = await this.groupAccess.resolveGroupId(user, dto.groupId);
     // RAW and HEIF metadata fallback depends on the extension. Multer generates extensionless names.
     let stagedPath = file.path;
     if (requiresImageDerivative(originalName)) {
@@ -351,7 +348,7 @@ export class MediaService {
 
     // Stage and hash concurrently, then resolve names and duplicates against earlier commits in this group.
     return locks.request(`gallery-upload:${groupId}`, { signal }, async () => {
-      await this.groupAccess.assert(user, groupId, GroupAccess.edit);
+      await this.groupAccess.assert(user, groupId, 'edit');
       return this.commitUpload(
         { groupId, originalName, filePath: stagedPath, size: file.size, hash, capturedAt, ownerId: user.sub },
         dto.conflict,
@@ -838,29 +835,26 @@ export class MediaService {
       where: { mediaId: media.id },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     });
-
     const fileInfos = await Promise.all(
-      files.map(async (file): Promise<MediaFileInfoResponse> => {
-        return {
-          id: file.id,
-          originalName: file.originalName,
-          extension: path.extname(file.originalName).toLowerCase(),
-          mimeType: getFileMimeType(file.originalName),
-          size: Number(file.size),
-          hash: file.hash,
-          path: file.path,
-          displayable: file.displayable,
-          isMain: file.path === media.path,
-          modifiedAt: file.modifiedAt,
-          available: file.available,
-          createdAt: file.createdAt,
-          ...(isSupportedVideo(file.originalName)
-            ? getStoredVideoDetails(media.metadata)
-            : file.available && file.displayable
-              ? await this.readImageDetails(media.groupId, file.path)
-              : {}),
-        };
-      })
+      files.map(async (file): Promise<MediaFileInfoResponse> => ({
+        id: file.id,
+        originalName: file.originalName,
+        extension: path.extname(file.originalName).toLowerCase(),
+        mimeType: getFileMimeType(file.originalName),
+        size: Number(file.size),
+        hash: file.hash,
+        path: file.path,
+        displayable: file.displayable,
+        isMain: file.path === media.path,
+        modifiedAt: file.modifiedAt,
+        available: file.available,
+        createdAt: file.createdAt,
+        ...(isSupportedVideo(file.originalName)
+          ? getStoredVideoDetails(media.metadata)
+          : file.available && file.displayable
+            ? await this.readImageDetails(media.groupId, file.path)
+            : {}),
+      }))
     );
 
     return {

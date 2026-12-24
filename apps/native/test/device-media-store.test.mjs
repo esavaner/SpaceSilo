@@ -3761,7 +3761,6 @@ async function syncRoute(view) {
     ModalButtons: Container,
     Switch: () => null,
     Text: { H3: Text, H2: Text, H1: Text, L: Text, M: Text, S: Text },
-    Icon: { CircleCheck: () => null, TriangleExclamationPoint: () => null, Info: () => null },
     ...(await import('./theme.mjs')),
     useModal: () => ({}),
   }));

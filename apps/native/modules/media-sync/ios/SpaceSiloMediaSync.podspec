@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name = 'SpaceSiloMediaSync'
   s.version = '1.0.0'
-  s.summary = 'Bounded execution for automatic photo backup'
+  s.summary = 'Camera Roll access, media hashing and automatic photo backup'
   s.homepage = 'https://github.com/esavaner/SpaceSilo'
   s.license = { :type => 'MIT' }
   s.author = 'SpaceSilo'
@@ -9,5 +9,6 @@ Pod::Spec.new do |s|
   s.platform = :ios, '16.4'
   s.static_framework = true
   s.source_files = '*.swift'
+  s.frameworks = 'Photos', 'CryptoKit'
   s.dependency 'ExpoModulesCore'
 end

@@ -53,7 +53,7 @@ function RemoveMemberModal({ group, member }: { group: GroupDetail; member: Grou
   const { removeMember, isPending } = useGroupActions();
   return (
     <FormModal
-      title={t('groups.removeMember', { name: member.user.name || member.user.email })}
+      title={t('removeNamed', { name: member.user.name || member.user.email })}
       message={t('groups.removeMemberHelp', { group: group.name })}
       confirmLabel={t('remove')}
       destructive
@@ -145,8 +145,6 @@ export default function SingleGroupPage() {
               label={t('files.info.created')}
               value={new Date(group.createdAt).toLocaleDateString(i18n.language, { dateStyle: 'medium' })}
             />
-            {group.albumIds && <InfoRow label={t('groups.albums')} value={String(group.albumIds.length)} />}
-            {group.photoIds && <InfoRow label={t('groups.photos')} value={String(group.photoIds.length)} />}
           </Panel>
           <Panel style={{ flexGrow: 2, flexBasis: 390 }}>
             <WrappingRow style={{ justifyContent: 'space-between' }}>

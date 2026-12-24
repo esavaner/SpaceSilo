@@ -181,7 +181,7 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
         {
           ...entry.tile,
           expiryLabel: entry.expiresAt
-            ? t('trashExpiry.expires', { date: expiryDate.format(new Date(entry.expiresAt)) })
+            ? t('expires', { date: expiryDate.format(new Date(entry.expiresAt)) })
             : undefined,
           selectable: canAct(entry) && !photos.isLoading && !pending,
         },
@@ -307,9 +307,9 @@ function TrashContent({ enabled, groupList }: { enabled: boolean; groupList: Ret
                   variant="simple"
                   jumper
                   labels={{
-                    previous: t('trashActions.previous'),
-                    next: t('trashActions.next'),
-                    jump: t('trashActions.jump'),
+                    previous: t('previousPage'),
+                    next: t('nextPage'),
+                    jump: t('jumpToPage'),
                   }}
                 />
                 {!selected.length && restoreScope.length > 0 && (

@@ -2,7 +2,6 @@ import {
   forwardRef,
   useCallback,
   useEffect,
-  useId,
   useLayoutEffect,
   useRef,
   useState,
@@ -23,8 +22,8 @@ import { focusOutline, theme } from '../config/theme';
 import { Modal } from './modal';
 import {
   menuOptionSelector,
-  pressableFocus,
-  useNativeInteraction,
+  useControlId,
+  usePressableInteraction,
   webGroupNavigation,
   webSpaceActivation,
 } from './component-utils';
@@ -77,7 +76,7 @@ type DropdownOptionProps = PressableProps & {
 
 export const DropdownOption = forwardRef<ViewInstance, DropdownOptionProps>(
   ({ disabled, selected, role = 'menuitem', ...rest }, ref) => {
-    const { isActive, ...interactionHandlers } = useNativeInteraction(rest);
+    const interaction = usePressableInteraction(!disabled, rest);
 
     const choice = role === 'menuitem' && selected !== undefined;
     return (
@@ -88,11 +87,9 @@ export const DropdownOption = forwardRef<ViewInstance, DropdownOptionProps>(
         aria-checked={choice ? selected : rest['aria-checked']}
         aria-selected={role === 'option' ? selected : rest['aria-selected']}
         $selected={selected}
-        $active={isActive}
         $disabled={!!disabled}
         disabled={disabled}
-        {...pressableFocus(!disabled, rest)}
-        {...interactionHandlers}
+        {...interaction}
         {...webSpaceActivation}
       />
     );
@@ -127,7 +124,7 @@ export const DropdownMenu = ({
   style?: ViewProps['style'];
   matchTriggerWidth?: boolean;
 }) => {
-  const rootId = `dropdown-${useId().replace(/:/g, '')}`;
+  const rootId = useControlId('dropdown');
   const menuId = `${rootId}-menu`;
   const anchorName = `--${rootId}`;
   const [presentation, setPresentation] = useState<{ isMobile: boolean; closing?: boolean } | null>(null);

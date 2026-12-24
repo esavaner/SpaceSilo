@@ -120,12 +120,12 @@ export interface GalleryStatsResponse extends GalleryTotals {
   derivatives?: { thumbnails: StorageUsage; previews: StorageUsage };
 }
 
-export interface GalleryGroupStatsResponse extends GalleryTotals {
+interface GalleryGroupStatsResponse extends GalleryTotals {
   groupId: string;
   groupName: string;
 }
 
-export interface GalleryScanFailureResponse {
+interface GalleryScanFailureResponse {
   path: string;
   messageKey: ApiMessageKey;
 }

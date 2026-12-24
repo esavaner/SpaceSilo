@@ -167,12 +167,7 @@ function FilePane({ initial, first, active, split, toggleSplit, drag, pane }: Pa
   const Direction = comparator.order === 1 ? Icon.ChevronUp : Icon.ChevronDown;
   const SplitIcon = !split && splitDirection() === 'row' ? Icon.Columns2 : Icon.Rows2;
   const mixedGroups = selectedItems.length > 1 && crossesGroups(selectedItems, selectedItems[0]);
-  const canEditSelection =
-    selectedItems.length > 0 &&
-    selectedItems.every((item) => {
-      const group = findGroup(item);
-      return Boolean(group && canEditGroup(group));
-    });
+  const canEditSelection = selectedItems.length > 0 && selectedItems.every((item) => canEditGroup(findGroup(item)));
   const canTransferSelection =
     canEditSelection ||
     servers.some(

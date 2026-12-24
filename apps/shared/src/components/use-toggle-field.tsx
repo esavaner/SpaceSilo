@@ -1,9 +1,9 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { type GestureResponderEvent, type PressableProps, type ViewProps } from 'react-native';
 import { getFieldA11y } from './input';
-import { pressableFocus, useNativeInteraction, webSpaceActivation } from './component-utils';
+import { useControlId, usePressableInteraction, webSpaceActivation } from './component-utils';
 
-export type ToggleProps = Omit<PressableProps, 'children' | 'disabled' | 'onPress' | 'style'> & {
+export type ToggleProps = Omit<PressableProps, 'children' | 'disabled' | 'style'> & {
   children?: ReactNode;
   defaultChecked?: boolean;
   disabled?: boolean;
@@ -12,7 +12,6 @@ export type ToggleProps = Omit<PressableProps, 'children' | 'disabled' | 'onPres
   info?: string;
   label?: string;
   hideLabel?: boolean;
-  onPress?: PressableProps['onPress'];
   onValueChange?: (checked: boolean) => void;
   required?: boolean;
   checked?: boolean;
@@ -40,12 +39,11 @@ export const useToggleField = (
   }: ToggleProps,
   name?: string
 ) => {
-  const generatedId = useId();
-  const inputId = id || nativeID || name || `${role}-${generatedId.replace(/:/g, '')}`;
+  const inputId = useControlId(role, id || nativeID || name);
   const labelId = `${inputId}-label`;
   const [internalChecked, setInternalChecked] = useState(!!defaultChecked);
   const isChecked = checked === undefined ? internalChecked : checked;
-  const { isActive, ...interactionHandlers } = useNativeInteraction(rest);
+  const { $active, ...interactionHandlers } = usePressableInteraction(!disabled, rest);
   const { messages, describedBy, accessibilityHint } = getFieldA11y(
     inputId,
     { info, error, disabled },
@@ -56,7 +54,6 @@ export const useToggleField = (
     ...rest,
     nativeID: inputId,
     disabled,
-    ...pressableFocus(!disabled, rest),
     accessibilityRole: role,
     accessibilityLabel: rest.accessibilityLabel ?? label,
     accessibilityHint: rest.accessibilityHint ?? accessibilityHint,
@@ -77,11 +74,12 @@ export const useToggleField = (
 
   return {
     controlProps,
-    isActive,
-    isChecked,
+    visualProps: { $active, $checked: isChecked, $disabled: disabled, $error: !!error },
     labelId,
     style,
     label: children || label,
     messages,
   };
 };
+
+export type ToggleVisualProps = ReturnType<typeof useToggleField>['visualProps'];

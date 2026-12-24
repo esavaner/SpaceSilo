@@ -18,7 +18,6 @@ it('explains unavailable album destinations while keeping the root and valid cho
     ...(await import('./theme.mjs')),
     EmptyState: empty,
     Button: button,
-    Icon: { Folder: container, Check: container },
     Text: { S: () => null, M: container, FormLabel: container, Caption: container },
   }));
   const { GalleryAlbumTreePicker } = await import('../src/components/gallery/GalleryAlbumTreePicker');

@@ -9,8 +9,10 @@ export class TrashRetention {
   days!: number | null;
 }
 
-export type TrashSection = 'photos' | 'files' | 'notes';
-export type TrashKind = 'photo' | 'album' | 'file' | 'note';
+const trashSections = ['photos', 'files', 'notes'] as const;
+const trashKinds = ['photo', 'album', 'file', 'note'] as const;
+export type TrashSection = (typeof trashSections)[number];
+type TrashKind = (typeof trashKinds)[number];
 
 class TrashScope {
   @StringArray()
@@ -19,7 +21,7 @@ class TrashScope {
 }
 
 export class TrashPageRequest extends TrashScope {
-  @IsIn(['photos', 'files', 'notes'])
+  @IsIn(trashSections)
   section!: TrashSection;
 
   @NonNegativeInt()
@@ -30,7 +32,7 @@ export class TrashPageRequest extends TrashScope {
 }
 
 export class TrashActionRequest extends TrashScope {
-  @IsIn(['photo', 'album', 'file', 'note'])
+  @IsIn(trashKinds)
   kind!: TrashKind;
 
   @IsIn(['restore', 'purge'])

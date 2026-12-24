@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
   hasGroupAccess,
-  hasGroupOwnerAccess,
+  effectiveGroupAccess,
   hasServerWideAccess,
   type GroupAccessRequirement,
 } from '@repo/shared/common';
@@ -9,65 +9,52 @@ import { GroupAccessLevel, type TokenPayload } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err } from '@/common/api-message';
 
-export const GroupAccess = { ...GroupAccessLevel, owner: 'owner' } as const;
 export type { GroupAccessRequirement };
 
 @Injectable()
 export class GroupAccessService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async assert(user: TokenPayload, groupId: string, required: GroupAccessRequirement = GroupAccess.read) {
+  membership(user: TokenPayload) {
+    return { where: { userId: user.sub }, select: { access: true } };
+  }
+
+  async assert(user: TokenPayload, groupId: string, required: GroupAccessRequirement = 'read') {
     const group = await this.prisma.group.findFirst({
       where: { id: groupId, deletedAt: null },
-      select: {
-        id: true,
-        ownerId: true,
-        members: {
-          where: { userId: user.sub },
-          select: { access: true },
-        },
-      },
+      select: { ownerId: true, members: this.membership(user) },
     });
+    if (!group) throw Err.NotFound('api.groupsErrorNotFound');
+    return this.requireAccess(user, group.ownerId, group.members[0]?.access, required);
+  }
 
-    if (!group) {
-      throw Err.NotFound('api.groupsErrorNotFound');
-    }
-
-    const access = hasGroupOwnerAccess(user.role, user.sub, group.ownerId)
-      ? GroupAccess.owner
-      : group.members[0]?.access;
-    if (!access) {
-      throw required === GroupAccess.read
-        ? Err.Unauthorized('api.groupsAccessDenied')
-        : Err.Forbidden('api.groupsAccessDenied');
-    }
-
-    if (!hasGroupAccess(access, required)) {
-      throw Err.Forbidden('api.groupsAccessDenied');
-    }
-
-    return { id: group.id, ownerId: group.ownerId, access };
+  requireAccess(
+    user: TokenPayload,
+    ownerId: string,
+    membership: GroupAccessLevel | undefined,
+    required: GroupAccessRequirement = 'read'
+  ): GroupAccessRequirement {
+    const access = effectiveGroupAccess(user.role, user.sub, ownerId, membership);
+    if (!access && required === 'read') throw Err.Unauthorized('api.groupsAccessDenied');
+    if (!access || !hasGroupAccess(access, required)) throw Err.Forbidden('api.groupsAccessDenied');
+    return access;
   }
 
   async assertTransfer(user: TokenPayload, groupId: string, destinationGroupId: string) {
     if (groupId === destinationGroupId) {
-      await this.assert(user, groupId, GroupAccess.edit);
+      await this.assert(user, groupId, 'edit');
       return;
     }
     // Check both ends against the same snapshot of current memberships.
     const editable = await this.prisma.group.count({
-      where: { id: { in: [groupId, destinationGroupId] }, ...this.accessibleGroupFilter(user, GroupAccess.edit) },
+      where: { id: { in: [groupId, destinationGroupId] }, ...this.accessibleGroupFilter(user, 'edit') },
     });
     if (editable !== 2) throw Err.Forbidden('api.groupsAccessDenied');
   }
 
-  async resolveGroupId(
-    user: TokenPayload,
-    groupId: string | undefined,
-    required: GroupAccessRequirement = GroupAccess.edit
-  ) {
+  async resolveGroupId(user: TokenPayload, groupId?: string) {
     if (groupId) {
-      await this.assert(user, groupId, required);
+      await this.assert(user, groupId, 'edit');
       return groupId;
     }
 
@@ -76,15 +63,11 @@ export class GroupAccessService {
       select: { id: true },
       orderBy: { createdAt: 'asc' },
     });
-    if (!personalGroup) {
-      throw Err.NotFound('api.groupsErrorNotFound');
-    }
-
-    await this.assert(user, personalGroup.id, required);
+    if (!personalGroup) throw Err.NotFound('api.groupsErrorNotFound');
     return personalGroup.id;
   }
 
-  accessibleGroupFilter(user: Pick<TokenPayload, 'role' | 'sub'>, required: GroupAccessRequirement = GroupAccess.read) {
+  accessibleGroupFilter(user: Pick<TokenPayload, 'role' | 'sub'>, required: GroupAccessRequirement = 'read') {
     const memberAccess = Object.values(GroupAccessLevel).filter((access) => hasGroupAccess(access, required));
     return {
       deletedAt: null,
@@ -94,11 +77,7 @@ export class GroupAccessService {
     };
   }
 
-  async findAccessibleGroupIds(
-    user: TokenPayload,
-    required: GroupAccessRequirement = GroupAccess.read,
-    requested?: string[]
-  ) {
+  async findAccessibleGroupIds(user: TokenPayload, required: GroupAccessRequirement = 'read', requested?: string[]) {
     const groups = await this.prisma.group.findMany({
       where: { ...this.accessibleGroupFilter(user, required), id: requested ? { in: requested } : undefined },
       select: { id: true },

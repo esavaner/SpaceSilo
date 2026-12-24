@@ -16,15 +16,10 @@ export const FileRemoveModal = ({ files, onSuccess }: FileRemoveModalProps) => {
   const { t } = useTranslation();
   const colors = useThemeColors();
   const { remove, isPending } = useFileActions(onSuccess);
-  const { groups } = useGroupList({
+  const { findGroup } = useGroupList({
     serverId: files.every((file) => file.serverId === files[0].serverId) ? files[0]?.serverId : undefined,
   });
-  const canRemove =
-    files.length > 0 &&
-    files.every((file) => {
-      const group = groups.find((candidate) => candidate.serverId === file.serverId && candidate.id === file.groupId);
-      return Boolean(group && canEditGroup(group));
-    });
+  const canRemove = files.length > 0 && files.every((file) => canEditGroup(findGroup(file)));
 
   return (
     <FormModal

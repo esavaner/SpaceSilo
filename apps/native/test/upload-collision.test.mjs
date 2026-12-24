@@ -60,7 +60,6 @@ async function setupQueue() {
   vi.doMock('@repo/shared/native', async () => ({
     ...(await import('./theme.mjs')),
     useModal: () => ({ closeModal: vi.fn() }),
-    Icon: new Proxy({}, { get: () => empty }),
     Modal: container,
     ModalButtons: container,
     EmptyState: ({ description }) => text({ children: description }),

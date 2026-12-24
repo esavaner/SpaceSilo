@@ -44,7 +44,7 @@ function SelectionThumbnail({ item }: { item: SelectedSource['items'][number] })
 
 // Put the sources that limit actions first, even when they were selected last.
 function reviewOrder(source: SelectedSource) {
-  if (!source.group || !canEditGroup(source.group)) return 0;
+  if (!canEditGroup(source.group)) return 0;
   if (source.incomplete.length) return 1;
   if (source.albums.length) return 2;
   return 3;
@@ -170,7 +170,7 @@ export function GallerySelectionReview({
                 <SourceName source={source} />
                 <SecondaryText>
                   {formatSelectionCount(t, items.length - albums.length, albums.length)} ·{' '}
-                  <Text.S weight={group && canEditGroup(group) ? 400 : 700} color={theme.colors.text.secondary}>
+                  <Text.S weight={canEditGroup(group) ? 400 : 700} color={theme.colors.text.secondary}>
                     {access}
                   </Text.S>
                 </SecondaryText>

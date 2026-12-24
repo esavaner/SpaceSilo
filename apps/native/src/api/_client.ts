@@ -92,12 +92,18 @@ export const parseApiResponse = <Res>(status: number, body: string): Res => {
   }
 };
 
-export type ApiClientOptions = {
-  baseUrl: string;
-  refreshToken?: string;
+type ClientCallbacks = {
+  loadRefreshToken?: () => Promise<string | undefined>;
+  getRefreshLockKey?: () => string | undefined;
+  onServerNameChange?: (serverName: string) => void | Promise<void>;
   saveRefreshToken: (token: string | undefined) => void | Promise<void>;
   onStatusChange?: (status: ClientStatus) => void;
   onServerDisabledChange?: (disabled: boolean) => void;
+};
+
+export type ApiClientOptions = ClientCallbacks & {
+  baseUrl: string;
+  refreshToken?: string;
 };
 
 export abstract class ApiClient {
@@ -109,30 +115,25 @@ export abstract class ApiClient {
 
   protected accessToken?: string;
   protected refreshToken?: string;
-  protected saveRefreshToken: ApiClientOptions['saveRefreshToken'];
-  protected readonly apiBaseUrl: string;
-  private readonly onStatusChange?: ApiClientOptions['onStatusChange'];
-  private readonly onServerDisabledChange?: ApiClientOptions['onServerDisabledChange'];
+  protected readonly callbacks: ClientCallbacks;
 
   private initializationPromise?: Promise<boolean>;
 
-  constructor({ baseUrl, saveRefreshToken, refreshToken, onStatusChange, onServerDisabledChange }: ApiClientOptions) {
+  constructor({ baseUrl, refreshToken, ...callbacks }: ApiClientOptions) {
     this.baseUrl = normalizeServerUrl(baseUrl);
-    this.apiBaseUrl = `${this.baseUrl}${API_PREFIX_PATH}`;
-    this.saveRefreshToken = saveRefreshToken;
     this.refreshToken = refreshToken;
-    this.onStatusChange = onStatusChange;
-    this.onServerDisabledChange = onServerDisabledChange;
+    this.callbacks = callbacks;
   }
 
-  protected notifyStatusChange() {
-    this.onStatusChange?.(this.status);
+  protected setStatus(status: ClientStatus) {
+    this.status = status;
+    this.callbacks.onStatusChange?.(status);
   }
 
   public setServerDisabled(disabled: boolean) {
     if (this.serverDisabled === disabled) return;
     this.serverDisabled = disabled;
-    this.onServerDisabledChange?.(disabled);
+    this.callbacks.onServerDisabledChange?.(disabled);
   }
 
   private markServerDisabledError(error: unknown) {
@@ -140,7 +141,7 @@ export abstract class ApiClient {
   }
 
   protected buildApiUrl(path: string) {
-    return `${this.apiBaseUrl}${path.startsWith('/') ? '' : '/'}${path}`;
+    return `${this.baseUrl}${API_PREFIX_PATH}${path.startsWith('/') ? '' : '/'}${path}`;
   }
 
   protected startLogin(login: () => Promise<void>) {
@@ -149,13 +150,11 @@ export abstract class ApiClient {
     this.initializationPromise = (async () => {
       try {
         await login();
-        this.status = ClientStatus.LOGGED_IN;
-        this.notifyStatusChange();
+        this.setStatus(ClientStatus.LOGGED_IN);
         return true;
       } catch (error) {
-        this.status = ClientStatus.ERROR;
         this.loginError = error instanceof Error ? error : new Error('Login failed');
-        this.notifyStatusChange();
+        this.setStatus(ClientStatus.ERROR);
         return false;
       }
     })();
@@ -169,12 +168,11 @@ export abstract class ApiClient {
   }
 
   public async logout() {
-    this.status = ClientStatus.LOGGED_OUT;
     this.accessToken = undefined;
     this.refreshToken = undefined;
     this.account = undefined;
-    this.notifyStatusChange();
-    await this.saveRefreshToken(undefined);
+    this.setStatus(ClientStatus.LOGGED_OUT);
+    await this.callbacks.saveRefreshToken(undefined);
   }
 
   public getAuthHeaders(): Record<string, string> {
@@ -218,14 +216,9 @@ export abstract class ApiClient {
     }
   }
 
-  private rawFormDataRequest<Res>(
-    path: string,
-    createBody: () => FormData,
-    { signal, onProgress }: UploadRequestOptions
-  ) {
+  protected rawFormDataRequest<Res>(path: string, body: FormData, { signal, onProgress }: UploadRequestOptions) {
     return new Promise<Res>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      const body = createBody();
       const abort = () => xhr.abort();
       const cleanup = () => signal?.removeEventListener('abort', abort);
       const abortError = () => {
@@ -305,14 +298,6 @@ export abstract class ApiClient {
 
   protected send<Res>(method: 'POST' | 'PATCH' | 'DELETE', path: string, body?: unknown, signal?: AbortSignal) {
     return this.authenticatedRequest(() => this.rawRequest<Res>(path, { method, body: JSON.stringify(body), signal }));
-  }
-
-  protected postFormDataWithProgress<Res>(
-    path: string,
-    createBody: () => FormData,
-    options: UploadRequestOptions = {}
-  ) {
-    return this.authenticatedRequest(() => this.rawFormDataRequest<Res>(path, createBody, options));
   }
 
   public abstract reconnect(): Promise<boolean>;

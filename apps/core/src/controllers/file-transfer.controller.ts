@@ -11,10 +11,11 @@ import {
   WriteTransferChunkRequest,
 } from '@repo/shared/server';
 import type { Request } from 'express';
+import { FILE_TRANSFER_PATH } from '@repo/shared/common';
 import { User } from '@/decorators/user.decorator';
 import { FileTransferService } from '@/services/file-transfer.service';
 
-@Controller('files/transfer')
+@Controller(FILE_TRANSFER_PATH)
 export class FileTransferController {
   constructor(private readonly transfers: FileTransferService) {}
 

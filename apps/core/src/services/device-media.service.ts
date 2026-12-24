@@ -21,7 +21,7 @@ import {
 import { Err } from '@/common/api-message';
 import { hashFile, mediaContentVersion, mediaFileVersion, resolveStoredMediaPath } from '@/common/media-assets';
 import { PrismaService } from '@/common/prisma.service';
-import { GroupAccess, GroupAccessService } from './group-access.service';
+import { GroupAccessService } from './group-access.service';
 
 type Manifest = Array<{ role: string; sha256: string }>;
 
@@ -294,7 +294,7 @@ export class DeviceMediaService {
     user: TokenPayload,
     strict = false
   ): Promise<DeviceMediaHashCheckResponse> {
-    const personalGroupId = await this.groupAccess.resolveGroupId(user, undefined, GroupAccess.read);
+    const personalGroupId = await this.groupAccess.resolveGroupId(user);
     const seenObservations = new Set<string>();
     const assets = dto.assets.map((asset) => {
       const observation = deviceMediaObservationKey(asset);

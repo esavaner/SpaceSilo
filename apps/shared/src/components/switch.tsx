@@ -2,18 +2,7 @@ import { forwardRef, isValidElement } from 'react';
 import { View, type ViewInstance } from 'react-native';
 import styled, { css } from 'styled-components/native';
 import { outlineOffset, theme } from '../config/theme';
-import { type ToggleProps, useToggleField } from './use-toggle-field';
-
-type StyledProps = {
-  $active: boolean;
-  $checked: boolean;
-  $disabled?: boolean;
-  $error?: boolean;
-};
-
-const Wrapper = styled.View`
-  flex-direction: column;
-`;
+import { type ToggleProps, type ToggleVisualProps, useToggleField } from './use-toggle-field';
 
 const Control = styled.Pressable<{ $reverse?: boolean }>`
   flex-direction: ${({ $reverse }) => ($reverse ? 'row-reverse' : 'row')};
@@ -33,7 +22,7 @@ const Control = styled.Pressable<{ $reverse?: boolean }>`
   }
 `;
 
-const Track = styled.View<StyledProps>`
+const Track = styled.View<ToggleVisualProps>`
   position: relative;
   width: 44px;
   height: 24px;
@@ -48,14 +37,14 @@ const Track = styled.View<StyledProps>`
           ? theme.colors.error.base
           : theme.colors.switchOff};
   ${({ $active, $disabled }) =>
-    $active && !$disabled
-      ? css`
-          box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};
-        `
-      : ''}
+    $active &&
+    !$disabled &&
+    css`
+      box-shadow: 0 0 0 4px ${theme.colors.shadow.focus};
+    `}
 `;
 
-const Thumb = styled.View<Pick<StyledProps, '$checked' | '$disabled'>>`
+const Thumb = styled.View<ToggleVisualProps>`
   position: absolute;
   left: ${({ $checked }) => ($checked ? '23px' : '3px')};
   width: 18px;
@@ -75,13 +64,13 @@ const LabelText = styled.Text<{ $disabled?: boolean }>`
 type Props = ToggleProps & { reverse?: boolean };
 
 export const Switch = forwardRef<ViewInstance, Props>(({ reverse, ...props }, ref) => {
-  const { disabled, error, hideLabel } = props;
-  const { controlProps, isActive, isChecked, labelId, style, label, messages } = useToggleField('switch', props);
+  const { disabled, hideLabel } = props;
+  const { controlProps, visualProps, labelId, style, label, messages } = useToggleField('switch', props);
   return (
-    <Wrapper style={style}>
+    <View style={style}>
       <Control {...controlProps} ref={ref} $reverse={reverse}>
-        <Track $active={isActive} $checked={isChecked} $disabled={disabled} $error={!!error}>
-          <Thumb $checked={isChecked} $disabled={disabled} />
+        <Track {...visualProps}>
+          <Thumb {...visualProps} />
         </Track>
         {hideLabel ? null : isValidElement(label) ? (
           <View nativeID={labelId} style={{ flex: 1, alignItems: 'flex-start' }}>
@@ -94,7 +83,7 @@ export const Switch = forwardRef<ViewInstance, Props>(({ reverse, ...props }, re
         )}
       </Control>
       {messages}
-    </Wrapper>
+    </View>
   );
 });
 

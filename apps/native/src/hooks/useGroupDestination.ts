@@ -1,29 +1,60 @@
 import { useState } from 'react';
 import { canEditGroup, compareGroups, getGroupKey, useGroupList, type GroupListItem } from './useGroupList';
 import { useServerContext } from '@/providers/ServerProvider';
+import type { FileFolder } from './useFileList';
+import type { GroupLocation } from '@/utils/group-transfers';
 
-type Editor = { current?: { serverId: string; groupId: string }; groups: GroupListItem[] };
+export type DestinationOptions = {
+  folder?: FileFolder;
+  initialGroupId?: string;
+  initialServerId?: string;
+  deviceMedia?: boolean;
+};
 
-export const useGroupDestination = (editor?: Editor) => {
-  const existing = editor?.current;
-  const { servers, defaultDestination } = useServerContext();
+type Editor = { current?: GroupLocation; groups?: GroupListItem[] };
+
+export function useGroupDestination({
+  current,
+  groups: editorGroups,
+  folder,
+  initialGroupId,
+  initialServerId,
+  deviceMedia = false,
+}: DestinationOptions & Editor = {}) {
+  const { servers, filteredServers, defaultDestination } = useServerContext();
+  // Existing content and folders stay on their original server. New items can target hidden connections.
+  const availableServers = folder ? filteredServers.filter((server) => server.id === folder.serverId) : servers;
   const { groups, groupErrors, isGroupsLoading } = useGroupList({
-    serverId: existing?.serverId,
-    serverScope: existing ? undefined : servers,
+    serverId: current?.serverId,
+    serverScope: current ? undefined : availableServers,
   });
-  const fallback = defaultDestination?.id ?? servers[0]?.id ?? '';
-  const [requestedServerId, selectServer] = useState(existing?.serverId ?? fallback);
+  const fallback = folder?.serverId ?? defaultDestination?.id ?? availableServers[0]?.id ?? '';
+  const [requestedServerId, selectServer] = useState(current?.serverId ?? initialServerId ?? fallback);
   const selectedServerId =
-    existing?.serverId ?? (servers.some((server) => server.id === requestedServerId) ? requestedServerId : fallback);
-  const serverGroups = (existing ? editor.groups : groups)
-    .filter((group) => group.serverId === selectedServerId && canEditGroup(group))
+    current?.serverId ??
+    (availableServers.some((server) => server.id === requestedServerId) ? requestedServerId : fallback);
+  const selectedServer = availableServers.find((server) => server.id === selectedServerId) ?? null;
+  const serverGroups = (current ? (editorGroups ?? []) : groups)
+    .filter(
+      (group) =>
+        group.serverId === selectedServerId &&
+        canEditGroup(group) &&
+        (!deviceMedia || group.personal) &&
+        (!folder || (group.id === folder.groupId && !groupErrors.length))
+    )
     .sort(compareGroups);
-  const initialGroup = existing ?? (editor && serverGroups[0]);
-  const [key, selectGroup] = useState(initialGroup ? getGroupKey(initialGroup) : '');
-  const targetGroup = serverGroups.find((group) => getGroupKey(group) === key) ?? serverGroups[0] ?? null;
+  const initialGroup = current ?? (editorGroups && serverGroups[0]);
+  const [key, selectGroup] = useState(() => (initialGroup ? getGroupKey(initialGroup) : ''));
+  const targetGroup = deviceMedia
+    ? (serverGroups[0] ?? null)
+    : (serverGroups.find((group) => getGroupKey(group) === key) ??
+      serverGroups.find((group) => group.id === initialGroupId) ??
+      serverGroups[0] ??
+      null);
 
   return {
-    availableServers: existing ? [] : servers,
+    availableServers: current ? [] : availableServers,
+    selectedServer,
     selectedServerId,
     selectServer,
     serverGroups,
@@ -32,4 +63,4 @@ export const useGroupDestination = (editor?: Editor) => {
     groupErrors,
     isGroupsLoading,
   };
-};
+}

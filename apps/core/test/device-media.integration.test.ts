@@ -16,7 +16,15 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import sharp from 'sharp';
 import { assert, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, importBuilt, setupDevice, uploadForm } from './core-fixture';
+import {
+  coreFixture,
+  expectJson,
+  expectStatus,
+  httpRequest,
+  importBuilt,
+  setupDevice,
+  uploadForm,
+} from './core-fixture';
 import { phoneCompanions } from '../../shared/test/phone-companions';
 
 const startCore = coreFixture();
@@ -33,6 +41,9 @@ let userId: string;
 let personalGroupId: string;
 let assetCounter = 0;
 
+const createAlbum = (name: string, parentId?: string) =>
+  prisma.album.create({ data: { name, ownerId: userId, groupId: personalGroupId, parentId }, select: { id: true } });
+
 function galleryRequest(path: string, method: string, body?: object) {
   return httpRequest(baseUrl + '/api/gallery' + path, { token, method, body });
 }
@@ -42,8 +53,8 @@ async function changePhoto(id: string, action: 'trash' | 'restore' | 'permanent'
   await expectStatus(200, galleryRequest('/photo/' + action, method, { photoIds: [id] }));
 }
 
-const transferStep = async (step: string, body: object, status = 201) =>
-  (await expectStatus(status, galleryRequest('/transfer/' + step, 'POST', body))).json();
+const transferStep = (step: string, body: object, status = 201) =>
+  expectJson(status, galleryRequest('/transfer/' + step, 'POST', body));
 
 async function prepareMove(mediaId: string, destinationGroupId: string) {
   const { groupId, updatedAt } = await prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
@@ -137,8 +148,7 @@ function uploadGalleryFile(name: string, content: string, conflict?: 'rename') {
 }
 
 async function openUpload(input: UploadInput) {
-  const response = await expectStatus(201, startUpload(input));
-  const { outcome, session }: DeviceMediaUploadStartResponse = await response.json();
+  const { outcome, session }: DeviceMediaUploadStartResponse = await expectJson(201, startUpload(input));
   expect(outcome).toBe('upload');
   assert.isDefined(session);
   return session;
@@ -163,8 +173,7 @@ async function stageUpload(input: UploadInput, chunkSize = Number.POSITIVE_INFIN
 
 async function finishUpload(input: UploadInput, chunkSize?: number) {
   const sessionId = await stageUpload(input, chunkSize);
-  const finalized = await expectStatus(201, finalizeUpload(sessionId));
-  const result: DeviceMediaUploadFinalizeResponse = await finalized.json();
+  const result: DeviceMediaUploadFinalizeResponse = await expectJson(201, finalizeUpload(sessionId));
   return { sessionId, result };
 }
 
@@ -282,23 +291,15 @@ beforeAll(async () => {
   });
   const { app } = fixture;
   ({ prisma, tempDir, baseUrl } = fixture);
-  const { DeviceMediaService } = await importBuilt<typeof import('../src/services/device-media.service')>(
-    'services/device-media.service'
-  );
+  const { DeviceMediaService } = await importBuilt('services/device-media.service');
   deviceMedia = app.get(DeviceMediaService);
-  const { GalleryPurgeService } = await importBuilt<typeof import('../src/services/gallery-purge.service')>(
-    'services/gallery-purge.service'
-  );
+  const { GalleryPurgeService } = await importBuilt('services/gallery-purge.service');
   purges = app.get(GalleryPurgeService);
-  const { DeviceMediaUploadService } = await importBuilt<typeof import('../src/services/device-media-upload.service')>(
-    'services/device-media-upload.service'
-  );
+  const { DeviceMediaUploadService } = await importBuilt('services/device-media-upload.service');
   deviceMediaUpload = app.get(DeviceMediaUploadService);
-  const { MediaService } = await importBuilt<typeof import('../src/services/media.service')>('services/media.service');
+  const { MediaService } = await importBuilt('services/media.service');
   mediaService = app.get(MediaService);
-  const { DeviceMediaDerivativesService } = await importBuilt<
-    typeof import('../src/services/device-media-derivatives.service')
-  >('services/device-media-derivatives.service');
+  const { DeviceMediaDerivativesService } = await importBuilt('services/device-media-derivatives.service');
   derivatives = app.get(DeviceMediaDerivativesService);
 
   ({ userId, personalGroupId, token } = await setupDevice(fixture));
@@ -388,7 +389,7 @@ describe('Gallery Trash expiry', () => {
         method: 'POST',
         body: { section: 'photos', groupIds: [personalGroupId, other.id], skip: 0 },
       });
-      return (await (await expectStatus(201, request)).json()).items;
+      return (await expectJson(201, request)).items;
     };
     expect(await page()).not.toContainEqual(expect.objectContaining({ expiresAt: expect.anything() }));
     await retention(14);
@@ -446,8 +447,7 @@ describe('Gallery Trash expiry', () => {
 
   it('defers a protected version through the last cleanup operation and rejects a manual purge', async () => {
     const { target, files, paths, state } = await trashed('protected');
-    const { mediaContentVersion } =
-      await importBuilt<typeof import('../src/common/media-assets')>('common/media-assets');
+    const { mediaContentVersion } = await importBuilt('common/media-assets');
     const protection = { mediaId: target.id, contentVersion: mediaContentVersion(files) };
     await prisma.deviceMediaCleanupProtection.createMany({
       data: ['a', 'b'].map((operationId) => ({ ...protection, operationId })),
@@ -539,7 +539,7 @@ describe('device media backup checks', () => {
         components,
         clientUploadId: 'split-194',
       });
-      return (await expectStatus(201, request)).json();
+      return expectJson(201, request);
     };
     const { session } = await start();
     assert.isDefined(session);
@@ -599,23 +599,23 @@ describe('device media backup checks', () => {
   it.each([2 ** 31, 10 * 2 ** 30])('stores and returns a numeric media size of %i bytes', async (size) => {
     const media = await createMedia({ main: `large video metadata ${size}` });
     await prisma.mediaFile.update({ where: { id: media.files[0].id }, data: { size } });
-    const info = await expectStatus(200, galleryRequest(`/photo/${media.id}/info`, 'GET'));
-    expect(await info.json()).toMatchObject({ files: [{ size }] });
+    expect(await expectJson(200, galleryRequest(`/photo/${media.id}/info`, 'GET'))).toMatchObject({
+      files: [{ size }],
+    });
   });
 
   it('rejects oversized multipart chunks without advancing the upload and accepts the exact limit', async () => {
     const content = new Uint8Array(DEVICE_MEDIA_UPLOAD_CHUNK_MAX);
     const session = await openUpload({ id: 'chunk-limit', filename: 'chunk-limit.mp4', content });
     const componentId = session.components[0].id;
-    const rejected = await expectStatus(
-      413,
-      sendUploadChunk(session.id, componentId, 0, new Uint8Array(content.length + 1))
-    );
-    expect(await rejected.json()).toMatchObject({ message: 'api.deviceMediaUploadChunkLimit' });
+    expect(
+      await expectJson(413, sendUploadChunk(session.id, componentId, 0, new Uint8Array(content.length + 1)))
+    ).toMatchObject({ message: 'api.deviceMediaUploadChunkLimit' });
     const component = await prisma.deviceMediaUploadComponent.findUniqueOrThrow({ where: { id: componentId } });
     expect(component.bytesReceived).toBe(0n);
-    const accepted = await expectStatus(201, sendUploadChunk(session.id, componentId, 0, content));
-    expect(await accepted.json()).toMatchObject({ bytesReceived: content.length });
+    expect(await expectJson(201, sendUploadChunk(session.id, componentId, 0, content))).toMatchObject({
+      bytesReceived: content.length,
+    });
   });
 
   it('streams a photo to staging, bounds the request, and only commits the verified bytes', async () => {
@@ -640,10 +640,9 @@ describe('device media backup checks', () => {
     await expectStatus(409, send(tooBig, 'canceled'));
     expect((await openUpload(input)).components[0].bytesReceived).toBe(0);
     for (let retry = 0; retry < 2; retry++) {
-      const sent = await expectStatus(201, send(session, content));
-      expect(await sent.json()).toMatchObject({ bytesReceived: content.length });
+      expect(await expectJson(201, send(session, content))).toMatchObject({ bytesReceived: content.length });
     }
-    const { mediaId } = await (await expectStatus(201, finalizeUpload(session.id))).json();
+    const { mediaId } = await expectJson(201, finalizeUpload(session.id));
     const stored = await prisma.media.findUniqueOrThrow({ where: { id: mediaId } });
     expect(hash(await readFile(join(tempDir, 'storage', stored.path)))).toBe(hash(content));
     const changedInput = { ...input, id: 'direct-changed', filename: 'direct-changed.jpg', content: 'expected' };
@@ -1197,10 +1196,7 @@ describe('device media backup checks', () => {
     expect(committed.path).toContain(`${personalGroupId}/_media/2024/02/`);
     expect(await readFile(join(tempDir, 'storage', ...committed.files[0].path.split('/')), 'utf8')).toBe(main);
 
-    const album = await prisma.album.create({
-      data: { name: 'Uploads', ownerId: userId, groupId: personalGroupId },
-      select: { id: true },
-    });
+    const album = await createAlbum('Uploads');
     const duplicate = await startUpload({
       id: 'resumable-second',
       filename: 'duplicate-name.jpg',
@@ -1257,7 +1253,7 @@ describe('device media backup checks', () => {
         stageUpload({ id: 'parallel-duplicate-' + suffix, filename: 'duplicate-' + suffix + '.jpg', content })
       )
     );
-    const results = await Promise.all(sessions.map(async (id) => (await expectStatus(201, finalizeUpload(id))).json()));
+    const results = await Promise.all(sessions.map((id) => expectJson(201, finalizeUpload(id))));
     expect(results[0].outcome).toBe('committed');
     expect(results[1]).toMatchObject({ outcome: 'committed', mediaId: results[0].mediaId });
     expect(results[0].receiptId).not.toBe(results[1].receiptId);
@@ -1265,9 +1261,7 @@ describe('device media backup checks', () => {
   });
 
   it('commits three independent uploads concurrently to one account and album exactly once', async () => {
-    const album = await prisma.album.create({
-      data: { name: 'Concurrent uploads', ownerId: userId, groupId: personalGroupId },
-    });
+    const album = await createAlbum('Concurrent uploads');
     const contents = ['concurrent one', 'concurrent two', 'concurrent three'];
     const sessions = await Promise.all(
       contents.map(async (content, index) => {
@@ -1331,9 +1325,7 @@ describe('device media backup checks', () => {
     'recovers the whole replacement after process termination during %s',
     async (phase) => {
       const stem = `restart-${phase}`;
-      const album = await prisma.album.create({
-        data: { name: stem, ownerId: userId, groupId: personalGroupId },
-      });
+      const album = await createAlbum(stem);
       const asset = (version: string): UploadInput => ({
         id: `${stem}-${version}`,
         filename: stem + '.jpg',
@@ -1357,13 +1349,9 @@ describe('device media backup checks', () => {
         // Another writer created a byte-identical companion. Restore the main file and keep the backup.
         const occupied = join(directory, next.companion!.filename);
         await writeFile(occupied, next.companion!.content, { flag: 'wx' });
-        const log = vi.spyOn(Logger.prototype, 'error');
-        try {
-          await deviceMediaUpload.cleanupExpiredUploads(new Date('2100-01-01'));
-          expect(log.mock.calls.some(([message]) => String(message).includes(sessionId))).toBe(true);
-        } finally {
-          log.mockRestore();
-        }
+        using log = vi.spyOn(Logger.prototype, 'error');
+        await deviceMediaUpload.cleanupExpiredUploads(new Date('2100-01-01'));
+        expect(log.mock.calls.some(([message]) => String(message).includes(sessionId))).toBe(true);
         expect(await readFile(occupied, 'utf8')).toBe(next.companion!.content);
         expect(await readFile(join(directory, old.filename), 'utf8')).toBe(old.content);
         expect((await session()).replacementStemKey).toBeTruthy();
@@ -1563,14 +1551,10 @@ describe('device media backup checks', () => {
         content: original,
       });
 
-      const check = vi.spyOn(deviceMedia, 'check');
-      const readStream = vi.spyOn(fs, 'createReadStream');
+      using check = vi.spyOn(deviceMedia, 'check');
+      using readStream = vi.spyOn(fs, 'createReadStream');
       syncBuiltinESMExports();
-      onTestFinished(() => {
-        check.mockRestore();
-        readStream.mockRestore();
-        syncBuiltinESMExports();
-      });
+      onTestFinished(syncBuiltinESMExports);
       const staged = await expectCollision({ id: `retry-new-${conflict}`, filename, capturedAt, content: changed });
       const stagingReads = () =>
         readStream.mock.calls.filter(([file]) => String(file).startsWith(stagingRoot(staged.sessionId)));
@@ -1703,10 +1687,7 @@ describe('device media backup checks', () => {
   });
 
   it('keeps bytes committed and reports target-album deletion independently', async () => {
-    const album = await prisma.album.create({
-      data: { name: 'Deleted while queued', ownerId: userId, groupId: personalGroupId },
-      select: { id: true },
-    });
+    const album = await createAlbum('Deleted while queued');
     const content = 'album deleted during transfer';
     const session = await openUpload({
       id: 'album-deleted',
@@ -1795,10 +1776,8 @@ describe('deferred device derivatives', () => {
     const blocked = stall(filename);
     const content = await image('red');
     const companion = { filename: 'delayed.mov', role: 'paired-video', content: 'delayed video' };
-    const root = await prisma.album.create({ data: { name: 'Root', ownerId: userId, groupId: personalGroupId } });
-    const album = await prisma.album.create({
-      data: { name: 'Child', ownerId: userId, groupId: personalGroupId, parentId: root.id },
-    });
+    const root = await createAlbum('Root');
+    const album = await createAlbum('Child', root.id);
     const input = { id: 'delayed', filename, content, companion, capturedAt, albumId: album.id };
     const { result, sessionId, mediaId, receiptId } = await commitUpload(input);
     expect(result.placement).toBe('placed');
@@ -1892,24 +1871,18 @@ describe('deferred device derivatives', () => {
   });
 
   it('recovers interrupted small stills on bootstrap and copies the original preview', async () => {
-    const wake = vi.spyOn(derivatives, 'wake').mockImplementation(() => {});
-    onTestFinished(() => wake.mockRestore());
+    using _wake = vi.spyOn(derivatives, 'wake').mockImplementation(() => {});
     const content = await image('green', 640);
     const { mediaId } = await commitUpload({ id: 'restart', filename: 'restart.jpg', capturedAt, content });
     const row = await getMedia(mediaId);
     const { getThumbnailOutputPath, getStoredThumbnailPathForMedia, previewForThumbnail } =
-      await importBuilt<typeof import('../src/common/media-assets')>('common/media-assets');
+      await importBuilt('common/media-assets');
     const preview = join(tempDir, 'appdata', previewForThumbnail(getStoredThumbnailPathForMedia(row)));
     await mkdir(dirname(preview), { recursive: true });
     await writeFile(`${preview}.pending.jpg`, 'partial');
-    const { DeviceMediaDerivativesService } = await importBuilt<
-      typeof import('../src/services/device-media-derivatives.service')
-    >('services/device-media-derivatives.service');
-    const { MediaDerivativesService } = await importBuilt<typeof import('../src/services/media-derivatives.service')>(
-      'services/media-derivatives.service'
-    );
-    const { SettingsService } =
-      await importBuilt<typeof import('../src/services/settings.service')>('services/settings.service');
+    const { DeviceMediaDerivativesService } = await importBuilt('services/device-media-derivatives.service');
+    const { MediaDerivativesService } = await importBuilt('services/media-derivatives.service');
+    const { SettingsService } = await importBuilt('services/settings.service');
     const settings = new SettingsService(prisma);
     await settings.onModuleInit();
     const assets = new MediaDerivativesService(prisma, settings);
@@ -1948,8 +1921,7 @@ describe('deferred device derivatives', () => {
     const { mediaId } = await commitUpload({ id: 'blocked-output', filename, content, capturedAt });
     await blocked.started;
     const row = await getMedia(mediaId);
-    const { getThumbnailOutputPath } =
-      await importBuilt<typeof import('../src/common/media-assets')>('common/media-assets');
+    const { getThumbnailOutputPath } = await importBuilt('common/media-assets');
     const target = getThumbnailOutputPath(row);
     await mkdir(target, { recursive: true });
     blocked.release();
@@ -2010,8 +1982,7 @@ describe('deferred device derivatives', () => {
       const { mediaId } = await commitUpload({ id, filename, content, capturedAt });
       await blocked.started;
       const row = await getMedia(mediaId);
-      const { getThumbnailOutputPath } =
-        await importBuilt<typeof import('../src/common/media-assets')>('common/media-assets');
+      const { getThumbnailOutputPath } = await importBuilt('common/media-assets');
       if (action === 'replace') {
         const next = await image('cyan');
         const { sessionId, collision } = await expectCollision({

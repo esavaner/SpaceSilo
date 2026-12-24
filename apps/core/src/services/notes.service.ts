@@ -9,7 +9,7 @@ import {
 } from '@repo/shared/server';
 import { PrismaService } from '@/common/prisma.service';
 import { Err, requireText } from '@/common/api-message';
-import { GroupAccess, GroupAccessService, type GroupAccessRequirement } from './group-access.service';
+import { GroupAccessService, type GroupAccessRequirement } from './group-access.service';
 
 export const NOTE_SNAPSHOT_SELECT = {
   id: true,
@@ -35,7 +35,7 @@ export class NotesService {
   async findOne(
     id: string,
     user: TokenPayload,
-    access: GroupAccessRequirement = GroupAccess.read,
+    access: GroupAccessRequirement = 'read',
     source: 'active' | 'trash' = 'active'
   ): Promise<NoteResponse> {
     const note = await this.prisma.note.findUnique({
@@ -48,7 +48,7 @@ export class NotesService {
   }
 
   async create(createNoteDto: CreateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
-    await this.groupAccess.assert(user, createNoteDto.groupId, GroupAccess.edit);
+    await this.groupAccess.assert(user, createNoteDto.groupId, 'edit');
 
     return this.prisma.note.create({
       data: {
@@ -81,7 +81,7 @@ export class NotesService {
   }
 
   async update(id: string, updateNoteDto: UpdateNoteRequest, user: TokenPayload): Promise<NoteResponse> {
-    const note = await this.findOne(id, user, GroupAccess.edit);
+    const note = await this.findOne(id, user, 'edit');
 
     const { updatedAt, groupId, title, content, color, pinned } = updateNoteDto;
     if (note.updatedAt.getTime() !== updatedAt.getTime()) {
@@ -91,7 +91,7 @@ export class NotesService {
       return note;
     }
     if (groupId && groupId !== note.groupId) {
-      await this.groupAccess.assert(user, groupId, GroupAccess.edit);
+      await this.groupAccess.assert(user, groupId, 'edit');
     }
 
     const [updated] = await this.prisma.note.updateManyAndReturn({
@@ -110,7 +110,7 @@ export class NotesService {
   }
 
   async remove(id: string, user: TokenPayload): Promise<NoteResponse> {
-    const note = await this.findOne(id, user, GroupAccess.edit);
+    const note = await this.findOne(id, user, 'edit');
     return this.prisma.note.update({
       where: { id, groupId: note.groupId, deletedAt: null },
       data: { deletedAt: new Date() },

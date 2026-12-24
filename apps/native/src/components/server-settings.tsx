@@ -27,6 +27,11 @@ const Field = styled.View`
   min-width: 0;
 `;
 
+const mediaSizeFields = [
+  ['thumbnailMaxSize', 'mediaSettings.thumbnailSize'],
+  ['previewMaxSize', 'mediaSettings.previewSize'],
+] as const;
+
 const MEBIBYTE = 1024 * 1024;
 const MAX_MEBIBYTES = Math.floor(Number.MAX_SAFE_INTEGER / MEBIBYTE);
 
@@ -185,24 +190,17 @@ export function ServerSettings({ server, visible, children }: Props) {
             <SecondaryText>{t('mediaSettings.enableHelp')}</SecondaryText>
           </CompactStack>
           <WrappingGrid>
-            <Field>
-              <FormInput
-                control={control}
-                name="thumbnailMaxSize"
-                label={t('mediaSettings.thumbnailSize')}
-                keyboardType="number-pad"
-                disabled={mediaBusy}
-              />
-            </Field>
-            <Field>
-              <FormInput
-                control={control}
-                name="previewMaxSize"
-                label={t('mediaSettings.previewSize')}
-                keyboardType="number-pad"
-                disabled={mediaBusy}
-              />
-            </Field>
+            {mediaSizeFields.map(([name, label]) => (
+              <Field key={name}>
+                <FormInput
+                  control={control}
+                  name={name}
+                  label={t(label)}
+                  keyboardType="number-pad"
+                  disabled={mediaBusy}
+                />
+              </Field>
+            ))}
           </WrappingGrid>
           <SecondaryText>{t('mediaSettings.sizeHelp')}</SecondaryText>
         </Section>

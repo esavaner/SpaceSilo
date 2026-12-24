@@ -1,5 +1,9 @@
 {
   "platforms": ["android", "ios"],
-  "android": { "modules": ["expo.modules.mediasync.SpaceSiloMediaSyncModule"] },
-  "ios": { "modules": ["SpaceSiloMediaSyncModule"] }
+  "android": {
+    "modules": ["expo.modules.mediahash.SpaceSiloMediaHashModule", "expo.modules.mediasync.SpaceSiloMediaSyncModule"]
+  },
+  "ios": {
+    "modules": ["SpaceSiloCameraRollModule", "SpaceSiloMediaHashModule", "SpaceSiloMediaSyncModule"]
+  }
 }

@@ -26,7 +26,6 @@ vi.mock('react-i18next', () => ({
 vi.mock('styled-components/native');
 vi.mock('@repo/shared/native', async () => ({
   ...(await import('./theme.mjs')),
-  Icon: { TriangleExclamationPoint: () => null, X: () => null },
   Text: ({ children }) => {
     messages.push(children);
     return null;

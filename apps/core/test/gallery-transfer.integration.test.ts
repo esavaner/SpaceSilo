@@ -7,6 +7,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
   coreFixture,
+  expectJson,
   expectStatus,
   httpRequest,
   importBuilt,
@@ -201,7 +202,7 @@ it('relays bounded chunks, refuses incomplete and altered manifests, verifies cl
     mediaId: source.id,
     movedToId: null,
   });
-  const stats = await (await expectStatus(200, httpRequest(team.url + '/gallery/stats', { token: team.token }))).json();
+  const stats = await expectJson(200, httpRequest(team.url + '/gallery/stats', { token: team.token }));
   expect(stats.groups.find((group: { groupId: string }) => group.groupId === groupId).trash.count).toBe(3);
   expect(stats.groups.find((group: { groupId: string }) => group.groupId === target).storageSize).toBeGreaterThan(
     transferChunkSize
@@ -274,11 +275,8 @@ it('rechecks both ends of local moves and never republishes a removed destinatio
 });
 
 it('rebuilds the verified destination without adopting a copy and unpairs it on Personal restore', async () => {
-  const { DeviceMediaService } = await importBuilt<typeof import('../src/services/device-media.service')>(
-    'services/device-media.service'
-  );
-  const { GalleryService } =
-    await importBuilt<typeof import('../src/services/gallery.service')>('services/gallery.service');
+  const { DeviceMediaService } = await importBuilt('services/device-media.service');
+  const { GalleryService } = await importBuilt('services/gallery.service');
   const gallery = fixture.app.get(GalleryService);
   const personal = 'personal-member';
   const photo = await sharp({ create: { width: 40, height: 40, channels: 3, background: 'blue' } })
@@ -288,11 +286,12 @@ it('rebuilds the verified destination without adopting a copy and unpairs it on 
   const asset = { sourceId: 'camera', assetId: 'image', components: [{ role: 'main', sha256: hash }] };
   const check = async (auth = team.token) => {
     const body = { installationId: 'phone', assets: [asset] };
-    const result = await expectStatus(
-      201,
-      httpRequest(team.url + '/gallery/device-media/check', { token: auth, method: 'POST', body })
-    );
-    return (await result.json()).results[0];
+    return (
+      await expectJson(
+        201,
+        httpRequest(team.url + '/gallery/device-media/check', { token: auth, method: 'POST', body })
+      )
+    ).results[0];
   };
   const path = personal + '/original.jpg';
   fs.mkdirSync(join(storage, personal), { recursive: true });

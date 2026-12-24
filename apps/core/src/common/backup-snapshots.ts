@@ -1,4 +1,4 @@
-import { isSha256, transferChunkSize } from '@repo/shared/common';
+import { isNonNegativeSafeInteger, isSha256, transferChunkSize } from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -58,7 +58,7 @@ async function sendFile(
   call: BackupCall,
   signal: AbortSignal
 ) {
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset > entry.size) throw invalid();
+  if (!isNonNegativeSafeInteger(offset) || offset > entry.size) throw invalid();
   await using handles = new AsyncDisposableStack();
   const [kind, ...names] = entry.path.split('/');
   let file = root;

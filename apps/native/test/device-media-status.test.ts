@@ -1,28 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import {
-  getDeviceMediaGalleryBadgeStatus,
-  getDeviceMediaGalleryStatusTone,
-  resolveDeviceMediaCapability,
-} from '../src/utils/device-media-status';
+import { getDeviceMediaGalleryBadgeStatus, resolveDeviceMediaCapability } from '../src/utils/device-media-status';
 
 describe('device media status', () => {
-  it('reserves green for verified results and separates stale, local-only and actionable results', () => {
-    expect(getDeviceMediaGalleryStatusTone('on-server')).toBe('healthy');
-    expect(getDeviceMediaGalleryStatusTone('moved')).toBe('moved');
-    expect(getDeviceMediaGalleryStatusTone('local-only')).toBe('local-only');
-    expect(getDeviceMediaGalleryStatusTone('stale')).toBe('stale');
-    for (const status of [
-      'unavailable',
-      'failed',
-      'partially-backed-up',
-      'in-server-trash',
-      'deleted-on-server',
-      'unknown',
-    ] as const) {
-      expect(getDeviceMediaGalleryStatusTone(status), status).toBe('attention');
-    }
-  });
-
   it('keeps pending photos unbadged and existing results stable through transfer and settlement', () => {
     for (const upload of [undefined, 'queued', 'hashing', 'checking', 'uploading', 'uploaded', 'suspended'] as const) {
       expect(getDeviceMediaGalleryBadgeStatus('unchecked', upload)).toBeUndefined();

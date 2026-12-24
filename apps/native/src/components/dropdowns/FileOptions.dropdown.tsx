@@ -39,56 +39,50 @@ export const FileOptionsDropdown = ({ file, path, canEdit, onOpenChange }: FileO
       icon: <Icon.Info size={18} />,
       onPress: () => setInfoOpen(true),
     },
-    ...(server && !Platform.isTV
-      ? [
-          {
-            label: file.isDirectory ? download.zipLabel : download.fileLabel,
-            icon: <DownloadIcon size={18} />,
-            onPress: () => {
-              if (download.isPending) return;
-              const { groupId, uri } = file;
-              download.mutate(
-                file.isDirectory
-                  ? archiveDownload(server.client, { groupId, source: 'files', items: [uri] }, file.name)
-                  : fileDownload(server.client, { groupId, fileUri: uri }, file)
-              );
-            },
-          },
-        ]
-      : []),
-    ...(canEdit
-      ? [
-          {
-            label: t('sharing.create'),
-            icon: <Icon.Share size={18} />,
-            onPress: () => openModal(<FileShareModal files={[file]} />),
-          },
-          {
-            label: t('rename'),
-            icon: <Icon.PencilLine size={18} />,
-            onPress: () => openModal(<FileRenameModal file={file} />),
-          },
-        ]
-      : []),
-    ...(canEdit || servers.some((candidate) => !candidate.hidden && candidate.id !== file.serverId)
-      ? [
-          {
-            label: canEdit ? `${t('move')} / ${t('copy')}` : t('copy'),
-            icon: <Icon.Copy size={18} />,
-            onPress: () => openModal(<FileMoveCopyModal path={path} selectedItems={[file]} />),
-          },
-        ]
-      : []),
-    ...(canEdit
-      ? [
-          {
-            label: t('trashActions.move'),
-            icon: <Icon.Trash size={18} />,
-            onPress: () => openModal(<FileRemoveModal files={[file]} />),
-          },
-        ]
-      : []),
   ];
+  if (server && !Platform.isTV) {
+    items.push({
+      label: file.isDirectory ? download.zipLabel : download.fileLabel,
+      icon: <DownloadIcon size={18} />,
+      onPress: () => {
+        if (download.isPending) return;
+        const { groupId, uri } = file;
+        download.mutate(
+          file.isDirectory
+            ? archiveDownload(server.client, { groupId, source: 'files', items: [uri] }, file.name)
+            : fileDownload(server.client, { groupId, fileUri: uri }, file)
+        );
+      },
+    });
+  }
+  if (canEdit) {
+    items.push(
+      {
+        label: t('sharing.create'),
+        icon: <Icon.Share size={18} />,
+        onPress: () => openModal(<FileShareModal files={[file]} />),
+      },
+      {
+        label: t('rename'),
+        icon: <Icon.PencilLine size={18} />,
+        onPress: () => openModal(<FileRenameModal file={file} />),
+      }
+    );
+  }
+  if (canEdit || servers.some((candidate) => !candidate.hidden && candidate.id !== file.serverId)) {
+    items.push({
+      label: canEdit ? `${t('move')} / ${t('copy')}` : t('copy'),
+      icon: <Icon.Copy size={18} />,
+      onPress: () => openModal(<FileMoveCopyModal path={path} selectedItems={[file]} />),
+    });
+  }
+  if (canEdit) {
+    items.push({
+      label: t('trashActions.move'),
+      icon: <Icon.Trash size={18} />,
+      onPress: () => openModal(<FileRemoveModal files={[file]} />),
+    });
+  }
 
   return (
     <>

@@ -13,7 +13,6 @@ export default defineConfig([
       '**/android/**',
       '**/ios/**',
       '**/.expo/**',
-      'apps/docs/**',
       'apps/shared/src/prisma/generated/**',
     ],
   },

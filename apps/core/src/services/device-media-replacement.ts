@@ -45,12 +45,8 @@ export function planReplacement(
 }
 
 async function sync(path: string, flags: 'r' | 'r+') {
-  const handle = await fs.open(path, flags);
-  try {
-    await handle.sync();
-  } finally {
-    await handle.close();
-  }
+  await using handle = await fs.open(path, flags);
+  await handle.sync();
 }
 
 async function syncDirectories(files: ReturnType<typeof paths>) {

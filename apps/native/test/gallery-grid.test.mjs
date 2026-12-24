@@ -33,12 +33,13 @@ async function mountGrid(os = 'android') {
   if (os === 'web') {
     const events = { addEventListener() {}, removeEventListener() {} };
     vi.stubGlobal('document', events);
-    Object.assign(window, events, { matchMedia: () => ({ ...events, matches: false }) });
+    Object.assign(window, events, { matchMedia: vi.fn(() => ({ ...events, matches: false })) });
   }
 
   const images = new Map();
   const retry = vi.fn(() => null);
   const placeholders = new Set();
+  const badges = [];
   const counts = { mounts: 0, loads: 0, covers: 0, badges: 0, missing: 0, headings: 0 };
   let measure;
   const headings = [];
@@ -67,8 +68,9 @@ async function mountGrid(os = 'android') {
     }, [cover]);
     return children;
   };
-  const counter = (name) =>
-    function Count() {
+  const counter = (name, badge) =>
+    function Count({ color }) {
+      if (badge) badges.push([badge, color]);
       useLayoutEffect(() => {
         counts[name]++;
         return () => {
@@ -111,7 +113,15 @@ async function mountGrid(os = 'android') {
     ...(await import('./theme.mjs')),
     Text: counter('headings'),
     Button: retry,
-    Icon: { Check: () => null, Cloud: counter('badges'), Smartphone: counter('badges'), FileText: counter('missing') },
+    Icon: {
+      Check: () => null,
+      FileText: counter('missing'),
+      Cloud: counter('badges', 'Cloud'),
+      CloudAlert: counter('badges', 'CloudAlert'),
+      CloudOff: counter('badges', 'CloudOff'),
+      Smartphone: counter('badges', 'Smartphone'),
+      Users: counter('badges', 'Users'),
+    },
   }));
   vi.doMock('@/components/ServerBadge', () => ({ ServerBadge: () => null }));
   vi.doMock('@/hooks/useGroupList', () => ({ getGroupKey: (item) => item.serverId + ':' + item.groupId }));
@@ -169,6 +179,7 @@ async function mountGrid(os = 'android') {
     retry,
     placeholders,
     counts,
+    badges,
     props,
     renderGroups,
     render(items, key) {
@@ -181,6 +192,25 @@ async function mountGrid(os = 'android') {
     },
   };
 }
+
+it('reserves green for verified pairs and flags stale, failed and incomplete backups', async () => {
+  const { render, badges } = await mountGrid();
+  const { colors } = (await import('./theme.mjs')).theme;
+  render(
+    ['on-server', 'stale', 'local-only', 'in-server-trash', 'partially-backed-up', 'failed', 'moved'].map(
+      (badgeStatus) => ({ ...local(badgeStatus), badgeStatus })
+    )
+  );
+  expect(badges).toEqual([
+    ['Cloud', colors.text.success],
+    ['CloudOff', colors.text.warning],
+    ['Smartphone', colors.text.muted],
+    ['CloudAlert', colors.error.default],
+    ['CloudAlert', colors.error.default],
+    ['CloudAlert', colors.error.default],
+    ['Users', colors.text.default],
+  ]);
+});
 
 it.each([true, false])(
   'reveals the last photo across date headings in both directions (virtualized %s)',
@@ -548,6 +578,7 @@ it.each(['web', 'android', 'ios'])('keeps visible thumbnails mounted across date
   expect(held.has('https://test/54')).toBe(true);
   const { mounts, loads } = counts;
   act(() => props.ref.current.setScrubbing(false));
+  if (os === 'web') expect(window.matchMedia).toHaveBeenCalledOnce();
   // Only the extra overscan rows should start requests on release.
   const extra = images.size - held.size;
   expect(counts.mounts - mounts).toBe(extra);

@@ -72,19 +72,8 @@ vi.mock('@repo/shared/native', async () => {
     view.labels.push(children);
     return null;
   };
-  const Empty = () => null;
   return {
     Text: Object.assign(Text, { H3: Text, L: Text, S: Text, Caption: Text }),
-    Icon: {
-      FileText: Empty,
-      Image: Empty,
-      Camera: Empty,
-      CalendarDays: Empty,
-      Fingerprint: Empty,
-      Folder: Empty,
-      Info: Empty,
-      X: Empty,
-    },
     ...(await import('./theme.mjs')),
     Button: ({ accessibilityLabel }) => {
       if (accessibilityLabel) view.labels.push(accessibilityLabel);

@@ -4,7 +4,14 @@ import { join } from 'node:path';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
 import { mediaFileVersion } from '../src/common/media-assets';
-import { type CoreFixture, coreFixture, expectStatus, httpRequest, setupTransferGroups } from './core-fixture';
+import {
+  type CoreFixture,
+  coreFixture,
+  expectJson,
+  expectStatus,
+  httpRequest,
+  setupTransferGroups,
+} from './core-fixture';
 
 const startCore = coreFixture();
 const groupId = 'shared';
@@ -29,7 +36,7 @@ const manage = (method: string, path = '', body?: object, token = team.token) =>
   httpRequest(team.url + '/shares' + path, { method, token, body });
 const defaults = { items: [{ kind: 'folder', target: 'public' }], groupId };
 async function create(options: object = {}) {
-  const { path } = await (await expectStatus(201, manage('POST', '', { ...defaults, ...options }))).json();
+  const { path } = await expectJson(201, manage('POST', '', { ...defaults, ...options }));
   expect(path).toMatch(/^\/share#[\w-]+\.[\w-]{43}$/);
   const [id, secret] = path.split('#')[1].split('.');
   const guest = team.url + '/guest/' + id;
@@ -57,7 +64,7 @@ it('limits management to the creator with current edit access and rechecks acces
   const opened = await expectStatus(200, link.open('a secret'));
   const cookie = grant(opened);
   expect(await opened.json()).toMatchObject({ name: 'public', items: [{ item: 'child', preview: 'folder' }] });
-  const list = await (await expectStatus(200, manage('GET'))).json();
+  const list = await expectJson(200, manage('GET'));
   expect(list[0]).toMatchObject({
     id: link.id,
     passwordProtected: true,
@@ -71,12 +78,9 @@ it('limits management to the creator with current edit access and rechecks acces
   await expectStatus(404, manage('DELETE', '/' + link.id, undefined, team.owner));
   const other = await create();
   await expectStatus(401, other.get(cookie));
-  const now = Date.now();
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 601_000);
-  try {
+  {
+    using _clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 601_000);
     await expectStatus(401, link.get(cookie));
-  } finally {
-    clock.mockRestore();
   }
   await expectStatus(401, link.get('', '/archive'));
   const update = { revision: 0, password: 'updated password' };
@@ -103,8 +107,9 @@ it('limits management to the creator with current edit access and rechecks acces
 it('contains folder paths and separates safe inline previews from original downloads', async () => {
   const link = await create();
   const cookie = grant(await expectStatus(200, link.open()));
-  const page = await expectStatus(200, link.get(cookie, '?item=child&skip=0'));
-  expect(await page.json()).toMatchObject({ items: [{ item: 'child/demo.html', preview: 'text' }] });
+  expect(await expectJson(200, link.get(cookie, '?item=child&skip=0'))).toMatchObject({
+    items: [{ item: 'child/demo.html', preview: 'text' }],
+  });
   const preview = await expectStatus(200, link.get(cookie, '/preview?item=child/demo.html'));
   expect(preview.headers.get('content-type')).toContain('text/plain');
   expect(preview.headers.get('cache-control')).toContain('no-store');

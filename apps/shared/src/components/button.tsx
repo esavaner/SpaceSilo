@@ -1,10 +1,9 @@
-import { Children, useContext, type KeyboardEventHandler, type MouseEventHandler, type ReactNode } from 'react';
+import { useContext, type KeyboardEventHandler, type MouseEventHandler, type ReactNode } from 'react';
 import { ActivityIndicator, Platform, type GestureResponderEvent, type PressableProps } from 'react-native';
 import styled, { css } from 'styled-components/native';
-import { IconProvider } from '../assets/icons';
 import { focusOutline, theme, useThemeColors } from '../config/theme';
-import { ModalRegion, pressableFocus, useNativeInteraction } from './component-utils';
-import { TextProvider } from './text';
+import { ModalRegion, usePressableInteraction } from './component-utils';
+import { labelContent } from './label-content';
 
 type Variant = 'primary' | 'secondary' | 'tertiary' | 'destructive' | 'link';
 type Size = 'small' | 'medium' | 'large';
@@ -68,14 +67,6 @@ const styles: Record<Variant, StyleProps> = {
   },
 };
 
-type ButtonAttributes = Omit<
-  React.ButtonHTMLAttributes<HTMLButtonElement>,
-  'children' | 'style' | 'onClick' | 'onKeyDown' | 'disabled' | keyof PressableProps
->;
-type AnchorAttributes = Omit<
-  React.AnchorHTMLAttributes<HTMLAnchorElement>,
-  'children' | 'style' | 'onClick' | 'onKeyDown' | 'href' | 'disabled' | keyof PressableProps
->;
 type WebProps = {
   onClick?: MouseEventHandler<HTMLElement>;
   onKeyDown?: KeyboardEventHandler<HTMLElement>;
@@ -88,38 +79,27 @@ type CommonProps = {
   children?: ReactNode;
   size?: Size;
   center?: boolean;
-} & Omit<PressableProps, 'children' | 'style'> &
-  WebProps & {
-    style?: PressableProps['style'];
-  };
+} & Omit<PressableProps, 'children'> &
+  WebProps;
 
-type ButtonProps = CommonProps & ButtonAttributes & { href?: undefined };
-type AnchorProps = CommonProps & AnchorAttributes & { href: string };
-type Props = ButtonProps | AnchorProps;
+type Props = CommonProps &
+  (
+    | (Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, keyof CommonProps> & { href?: undefined })
+    | (Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, keyof CommonProps> & { href: string })
+  );
 
 type StyledProps = {
   $variant: Variant;
   $size: Size;
   $isIcon: boolean;
   $disabled?: boolean;
-  $isActive?: boolean;
+  $active: boolean;
   $center?: boolean;
   $sheetAction?: boolean;
   children?: ReactNode;
-  style?: PressableProps['style'];
-} & Omit<PressableProps, 'children' | 'style'> &
-  WebProps & {
-    href?: string;
-    target?: string;
-    rel?: string;
-    download?: string | boolean;
-    hrefAttrs?: { target?: string; rel?: string; download?: string | boolean };
-    type?: string;
-    name?: string;
-    value?: string | number | readonly string[];
-    form?: string;
-    tabIndex?: number;
-  };
+  href?: string;
+  hrefAttrs?: { target?: string; rel?: string; download?: string | boolean };
+} & WebProps;
 
 const smallTextStyles = css`
   ${theme.text.S}
@@ -189,7 +169,7 @@ const StyledButton = styled.Pressable<StyledProps>`
 
  ${focusOutline()}
 
-  ${({ $disabled, $isActive, $variant }) => (!$disabled && $isActive ? styles[$variant].clicked : '')}
+  ${({ $disabled, $active, $variant }) => (!$disabled && $active ? styles[$variant].clicked : '')}
 `;
 
 const ButtonText = styled.Text<{ $color: string; $size: Size; $underline?: boolean }>`
@@ -237,7 +217,6 @@ export const Button = ({
   accessible,
   ...props
 }: Props) => {
-  const { isActive, ...interactionHandlers } = useNativeInteraction(props);
   const colors = useThemeColors();
   const region = useContext(ModalRegion);
   const textColor = disabled
@@ -253,6 +232,7 @@ export const Button = ({
         }
       : onPress;
   const unavailable = !!disabled || !!loading;
+  const interaction = usePressableInteraction(!unavailable, props);
   const spinner = loading && <ActivityIndicator size={18} color={textColor} aria-hidden />;
 
   return (
@@ -272,7 +252,6 @@ export const Button = ({
       $size={size}
       $isIcon={isIcon}
       $disabled={!!disabled}
-      $isActive={isActive}
       $center={center}
       $sheetAction={region === 'sheetActions'}
       disabled={unavailable}
@@ -280,33 +259,24 @@ export const Button = ({
       onKeyDown={Platform.OS === 'web' ? onKeyDown : undefined}
       accessibilityRole={accessibilityRole ?? (href ? 'link' : 'button')}
       accessible={accessible ?? true}
-      {...pressableFocus(!unavailable, props)}
       accessibilityState={accessibilityState}
       aria-checked={props['aria-checked'] ?? accessibilityState?.checked}
       aria-selected={props['aria-selected'] ?? accessibilityState?.selected}
       aria-busy={loading || props['aria-busy'] || accessibilityState?.busy}
       aria-expanded={props['aria-expanded'] ?? accessibilityState?.expanded}
       style={style}
-      {...interactionHandlers}
+      {...interaction}
     >
       {!isIcon && (
         <SpinnerWrapper $active={!!loading} aria-hidden>
           {spinner}
         </SpinnerWrapper>
       )}
-      <TextProvider color={textColor}>
-        <IconProvider color={textColor}>
-          {Children.map(isIcon && loading ? spinner : children, (child) =>
-            typeof child === 'string' || typeof child === 'number' ? (
-              <ButtonText $color={textColor} $size={size} $underline={variant === 'link'}>
-                {child}
-              </ButtonText>
-            ) : (
-              child
-            )
-          )}
-        </IconProvider>
-      </TextProvider>
+      {labelContent(textColor, isIcon && loading ? spinner : children, (text) => (
+        <ButtonText $color={textColor} $size={size} $underline={variant === 'link'}>
+          {text}
+        </ButtonText>
+      ))}
     </StyledButton>
   );
 };

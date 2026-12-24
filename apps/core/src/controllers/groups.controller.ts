@@ -10,7 +10,7 @@ import {
   UpdateGroupRequest,
 } from '@repo/shared/server';
 import { User } from '@/decorators/user.decorator';
-import { Roles } from '@/decorators/roles.decorator';
+import { Roles } from '@/decorators/auth.decorator';
 
 @Controller('groups')
 export class GroupsController {

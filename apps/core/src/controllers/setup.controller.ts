@@ -1,10 +1,10 @@
 import { Body, Controller, Headers, Post, UseGuards } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { SetupRequest } from '@repo/shared/server';
-import { Auth, AuthType } from '@/decorators/auth.decorator';
+import { Auth } from '@/decorators/auth.decorator';
 import { SetupService } from '@/services/setup.service';
 
-@Auth(AuthType.None)
+@Auth('public')
 @UseGuards(ThrottlerGuard)
 @Controller('setup')
 export class SetupController {

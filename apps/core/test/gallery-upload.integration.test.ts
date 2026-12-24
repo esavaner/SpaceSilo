@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { unzipSync, strFromU8 } from 'fflate';
 import sharp from 'sharp';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { coreFixture, expectStatus, httpRequest, setupOwner, uploadForm } from './core-fixture';
+import { coreFixture, expectJson, expectStatus, httpRequest, setupOwner, uploadForm } from './core-fixture';
 
 const startCore = coreFixture();
 let prisma: import('../src/common/prisma.service').PrismaService;
@@ -33,7 +33,7 @@ function upload(name: string, content: string | Buffer, fields: Record<string, s
 }
 
 async function setLimit(maxUploadSize: number) {
-  const settings = await (await expectStatus(200, httpRequest(baseUrl + '/settings', { token }))).json();
+  const settings = await expectJson(200, httpRequest(baseUrl + '/settings', { token }));
   return expectStatus(
     200,
     httpRequest(baseUrl + '/settings', { token, method: 'PATCH', body: { ...settings, maxUploadSize } })
@@ -48,8 +48,9 @@ it('reclaims abandoned upload directories on startup and leaves unrelated files 
 it('applies owner changes immediately and only rejects files larger than the limit', async () => {
   await setLimit(128);
   try {
-    const oversized = await expectStatus(413, upload('large.mp4', 'x'.repeat(129)));
-    expect(await oversized.json()).toMatchObject({ message: 'api.upload.tooLarge' });
+    expect(await expectJson(413, upload('large.mp4', 'x'.repeat(129)))).toMatchObject({
+      message: 'api.upload.tooLarge',
+    });
     expect(await prisma.mediaFile.count({ where: { originalName: 'large.mp4' } })).toBe(0);
     await expectStatus(201, upload('exact.bin', 'x'.repeat(128)));
     await setLimit(129);
@@ -88,9 +89,9 @@ it('streams an unfinished request to disk and cleans only its files on disconnec
 });
 
 it('archives only the selected Gallery originals and rejects missing or deleted photos', async () => {
-  const first = await (await expectStatus(201, upload('one.jpg', 'photo one'))).json();
+  const first = await expectJson(201, upload('one.jpg', 'photo one'));
   await expectStatus(201, upload('one.jpg.xmp', 'archive metadata'));
-  const second = await (await expectStatus(201, upload('two.jpg', 'photo two'))).json();
+  const second = await expectJson(201, upload('two.jpg', 'photo two'));
   const archive = (items: string[]) =>
     httpRequest(baseUrl + '/files/archive', {
       token,
@@ -121,7 +122,7 @@ it('uses the literal filename for Gallery previews and refuses stale document ty
   const png = await sharp({ create: { width: 30, height: 15, channels: 3, background: 'green' } })
     .png()
     .toBuffer();
-  const photo = await (await expectStatus(201, upload('trip.html#1.png', png))).json();
+  const photo = await expectJson(201, upload('trip.html#1.png', png));
   const base = baseUrl + '/gallery/photo/' + photo.id;
   const preview = async () => {
     const response = await expectStatus(200, httpRequest(base + '/preview', { token }));
@@ -133,7 +134,7 @@ it('uses the literal filename for Gallery previews and refuses stale document ty
   const path = thumbnailPath!.replace('thumbnails/', 'previews/').replace('.jpg', '.preview');
   await prisma.mediaDerivative.update({ where: { path }, data: { mimeType: 'text/html' } });
   await preview();
-  const settings = await (await expectStatus(200, httpRequest(baseUrl + '/settings', { token }))).json();
+  const settings = await expectJson(200, httpRequest(baseUrl + '/settings', { token }));
   const save = (previewsEnabled: boolean) =>
     expectStatus(
       200,
@@ -151,12 +152,12 @@ it('rejects hard-linked Gallery originals for metadata, viewing, viewer tickets 
   const jpeg = await sharp({ create: { width: 8, height: 6, channels: 3, background: 'coral' } })
     .jpeg()
     .toBuffer();
-  const photo = await (await expectStatus(201, upload('alias.jpg', jpeg))).json();
+  const photo = await expectJson(201, upload('alias.jpg', jpeg));
   const { path, id: fileId } = await prisma.mediaFile.findFirstOrThrow({ where: { mediaId: photo.id } });
   const alias = join(storage, 'private.jpg');
   const base = baseUrl + '/gallery/photo/' + photo.id;
   const info = () => httpRequest(base + '/info', { token });
-  expect((await (await expectStatus(200, info())).json()).files[0]).toMatchObject({ width: 8, height: 6 });
+  expect((await expectJson(200, info())).files[0]).toMatchObject({ width: 8, height: 6 });
   fs.linkSync(join(storage, path), alias);
   try {
     await expectStatus(400, info());
@@ -196,8 +197,7 @@ it('deduplicates concurrent content, reads EXIF from disk and preserves collisio
   const files = await prisma.mediaFile.findMany({ where: { hash } });
   expect(files).toHaveLength(1);
   expect(files[0].path).toBe(`${first.groupId}/_media/2021/02/winter.jpg`);
-  const sidecar = await expectStatus(201, upload('winter.jpg.xmp', 'metadata'));
-  expect(await sidecar.json()).toMatchObject({ id: first.id, sidecarCount: 1 });
+  expect(await expectJson(201, upload('winter.jpg.xmp', 'metadata'))).toMatchObject({ id: first.id, sidecarCount: 1 });
   const conflict = await expectStatus(409, upload('winter.jpg', 'other'));
   expect(await conflict.json()).toMatchObject({ message: 'api.photosUploadCollision' });
   await expectStatus(409, upload('winter.jpg', 'other', { conflict: 'replace' }));
@@ -209,7 +209,7 @@ it('deduplicates concurrent content, reads EXIF from disk and preserves collisio
 
 it('edits the index only and restricts a component stream and viewer token to the selected file', async () => {
   const original = 'original content';
-  const photo = await (await expectStatus(201, upload('spring.jpg', original, { capturedAt: '2023-01-01' }))).json();
+  const photo = await expectJson(201, upload('spring.jpg', original, { capturedAt: '2023-01-01' }));
   await expectStatus(201, upload('spring.jpg.xmp', 'spring metadata'));
   const base = baseUrl + '/gallery/photo/' + photo.id;
   const change = (data: object) =>
@@ -231,7 +231,7 @@ it('edits the index only and restricts a component stream and viewer token to th
     await expectStatus(400, change(invalid));
   }
   await expectStatus(200, change({ capturedAt }));
-  const info = await (await expectStatus(200, httpRequest(base + '/info', { token }))).json();
+  const info = await expectJson(200, httpRequest(base + '/info', { token }));
   expect(info.capturedAt).toBe(capturedAt);
   expect(info.files).toHaveLength(2);
   const [main, sidecar] = info.files;
@@ -244,16 +244,14 @@ it('edits the index only and restricts a component stream and viewer token to th
   expect(await bytes.text()).toBe('spring');
   expect(bytes.headers.get('cache-control')).toContain('no-store');
   expect(bytes.headers.get('content-disposition')).toContain('spring.jpg.xmp');
-  const { token: ticket } = await (
-    await expectStatus(201, httpRequest(component + '/viewer-token', { method: 'POST', token }))
-  ).json();
+  const { token: ticket } = await expectJson(201, httpRequest(component + '/viewer-token', { method: 'POST', token }));
   const url = '/file?viewerToken=' + ticket;
   expect(await (await expectStatus(200, httpRequest(component + url, {}))).text()).toBe('spring metadata');
   await expectStatus(401, httpRequest(base + url, {}));
   await expectStatus(401, httpRequest(base + '/components/' + main.id + url, {}));
   await writeFile(join(storage, sidecar.path), 'changed metadata');
   await expectStatus(404, httpRequest(component + url, {}));
-  const other = await (await expectStatus(201, upload('another.bin', 'separate'))).json();
+  const other = await expectJson(201, upload('another.bin', 'separate'));
   await expectStatus(
     404,
     httpRequest(baseUrl + '/gallery/photo/' + other.id + '/components/' + sidecar.id + '/file', { token })
@@ -267,24 +265,20 @@ it('removes staged files after validation or multipart rejection', async () => {
   const body = new FormData();
   body.append('file', new Blob(['one']), 'one.bin');
   body.append('file', new Blob(['two']), 'two.bin');
-  const response = await expectStatus(400, httpRequest(baseUrl + '/gallery/photo', { token, method: 'POST', body }));
-  expect(await response.json()).toMatchObject({ message: 'api.commonErrorBadRequest' });
+  expect(await expectJson(400, httpRequest(baseUrl + '/gallery/photo', { token, method: 'POST', body }))).toMatchObject(
+    { message: 'api.commonErrorBadRequest' }
+  );
   expect(await readdir(staging)).toEqual(['unrelated']);
 });
 
 it('reports a full staging disk without exposing paths or leaving partial files', async () => {
   const create = fs.createWriteStream;
-  const write = vi.spyOn(fs, 'createWriteStream').mockImplementationOnce((path, options) => {
+  using _write = vi.spyOn(fs, 'createWriteStream').mockImplementationOnce((path, options) => {
     const stream = create(path, options);
     stream.once('open', () => stream.destroy(Object.assign(new Error(String(path)), { code: 'ENOSPC' })));
     return stream;
   });
-  try {
-    const response = await expectStatus(507, upload('full.bin', 'full'));
-    expect(await response.json()).toMatchObject({ message: 'api.upload.storageFull' });
-  } finally {
-    write.mockRestore();
-  }
+  expect(await expectJson(507, upload('full.bin', 'full'))).toMatchObject({ message: 'api.upload.storageFull' });
   expect(await readdir(staging)).toEqual(['unrelated']);
   expect(await prisma.mediaFile.count({ where: { originalName: 'full.bin' } })).toBe(0);
 });
@@ -294,8 +288,9 @@ it('cleans up after an original cannot be written', async () => {
   const blocked = join(storage, group.id, '_media', '2005');
   await mkdir(join(storage, group.id, '_media'), { recursive: true });
   await writeFile(blocked, 'keep');
-  const response = await expectStatus(500, upload('failed.bin', 'failed', { capturedAt: '2005-01-01' }));
-  expect(await response.json()).toMatchObject({ message: 'api.upload.writeFailed' });
+  expect(await expectJson(500, upload('failed.bin', 'failed', { capturedAt: '2005-01-01' }))).toMatchObject({
+    message: 'api.upload.writeFailed',
+  });
   expect(await readFile(blocked, 'utf8')).toBe('keep');
   expect(await readdir(staging)).toEqual(['unrelated']);
   expect(await prisma.mediaFile.count({ where: { originalName: 'failed.bin' } })).toBe(0);

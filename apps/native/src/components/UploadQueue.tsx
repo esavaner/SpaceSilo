@@ -43,6 +43,7 @@ export const UploadQueue = (props: UploadQueueProps) => {
         {items.map((item) => {
           const device = 'deviceItem' in item;
           const transfer = 'run' in item;
+          const section = transfer ? 'transfers' : 'uploads';
           const error = transfer
             ? item.status === 'failed' && tApiErr(t, item.error, 'transfers.interrupted')
             : device && item.error
@@ -90,15 +91,12 @@ export const UploadQueue = (props: UploadQueueProps) => {
                   <Text.M numberOfLines={1}>{item.name}</Text.M>
                   <Text.Caption color={color}>
                     {typeof item.size === 'number' ? `${fileSize(item.size)} · ` : ''}
-                    {t(`${transfer ? 'transfers' : 'uploads'}.status.${item.status}`)}
+                    {t(`${section}.status.${item.status}`)}
                     {item.status === 'uploading' || item.status === 'relaying' ? ` · ${progress}%` : ''}
                   </Text.Caption>
                 </ItemDetails>
               </Row>
-              <ProgressBar
-                label={t(transfer ? 'transfers.itemProgress' : 'uploads.itemProgress', { name: item.name })}
-                value={progress}
-              />
+              <ProgressBar label={t(`${section}.itemProgress`, { name: item.name })} value={progress} />
               {cleanup ? (
                 <Text.Caption color={colors.error.default}>{t('transfers.cleanupPending')}</Text.Caption>
               ) : null}
@@ -106,27 +104,17 @@ export const UploadQueue = (props: UploadQueueProps) => {
               {note ? <Text.Caption color={colors.text.secondary}>{note}</Text.Caption> : null}
               {(canCancel || canRetry) && (
                 <Row style={{ justifyContent: 'flex-end' }}>
-                  {canCancel && (
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      accessibilityLabel={t(transfer ? 'transfers.cancel' : 'uploads.cancel', { name: item.name })}
-                      onPress={() => props.onCancel(item.id)}
-                    >
-                      {t('cancel')}
-                    </Button>
-                  )}
-                  {canRetry && (
-                    <Button
-                      variant="secondary"
-                      size="small"
-                      disabled={props.uploading}
-                      accessibilityLabel={t(transfer ? 'transfers.retry' : 'uploads.retry', { name: item.name })}
-                      onPress={() => props.onRetry(item.id)}
-                    >
-                      {t(cleanup ? 'transfers.retryCleanup' : 'retry')}
-                    </Button>
-                  )}
+                  <Button
+                    variant="secondary"
+                    size="small"
+                    disabled={canRetry && props.uploading}
+                    accessibilityLabel={t(`${section}.${canRetry ? 'retry' : 'cancel'}`, {
+                      name: item.name,
+                    })}
+                    onPress={() => (canRetry ? props.onRetry(item.id) : props.onCancel(item.id))}
+                  >
+                    {t(cleanup ? 'transfers.retryCleanup' : canRetry ? 'retry' : 'cancel')}
+                  </Button>
                 </Row>
               )}
             </QueueItemContainer>

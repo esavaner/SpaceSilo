@@ -1,4 +1,4 @@
-import { isRecord, isSha256, transferChunkSize } from '@repo/shared/common';
+import { isNonNegativeSafeInteger, isRecord, isSha256, transferChunkSize } from '@repo/shared/common';
 import type { Backup, BackupStatsResponse } from '@repo/shared/server';
 import { createHash, randomUUID, type Hash } from 'node:crypto';
 import fs from 'node:fs/promises';
@@ -128,9 +128,7 @@ class Incoming {
     const { path, size, version, mtimeMs, directory } = value;
     if (
       typeof path !== 'string' ||
-      typeof size !== 'number' ||
-      !Number.isSafeInteger(size) ||
-      size < 0 ||
+      !isNonNegativeSafeInteger(size) ||
       typeof mtimeMs !== 'number' ||
       !Number.isFinite(mtimeMs) ||
       !isSha256(version) ||

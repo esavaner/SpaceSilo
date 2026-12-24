@@ -17,8 +17,7 @@ export default function LoginScreen() {
   const home = useBundledHome();
   const { loginAndSaveServer, allServers, restoreError, retryRestore } = useServerContext();
   const [isRetrying, setIsRetrying] = useState(false);
-  const homeServer =
-    home && allServers.find((server) => server.type === 'core' && isSameOrigin(server.baseUrl, home.baseUrl));
+  const homeServer = home && allServers.find((server) => isSameOrigin(server.baseUrl, home.baseUrl));
   const isServerDisabled = Boolean(homeServer?.client.serverDisabled);
   const { mutate, isPending } = useMutation({
     mutationFn: async (values: OnboardingFormValues) => {

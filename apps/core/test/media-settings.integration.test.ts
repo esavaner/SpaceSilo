@@ -7,6 +7,7 @@ import { beforeAll, expect, it, vi } from 'vitest';
 import {
   type CoreFixture,
   coreFixture,
+  expectJson,
   expectStatus,
   httpRequest,
   setupOwner,
@@ -27,10 +28,10 @@ beforeAll(async () => {
 
 const request = (path = '', method = 'GET', body?: object) =>
   httpRequest(url + '/settings' + path, { token, method, body });
-const getSettings = async (): Promise<SettingsResponse> => (await expectStatus(200, request())).json();
-const state = async (): Promise<MediaJobResponse> => (await expectStatus(200, request('/media/jobs'))).json();
-const storage = async (): Promise<MediaStorageStats> => (await expectStatus(200, request('/media/storage'))).json();
-const hasPreviews = async () => (await expectStatus(200, request('/media/has-previews'))).json();
+const getSettings = (): Promise<SettingsResponse> => expectJson(200, request());
+const state = (): Promise<MediaJobResponse> => expectJson(200, request('/media/jobs'));
+const storage = (): Promise<MediaStorageStats> => expectJson(200, request('/media/storage'));
+const hasPreviews = () => expectJson(200, request('/media/has-previews'));
 const save = (settings: SettingsResponse) => expectStatus(200, request('', 'PATCH', settings));
 const start = (action: MediaJobAction) => request('/media/jobs', 'POST', { action });
 async function finish(action: MediaJobAction, total: number, failed = 0) {
@@ -44,8 +45,7 @@ async function finish(action: MediaJobAction, total: number, failed = 0) {
 
 async function upload(name: string, original: Buffer) {
   const body = uploadForm(name, original);
-  const response = await expectStatus(201, httpRequest(url + '/gallery/photo', { method: 'POST', token, body }));
-  const { id } = await response.json();
+  const { id } = await expectJson(201, httpRequest(url + '/gallery/photo', { method: 'POST', token, body }));
   return fixture.prisma.media.findUniqueOrThrow({ where: { id } });
 }
 
@@ -70,8 +70,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
     .toBuffer();
   const photo = await upload('portrait.png', original);
   const galleryItem = async () => {
-    const response = await expectStatus(200, httpRequest(url + '/gallery', { token }));
-    return (await response.json()).items[0];
+    return (await expectJson(200, httpRequest(url + '/gallery', { token }))).items[0];
   };
   const tile = await galleryItem();
   expect(tile).toMatchObject({
@@ -88,7 +87,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
     thumbnails: { count: 1, bytes: old.length },
     previews: { count: 1, bytes: original.length },
   });
-  const stats = async () => (await expectStatus(200, httpRequest(url + '/gallery/stats', { token }))).json();
+  const stats = () => expectJson(200, httpRequest(url + '/gallery/stats', { token }));
   const derivatives = { thumbnails: { count: 1, bytes: old.length }, previews: { count: 1, bytes: original.length } };
   expect(await stats()).toMatchObject({
     totalFiles: 1,
@@ -125,9 +124,7 @@ it('switches original serving, clears tracked previews and rebuilds each output 
   expect((await storage()).previews.bytes).toBe(smaller.length);
   expect(await read(photo.id, 'thumbnail')).toEqual(old);
 
-  const { MediaDerivativesService } = await importBuilt<typeof import('../src/services/media-derivatives.service')>(
-    'services/media-derivatives.service'
-  );
+  const { MediaDerivativesService } = await importBuilt('services/media-derivatives.service');
   const assets = app.get(MediaDerivativesService);
   const generate = assets.generate.bind(assets);
   const ready = Promise.withResolvers<void>();
@@ -219,11 +216,8 @@ it('shares cached file totals and moves nested content between Files and Trash',
   await mkdir(join(root, 'nested'), { recursive: true });
   await writeFile(join(root, 'nested', 'a.txt'), 'abc');
   const usage = async (method = 'GET') => {
-    const response = await expectStatus(
-      method === 'POST' ? 201 : 200,
-      httpRequest(url + '/files/storage', { token, method })
-    );
-    return (await response.json()).groups?.[0];
+    return (await expectJson(method === 'POST' ? 201 : 200, httpRequest(url + '/files/storage', { token, method })))
+      .groups?.[0];
   };
   const empty = { count: 0, bytes: 0 };
   expect(await usage()).toBeUndefined();
@@ -280,15 +274,12 @@ it('drops cached totals when a group is removed and its ID is reused', async () 
   await expectStatus(201, httpRequest(url + '/files/storage', { token, method: 'POST' }));
   await remove();
   await create();
-  const cached = await expectStatus(200, httpRequest(url + '/files/storage', { token }));
-  expect(await cached.json()).toEqual({ groups: null });
+  expect(await expectJson(200, httpRequest(url + '/files/storage', { token }))).toEqual({ groups: null });
   await remove();
 });
 
 it('shares in-flight measurements, discards them after writes and reconciles external edits on demand', async () => {
-  const { FileStorageService } = await importBuilt<typeof import('../src/services/file-storage.service')>(
-    'services/file-storage.service'
-  );
+  const { FileStorageService } = await importBuilt('services/file-storage.service');
   const usage = new FileStorageService();
   const group = 'file-cache';
   const root = join(fixture.tempDir, 'files', group);
@@ -297,7 +288,7 @@ it('shares in-flight measurements, discards them after writes and reconciles ext
   usage.change(group);
   const second = usage.refresh([group]);
   expect(await Promise.all([first, second])).toEqual([{ groups: null }, { groups: null }]);
-  expect(usage.hasSnapshot(group)).toBe(false);
+  expect(usage.hasSnapshot()).toBe(false);
 
   const file = join(root, 'test.txt');
   await writeFile(file, 'a');
@@ -306,13 +297,9 @@ it('shares in-flight measurements, discards them after writes and reconciles ext
   expect(a.groups![0].files.bytes).toBe(1);
   expect(usage.cached([group, 'unmeasured'])).toEqual({ groups: null });
   await writeFile(file, 'abc');
-  const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000);
-  try {
-    expect(usage.cached([group])).toEqual(a);
-    expect((await usage.refresh([group])).groups![0].files.bytes).toBe(3);
-  } finally {
-    clock.mockRestore();
-  }
+  using _clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 15 * 60_000);
+  expect(usage.cached([group])).toEqual(a);
+  expect((await usage.refresh([group])).groups![0].files.bytes).toBe(3);
 });
 
 it('clears multiple pages without skipping records and keeps a failed deletion available for retry', async () => {

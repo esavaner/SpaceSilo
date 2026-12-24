@@ -2,6 +2,13 @@ export const CORE_PORT = 3100;
 export const PREVIEW_TRUNCATED_HEADER = 'X-Preview-Truncated';
 export const API_PREFIX = 'api';
 export const API_PREFIX_PATH = `/${API_PREFIX}`;
+export const GUEST_API_PATH = `${API_PREFIX_PATH}/guest`;
+export const guestApiPath = (id: string) => `${GUEST_API_PATH}/${id}`;
+export const ALBUM_PATH = '/gallery/album';
+export const DEVICE_MEDIA_PATH = '/gallery/device-media';
+export const FILE_TRANSFER_PATH = '/files/transfer';
+export const GALLERY_TRANSFER_PATH = '/gallery/transfer';
+export const FILE_DOWNLOAD_PATH = '/files/download';
 export const PHOTO_PATH = '/gallery/photo';
 export const mediaPath = (id: string, fileId?: string) =>
   `${PHOTO_PATH}/${encodeURIComponent(id)}${fileId ? `/components/${encodeURIComponent(fileId)}` : ''}`;
